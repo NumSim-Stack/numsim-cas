@@ -358,9 +358,57 @@ TEST(ParserGrammar, ExponentLiteralOutOfRangeIsAParseError) {
 TEST(ParserGrammar, PrintedDoublesRoundTripExactly) {
   symbol_table syms;
   for (double v : {1.0 / 3.0, 1.23456789012345678e-7, 0.1 + 0.2, 1e300, 5e-324,
-                   123456789.123456789, 2.5, 1e-7, 6.02214076e23}) {
+                   123456789.123456789, 2.5, 1e-7, 6.02214076e23,
+                   // shortest spelling is plain digits beyond int64 range
+                   1.8446744073709552e19, 9.3e18, 1e19}) {
     auto printed = to_string(make_expression<scalar_constant>(v));
     EXPECT_EQ(eval_scalar(parse_scalar(printed, syms), syms), v) << printed;
+  }
+}
+
+// An integer literal too large for int64 is still a valid double.
+TEST(ParserGrammar, OversizedIntegerLiteralsParseAsDouble) {
+  symbol_table syms;
+  EXPECT_EQ(eval_scalar(parse_scalar("18446744073709551616", syms), syms),
+            18446744073709551616.0);
+  EXPECT_EQ(eval_scalar(parse_scalar("9223372036854775807", syms), syms),
+            9223372036854775807.0);
+  EXPECT_THROW(
+      { [[maybe_unused]] auto r = parse_scalar("12x34", syms); }, parse_error);
+}
+
+// Digits past int64 are a double only when that double is exactly the literal.
+TEST(ParserGrammar, ExactOversizedIntegerLiteralsAreAccepted) {
+  symbol_table syms;
+  struct Case {
+    char const *text;
+    double value;
+  };
+  const Case cases[] = {
+      {"18446744073709551616", 18446744073709551616.0},
+      {"10000000000000000000", 1e19},
+      {"1180591620717411303424", 1180591620717411303424.0},
+      {"000018446744073709551616", 18446744073709551616.0},
+  };
+  for (auto const &c : cases) {
+    EXPECT_EQ(eval_scalar(parse_scalar(c.text, syms), syms), c.value) << c.text;
+  }
+}
+
+TEST(ParserGrammar, InexactOversizedIntegerLiteralsReportRange) {
+  for (std::string const &src :
+       {std::string("99999999999999999999"), std::string("9223372036854775809"),
+        std::string("18446744073709551617"), std::string(400, '9'),
+        std::string("1e999")}) {
+    symbol_table syms;
+    try {
+      [[maybe_unused]] auto e = parse_scalar(src, syms);
+      ADD_FAILURE() << "expected a parse error for " << src.substr(0, 30);
+    } catch (parse_error const &e) {
+      EXPECT_NE(std::string(e.what()).find("exceeds representable range"),
+                std::string::npos)
+          << src.substr(0, 30) << " -> " << e.what();
+    }
   }
 }
 

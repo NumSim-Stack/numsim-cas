@@ -33,8 +33,10 @@
 #include <tao/pegtl.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <charconv>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -282,16 +284,45 @@ template <typename Rule> struct action : pegtl::nothing<Rule> {};
 
 // ─── Operand actions ──────────────────────────────────────────────
 
+// The double that `digits` spells exactly, if there is one. Compares against
+// the exact decimal expansion, so a rounded literal is rejected.
+inline std::optional<double> exact_double_from_digits(std::string_view digits) {
+  double value = 0.0;
+  auto [ptr, ec] =
+      std::from_chars(digits.data(), digits.data() + digits.size(), value);
+  if (ec != std::errc{} || ptr != digits.data() + digits.size()) {
+    return std::nullopt;
+  }
+  // DBL_MAX has 309 digits.
+  std::array<char, 400> buf{};
+  auto [end, tec] = std::to_chars(buf.data(), buf.data() + buf.size(), value,
+                                  std::chars_format::fixed, 0);
+  if (tec != std::errc{}) {
+    return std::nullopt;
+  }
+  auto trimmed =
+      digits.substr(std::min(digits.find_first_not_of('0'), digits.size() - 1));
+  if (std::string_view(buf.data(), end) != trimmed) {
+    return std::nullopt;
+  }
+  return value;
+}
+
 // number_literal: parse the matched range with std::from_chars (locale-
 // independent) and push a scalar_constant.
 template <> struct action<grammar::number_literal> {
   template <typename Input>
   static void apply(Input const &in, parser_state &state) {
     auto sv = in.string_view();
-    // A decimal point or an exponent marks a double.
+    // A decimal point or an exponent marks a double. Out of range is
+    // well-formed input the type cannot hold; report it as such.
     if (sv.find_first_of(".eE") != std::string_view::npos) {
       double value = 0.0;
       auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), value);
+      if (ec == std::errc::result_out_of_range) {
+        throw lexical_error("decimal literal exceeds representable range",
+                            in.position().byte, state.source);
+      }
       if (ec != std::errc{} || ptr != sv.data() + sv.size()) {
         throw lexical_error("malformed decimal literal", in.position().byte,
                             state.source);
@@ -300,6 +331,16 @@ template <> struct action<grammar::number_literal> {
     } else {
       std::int64_t value = 0;
       auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), value);
+      if (ec == std::errc::result_out_of_range) {
+        // Digits past int64 are accepted only as the double they spell
+        // exactly (what the printer emits for large doubles).
+        if (auto wide = exact_double_from_digits(sv)) {
+          state.values.emplace_back(make_scalar_constant(*wide));
+          return;
+        }
+        throw lexical_error("integer literal exceeds representable range",
+                            in.position().byte, state.source);
+      }
       if (ec != std::errc{} || ptr != sv.data() + sv.size()) {
         throw lexical_error("malformed integer literal", in.position().byte,
                             state.source);
