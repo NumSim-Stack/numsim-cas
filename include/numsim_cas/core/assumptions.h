@@ -151,7 +151,16 @@ public:
   numeric_assumption_manager(numeric_assumption_manager const &o) {
     store(o.load());
   }
+  numeric_assumption_manager(numeric_assumption_manager &&o) noexcept {
+    store(o.load());
+  }
   numeric_assumption_manager &operator=(numeric_assumption_manager const &o) {
+    if (this != &o)
+      store(o.load());
+    return *this;
+  }
+  numeric_assumption_manager &
+  operator=(numeric_assumption_manager &&o) noexcept {
     if (this != &o)
       store(o.load());
     return *this;
