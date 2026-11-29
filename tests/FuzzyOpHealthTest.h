@@ -96,7 +96,7 @@ void check_op_health(char const *domain, Make make_machine,
         << outcome.emitted << " of " << kRuns << " runs";
     // Ops that can exceed the evaluator's rank ceiling skip legitimately;
     // everything else must mostly get through.
-    int const floor = rank_limited.count(name) ? 4 : 8;
+    int const floor = rank_limited.count(name) ? 4 : 12;
     EXPECT_GE(outcome.verified, floor)
         << domain << " op '" << name << "': " << outcome.emitted << " emitted, "
         << outcome.verified << " verified, " << outcome.skipped << " skipped, "
