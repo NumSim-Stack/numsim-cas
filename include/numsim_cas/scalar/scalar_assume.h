@@ -17,6 +17,8 @@ namespace detail {
 inline char const *contradicting_fact(numeric_assumption_manager const &a,
                                       numeric_assumption const &fact) {
   auto const has = [&](auto tag) { return a.contains(tag); };
+  // an odd integer is never zero
+  bool const has_nonzero = a.contains(nonzero{}) || a.contains(odd{});
   bool implies_positive = false, implies_negative = false;
   bool implies_nonnegative = false, implies_nonpositive = false;
   bool implies_nonzero = false, implies_even = false, implies_odd = false;
@@ -36,7 +38,7 @@ inline char const *contradicting_fact(numeric_assumption_manager const &a,
         else if constexpr (std::is_same_v<F, even>)
           implies_even = true;
         else if constexpr (std::is_same_v<F, odd>)
-          implies_odd = true;
+          implies_odd = implies_nonzero = true;
       },
       fact);
   if (implies_positive && has(negative{}))
@@ -54,9 +56,9 @@ inline char const *contradicting_fact(numeric_assumption_manager const &a,
   // nonnegative together with nonpositive pins the value to zero
   if (implies_nonzero && has(nonnegative{}) && has(nonpositive{}))
     return "nonnegative and nonpositive";
-  if (implies_nonnegative && has(nonpositive{}) && has(nonzero{}))
+  if (implies_nonnegative && has(nonpositive{}) && has_nonzero)
     return "nonpositive and nonzero";
-  if (implies_nonpositive && has(nonnegative{}) && has(nonzero{}))
+  if (implies_nonpositive && has(nonnegative{}) && has_nonzero)
     return "nonnegative and nonzero";
   if (implies_even && has(odd{}))
     return "odd";

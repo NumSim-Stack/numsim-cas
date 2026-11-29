@@ -171,7 +171,11 @@ public:
     set_.clear();
     invalidate_dependents();
   }
-  auto const &data() const { return set_; }
+  // Same view as contains(): stale derived facts are not reported.
+  auto const &data() const {
+    static std::set<numeric_assumption, numeric_assumption_less> const none;
+    return stale(detail::current_assumption_epoch()) ? none : set_;
+  }
 
   // The facts as currently believed, detached from any node: stale derived
   // ones are dropped rather than re-derived. Domains without a propagator
@@ -208,6 +212,14 @@ public:
     return epoch_ != 0 && epoch_ != now;
   }
 
+  // Drops every fact: a compound whose children changed has no facts of its
+  // own until they are derived again.
+  void reset_derived() noexcept {
+    set_.clear();
+    inferred_ = false;
+    epoch_ = 0;
+  }
+
   // Only managers that live on a node invalidate dependents; scratch
   // managers built while inferring must not.
   void attach_to_node() noexcept { attached_ = true; }
@@ -236,18 +248,37 @@ class tensor_algebra_assumption_manager {
 public:
   // Asserted or withdrawn by the user: numeric facts derived from this
   // tensor (det's positivity, say) must not outlive it.
+  tensor_algebra_assumption_manager() = default;
+  // attached_ belongs to the manager's place, not its contents.
+  tensor_algebra_assumption_manager(tensor_algebra_assumption_manager const &o)
+      : set_(o.set_) {}
+  tensor_algebra_assumption_manager(
+      tensor_algebra_assumption_manager &&o) noexcept
+      : set_(std::move(o.set_)) {}
+  tensor_algebra_assumption_manager &
+  operator=(tensor_algebra_assumption_manager const &o) {
+    set_ = o.set_;
+    return *this;
+  }
+  tensor_algebra_assumption_manager &
+  operator=(tensor_algebra_assumption_manager &&o) noexcept {
+    set_ = std::move(o.set_);
+    return *this;
+  }
+
   void insert(tensor_algebra_assumption a) {
     set_.insert(a);
-    detail::assumption_epoch.fetch_add(1, std::memory_order_relaxed);
+    invalidate_dependents();
   }
   void erase(tensor_algebra_assumption const &a) {
     set_.erase(a);
-    detail::assumption_epoch.fetch_add(1, std::memory_order_relaxed);
+    invalidate_dependents();
   }
   void clear() {
     set_.clear();
-    detail::assumption_epoch.fetch_add(1, std::memory_order_relaxed);
+    invalidate_dependents();
   }
+  void attach_to_node() noexcept { attached_ = true; }
 
   // Derived at construction from the operands' own facts; invalidates
   // nothing, since the operands' assertions already did.
@@ -259,7 +290,13 @@ public:
   auto const &data() const { return set_; }
 
 private:
+  void invalidate_dependents() noexcept {
+    if (attached_)
+      detail::assumption_epoch.fetch_add(1, std::memory_order_relaxed);
+  }
+
   std::set<tensor_algebra_assumption, tensor_algebra_assumption_less> set_;
+  bool attached_{false};
 };
 
 // class tensor_space_manager {
