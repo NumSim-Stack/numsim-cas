@@ -8,6 +8,7 @@
 #include "cas_test_helpers.h"
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <iomanip>
 #include <map>
@@ -23,6 +24,8 @@
 
 #include <gtest/gtest.h>
 #include <tmech/tmech.h>
+
+#include "FuzzyPortableRandom.h"
 
 #include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/core/diff.h>
@@ -64,6 +67,41 @@ inline std::map<std::string, int> &global_op_counts() {
 
 inline void record_op(std::string const &name) { global_op_counts()[name]++; }
 
+// Skips are silent by construction: a capability-limit exception returns
+// Skip, so an op that never produces an evaluable expression would look
+// green. Counting them per op makes that visible; FuzzyOpHealth asserts on
+// it per op.
+inline std::map<std::string, int> &global_skip_counts() {
+  static std::map<std::string, int> counts;
+  return counts;
+}
+
+inline void record_skip(std::string const &name) {
+  global_skip_counts()[name]++;
+}
+
+// Finite differences cannot validate a derivative across a kink: abs, sign,
+// max, min, the comparisons and if_then_else all switch branch at a point.
+// A straddling stencil is reported here rather than silently passing.
+inline int &global_kink_skips() {
+  static int count = 0;
+  return count;
+}
+
+// A non-finite value makes a sample unverifiable: verification returns pass
+// without ever comparing anything. Counted so an op cannot look healthy
+// while every one of its samples evaluated to NaN or infinity.
+// Runs whose derivative was actually compared against finite differences.
+inline int &global_verified() {
+  static int count = 0;
+  return count;
+}
+
+inline int &global_unverified() {
+  static int count = 0;
+  return count;
+}
+
 inline void print_coverage_summary() {
   auto const &counts = global_op_counts();
   if (counts.empty())
@@ -80,6 +118,25 @@ inline void print_coverage_summary() {
   }
   std::cerr << "  " << std::left << std::setw(22) << "TOTAL" << std::right
             << std::setw(5) << total << "\n";
+
+  auto const &skips = global_skip_counts();
+  if (!skips.empty()) {
+    int skip_total = 0;
+    for (auto const &[name, count] : skips)
+      skip_total += count;
+    std::cerr << "\n=== Skips by last operation ===\n";
+    for (auto const &[name, count] : skips)
+      std::cerr << "  " << std::left << std::setw(22) << name << std::right
+                << std::setw(5) << count << "\n";
+    std::cerr << "  " << std::left << std::setw(22) << "TOTAL" << std::right
+              << std::setw(5) << skip_total << "\n";
+  }
+  if (global_kink_skips() > 0)
+    std::cerr << "\n  unverifiable across a kink: " << global_kink_skips()
+              << "\n";
+  if (global_unverified() > 0)
+    std::cerr << "  unverifiable (non-finite values): " << global_unverified()
+              << "\n";
 }
 
 // ===========================================================================
@@ -101,7 +158,7 @@ inline std::string join(std::vector<std::string> const &v,
 // ===========================================================================
 template <std::size_t Dim, std::size_t Rank>
 void fill_random(tmech::tensor<double, Dim, Rank> &t, std::mt19937 &rng) {
-  std::normal_distribution<double> dist(0.0, 1.0);
+  approx_normal dist;
   auto *ptr = t.raw_data();
   std::size_t n = 1;
   for (std::size_t i = 0; i < Rank; ++i)
@@ -175,6 +232,21 @@ auto fuzzy_num_diff_ho(auto const &fn, auto const &val, double h = 1e-4) {
   return tmech::eval((4.0 * d_h2 - d_h) * (1.0 / 3.0));
 }
 
+// The Richardson derivative together with the componentwise disagreement of
+// the two underlying central differences. Rounding noise and truncation error
+// both show up in that disagreement, so it measures how much the number can be
+// trusted without assuming a noise model.
+template <std::size_t N>
+auto fuzzy_num_diff_ho_checked(auto const &fn, auto const &val,
+                               double h = 1e-4) {
+  auto d_h = fuzzy_num_diff_impl_h(fn, val, h, std::make_index_sequence<N>{});
+  auto d_h2 =
+      fuzzy_num_diff_impl_h(fn, val, h * 0.5, std::make_index_sequence<N>{});
+  auto const value = tmech::eval((4.0 * d_h2 - d_h) * (1.0 / 3.0));
+  auto const gap = tmech::eval(d_h - d_h2);
+  return std::pair{value, gap};
+}
+
 inline std::string
 tensor_expr_string(expression_holder<tensor_expression> const &e) {
   if (!e.is_valid())
@@ -222,6 +294,38 @@ inline ArrayCompareResult compare_arrays(double const *sym, double const *num,
   return {ok, max_err, max_abs};
 }
 
+// A component whose two central differences disagree by more than a tenth
+// of the tolerance applied to it cannot be validated to that tolerance. The
+// tolerance mirrors compare_arrays.
+inline bool fd_inconsistent(double const *gap, double const *sym,
+                            double const *num, std::size_t n, double rel_tol,
+                            double extra_noise = 0.0) {
+  double max_abs = 0;
+  for (std::size_t i = 0; i < n; ++i)
+    max_abs = std::max(max_abs, std::max(std::abs(sym[i]), std::abs(num[i])));
+  double const abs_tol = std::max(5e-6, extra_noise);
+  for (std::size_t i = 0; i < n; ++i) {
+    double const mag = std::max(std::abs(sym[i]), std::abs(num[i]));
+    double const tol =
+        std::max(abs_tol, rel_tol * std::max(mag, 1e-4 * max_abs));
+    if (std::abs(gap[i]) > 0.1 * tol)
+      return true;
+  }
+  return false;
+}
+
+// Rounding noise of a difference quotient (about eps * |f| / h) that is not
+// below the tolerance scale means the numerical derivative resolves nothing
+// at that precision. Such a sample is reported unverifiable by the caller
+// instead of being compared against a noise-widened tolerance.
+inline bool noise_dominates(double noise, double const *sym, double const *num,
+                            std::size_t n, double rel_tol) {
+  double max_abs = 0;
+  for (std::size_t i = 0; i < n; ++i)
+    max_abs = std::max(max_abs, std::max(std::abs(sym[i]), std::abs(num[i])));
+  return noise > std::max(5e-6, rel_tol * max_abs);
+}
+
 // ===========================================================================
 // FuzzyDiffBase<Derived, ExprInfoType> — CRTP base for fuzzy expr machines
 //
@@ -263,6 +367,16 @@ public:
       return handle_unexpected(e, "generation");
     }
 
+    m_last_expression.clear();
+    if constexpr (requires { to_string(info.expr); }) {
+      if (m_forced_emitted) {
+        try {
+          m_last_expression = to_string(info.expr);
+        } catch (...) {
+        }
+      }
+    }
+
     auto const &vars = self().get_diff_vars();
     std::vector<std::size_t> indices;
     for (std::size_t i = 0; i < vars.size(); ++i) {
@@ -272,7 +386,7 @@ public:
     }
     if (indices.empty())
       return TestResult::Pass;
-    std::shuffle(indices.begin(), indices.end(), m_rng);
+    fuzzy_detail::portable_shuffle(indices.begin(), indices.end(), m_rng);
     auto const &diff_var = vars[indices[0]];
 
     decltype(self().do_diff(info, diff_var)) d_holder;
@@ -289,12 +403,17 @@ public:
       return TestResult::Fail;
     }
 
+    int const unverified_before = global_unverified();
+    int const kinks_before = global_kink_skips();
     try {
       auto vr = self().verify(info, diff_var, *d_holder);
       if (!vr.passed) {
         self().report_failure(vr.diagnostic, info, &diff_var, &(*d_holder));
         return TestResult::Fail;
       }
+      if (global_unverified() == unverified_before &&
+          global_kink_skips() == kinks_before)
+        ++global_verified();
       return TestResult::Pass;
     } catch (cas_error const &e) {
       return handle_exception(e, "verification");
@@ -313,13 +432,30 @@ public:
   }
 
   ExprInfoType generate_op(std::size_t depth) {
+    // A forced root op lets a test exercise one generator directly; the
+    // rest of the tree stays random.
+    if (!m_forced_op.empty()) {
+      auto name = m_forced_op;
+      m_forced_op.clear();
+      for (auto const &op : m_ops) {
+        if (op.name != name)
+          continue;
+        auto result = op.generate(self(), depth);
+        if (result) {
+          m_forced_emitted = true;
+          m_op_trace.push_back(op.name);
+          record_op(op.name);
+          return *result;
+        }
+        break;
+      }
+    }
+
     std::vector<int> weights;
     weights.reserve(m_ops.size());
     for (auto const &op : m_ops)
       weights.push_back(op.weight);
-    std::discrete_distribution<int> op_dist(weights.begin(), weights.end());
-
-    int first_pick = op_dist(m_rng);
+    int first_pick = weighted_pick(weights, m_rng);
 
     // Try the weighted pick first
     if (m_ops[first_pick].weight > 0) {
@@ -337,7 +473,7 @@ public:
       if (static_cast<int>(i) != first_pick && m_ops[i].weight > 0)
         fallback.push_back(i);
     }
-    std::shuffle(fallback.begin(), fallback.end(), m_rng);
+    fuzzy_detail::portable_shuffle(fallback.begin(), fallback.end(), m_rng);
 
     for (auto idx : fallback) {
       auto result = m_ops[idx].generate(self(), depth);
@@ -367,7 +503,7 @@ public:
   // Utilities
   // -----------------------------------------------------------------------
   int pick_nonzero_scalar() {
-    std::uniform_int_distribution<int> dist(-3, 3);
+    fuzzy_detail::uniform_int<int> dist(-3, 3);
     int v;
     do {
       v = dist(m_rng);
@@ -390,6 +526,7 @@ public:
         dynamic_cast<evaluation_error const *>(&e) ||
         dynamic_cast<invalid_expression_error const *>(&e)) {
       m_skip_reason = phase + ": " + e.what();
+      record_skip(m_op_trace.empty() ? "<leaf>" : m_op_trace.front());
       return TestResult::Skip;
     }
     return handle_unexpected(e, phase);
@@ -413,6 +550,26 @@ public:
   std::string const &skip_reason() const { return m_skip_reason; }
   void clear_op_trace() { m_op_trace.clear(); }
 
+  void force_root_op(std::string name) {
+    m_forced_op = std::move(name);
+    m_forced_emitted = false;
+  }
+
+  // True when the forced op itself produced the root; false when its
+  // generator declined and a random op stood in.
+  bool forced_root_emitted() const { return m_forced_emitted; }
+
+  // The expression of the last run, for checks on what was generated.
+  std::string const &last_expression() const { return m_last_expression; }
+
+  std::vector<std::string> op_names() const {
+    std::vector<std::string> names;
+    names.reserve(m_ops.size());
+    for (auto const &op : m_ops)
+      names.push_back(op.name);
+    return names;
+  }
+
 protected:
   std::mt19937 m_rng;
   unsigned m_seed;
@@ -420,6 +577,9 @@ protected:
   std::vector<OpEntry> m_ops;
   std::vector<std::string> m_op_trace;
   std::string m_skip_reason;
+  std::string m_forced_op;
+  bool m_forced_emitted = false;
+  std::string m_last_expression;
 
 private:
   Derived &self() { return static_cast<Derived &>(*this); }
