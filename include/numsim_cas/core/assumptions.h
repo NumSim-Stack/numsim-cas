@@ -337,8 +337,6 @@ private:
 // in tensor_assume.h.
 class tensor_algebra_assumption_manager {
 public:
-  // Asserted or withdrawn by the user: numeric facts derived from this
-  // tensor (det's positivity, say) must not outlive it.
   tensor_algebra_assumption_manager() = default;
   // attached_ belongs to the manager's place, not its contents.
   tensor_algebra_assumption_manager(tensor_algebra_assumption_manager const &o)
@@ -357,6 +355,8 @@ public:
     return *this;
   }
 
+  // Asserted or withdrawn by the user: numeric facts derived from this
+  // tensor (det's positivity, say) must not outlive it.
   void insert(tensor_algebra_assumption a) {
     set_.insert(a);
     invalidate_dependents();
