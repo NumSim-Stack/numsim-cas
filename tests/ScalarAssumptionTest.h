@@ -1035,4 +1035,80 @@ TEST_F(AssumptionFixture, FoldsAlreadyTakenAreNotUndone) {
   EXPECT_TRUE(is_same<scalar_abs>(abs(z)));
 }
 
+// A copy that is then mutated must not inherit facts derived for the source.
+TEST_F(AssumptionFixture, MutatedCopyDoesNotInheritDerivedFacts) {
+  using namespace numsim::cas;
+  x.assumption(positive{});
+  y.assumption(positive{});
+  z.assumption(positive{});
+
+  auto prod = x * y;
+  ASSERT_TRUE(is_positive(prod));
+  auto neg = prod * make_expression<scalar_constant>(-1);
+  EXPECT_FALSE(is_positive(neg));
+  EXPECT_TRUE(is_negative(neg));
+  EXPECT_EQ(to_string(sign(neg)), "-1");
+
+  auto sum = x + y;
+  ASSERT_TRUE(is_positive(sum));
+  auto diff = sum - z - z - z;
+  EXPECT_FALSE(is_positive(diff));
+  EXPECT_FALSE(is_negative(diff));
+}
+
+TEST_F(AssumptionFixture, ConstructionLeavesTheEpochAlone) {
+  using namespace numsim::cas;
+  auto const before = detail::current_assumption_epoch();
+  auto [p, q] = make_scalar_variable("p", "q");
+  auto [A, B] =
+      make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"B", std::size_t{3}, std::size_t{2}});
+  (void)make_expression<scalar_zero>();
+  (void)make_expression<scalar_one>();
+  (void)make_expression<scalar_constant>(3);
+  (void)make_expression<scalar_constant>(-2.5);
+  (void)make_expression<scalar_constant>(scalar_number{rational_t{1, 2}});
+  (void)make_expression<identity_tensor>(3, 2);
+  (void)make_expression<identity_tensor>(3, 4);
+  (void)make_expression<tensor_zero>(3, 2);
+  (void)make_expression<levi_civita_tensor>(3);
+  (void)make_expression<tensor_to_scalar_zero>();
+  (void)make_expression<tensor_to_scalar_one>();
+  (void)P_sym(3);
+  (void)P_vol(3);
+  (void)P_devi(3);
+  (void)trans(A * B);
+  (void)inv(A + B);
+  (void)(sym(A) + dev(B));
+  (void)(trace(A) * det(B));
+  (void)(sin(p) * q + p * p);
+  (void)diff(p * p * q, p);
+  EXPECT_EQ(detail::current_assumption_epoch(), before);
+  // a user assertion still bumps it
+  p.assumption(positive{});
+  EXPECT_NE(detail::current_assumption_epoch(), before);
+  auto const mid = detail::current_assumption_epoch();
+  A.assumption(positive_definite{});
+  EXPECT_NE(detail::current_assumption_epoch(), mid);
+}
+
+TEST_F(AssumptionFixture, OddRejectedOnSymbolPinnedToZero) {
+  using namespace numsim::cas;
+  x.assumption(nonnegative{}, nonpositive{});
+  EXPECT_THROW(x.assumption(odd{}), invalid_assumption_error);
+  y.assumption(odd{});
+  y.assumption(nonnegative{});
+  EXPECT_THROW(y.assumption(nonpositive{}), invalid_assumption_error);
+}
+
+TEST_F(AssumptionFixture, StaleDerivedFactsAreNotListed) {
+  using namespace numsim::cas;
+  x.assumption(positive{});
+  auto e = x + x * x;
+  ASSERT_TRUE(is_positive(e));
+  ASSERT_FALSE(e.get().assumptions().data().empty());
+  y.assumption(negative{});
+  EXPECT_TRUE(e.get().assumptions().data().empty());
+}
+
 #endif // SCALARASSUMPTIONTEST_H

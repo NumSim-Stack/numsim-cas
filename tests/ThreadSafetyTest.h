@@ -120,6 +120,89 @@ TEST(ThreadSafety, ConcurrentEvaluationWithPerThreadEvaluators) {
   EXPECT_EQ(wrong.load(), 0);
 }
 
+// Copying a node while another thread computes its first hash.
+TEST(ThreadSafety, CopyDuringFirstHash) {
+  auto [x, y, z] = make_scalar_variable("x", "y", "z");
+  auto const build = [&] { return x * y + z; };
+  auto const expected = build().get().hash_value();
+  std::atomic<int> wrong{0};
+  for (int i = 0; i < rounds; ++i) {
+    auto shared = build();
+    std::atomic<bool> go{false};
+    std::thread hasher([&] {
+      while (!go.load())
+        std::this_thread::yield();
+      if (shared.get().hash_value() != expected)
+        wrong.fetch_add(1, std::memory_order_relaxed);
+    });
+    std::thread copier([&] {
+      while (!go.load())
+        std::this_thread::yield();
+      scalar_add const &source = shared.get<scalar_add>();
+      auto copy = make_expression<scalar_add>(source);
+      if (copy.get().hash_value() != expected)
+        wrong.fetch_add(1, std::memory_order_relaxed);
+    });
+    go.store(true);
+    hasher.join();
+    copier.join();
+  }
+  EXPECT_EQ(wrong.load(), 0);
+}
+
+// Constructing unrelated nodes and asserting facts on unrelated symbols
+// must not change what a reader of a shared expression is told.
+TEST(ThreadSafety, QueriesIgnoreUnrelatedConstruction) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  x.assumption(positive{});
+  y.assumption(positive{});
+  std::atomic<bool> stop{false};
+  std::thread builder([&] {
+    while (!stop.load()) {
+      (void)make_expression<identity_tensor>(3, 2);
+      auto [w] = make_scalar_variable("w");
+      w.assumption(positive{});
+    }
+  });
+  int wrong = 0;
+  for (int i = 0; i < 20 * rounds; ++i) {
+    auto e = x * y + x;
+    if (!is_positive(e) || !is_same<scalar_add>(abs(e)))
+      ++wrong;
+  }
+  stop.store(true);
+  builder.join();
+  EXPECT_EQ(wrong, 0);
+}
+
+// Concurrent construction and queries over shared leaves and subtrees.
+TEST(ThreadSafety, ConcurrentConstructionOverSharedSubtrees) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  x.assumption(positive{});
+  auto [A, B] =
+      make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"B", std::size_t{3}, std::size_t{2}});
+  A.assumption(positive_definite{});
+  auto shared = x * y + pow(x, 2) + sin(y);
+  auto sharedT = trans(A) * B + A;
+  std::atomic<int> wrong{0};
+  run_threads(threads, [&](std::size_t) {
+    for (int i = 0; i < rounds; ++i) {
+      auto e = shared + y * make_expression<scalar_constant>(i);
+      auto f = sqrt(shared * shared) - e;
+      (void)is_positive(f);
+      (void)to_string(f);
+      auto T = sharedT + trans(B) * A;
+      (void)is_symmetric(T);
+      (void)diff(f, x);
+      (void)sym(dev(sharedT));
+      if (!is_positive(x + pow(x, 2)))
+        wrong.fetch_add(1, std::memory_order_relaxed);
+    }
+  });
+  EXPECT_EQ(wrong.load(), 0);
+}
+
 } // namespace numsim::cas
 
 #endif // THREADSAFETYTEST_H

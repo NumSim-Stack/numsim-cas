@@ -57,14 +57,14 @@ public:
       std::is_nothrow_constructible_v<base_t, Args...>)
       : base_t(std::forward<Args>(args)...), m_coeff(std::move(data.m_coeff)),
         m_symbol_map(std::move(data.m_symbol_map)) {
-    this->m_hash_value = data.m_hash_value;
+    this->assumptions().reset_derived();
   }
 
   template <typename... Args>
   n_ary_tree(n_ary_tree const &data, Args &&...args)
       : base_t(std::forward<Args>(args)...), m_coeff(data.m_coeff),
         m_symbol_map(data.m_symbol_map) {
-    this->m_hash_value = data.m_hash_value;
+    this->assumptions().reset_derived();
   }
 
   ~n_ary_tree() override = default;
@@ -79,7 +79,11 @@ public:
 
   // Copies carry the source's cached hash; any mutation must drop it or
   // == fast-rejects on the stale value and cancellation silently fails.
-  inline void invalidate_hash() noexcept { this->reset_hash(); }
+  // Facts derived from the old children go with it.
+  inline void invalidate_hash() noexcept {
+    this->reset_hash();
+    this->assumptions().reset_derived();
+  }
 
   // Insert `entry`, combining with any colliding map entry first.
   // After combination, `+` may algebraically simplify to an expression with a
@@ -191,8 +195,12 @@ public:
     return m_symbol_map | std::views::values;
   }
 
-  inline auto set_coeff(expr_holder_t const &expr) noexcept { m_coeff = expr; }
+  inline auto set_coeff(expr_holder_t const &expr) noexcept {
+    m_coeff = expr;
+    this->assumptions().reset_derived();
+  }
   inline auto set_coeff(expr_holder_t &&expr) noexcept {
+    this->assumptions().reset_derived();
     m_coeff = std::move(expr);
   }
 

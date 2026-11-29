@@ -44,9 +44,8 @@ public:
    * re-examined (the assumption set isn't part of the node's structural
    * identity in the current model — it's user-asserted metadata).
    */
-  expression(expression const &data)
-      : m_assumption(data.m_assumption), m_hash_value(data.m_hash_value),
-        m_hash_state(data.published_hash_state()) {
+  expression(expression const &data) : m_assumption(data.m_assumption) {
+    inherit_hash(data);
     m_assumption.attach_to_node();
   }
 
@@ -55,9 +54,8 @@ public:
    * @param data The expression object to move from.
    */
   expression(expression &&data) noexcept
-      : m_assumption(std::move(data.m_assumption)),
-        m_hash_value(data.m_hash_value),
-        m_hash_state(data.published_hash_state()) {
+      : m_assumption(std::move(data.m_assumption)) {
+    inherit_hash(data);
     m_assumption.attach_to_node();
   }
 
@@ -131,11 +129,13 @@ protected:
 private:
   enum : unsigned char { hash_unset = 0, hash_computing = 1, hash_ready = 2 };
   mutable std::atomic<unsigned char> m_hash_state{hash_unset};
-  // a copy inherits a ready hash; one still being computed is recomputed
-  unsigned char published_hash_state() const noexcept {
-    return m_hash_state.load(std::memory_order_acquire) == hash_ready
-               ? hash_ready
-               : hash_unset;
+  // A copy takes the source's hash only once it is published; the value is
+  // never read while another thread may still be writing it.
+  void inherit_hash(expression const &src) noexcept {
+    if (src.m_hash_state.load(std::memory_order_acquire) == hash_ready) {
+      m_hash_value = src.m_hash_value;
+      m_hash_state.store(hash_ready, std::memory_order_relaxed);
+    }
   }
 };
 

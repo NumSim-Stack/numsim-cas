@@ -262,8 +262,7 @@ struct sign_cone {
 // would re-enter the inferred-flag check four times. Here we do it
 // once and read the resulting assumption set directly.
 inline sign_cone make_sign_cone(expression_holder<scalar_expression> const &e) {
-  infer_assumptions(e);
-  auto const &a = e.data()->assumptions();
+  auto const a = infer_assumptions(e);
   return {a.contains(positive{}), a.contains(negative{}),
           a.contains(nonnegative{}), a.contains(nonpositive{})};
 }

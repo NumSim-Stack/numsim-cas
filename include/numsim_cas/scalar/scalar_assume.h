@@ -9,7 +9,10 @@
 namespace numsim::cas {
 
 // Lazy assumption inference (defined in scalar_assumption_propagator.cpp)
-void infer_assumptions(expression_holder<scalar_expression> const &expr);
+// Returns the facts as inferred by this call; unlike the node's own manager
+// the result cannot change under the caller.
+numeric_assumption_manager
+infer_assumptions(expression_holder<scalar_expression> const &expr);
 
 namespace detail {
 // A fact is rejected when it, or anything it implies, contradicts what the
@@ -17,6 +20,8 @@ namespace detail {
 inline char const *contradicting_fact(numeric_assumption_manager const &a,
                                       numeric_assumption const &fact) {
   auto const has = [&](auto tag) { return a.contains(tag); };
+  // an odd integer is never zero
+  bool const has_nonzero = a.contains(nonzero{}) || a.contains(odd{});
   bool implies_positive = false, implies_negative = false;
   bool implies_nonnegative = false, implies_nonpositive = false;
   bool implies_nonzero = false, implies_even = false, implies_odd = false;
@@ -36,7 +41,7 @@ inline char const *contradicting_fact(numeric_assumption_manager const &a,
         else if constexpr (std::is_same_v<F, even>)
           implies_even = true;
         else if constexpr (std::is_same_v<F, odd>)
-          implies_odd = true;
+          implies_odd = implies_nonzero = true;
       },
       fact);
   if (implies_positive && has(negative{}))
@@ -54,9 +59,9 @@ inline char const *contradicting_fact(numeric_assumption_manager const &a,
   // nonnegative together with nonpositive pins the value to zero
   if (implies_nonzero && has(nonnegative{}) && has(nonpositive{}))
     return "nonnegative and nonpositive";
-  if (implies_nonnegative && has(nonpositive{}) && has(nonzero{}))
+  if (implies_nonnegative && has(nonpositive{}) && has_nonzero)
     return "nonpositive and nonzero";
-  if (implies_nonpositive && has(nonnegative{}) && has(nonzero{}))
+  if (implies_nonpositive && has(nonnegative{}) && has_nonzero)
     return "nonnegative and nonzero";
   if (implies_even && has(odd{}))
     return "odd";
@@ -217,48 +222,39 @@ inline void remove_assumption(expression_holder<scalar_expression> const &expr,
 // ── Query helpers ───────────────────────────────────────────────────────
 
 inline bool is_positive(expression_holder<scalar_expression> const &expr) {
-  infer_assumptions(expr);
-  return expr.data()->assumptions().contains(positive{});
+  return infer_assumptions(expr).contains(positive{});
 }
 
 inline bool is_negative(expression_holder<scalar_expression> const &expr) {
-  infer_assumptions(expr);
-  return expr.data()->assumptions().contains(negative{});
+  return infer_assumptions(expr).contains(negative{});
 }
 
 inline bool is_nonnegative(expression_holder<scalar_expression> const &expr) {
-  infer_assumptions(expr);
-  return expr.data()->assumptions().contains(nonnegative{});
+  return infer_assumptions(expr).contains(nonnegative{});
 }
 
 inline bool is_nonpositive(expression_holder<scalar_expression> const &expr) {
-  infer_assumptions(expr);
-  return expr.data()->assumptions().contains(nonpositive{});
+  return infer_assumptions(expr).contains(nonpositive{});
 }
 
 inline bool is_nonzero(expression_holder<scalar_expression> const &expr) {
-  infer_assumptions(expr);
-  return expr.data()->assumptions().contains(nonzero{});
+  return infer_assumptions(expr).contains(nonzero{});
 }
 
 inline bool is_integer(expression_holder<scalar_expression> const &expr) {
-  infer_assumptions(expr);
-  return expr.data()->assumptions().contains(integer{});
+  return infer_assumptions(expr).contains(integer{});
 }
 
 inline bool is_even(expression_holder<scalar_expression> const &expr) {
-  infer_assumptions(expr);
-  return expr.data()->assumptions().contains(even{});
+  return infer_assumptions(expr).contains(even{});
 }
 
 inline bool is_real(expression_holder<scalar_expression> const &expr) {
-  infer_assumptions(expr);
-  return expr.data()->assumptions().contains(real_tag{});
+  return infer_assumptions(expr).contains(real_tag{});
 }
 
 inline bool is_rational(expression_holder<scalar_expression> const &expr) {
-  infer_assumptions(expr);
-  return expr.data()->assumptions().contains(rational{});
+  return infer_assumptions(expr).contains(rational{});
 }
 
 // ── apply_assumption: dispatch for expression_holder::assumption() ──

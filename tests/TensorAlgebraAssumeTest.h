@@ -2024,6 +2024,19 @@ TEST(TensorAlgebraAssume, DerivedDeterminantFactsFollowTheTensor) {
   EXPECT_FALSE(positivity::read(db).contains(nonnegative{}));
 }
 
+// A t2s product copied and then scaled keeps none of the source's facts.
+TEST(TensorAlgebraAssume, MutatedT2sCopyDropsDerivedFacts) {
+  auto [A, B] =
+      make_tensor_variable(std::tuple{"A", 3, 2}, std::tuple{"B", 3, 2});
+  A.assumption(positive_definite{});
+  B.assumption(positive_definite{});
+  auto d = det(A) * det(B);
+  ASSERT_TRUE(positivity::read(d).contains(positive{}));
+  auto flipped = d * make_expression<tensor_to_scalar_scalar_wrapper>(
+                         make_expression<scalar_constant>(-1));
+  EXPECT_FALSE(positivity::read(flipped).contains(positive{}));
+}
+
 } // namespace numsim::cas
 
 #endif // TENSORALGEBRAASSUMETEST_H

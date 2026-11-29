@@ -6,6 +6,7 @@
 #include <numsim_cas/core/core_fwd.h>
 #include <numsim_cas/numsim_cas_type_traits.h>
 #include <numsim_cas/tensor/sequence.h>
+#include <optional>
 #include <set>
 #include <utility>
 #include <variant>
@@ -130,10 +131,16 @@ inline std::uint64_t current_assumption_epoch() noexcept {
 }
 } // namespace detail
 
-// Every numeric_assumption alternative is an empty tag, so a whole fact set
-// is a bitmask. Holding it in two atomic words (asserted facts, and the
-// derived snapshot tagged with the epoch it was derived at) means a reader
-// on a shared node sees a complete set, never a half-updated container.
+// Every numeric_assumption alternative is an empty tag, so a fact set is a
+// bitmask held in atomic words:
+//   facts_      asserted facts, and facts the library established for the
+//               node itself
+//   derived_    (epoch << 16) | mask: facts computed from the children,
+//               published in one store
+//   intrinsic_  the facts never go stale
+// Readers load each word once and work from that copy, so a concurrent
+// re-derivation gives them the earlier or the later state, never a mixture.
+// Asserting or withdrawing facts is not safe against concurrent readers.
 class numeric_assumption_manager {
 public:
   using set_type = std::set<numeric_assumption, numeric_assumption_less>;
@@ -141,22 +148,12 @@ public:
   numeric_assumption_manager() = default;
   // attached_ is a property of the manager's place, not of its contents:
   // copies are scratch until a node claims them.
-  numeric_assumption_manager(numeric_assumption_manager const &o)
-      : facts_(o.facts_.load(std::memory_order_acquire)),
-        derived_(o.derived_.load(std::memory_order_acquire)),
-        intrinsic_(o.intrinsic_.load(std::memory_order_acquire)) {}
-  numeric_assumption_manager(numeric_assumption_manager &&o) noexcept
-      : facts_(o.facts_.load(std::memory_order_acquire)),
-        derived_(o.derived_.load(std::memory_order_acquire)),
-        intrinsic_(o.intrinsic_.load(std::memory_order_acquire)) {}
+  numeric_assumption_manager(numeric_assumption_manager const &o) {
+    store(o.load());
+  }
   numeric_assumption_manager &operator=(numeric_assumption_manager const &o) {
     if (this != &o)
-      assign_from(o);
-    return *this;
-  }
-  numeric_assumption_manager &
-  operator=(numeric_assumption_manager &&o) noexcept {
-    assign_from(o);
+      store(o.load());
     return *this;
   }
 
@@ -176,21 +173,36 @@ public:
     derived_.store(0, std::memory_order_release);
     invalidate_dependents();
   }
-  // A fact derived before the last assertion is no longer believed.
+  // The facts as currently believed: derived ones from an earlier epoch are
+  // not. Queries that fold an expression use infer_assumptions' result
+  // instead, which cannot change under them.
   bool contains(numeric_assumption const &a) const {
-    if (stale(detail::current_assumption_epoch()))
-      return false;
-    return (mask() & bit_of(a)) != 0;
+    return (believed(load(), detail::current_assumption_epoch()) & bit_of(a)) !=
+           0;
   }
-  set_type data() const { return set_from_mask(mask()); }
+  set_type data() const {
+    return set_from_mask(believed(load(), detail::current_assumption_epoch()));
+  }
 
-  // The facts as currently believed, detached from any node: stale derived
-  // ones are dropped rather than re-derived. Domains without a propagator
-  // read through this.
+  // The facts as currently believed, detached from any node.
   numeric_assumption_manager effective() const {
     numeric_assumption_manager m;
-    if (!stale(detail::current_assumption_epoch()))
-      m.facts_.store(mask(), std::memory_order_release);
+    m.facts_.store(believed(load(), detail::current_assumption_epoch()),
+                   std::memory_order_release);
+    return m;
+  }
+
+  // The facts in effect at `epoch`, or none if they were never established or
+  // were derived at another epoch.
+  std::optional<numeric_assumption_manager>
+  established_at(std::uint64_t epoch) const {
+    auto const s = load();
+    if (!s.intrinsic && s.derived == 0)
+      return std::nullopt;
+    if (!s.intrinsic && (s.derived >> mask_width) != epoch)
+      return std::nullopt;
+    numeric_assumption_manager m;
+    m.facts_.store(believed(s, epoch), std::memory_order_release);
     return m;
   }
 
@@ -203,31 +215,41 @@ public:
   // snapshot or the new one.
   void replace_derived(numeric_assumption_manager const &facts,
                        std::uint64_t epoch) {
-    facts_.store(0, std::memory_order_release);
     derived_.store((epoch << mask_width) | facts.mask(),
                    std::memory_order_release);
+  }
+  // Drops every fact: a compound whose children changed has none of its own
+  // until they are derived again.
+  void reset_derived() noexcept {
+    facts_.store(0, std::memory_order_release);
+    derived_.store(0, std::memory_order_release);
+    intrinsic_.store(false, std::memory_order_release);
   }
 
   // inferred(): the facts are established. Intrinsic ones are never
   // re-derived; derived ones go stale when the epoch moves on.
   bool inferred() const noexcept {
-    return intrinsic_.load(std::memory_order_acquire) ||
-           derived_.load(std::memory_order_acquire) != 0;
+    auto const s = load();
+    return s.intrinsic || s.derived != 0;
   }
+  // Pins the facts held right now (derived ones only if still current).
   void set_inferred() noexcept {
-    intrinsic_.store(true, std::memory_order_release);
+    auto const s = load();
+    facts_.store(believed(s, detail::current_assumption_epoch()),
+                 std::memory_order_release);
     derived_.store(0, std::memory_order_release);
+    intrinsic_.store(true, std::memory_order_release);
   }
-  // Facts computed from another node's annotation: they go stale with it.
+
+  // Facts computed from another node's annotation: stamped with the epoch
+  // they were computed at.
   void set_inferred_at(std::uint64_t epoch) noexcept {
+    auto const s = load();
+    auto held = s.facts & mask_bits;
+    if (s.derived != 0 && (s.derived >> mask_width) == epoch)
+      held = s.derived & mask_bits;
     intrinsic_.store(false, std::memory_order_release);
-    derived_.store((epoch << mask_width) | mask(), std::memory_order_release);
-  }
-  bool stale(std::uint64_t now) const noexcept {
-    if (intrinsic_.load(std::memory_order_acquire))
-      return false;
-    auto const w = derived_.load(std::memory_order_acquire);
-    return w != 0 && (w >> mask_width) != now;
+    derived_.store((epoch << mask_width) | held, std::memory_order_release);
   }
 
   // Only managers that live on a node invalidate dependents; scratch
@@ -235,18 +257,39 @@ public:
   void attach_to_node() noexcept { attached_ = true; }
 
 private:
+  struct state {
+    std::uint64_t facts;
+    std::uint64_t derived;
+    bool intrinsic;
+  };
   static constexpr unsigned mask_width = 16;
   static constexpr std::uint64_t mask_bits =
       (std::uint64_t{1} << mask_width) - 1;
   static_assert(std::variant_size_v<numeric_assumption> <= mask_width,
                 "a fact must fit in the published mask");
 
+  state load() const noexcept {
+    return {facts_.load(std::memory_order_acquire),
+            derived_.load(std::memory_order_acquire),
+            intrinsic_.load(std::memory_order_acquire)};
+  }
+  void store(state const &s) noexcept {
+    facts_.store(s.facts, std::memory_order_release);
+    derived_.store(s.derived, std::memory_order_release);
+    intrinsic_.store(s.intrinsic, std::memory_order_release);
+  }
+  // The derived word, when present, is the whole story for a compound; the
+  // facts word then holds only what the eager propagator left there.
+  static std::uint64_t believed(state const &s, std::uint64_t epoch) noexcept {
+    if (s.intrinsic || s.derived == 0)
+      return s.facts;
+    return (s.derived >> mask_width) == epoch ? (s.derived & mask_bits) : 0;
+  }
   static std::uint64_t bit_of(numeric_assumption const &a) noexcept {
     return std::uint64_t{1} << a.index();
   }
   std::uint64_t mask() const noexcept {
-    return facts_.load(std::memory_order_acquire) |
-           (derived_.load(std::memory_order_acquire) & mask_bits);
+    return believed(load(), detail::current_assumption_epoch());
   }
   template <std::size_t... I>
   static void collect(set_type &out, std::uint64_t m,
@@ -263,15 +306,6 @@ private:
         out, m,
         std::make_index_sequence<std::variant_size_v<numeric_assumption>>{});
     return out;
-  }
-  void assign_from(numeric_assumption_manager const &o) noexcept {
-    facts_.store(o.facts_.load(std::memory_order_acquire),
-                 std::memory_order_release);
-    derived_.store(o.derived_.load(std::memory_order_acquire),
-                   std::memory_order_release);
-    intrinsic_.store(o.intrinsic_.load(std::memory_order_acquire),
-                     std::memory_order_release);
-    attached_ = o.attached_;
   }
   void invalidate_dependents() noexcept {
     if (attached_)
@@ -296,18 +330,37 @@ class tensor_algebra_assumption_manager {
 public:
   // Asserted or withdrawn by the user: numeric facts derived from this
   // tensor (det's positivity, say) must not outlive it.
+  tensor_algebra_assumption_manager() = default;
+  // attached_ belongs to the manager's place, not its contents.
+  tensor_algebra_assumption_manager(tensor_algebra_assumption_manager const &o)
+      : set_(o.set_) {}
+  tensor_algebra_assumption_manager(
+      tensor_algebra_assumption_manager &&o) noexcept
+      : set_(std::move(o.set_)) {}
+  tensor_algebra_assumption_manager &
+  operator=(tensor_algebra_assumption_manager const &o) {
+    set_ = o.set_;
+    return *this;
+  }
+  tensor_algebra_assumption_manager &
+  operator=(tensor_algebra_assumption_manager &&o) noexcept {
+    set_ = std::move(o.set_);
+    return *this;
+  }
+
   void insert(tensor_algebra_assumption a) {
     set_.insert(a);
-    detail::assumption_epoch.fetch_add(1, std::memory_order_relaxed);
+    invalidate_dependents();
   }
   void erase(tensor_algebra_assumption const &a) {
     set_.erase(a);
-    detail::assumption_epoch.fetch_add(1, std::memory_order_relaxed);
+    invalidate_dependents();
   }
   void clear() {
     set_.clear();
-    detail::assumption_epoch.fetch_add(1, std::memory_order_relaxed);
+    invalidate_dependents();
   }
+  void attach_to_node() noexcept { attached_ = true; }
 
   // Derived at construction from the operands' own facts; invalidates
   // nothing, since the operands' assertions already did.
@@ -319,7 +372,13 @@ public:
   auto const &data() const { return set_; }
 
 private:
+  void invalidate_dependents() noexcept {
+    if (attached_)
+      detail::assumption_epoch.fetch_add(1, std::memory_order_relaxed);
+  }
+
   std::set<tensor_algebra_assumption, tensor_algebra_assumption_less> set_;
+  bool attached_{false};
 };
 
 // class tensor_space_manager {
