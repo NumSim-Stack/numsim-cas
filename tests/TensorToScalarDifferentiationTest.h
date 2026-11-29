@@ -600,8 +600,8 @@ TEST_F(TensorToScalarDifferentiationTest, TanhOfLargeTraceGradientIsSound) {
   ev.set(Y, std::make_shared<tensor_data<double, 3, 2>>(Y_t));
   sev.set(Y, std::make_shared<tensor_data<double, 3, 2>>(Y_t));
   EXPECT_DOUBLE_EQ(sev.apply(f), 1.0);
-  auto const &g =
-      static_cast<tensor_data<double, 3, 2> const &>(*ev.apply(d)).data();
+  auto grad = ev.apply(d);
+  auto const &g = static_cast<tensor_data<double, 3, 2> const &>(*grad).data();
   const double truth = 4.0 * std::exp(-420.0);
   for (std::size_t i = 0; i < 3; ++i)
     for (std::size_t j = 0; j < 3; ++j)
@@ -612,8 +612,9 @@ TEST_F(TensorToScalarDifferentiationTest, TanhOfLargeTraceGradientIsSound) {
   ev.set(Y, std::make_shared<tensor_data<double, 3, 2>>(Yn));
   sev.set(Y, std::make_shared<tensor_data<double, 3, 2>>(Yn));
   EXPECT_DOUBLE_EQ(sev.apply(f), -1.0);
+  auto grad_neg = ev.apply(d);
   auto const &gn =
-      static_cast<tensor_data<double, 3, 2> const &>(*ev.apply(d)).data();
+      static_cast<tensor_data<double, 3, 2> const &>(*grad_neg).data();
   for (std::size_t i = 0; i < 3; ++i) {
     EXPECT_TRUE(std::isfinite(gn(i, i))) << i;
     EXPECT_GE(gn(i, i), 0.0) << i;
