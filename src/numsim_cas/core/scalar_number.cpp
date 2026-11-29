@@ -332,6 +332,53 @@ std::ostream &operator<<(std::ostream &os, scalar_number const &a) {
 // ─── Comparison ──────────────────────────────────────────────────
 
 namespace {
+// Unsigned 128-bit value as two limbs; the comparisons below must be exact on
+// every platform, so no compiler 128-bit type or intrinsic is used.
+struct u128 {
+  std::uint64_t hi;
+  std::uint64_t lo;
+};
+
+constexpr u128 mul_u64(std::uint64_t a, std::uint64_t b) {
+  const std::uint64_t mask = 0xFFFFFFFFull;
+  const std::uint64_t a0 = a & mask, a1 = a >> 32;
+  const std::uint64_t b0 = b & mask, b1 = b >> 32;
+  const std::uint64_t p00 = a0 * b0, p01 = a0 * b1, p10 = a1 * b0,
+                      p11 = a1 * b1;
+  const std::uint64_t mid = (p00 >> 32) + (p01 & mask) + (p10 & mask);
+  return {p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32),
+          (mid << 32) | (p00 & mask)};
+}
+
+constexpr int cmp_u128(u128 a, u128 b) {
+  if (a.hi != b.hi)
+    return a.hi < b.hi ? -1 : 1;
+  return a.lo < b.lo ? -1 : (a.lo > b.lo ? 1 : 0);
+}
+
+constexpr int bit_length(std::uint64_t v) {
+  int n = 0;
+  while (v != 0) {
+    ++n;
+    v >>= 1;
+  }
+  return n;
+}
+
+// v << k for 0 <= k < 128; the caller guarantees no bit is shifted out.
+constexpr u128 shl_u128(u128 v, int k) {
+  if (k == 0)
+    return v;
+  if (k >= 64)
+    return {v.lo << (k - 64), 0};
+  return {(v.hi << k) | (v.lo >> (64 - k)), v.lo << k};
+}
+
+constexpr std::uint64_t magnitude_u64(std::int64_t v) {
+  return v < 0 ? std::uint64_t{0} - static_cast<std::uint64_t>(v)
+               : static_cast<std::uint64_t>(v);
+}
+
 // Exact three-way comparison of the rational num/den (den > 0) against a
 // double, plus `unordered` for NaN. Promoting to double instead would round,
 // so values sharing a rounded representation would compare equal and equality
@@ -348,47 +395,37 @@ int compare_rational_double(std::int64_t num, std::int64_t den, double d) {
     return sign_rat < sign_dbl ? -1 : 1;
   if (sign_rat == 0)
     return 0;
-
-#if defined(__SIZEOF_INT128__)
-  // |num/den| <= 2^63 (INT64_MIN/1 reaches it), so a strictly larger
-  // magnitude wins outright
-  constexpr double two_pow_63 = 9223372036854775808.0;
-  if (std::fabs(d) > two_pow_63)
+  if (std::isinf(d))
     return sign_rat > 0 ? -1 : 1;
 
+  // |d| = mantissa * 2^shift with an exact 53-bit integer mantissa, so
+  // |num|/den <=> |d| becomes |num| <=> mantissa * den * 2^shift.
   int exponent = 0;
-  const double fraction = std::frexp(d, &exponent);
-  // the 53-bit mantissa as an exact integer, so d == mantissa * 2^shift
-  const auto mantissa = static_cast<__int128>(std::ldexp(fraction, 53));
+  const double fraction = std::frexp(std::fabs(d), &exponent);
+  const auto mantissa = static_cast<std::uint64_t>(std::ldexp(fraction, 53));
   const int shift = exponent - 53;
 
-  const __int128 lhs = num < 0 ? -static_cast<__int128>(num) : num;
-  __int128 rhs = (mantissa < 0 ? -mantissa : mantissa) * den;
-
+  const u128 lhs{0, magnitude_u64(num)};
+  const u128 product = mul_u64(mantissa, static_cast<std::uint64_t>(den));
   int magnitude = 0;
   if (shift >= 0) {
-    // |mantissa| >= 2^52 and |d| <= 2^63 bound the shift by 11 bits, so
-    // rhs stays below 2^127
-    rhs <<= shift;
-    magnitude = lhs < rhs ? -1 : (lhs > rhs ? 1 : 0);
-  } else if (-shift >= 127) {
-    // |d * den| < 1 <= lhs
-    magnitude = 1;
+    // product >= 1, so a shift of 64 or more, or one that drops a bit,
+    // already exceeds any 64-bit |num|
+    if (shift >= 64 || (shift > 0 && (product.hi >> (64 - shift)) != 0)) {
+      magnitude = -1;
+    } else {
+      magnitude = cmp_u128(lhs, shl_u128(product, shift));
+    }
   } else {
+    // product < 2^116, so |num| * 2^k that needs 128 or more bits is larger
     const int k = -shift;
-    const __int128 quotient = rhs >> k;
-    const __int128 remainder = rhs - (quotient << k);
-    magnitude = lhs < quotient   ? -1
-                : lhs > quotient ? 1
-                : remainder != 0 ? -1
-                                 : 0;
+    if (k >= 128 || bit_length(lhs.lo) + k > 128) {
+      magnitude = 1;
+    } else {
+      magnitude = cmp_u128(shl_u128(lhs, k), product);
+    }
   }
   return sign_rat > 0 ? magnitude : -magnitude;
-#else
-  // MSVC: no 128-bit intermediate, so fall back to the rounding comparison
-  const double r = static_cast<double>(num) / static_cast<double>(den);
-  return r < d ? -1 : (r > d ? 1 : 0);
-#endif
 }
 
 // Exact comparison of an int64 or rational against a double.
@@ -452,24 +489,20 @@ bool operator==(scalar_number const &a, scalar_number const &b) {
 }
 
 namespace {
-// Compare two rationals safely against int64 overflow in the
-// cross-multiplication. With both denominators positive (rational_t
-// invariant) the inequality `a.num/a.den < b.num/b.den` is equivalent
-// to `a.num*b.den < b.num*a.den`, but each product can overflow int64
-// for numerator/denominator pairs near 2^63. (#142)
-//
-// __int128 path: GCC/Clang. Exact, no precision loss, single multiply.
-// long-double fallback: MSVC. Correct for the typical small-rational
-// CAS use case (≤ ~2^53 magnitude); loses precision beyond that.
+// a.num/a.den < b.num/b.den (dens positive), compared as exact 128-bit
+// cross products so int64 numerators and denominators near 2^63 cannot
+// overflow.
 bool rat_less(rational_t a, rational_t b) {
-#if defined(__SIZEOF_INT128__)
-  __int128 lhs = static_cast<__int128>(a.num) * b.den;
-  __int128 rhs = static_cast<__int128>(b.num) * a.den;
-  return lhs < rhs;
-#else
-  return static_cast<long double>(a.num) * static_cast<long double>(b.den) <
-         static_cast<long double>(b.num) * static_cast<long double>(a.den);
-#endif
+  const int sa = (a.num > 0) - (a.num < 0);
+  const int sb = (b.num > 0) - (b.num < 0);
+  if (sa != sb)
+    return sa < sb;
+  if (sa == 0)
+    return false;
+  const int magnitude = cmp_u128(
+      mul_u64(magnitude_u64(a.num), static_cast<std::uint64_t>(b.den)),
+      mul_u64(magnitude_u64(b.num), static_cast<std::uint64_t>(a.den)));
+  return sa > 0 ? magnitude < 0 : magnitude > 0;
 }
 } // namespace
 
