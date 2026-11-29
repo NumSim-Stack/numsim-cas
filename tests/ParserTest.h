@@ -327,6 +327,41 @@ TEST(ParserGrammar, OversizedIntegerLiteralsParseAsDouble) {
       { [[maybe_unused]] auto r = parse_scalar("12x34", syms); }, parse_error);
 }
 
+// Digits past int64 are a double only when that double is exactly the literal.
+TEST(ParserGrammar, ExactOversizedIntegerLiteralsAreAccepted) {
+  symbol_table syms;
+  struct Case {
+    char const *text;
+    double value;
+  };
+  const Case cases[] = {
+      {"18446744073709551616", 18446744073709551616.0},
+      {"10000000000000000000", 1e19},
+      {"1180591620717411303424", 1180591620717411303424.0},
+      {"000018446744073709551616", 18446744073709551616.0},
+  };
+  for (auto const &c : cases) {
+    EXPECT_EQ(eval_scalar(parse_scalar(c.text, syms), syms), c.value) << c.text;
+  }
+}
+
+TEST(ParserGrammar, InexactOversizedIntegerLiteralsReportRange) {
+  for (std::string const &src :
+       {std::string("99999999999999999999"), std::string("9223372036854775809"),
+        std::string("18446744073709551617"), std::string(400, '9'),
+        std::string("1e999")}) {
+    symbol_table syms;
+    try {
+      [[maybe_unused]] auto e = parse_scalar(src, syms);
+      ADD_FAILURE() << "expected a parse error for " << src.substr(0, 30);
+    } catch (parse_error const &e) {
+      EXPECT_NE(std::string(e.what()).find("exceeds representable range"),
+                std::string::npos)
+          << src.substr(0, 30) << " -> " << e.what();
+    }
+  }
+}
+
 TEST(ParserGrammar, IdentifierResolvesToScalarVariable) {
   symbol_table syms;
   auto e = parse_scalar("x", syms);

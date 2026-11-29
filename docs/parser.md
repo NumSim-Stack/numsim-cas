@@ -218,8 +218,8 @@ All ten parse against the current registry:
 
 | # | Input | Domain | Notes |
 |---|-------|--------|-------|
-| 1 | `42` | scalar | integer literal |
-| 2 | `3.14` | scalar | decimal literal (locale-independent; no exponent — `1.5e3` is unsupported) |
+| 1 | `42` | scalar | integer literal (past int64 only if exactly a double) |
+| 2 | `3.14` | scalar | decimal literal, optional exponent (`1.5e3`; locale-independent) |
 | 3 | `sin(x)^2 + cos(x)^2` | scalar | implicit scalar `x`; differentiates to 0 |
 | 4 | `a*x^2 + b*x + c` | scalar | four implicit scalars |
 | 5 | `2 ^ 3 ^ 2` | scalar | right-assoc → 512, not 64 |
