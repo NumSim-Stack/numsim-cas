@@ -62,6 +62,16 @@ std::string format_message(std::string_view body, std::string_view source,
     if (line_text.size() > 2 * context) {
       std::size_t begin = caret > context ? caret - context : 0;
       std::size_t end = std::min(line_text.size(), caret + context);
+      // Do not cut a UTF-8 code point in half.
+      auto continuation = [&](std::size_t i) {
+        return (static_cast<unsigned char>(line_text[i]) & 0xC0) == 0x80;
+      };
+      while (begin < caret && continuation(begin)) {
+        ++begin;
+      }
+      while (end < line_text.size() && continuation(end)) {
+        ++end;
+      }
       std::string_view window = line_text.substr(begin, end - begin);
       std::string prefix = begin > 0 ? "..." : "";
       std::string suffix = end < line_text.size() ? "..." : "";

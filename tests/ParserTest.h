@@ -362,6 +362,61 @@ TEST(ParseError, UnknownSymbolErrorCarriesName) {
   EXPECT_NE(std::string(e.what()).find("foo"), std::string::npos);
 }
 
+// A window edge must not split a multi-byte code point.
+TEST(ParseError, WindowKeepsUtf8CodePointsWhole) {
+  std::string src;
+  for (int i = 0; i < 150; ++i) {
+    src += "\xc3\xa9";
+  }
+  auto valid_utf8 = [](std::string const &s) {
+    std::size_t pending = 0;
+    for (unsigned char c : s) {
+      if (pending > 0) {
+        if ((c & 0xC0) != 0x80) {
+          return false;
+        }
+        --pending;
+      } else if ((c & 0xE0) == 0xC0) {
+        pending = 1;
+      } else if ((c & 0xC0) == 0x80) {
+        return false;
+      }
+    }
+    return pending == 0;
+  };
+  for (std::size_t offset = 0; offset <= src.size(); offset += 2) {
+    parse_error e("boom", offset, src);
+    EXPECT_TRUE(valid_utf8(e.what())) << "offset " << offset;
+  }
+  // Odd offsets put the caret mid code point; the snippet must still be whole.
+  for (std::size_t offset = 1; offset < src.size(); offset += 2) {
+    parse_error e("boom", offset, src);
+    EXPECT_TRUE(valid_utf8(e.what())) << "offset " << offset;
+  }
+}
+
+// At the end of input and at the window limits the caret stays on its byte.
+TEST(ParseError, WindowCaretAtEndAndAtTheLimits) {
+  auto caret_col = [](std::string const &what) {
+    auto snippet = what.find("\n  ");
+    auto caret_line = what.find("\n  ", snippet + 1);
+    return what.find('^', caret_line) - caret_line - 3;
+  };
+  // Exactly 120 bytes: not windowed.
+  std::string s120(120, 'x');
+  EXPECT_EQ(caret_col(parse_error("m", 120, s120).what()), 120u);
+  // 121 bytes: windowed; caret at the end sits under the position after the
+  // last window byte.
+  std::string s121(121, 'x');
+  std::string end_what = parse_error("m", 121, s121).what();
+  EXPECT_EQ(end_what.substr(end_what.find("\n  ") + 3, 3), "...");
+  EXPECT_EQ(caret_col(end_what), 63u);
+  // Caret at the start: no leading ellipsis, trailing one.
+  std::string start_what = parse_error("m", 0, s121).what();
+  EXPECT_EQ(caret_col(start_what), 0u);
+  EXPECT_NE(start_what.find("xxx..."), std::string::npos);
+}
+
 // A name with several registered arities must report all of them, not
 // whichever overload was visited first.
 TEST(ParseError, ArityErrorListsEveryExpectedArity) {

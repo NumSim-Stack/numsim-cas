@@ -252,10 +252,10 @@ which itself inherits from `cas_error`. Each carries `position()`,
 
 | Subclass | When fired | Extra fields |
 |----------|-----------|--------------|
-| `lexical_error` | malformed literal: `[0, …]` (1-based index), bracket-list overflow | — |
+| `lexical_error` | malformed literal: `[0, …]` (1-based index), bracket-list overflow, integer or decimal literal out of range | — |
 | `syntax_error` | unexpected token, missing `)` / `}` / `]`, premature EOF, zero rank/dim in tensor decl, duplicate `rank=` / `dim=` keyword, PEGTL `must<>` failure | — |
 | `unknown_function_error` | identifier in call position not in the registry | `name()` |
-| `arity_error` | function called with wrong number of arguments | `function()`, `expected_arity()`, `actual_arity()` |
+| `arity_error` | function called with wrong number of arguments | `function()`, `expected_arity()` (smallest), `expected_arities()` (all registered), `actual_arity()` |
 | `type_mismatch_error` | wrong domain for an operator or function argument (e.g. `sin(A{…})`) | — |
 | `redeclaration_error` | tensor re-declared with mismatched `(rank, dim)` | — |
 | `type_collision_error` | identifier used as both scalar and tensor in either order | — |
