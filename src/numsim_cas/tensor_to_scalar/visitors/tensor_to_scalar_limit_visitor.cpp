@@ -145,6 +145,9 @@ bool tensor_to_scalar_limit_visitor::product_from_above(
     t2s_holder_t const &expr) const {
   auto const &mul = expr.get<tensor_to_scalar_mul>();
   auto factor_stays_positive = [this](t2s_holder_t const &factor) {
+    // the limit variable's side is the target's, whatever it is assumed to be
+    if (m_mode == dependency_mode::exact_match && factor == m_limit_var_t2s)
+      return m_target.target == limit_target::point::zero_plus;
     return is_provably_positive(factor) || zero_from_above(factor);
   };
   if (mul.coeff().is_valid() && !factor_stays_positive(mul.coeff()))

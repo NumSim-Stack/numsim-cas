@@ -799,6 +799,48 @@ TEST(T2sLimit, NeoHookeanCompressionLimit) {
   EXPECT_EQ(result.dir, dir::pos_infinity);
 }
 
+// The limit variable's side of zero is the target's: an assumption that
+// contradicts it must not flip a product factor to "from above".
+TEST(ScalarLimit, ProductFactorSideFollowsTargetNotAssumption) {
+  auto x = make_expression<scalar>("x");
+  x.assumption(positive{});
+  auto p = make_expression<scalar>("p");
+  p.assumption(positive{});
+  scalar_limit_visitor v(x, {pt::zero_minus});
+  auto minus_one = make_scalar_constant(-1);
+  auto bare = v.apply(pow(x, minus_one));
+  EXPECT_EQ(v.apply(pow(p * x, minus_one)).dir, bare.dir);
+  EXPECT_NE(v.apply(pow(p * x, minus_one)).dir, dir::pos_infinity);
+}
+
+TEST(T2sLimit, ProductFactorSideFollowsTargetNotAssumption) {
+  auto F = make_expression<tensor>("F", 3, 2);
+  auto J = trace(F);
+  J.data()->assumptions().insert(positive{});
+  auto p = make_expression<scalar>("p");
+  p.assumption(positive{});
+  auto wp = make_expression<tensor_to_scalar_scalar_wrapper>(p);
+  tensor_to_scalar_limit_visitor v(J, {pt::zero_minus});
+  auto minus_one = make_expression<tensor_to_scalar_scalar_wrapper>(
+      make_scalar_constant(-1));
+  EXPECT_NE(v.apply(pow(wp * J, minus_one)).dir, dir::pos_infinity);
+}
+
+// A power's growth rate depends on its exponent, so a rate is never invented
+// for it: the old fixed polynomial rate is gone on both infinite branches.
+TEST(GrowthRate, PowerOfInfiniteOrZeroBaseHasUnknownRate) {
+  auto x = make_expression<scalar>("x");
+  scalar_limit_visitor to_inf(x, {pt::pos_infinity});
+  auto grown = to_inf.apply(pow(x, make_scalar_constant(3)));
+  ASSERT_EQ(grown.dir, dir::pos_infinity);
+  EXPECT_EQ(grown.rate.rate, gtype::unknown);
+
+  scalar_limit_visitor to_zero(x, {pt::zero_plus});
+  auto blown = to_zero.apply(pow(x, make_scalar_constant(-2)));
+  ASSERT_EQ(blown.dir, dir::pos_infinity);
+  EXPECT_EQ(blown.rate.rate, gtype::unknown);
+}
+
 } // namespace numsim::cas
 
 #endif // LIMITVISITORTEST_H

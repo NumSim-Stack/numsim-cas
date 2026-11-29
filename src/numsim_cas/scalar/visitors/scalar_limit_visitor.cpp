@@ -85,6 +85,9 @@ bool scalar_limit_visitor::zero_from_above(expr_holder_t const &expr) const {
 bool scalar_limit_visitor::product_from_above(expr_holder_t const &expr) const {
   auto const &mul = expr.get<scalar_mul>();
   auto factor_stays_positive = [this](expr_holder_t const &factor) {
+    // the limit variable's side is the target's, whatever it is assumed to be
+    if (factor == m_limit_var)
+      return m_target.target == limit_target::point::zero_plus;
     return is_positive(factor) || zero_from_above(factor);
   };
   if (mul.coeff().is_valid() && !factor_stays_positive(mul.coeff()))
