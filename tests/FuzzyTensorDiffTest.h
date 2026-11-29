@@ -158,7 +158,7 @@ tensor_verify_impl(unsigned seed, std::vector<TensorVarEntry> const &vars,
   // of f = C + g loses precision to cancellation in proportion to |C|, so a
   // term that does not depend on the variable still sets a noise floor.
   double max_fval = 0;
-  auto numdiff = fuzzy_num_diff_ho<DiffRank>(
+  auto [numdiff, fd_gap] = fuzzy_num_diff_ho_checked<DiffRank>(
       [&](auto const &x) {
         var_tmech = x;
         if (var.project)
@@ -188,6 +188,13 @@ tensor_verify_impl(unsigned seed, std::vector<TensorVarEntry> const &vars,
   // The smaller Richardson step sets the worst cancellation floor.
   constexpr double eps = std::numeric_limits<double>::epsilon();
   double const cancellation_noise = eps * max_fval / (1e-4 * 0.5);
+
+  if (noise_dominates(cancellation_noise, sym_ptr, num_ptr, n, 1e-4) ||
+      fd_inconsistent(fd_gap.raw_data(), sym_ptr, num_ptr, n, 1e-4,
+                      cancellation_noise)) {
+    ++global_unverified();
+    return {true, {}};
+  }
 
   auto cmp =
       compare_arrays(sym_ptr, num_ptr, n, 5e-6, 1e-4, cancellation_noise);
@@ -220,7 +227,7 @@ public:
   // --- CRTP hooks ---
 
   TensorExprInfo generate_leaf() {
-    std::uniform_int_distribution<std::size_t> dist(0, m_vars.size() - 1);
+    fuzzy_detail::uniform_int<std::size_t> dist(0, m_vars.size() - 1);
     auto idx = dist(this->m_rng);
     return {m_vars[idx].expr, m_vars[idx].rank, {m_vars[idx].name}};
   }
@@ -266,7 +273,8 @@ public:
     std::vector<int> strategies = {0, 1, 3, 4};
     if (target_rank >= 2)
       strategies.push_back(2);
-    std::shuffle(strategies.begin(), strategies.end(), this->m_rng);
+    fuzzy_detail::portable_shuffle(strategies.begin(), strategies.end(),
+                                   this->m_rng);
 
     for (int s : strategies) {
       auto result = try_rank_strategy(s, target_rank, depth);
@@ -282,7 +290,7 @@ public:
                                             std::size_t n_pick) {
     std::vector<std::size_t> pool(total);
     std::iota(pool.begin(), pool.end(), std::size_t{0});
-    std::shuffle(pool.begin(), pool.end(), this->m_rng);
+    fuzzy_detail::portable_shuffle(pool.begin(), pool.end(), this->m_rng);
     pool.resize(n_pick);
     std::sort(pool.begin(), pool.end());
     return pool;
@@ -291,7 +299,7 @@ public:
   sequence random_permutation(std::size_t rank) {
     std::vector<std::size_t> perm(rank);
     std::iota(perm.begin(), perm.end(), std::size_t{0});
-    std::shuffle(perm.begin(), perm.end(), this->m_rng);
+    fuzzy_detail::portable_shuffle(perm.begin(), perm.end(), this->m_rng);
     sequence s(rank);
     for (std::size_t i = 0; i < rank; ++i)
       s[i] = perm[i];
@@ -366,7 +374,7 @@ private:
           if (lhs.rank == 0 || rhs.rank == 0)
             return std::nullopt;
           std::size_t max_contract = std::min(lhs.rank, rhs.rank);
-          std::uniform_int_distribution<std::size_t> nc_dist(1, max_contract);
+          fuzzy_detail::uniform_int<std::size_t> nc_dist(1, max_contract);
           std::size_t n_contract = nc_dist(m.rng());
           std::size_t result_rank = lhs.rank + rhs.rank - 2 * n_contract;
           if (result_rank > FMAX_RANK || result_rank == 0)
@@ -396,11 +404,12 @@ private:
           sequence lhs_seq(lhs.rank), rhs_seq(rhs.rank);
           std::iota(lhs_seq.begin(), lhs_seq.end(), std::size_t{0});
           std::iota(rhs_seq.begin(), rhs_seq.end(), lhs.rank);
-          std::uniform_int_distribution<int> coin(0, 1);
+          fuzzy_detail::uniform_int<int> coin(0, 1);
           if (coin(m.rng())) {
             std::vector<std::size_t> combined(result_rank);
             std::iota(combined.begin(), combined.end(), std::size_t{0});
-            std::shuffle(combined.begin(), combined.end(), m.rng());
+            fuzzy_detail::portable_shuffle(combined.begin(), combined.end(),
+                                           m.rng());
             for (std::size_t i = 0; i < lhs.rank; ++i)
               lhs_seq[i] = combined[i];
             for (std::size_t i = 0; i < rhs.rank; ++i)
@@ -415,11 +424,13 @@ private:
     this->add_op("otimesu_l", 8,
                  [](FuzzyTensorMachine &m,
                     std::size_t depth) -> std::optional<TensorExprInfo> {
-                   auto lhs = m.generate(depth - 1);
-                   auto rhs = m.generate(depth - 1);
-                   if (lhs.rank != 2 || rhs.rank != 2)
+                   auto lhsr = m.generate_at_rank(2, depth - 1);
+                   auto rhsr = m.generate_at_rank(2, depth - 1);
+                   if (!lhsr || !rhsr)
                      return std::nullopt;
-                   std::uniform_int_distribution<int> coin(0, 1);
+                   auto &lhs = *lhsr;
+                   auto &rhs = *rhsr;
+                   fuzzy_detail::uniform_int<int> coin(0, 1);
                    expression_holder<tensor_expression> expr;
                    if (coin(m.rng()))
                      expr = otimesu(lhs.expr, rhs.expr);
@@ -443,9 +454,10 @@ private:
     this->add_op("trans", 5,
                  [](FuzzyTensorMachine &m,
                     std::size_t depth) -> std::optional<TensorExprInfo> {
-                   auto sub = m.generate(depth - 1);
-                   if (sub.rank != 2)
+                   auto subr = m.generate_at_rank(2, depth - 1);
+                   if (!subr)
                      return std::nullopt;
+                   auto &sub = *subr;
                    auto expr = trans(sub.expr);
                    return TensorExprInfo{expr, 2, sub.used_vars};
                  });
@@ -483,10 +495,12 @@ private:
     this->add_op("tensor_mul", 10,
                  [](FuzzyTensorMachine &m,
                     std::size_t depth) -> std::optional<TensorExprInfo> {
-                   auto lhs = m.generate(depth - 1);
-                   auto rhs = m.generate(depth - 1);
-                   if (lhs.rank != 2 || rhs.rank != 2)
+                   auto lhsr = m.generate_at_rank(2, depth - 1);
+                   auto rhsr = m.generate_at_rank(2, depth - 1);
+                   if (!lhsr || !rhsr)
                      return std::nullopt;
+                   auto &lhs = *lhsr;
+                   auto &rhs = *rhsr;
                    auto expr = lhs.expr * rhs.expr;
                    return TensorExprInfo{
                        expr, 2, Base::merge_vars(lhs.used_vars, rhs.used_vars)};
@@ -495,10 +509,11 @@ private:
     this->add_op("pow", 8,
                  [](FuzzyTensorMachine &m,
                     std::size_t depth) -> std::optional<TensorExprInfo> {
-                   auto sub = m.generate(depth - 1);
-                   if (sub.rank != 2)
+                   auto subr = m.generate_at_rank(2, depth - 1);
+                   if (!subr)
                      return std::nullopt;
-                   std::uniform_int_distribution<int> exp_dist(2, 3);
+                   auto &sub = *subr;
+                   fuzzy_detail::uniform_int<int> exp_dist(2, 3);
                    int exponent = exp_dist(m.rng());
                    auto expr = pow(sub.expr, exponent);
                    return TensorExprInfo{expr, 2, sub.used_vars};
@@ -506,13 +521,18 @@ private:
 
     this->add_op("inv", 5,
                  [](FuzzyTensorMachine &m,
-                    std::size_t depth) -> std::optional<TensorExprInfo> {
-                   auto sub = m.generate(depth - 1);
+                    std::size_t) -> std::optional<TensorExprInfo> {
                    // Rank-2 and rank-4 only (#192 / #248). Rank-4 exercises
                    // the rank-4 Magnus / Minor / MinorMajor paths added in
-                   // #250 + #299.
-                   if (sub.rank != 2 && sub.rank != 4)
+                   // #250 + #299. The operand is drawn as a leaf of that
+                   // rank directly, since composite operands are excluded
+                   // below.
+                   fuzzy_detail::uniform_int<int> rank_pick(0, 1);
+                   auto subr =
+                       m.generate_leaf_at_rank(rank_pick(m.rng()) ? 4 : 2);
+                   if (!subr)
                      return std::nullopt;
+                   auto &sub = *subr;
                    // Conditioning: the random fill in fill_random adds a
                    // diagonal boost specifically for rank-2 / rank-4 leaf
                    // inputs so the inversion is well-conditioned. Composite
@@ -543,17 +563,20 @@ private:
     this->add_op("simple_outer_product", 7,
                  [](FuzzyTensorMachine &m,
                     std::size_t depth) -> std::optional<TensorExprInfo> {
-                   std::uniform_int_distribution<int> nf_dist(2, 3);
+                   fuzzy_detail::uniform_int<int> nf_dist(2, 3);
                    int n_factors = nf_dist(m.rng());
                    std::vector<TensorExprInfo> factors;
                    factors.reserve(n_factors);
                    std::size_t total_rank = 0;
+                   fuzzy_detail::uniform_int<std::size_t> rk_dist(1, 2);
                    for (int i = 0; i < n_factors; ++i) {
-                     auto f = m.generate(depth - 1);
-                     total_rank += f.rank;
+                     auto f = m.generate_at_rank(rk_dist(m.rng()), depth - 1);
+                     if (!f)
+                       return std::nullopt;
+                     total_rank += f->rank;
                      if (total_rank > FMAX_RANK)
                        return std::nullopt;
-                     factors.push_back(std::move(f));
+                     factors.push_back(std::move(*f));
                    }
                    if (total_rank == 0)
                      return std::nullopt;
@@ -570,10 +593,11 @@ private:
     this->add_op("projector", 8,
                  [](FuzzyTensorMachine &m,
                     std::size_t depth) -> std::optional<TensorExprInfo> {
-                   auto sub = m.generate(depth - 1);
-                   if (sub.rank != 2)
+                   auto subr = m.generate_at_rank(2, depth - 1);
+                   if (!subr)
                      return std::nullopt;
-                   std::uniform_int_distribution<int> proj_pick(0, 3);
+                   auto &sub = *subr;
+                   fuzzy_detail::uniform_int<int> proj_pick(0, 3);
                    expression_holder<tensor_expression> proj;
                    switch (proj_pick(m.rng())) {
                    case 0:
@@ -612,7 +636,7 @@ private:
                    if (!var)
                      return std::nullopt;
                    auto arg = sym(var->expr);
-                   std::uniform_int_distribution<int> which(0, 2);
+                   fuzzy_detail::uniform_int<int> which(0, 2);
                    expression_holder<tensor_expression> expr;
                    switch (which(m.rng())) {
                    case 0:
@@ -636,7 +660,7 @@ private:
                    auto var = m.pick_rank2_var();
                    if (!var)
                      return std::nullopt;
-                   std::uniform_int_distribution<std::size_t> idx(0, FDIM - 1);
+                   fuzzy_detail::uniform_int<std::size_t> idx(0, FDIM - 1);
                    auto expr =
                        eigen_decomposition(sym(var->expr)).basis(idx(m.rng()));
                    return TensorExprInfo{expr, 2, {var->name}};
@@ -688,12 +712,14 @@ private:
     this->add_op("identity_tensor", 3,
                  [](FuzzyTensorMachine &m,
                     std::size_t depth) -> std::optional<TensorExprInfo> {
-                   auto sub = m.generate(depth - 1);
-                   if (sub.rank != 2)
+                   auto subr = m.generate_at_rank(2, depth - 1);
+                   if (!subr)
                      return std::nullopt;
+                   auto &sub = *subr;
+                   // I * X folds to X, so the identity is added instead.
                    auto I =
                        make_expression<identity_tensor>(FDIM, std::size_t{2});
-                   return TensorExprInfo{I * sub.expr, 2, sub.used_vars};
+                   return TensorExprInfo{I + sub.expr, 2, sub.used_vars};
                  });
 
     this->add_op("levi_civita", 2,
@@ -718,7 +744,7 @@ private:
     }
     if (candidates.empty())
       return std::nullopt;
-    std::uniform_int_distribution<std::size_t> dist(0, candidates.size() - 1);
+    fuzzy_detail::uniform_int<std::size_t> dist(0, candidates.size() - 1);
     return m_vars[candidates[dist(this->m_rng)]];
   }
 
@@ -733,7 +759,7 @@ private:
     }
     if (candidates.empty())
       return std::nullopt;
-    auto idx = candidates[std::uniform_int_distribution<std::size_t>(
+    auto idx = candidates[fuzzy_detail::uniform_int<std::size_t>(
         0, candidates.size() - 1)(this->m_rng)];
     return TensorExprInfo{
         m_vars[idx].expr, m_vars[idx].rank, {m_vars[idx].name}};
@@ -774,7 +800,7 @@ private:
       std::size_t max_ra = std::min(total - 1, FMAX_RANK);
       if (max_ra < 1)
         return std::nullopt;
-      std::uniform_int_distribution<std::size_t> ra_dist(1, max_ra);
+      fuzzy_detail::uniform_int<std::size_t> ra_dist(1, max_ra);
       std::size_t ra = ra_dist(this->m_rng);
       std::size_t rb = total - ra;
       if (rb > FMAX_RANK || rb == 0)
@@ -801,7 +827,7 @@ private:
       std::size_t max_ra = std::min(target_rank - 1, FMAX_RANK);
       if (max_ra < 1)
         return std::nullopt;
-      std::uniform_int_distribution<std::size_t> ra_dist(1, max_ra);
+      fuzzy_detail::uniform_int<std::size_t> ra_dist(1, max_ra);
       std::size_t ra = ra_dist(this->m_rng);
       std::size_t rb = target_rank - ra;
       if (rb > FMAX_RANK || rb == 0)

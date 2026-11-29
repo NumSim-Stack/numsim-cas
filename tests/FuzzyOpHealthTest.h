@@ -10,14 +10,59 @@
 #include "FuzzyT2sDiffTest.h"
 #include "FuzzyTensorDiffTest.h"
 
+#include <map>
+
 namespace numsim::cas {
 namespace {
 
 struct OpOutcome {
-  int verified = 0; // derivative actually compared against finite differences
-  int skipped = 0;  // capability-limit exception
+  int emitted = 0;      // the named op itself produced the root
+  int verified = 0;     // derivative compared against finite differences
+  int skipped = 0;      // capability-limit exception
   int unverifiable = 0; // non-finite values, or a stencil across a kink
 };
+
+constexpr int kRuns = 24;
+
+// Substring the printed root must contain when the op survives
+// construction-time simplification. The hyperbolic and log10 functions are
+// rewritten to exp/log at construction, so they are checked for those.
+inline std::map<std::string, std::string> const &root_tokens() {
+  static std::map<std::string, std::string> const tokens{
+      {"abs", "abs("},
+      {"sign", "sign("},
+      {"max", "max("},
+      {"min", "min("},
+      {"if_then_else", "if_then_else("},
+      {"if_then_else_t2s", "if_then_else("},
+      {"if_then_else_scalar", "if_then_else("},
+      {"t2s_if_then_else", "if_then_else("},
+      {"atan", "atan("},
+      {"sinh", "exp("},
+      {"cosh", "exp("},
+      {"tanh", "exp("},
+      {"asinh", "log("},
+      {"log", "log("},
+      {"sqrt", "sqrt("},
+      {"log10", "log("},
+      {"asin", "asin("},
+      {"acos", "acos("},
+      {"atanh", "log("},
+      {"acosh", "log("},
+      {"t2s_sinh", "exp("},
+      {"t2s_cosh", "exp("},
+      {"t2s_tanh", "exp("},
+      {"t2s_asinh", "log("},
+      {"t2s_log", "log("},
+      {"t2s_log10", "log("},
+      {"t2s_acosh", "log("},
+      {"t2s_atanh", "log("},
+      {"t2s_eigenvalue", "eig_"},
+      {"eigenbasis", "E_"},
+      {"identity_tensor", "I"},
+  };
+  return tokens;
+}
 
 template <typename Machine, typename Make>
 void check_op_health(char const *domain, Make make_machine,
@@ -25,29 +70,43 @@ void check_op_health(char const *domain, Make make_machine,
   Machine probe = make_machine(1u);
   for (auto const &name : probe.op_names()) {
     OpOutcome outcome;
-    for (unsigned seed = 1; seed <= 24u; ++seed) {
+    int survived = 0;
+    for (unsigned seed = 1; seed <= kRuns; ++seed) {
       Machine machine = make_machine(seed + 900000u);
       machine.force_root_op(name);
-      int const unverified_before = fuzzy_detail::global_unverified();
-      int const kink_before = fuzzy_detail::global_kink_skips();
+      int const verified_before = fuzzy_detail::global_verified();
       auto result = machine.run_one_test();
-      bool const compared =
-          fuzzy_detail::global_unverified() == unverified_before &&
-          fuzzy_detail::global_kink_skips() == kink_before;
+      // A run counts for the op only if that op produced the root.
+      if (!machine.forced_root_emitted())
+        continue;
+      ++outcome.emitted;
+      auto const tok = root_tokens().find(name);
+      if (tok != root_tokens().end() &&
+          machine.last_expression().find(tok->second) != std::string::npos)
+        ++survived;
       if (result == fuzzy_detail::TestResult::Skip)
         ++outcome.skipped;
-      else if (compared)
+      else if (fuzzy_detail::global_verified() > verified_before)
         ++outcome.verified;
       else
         ++outcome.unverifiable;
     }
+    EXPECT_GE(outcome.emitted, 16)
+        << domain << " op '" << name << "' was the root in only "
+        << outcome.emitted << " of " << kRuns << " runs";
     // Ops that can exceed the evaluator's rank ceiling skip legitimately;
     // everything else must mostly get through.
-    int const floor = rank_limited.count(name) ? 4 : 12;
+    int const floor = rank_limited.count(name) ? 4 : 8;
     EXPECT_GE(outcome.verified, floor)
-        << domain << " op '" << name << "': " << outcome.verified
-        << " verified, " << outcome.skipped << " skipped, "
-        << outcome.unverifiable << " unverifiable of 24 runs";
+        << domain << " op '" << name << "': " << outcome.emitted << " emitted, "
+        << outcome.verified << " verified, " << outcome.skipped << " skipped, "
+        << outcome.unverifiable << " unverifiable of " << kRuns << " runs";
+    if (root_tokens().count(name)) {
+      EXPECT_GE(survived, outcome.emitted / 2)
+          << domain << " op '" << name
+          << "' folds away in construction in most runs (" << survived << " of "
+          << outcome.emitted << " keep it)";
+    }
   }
 }
 

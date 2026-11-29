@@ -5,6 +5,7 @@
 // Derives from FuzzyDiffBase via CRTP.
 
 #include "FuzzyDiffBase.h"
+#include <limits>
 
 #include <numsim_cas/scalar/scalar_all.h>
 #include <numsim_cas/scalar/scalar_diff.h>
@@ -49,13 +50,13 @@ public:
   // --- CRTP hooks ---
 
   ScalarExprInfo generate_leaf() {
-    std::uniform_real_distribution<double> coin(0.0, 1.0);
+    fuzzy_detail::uniform_real coin(0.0, 1.0);
     if (coin(this->m_rng) < 0.7) {
-      std::uniform_int_distribution<std::size_t> dist(0, m_vars.size() - 1);
+      fuzzy_detail::uniform_int<std::size_t> dist(0, m_vars.size() - 1);
       auto idx = dist(this->m_rng);
       return {m_vars[idx].expr, {m_vars[idx].name}};
     }
-    std::uniform_real_distribution<double> val_dist(0.5, 2.0);
+    fuzzy_detail::uniform_real val_dist(0.5, 2.0);
     double v = val_dist(this->m_rng);
     return {make_expression<scalar_constant>(v), {}};
   }
@@ -142,7 +143,7 @@ private:
                  [](FuzzyScalarMachine &m,
                     std::size_t depth) -> std::optional<ScalarExprInfo> {
                    auto sub = m.generate(depth - 1);
-                   std::uniform_int_distribution<int> exp_dist(2, 3);
+                   fuzzy_detail::uniform_int<int> exp_dist(2, 3);
                    int exponent = exp_dist(m.rng());
                    auto expr = pow(sub.expr, make_scalar_constant(exponent));
                    return ScalarExprInfo{expr, sub.used_vars, sub.has_kink};
@@ -311,7 +312,7 @@ private:
                    auto lhs = m.generate(depth - 1);
                    auto rhs = m.generate(depth - 1);
                    auto factor = m.generate(depth - 1);
-                   std::uniform_int_distribution<int> which(0, 5);
+                   fuzzy_detail::uniform_int<int> which(0, 5);
                    expression_holder<scalar_expression> cmp;
                    switch (which(m.rng())) {
                    case 0:
@@ -362,7 +363,7 @@ private:
   VerifyResult verify(ScalarExprInfo const &info, ScalarVarEntry const &var,
                       expression_holder<scalar_expression> const &d) {
     std::mt19937 data_rng(this->m_seed + 0x9e3779b9u);
-    std::uniform_real_distribution<double> val_dist(0.5, 2.0);
+    fuzzy_detail::uniform_real val_dist(0.5, 2.0);
 
     scalar_evaluator<double> ev;
     struct VarData {
@@ -419,7 +420,17 @@ private:
       }
     }
 
-    double num_val = (f_plus - f_minus) / (2.0 * h);
+    // Richardson extrapolation of the central difference (error O(h^4)):
+    // a rapidly oscillating argument makes the plain O(h^2) truncation
+    // error exceed the tolerance without the symbolic derivative being wrong.
+    ev.set(var.expr, diff_var_value + 0.5 * h);
+    double const f_plus_half = ev.apply(info.expr);
+    ev.set(var.expr, diff_var_value - 0.5 * h);
+    double const f_minus_half = ev.apply(info.expr);
+    ev.set(var.expr, diff_var_value);
+    double const d_h = (f_plus - f_minus) / (2.0 * h);
+    double const d_half = (f_plus_half - f_minus_half) / h;
+    double const num_val = (4.0 * d_half - d_h) / 3.0;
 
     if (!std::isfinite(num_val)) {
       ++global_unverified();
@@ -436,6 +447,22 @@ private:
 
     constexpr double abs_tol = 1e-6;
     constexpr double rel_tol = 1e-4;
+
+    // Rounding noise of the difference quotient is about eps * |f| / h.
+    // When that alone exceeds what the comparison resolves, the sample
+    // cannot validate the derivative (a term below the ulp of f vanishes),
+    // so it is counted as unverifiable instead of compared.
+    double const f_scale =
+        std::max({std::abs(f_plus), std::abs(f_minus), std::abs(f_plus_half),
+                  std::abs(f_minus_half)});
+    double const rounding_noise =
+        std::numeric_limits<double>::epsilon() * f_scale / (0.5 * h);
+    if (rounding_noise > std::max(abs_tol, rel_tol * mag) ||
+        std::abs(d_h - d_half) > 0.1 * std::max(abs_tol, rel_tol * mag)) {
+      ++global_unverified();
+      return {true, {}};
+    }
+
     double err = std::abs(sym_val - num_val);
 
     if (err > abs_tol && err > rel_tol * mag) {

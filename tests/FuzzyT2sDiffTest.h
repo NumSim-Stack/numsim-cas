@@ -59,10 +59,10 @@ public:
 
   T2sExprInfo generate_leaf() {
     if (m_combined && !m_scalar_vars.empty()) {
-      std::uniform_real_distribution<double> coin(0.0, 1.0);
+      fuzzy_detail::uniform_real coin(0.0, 1.0);
       if (coin(this->m_rng) < 0.2) {
-        std::uniform_int_distribution<std::size_t> dist(
-            0, m_scalar_vars.size() - 1);
+        fuzzy_detail::uniform_int<std::size_t> dist(0,
+                                                    m_scalar_vars.size() - 1);
         auto idx = dist(this->m_rng);
         auto wrapped = make_expression<tensor_to_scalar_scalar_wrapper>(
             m_scalar_vars[idx].expr);
@@ -125,12 +125,12 @@ private:
   }
 
   T2sExprInfo generate_t2s_primitive() {
-    std::uniform_int_distribution<std::size_t> var_dist(
-        0, m_tensor_vars.size() - 1);
+    fuzzy_detail::uniform_int<std::size_t> var_dist(0,
+                                                    m_tensor_vars.size() - 1);
     auto idx = var_dist(this->m_rng);
     auto const &tv = m_tensor_vars[idx];
 
-    std::uniform_int_distribution<int> prim_dist(0, 3);
+    fuzzy_detail::uniform_int<int> prim_dist(0, 3);
     int prim = prim_dist(this->m_rng);
 
     expression_holder<tensor_to_scalar_expression> expr;
@@ -154,8 +154,7 @@ private:
   T2sExprInfo
   pick_random_tensor_var_apply(expression_holder<tensor_to_scalar_expression> (
       *fn)(expression_holder<tensor_expression> const &)) {
-    std::uniform_int_distribution<std::size_t> dist(0,
-                                                    m_tensor_vars.size() - 1);
+    fuzzy_detail::uniform_int<std::size_t> dist(0, m_tensor_vars.size() - 1);
     auto idx = dist(this->m_rng);
     auto const &tv = m_tensor_vars[idx];
     return {fn(tv.expr), {tv.name}};
@@ -189,7 +188,7 @@ private:
     this->add_op(
         "dot_product", 8,
         [](FuzzyT2sMachine &m, std::size_t) -> std::optional<T2sExprInfo> {
-          std::uniform_int_distribution<std::size_t> dist(
+          fuzzy_detail::uniform_int<std::size_t> dist(
               0, m.m_tensor_vars.size() - 1);
           auto i1 = dist(m.rng());
           auto i2 = dist(m.rng());
@@ -242,7 +241,7 @@ private:
                  [](FuzzyT2sMachine &m,
                     std::size_t depth) -> std::optional<T2sExprInfo> {
                    auto sub = m.generate(depth - 1);
-                   std::uniform_int_distribution<int> exp_dist(2, 3);
+                   fuzzy_detail::uniform_int<int> exp_dist(2, 3);
                    int exponent = exp_dist(m.rng());
                    auto expr = pow(sub.expr, exponent);
                    return T2sExprInfo{expr, sub.used_vars};
@@ -267,20 +266,25 @@ private:
     if (m_combined && !m_scalar_vars.empty()) {
       this->add_op(
           "scalar_wrap", 10,
-          [](FuzzyT2sMachine &m, std::size_t) -> std::optional<T2sExprInfo> {
-            std::uniform_int_distribution<std::size_t> dist(
+          [](FuzzyT2sMachine &m,
+             std::size_t depth) -> std::optional<T2sExprInfo> {
+            fuzzy_detail::uniform_int<std::size_t> dist(
                 0, m.m_scalar_vars.size() - 1);
             auto idx = dist(m.rng());
             auto const &sv = m.m_scalar_vars[idx];
             auto wrapped =
                 make_expression<tensor_to_scalar_scalar_wrapper>(sv.expr);
-            return T2sExprInfo{wrapped, {sv.name}};
+            // A lone wrapper depends on no tensor, so nothing would be
+            // differentiated; add a tensor-dependent term.
+            auto sub = m.generate(depth - 1);
+            return T2sExprInfo{wrapped + sub.expr,
+                               Base::merge_vars({sv.name}, sub.used_vars)};
           });
 
       this->add_op("scalar_times_t2s", 8,
                    [](FuzzyT2sMachine &m,
                       std::size_t depth) -> std::optional<T2sExprInfo> {
-                     std::uniform_int_distribution<std::size_t> dist(
+                     fuzzy_detail::uniform_int<std::size_t> dist(
                          0, m.m_scalar_vars.size() - 1);
                      auto idx = dist(m.rng());
                      auto const &sv = m.m_scalar_vars[idx];
@@ -294,7 +298,7 @@ private:
       this->add_op("scalar_plus_t2s", 8,
                    [](FuzzyT2sMachine &m,
                       std::size_t depth) -> std::optional<T2sExprInfo> {
-                     std::uniform_int_distribution<std::size_t> dist(
+                     fuzzy_detail::uniform_int<std::size_t> dist(
                          0, m.m_scalar_vars.size() - 1);
                      auto idx = dist(m.rng());
                      auto const &sv = m.m_scalar_vars[idx];
@@ -380,7 +384,7 @@ private:
     this->add_op("t2s_if_then_else", 5,
                  [](FuzzyT2sMachine &m,
                     std::size_t depth) -> std::optional<T2sExprInfo> {
-                   std::uniform_int_distribution<std::size_t> dist(
+                   fuzzy_detail::uniform_int<std::size_t> dist(
                        0, m.m_tensor_vars.size() - 1);
                    auto const &cond_var = m.m_tensor_vars[dist(m.rng())];
                    auto cond = dot(cond_var.expr) + t2s_one_expr();
@@ -400,10 +404,10 @@ private:
     this->add_op(
         "t2s_eigenvalue", 4,
         [](FuzzyT2sMachine &m, std::size_t) -> std::optional<T2sExprInfo> {
-          std::uniform_int_distribution<std::size_t> dist(
+          fuzzy_detail::uniform_int<std::size_t> dist(
               0, m.m_tensor_vars.size() - 1);
           auto const &tv = m.m_tensor_vars[dist(m.rng())];
-          std::uniform_int_distribution<std::size_t> idx(0, FDIM - 1);
+          fuzzy_detail::uniform_int<std::size_t> idx(0, FDIM - 1);
           auto expr = eigen_decomposition(sym(tv.expr)).value(idx(m.rng()));
           return T2sExprInfo{expr, {tv.name}};
         });
@@ -434,7 +438,7 @@ private:
       tensor_var_data.push_back({tv.name, ptr});
     }
 
-    std::uniform_real_distribution<double> sval_dist(0.5, 2.0);
+    fuzzy_detail::uniform_real sval_dist(0.5, 2.0);
     for (auto const &sv : m_scalar_vars) {
       double value = sval_dist(data_rng);
       t2s_ev.set_scalar(sv.expr, value);
@@ -472,22 +476,32 @@ private:
     auto *grad_ptr = num_gradient.raw_data();
 
     double max_fval = 0;
+    tmech::tensor<double, FDIM, 2> fd_gap;
     for (std::size_t k = 0; k < n_components; ++k) {
       double original = var_ptr[k];
-      var_ptr[k] = original + h;
-      double f_plus = t2s_ev.apply(info.expr);
-      var_ptr[k] = original - h;
-      double f_minus = t2s_ev.apply(info.expr);
+      // Central differences at h and h/2, combined by Richardson
+      // extrapolation (error O(h^4)); the plain O(h^2) truncation error of
+      // a steep expression exceeds the tolerance without any rule being
+      // wrong.
+      double f_at[4];
+      double const steps[4] = {h, -h, 0.5 * h, -0.5 * h};
+      for (int j = 0; j < 4; ++j) {
+        var_ptr[k] = original + steps[j];
+        f_at[j] = t2s_ev.apply(info.expr);
+      }
       var_ptr[k] = original;
 
-      if (!std::isfinite(f_plus) || !std::isfinite(f_minus)) {
-        ++global_unverified();
-        return {true, {}};
+      for (double f : f_at) {
+        if (!std::isfinite(f)) {
+          ++global_unverified();
+          return {true, {}};
+        }
+        max_fval = std::max(max_fval, std::abs(f));
       }
-
-      max_fval =
-          std::max(max_fval, std::max(std::abs(f_plus), std::abs(f_minus)));
-      grad_ptr[k] = (f_plus - f_minus) / (2.0 * h);
+      double const d_h = (f_at[0] - f_at[1]) / (2.0 * h);
+      double const d_half = (f_at[2] - f_at[3]) / h;
+      grad_ptr[k] = (4.0 * d_half - d_h) / 3.0;
+      fd_gap.raw_data()[k] = d_h - d_half;
     }
 
     auto const *sym_ptr = sym_tensor.raw_data();
@@ -497,13 +511,21 @@ private:
     // values loses precision. The noise floor from cancellation is
     // approximately eps * |f| / h.
     constexpr double eps = std::numeric_limits<double>::epsilon();
-    double cancellation_noise = eps * max_fval / h;
+    double cancellation_noise = eps * max_fval / (0.5 * h);
 
     for (std::size_t i = 0; i < n_components; ++i) {
       if (!std::isfinite(sym_ptr[i])) {
         ++global_unverified();
         return {true, {}};
       }
+    }
+
+    if (noise_dominates(cancellation_noise, sym_ptr, num_ptr, n_components,
+                        1e-4) ||
+        fd_inconsistent(fd_gap.raw_data(), sym_ptr, num_ptr, n_components, 1e-4,
+                        cancellation_noise)) {
+      ++global_unverified();
+      return {true, {}};
     }
 
     auto cmp = compare_arrays(sym_ptr, num_ptr, n_components, 5e-6, 1e-4,
