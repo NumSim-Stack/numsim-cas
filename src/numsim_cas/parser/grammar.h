@@ -203,11 +203,11 @@ struct paren_expression
 struct primary : pegtl::sor<number_literal, function_call, tensor_decl,
                             identifier, paren_expression> {};
 
-// ─── Power level (highest precedence): primary ('^' power)? ──────
-// Right-recursive: the `^`'s right operand is `power` itself, NOT
-// `primary`. That makes `2 ^ 3 ^ 2` parse as `2 ^ (3 ^ 2) = 512`.
-// (PEGTL's `list<X, Y>` is left-associative; the right-recursion
-// here is the canonical workaround.)
+// ─── Power level (highest precedence): primary ('^' unary)? ──────
+// Right-recursive through `unary`, which reaches `power` again: that
+// keeps `2 ^ 3 ^ 2` as `2 ^ (3 ^ 2) = 512` while also admitting a
+// signed exponent (`x^-1`). Left operands stay at `primary`, so
+// `-x^2` is still decided at the `unary` level as `-(x^2)`.
 // Each binary operator commits to its right operand: the operator
 // tokens (`+ - * / ^ < <= > >= == !=`) appear nowhere else in the
 // grammar, and nothing above these levels consumes one, so an operator
@@ -217,7 +217,7 @@ struct primary : pegtl::sor<number_literal, function_call, tensor_decl,
 // The right-hand sides are named per operator (a `seq<>` wrapper, so
 // the wrapped rule is still matched as a subrule and its actions fire)
 // purely to carry an operator-specific message in error_messages.h.
-struct power_rhs : pegtl::seq<power> {};
+struct power_rhs : pegtl::seq<unary> {};
 struct power_tail : pegtl::seq<ws, pegtl::if_must<caret_op, ws, power_rhs>> {};
 struct power : pegtl::seq<primary, pegtl::opt<power_tail>> {};
 
