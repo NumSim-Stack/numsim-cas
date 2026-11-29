@@ -73,7 +73,7 @@ try_extract_scalar_number(expression_holder<scalar_expression> const &e) {
 
 template <scalar_expr_holder L, scalar_expr_holder R>
 [[nodiscard]] auto pow(L &&expr_lhs, R &&expr_rhs) {
-  detail::require_valid("pow", expr_lhs, expr_rhs);
+  detail::require_all_valid("pow", expr_lhs, expr_rhs);
 
   if (is_constant_one(expr_lhs)) {
     return get_scalar_one();
@@ -308,7 +308,7 @@ inline comp_reduce flip_fold(comp_reduce r) {
 //   * `from_signs(lhs_cone, rhs_cone)` → comp_reduce.
 template <typename Op, scalar_expr_holder L, scalar_expr_holder R>
 [[nodiscard]] auto make_comparison(L &&lhs, R &&rhs, Op op) {
-  detail::require_valid("comparison", lhs, rhs);
+  detail::require_all_valid("comparison", lhs, rhs);
 
   if (lhs == rhs)
     return op.identity_holds ? get_scalar_one() : get_scalar_zero();
@@ -455,7 +455,7 @@ template <scalar_expr_holder L, scalar_expr_holder R>
 
 template <scalar_expr_holder L, scalar_expr_holder R>
 [[nodiscard]] auto max(L &&lhs, R &&rhs) {
-  detail::require_valid("max", lhs, rhs);
+  detail::require_all_valid("max", lhs, rhs);
   // max(x, x) → x
   if (lhs == rhs)
     return std::forward<L>(lhs);
@@ -481,7 +481,7 @@ template <scalar_expr_holder L, scalar_expr_holder R>
 
 template <scalar_expr_holder L, scalar_expr_holder R>
 [[nodiscard]] auto min(L &&lhs, R &&rhs) {
-  detail::require_valid("min", lhs, rhs);
+  detail::require_all_valid("min", lhs, rhs);
   // min(x, x) → x
   if (lhs == rhs)
     return std::forward<L>(lhs);
@@ -601,7 +601,7 @@ template <scalar_expr_holder Cond, scalar_expr_holder Then,
           scalar_expr_holder Else>
 [[nodiscard]] auto if_then_else(Cond &&cond, Then &&then_expr,
                                 Else &&else_expr) {
-  detail::require_valid("if_then_else", cond, then_expr, else_expr);
+  detail::require_all_valid("if_then_else", cond, then_expr, else_expr);
   // Constant-condition folds
   if (is_same<scalar_zero>(cond))
     return std::forward<Else>(else_expr);
