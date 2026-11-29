@@ -11,6 +11,7 @@
 #include <numsim_cas/tensor/visitors/tensor_evaluator.h>
 
 #include <cmath>
+#include <limits>
 #include <tuple>
 
 // ============================================================================
@@ -267,24 +268,159 @@ TEST_F(ScalarSolveFixture, Solve_RootsSatisfyTheEquation) {
   }
 }
 
-// --- Outcomes ---
+// --- Status ---
 
-TEST_F(ScalarSolveFixture, Solve_OutcomeTellsWhyTheListIsEmpty) {
-  using numsim::cas::solve_outcome;
-  using numsim::cas::solve_with_outcome;
-  EXPECT_EQ(solve_with_outcome(pow(x, _2) + _1, x).outcome,
-            solve_outcome::no_real_solution);
-  EXPECT_EQ(solve_with_outcome(_3 - _3, x).outcome, solve_outcome::all_values);
-  EXPECT_EQ(solve_with_outcome(x + _1, y).outcome, solve_outcome::no_variable);
-  EXPECT_EQ(solve_with_outcome(numsim::cas::sin(x), x).outcome,
-            solve_outcome::unsupported);
+TEST_F(ScalarSolveFixture, Solve_StatusTellsWhyTheListIsEmpty) {
+  using numsim::cas::solve;
+  using numsim::cas::solve_status;
+  EXPECT_EQ(solve(pow(x, _2) + _1, x).status(), solve_status::no_solution);
+  EXPECT_EQ(solve(_3 - _3, x).status(), solve_status::all_values);
+  EXPECT_EQ(solve(x + _1, y).status(), solve_status::independent);
+  EXPECT_EQ(solve(numsim::cas::sin(x), x).status(), solve_status::unsupported);
   EXPECT_EQ(
-      solve_with_outcome(pow(x, numsim::cas::make_scalar_constant(3)) - _1, x)
-          .outcome,
-      solve_outcome::unsupported);
-  auto solved = solve_with_outcome(pow(x, _2) - _4, x);
-  EXPECT_EQ(solved.outcome, solve_outcome::solved);
-  EXPECT_EQ(solved.solutions.size(), 2u);
+      solve(pow(x, numsim::cas::make_scalar_constant(3)) - _1, x).status(),
+      solve_status::unsupported);
+  auto solved = solve(pow(x, _2) - _4, x);
+  EXPECT_EQ(solved.status(), solve_status::solved);
+  EXPECT_EQ(solved.size(), 2u);
+}
+
+// An equation without the unknown has no solution only if what is left is
+// provably nonzero.
+TEST_F(ScalarSolveFixture, Solve_ResidualWithoutTheUnknown) {
+  using numsim::cas::solve;
+  using numsim::cas::solve_status;
+  EXPECT_EQ(solve(_3 + _2, x).status(), solve_status::no_solution);
+  EXPECT_EQ(solve(a, x).status(), solve_status::independent);
+
+  // x cancels in the coefficients: c = 1 makes every x a solution
+  auto cancelled = (x + _1) * (x - _1) - pow(x, _2);
+  EXPECT_EQ(solve(cancelled + c, x).status(), solve_status::independent);
+  EXPECT_EQ(solve(cancelled + _1, x).status(), solve_status::all_values);
+  EXPECT_EQ(solve(cancelled + _3, x).status(), solve_status::no_solution);
+
+  b.assumption(numsim::cas::positive{});
+  EXPECT_EQ(solve(b, x).status(), solve_status::no_solution);
+}
+
+TEST_F(ScalarSolveFixture, Solve_NanResidualIsNotNoSolution) {
+  using numsim::cas::solve;
+  using numsim::cas::solve_status;
+  auto nan = numsim::cas::make_scalar_constant(std::nan(""));
+  EXPECT_EQ(solve(nan, x).status(), solve_status::independent);
+}
+
+TEST_F(ScalarSolveFixture, Solve_NonFiniteCoefficientsAreUnsupported) {
+  using numsim::cas::solve;
+  using numsim::cas::solve_status;
+  auto k = [](double v) { return numsim::cas::make_scalar_constant(v); };
+  auto inf = k(std::numeric_limits<double>::infinity());
+  EXPECT_EQ(solve(pow(x, _2) + inf * x + _1, x).status(),
+            solve_status::unsupported);
+  EXPECT_EQ(solve(x + k(std::nan("")), x).status(), solve_status::unsupported);
+  // finite coefficients whose discriminant overflows
+  EXPECT_EQ(solve(pow(x, _2) + k(1e200) * x + _1, x).status(),
+            solve_status::unsupported);
+}
+
+// An overflowed or undefined residual proves nothing about its sign.
+TEST_F(ScalarSolveFixture, Solve_NonFiniteResidualIsNotProvablyNonzero) {
+  using numsim::cas::solve;
+  using numsim::cas::solve_status;
+  auto k = [](double v) { return numsim::cas::make_scalar_constant(v); };
+  auto inf = k(std::numeric_limits<double>::infinity());
+  EXPECT_EQ(solve(inf, x).status(), solve_status::independent);
+  EXPECT_EQ(solve(-inf, x).status(), solve_status::independent);
+  EXPECT_EQ(solve(k(std::nan("")), x).status(), solve_status::independent);
+}
+
+// --- Conditions ---
+
+TEST_F(ScalarSolveFixture, Solve_LinearNeedsNonzeroLeadingCoefficient) {
+  using numsim::cas::condition_kind;
+  auto r = numsim::cas::solve(a * x + b, x);
+  ASSERT_EQ(r.size(), 1u);
+  auto const &conditions = r.branches()[0].conditions;
+  ASSERT_EQ(conditions.size(), 1u);
+  EXPECT_EQ(conditions[0].kind, condition_kind::nonzero);
+  EXPECT_EQ(conditions[0].expr, a);
+
+  a.assumption(numsim::cas::positive{});
+  auto proven = numsim::cas::solve(a * x + b, x);
+  ASSERT_EQ(proven.size(), 1u);
+  EXPECT_TRUE(proven.branches()[0].conditions.empty());
+  EXPECT_TRUE(
+      numsim::cas::solve(_2 * x - _4, x).branches()[0].conditions.empty());
+}
+
+TEST_F(ScalarSolveFixture, Solve_QuadraticNeedsNonnegativeDiscriminant) {
+  using numsim::cas::condition_kind;
+  auto r = numsim::cas::solve(a * pow(x, _2) + b * x + c, x);
+  ASSERT_EQ(r.size(), 2u);
+  for (auto const &branch : r.branches()) {
+    ASSERT_EQ(branch.conditions.size(), 2u);
+    EXPECT_EQ(branch.conditions[0].kind, condition_kind::nonzero);
+    EXPECT_EQ(branch.conditions[0].expr, a);
+    EXPECT_EQ(branch.conditions[1].kind, condition_kind::nonnegative);
+    EXPECT_EQ(branch.conditions[1].expr, b * b - _4 * a * c);
+  }
+  for (auto const &branch : numsim::cas::solve(pow(x, _2) - _4, x).branches())
+    EXPECT_TRUE(branch.conditions.empty());
+}
+
+// --- Assumptions on the unknown ---
+
+TEST_F(ScalarSolveFixture, Solve_RootsRespectTheSignOfTheUnknown) {
+  using numsim::cas::solve;
+  using numsim::cas::solve_status;
+  numsim::cas::scalar_evaluator<double> ev;
+  auto [p, n] = numsim::cas::make_scalar_variable("p", "n");
+  p.assumption(numsim::cas::positive{});
+  n.assumption(numsim::cas::negative{});
+
+  auto pos = solve(pow(p, _2) - _4, p);
+  ASSERT_EQ(pos.size(), 1u);
+  EXPECT_NEAR(ev.apply(pos[0]), 2.0, 1e-12);
+  EXPECT_TRUE(pos.branches()[0].conditions.empty());
+
+  auto neg = solve(pow(n, _2) - _4, n);
+  ASSERT_EQ(neg.size(), 1u);
+  EXPECT_NEAR(ev.apply(neg[0]), -2.0, 1e-12);
+
+  EXPECT_EQ(solve(p + _3, p).status(), solve_status::no_solution);
+  EXPECT_EQ(solve(p, p).status(), solve_status::no_solution);
+}
+
+TEST_F(ScalarSolveFixture, Solve_UnprovableSignBecomesACondition) {
+  using numsim::cas::condition_kind;
+  auto p = numsim::cas::make_expression<numsim::cas::scalar>("p");
+  p.assumption(numsim::cas::positive{});
+  auto r = numsim::cas::solve(p - a, p);
+  ASSERT_EQ(r.size(), 1u);
+  auto const &conditions = r.branches()[0].conditions;
+  ASSERT_EQ(conditions.size(), 2u);
+  EXPECT_EQ(conditions[0].kind, condition_kind::nonnegative);
+  EXPECT_EQ(conditions[0].expr, a);
+  EXPECT_EQ(conditions[1].kind, condition_kind::nonzero);
+  EXPECT_EQ(conditions[1].expr, a);
+}
+
+TEST_F(ScalarSolveFixture, Solve_InvalidHolderThrows) {
+  using holder = numsim::cas::expression_holder<numsim::cas::scalar_expression>;
+  EXPECT_THROW((void)numsim::cas::solve(holder{}, x),
+               numsim::cas::invalid_expression_error);
+  EXPECT_THROW((void)numsim::cas::solve(x, holder{}),
+               numsim::cas::invalid_expression_error);
+}
+
+TEST(SolveResult, StatusAndBranchesCannotDisagree) {
+  using result = numsim::cas::solve_result<numsim::cas::scalar_expression>;
+  EXPECT_THROW((void)result::solved({}), numsim::cas::internal_error);
+  EXPECT_THROW(
+      (void)result::without_solution(numsim::cas::solve_status::solved),
+      numsim::cas::internal_error);
+  EXPECT_TRUE(
+      result::without_solution(numsim::cas::solve_status::unsupported).empty());
 }
 
 // ============================================================================
@@ -454,6 +590,85 @@ TEST(TensorSolve, VariableNotInEquation) {
 
   auto solutions = numsim::cas::solve(A + B, X);
   EXPECT_TRUE(solutions.empty());
+}
+
+TEST(TensorSolve, StatusTellsWhyTheListIsEmpty) {
+  using numsim::cas::solve_status;
+  auto X = make_expression<tensor>("X", 3, 2);
+  auto A = make_expression<tensor>("A", 3, 2);
+  EXPECT_EQ(numsim::cas::solve(X - A, X).status(), solve_status::solved);
+  EXPECT_EQ(numsim::cas::solve(X - X, X).status(), solve_status::all_values);
+  EXPECT_EQ(numsim::cas::solve(A, X).status(), solve_status::independent);
+  EXPECT_EQ(numsim::cas::solve(X * X - A, X).status(),
+            solve_status::unsupported);
+}
+
+TEST(TensorSolve, SymbolicFactorIsAConditionUnlessProven) {
+  using numsim::cas::condition_kind;
+  auto X = make_expression<tensor>("X", 3, 2);
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto k = make_expression<numsim::cas::scalar>("k");
+  auto r = numsim::cas::solve(k * X - A, X);
+  ASSERT_EQ(r.size(), 1u);
+  ASSERT_EQ(r.branches()[0].conditions.size(), 1u);
+  auto const &condition = r.branches()[0].conditions[0];
+  EXPECT_EQ(condition.kind, condition_kind::nonzero);
+  ASSERT_TRUE(
+      numsim::cas::is_same<numsim::cas::tensor_to_scalar_scalar_wrapper>(
+          condition.expr));
+  EXPECT_EQ(
+      condition.expr.get<numsim::cas::tensor_to_scalar_scalar_wrapper>().expr(),
+      k);
+
+  k.assumption(numsim::cas::positive{});
+  EXPECT_TRUE(
+      numsim::cas::solve(k * X - A, X).branches()[0].conditions.empty());
+}
+
+// diff treats a piecewise condition as constant, so a constant derivative does
+// not make the equation affine.
+TEST(TensorSolve, PiecewiseEquationIsUnsupported) {
+  using namespace numsim::cas;
+  auto X = make_expression<tensor>("X", 2, 2);
+  auto A = make_expression<tensor>("A", 2, 2);
+  auto B = make_expression<tensor>("B", 2, 2);
+  auto zero = make_expression<tensor_zero>(2, 2);
+  for (auto const &e :
+       {if_then_else(trace(X), A, zero), if_then_else(trace(X), A, B),
+        X + if_then_else(trace(X), A, B), if_then_else(trace(X), X - A, X - B)})
+    EXPECT_EQ(solve(e, X).status(), solve_status::unsupported);
+  // a condition that does not involve X is fine
+  EXPECT_EQ(solve(X + if_then_else(trace(A), A, B), X).size(), 1u);
+}
+
+// X cancels out: the constant that remains decides.
+TEST(TensorSolve, CancelledUnknownLeavesTheConstant) {
+  using namespace numsim::cas;
+  auto X = make_expression<tensor>("X", 2, 2);
+  auto A = make_expression<tensor>("A", 2, 2);
+  auto e = 3 * (2 * X - A) - 6 * X;
+  ASSERT_TRUE(contains_expression(e, X));
+  EXPECT_EQ(solve(e, X).status(), solve_status::independent);
+}
+
+TEST(TensorSolve, OrthogonalUnknownNeedsAnOrthogonalSolution) {
+  using numsim::cas::solve_status;
+  auto Q = make_expression<tensor>("Q", 3, 2);
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto R = make_expression<tensor>("R", 3, 2);
+  Q.assumption(numsim::cas::orthogonal{});
+  R.assumption(numsim::cas::orthogonal{});
+  EXPECT_EQ(numsim::cas::solve(Q - A, Q).status(), solve_status::unsupported);
+  EXPECT_EQ(numsim::cas::solve(Q - R, Q).status(), solve_status::solved);
+}
+
+TEST(TensorSolve, InvalidHolderThrows) {
+  auto X = make_expression<tensor>("X", 3, 2);
+  using holder = expression_holder<numsim::cas::tensor_expression>;
+  EXPECT_THROW((void)numsim::cas::solve(holder{}, X),
+               numsim::cas::invalid_expression_error);
+  EXPECT_THROW((void)numsim::cas::solve(X, holder{}),
+               numsim::cas::invalid_expression_error);
 }
 
 #endif // SOLVETEST_H

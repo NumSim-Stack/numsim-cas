@@ -1,8 +1,10 @@
 #ifndef TENSOR_SOLVE_H
 #define TENSOR_SOLVE_H
 
-#include <vector>
+#include <type_traits>
 
+#include <numsim_cas/core/contains_expression.h>
+#include <numsim_cas/core/solve.h>
 #include <numsim_cas/tensor/tensor_expression.h>
 
 namespace numsim::cas {
@@ -13,19 +15,25 @@ public:
 
   tensor_solver(expr_holder_t const &expr, expr_holder_t const &x);
 
-  std::vector<expr_holder_t> solve() const;
+  solve_result<tensor_expression> solve() const;
 
 private:
   expr_holder_t m_expr;
   expr_holder_t m_x;
 };
 
-// Solve tensor equation expr == 0 for X.
-// Returns solutions (empty if not linear or unsolvable).
-// Currently supports: linear equations (degree 1).
-std::vector<expression_holder<tensor_expression>>
-solve(expression_holder<tensor_expression> const &expr,
-      expression_holder<tensor_expression> const &x);
+// Drops the conditions that are provable. A solution that cannot be shown to
+// share an orthogonal unknown's property is undecidable.
+admissibility admit(expression_holder<tensor_expression> const &x,
+                    solve_result<tensor_expression>::branch &branch);
+
+// Solve expr == 0 for X; supports equations linear in X whose derivative is
+// a scalar multiple of the identity.
+solve_result<tensor_expression>
+tag_invoke(detail::solve_fn, std::type_identity<tensor_expression>,
+           std::type_identity<tensor_expression>,
+           expression_holder<tensor_expression> const &expr,
+           expression_holder<tensor_expression> const &x);
 
 } // namespace numsim::cas
 
