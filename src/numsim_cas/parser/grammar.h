@@ -226,7 +226,9 @@ struct power : pegtl::seq<primary, pegtl::opt<power_tail>> {};
 // looser than `^` (so `-x^2 = -(x^2)`). Right-recursive too so
 // `- - x` parses as `-(-x)` (which the construction-time simplifier
 // then folds to x).
-struct unary_minus : pegtl::seq<minus_op, ws, unary> {};
+// '-' commits: no other rule starts with it, so a missing operand is an error.
+struct unary_operand : pegtl::seq<unary> {};
+struct unary_minus : pegtl::if_must<minus_op, ws, unary_operand> {};
 struct unary : pegtl::sor<unary_minus, power> {};
 
 // ─── Multiplicative level: unary (('*'|'/') unary)* ──────────────

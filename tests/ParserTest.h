@@ -389,6 +389,31 @@ TEST(ParserDiagnostics, MissingOperandCaretSitsAfterTheOperator) {
   }
 }
 
+// A unary minus commits too: a missing operand names the '-', and the caret
+// sits after it.
+TEST(ParserDiagnostics, MissingOperandOfUnaryMinusNamesTheMinus) {
+  struct Case {
+    char const *src;
+    std::size_t position;
+  };
+  const Case cases[] = {
+      {"-", 1}, {"x^-", 3}, {"x*-", 3}, {"x - -", 5}, {"x - ", 4}, {"-(-", 3},
+  };
+  for (auto const &c : cases) {
+    symbol_table syms;
+    try {
+      [[maybe_unused]] auto e = parse(c.src, syms);
+      ADD_FAILURE() << "expected a parse error for: " << c.src;
+    } catch (parse_error const &e) {
+      std::string what = e.what();
+      EXPECT_NE(what.find("expected an expression after '-'"),
+                std::string::npos)
+          << c.src << " -> " << what;
+      EXPECT_EQ(e.position(), c.position) << c.src << " -> " << what;
+    }
+  }
+}
+
 // A comma commits to another item, in every comma-separated list.
 TEST(ParserDiagnostics, MissingItemAfterCommaIsReported) {
   struct Case {
@@ -756,6 +781,17 @@ TEST(ParserGrammar, NegativeExponentKeepsRightAssociativity) {
   symbol_table syms;
   EXPECT_DOUBLE_EQ(eval_scalar(parse_scalar("2^-3^2", syms), syms),
                    std::pow(2.0, -9.0));
+}
+
+// A signed exponent still parses with the '^' and '-' commit points.
+TEST(ParserGrammar, CommitPointsKeepSignedExponentsParsing) {
+  symbol_table syms;
+  EXPECT_DOUBLE_EQ(eval_scalar(parse_scalar("2^-3", syms), syms), 0.125);
+  EXPECT_DOUBLE_EQ(eval_scalar(parse_scalar("x^-1", syms), syms, {{"x", 4.0}}),
+                   0.25);
+  EXPECT_DOUBLE_EQ(eval_scalar(parse_scalar("2^-3^2", syms), syms),
+                   std::pow(2.0, -9.0));
+  EXPECT_DOUBLE_EQ(eval_scalar(parse_scalar("2 ^ - 3", syms), syms), 0.125);
 }
 
 TEST(ParserGrammar, UnaryMinusOnTensorMatchesCppNegation) {

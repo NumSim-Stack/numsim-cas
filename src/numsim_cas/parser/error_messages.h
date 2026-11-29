@@ -88,6 +88,10 @@ template <>
 inline constexpr auto error_messages::message<grammar::eq_rhs_ne> =
     "expected an expression after '!='";
 
+template <>
+inline constexpr auto error_messages::message<grammar::unary_operand> =
+    "expected an expression after '-'";
+
 // Parenthesised subexpression: '(' commits.
 template <>
 inline constexpr auto error_messages::message<grammar::paren_close> =
