@@ -408,6 +408,26 @@ TEST(ScalarEval, PowOfSqrtFoldsForOddExponents) {
   }
 }
 
+// From 2^53 up n/2 rounds to an integer double, so pow(x, n/2) would be finite
+// for x < 0 where sqrt(x) is NaN: those exponents keep the nesting.
+TEST(ScalarEval, PowOfSqrtKeepsExponentsBeyondExactHalf) {
+  scalar_evaluator<double> ev;
+  auto x = make_expression<scalar>("x");
+  const std::int64_t limit = std::int64_t{1} << 53;
+  for (std::int64_t n : {limit + 1, limit + 3, std::int64_t{-limit} - 1}) {
+    auto e = pow(sqrt(x), make_expression<scalar_constant>(n));
+    ASSERT_TRUE(is_same<scalar_pow>(e)) << to_string(e);
+    EXPECT_TRUE(is_same<scalar_sqrt>(e.get<scalar_pow>().expr_lhs()))
+        << to_string(e);
+    ev.set(x, -1.0);
+    EXPECT_TRUE(std::isnan(ev.apply(e))) << n;
+  }
+  // the largest odd exponents below 2^53 still fold
+  auto folded = pow(sqrt(x), make_expression<scalar_constant>(limit - 1));
+  EXPECT_FALSE(is_same<scalar_sqrt>(folded.get<scalar_pow>().expr_lhs()))
+      << to_string(folded);
+}
+
 // A symbolic exponent may be fractional at evaluation time, so composing it
 // needs a nonnegative base or exponents known to be integers.
 TEST(ScalarEval, PowOfPowSymbolicExponentsKeepRealDomain) {

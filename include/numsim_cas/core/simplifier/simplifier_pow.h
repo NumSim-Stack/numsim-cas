@@ -42,7 +42,10 @@ bool odd_numeric_exponent(typename Traits::expr_holder_t const &e) {
   if (!v.has_value())
     return false;
   auto const i = pow_integer_exponent(*v);
-  return i.has_value() && (*i % 2 != 0);
+  // n/2 must stay a non-integer double: from 2^53 up it rounds to an integer
+  constexpr std::int64_t half_exact_limit = std::int64_t{1} << 53;
+  return i.has_value() && (*i % 2 != 0) && *i > -half_exact_limit &&
+         *i < half_exact_limit;
 }
 
 template <typename Traits>
