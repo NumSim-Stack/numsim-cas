@@ -9,11 +9,10 @@ on:
   pull_request:
     branches: [ "**" ]
 
-# Supersede in-progress runs for the same ref rather than queueing them.
-# Never on main: merges land in quick succession, and cancelling would
-# leave the intermediate commits with no result of their own.
+# Supersede in-progress runs for the same ref. On main the group is per
+# commit: a shared group would cancel the pending run of an earlier merge.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
