@@ -62,6 +62,16 @@ std::string format_message(std::string_view body, std::string_view source,
     if (line_text.size() > 2 * context) {
       std::size_t begin = caret > context ? caret - context : 0;
       std::size_t end = std::min(line_text.size(), caret + context);
+      // Do not cut a UTF-8 code point in half.
+      auto continuation = [&](std::size_t i) {
+        return (static_cast<unsigned char>(line_text[i]) & 0xC0) == 0x80;
+      };
+      while (begin < caret && continuation(begin)) {
+        ++begin;
+      }
+      while (end < line_text.size() && continuation(end)) {
+        ++end;
+      }
       std::string_view window = line_text.substr(begin, end - begin);
       std::string prefix = begin > 0 ? "..." : "";
       std::string suffix = end < line_text.size() ? "..." : "";
@@ -142,8 +152,9 @@ arity_error::arity_error(std::string function_name,
                          std::vector<std::size_t> expected_arities_,
                          std::size_t actual_arity_, std::size_t byte_offset,
                          std::string_view source)
-    : arity_error(std::move(function_name), normalize(expected_arities_),
-                  actual_arity_, byte_offset, source, normalized_tag{}) {}
+    : arity_error(std::move(function_name),
+                  normalize(std::move(expected_arities_)), actual_arity_,
+                  byte_offset, source, normalized_tag{}) {}
 
 arity_error::arity_error(std::string function_name,
                          std::vector<std::size_t> expected_arities_,
