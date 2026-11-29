@@ -208,11 +208,9 @@ struct primary : pegtl::sor<number_literal, function_call, tensor_decl,
 // keeps `2 ^ 3 ^ 2` as `2 ^ (3 ^ 2) = 512` while also admitting a
 // signed exponent (`x^-1`). Left operands stay at `primary`, so
 // `-x^2` is still decided at the `unary` level as `-(x^2)`.
-// Each binary operator commits to its right operand: the operator
-// tokens (`+ - * / ^ < <= > >= == !=`) appear nowhere else in the
-// grammar, and nothing above these levels consumes one, so an operator
-// followed by no operand can only ever be an error. Committing reports
-// it at the missing operand instead of at end of input.
+// Each binary operator commits to its right operand: nothing above these
+// levels consumes an operator token, so an operator followed by no operand
+// can only be an error, reported at the missing operand.
 //
 // The right-hand sides are named per operator (a `seq<>` wrapper, so
 // the wrapped rule is still matched as a subrule and its actions fire)
