@@ -974,4 +974,35 @@ TEST_F(AssumptionFixture, RelationSetKeepsDistinctOperands) {
   EXPECT_EQ(set.size(), 3u);
 }
 
+// The lazy inference (is_*) must agree with the eager one on sums.
+TEST_F(AssumptionFixture, LazySumRuleMatchesEager) {
+  using namespace numsim::cas;
+  x.assumption(positive{});
+  y.assumption(nonnegative{});
+  EXPECT_TRUE(is_positive(x + y));
+  EXPECT_TRUE(propagate_assumptions(x + y).contains(positive{}));
+
+  z.assumption(negative{});
+  auto w = std::get<0>(make_scalar_variable("w"));
+  w.assumption(nonnegative{});
+  auto radicand = -pow(z, 2) - w;
+  EXPECT_TRUE(is_negative(radicand));
+  EXPECT_FALSE(is_nonnegative(sqrt(radicand)));
+  EXPECT_FALSE(is_real(sqrt(radicand)));
+  EXPECT_TRUE(is_same<scalar_abs>(abs(sqrt(radicand))));
+}
+
+// A negative base has a real power only for an integer exponent.
+TEST_F(AssumptionFixture, NegativeBaseNeedsProvablyIntegerExponent) {
+  using namespace numsim::cas;
+  x.assumption(negative{});
+  y.assumption(real_tag{});
+  z.assumption(integer{});
+  EXPECT_FALSE(is_real(pow(x, y)));
+  EXPECT_TRUE(is_real(pow(x, z)));
+  EXPECT_TRUE(is_real(pow(x, make_expression<scalar_constant>(3))));
+  EXPECT_FALSE(is_real(pow(x, make_expression<scalar_constant>(1.5))));
+  EXPECT_TRUE(is_real(pow(x, make_expression<scalar_constant>(2.0))));
+}
+
 #endif // SCALARASSUMPTIONTEST_H
