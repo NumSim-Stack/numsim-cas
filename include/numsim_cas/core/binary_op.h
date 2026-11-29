@@ -3,6 +3,7 @@
 
 #include <numsim_cas/core/core_fwd.h>
 #include <numsim_cas/core/hash_functions.h>
+#include <numsim_cas/core/require_all_valid.h>
 #include <numsim_cas/numsim_cas_type_traits.h>
 #include <numsim_cas/update_hash.h>
 #include <numsim_cas/utility_func.h>
@@ -50,7 +51,9 @@ public:
   binary_op(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs, Args &&...args)
       : base(std::forward<Args>(args)...),
         m_lhs(std::forward<ExprLHS>(expr_lhs)),
-        m_rhs(std::forward<ExprRHS>(expr_rhs)) {}
+        m_rhs(std::forward<ExprRHS>(expr_rhs)) {
+    detail::require_all_valid("binary operation", m_lhs, m_rhs);
+  }
 
   /**
    * @brief Move constructor.

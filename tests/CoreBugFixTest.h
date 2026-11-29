@@ -1710,6 +1710,53 @@ TEST(PowDivisionConfusion, SignPullOutCanonicalizesNestedBase) {
   EXPECT_EQ(to_string(pow(-pow(x, 2.0), 2.0) - pow(x, 4.0)), "0");
 }
 
+// Every factory and node rejects a null operand instead of dereferencing it
+// or building a node around it.
+TEST(InvalidOperand, FactoriesAndNodesRejectNullHolders) {
+  expression_holder<scalar_expression> s;
+  expression_holder<tensor_expression> t;
+  expression_holder<tensor_to_scalar_expression> u;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto trA = trace(A);
+#define EXPECT_REJECTED(...)                                                   \
+  EXPECT_THROW((void)(__VA_ARGS__), invalid_expression_error)
+  EXPECT_REJECTED(abs(s));
+  EXPECT_REJECTED(sign(s));
+  EXPECT_REJECTED(sin(s));
+  EXPECT_REJECTED(cos(s));
+  EXPECT_REJECTED(tan(s));
+  EXPECT_REJECTED(asin(s));
+  EXPECT_REJECTED(acos(s));
+  EXPECT_REJECTED(atan(s));
+  EXPECT_REJECTED(sinh(s));
+  EXPECT_REJECTED(cosh(s));
+  EXPECT_REJECTED(exp(s));
+  EXPECT_REJECTED(log(s));
+  EXPECT_REJECTED(log10(s));
+  EXPECT_REJECTED(sqrt(s));
+  EXPECT_REJECTED(make_expression<scalar_named_expression>("f", s));
+  EXPECT_REJECTED(exp(u));
+  EXPECT_REJECTED(log(u));
+  EXPECT_REJECTED(sqrt(u));
+  EXPECT_REJECTED(trace(t));
+  EXPECT_REJECTED(norm(t));
+  EXPECT_REJECTED(pow(A, s));
+  EXPECT_REJECTED(make_expression<tensor_to_scalar_scalar_wrapper>(s));
+  EXPECT_REJECTED(s * A);
+  EXPECT_REJECTED(A * s);
+  EXPECT_REJECTED(x * t);
+  EXPECT_REJECTED(t * x);
+  EXPECT_REJECTED(u * A);
+  EXPECT_REJECTED(A * u);
+  EXPECT_REJECTED(trA * t);
+  // A fold must not hide the invalid operand.
+  auto zero = make_expression<tensor_zero>(3, 2);
+  EXPECT_REJECTED(zero * s);
+  EXPECT_REJECTED(zero * u);
+#undef EXPECT_REJECTED
+}
+
 // Every error the library raises derives from cas_error, index sequences
 // included.
 TEST(IndexSequenceIdentity, ErrorsDeriveFromCasError) {

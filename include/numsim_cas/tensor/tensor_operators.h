@@ -281,6 +281,7 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<scalar_expression>>
 inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
                                                        R &&rhs) {
+  detail::require_all_valid("tensor operator*", lhs, rhs);
   if (is_same<tensor_zero>(lhs) ||
       (is_same<scalar_zero>(rhs) ||
        (is_same<scalar_constant>(rhs) &&
@@ -314,6 +315,7 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<tensor_expression>>
 inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
                                                        R &&rhs) {
+  detail::require_all_valid("tensor operator*", lhs, rhs);
   if (is_same<tensor_zero>(rhs) ||
       (is_same<scalar_zero>(lhs) ||
        (is_same<scalar_constant>(lhs) &&
@@ -355,6 +357,7 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<tensor_to_scalar_expression>>
 inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
                                                        R &&rhs) {
+  detail::require_all_valid("tensor operator*", lhs, rhs);
   if (is_same<tensor_zero>(lhs) || is_same<tensor_to_scalar_zero>(rhs)) {
     return make_expression<tensor_zero>(lhs.get().dim(), lhs.get().rank());
   }

@@ -178,6 +178,7 @@ template <scalar_expr_holder E> [[nodiscard]] auto exp(E &&e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto abs(E &&e) {
+  detail::require_all_valid("abs", e);
   if (auto r = scalar_rules::try_abs_nonneg(e))
     return *r;
   if (auto r = scalar_rules::try_abs_nonpos(e))
@@ -198,6 +199,7 @@ template <scalar_expr_holder E> [[nodiscard]] auto sqrt(E &&e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto sign(E &&e) {
+  detail::require_all_valid("sign", e);
   if (auto r = scalar_rules::try_sign_zero(e))
     return *r;
   if (auto r = scalar_rules::try_sign_positive(e))
