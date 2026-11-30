@@ -57,7 +57,6 @@ public:
       std::is_nothrow_constructible_v<base_t, Args...>)
       : base_t(std::forward<Args>(args)...), m_coeff(std::move(data.m_coeff)),
         m_symbol_map(std::move(data.m_symbol_map)) {
-    this->m_hash_value = data.m_hash_value;
     this->assumptions().reset_derived();
   }
 
@@ -65,7 +64,6 @@ public:
   n_ary_tree(n_ary_tree const &data, Args &&...args)
       : base_t(std::forward<Args>(args)...), m_coeff(data.m_coeff),
         m_symbol_map(data.m_symbol_map) {
-    this->m_hash_value = data.m_hash_value;
     this->assumptions().reset_derived();
   }
 
@@ -83,7 +81,7 @@ public:
   // == fast-rejects on the stale value and cancellation silently fails.
   // Facts derived from the old children go with it.
   inline void invalidate_hash() noexcept {
-    this->m_hash_value = 0;
+    this->reset_hash();
     this->assumptions().reset_derived();
   }
 
