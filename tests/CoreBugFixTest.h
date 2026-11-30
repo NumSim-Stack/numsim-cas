@@ -1849,6 +1849,107 @@ TEST(PowDivisionConfusion, SignPullOutCanonicalizesNestedBase) {
   EXPECT_EQ(to_string(pow(-pow(x, 2.0), 2.0) - pow(x, 4.0)), "0");
 }
 
+// Every factory rejects a null operand instead of dereferencing it or building
+// a node around it.
+TEST(InvalidOperand, FactoriesRejectNullHolders) {
+  expression_holder<scalar_expression> s;
+  expression_holder<tensor_expression> t;
+  expression_holder<tensor_to_scalar_expression> u;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto trA = trace(A);
+#define EXPECT_REJECTED(...)                                                   \
+  EXPECT_THROW((void)(__VA_ARGS__), invalid_expression_error)
+  EXPECT_REJECTED(abs(s));
+  EXPECT_REJECTED(sign(s));
+  EXPECT_REJECTED(sin(s));
+  EXPECT_REJECTED(cos(s));
+  EXPECT_REJECTED(tan(s));
+  EXPECT_REJECTED(asin(s));
+  EXPECT_REJECTED(acos(s));
+  EXPECT_REJECTED(atan(s));
+  EXPECT_REJECTED(sinh(s));
+  EXPECT_REJECTED(cosh(s));
+  EXPECT_REJECTED(exp(s));
+  EXPECT_REJECTED(log(s));
+  EXPECT_REJECTED(log10(s));
+  EXPECT_REJECTED(sqrt(s));
+  EXPECT_REJECTED(make_scalar_named_expression("f", s));
+  EXPECT_REJECTED(exp(u));
+  EXPECT_REJECTED(log(u));
+  EXPECT_REJECTED(sqrt(u));
+  EXPECT_REJECTED(trace(t));
+  EXPECT_REJECTED(norm(t));
+  EXPECT_REJECTED(pow(A, s));
+  EXPECT_REJECTED(s * A);
+  EXPECT_REJECTED(A * s);
+  EXPECT_REJECTED(x * t);
+  EXPECT_REJECTED(t * x);
+  EXPECT_REJECTED(u * A);
+  EXPECT_REJECTED(A * u);
+  EXPECT_REJECTED(trA * t);
+  EXPECT_REJECTED(s * trA);
+  EXPECT_REJECTED(trA * s);
+  EXPECT_REJECTED(s / trA);
+  EXPECT_REJECTED(trA / s);
+  EXPECT_REJECTED(s + trA);
+  EXPECT_REJECTED(trA + s);
+  EXPECT_REJECTED(s - trA);
+  EXPECT_REJECTED(trA - s);
+  EXPECT_REJECTED(s * u);
+  EXPECT_REJECTED(u * s);
+  EXPECT_REJECTED(pow(trA, s));
+  EXPECT_REJECTED(pow(u, s));
+  EXPECT_REJECTED(pow(u, 2));
+  // A fold must not hide the invalid operand.
+  auto zero = make_expression<tensor_zero>(3, 2);
+  auto s_zero = get_scalar_zero();
+  auto one = get_scalar_one();
+  auto t2s_zero = make_expression<tensor_to_scalar_zero>();
+  auto t2s_one = make_expression<tensor_to_scalar_one>();
+  EXPECT_REJECTED(zero * s);
+  EXPECT_REJECTED(zero * u);
+  EXPECT_REJECTED(zero / s);
+  EXPECT_REJECTED(zero / u);
+  EXPECT_REJECTED(t / one);
+  EXPECT_REJECTED(t / t2s_one);
+  EXPECT_REJECTED(A / u);
+  EXPECT_REJECTED(s_zero * s);
+  EXPECT_REJECTED(s_zero / s);
+  EXPECT_REJECTED(s_zero + s);
+  EXPECT_REJECTED(one * s);
+  EXPECT_REJECTED(s / one);
+  EXPECT_REJECTED(t2s_zero * s);
+  EXPECT_REJECTED(t2s_zero * u);
+  EXPECT_REJECTED(t2s_zero + u);
+  EXPECT_REJECTED(t2s_one * s);
+  EXPECT_REJECTED(t2s_one * u);
+  EXPECT_REJECTED(pow(u, t2s_zero));
+  EXPECT_REJECTED(pow(u, t2s_one));
+  EXPECT_REJECTED(pow(t2s_one, u));
+  EXPECT_REJECTED(pow(t2s_one, s));
+#undef EXPECT_REJECTED
+}
+
+// Every error the library raises derives from cas_error, index sequences
+// included.
+TEST(IndexSequenceIdentity, ErrorsDeriveFromCasError) {
+  EXPECT_THROW((void)sequence{0}, invalid_expression_error);
+  sequence s{1, 2, 3};
+  EXPECT_THROW((void)split(s, 4), invalid_expression_error);
+  std::vector<std::size_t> sizes{1, 1};
+  EXPECT_THROW((void)split_many(s, sizes), invalid_expression_error);
+  std::vector<sequence::index_t> short_perm{0, 1};
+  EXPECT_THROW((void)permute(s, short_perm), invalid_expression_error);
+  std::vector<sequence::index_t> big_perm{0, 1, 5};
+  EXPECT_THROW((void)permute(s, big_perm), invalid_expression_error);
+  std::vector<std::size_t> out_of_range{0, 1, 5};
+  EXPECT_THROW((void)invert_perm(out_of_range), invalid_expression_error);
+  std::vector<std::size_t> duplicate{0, 0, 1};
+  EXPECT_THROW((void)invert_perm(duplicate), invalid_expression_error);
+  EXPECT_NO_THROW((void)invert_perm(std::vector<std::size_t>{2, 0, 1}));
+}
+
 // #342 — permute_indices_wrapper identity must include the permutation.
 TEST(IndexSequenceIdentity, PermutationsDistinguish) {
   auto [T] = make_tensor_variable(std::tuple{"T", 3, 3});
