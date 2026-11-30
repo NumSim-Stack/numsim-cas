@@ -8,6 +8,7 @@
 #include <numsim_cas/core/any_number.h>
 #include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/core/domain_traits.h>
+#include <numsim_cas/core/exact_literals.h>
 #include <numsim_cas/core/solve_result.h>
 #include <numsim_cas/core/tag_invoke.h>
 
@@ -42,6 +43,10 @@ solve_status residual_status(expression_holder<ExprBase> const &residual) {
 // `admit`, which matches a branch against the unknown's assumptions, are found
 // by ADL and come with the domain's solve header, as does is_provably_nonzero
 // for the domain of the conditions.
+//
+// Double literals are read as exact decimals. If one does not fit, or exact
+// arithmetic overflows, nothing is proven: conditions stay on the branches, and
+// any other outcome, or a result that rounding may have made, is unsupported.
 struct solve_fn {
   template <class ExprBase, class ArgBase>
   requires tag_invocable<
@@ -61,8 +66,25 @@ struct solve_fn {
     if (any_number(expr, is_non_finite))
       return result::without_solution(solve_status::unsupported);
 
+    exactness_scope const scope;
+    auto const equation = with_exact_literals(expr);
+    auto const unknown = with_exact_literals(x);
+    bool const exact_equation = !any_number(equation, is_inexact);
+    auto const is_exact = [&] { return exact_equation && !scope.lost(); };
+    // written so that a NaN is not reliable
+    auto const is_reliable = [&] {
+      return is_exact() || scope.error_growth() <= 1e6;
+    };
+
+    if (!contains_expression(equation, unknown))
+      return result::without_solution(is_exact() ? residual_status(equation)
+                                                 : solve_status::unsupported);
+
     result found = tag_invoke(*this, std::type_identity<ExprBase>{},
-                              std::type_identity<ArgBase>{}, expr, x);
+                              std::type_identity<ArgBase>{}, equation, unknown);
+    if (!is_exact() &&
+        (found.status() != solve_status::solved || !is_reliable()))
+      return result::without_solution(solve_status::unsupported);
     if (found.status() != solve_status::solved)
       return found;
 
@@ -75,7 +97,7 @@ struct solve_fn {
       for (auto const &c : branch.conditions)
         exhaustive &=
             c.kind != condition_kind::nonzero || is_provably_nonzero(c.expr);
-      switch (admit(x, branch)) {
+      switch (admit(unknown, branch, is_exact())) {
       case admissibility::admissible:
         kept.push_back(std::move(branch));
         break;

@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <limits>
 #include <ranges>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 
@@ -22,57 +23,56 @@ polynomial_solver::polynomial_solver(expr_holder_t const &expr,
                                      expr_holder_t const &x)
     : m_expr(expr), m_x(x) {}
 
-void polynomial_solver::merge_into(rounded_map &pm, long long degree,
-                                   rounded_expr const &coeff) {
+void polynomial_solver::merge_into(poly_map &pm, long long degree,
+                                   expr_holder_t const &coeff) {
   auto it = pm.find(degree);
   if (it == pm.end()) {
     pm.emplace(degree, coeff);
   } else {
-    it->second = add(it->second, coeff);
+    it->second = it->second + coeff;
   }
 }
 
-polynomial_solver::rounded_map
-polynomial_solver::negate_poly(rounded_map const &pm) {
-  rounded_map result;
+polynomial_solver::poly_map polynomial_solver::negate_poly(poly_map const &pm) {
+  poly_map result;
   for (auto const &[deg, coeff] : pm) {
-    result.emplace(deg, negate(coeff));
+    result.emplace(deg, -coeff);
   }
   return result;
 }
 
-std::optional<polynomial_solver::rounded_map>
-polynomial_solver::multiply_poly(rounded_map const &a, rounded_map const &b) {
-  rounded_map result;
+std::optional<polynomial_solver::poly_map>
+polynomial_solver::multiply_poly(poly_map const &a, poly_map const &b) {
+  poly_map result;
   for (auto const &[da, ca] : a) {
     for (auto const &[db, cb] : b) {
       if (da > std::numeric_limits<long long>::max() - db)
         return std::nullopt;
-      merge_into(result, da + db, multiply(ca, cb));
+      merge_into(result, da + db, ca * cb);
     }
   }
   return result;
 }
 
-polynomial_solver::rounded_map
-polynomial_solver::add_poly(rounded_map const &a, rounded_map const &b) {
-  rounded_map result = a;
+polynomial_solver::poly_map polynomial_solver::add_poly(poly_map const &a,
+                                                        poly_map const &b) {
+  poly_map result = a;
   for (auto const &[deg, coeff] : b) {
     merge_into(result, deg, coeff);
   }
   return result;
 }
 
-std::optional<polynomial_solver::rounded_map>
+std::optional<polynomial_solver::poly_map>
 polynomial_solver::classify_term(expr_holder_t const &expr) const {
   // If expr doesn't contain x, it's a degree-0 constant.
   if (!contains_expression(expr, m_x)) {
-    return rounded_map{{0, {expr}}};
+    return poly_map{{0, expr}};
   }
 
   // If expr IS x, it's degree 1 with coefficient 1.
   if (expr == m_x) {
-    return rounded_map{{1, {get_scalar_one()}}};
+    return poly_map{{1, get_scalar_one()}};
   }
 
   // pow(base, exp)
@@ -85,7 +85,7 @@ polynomial_solver::classify_term(expr_holder_t const &expr) const {
     if (base == m_x) {
       auto n = try_int_constant(exp);
       if (n && *n >= 0) {
-        return rounded_map{{*n, {get_scalar_one()}}};
+        return poly_map{{*n, get_scalar_one()}};
       }
     }
     // pow(f(x), n) where f(x) is not just x: not supported
@@ -104,10 +104,9 @@ polynomial_solver::classify_term(expr_holder_t const &expr) const {
   // scalar_add: coeff + sum of children
   if (is_same<scalar_add>(expr)) {
     auto const &add = expr.get<scalar_add>();
-    rounded_map result;
+    poly_map result;
 
-    // The terms of a sum are already combined, so adding up those without x
-    // loses nothing and needs no bound.
+    // the terms of a sum are already combined
     auto constant = add.coeff().is_valid() ? add.coeff() : get_scalar_zero();
     for (auto const &child : add.symbol_map() | std::views::values) {
       if (!contains_expression(child, m_x)) {
@@ -129,11 +128,11 @@ polynomial_solver::classify_term(expr_holder_t const &expr) const {
     auto const &mul = expr.get<scalar_mul>();
 
     // Start with the numeric coefficient
-    rounded_map result;
+    poly_map result;
     if (mul.coeff().is_valid()) {
-      result.emplace(0, rounded_expr{mul.coeff()});
+      result.emplace(0, mul.coeff());
     } else {
-      result.emplace(0, rounded_expr{get_scalar_one()});
+      result.emplace(0, get_scalar_one());
     }
 
     // Multiply by each child's polynomial map
@@ -162,13 +161,7 @@ polynomial_solver::classify_term(expr_holder_t const &expr) const {
 
 std::optional<polynomial_solver::poly_map>
 polynomial_solver::polynomial_coefficients() const {
-  auto const terms = classify_term(m_expr);
-  if (!terms)
-    return std::nullopt;
-  poly_map coeffs;
-  for (auto const &[degree, coeff] : *terms)
-    coeffs.emplace(degree, coeff.expr);
-  return coeffs;
+  return classify_term(m_expr);
 }
 
 namespace {
@@ -179,74 +172,89 @@ bool is_zero(scalar_holder_t const &e) {
   return domain_traits<scalar_expression>::try_numeric(e) == scalar_number{0};
 }
 
-std::optional<int> known_sign(scalar_holder_t const &e);
-
-// Sign of a product: every factor must be known.
-std::optional<int> product_sign(scalar_mul const &mul) {
-  int sign = 1;
-  if (mul.coeff().is_valid()) {
-    auto s = known_sign(mul.coeff());
-    if (!s)
-      return std::nullopt;
-    sign *= *s;
-  }
-  for (auto const &child : mul.symbol_map() | std::views::values) {
-    auto s = known_sign(child);
-    if (!s)
-      return std::nullopt;
-    sign *= *s;
-  }
-  return sign;
-}
-
-// Sign of a sum whose terms all share one sign.
-std::optional<int> sum_sign(scalar_add const &add) {
-  std::optional<int> sign;
-  if (add.coeff().is_valid()) {
-    sign = known_sign(add.coeff());
-    if (!sign)
-      return std::nullopt;
-  }
-  for (auto const &child : add.symbol_map() | std::views::values) {
-    auto s = known_sign(child);
-    if (!s || (sign && *sign != *s))
-      return std::nullopt;
-    sign = s;
-  }
-  return sign;
-}
-
 // Sign of an expression when it is provable: a finite number, an assumed sign,
-// or one that follows from its operands.
-std::optional<int> known_sign(scalar_holder_t const &e) {
-  if (auto val = domain_traits<scalar_expression>::try_numeric(e)) {
-    if (is_non_finite(*val))
-      return std::nullopt;
-    scalar_number const zero{0};
-    if (numeric_less(*val, zero))
+// or one that follows from its operands. Shared nodes are judged once.
+class sign_query {
+public:
+  std::optional<int> operator()(scalar_holder_t const &e) {
+    auto const *key = e.data().get();
+    if (auto const pos = m_known.find(key); pos != m_known.end())
+      return pos->second;
+    auto const sign = judge(e);
+    m_known.emplace(key, sign);
+    return sign;
+  }
+
+private:
+  std::optional<int> judge(scalar_holder_t const &e) {
+    if (auto val = domain_traits<scalar_expression>::try_numeric(e)) {
+      if (is_non_finite(*val))
+        return std::nullopt;
+      scalar_number const zero{0};
+      if (numeric_less(*val, zero))
+        return -1;
+      return numeric_less(zero, *val) ? 1 : 0;
+    }
+    if (is_positive(e))
+      return 1;
+    if (is_negative(e))
       return -1;
-    if (numeric_less(zero, *val))
-      return 1;
-    return 0;
-  }
-  if (is_positive(e))
-    return 1;
-  if (is_negative(e))
-    return -1;
-  if (is_same<scalar_negative>(e)) {
-    auto sign = known_sign(e.get<scalar_negative>().expr());
-    return sign ? std::optional<int>(-*sign) : std::nullopt;
-  }
-  if (is_same<scalar_sqrt>(e)) {
-    if (known_sign(e.get<scalar_sqrt>().expr()) == 1)
-      return 1;
+    if (is_same<scalar_negative>(e)) {
+      auto sign = (*this)(e.get<scalar_negative>().expr());
+      return sign ? std::optional<int>(-*sign) : std::nullopt;
+    }
+    if (is_same<scalar_sqrt>(e)) {
+      if ((*this)(e.get<scalar_sqrt>().expr()) == 1)
+        return 1;
+      return std::nullopt;
+    }
+    if (is_same<scalar_mul>(e))
+      return judge_product(e.get<scalar_mul>());
+    if (is_same<scalar_add>(e))
+      return judge_sum(e.get<scalar_add>());
     return std::nullopt;
   }
-  if (is_same<scalar_mul>(e))
-    return product_sign(e.get<scalar_mul>());
-  if (is_same<scalar_add>(e))
-    return sum_sign(e.get<scalar_add>());
-  return std::nullopt;
+
+  // Every factor must be known.
+  std::optional<int> judge_product(scalar_mul const &mul) {
+    int sign = 1;
+    if (mul.coeff().is_valid()) {
+      auto s = (*this)(mul.coeff());
+      if (!s)
+        return std::nullopt;
+      sign *= *s;
+    }
+    for (auto const &child : mul.symbol_map() | std::views::values) {
+      auto s = (*this)(child);
+      if (!s)
+        return std::nullopt;
+      sign *= *s;
+    }
+    return sign;
+  }
+
+  // All terms must share one sign.
+  std::optional<int> judge_sum(scalar_add const &add) {
+    std::optional<int> sign;
+    if (add.coeff().is_valid()) {
+      sign = (*this)(add.coeff());
+      if (!sign)
+        return std::nullopt;
+    }
+    for (auto const &child : add.symbol_map() | std::views::values) {
+      auto s = (*this)(child);
+      if (!s || (sign && *sign != *s))
+        return std::nullopt;
+      sign = s;
+    }
+    return sign;
+  }
+
+  std::unordered_map<void const *, std::optional<int>> m_known;
+};
+
+std::optional<int> known_sign(scalar_holder_t const &e) {
+  return sign_query{}(e);
 }
 
 // sqrt that stays exact for a perfect square.
@@ -299,60 +307,73 @@ bool implied(numeric_assumption_manager const &known,
                    std::holds_alternative<rational>(property));
 }
 
-// Assumptions that solve_condition cannot express. A rounded value can show a
-// property but not refute it: the exact root may still have it.
-truth satisfies(scalar_holder_t const &value,
-                numeric_assumption const &property) {
-  auto const truth_of = [](bool b) { return b ? truth::yes : truth::no; };
-  if (auto number = domain_traits<scalar_expression>::try_numeric(value)) {
-    auto const &raw = number->raw();
-    if (auto const *d = std::get_if<double>(&raw)) {
-      if (std::abs(*d) < 0x1p53 && *d == std::trunc(*d))
-        return satisfies(domain_traits<scalar_expression>::make_constant(
-                             scalar_number{static_cast<std::int64_t>(*d)}),
-                         property) == truth::yes
-                   ? truth::yes
-                   : truth::unknown;
-      return truth::unknown;
+// Assumptions that solve_condition cannot express. A rounded value decides
+// nothing: the exact root may differ.
+class property_query {
+public:
+  explicit property_query(numeric_assumption const &property)
+      : m_property(property) {}
+
+  truth operator()(scalar_holder_t const &value) {
+    auto const *key = value.data().get();
+    if (auto const pos = m_known.find(key); pos != m_known.end())
+      return pos->second;
+    auto const result = judge(value);
+    m_known.emplace(key, result);
+    return result;
+  }
+
+private:
+  template <class T> bool asks_for() const {
+    return std::holds_alternative<T>(m_property);
+  }
+
+  truth judge(scalar_holder_t const &value) {
+    if (auto number = domain_traits<scalar_expression>::try_numeric(value))
+      return judge_number(*number);
+    // every one of these but prime survives a negation
+    if (is_same<scalar_negative>(value) && !asks_for<prime>())
+      return (*this)(value.get<scalar_negative>().expr());
+    if (asks_for<integer>() || asks_for<rational>()) {
+      // closed under sums and products
+      if ((is_same<scalar_add>(value) &&
+           all_satisfy(value.get<scalar_add>())) ||
+          (is_same<scalar_mul>(value) && all_satisfy(value.get<scalar_mul>())))
+        return truth::yes;
     }
-    auto const *i = std::get_if<std::int64_t>(&raw);
-    if (!i && !std::holds_alternative<rational_t>(raw))
+    static_cast<void>(is_integer(value)); // infers the assumptions read below
+    return implied(value.get().assumptions(), m_property) ? truth::yes
+                                                          : truth::unknown;
+  }
+
+  truth judge_number(scalar_number const &number) const {
+    auto const truth_of = [](bool b) { return b ? truth::yes : truth::no; };
+    auto const *i = std::get_if<std::int64_t>(&number.raw());
+    if (!i && !std::holds_alternative<rational_t>(number.raw()))
       return truth::unknown;
-    if (std::holds_alternative<rational>(property))
+    if (asks_for<rational>())
       return truth::yes;
-    if (!i || std::holds_alternative<irrational>(property))
+    if (!i || asks_for<irrational>())
       return truth::no;
-    if (std::holds_alternative<even>(property))
+    if (asks_for<even>())
       return truth_of(*i % 2 == 0);
-    if (std::holds_alternative<odd>(property))
+    if (asks_for<odd>())
       return truth_of(*i % 2 != 0);
-    if (std::holds_alternative<prime>(property))
+    if (asks_for<prime>())
       return *i < (std::int64_t{1} << 40) ? truth_of(is_prime(*i))
                                           : truth::unknown;
     return truth::yes;
   }
-  // every one of these but prime survives a negation
-  if (is_same<scalar_negative>(value) &&
-      !std::holds_alternative<prime>(property))
-    return satisfies(value.get<scalar_negative>().expr(), property);
-  if (std::holds_alternative<integer>(property) ||
-      std::holds_alternative<rational>(property)) {
-    // closed under sums and products
-    auto const all_satisfy = [&](auto const &node) {
-      auto const ok = [&](auto const &e) {
-        return satisfies(e, property) == truth::yes;
-      };
-      return (!node.coeff().is_valid() || ok(node.coeff())) &&
-             std::ranges::all_of(node.symbol_map() | std::views::values, ok);
-    };
-    if ((is_same<scalar_add>(value) && all_satisfy(value.get<scalar_add>())) ||
-        (is_same<scalar_mul>(value) && all_satisfy(value.get<scalar_mul>())))
-      return truth::yes;
+
+  template <class Node> bool all_satisfy(Node const &node) {
+    auto const ok = [this](auto const &e) { return (*this)(e) == truth::yes; };
+    return (!node.coeff().is_valid() || ok(node.coeff())) &&
+           std::ranges::all_of(node.symbol_map() | std::views::values, ok);
   }
-  static_cast<void>(is_integer(value)); // infers the assumptions read below
-  return implied(value.get().assumptions(), property) ? truth::yes
-                                                      : truth::unknown;
-}
+
+  numeric_assumption m_property;
+  std::unordered_map<void const *, truth> m_known;
+};
 
 bool is_arithmetic(numeric_assumption const &property) {
   return std::visit(
@@ -374,7 +395,8 @@ bool is_provably_nonzero(expression_holder<scalar_expression> const &expr) {
 }
 
 admissibility admit(expression_holder<scalar_expression> const &x,
-                    solve_result<scalar_expression>::branch &branch) {
+                    solve_result<scalar_expression>::branch &branch,
+                    bool exact) {
   using kind = condition_kind;
   auto &conditions = branch.conditions;
   if (is_positive(x) || is_nonnegative(x))
@@ -383,6 +405,15 @@ admissibility admit(expression_holder<scalar_expression> const &x,
     conditions.push_back({kind::nonnegative, -branch.value});
   if (is_positive(x) || is_negative(x) || is_nonzero(x))
     conditions.push_back({kind::nonzero, branch.value});
+
+  auto const &assumptions = x.get().assumptions().data();
+  if (!exact)
+    return std::ranges::any_of(assumptions, is_arithmetic) ||
+                   std::ranges::any_of(
+                       conditions,
+                       [](auto const &c) { return holds(c) == truth::no; })
+               ? admissibility::undecidable
+               : admissibility::admissible;
 
   std::vector<solve_condition<scalar_expression>> open;
   for (auto &c : conditions) {
@@ -399,10 +430,10 @@ admissibility admit(expression_holder<scalar_expression> const &x,
   conditions = std::move(open);
 
   auto result = admissibility::admissible;
-  for (auto const &property : x.get().assumptions().data()) {
+  for (auto const &property : assumptions) {
     if (!is_arithmetic(property))
       continue;
-    auto const known = satisfies(branch.value, property);
+    auto const known = property_query(property)(branch.value);
     if (known == truth::no)
       return admissibility::inadmissible;
     if (known == truth::unknown)
@@ -414,37 +445,33 @@ admissibility admit(expression_holder<scalar_expression> const &x,
 solve_result<scalar_expression> polynomial_solver::solve() const {
   using result = solve_result<scalar_expression>;
 
+  // A rounded coefficient may have lost a term, and the degree with it.
+  exactness_scope const scope;
   auto coeffs_opt = classify_term(m_expr);
-  if (!coeffs_opt)
+  if (!coeffs_opt || scope.lost())
     return result::without_solution(solve_status::unsupported);
   auto &coeffs = *coeffs_opt;
-  // a coefficient that may or may not be zero settles nothing
-  if (!std::ranges::all_of(coeffs | std::views::values, is_sign_reliable))
-    return result::without_solution(solve_status::unsupported);
-  std::erase_if(coeffs,
-                [](auto const &item) { return is_zero(item.second.expr); });
+  std::erase_if(coeffs, [](auto const &item) { return is_zero(item.second); });
 
-  auto get_coeff = [&](long long deg) -> rounded_expr {
+  auto get_coeff = [&](long long deg) -> expr_holder_t {
     auto it = coeffs.find(deg);
-    return it == coeffs.end() ? rounded_expr{get_scalar_zero()} : it->second;
+    return it == coeffs.end() ? get_scalar_zero() : it->second;
   };
 
   long long const degree = coeffs.empty() ? 0 : coeffs.rbegin()->first;
 
   // x cancelled out, so the constant that remains decides
   if (degree == 0)
-    return result::without_solution(detail::residual_status(get_coeff(0).expr));
+    return result::without_solution(detail::residual_status(get_coeff(0)));
 
   if (degree > 2 ||
       std::ranges::any_of(coeffs | std::views::values, [](auto const &coeff) {
-        return any_number(coeff.expr, is_non_finite);
+        return any_number(coeff, is_non_finite);
       }))
     return result::without_solution(solve_status::unsupported);
 
-  auto const lead = get_coeff(degree);
-  auto const constant = get_coeff(0);
-  auto const &a = lead.expr;
-  auto const &c = constant.expr;
+  auto const a = get_coeff(degree);
+  auto const c = get_coeff(0);
   solve_condition<scalar_expression> const leading{condition_kind::nonzero, a};
 
   // zero is a root only when c is zero; otherwise the quotient underflowed
@@ -459,19 +486,18 @@ solve_result<scalar_expression> polynomial_solver::solve() const {
   if (degree == 1)
     return solved({{-c / a, {leading}}});
 
-  auto const linear = get_coeff(1);
-  auto const &b = linear.expr;
+  auto const b = get_coeff(1);
   auto const two = get_scalar_one() + get_scalar_one();
-  auto const b_sq = multiply(linear, linear);
-  auto const four_ac = multiply(multiply({two * two}, lead), constant);
-  auto const difference = subtract(b_sq, four_ac);
-  auto const &disc = difference.expr;
+  auto const disc = b * b - two * two * a * c;
 
   // b^2 can leave the double range while the coefficients are finite
-  if (any_number(disc, is_non_finite) || !is_sign_reliable(difference))
+  if (any_number(disc, is_non_finite))
     return result::without_solution(solve_status::unsupported);
-  if (is_zero(disc))
+  if (is_zero(disc)) {
+    if (scope.lost())
+      return result::without_solution(solve_status::unsupported);
     return solved({{-b / (two * a), {leading}}});
+  }
 
   auto const disc_sign = known_sign(disc);
   if (disc_sign && *disc_sign < 0)

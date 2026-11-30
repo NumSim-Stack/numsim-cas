@@ -27,9 +27,11 @@ bool is_provably_nonzero(
     expression_holder<tensor_to_scalar_expression> const &expr);
 
 // Drops the conditions that are provable. A solution that cannot be shown to
-// share the unknown's algebraic properties and space is undecidable.
+// share the unknown's algebraic properties and space is undecidable. A branch
+// that is not exact proves nothing.
 admissibility admit(expression_holder<tensor_expression> const &x,
-                    solve_result<tensor_expression>::branch &branch);
+                    solve_result<tensor_expression>::branch &branch,
+                    bool exact);
 
 // Solve expr == 0 for X; supports equations linear in X whose derivative is
 // a scalar multiple of the identity.
