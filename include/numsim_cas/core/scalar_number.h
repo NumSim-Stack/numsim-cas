@@ -109,6 +109,25 @@ private:
   variant_t v_;
 };
 
+// Watches the scalar_number arithmetic of this thread while it is alive.
+class exactness_scope {
+public:
+  exactness_scope() noexcept;
+  ~exactness_scope();
+  exactness_scope(exactness_scope const &) = delete;
+  exactness_scope &operator=(exactness_scope const &) = delete;
+
+  // Whether a result was a double, which may have been rounded.
+  [[nodiscard]] bool lost() const noexcept;
+  // Bound on how much cancelling double sums magnified a relative error;
+  // infinite after an underflow.
+  [[nodiscard]] double error_growth() const noexcept;
+
+private:
+  bool m_outer_lost;
+  double m_outer_growth;
+};
+
 // Value-normalizing hash: numerically equal constants must hash equal
 // across variant alternatives (int64 2 vs double 2.0 vs rational 2/1),
 // while doubles otherwise hash by bit pattern (#361).

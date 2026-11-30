@@ -3,11 +3,17 @@
 
 #include <map>
 #include <optional>
-#include <vector>
+#include <type_traits>
 
+#include <numsim_cas/core/solve.h>
+#include <numsim_cas/scalar/scalar_domain_traits.h>
 #include <numsim_cas/scalar/scalar_expression.h>
 
 namespace numsim::cas {
+
+// The scalar overload alone; contains_expression.h needs the tensor headers.
+bool contains_expression(expression_holder<scalar_expression> const &haystack,
+                         expression_holder<scalar_expression> const &needle);
 
 class polynomial_solver {
 public:
@@ -17,7 +23,7 @@ public:
   polynomial_solver(expr_holder_t const &expr, expr_holder_t const &x);
 
   std::optional<poly_map> polynomial_coefficients() const;
-  std::vector<expr_holder_t> solve() const;
+  solve_result<scalar_expression> solve() const;
 
 private:
   std::optional<poly_map> classify_term(expr_holder_t const &expr) const;
@@ -25,9 +31,10 @@ private:
   static void merge_into(poly_map &pm, long long degree,
                          expr_holder_t const &coeff);
   static poly_map negate_poly(poly_map const &pm);
-  static poly_map multiply_poly(poly_map const &a, poly_map const &b);
+  // Empty when a degree does not fit.
+  static std::optional<poly_map> multiply_poly(poly_map const &a,
+                                               poly_map const &b);
   static poly_map add_poly(poly_map const &a, poly_map const &b);
-  static bool is_numeric_zero(expr_holder_t const &expr);
 
   expr_holder_t m_expr;
   expr_holder_t m_x;
@@ -39,11 +46,23 @@ std::optional<std::map<long long, expression_holder<scalar_expression>>>
 polynomial_coefficients(expression_holder<scalar_expression> const &expr,
                         expression_holder<scalar_expression> const &x);
 
-// Solve expr == 0 for x. Returns solutions (empty if unsolvable).
-// Supports: linear (degree 1), quadratic (degree 2).
-std::vector<expression_holder<scalar_expression>>
-solve(expression_holder<scalar_expression> const &expr,
-      expression_holder<scalar_expression> const &x);
+// A nonzero finite number, or an expression whose assumptions exclude zero.
+bool is_provably_nonzero(expression_holder<scalar_expression> const &expr);
+
+// Drops the conditions that are provable, and adds those the unknown's sign
+// assumptions impose on the solution. The other assumptions (integer, prime,
+// ...) have no condition, so they must be decidable. A branch that is not
+// exact proves nothing.
+admissibility admit(expression_holder<scalar_expression> const &x,
+                    solve_result<scalar_expression>::branch &branch,
+                    bool exact);
+
+// Solve expr == 0 for x over the reals; supports degree <= 2 in x.
+solve_result<scalar_expression>
+tag_invoke(detail::solve_fn, std::type_identity<scalar_expression>,
+           std::type_identity<scalar_expression>,
+           expression_holder<scalar_expression> const &expr,
+           expression_holder<scalar_expression> const &x);
 
 } // namespace numsim::cas
 
