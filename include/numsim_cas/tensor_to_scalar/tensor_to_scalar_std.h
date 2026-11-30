@@ -32,6 +32,7 @@ to_string(const expression_holder<tensor_to_scalar_expression> &expr) {
 template <tensor_to_scalar_expr_holder ExprLHS,
           tensor_to_scalar_expr_holder ExprRHS>
 [[nodiscard]] auto pow(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs) {
+  detail::require_all_valid("pow", expr_lhs, expr_rhs);
   // pow(1, x) --> 1
   if (is_same<tensor_to_scalar_one>(expr_lhs))
     return make_expression<tensor_to_scalar_one>();
@@ -89,6 +90,7 @@ requires std::is_fundamental_v<std::remove_cvref_t<ExprRHS>>
 
 template <tensor_to_scalar_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
 [[nodiscard]] auto pow(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs) {
+  detail::require_all_valid("pow", expr_lhs, expr_rhs);
   return pow(std::forward<ExprLHS>(expr_lhs),
              make_expression<tensor_to_scalar_scalar_wrapper>(
                  std::forward<ExprRHS>(expr_rhs)));

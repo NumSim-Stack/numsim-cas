@@ -1749,10 +1749,46 @@ TEST(InvalidOperand, FactoriesRejectNullHolders) {
   EXPECT_REJECTED(u * A);
   EXPECT_REJECTED(A * u);
   EXPECT_REJECTED(trA * t);
+  EXPECT_REJECTED(s * trA);
+  EXPECT_REJECTED(trA * s);
+  EXPECT_REJECTED(s / trA);
+  EXPECT_REJECTED(trA / s);
+  EXPECT_REJECTED(s + trA);
+  EXPECT_REJECTED(trA + s);
+  EXPECT_REJECTED(s - trA);
+  EXPECT_REJECTED(trA - s);
+  EXPECT_REJECTED(s * u);
+  EXPECT_REJECTED(u * s);
+  EXPECT_REJECTED(pow(trA, s));
+  EXPECT_REJECTED(pow(u, s));
+  EXPECT_REJECTED(pow(u, 2));
   // A fold must not hide the invalid operand.
   auto zero = make_expression<tensor_zero>(3, 2);
+  auto s_zero = get_scalar_zero();
+  auto one = get_scalar_one();
+  auto t2s_zero = make_expression<tensor_to_scalar_zero>();
+  auto t2s_one = make_expression<tensor_to_scalar_one>();
   EXPECT_REJECTED(zero * s);
   EXPECT_REJECTED(zero * u);
+  EXPECT_REJECTED(zero / s);
+  EXPECT_REJECTED(zero / u);
+  EXPECT_REJECTED(t / one);
+  EXPECT_REJECTED(t / t2s_one);
+  EXPECT_REJECTED(A / u);
+  EXPECT_REJECTED(s_zero * s);
+  EXPECT_REJECTED(s_zero / s);
+  EXPECT_REJECTED(s_zero + s);
+  EXPECT_REJECTED(one * s);
+  EXPECT_REJECTED(s / one);
+  EXPECT_REJECTED(t2s_zero * s);
+  EXPECT_REJECTED(t2s_zero * u);
+  EXPECT_REJECTED(t2s_zero + u);
+  EXPECT_REJECTED(t2s_one * s);
+  EXPECT_REJECTED(t2s_one * u);
+  EXPECT_REJECTED(pow(u, t2s_zero));
+  EXPECT_REJECTED(pow(u, t2s_one));
+  EXPECT_REJECTED(pow(t2s_one, u));
+  EXPECT_REJECTED(pow(t2s_one, s));
 #undef EXPECT_REJECTED
 }
 
