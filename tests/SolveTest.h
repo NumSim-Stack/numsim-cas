@@ -517,6 +517,178 @@ TEST_F(ScalarSolveFixture, PolyCoeff_DegreeOverflowIsNotPolynomial) {
                    .has_value());
 }
 
+// A product of real linear factors has a real root, however it was rounded.
+TEST_F(ScalarSolveFixture, Solve_RoundedFactorsNeverHaveNoSolution) {
+  using numsim::cas::solve_status;
+  auto k = [](auto v) { return numsim::cas::make_scalar_constant(v); };
+  auto status = [&](auto const &e) {
+    return numsim::cas::solve(e, x).status();
+  };
+  EXPECT_EQ(status((k(0.2) * x + k(0.65)) * (k(0.4) * x + k(1.3))),
+            solve_status::unsupported);
+  EXPECT_EQ(status((_3 * x - k(9000000057LL)) * (k(6) * x - k(18000000114LL))),
+            solve_status::unsupported);
+  EXPECT_EQ(status((x - k(3000000019LL)) * (_3 * x - k(9000000057LL))),
+            solve_status::unsupported);
+  EXPECT_EQ(status(pow(x, _2) - k(1.4) * x + k(0.49)),
+            solve_status::unsupported);
+  auto [p] = numsim::cas::make_scalar_variable("p");
+  p.assumption(numsim::cas::positive{});
+  EXPECT_EQ(status((x - k(0.7) * p) * (_3 * x - k(2.1) * p)),
+            solve_status::unsupported);
+  for (int i = 1; i < 40; ++i)
+    for (int j = 1; j < 40; ++j) {
+      auto r = k(i / 10.0);
+      EXPECT_NE(status((x - r) * (k(j / 10.0) * x - k(j / 10.0) * r)),
+                solve_status::no_solution)
+          << i << " " << j;
+    }
+}
+
+TEST_F(ScalarSolveFixture, Solve_ClearDiscriminantsStaySolved) {
+  using numsim::cas::solve_status;
+  auto k = [](auto v) { return numsim::cas::make_scalar_constant(v); };
+  auto status = [&](auto const &e) {
+    return numsim::cas::solve(e, x).status();
+  };
+  auto [p] = numsim::cas::make_scalar_variable("p");
+  p.assumption(numsim::cas::positive{});
+  EXPECT_EQ(status(k(1.5) * pow(x, _2) - k(2.3) * x + k(0.1)),
+            solve_status::solved);
+  EXPECT_EQ(status(k(0.1) * pow(x, _2) + k(0.1) * x + k(0.1)),
+            solve_status::no_solution);
+  // the discriminant of these literals is exactly zero
+  EXPECT_PRINT(numsim::cas::solve(k(0.5) * pow(x, _2) + x + k(0.5), x)[0],
+               "-1");
+  EXPECT_PRINT(numsim::cas::solve(k(0.3) * (x + _1) - k(0.3), x)[0], "0");
+  auto symbolic = numsim::cas::solve(pow(x, _2) - k(5.5) * p * x + p * p, x);
+  ASSERT_EQ(symbolic.size(), 2u);
+  EXPECT_TRUE(symbolic.branches()[0].conditions.empty());
+  EXPECT_EQ(status(k(2.1e11) * pow(x, _2) + k(1e-3) * p * x - a),
+            solve_status::solved);
+}
+
+TEST_F(ScalarSolveFixture, Solve_CancelledByRoundingIsUnsupported) {
+  using numsim::cas::solve_status;
+  auto k = [](auto v) { return numsim::cas::make_scalar_constant(v); };
+  auto status = [&](auto const &e) {
+    return numsim::cas::solve(e, x).status();
+  };
+  auto B = k(4000000000000000000LL);
+  EXPECT_EQ(status(B * (x + _1) + B * (x + _2) + B * (x + _3) + (x + k(5)) -
+                   B * (x + k(6)) - B * (x + k(7)) - B * (x + k(8))),
+            solve_status::unsupported);
+  EXPECT_EQ(status(B * (x + a) + B * (x + b) + B * (x + c) + (x + k(5)) -
+                   B * (x + _2 * a) - B * (x + _2 * b) - B * (x + _2 * c)),
+            solve_status::unsupported);
+  EXPECT_EQ(status(k(0.1) * (x + _1) + k(0.2) * (x + _2) - k(0.3) * (x + _3)),
+            solve_status::unsupported);
+}
+
+TEST_F(ScalarSolveFixture, Solve_SymbolicTermsCancelledByRounding) {
+  using numsim::cas::solve_status;
+  auto k = [](auto v) { return numsim::cas::make_scalar_constant(v); };
+  auto status = [&](auto const &e) {
+    return numsim::cas::solve(e, x).status();
+  };
+  y.assumption(numsim::cas::positive{});
+  auto small = k(0.3) * y;
+  // the order of the terms follows hashes, so name the variables freely
+  for (int i = 0; i < 50; ++i) {
+    auto [u] = numsim::cas::make_scalar_variable("u" + std::to_string(i));
+    auto [v] = numsim::cas::make_scalar_variable("v" + std::to_string(i));
+    v.assumption(numsim::cas::positive{});
+    auto found = numsim::cas::solve(
+        k(1e16) * v * (u + _1) + k(0.3) * v * (u + _2) - k(1e16) * v * (u + _3),
+        u);
+    EXPECT_NE(found.status(), solve_status::no_solution);
+    EXPECT_NE(found.status(), solve_status::independent);
+    EXPECT_NE(found.status(), solve_status::all_values);
+    // a bare symbol is a like term of its multiples
+    EXPECT_EQ(numsim::cas::solve(k(1e16) * v * (u + _1) + v * (u + _2) -
+                                     k(1e16) * v * (u + _3),
+                                 u)
+                  .status(),
+              solve_status::unsupported);
+  }
+  EXPECT_EQ(status((x - k(0.7) * y) * (_3 * x - k(2.1) * y)),
+            solve_status::unsupported);
+  // only a product rounds here: 1.4^2
+  EXPECT_EQ(status(pow(x, _2) - k(1.4) * y * x + k(0.49) * y * y),
+            solve_status::unsupported);
+  // coefficients of very different size do not cancel
+  EXPECT_EQ(status(k(1e-9) * y * pow(x, _2) + k(1e9) * y * x + k(1e-9) * y),
+            solve_status::solved);
+  // exact literals whose sum leaves the integers
+  auto B = k(4000000000000000000LL) * y;
+  EXPECT_EQ(status(B * (x + _1) + B * (x + _2) + B * (x + _3) + y * (x + k(5)) -
+                   B * (x + k(6)) - B * (x + k(7)) - B * (x + k(8))),
+            solve_status::unsupported);
+  auto N = k(4000000000000000000LL);
+  EXPECT_EQ(
+      status((N * y) * (x + _1) + (N * y) * (x + _2) + (N * y) * (x + _3)),
+      solve_status::unsupported);
+  // the same literal cancels exactly, and decimals may merge
+  EXPECT_EQ(status(small * (x + _1) - small * (x + _2)),
+            solve_status::independent);
+  EXPECT_PRINT(numsim::cas::solve(small * (x + _1) - small, x)[0], "0");
+  EXPECT_EQ(status((k(1.1) * x + k(0.3) * y) * (k(2.2) * x + k(0.7) * y)),
+            solve_status::solved);
+}
+
+TEST_F(ScalarSolveFixture, Solve_IntegerCombinationsAreIntegers) {
+  using numsim::cas::solve_status;
+  auto [n, m, e, f, o, q] =
+      numsim::cas::make_scalar_variable("n", "m", "e", "f", "o", "q");
+  n.assumption(numsim::cas::integer{});
+  m.assumption(numsim::cas::integer{});
+  e.assumption(numsim::cas::even{});
+  f.assumption(numsim::cas::even{});
+  o.assumption(numsim::cas::odd{});
+  q.assumption(numsim::cas::rational{});
+  auto status = [](auto const &eq, auto const &u) {
+    return numsim::cas::solve(eq, u).status();
+  };
+  for (auto const &eq : {n + m, n + o, n - _2 * m, n - m - _1, n - m * o,
+                         n - numsim::cas::make_scalar_constant(2.0)})
+    EXPECT_EQ(status(eq, n), solve_status::solved) << eq;
+  EXPECT_EQ(status(n - sign(y), n), solve_status::solved);
+  EXPECT_EQ(status(q - sign(y), q), solve_status::solved);
+  EXPECT_EQ(status(e + f, e), solve_status::solved);
+  EXPECT_EQ(status(q + m, q), solve_status::solved);
+  EXPECT_EQ(status(n - y, n), solve_status::unsupported);
+  EXPECT_EQ(status(n - q, n), solve_status::unsupported);
+  EXPECT_EQ(status(e - m, e), solve_status::unsupported);
+  EXPECT_EQ(status(n - numsim::cas::make_scalar_constant(2.5), n),
+            solve_status::unsupported);
+  EXPECT_PRINT(numsim::cas::solve(pow(n, _2) - _4, n)[0], "2");
+  // parity of negative numbers
+  EXPECT_EQ(status(o + _3, o), solve_status::solved);
+  EXPECT_EQ(status(e + _3, e), solve_status::no_solution);
+}
+
+// Doubles per level if a shared node is visited through every parent.
+TEST_F(ScalarSolveFixture, Solve_SharedSubexpressionsAreVisitedOnce) {
+  auto e = y;
+  for (int i = 0; i < 40; ++i)
+    e = sin(e) * cos(e);
+  EXPECT_EQ(numsim::cas::solve(x - e, x).size(), 1u);
+}
+
+TEST(AnyNumber, ReachesEveryDomain) {
+  using namespace numsim::cas;
+  auto inf = make_scalar_constant(std::numeric_limits<double>::infinity());
+  auto [s] = make_scalar_variable("s");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto scalar = sin(inf * s);
+  EXPECT_TRUE(any_number(scalar, is_non_finite));
+  EXPECT_TRUE(any_number(scalar * A, is_non_finite));
+  EXPECT_TRUE(any_number(trace(scalar * A + A * A), is_non_finite));
+  EXPECT_TRUE(any_number(scalar * trace(A), is_non_finite));
+  EXPECT_TRUE(any_number((scalar * trace(A)) * A, is_non_finite));
+  EXPECT_FALSE(any_number((s * trace(A)) * A + A, is_non_finite));
+}
+
 TEST_F(ScalarSolveFixture, Solve_InvalidHolderThrows) {
   using holder = numsim::cas::expression_holder<numsim::cas::scalar_expression>;
   EXPECT_THROW((void)numsim::cas::solve(holder{}, x),
@@ -795,6 +967,48 @@ TEST(TensorSolve, SolutionMustShareTheAssumptionsOfTheUnknown) {
   assume_positive_definite(P);
   EXPECT_EQ(solve(P, P).status(), solve_status::unsupported);
   EXPECT_EQ(solve(P + D, P).status(), solve_status::unsupported);
+}
+
+TEST(TensorSolve, FactorCancelledByRoundingIsUnsupported) {
+  using namespace numsim::cas;
+  auto X = make_expression<tensor>("X", 3, 2);
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto C = make_expression<tensor>("C", 3, 2);
+  auto big = make_scalar_constant(1e16);
+  EXPECT_EQ(
+      solve(big * (X + A) + make_scalar_constant(0.3) * (X + C) - big * X, X)
+          .status(),
+      solve_status::unsupported);
+}
+
+TEST(TensorSolve, RotationsAreRecognisedStructurally) {
+  using namespace numsim::cas;
+  auto leaf = [](char const *name) {
+    return make_expression<tensor>(name, 3, 2);
+  };
+  auto Q = leaf("Q"), R = leaf("R"), U = leaf("U"), V = leaf("V");
+  assume_orthogonal(Q);
+  assume_orthogonal(R);
+  assume_proper_rotation(U);
+  assume_proper_rotation(V);
+  auto status = [](auto const &e, auto const &x) {
+    return solve(e, x).status();
+  };
+  EXPECT_EQ(status(Q + R, Q), solve_status::solved);
+  EXPECT_EQ(status(Q - trans(R), Q), solve_status::solved);
+  EXPECT_EQ(status(2 * Q - 2 * R, Q), solve_status::solved);
+  EXPECT_EQ(status(Q - 2 * R, Q), solve_status::unsupported);
+  EXPECT_EQ(status(U - make_expression<identity_tensor>(3, 2), U),
+            solve_status::solved);
+  EXPECT_EQ(status(U - trans(V), U), solve_status::solved);
+  // -V has determinant -1 in three dimensions, and R's is open
+  EXPECT_EQ(status(U + V, U), solve_status::unsupported);
+  EXPECT_EQ(status(U - R, U), solve_status::unsupported);
+  auto U2 = make_expression<tensor>("U", 2, 2);
+  auto V2 = make_expression<tensor>("V", 2, 2);
+  assume_proper_rotation(U2);
+  assume_proper_rotation(V2);
+  EXPECT_EQ(status(U2 + V2, U2), solve_status::solved);
 }
 
 TEST(TensorSolve, CancelledUnknownLeavesTheConstant) {

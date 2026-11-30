@@ -22,61 +22,57 @@ polynomial_solver::polynomial_solver(expr_holder_t const &expr,
                                      expr_holder_t const &x)
     : m_expr(expr), m_x(x) {}
 
-void polynomial_solver::merge_into(poly_map &pm, long long degree,
-                                   expr_holder_t const &coeff) {
+void polynomial_solver::merge_into(rounded_map &pm, long long degree,
+                                   rounded_expr const &coeff) {
   auto it = pm.find(degree);
   if (it == pm.end()) {
-    pm[degree] = coeff;
+    pm.emplace(degree, coeff);
   } else {
-    it->second = it->second + coeff;
+    it->second = add(it->second, coeff);
   }
 }
 
-polynomial_solver::poly_map polynomial_solver::negate_poly(poly_map const &pm) {
-  poly_map result;
+polynomial_solver::rounded_map
+polynomial_solver::negate_poly(rounded_map const &pm) {
+  rounded_map result;
   for (auto const &[deg, coeff] : pm) {
-    result[deg] = -coeff;
+    result.emplace(deg, negate(coeff));
   }
   return result;
 }
 
-std::optional<polynomial_solver::poly_map>
-polynomial_solver::multiply_poly(poly_map const &a, poly_map const &b) {
-  poly_map result;
+std::optional<polynomial_solver::rounded_map>
+polynomial_solver::multiply_poly(rounded_map const &a, rounded_map const &b) {
+  rounded_map result;
   for (auto const &[da, ca] : a) {
     for (auto const &[db, cb] : b) {
       if (da > std::numeric_limits<long long>::max() - db)
         return std::nullopt;
-      merge_into(result, da + db, ca * cb);
+      merge_into(result, da + db, multiply(ca, cb));
     }
   }
   return result;
 }
 
-polynomial_solver::poly_map polynomial_solver::add_poly(poly_map const &a,
-                                                        poly_map const &b) {
-  poly_map result = a;
+polynomial_solver::rounded_map
+polynomial_solver::add_poly(rounded_map const &a, rounded_map const &b) {
+  rounded_map result = a;
   for (auto const &[deg, coeff] : b) {
     merge_into(result, deg, coeff);
   }
   return result;
 }
 
-bool polynomial_solver::is_numeric_zero(expr_holder_t const &expr) {
-  auto val = domain_traits<scalar_expression>::try_numeric(expr);
-  return val && *val == scalar_number{0};
-}
-
-std::optional<polynomial_solver::poly_map>
+std::optional<polynomial_solver::rounded_map>
 polynomial_solver::classify_term(expr_holder_t const &expr) const {
   // If expr doesn't contain x, it's a degree-0 constant.
   if (!contains_expression(expr, m_x)) {
-    return poly_map{{0, expr}};
+    return rounded_map{{0, {expr}}};
   }
 
   // If expr IS x, it's degree 1 with coefficient 1.
   if (expr == m_x) {
-    return poly_map{{1, get_scalar_one()}};
+    return rounded_map{{1, {get_scalar_one()}}};
   }
 
   // pow(base, exp)
@@ -89,7 +85,7 @@ polynomial_solver::classify_term(expr_holder_t const &expr) const {
     if (base == m_x) {
       auto n = try_int_constant(exp);
       if (n && *n >= 0) {
-        return poly_map{{*n, get_scalar_one()}};
+        return rounded_map{{*n, {get_scalar_one()}}};
       }
     }
     // pow(f(x), n) where f(x) is not just x: not supported
@@ -108,20 +104,23 @@ polynomial_solver::classify_term(expr_holder_t const &expr) const {
   // scalar_add: coeff + sum of children
   if (is_same<scalar_add>(expr)) {
     auto const &add = expr.get<scalar_add>();
-    poly_map result;
+    rounded_map result;
 
-    // Start with the numeric coefficient (if any)
-    if (add.coeff().is_valid()) {
-      result[0] = add.coeff();
-    }
-
-    // Add each child's polynomial map
+    // The terms of a sum are already combined, so adding up those without x
+    // loses nothing and needs no bound.
+    auto constant = add.coeff().is_valid() ? add.coeff() : get_scalar_zero();
     for (auto const &child : add.symbol_map() | std::views::values) {
+      if (!contains_expression(child, m_x)) {
+        constant = constant + child;
+        continue;
+      }
       auto child_poly = classify_term(child);
       if (!child_poly)
         return std::nullopt;
       result = add_poly(result, *child_poly);
     }
+    if (!is_same<scalar_zero>(constant))
+      merge_into(result, 0, {constant});
     return result;
   }
 
@@ -130,11 +129,11 @@ polynomial_solver::classify_term(expr_holder_t const &expr) const {
     auto const &mul = expr.get<scalar_mul>();
 
     // Start with the numeric coefficient
-    poly_map result;
+    rounded_map result;
     if (mul.coeff().is_valid()) {
-      result[0] = mul.coeff();
+      result.emplace(0, rounded_expr{mul.coeff()});
     } else {
-      result[0] = get_scalar_one();
+      result.emplace(0, rounded_expr{get_scalar_one()});
     }
 
     // Multiply by each child's polynomial map
@@ -163,64 +162,21 @@ polynomial_solver::classify_term(expr_holder_t const &expr) const {
 
 std::optional<polynomial_solver::poly_map>
 polynomial_solver::polynomial_coefficients() const {
-  return classify_term(m_expr);
+  auto const terms = classify_term(m_expr);
+  if (!terms)
+    return std::nullopt;
+  poly_map coeffs;
+  for (auto const &[degree, coeff] : *terms)
+    coeffs.emplace(degree, coeff.expr);
+  return coeffs;
 }
 
 namespace {
 
 using scalar_holder_t = expression_holder<scalar_expression>;
 
-bool is_inexact(scalar_number const &value) {
-  return std::holds_alternative<double>(value.raw());
-}
-
 bool is_zero(scalar_holder_t const &e) {
   return domain_traits<scalar_expression>::try_numeric(e) == scalar_number{0};
-}
-
-// A product of literals that left the normal range, kept as a coefficient.
-bool is_underflowed(scalar_number const &value) {
-  auto const *d = std::get_if<double>(&value.raw());
-  return d != nullptr && std::abs(*d) < std::numeric_limits<double>::min();
-}
-
-double magnitude(scalar_number const &value) {
-  if (auto const *i = std::get_if<std::int64_t>(&value.raw()))
-    return std::abs(static_cast<double>(*i));
-  if (auto const *r = std::get_if<rational_t>(&value.raw()))
-    return std::abs(static_cast<double>(r->num) / static_cast<double>(r->den));
-  if (auto const *d = std::get_if<double>(&value.raw()))
-    return std::abs(*d);
-  return std::numeric_limits<double>::quiet_NaN();
-}
-
-// Whether rounding or underflow could have changed the sign of b^2 - 4ac.
-bool is_sign_reliable(scalar_holder_t const &a, scalar_holder_t const &b,
-                      scalar_holder_t const &c, scalar_holder_t const &b_sq,
-                      scalar_holder_t const &four_ac,
-                      scalar_holder_t const &disc) {
-  using traits = domain_traits<scalar_expression>;
-  bool const exact = !any_number(a, is_inexact) && !any_number(b, is_inexact) &&
-                     !any_number(c, is_inexact);
-  auto const lhs = traits::try_numeric(b_sq);
-  auto const rhs = traits::try_numeric(four_ac);
-  auto const value = traits::try_numeric(disc);
-  if (!lhs || !rhs || !value) {
-    for (auto const &term : {b_sq, four_ac})
-      if (any_number(term, is_underflowed) ||
-          (exact && any_number(term, is_inexact)))
-        return false;
-    return (!is_zero(b_sq) || is_zero(b)) && (!is_zero(four_ac) || is_zero(c));
-  }
-  // a difference of rounded terms can cancel to an exact zero
-  if (!is_inexact(*lhs) && !is_inexact(*rhs) && !is_inexact(*value))
-    return true;
-
-  using limits = std::numeric_limits<double>;
-  auto const scale = std::max(magnitude(*lhs), magnitude(*rhs));
-  if (scale < limits::min() / limits::epsilon())
-    return is_zero(b) && is_zero(c);
-  return !exact || magnitude(*value) > 8 * limits::epsilon() * scale;
 }
 
 std::optional<int> known_sign(scalar_holder_t const &e);
@@ -293,6 +249,22 @@ std::optional<int> known_sign(scalar_holder_t const &e) {
   return std::nullopt;
 }
 
+// sqrt that stays exact for a perfect square.
+scalar_holder_t exact_sqrt(scalar_holder_t const &e) {
+  if (auto value = domain_traits<scalar_expression>::try_numeric(e)) {
+    auto const *i = std::get_if<std::int64_t>(&value->raw());
+    constexpr std::int64_t limit = std::int64_t{1} << 52;
+    if (i && *i > 0 && *i <= limit) {
+      auto const root =
+          static_cast<std::int64_t>(std::llround(std::sqrt(double(*i))));
+      if (root * root == *i)
+        return domain_traits<scalar_expression>::make_constant(
+            scalar_number{root});
+    }
+  }
+  return sqrt(e);
+}
+
 enum class truth { yes, no, unknown };
 
 truth holds(solve_condition<scalar_expression> const &c) {
@@ -316,14 +288,35 @@ bool is_prime(std::int64_t n) {
   return true;
 }
 
-// Assumptions that solve_condition cannot express. Rounded values decide
-// nothing: the exact root may still be an integer.
+// Whether the known properties imply the one asked for.
+bool implied(numeric_assumption_manager const &known,
+             numeric_assumption const &property) {
+  if (known.contains(property))
+    return true;
+  bool const whole = known.contains(integer{}) || known.contains(even{}) ||
+                     known.contains(odd{}) || known.contains(prime{});
+  return whole && (std::holds_alternative<integer>(property) ||
+                   std::holds_alternative<rational>(property));
+}
+
+// Assumptions that solve_condition cannot express. A rounded value can show a
+// property but not refute it: the exact root may still have it.
 truth satisfies(scalar_holder_t const &value,
                 numeric_assumption const &property) {
   auto const truth_of = [](bool b) { return b ? truth::yes : truth::no; };
   if (auto number = domain_traits<scalar_expression>::try_numeric(value)) {
-    auto const *i = std::get_if<std::int64_t>(&number->raw());
-    if (!i && !std::holds_alternative<rational_t>(number->raw()))
+    auto const &raw = number->raw();
+    if (auto const *d = std::get_if<double>(&raw)) {
+      if (std::abs(*d) < 0x1p53 && *d == std::trunc(*d))
+        return satisfies(domain_traits<scalar_expression>::make_constant(
+                             scalar_number{static_cast<std::int64_t>(*d)}),
+                         property) == truth::yes
+                   ? truth::yes
+                   : truth::unknown;
+      return truth::unknown;
+    }
+    auto const *i = std::get_if<std::int64_t>(&raw);
+    if (!i && !std::holds_alternative<rational_t>(raw))
       return truth::unknown;
     if (std::holds_alternative<rational>(property))
       return truth::yes;
@@ -338,8 +331,26 @@ truth satisfies(scalar_holder_t const &value,
                                           : truth::unknown;
     return truth::yes;
   }
+  // every one of these but prime survives a negation
+  if (is_same<scalar_negative>(value) &&
+      !std::holds_alternative<prime>(property))
+    return satisfies(value.get<scalar_negative>().expr(), property);
+  if (std::holds_alternative<integer>(property) ||
+      std::holds_alternative<rational>(property)) {
+    // closed under sums and products
+    auto const all_satisfy = [&](auto const &node) {
+      auto const ok = [&](auto const &e) {
+        return satisfies(e, property) == truth::yes;
+      };
+      return (!node.coeff().is_valid() || ok(node.coeff())) &&
+             std::ranges::all_of(node.symbol_map() | std::views::values, ok);
+    };
+    if ((is_same<scalar_add>(value) && all_satisfy(value.get<scalar_add>())) ||
+        (is_same<scalar_mul>(value) && all_satisfy(value.get<scalar_mul>())))
+      return truth::yes;
+  }
   static_cast<void>(is_integer(value)); // infers the assumptions read below
-  return value.get().assumptions().contains(property) ? truth::yes
+  return implied(value.get().assumptions(), property) ? truth::yes
                                                       : truth::unknown;
 }
 
@@ -407,30 +418,34 @@ solve_result<scalar_expression> polynomial_solver::solve() const {
   if (!coeffs_opt)
     return result::without_solution(solve_status::unsupported);
   auto &coeffs = *coeffs_opt;
+  // a coefficient that may or may not be zero settles nothing
+  if (!std::ranges::all_of(coeffs | std::views::values, is_sign_reliable))
+    return result::without_solution(solve_status::unsupported);
   std::erase_if(coeffs,
-                [](auto const &item) { return is_numeric_zero(item.second); });
+                [](auto const &item) { return is_zero(item.second.expr); });
 
-  auto get_coeff = [&](long long deg) -> expr_holder_t {
+  auto get_coeff = [&](long long deg) -> rounded_expr {
     auto it = coeffs.find(deg);
-    return it == coeffs.end() ? get_scalar_zero() : it->second;
+    return it == coeffs.end() ? rounded_expr{get_scalar_zero()} : it->second;
   };
 
   long long const degree = coeffs.empty() ? 0 : coeffs.rbegin()->first;
 
   // x cancelled out, so the constant that remains decides
   if (degree == 0)
-    return result::without_solution(detail::residual_status(get_coeff(0)));
+    return result::without_solution(detail::residual_status(get_coeff(0).expr));
 
   if (degree > 2 ||
       std::ranges::any_of(coeffs | std::views::values, [](auto const &coeff) {
-        return any_number(coeff, is_non_finite);
+        return any_number(coeff.expr, is_non_finite);
       }))
     return result::without_solution(solve_status::unsupported);
 
-  auto const a = get_coeff(degree);
+  auto const lead = get_coeff(degree);
+  auto const constant = get_coeff(0);
+  auto const &a = lead.expr;
+  auto const &c = constant.expr;
   solve_condition<scalar_expression> const leading{condition_kind::nonzero, a};
-
-  auto const c = get_coeff(0);
 
   // zero is a root only when c is zero; otherwise the quotient underflowed
   auto const solved = [&c](std::vector<result::branch> branches) {
@@ -444,17 +459,18 @@ solve_result<scalar_expression> polynomial_solver::solve() const {
   if (degree == 1)
     return solved({{-c / a, {leading}}});
 
-  auto const b = get_coeff(1);
+  auto const linear = get_coeff(1);
+  auto const &b = linear.expr;
   auto const two = get_scalar_one() + get_scalar_one();
-  auto const b_sq = b * b;
-  auto const four_ac = two * two * a * c;
-  auto const disc = b_sq - four_ac;
+  auto const b_sq = multiply(linear, linear);
+  auto const four_ac = multiply(multiply({two * two}, lead), constant);
+  auto const difference = subtract(b_sq, four_ac);
+  auto const &disc = difference.expr;
 
   // b^2 can leave the double range while the coefficients are finite
-  if (any_number(disc, is_non_finite) ||
-      !is_sign_reliable(a, b, c, b_sq, four_ac, disc))
+  if (any_number(disc, is_non_finite) || !is_sign_reliable(difference))
     return result::without_solution(solve_status::unsupported);
-  if (is_numeric_zero(disc))
+  if (is_zero(disc))
     return solved({{-b / (two * a), {leading}}});
 
   auto const disc_sign = known_sign(disc);
@@ -463,7 +479,7 @@ solve_result<scalar_expression> polynomial_solver::solve() const {
 
   std::vector<solve_condition<scalar_expression>> const conditions{
       leading, {condition_kind::nonnegative, disc}};
-  auto const sqrt_disc = sqrt(disc);
+  auto const sqrt_disc = exact_sqrt(disc);
   auto const b_sign = known_sign(b);
   if (!b_sign || *b_sign == 0) {
     // With b = 0 the textbook form has no cancelling pair; with b of unknown

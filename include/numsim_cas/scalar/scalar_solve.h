@@ -8,6 +8,7 @@
 #include <numsim_cas/core/solve.h>
 #include <numsim_cas/scalar/scalar_domain_traits.h>
 #include <numsim_cas/scalar/scalar_expression.h>
+#include <numsim_cas/scalar/scalar_rounding.h>
 
 namespace numsim::cas {
 
@@ -26,16 +27,17 @@ public:
   solve_result<scalar_expression> solve() const;
 
 private:
-  std::optional<poly_map> classify_term(expr_holder_t const &expr) const;
+  using rounded_map = std::map<long long, rounded_expr>;
 
-  static void merge_into(poly_map &pm, long long degree,
-                         expr_holder_t const &coeff);
-  static poly_map negate_poly(poly_map const &pm);
+  std::optional<rounded_map> classify_term(expr_holder_t const &expr) const;
+
+  static void merge_into(rounded_map &pm, long long degree,
+                         rounded_expr const &coeff);
+  static rounded_map negate_poly(rounded_map const &pm);
   // Empty when a degree does not fit.
-  static std::optional<poly_map> multiply_poly(poly_map const &a,
-                                               poly_map const &b);
-  static poly_map add_poly(poly_map const &a, poly_map const &b);
-  static bool is_numeric_zero(expr_holder_t const &expr);
+  static std::optional<rounded_map> multiply_poly(rounded_map const &a,
+                                                  rounded_map const &b);
+  static rounded_map add_poly(rounded_map const &a, rounded_map const &b);
 
   expr_holder_t m_expr;
   expr_holder_t m_x;
