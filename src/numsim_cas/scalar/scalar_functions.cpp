@@ -1,6 +1,11 @@
 #include <numsim_cas/scalar/scalar_definitions.h>
+#include <numsim_cas/scalar/scalar_domain_traits.h>
 #include <numsim_cas/scalar/scalar_functions.h>
 #include <numsim_cas/scalar/scalar_operators.h>
+
+#include <cmath>
+#include <cstdint>
+#include <variant>
 
 namespace numsim::cas {
 
@@ -82,8 +87,40 @@ bool is_integer_exponent(expression_holder<scalar_expression> const &exp) {
   return try_int_constant(exp).has_value();
 }
 
+namespace {
+
+// x^a * x^b = x^(a+b) also where x < 0, unless a and b are fractional there
+// and a+b is not: x^(1/2) * x^(1/2) is undefined for x < 0, x is not.
+bool same_base_pows_merge(expression_holder<scalar_expression> const &base,
+                          expression_holder<scalar_expression> const &a,
+                          expression_holder<scalar_expression> const &b) {
+  using traits = domain_traits<scalar_expression>;
+  auto const is_whole = [](scalar_number const &value) {
+    if (auto const *r = std::get_if<rational_t>(&value.raw()))
+      return r->den == 1;
+    if (auto const *d = std::get_if<double>(&value.raw()))
+      return *d == std::round(*d);
+    return std::holds_alternative<std::int64_t>(value.raw());
+  };
+  if (is_nonnegative(base) || is_positive(base))
+    return true;
+  if (auto const value = traits::try_numeric(base);
+      value && !numeric_less(*value, scalar_number{0}))
+    return true;
+  auto const x = traits::try_numeric(a);
+  auto const y = traits::try_numeric(b);
+  if (x && y)
+    return (is_whole(*x) && is_whole(*y)) || !is_whole(*x + *y);
+  auto const is_integral = [&](auto const &exponent, auto const &value) {
+    return value ? is_whole(*value) : is_integer(exponent);
+  };
+  return is_integral(a, x) || is_integral(b, y);
+}
+
+} // namespace
+
 // Combines:
-//  1) pow(x,a) * pow(x,b) -> pow(x,a+b)
+//  1) pow(x,a) * pow(x,b) -> pow(x,a+b)   (unless that extends the domain)
 //  2) pow(x,a) * pow(y,a) -> pow(x*y,a)   (only if a is integer)
 std::optional<expression_holder<scalar_expression>>
 simplify_scalar_pow_pow_mul(scalar_pow const &lhs, scalar_pow const &rhs) {
@@ -94,6 +131,8 @@ simplify_scalar_pow_pow_mul(scalar_pow const &lhs, scalar_pow const &rhs) {
 
   // same base: x^a * x^b -> x^(a+b)
   if (x == y) {
+    if (!same_base_pows_merge(x, a, b))
+      return std::nullopt;
     return pow(x, a + b);
   }
 

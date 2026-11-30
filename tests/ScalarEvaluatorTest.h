@@ -4,6 +4,7 @@
 #include <cmath>
 #include <gtest/gtest.h>
 #include <numbers>
+#include <utility>
 
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/scalar/scalar_all.h>
@@ -406,6 +407,49 @@ TEST(ScalarEval, PowOfSqrtFoldsForOddExponents) {
       EXPECT_NEAR(even_value, even_expected, 1e-12) << "x=" << v;
     }
   }
+}
+
+// Two fractional powers of one base are undefined for x < 0; their merged
+// power must not be finite there.
+TEST(ScalarEval, SameBasePowersKeepRealDomain) {
+  scalar_evaluator<double> ev;
+  auto [x, y, z] = make_scalar_variable("x", "y", "z");
+  auto k = [](auto v) { return make_expression<scalar_constant>(v); };
+  auto half = k(scalar_number{1, 2});
+  auto three_half = k(scalar_number{3, 2});
+  ev.set(y, 0.5);
+  ev.set(z, 3.0);
+
+  for (auto const &[e, at_four] :
+       {std::pair{pow(sqrt(x), k(3)) / sqrt(x), 4.0},
+        std::pair{pow(x, half) * pow(x, half), 4.0},
+        std::pair{pow(x, three_half) * pow(x, -half), 4.0},
+        std::pair{pow(x, k(0.5)) * pow(x, k(1.5)), 16.0},
+        std::pair{(z * pow(x, half)) * pow(x, half), 12.0},
+        std::pair{pow(x, half) * (z * pow(x, half)), 12.0},
+        std::pair{(z * pow(x, half)) * (y * pow(x, half)), 6.0},
+        std::pair{pow(x, half) * pow(x, half) * pow(x, half), 8.0},
+        std::pair{(z * pow(x, half)) * pow(x, half) * pow(x, half), 24.0},
+        std::pair{x * pow(x, half) * pow(x, half), 16.0},
+        std::pair{pow(x, y) * pow(x, y), 4.0},
+        std::pair{pow(x, y) * pow(x, -y), 1.0}}) {
+    ev.set(x, 4.0);
+    EXPECT_NEAR(ev.apply(e), at_four, 1e-12) << to_string(e);
+    ev.set(x, -4.0);
+    EXPECT_TRUE(std::isnan(ev.apply(e))) << to_string(e);
+  }
+
+  // an integer exponent, a fractional sum or a nonnegative base still merges
+  EXPECT_EQ(to_string(pow(x, half) * x), "pow(x,3/2)");
+  EXPECT_EQ(to_string(pow(x, half) * pow(x, k(2))), "pow(x,5/2)");
+  EXPECT_EQ(to_string(pow(x, half) * pow(x, k(scalar_number{1, 3}))),
+            "pow(x,5/6)");
+  EXPECT_EQ(to_string(pow(x, y) * pow(x, k(2))), "pow(x,2+y)");
+  auto [p, n] = make_scalar_variable("p", "n");
+  p.assumption(positive{});
+  n.assumption(integer{});
+  EXPECT_EQ(to_string(pow(p, half) * pow(p, half)), "p");
+  EXPECT_TRUE(is_same<scalar_pow>(pow(x, n) * pow(x, y)));
 }
 
 // From 2^53 up n/2 rounds to an integer double, so pow(x, n/2) would be finite
