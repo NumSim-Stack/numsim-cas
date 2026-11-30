@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <ranges>
+#include <variant>
 
 namespace numsim::cas {
 
@@ -48,8 +49,27 @@ std::optional<scalar_holder_t> try_identity_factor(tensor_holder_t const &D) {
   return std::nullopt;
 }
 
-// Sums and scalar multiples of X. A constant derivative alone does not show
-// this: diff treats the condition of a piecewise expression as constant.
+// Whether the value is known to have every property assumed of the unknown.
+bool shares_assumptions(tensor_holder_t const &x,
+                        tensor_holder_t const &value) {
+  auto const &known = value.get().tensor_algebra_assumptions();
+  for (auto const &property : x.get().tensor_algebra_assumptions().data()) {
+    bool const shared = std::holds_alternative<orthogonal>(property)
+                            ? is_orthogonal(value)
+                            : known.contains(property);
+    if (!shared)
+      return false;
+  }
+  auto const &space = x.get().space();
+  if (!space)
+    return true;
+  auto const &other = value.get().space();
+  return other && other->perm == space->perm && other->trace == space->trace;
+}
+
+// Sums, scalar multiples and X-independent choices of affine terms. A constant
+// derivative alone does not show this: diff treats the condition of a piecewise
+// expression as constant.
 bool is_affine_in(tensor_holder_t const &e, tensor_holder_t const &x) {
   if (e == x || !contains_expression(e, x))
     return true;
@@ -57,6 +77,17 @@ bool is_affine_in(tensor_holder_t const &e, tensor_holder_t const &x) {
     return is_affine_in(e.get<tensor_negative>().expr(), x);
   if (is_same<tensor_scalar_mul>(e))
     return is_affine_in(e.get<tensor_scalar_mul>().expr_rhs(), x);
+  if (is_same<tensor_if_then_else_scalar>(e)) {
+    auto const &choice = e.get<tensor_if_then_else_scalar>();
+    return is_affine_in(choice.expr_then(), x) &&
+           is_affine_in(choice.expr_else(), x);
+  }
+  if (is_same<tensor_if_then_else_t2s>(e)) {
+    auto const &choice = e.get<tensor_if_then_else_t2s>();
+    return !depends_on_tensor(choice.expr_cond(), x) &&
+           is_affine_in(choice.expr_then(), x) &&
+           is_affine_in(choice.expr_else(), x);
+  }
   if (is_same<tensor_add>(e))
     return std::ranges::all_of(
         e.get<tensor_add>().symbol_map() | std::views::values,
@@ -93,7 +124,8 @@ solve_result<tensor_expression> tensor_solver::solve() const {
   // Any other D would need inv(D) : b, but tmech::inv cannot handle rank-4
   // tensors without minor symmetry (e.g. delta_ik delta_jl).
   auto factor = try_identity_factor(D);
-  if (!factor)
+  if (!factor || domain_traits<scalar_expression>::try_numeric(*factor) ==
+                     scalar_number{0})
     return result::without_solution(solve_status::unsupported);
 
   return result::solved(
@@ -102,28 +134,20 @@ solve_result<tensor_expression> tensor_solver::solve() const {
           make_expression<tensor_to_scalar_scalar_wrapper>(*factor)}}}});
 }
 
+bool is_provably_nonzero(
+    expression_holder<tensor_to_scalar_expression> const &expr) {
+  return is_same<tensor_to_scalar_scalar_wrapper>(expr) &&
+         is_provably_nonzero(
+             expr.get<tensor_to_scalar_scalar_wrapper>().expr());
+}
+
 admissibility admit(expression_holder<tensor_expression> const &x,
                     solve_result<tensor_expression>::branch &branch) {
-  for (auto const &c : branch.conditions) {
-    if (!is_same<tensor_to_scalar_scalar_wrapper>(c.expr))
-      continue;
-    auto const &factor = c.expr.get<tensor_to_scalar_scalar_wrapper>().expr();
-    if (c.kind == condition_kind::nonzero &&
-        domain_traits<scalar_expression>::try_numeric(factor) ==
-            scalar_number{0})
-      return admissibility::inadmissible;
-  }
   std::erase_if(branch.conditions, [](auto const &c) {
-    if (!is_same<tensor_to_scalar_scalar_wrapper>(c.expr))
-      return false;
-    auto const &factor =
-        c.expr.template get<tensor_to_scalar_scalar_wrapper>().expr();
-    return c.kind == condition_kind::nonzero && is_provably_nonzero(factor);
+    return c.kind == condition_kind::nonzero && is_provably_nonzero(c.expr);
   });
-
-  if (is_orthogonal(x) && !is_orthogonal(branch.value))
-    return admissibility::undecidable;
-  return admissibility::admissible;
+  return shares_assumptions(x, branch.value) ? admissibility::admissible
+                                             : admissibility::undecidable;
 }
 
 solve_result<tensor_expression>

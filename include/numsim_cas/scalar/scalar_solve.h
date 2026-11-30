@@ -6,6 +6,7 @@
 #include <type_traits>
 
 #include <numsim_cas/core/solve.h>
+#include <numsim_cas/scalar/scalar_domain_traits.h>
 #include <numsim_cas/scalar/scalar_expression.h>
 
 namespace numsim::cas {
@@ -30,7 +31,9 @@ private:
   static void merge_into(poly_map &pm, long long degree,
                          expr_holder_t const &coeff);
   static poly_map negate_poly(poly_map const &pm);
-  static poly_map multiply_poly(poly_map const &a, poly_map const &b);
+  // Empty when a degree does not fit.
+  static std::optional<poly_map> multiply_poly(poly_map const &a,
+                                               poly_map const &b);
   static poly_map add_poly(poly_map const &a, poly_map const &b);
   static bool is_numeric_zero(expr_holder_t const &expr);
 
@@ -48,7 +51,8 @@ polynomial_coefficients(expression_holder<scalar_expression> const &expr,
 bool is_provably_nonzero(expression_holder<scalar_expression> const &expr);
 
 // Drops the conditions that are provable, and adds those the unknown's sign
-// assumptions impose on the solution.
+// assumptions impose on the solution. The other assumptions (integer, prime,
+// ...) have no condition, so they must be decidable.
 admissibility admit(expression_holder<scalar_expression> const &x,
                     solve_result<scalar_expression>::branch &branch);
 

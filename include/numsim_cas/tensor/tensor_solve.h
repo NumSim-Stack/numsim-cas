@@ -5,6 +5,7 @@
 
 #include <numsim_cas/core/contains_expression.h>
 #include <numsim_cas/core/solve.h>
+#include <numsim_cas/tensor/tensor_domain_traits.h>
 #include <numsim_cas/tensor/tensor_expression.h>
 
 namespace numsim::cas {
@@ -22,8 +23,11 @@ private:
   expr_holder_t m_x;
 };
 
+bool is_provably_nonzero(
+    expression_holder<tensor_to_scalar_expression> const &expr);
+
 // Drops the conditions that are provable. A solution that cannot be shown to
-// share an orthogonal unknown's property is undecidable.
+// share the unknown's algebraic properties and space is undecidable.
 admissibility admit(expression_holder<tensor_expression> const &x,
                     solve_result<tensor_expression>::branch &branch);
 
