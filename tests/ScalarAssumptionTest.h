@@ -942,4 +942,188 @@ TEST_F(AssumptionFixture, RelationSetKeepsDistinctOperands) {
   EXPECT_EQ(set.size(), 3u);
 }
 
+// ═══════════════════════════════════════════════════════════════════════
+//  Contradictory facts are rejected at assertion time
+// ═══════════════════════════════════════════════════════════════════════
+
+TEST_F(AssumptionFixture, ContradictoryAssumptionsAreRejected) {
+  using namespace numsim::cas;
+  x.assumption(positive{});
+  EXPECT_THROW(x.assumption(negative{}), invalid_assumption_error);
+  EXPECT_THROW(x.assumption(nonpositive{}), invalid_assumption_error);
+  // the symbol keeps only the consistent facts
+  EXPECT_TRUE(is_positive(x));
+  EXPECT_FALSE(is_negative(x));
+  EXPECT_FALSE(is_nonpositive(x));
+  EXPECT_PRINT(abs(x), "x");
+  EXPECT_TRUE(is_same<scalar_one>(sign(x)));
+
+  y.assumption(negative{});
+  EXPECT_THROW(y.assumption(positive{}), invalid_assumption_error);
+  EXPECT_THROW(y.assumption(nonnegative{}), invalid_assumption_error);
+  EXPECT_THROW(y.assumption(prime{}), invalid_assumption_error);
+
+  // nonnegative + nonpositive pins zero, so nonzero contradicts it
+  z.assumption(nonnegative{}, nonpositive{});
+  EXPECT_THROW(z.assumption(nonzero{}), invalid_assumption_error);
+  EXPECT_THROW(z.assumption(positive{}), invalid_assumption_error);
+  EXPECT_FALSE(is_nonzero(z));
+
+  auto [w, v] = make_scalar_variable("w", "v");
+  w.assumption(nonzero{}, nonpositive{});
+  EXPECT_THROW(w.assumption(nonnegative{}), invalid_assumption_error);
+  v.assumption(even{});
+  EXPECT_THROW(v.assumption(odd{}), invalid_assumption_error);
+}
+
+TEST_F(AssumptionFixture, RepeatedAndRefiningAssumptionsAreAccepted) {
+  using namespace numsim::cas;
+  x.assumption(positive{});
+  EXPECT_NO_THROW(x.assumption(positive{}));
+  EXPECT_NO_THROW(x.assumption(nonnegative{}));
+  EXPECT_NO_THROW(x.assumption(integer{}));
+  y.assumption(nonnegative{});
+  EXPECT_NO_THROW(y.assumption(positive{}));
+  EXPECT_TRUE(is_positive(y));
+  z.assumption(even{});
+  EXPECT_NO_THROW(z.assumption(prime{}));
+}
+
+TEST_F(AssumptionFixture, ContradictionRejectedAfterSymbolWasUsed) {
+  using namespace numsim::cas;
+  x.assumption(positive{});
+  auto folded = abs(x);
+  EXPECT_PRINT(folded, "x");
+  EXPECT_THROW(x.assumption(negative{}), invalid_assumption_error);
+  EXPECT_TRUE(is_positive(x));
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+//  Inferred facts follow the leaves
+// ═══════════════════════════════════════════════════════════════════════
+
+TEST_F(AssumptionFixture, WithdrawnAssumptionReachesDependents) {
+  using namespace numsim::cas;
+  z.assumption(positive{});
+  auto ez = z + 1;
+  EXPECT_TRUE(is_positive(ez));
+
+  remove_assumption(z, positive{});
+  remove_assumption(z, nonnegative{});
+  remove_assumption(z, nonzero{});
+  EXPECT_FALSE(is_positive(ez));
+  EXPECT_FALSE(is_nonnegative(ez));
+  EXPECT_TRUE(is_same<scalar_abs>(abs(ez)));
+
+  // the raw manager path is public too and must invalidate the same way
+  x.assumption(positive{});
+  auto ex = x + 1;
+  EXPECT_TRUE(is_positive(ex));
+  x.data()->assumptions().clear();
+  EXPECT_FALSE(is_positive(ex));
+  EXPECT_TRUE(is_same<scalar_abs>(abs(ex)));
+}
+
+TEST_F(AssumptionFixture, LateAssumptionReachesDependents) {
+  using namespace numsim::cas;
+  auto e = y + 1;
+  EXPECT_FALSE(is_positive(e));
+  y.assumption(positive{});
+  EXPECT_TRUE(is_positive(e));
+  EXPECT_TRUE(is_positive(y + 1));
+
+  // a mutation on an unrelated symbol changes nothing here
+  z.assumption(negative{});
+  EXPECT_TRUE(is_positive(e));
+}
+
+TEST_F(AssumptionFixture, FoldsAlreadyTakenAreNotUndone) {
+  using namespace numsim::cas;
+  // Folds consume the fact at construction; withdrawing it later rebuilds
+  // nothing. Queries on the surviving expression do follow the leaf.
+  z.assumption(positive{});
+  auto folded = abs(z);
+  EXPECT_PRINT(folded, "z");
+  remove_assumption(z, positive{});
+  remove_assumption(z, nonnegative{});
+  EXPECT_PRINT(folded, "z");
+  EXPECT_TRUE(is_same<scalar_abs>(abs(z)));
+}
+
+// A copy that is then mutated must not inherit facts derived for the source.
+TEST_F(AssumptionFixture, MutatedCopyDoesNotInheritDerivedFacts) {
+  using namespace numsim::cas;
+  x.assumption(positive{});
+  y.assumption(positive{});
+  z.assumption(positive{});
+
+  auto prod = x * y;
+  ASSERT_TRUE(is_positive(prod));
+  auto neg = prod * make_expression<scalar_constant>(-1);
+  EXPECT_FALSE(is_positive(neg));
+  EXPECT_TRUE(is_negative(neg));
+  EXPECT_EQ(to_string(sign(neg)), "-1");
+
+  auto sum = x + y;
+  ASSERT_TRUE(is_positive(sum));
+  auto diff = sum - z - z - z;
+  EXPECT_FALSE(is_positive(diff));
+  EXPECT_FALSE(is_negative(diff));
+}
+
+TEST_F(AssumptionFixture, ConstructionLeavesTheEpochAlone) {
+  using namespace numsim::cas;
+  auto const before = detail::current_assumption_epoch();
+  auto [p, q] = make_scalar_variable("p", "q");
+  auto [A, B] =
+      make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"B", std::size_t{3}, std::size_t{2}});
+  (void)make_expression<scalar_zero>();
+  (void)make_expression<scalar_one>();
+  (void)make_expression<scalar_constant>(3);
+  (void)make_expression<scalar_constant>(-2.5);
+  (void)make_expression<scalar_constant>(scalar_number{rational_t{1, 2}});
+  (void)make_expression<identity_tensor>(3, 2);
+  (void)make_expression<identity_tensor>(3, 4);
+  (void)make_expression<tensor_zero>(3, 2);
+  (void)make_expression<levi_civita_tensor>(3);
+  (void)make_expression<tensor_to_scalar_zero>();
+  (void)make_expression<tensor_to_scalar_one>();
+  (void)P_sym(3);
+  (void)P_vol(3);
+  (void)P_devi(3);
+  (void)trans(A * B);
+  (void)inv(A + B);
+  (void)(sym(A) + dev(B));
+  (void)(trace(A) * det(B));
+  (void)(sin(p) * q + p * p);
+  (void)diff(p * p * q, p);
+  EXPECT_EQ(detail::current_assumption_epoch(), before);
+  // a user assertion still bumps it
+  p.assumption(positive{});
+  EXPECT_NE(detail::current_assumption_epoch(), before);
+  auto const mid = detail::current_assumption_epoch();
+  A.assumption(positive_definite{});
+  EXPECT_NE(detail::current_assumption_epoch(), mid);
+}
+
+TEST_F(AssumptionFixture, OddRejectedOnSymbolPinnedToZero) {
+  using namespace numsim::cas;
+  x.assumption(nonnegative{}, nonpositive{});
+  EXPECT_THROW(x.assumption(odd{}), invalid_assumption_error);
+  y.assumption(odd{});
+  y.assumption(nonnegative{});
+  EXPECT_THROW(y.assumption(nonpositive{}), invalid_assumption_error);
+}
+
+TEST_F(AssumptionFixture, StaleDerivedFactsAreNotListed) {
+  using namespace numsim::cas;
+  x.assumption(positive{});
+  auto e = x + x * x;
+  ASSERT_TRUE(is_positive(e));
+  ASSERT_FALSE(e.get().assumptions().data().empty());
+  y.assumption(negative{});
+  EXPECT_TRUE(e.get().assumptions().data().empty());
+}
+
 #endif // SCALARASSUMPTIONTEST_H

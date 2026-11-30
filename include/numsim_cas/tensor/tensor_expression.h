@@ -14,30 +14,40 @@ class tensor_expression : public expression {
 public:
   using expr_t = tensor_expression;
 
-  tensor_expression() = default;
+  tensor_expression() { m_tensor_algebra_assumptions.attach_to_node(); }
   tensor_expression(std::size_t dim, std::size_t rank) noexcept
-      : m_dim(dim), m_rank(rank) {}
+      : m_dim(dim), m_rank(rank) {
+    m_tensor_algebra_assumptions.attach_to_node();
+  }
   // NOTE: 2-arg constructors intentionally do NOT copy m_tensor_space.
   // Used by n_ary_tree which constructs a fresh base and manages space
   // separately.
   tensor_expression(tensor_expression &&data, std::size_t dim,
                     std::size_t rank) noexcept
       : expression(std::move(static_cast<expression &&>(data))), m_dim(dim),
-        m_rank(rank) {}
+        m_rank(rank) {
+    m_tensor_algebra_assumptions.attach_to_node();
+  }
   tensor_expression(tensor_expression const &data, std::size_t dim,
                     std::size_t rank)
       : expression(static_cast<expression const &>(data)), m_dim(dim),
-        m_rank(rank) {}
+        m_rank(rank) {
+    m_tensor_algebra_assumptions.attach_to_node();
+  }
   tensor_expression(tensor_expression const &data)
       : expression(static_cast<expression const &>(data)), m_dim(data.m_dim),
         m_rank(data.m_rank), m_tensor_space(data.m_tensor_space),
-        m_tensor_algebra_assumptions(data.m_tensor_algebra_assumptions) {}
+        m_tensor_algebra_assumptions(data.m_tensor_algebra_assumptions) {
+    m_tensor_algebra_assumptions.attach_to_node();
+  }
   tensor_expression(tensor_expression &&data) noexcept
       : expression(std::move(static_cast<expression &&>(data))),
         m_dim(data.m_dim), m_rank(data.m_rank),
         m_tensor_space(std::move(data.m_tensor_space)),
         m_tensor_algebra_assumptions(
-            std::move(data.m_tensor_algebra_assumptions)) {}
+            std::move(data.m_tensor_algebra_assumptions)) {
+    m_tensor_algebra_assumptions.attach_to_node();
+  }
   ~tensor_expression() override = default;
 
   const tensor_expression &operator=(tensor_expression const &) = delete;
