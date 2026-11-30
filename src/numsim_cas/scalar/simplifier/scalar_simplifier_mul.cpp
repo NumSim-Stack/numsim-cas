@@ -105,7 +105,8 @@ n_ary_mul::dispatch([[maybe_unused]] scalar_pow const &rhs) {
     }
   }
 
-  mul.push_back(std::move(m_rhs));
+  // an equal factor that does not merge becomes a nested power
+  mul.merge_or_insert_mul(std::move(m_rhs));
   return expr_mul;
 }
 
@@ -194,19 +195,8 @@ scalar_pow_mul::dispatch([[maybe_unused]] scalar const &rhs) {
 // base)
 scalar_pow_mul::expr_holder_t
 scalar_pow_mul::dispatch([[maybe_unused]] scalar_pow const &rhs) {
-  if (m_lhs_node.expr_lhs() == rhs.expr_lhs()) {
-    const auto rhs_expr{m_lhs_node.expr_rhs() + rhs.expr_rhs()};
-    return pow(m_lhs_node.expr_lhs(), rhs_expr);
-  }
-
-  // x^a * y^a --> (x*y)^a only for integer a (#345; mirrors
-  // simplify_scalar_pow_pow_mul's guard)
-  if (m_lhs_node.expr_rhs() == rhs.expr_rhs() &&
-      is_integer_exponent(m_lhs_node.expr_rhs())) {
-    const auto lhs_expr{m_lhs_node.expr_lhs() * rhs.expr_lhs()};
-    return pow(lhs_expr, m_lhs_node.expr_rhs());
-  }
-
+  if (auto merged{simplify_scalar_pow_pow_mul(m_lhs_node, rhs)})
+    return std::move(*merged);
   return get_default();
 }
 
@@ -237,7 +227,7 @@ scalar_pow_mul::dispatch([[maybe_unused]] scalar_mul const &rhs) {
     }
   }
 
-  mul.push_back(std::move(m_lhs));
+  mul.merge_or_insert_mul(std::move(m_lhs));
   return expr_mul;
 }
 
@@ -247,7 +237,8 @@ symbol_mul::symbol_mul(expr_holder_t lhs, expr_holder_t rhs)
 
 /// x*x --> pow(x,2)
 symbol_mul::expr_holder_t symbol_mul::dispatch(scalar const &rhs) {
-  if (&m_lhs_node == &rhs) {
+  // deep compare: distinct nodes may carry the same symbol
+  if (m_lhs_node == rhs) {
     return make_expression<scalar_pow>(std::move(m_rhs),
                                        make_expression<scalar_constant>(2));
   }

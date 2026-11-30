@@ -4,6 +4,7 @@
 #include <cmath>
 #include <gtest/gtest.h>
 #include <numbers>
+#include <utility>
 
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/scalar/scalar_all.h>
@@ -356,6 +357,119 @@ TEST(ScalarEval, PowOfSqrtKeepsRealDomain) {
 
   EXPECT_NEAR(ev.apply(pow(sqrt(p), two)), 4.0, 1e-12);
   EXPECT_NEAR(ev.apply(pow(sqrt(p), three)), 8.0, 1e-12);
+}
+
+// An odd n keeps a denominator of 2 in n/2, so pow(x, n/2) leaves the reals
+// exactly where sqrt(x) does. An even n would make it finite for x < 0, so
+// that case still needs a nonnegative radicand.
+TEST(ScalarEval, PowOfSqrtFoldsForOddExponents) {
+  scalar_evaluator<double> ev;
+  auto x = make_expression<scalar>("x");
+  auto two = make_expression<scalar_constant>(2);
+  auto three = make_expression<scalar_constant>(3);
+  auto half = make_expression<scalar_constant>(scalar_number{1, 2});
+
+  auto odd = pow(sqrt(x), three);
+  EXPECT_TRUE(*odd == *pow(x, three * half)) << to_string(odd);
+
+  auto even = pow(sqrt(x), two);
+  ASSERT_TRUE(is_same<scalar_pow>(even)) << to_string(even);
+  EXPECT_TRUE(is_same<scalar_sqrt>(even.get<scalar_pow>().expr_lhs()))
+      << to_string(even);
+
+  // every spelling of the same odd exponent folds; the exponent's
+  // representation still differs (3/2 vs 1.5), so compare by value
+  ev.set(x, 4.0);
+  for (auto const &spelled :
+       {make_expression<scalar_constant>(3.0),
+        make_expression<scalar_constant>(scalar_number{6, 2})}) {
+    auto folded = pow(sqrt(x), spelled);
+    ASSERT_TRUE(is_same<scalar_pow>(folded)) << to_string(folded);
+    EXPECT_FALSE(is_same<scalar_sqrt>(folded.get<scalar_pow>().expr_lhs()))
+        << to_string(folded);
+    EXPECT_NEAR(ev.apply(folded), ev.apply(odd), 1e-12) << to_string(folded);
+  }
+
+  for (double v : {-4.0, -0.5, 0.0, 0.5, 4.0}) {
+    ev.set(x, v);
+    const double expected = std::pow(std::sqrt(v), 3.0);
+    const double folded = ev.apply(odd);
+    if (std::isnan(expected)) {
+      EXPECT_TRUE(std::isnan(folded)) << "x=" << v << " " << to_string(odd);
+    } else {
+      EXPECT_NEAR(folded, expected, 1e-12) << "x=" << v;
+    }
+    const double even_expected = std::pow(std::sqrt(v), 2.0);
+    const double even_value = ev.apply(even);
+    if (std::isnan(even_expected)) {
+      EXPECT_TRUE(std::isnan(even_value)) << "x=" << v;
+    } else {
+      EXPECT_NEAR(even_value, even_expected, 1e-12) << "x=" << v;
+    }
+  }
+}
+
+// Two fractional powers of one base are undefined for x < 0; their merged
+// power must not be finite there.
+TEST(ScalarEval, SameBasePowersKeepRealDomain) {
+  scalar_evaluator<double> ev;
+  auto [x, y, z] = make_scalar_variable("x", "y", "z");
+  auto k = [](auto v) { return make_expression<scalar_constant>(v); };
+  auto half = k(scalar_number{1, 2});
+  auto three_half = k(scalar_number{3, 2});
+  ev.set(y, 0.5);
+  ev.set(z, 3.0);
+
+  for (auto const &[e, at_four] :
+       {std::pair{pow(sqrt(x), k(3)) / sqrt(x), 4.0},
+        std::pair{pow(x, half) * pow(x, half), 4.0},
+        std::pair{pow(x, three_half) * pow(x, -half), 4.0},
+        std::pair{pow(x, k(0.5)) * pow(x, k(1.5)), 16.0},
+        std::pair{(z * pow(x, half)) * pow(x, half), 12.0},
+        std::pair{pow(x, half) * (z * pow(x, half)), 12.0},
+        std::pair{(z * pow(x, half)) * (y * pow(x, half)), 6.0},
+        std::pair{pow(x, half) * pow(x, half) * pow(x, half), 8.0},
+        std::pair{(z * pow(x, half)) * pow(x, half) * pow(x, half), 24.0},
+        std::pair{x * pow(x, half) * pow(x, half), 16.0},
+        std::pair{pow(x, y) * pow(x, y), 4.0},
+        std::pair{pow(x, y) * pow(x, -y), 1.0}}) {
+    ev.set(x, 4.0);
+    EXPECT_NEAR(ev.apply(e), at_four, 1e-12) << to_string(e);
+    ev.set(x, -4.0);
+    EXPECT_TRUE(std::isnan(ev.apply(e))) << to_string(e);
+  }
+
+  // an integer exponent, a fractional sum or a nonnegative base still merges
+  EXPECT_EQ(to_string(pow(x, half) * x), "pow(x,3/2)");
+  EXPECT_EQ(to_string(pow(x, half) * pow(x, k(2))), "pow(x,5/2)");
+  EXPECT_EQ(to_string(pow(x, half) * pow(x, k(scalar_number{1, 3}))),
+            "pow(x,5/6)");
+  EXPECT_EQ(to_string(pow(x, y) * pow(x, k(2))), "pow(x,2+y)");
+  auto [p, n] = make_scalar_variable("p", "n");
+  p.assumption(positive{});
+  n.assumption(integer{});
+  EXPECT_EQ(to_string(pow(p, half) * pow(p, half)), "p");
+  EXPECT_TRUE(is_same<scalar_pow>(pow(x, n) * pow(x, y)));
+}
+
+// From 2^53 up n/2 rounds to an integer double, so pow(x, n/2) would be finite
+// for x < 0 where sqrt(x) is NaN: those exponents keep the nesting.
+TEST(ScalarEval, PowOfSqrtKeepsExponentsBeyondExactHalf) {
+  scalar_evaluator<double> ev;
+  auto x = make_expression<scalar>("x");
+  const std::int64_t limit = std::int64_t{1} << 53;
+  for (std::int64_t n : {limit + 1, limit + 3, std::int64_t{-limit} - 1}) {
+    auto e = pow(sqrt(x), make_expression<scalar_constant>(n));
+    ASSERT_TRUE(is_same<scalar_pow>(e)) << to_string(e);
+    EXPECT_TRUE(is_same<scalar_sqrt>(e.get<scalar_pow>().expr_lhs()))
+        << to_string(e);
+    ev.set(x, -1.0);
+    EXPECT_TRUE(std::isnan(ev.apply(e))) << n;
+  }
+  // the largest odd exponents below 2^53 still fold
+  auto folded = pow(sqrt(x), make_expression<scalar_constant>(limit - 1));
+  EXPECT_FALSE(is_same<scalar_sqrt>(folded.get<scalar_pow>().expr_lhs()))
+      << to_string(folded);
 }
 
 // A symbolic exponent may be fractional at evaluation time, so composing it
