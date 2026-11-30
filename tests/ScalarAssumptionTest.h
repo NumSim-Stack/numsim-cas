@@ -1011,11 +1011,11 @@ TEST_F(AssumptionFixture, WithdrawnAssumptionReachesDependents) {
 
 TEST_F(AssumptionFixture, LateAssumptionReachesDependents) {
   using namespace numsim::cas;
-  auto e = y * y + 1;
+  auto e = y + 1;
   EXPECT_FALSE(is_positive(e));
   y.assumption(positive{});
   EXPECT_TRUE(is_positive(e));
-  EXPECT_TRUE(is_positive(y * y + 1));
+  EXPECT_TRUE(is_positive(y + 1));
 
   // a mutation on an unrelated symbol changes nothing here
   z.assumption(negative{});
