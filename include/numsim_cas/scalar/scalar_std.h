@@ -118,6 +118,7 @@ requires std::is_arithmetic_v<std::remove_cvref_t<R>>
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto sin(E &&e) {
+  detail::require_all_valid("sin", e);
   if (auto r = scalar_rules::try_sin_zero(e))
     return *r;
   if (auto r = scalar_rules::try_sin_inverse(e))
@@ -128,6 +129,7 @@ template <scalar_expr_holder E> [[nodiscard]] auto sin(E &&e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto cos(E &&e) {
+  detail::require_all_valid("cos", e);
   if (auto r = scalar_rules::try_cos_zero(e))
     return *r;
   if (auto r = scalar_rules::try_cos_inverse(e))
@@ -138,6 +140,7 @@ template <scalar_expr_holder E> [[nodiscard]] auto cos(E &&e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto tan(E &&e) {
+  detail::require_all_valid("tan", e);
   if (auto r = scalar_rules::try_tan_zero(e))
     return *r;
   if (auto r = scalar_rules::try_tan_inverse(e))
@@ -148,6 +151,7 @@ template <scalar_expr_holder E> [[nodiscard]] auto tan(E &&e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto asin(E &&e) {
+  detail::require_all_valid("asin", e);
   if (auto r = scalar_rules::try_asin_zero(e))
     return *r;
   if (auto r = scalar_rules::try_asin_odd(e))
@@ -156,12 +160,14 @@ template <scalar_expr_holder E> [[nodiscard]] auto asin(E &&e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto acos(E &&e) {
+  detail::require_all_valid("acos", e);
   if (auto r = scalar_rules::try_acos_one(e))
     return *r;
   return make_expression<scalar_acos>(std::forward<E>(e));
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto atan(E &&e) {
+  detail::require_all_valid("atan", e);
   if (auto r = scalar_rules::try_atan_zero(e))
     return *r;
   if (auto r = scalar_rules::try_atan_odd(e))
@@ -170,6 +176,7 @@ template <scalar_expr_holder E> [[nodiscard]] auto atan(E &&e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto exp(E &&e) {
+  detail::require_all_valid("exp", e);
   if (auto r = scalar_rules::try_exp_zero(e))
     return *r;
   if (auto r = scalar_rules::try_exp_of_log(e))
@@ -187,6 +194,7 @@ template <scalar_expr_holder E> [[nodiscard]] auto abs(E &&e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto sqrt(E &&e) {
+  detail::require_all_valid("sqrt", e);
   if (auto r = scalar_rules::try_sqrt_zero(e))
     return *r;
   if (auto r = scalar_rules::try_sqrt_one(e))
@@ -210,6 +218,7 @@ template <scalar_expr_holder E> [[nodiscard]] auto sign(E &&e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto log(E &&e) {
+  detail::require_all_valid("log", e);
   if (auto r = scalar_rules::try_log_one(e))
     return *r;
   if (auto r = scalar_rules::try_log_of_exp(e))

@@ -1710,9 +1710,9 @@ TEST(PowDivisionConfusion, SignPullOutCanonicalizesNestedBase) {
   EXPECT_EQ(to_string(pow(-pow(x, 2.0), 2.0) - pow(x, 4.0)), "0");
 }
 
-// Every factory and node rejects a null operand instead of dereferencing it
-// or building a node around it.
-TEST(InvalidOperand, FactoriesAndNodesRejectNullHolders) {
+// Every factory rejects a null operand instead of dereferencing it or building
+// a node around it.
+TEST(InvalidOperand, FactoriesRejectNullHolders) {
   expression_holder<scalar_expression> s;
   expression_holder<tensor_expression> t;
   expression_holder<tensor_to_scalar_expression> u;
@@ -1735,14 +1735,13 @@ TEST(InvalidOperand, FactoriesAndNodesRejectNullHolders) {
   EXPECT_REJECTED(log(s));
   EXPECT_REJECTED(log10(s));
   EXPECT_REJECTED(sqrt(s));
-  EXPECT_REJECTED(make_expression<scalar_named_expression>("f", s));
+  EXPECT_REJECTED(make_scalar_named_expression("f", s));
   EXPECT_REJECTED(exp(u));
   EXPECT_REJECTED(log(u));
   EXPECT_REJECTED(sqrt(u));
   EXPECT_REJECTED(trace(t));
   EXPECT_REJECTED(norm(t));
   EXPECT_REJECTED(pow(A, s));
-  EXPECT_REJECTED(make_expression<tensor_to_scalar_scalar_wrapper>(s));
   EXPECT_REJECTED(s * A);
   EXPECT_REJECTED(A * s);
   EXPECT_REJECTED(x * t);

@@ -96,11 +96,13 @@ template <tensor_to_scalar_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
 
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto log(Expr &&expr) {
+  detail::require_all_valid("log", expr);
   return make_expression<tensor_to_scalar_log>(std::forward<Expr>(expr));
 }
 
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto exp(Expr &&expr) {
+  detail::require_all_valid("exp", expr);
   if (auto r = t2s_rules::try_exp_zero(expr))
     return *r;
   if (auto r = t2s_rules::try_exp_of_log(expr))
@@ -110,6 +112,7 @@ template <tensor_to_scalar_expr_holder Expr>
 
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto sqrt(Expr &&expr) {
+  detail::require_all_valid("sqrt", expr);
   if (auto r = t2s_rules::try_sqrt_zero(expr))
     return *r;
   if (auto r = t2s_rules::try_sqrt_one(expr))

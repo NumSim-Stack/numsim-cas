@@ -3,7 +3,6 @@
 
 #include <numsim_cas/core/expression_holder.h>
 #include <numsim_cas/core/hash_functions.h>
-#include <numsim_cas/core/require_all_valid.h>
 
 #include <type_traits>
 #include <utility>
@@ -30,9 +29,7 @@ public:
             std::enable_if_t<std::is_constructible_v<expr_holder_t, Expr &&>,
                              int> = 0>
   explicit unary_op(Expr &&expr, Args &&...args)
-      : base_t(std::forward<Args>(args)...), m_expr(std::forward<Expr>(expr)) {
-    detail::require_all_valid("unary operation", m_expr);
-  }
+      : base_t(std::forward<Args>(args)...), m_expr(std::forward<Expr>(expr)) {}
 
   unary_op() = default;
   unary_op(unary_op const &) = default;

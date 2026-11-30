@@ -44,6 +44,7 @@ dot(expression_holder<tensor_expression> const &expr) {
 
 expression_holder<tensor_to_scalar_expression>
 trace(expression_holder<tensor_expression> const &expr) {
+  detail::require_all_valid("trace", expr);
   assert(expr.get().rank() == 2);
 
   if (auto r = t2s_rules::try_trace_zero(expr))
@@ -66,6 +67,7 @@ trace(expression_holder<tensor_expression> const &expr) {
 
 expression_holder<tensor_to_scalar_expression>
 norm(expression_holder<tensor_expression> const &expr) {
+  detail::require_all_valid("norm", expr);
   assert(expr.get().rank() == 2);
 
   if (auto r = t2s_rules::try_norm_zero(expr))

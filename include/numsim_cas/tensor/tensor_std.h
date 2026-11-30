@@ -41,6 +41,7 @@ namespace numsim::cas {
 
 template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
 [[nodiscard]] auto pow(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs) {
+  detail::require_all_valid("pow", expr_lhs, expr_rhs);
   // Matrix powers are rank-2 only; the evaluator's repeated contraction
   // and the diff kernels are meaningless for other ranks (#350).
   if (expr_lhs.get().rank() != 2) {

@@ -3,7 +3,6 @@
 
 #include <numsim_cas/core/core_fwd.h>
 #include <numsim_cas/core/hash_functions.h>
-#include <numsim_cas/core/require_all_valid.h>
 #include <numsim_cas/numsim_cas_type_traits.h>
 #include <numsim_cas/update_hash.h>
 
@@ -36,9 +35,7 @@ public:
              Args &&...args)
       : base(std::forward<Args>(args)...), m_cond(std::forward<ExprC>(cond)),
         m_then(std::forward<ExprT>(then_branch)),
-        m_else(std::forward<ExprE>(else_branch)) {
-    detail::require_all_valid("ternary operation", m_cond, m_then, m_else);
-  }
+        m_else(std::forward<ExprE>(else_branch)) {}
 
   ternary_op(ternary_op &&data) noexcept
       : base(std::forward<base_expr>(data)), m_cond(std::move(data.m_cond)),
