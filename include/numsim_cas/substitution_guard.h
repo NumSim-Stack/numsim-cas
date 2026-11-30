@@ -2,6 +2,7 @@
 #define SUBSTITUTION_GUARD_H
 
 #include <string>
+#include <variant>
 
 #include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/core/substitute.h>
@@ -33,6 +34,15 @@ inline char const *numeric_assumption_name(numeric_assumption const &a) {
   return names[a.index()];
 }
 
+// Every expression is real here, so `real` needs no proof.
+template <class Facts, class Carried>
+void require_numeric_facts(Facts const &facts, Carried const &carried) {
+  for (auto const &a : facts) {
+    if (!std::holds_alternative<real_tag>(a) && !carried.contains(a))
+      reject_substitution(numeric_assumption_name(a));
+  }
+}
+
 inline char const *
 tensor_algebra_assumption_name(tensor_algebra_assumption const &a) {
   static_assert(std::variant_size_v<tensor_algebra_assumption> == 5);
@@ -53,10 +63,7 @@ validate_substitution(expression_holder<scalar_expression> const &old_val,
   if (facts.empty())
     return;
   infer_assumptions(new_val);
-  for (auto const &a : facts) {
-    if (!new_val.get().assumptions().contains(a))
-      detail::reject_substitution(detail::numeric_assumption_name(a));
-  }
+  detail::require_numeric_facts(facts, new_val.get().assumptions());
 }
 
 inline void
@@ -132,20 +139,16 @@ inline void validate_substitution(
   };
   auto old_inner = unwrap(old_val);
   if (!old_inner.is_valid()) {
-    for (auto const &a : old_val.get().assumptions().data()) {
-      if (!new_val.get().assumptions().contains(a))
-        detail::reject_substitution(detail::numeric_assumption_name(a));
-    }
+    detail::require_numeric_facts(old_val.get().assumptions().data(),
+                                  new_val.get().assumptions());
     return;
   }
   if (auto new_inner = unwrap(new_val); new_inner.is_valid()) {
     validate_substitution(old_inner, new_inner);
     return;
   }
-  for (auto const &a : old_inner.get().assumptions().data()) {
-    if (!new_val.get().assumptions().contains(a))
-      detail::reject_substitution(detail::numeric_assumption_name(a));
-  }
+  detail::require_numeric_facts(old_inner.get().assumptions().data(),
+                                new_val.get().assumptions());
 }
 
 } // namespace numsim::cas

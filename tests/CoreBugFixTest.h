@@ -2311,6 +2311,24 @@ TEST(SubstitutionAssumptions, ScalarReplacementMustCarryTheAssumption) {
   EXPECT_THROW((void)substitute(abs(p), p, n), invalid_expression_error);
 }
 
+// The CAS is real-valued, so `real` is never missing from a replacement.
+TEST(SubstitutionAssumptions, RealNeedsNoProof) {
+  auto [p, q, r] = make_scalar_variable("p", "q", "r");
+  r.assumption(real_tag{});
+  EXPECT_EQ(to_string(substitute(abs(r), r, q)), "abs(q)");
+
+  auto wr = make_expression<tensor_to_scalar_scalar_wrapper>(r);
+  auto wq = make_expression<tensor_to_scalar_scalar_wrapper>(q);
+  auto [A] =
+      make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}});
+  EXPECT_NO_THROW((void)substitute(wr * trace(A), wr, wq));
+  EXPECT_NO_THROW((void)substitute(wr * trace(A), wr, det(A)));
+
+  // the other facts are still required
+  p.assumption(positive{});
+  EXPECT_THROW((void)substitute(abs(p), p, q), invalid_expression_error);
+}
+
 TEST(SubstitutionAssumptions, T2sWrapperForwardsToTheWrappedScalar) {
   auto [p, q] = make_scalar_variable("p", "q");
   p.assumption(positive{});
