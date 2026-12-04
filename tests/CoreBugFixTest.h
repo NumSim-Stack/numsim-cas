@@ -2332,6 +2332,23 @@ TEST(RoundTwoReview, DoubleNegatedFractionalExponentRejected) {
   EXPECT_NO_THROW((void)pow(X, std::move(neg2)));
 }
 
+// #517 — a sum minus a negation is the sum plus the negated term: a negative
+// constant folds into the coefficient.
+TEST(SumMinusNegativeConstant, FoldsIntoCoefficient) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  auto const s = x + exp(y);
+  EXPECT_EQ(s - make_scalar_constant(-2), s + make_scalar_constant(2));
+  EXPECT_EQ(s - make_scalar_constant(-2.5), s + make_scalar_constant(2.5));
+  EXPECT_EQ(s - (-make_scalar_constant(2)), s + make_scalar_constant(2));
+  EXPECT_EQ((1.5 + sin(x)) - make_scalar_constant(-2.7),
+            make_scalar_constant(4.2) + sin(x));
+  EXPECT_EQ((2 * x + 3) - make_scalar_constant(-2), 2 * x + 5);
+  EXPECT_EQ((x - 2) - make_scalar_constant(-2), x);
+  EXPECT_EQ(to_string(s - make_scalar_constant(-2)), "2+x+exp(y)");
+  // the same for a negation that is not a number
+  EXPECT_EQ(s - (-y), s + y);
+}
+
 } // namespace numsim::cas
 
 #endif // COREBUGFIXTEST_H
