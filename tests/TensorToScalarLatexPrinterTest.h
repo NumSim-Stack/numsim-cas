@@ -76,6 +76,18 @@ TYPED_TEST(TensorToScalarLatexPrinterTest, LATEX_Trace) {
                    "\\operatorname{tr}\\left(\\boldsymbol{X}\\right)");
 }
 
+// #518 — a negative power base is parenthesised with its sign.
+TYPED_TEST(TensorToScalarLatexPrinterTest, LATEX_NegativePowerBase) {
+  auto &X = this->X;
+  auto const tr = numsim::cas::trace(X);
+  auto const c = numsim::cas::make_scalar_constant(2.5);
+  EXPECT_T2S_LATEX(pow(-tr, c), "{\\left(-\\operatorname{tr}\\left("
+                                "\\boldsymbol{X}\\right)\\right)}^{2.5}");
+  EXPECT_T2S_LATEX(pow(tr, c),
+                   "{\\operatorname{tr}\\left(\\boldsymbol{X}\\right)}^{2.5}");
+  EXPECT_T2S_LATEX(-tr, "-\\operatorname{tr}\\left(\\boldsymbol{X}\\right)");
+}
+
 // --- Determinant ---
 TYPED_TEST(TensorToScalarLatexPrinterTest, LATEX_Det) {
   auto &X = this->X;

@@ -8,6 +8,27 @@
 
 namespace numsim::cas {
 
+namespace {
+// An odd, increasing function of a real argument has the argument's sign.
+numeric_assumption_manager odd_increasing(numeric_assumption_manager const &a) {
+  numeric_assumption_manager r;
+  if (!a.contains(real_tag{}))
+    return r;
+  r.insert(real_tag{});
+  if (a.contains(positive{}))
+    r.insert(positive{});
+  if (a.contains(negative{}))
+    r.insert(negative{});
+  if (a.contains(nonnegative{}))
+    r.insert(nonnegative{});
+  if (a.contains(nonpositive{}))
+    r.insert(nonpositive{});
+  if (a.contains(nonzero{}))
+    r.insert(nonzero{});
+  return r;
+}
+} // namespace
+
 numeric_assumption_manager
 scalar_assumption_propagator::apply(expr_holder_t const &expr) {
   if (!expr.is_valid()) {
@@ -333,6 +354,24 @@ void scalar_assumption_propagator::operator()(scalar_atan const &v) {
   m_result = {};
   if (ca.contains(real_tag{}))
     m_result.insert(real_tag{});
+}
+
+void scalar_assumption_propagator::operator()(scalar_sinh const &v) {
+  m_result = odd_increasing(apply(v.expr()));
+}
+
+void scalar_assumption_propagator::operator()(scalar_tanh const &v) {
+  m_result = odd_increasing(apply(v.expr()));
+}
+
+void scalar_assumption_propagator::operator()(
+    [[maybe_unused]] scalar_cosh const &v) {
+  apply(v.expr());
+  m_result = {};
+  m_result.insert(positive{});
+  m_result.insert(nonnegative{});
+  m_result.insert(nonzero{});
+  m_result.insert(real_tag{});
 }
 
 void scalar_assumption_propagator::operator()(
@@ -766,6 +805,22 @@ public:
     m_result = {};
     if (ca.contains(real_tag{}))
       m_result.insert(real_tag{});
+  }
+
+  void operator()(scalar_sinh const &v) override {
+    m_result = odd_increasing(ensure_assumptions(v.expr()));
+  }
+
+  void operator()(scalar_tanh const &v) override {
+    m_result = odd_increasing(ensure_assumptions(v.expr()));
+  }
+
+  void operator()([[maybe_unused]] scalar_cosh const &) override {
+    m_result = {};
+    m_result.insert(positive{});
+    m_result.insert(nonnegative{});
+    m_result.insert(nonzero{});
+    m_result.insert(real_tag{});
   }
 
   // ─── Comparison nodes (#136) ─────────────────────────────────────

@@ -43,6 +43,9 @@ add_numsim_cas_test(numsim_cas_test
     ScalarComparisonTest.h
     ScalarDifferentiationTest.h
     ScalarEvaluatorTest.h
+    ScalarProgramTest.h
+    ScalarHyperbolicTest.h
+    ScalarOperandsTest.h
     ScalarExpressionTest.h
     ScalarSubstitutionTest.h
     TensorAnnotationMatrixTest.h
