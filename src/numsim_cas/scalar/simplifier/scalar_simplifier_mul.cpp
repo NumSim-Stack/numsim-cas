@@ -15,6 +15,10 @@ factor_base(expression_holder<scalar_expression> const &factor) {
 }
 } // namespace
 
+expression_holder<scalar_expression> times_base(scalar_pow const &power) {
+  return pow(power.expr_lhs(), power.expr_rhs() + get_scalar_one());
+}
+
 expression_holder<scalar_expression>
 mul_with_factor(scalar_mul const &mul,
                 expression_holder<scalar_expression> factor) {

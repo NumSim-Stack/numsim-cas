@@ -20,6 +20,9 @@ expression_holder<scalar_expression>
 mul_with_factor(scalar_mul const &mul,
                 expression_holder<scalar_expression> factor);
 
+/// pow(b, e) * b, which is pow(b, e + 1).
+expression_holder<scalar_expression> times_base(scalar_pow const &power);
+
 template <typename Derived>
 class mul_default : public scalar_visitor_return_expr_t,
                     public detail::mul_dispatch<scalar_traits, Derived> {
@@ -43,7 +46,7 @@ public:
   // f * pow(f,k) --> pow(f,k+1)
   expr_holder_t dispatch(scalar_pow const &rhs) {
     if (!scalar_traits::try_numeric(m_lhs) && m_lhs == rhs.expr_lhs()) {
-      return pow(rhs.expr_lhs(), rhs.expr_rhs() + get_scalar_one());
+      return times_base(rhs);
     }
     return get_default();
   }
@@ -174,8 +177,7 @@ public:
   template <typename Expr>
   expr_holder_t dispatch([[maybe_unused]] Expr const &rhs) {
     if (m_lhs_node.expr_lhs() == m_rhs) {
-      return pow(m_lhs_node.expr_lhs(),
-                 m_lhs_node.expr_rhs() + get_scalar_one());
+      return times_base(m_lhs_node);
     }
     return get_default();
   }
