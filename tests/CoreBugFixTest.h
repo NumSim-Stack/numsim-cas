@@ -1894,8 +1894,6 @@ TEST(MulDuplicateFactor, FunctionFactorIntoProduct) {
   EXPECT_NO_THROW(e2 = log(x) * (log(x) * y));
   EXPECT_NEAR(ev.apply(e2), std::log(2.0) * std::log(2.0) * 3.0, 1e-15);
 
-  // sin(x) and pow(sin(x),2) are distinct exact keys, so the product keeps
-  // both factors (value-correct; pow-base folding is epic #379's scope)
   expression_holder<scalar_expression> e3;
   EXPECT_NO_THROW(e3 = sin(x) * (pow(sin(x), 2.0) * y));
   EXPECT_NEAR(ev.apply(e3), std::pow(std::sin(2.0), 3.0) * 3.0, 1e-12);
@@ -1916,6 +1914,38 @@ TEST(MulDuplicateFactor, MirroredOrdersFold) {
   EXPECT_NEAR(ev.apply(b), std::sin(2.0) * std::sin(2.0) * 15.0, 1e-14);
   EXPECT_NO_THROW(c = (sin(x) * y) * (sin(x) * y));
   EXPECT_NEAR(ev.apply(c), std::pow(std::sin(2.0) * 3.0, 2.0), 1e-13);
+}
+
+// #514 — a factor multiplied into a product combines with the factor of the
+// same base, f or pow(f,k), so a product holds one factor per base.
+TEST(MulDuplicateFactor, FactorMergesWithPowOfSameBase) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  scalar_evaluator<double> ev;
+  ev.set(x, 2.0);
+  ev.set(y, 3.0);
+
+  expression_holder<scalar_expression> g, gx, xg;
+  EXPECT_NO_THROW(g = x * (sin(x) * pow(x, 2)));
+  EXPECT_EQ(g, pow(x, 3) * sin(x));
+  EXPECT_NO_THROW(gx = g * x);
+  EXPECT_NO_THROW(xg = x * g);
+  EXPECT_EQ(gx, pow(x, 4) * sin(x));
+  EXPECT_EQ(xg, gx);
+  EXPECT_NEAR(ev.apply(gx), 16.0 * std::sin(2.0), 1e-13);
+
+  EXPECT_EQ(sin(x) * pow(sin(x), 2), pow(sin(x), 3));
+  EXPECT_EQ(pow(sin(x), 2) * sin(x), pow(sin(x), 3));
+  EXPECT_EQ(abs(x) * (y * pow(abs(x), 6)), pow(abs(x), 7) * y);
+  EXPECT_EQ((y * pow(abs(x), 6)) * abs(x), pow(abs(x), 7) * y);
+  EXPECT_EQ(sin(x) * (pow(sin(x), 2) * y), pow(sin(x), 3) * y);
+}
+
+// #514 — a factor that cancels against its pow leaves the rest of the product.
+TEST(MulDuplicateFactor, CancellingFactorLeavesTheRest) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  EXPECT_EQ(x * (y * pow(x, -1)), y);
+  EXPECT_EQ(sin(x) * (y * pow(sin(x), -1)), y);
+  EXPECT_EQ(sin(x) * (2.5 * y * pow(sin(x), -1)), 2.5 * y);
 }
 
 // #345 — pow distributes/merges over products only for integer exponents.

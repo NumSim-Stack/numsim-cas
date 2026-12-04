@@ -5,6 +5,42 @@
 namespace numsim::cas {
 namespace simplifier {
 
+namespace {
+expression_holder<scalar_expression>
+factor_base(expression_holder<scalar_expression> const &factor) {
+  if (is_same<scalar_pow>(factor)) {
+    return factor.get<scalar_pow>().expr_lhs();
+  }
+  return factor;
+}
+} // namespace
+
+expression_holder<scalar_expression>
+mul_with_factor(scalar_mul const &mul,
+                expression_holder<scalar_expression> factor) {
+  auto result{make_expression<scalar_mul>(mul)};
+  auto &tree{result.get<scalar_mul>()};
+  const auto base{factor_base(factor)};
+  for (const auto &child : mul.symbol_map() | std::views::values) {
+    if (factor_base(child) != base) {
+      continue;
+    }
+    auto combined{child * factor};
+    tree.symbol_map().erase(child);
+    tree.invalidate_hash();
+    // The rest may have collapsed, and the combined factor may be one.
+    expression_holder<scalar_expression> rest{result};
+    if (tree.symbol_map().empty()) {
+      rest = tree.coeff().is_valid() ? tree.coeff() : get_scalar_one();
+    } else if (tree.symbol_map().size() == 1 && !tree.coeff().is_valid()) {
+      rest = tree.symbol_map().begin()->second;
+    }
+    return std::move(rest) * std::move(combined);
+  }
+  tree.push_back(std::move(factor));
+  return result;
+}
+
 constant_mul::constant_mul(expr_holder_t lhs, expr_holder_t rhs)
     : base(std::move(lhs), std::move(rhs)),
       m_lhs_node{base::m_lhs.template get<scalar_constant>()} {}
@@ -42,32 +78,7 @@ n_ary_mul::dispatch([[maybe_unused]] scalar_constant const &rhs) {
 
 n_ary_mul::expr_holder_t
 n_ary_mul::dispatch([[maybe_unused]] scalar const &rhs) {
-  /// do a deep copy of data
-  auto expr_mul{make_expression<scalar_mul>(m_lhs_node)};
-  auto &mul{expr_mul.template get<scalar_mul>()};
-  /// check if sub_exp == expr_rhs for sub_exp \in expr_lhs
-  auto pos{m_lhs_node.symbol_map().find(m_rhs)};
-  if (pos != m_lhs_node.symbol_map().end()) {
-    auto expr{pos->second * m_rhs};
-    mul.symbol_map().erase(m_rhs);
-    mul.invalidate_hash();
-    mul.push_back(expr);
-    return expr_mul;
-  }
-
-  const auto pows{get_all<scalar_pow>(m_lhs_node)};
-  for (const auto &expr : pows) {
-    if (expr.get<scalar_pow>().expr_lhs() == m_rhs) {
-      mul.symbol_map().erase(expr);
-      mul.invalidate_hash();
-      expr_mul = std::move(expr_mul) * (expr * m_rhs);
-      return expr_mul;
-    }
-  }
-
-  /// no equal expr or sub_expr
-  mul.push_back(m_rhs);
-  return expr_mul;
+  return mul_with_factor(m_lhs_node, std::move(m_rhs));
 }
 
 n_ary_mul::expr_holder_t
@@ -253,26 +264,6 @@ symbol_mul::expr_holder_t symbol_mul::dispatch(scalar const &rhs) {
                                        make_expression<scalar_constant>(2));
   }
   return get_default();
-}
-
-symbol_mul::expr_holder_t
-symbol_mul::dispatch([[maybe_unused]] scalar_mul const &rhs) {
-  /// do a deep copy of data
-  auto expr_mul{make_expression<scalar_mul>(rhs)};
-  auto &mul{expr_mul.template get<scalar_mul>()};
-  /// check if sub_exp == expr_rhs for sub_exp \in expr_lhs
-  auto pos{rhs.symbol_map().find(m_lhs)};
-  if (pos != rhs.symbol_map().end()) {
-    // auto expr{binary_scalar_mul_simplify(pos->second, m_lhs)};
-    auto expr{pos->second * m_lhs};
-    mul.symbol_map().erase(m_lhs);
-    mul.invalidate_hash();
-    mul.push_back(expr);
-    return expr_mul;
-  }
-  /// no equal expr or sub_expr
-  mul.push_back(m_lhs);
-  return expr_mul;
 }
 
 /// x * pow(x,expr) --> pow(x,expr+1)
