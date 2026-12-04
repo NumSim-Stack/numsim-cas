@@ -41,6 +41,9 @@ public:
   void operator()(scalar_log const &visitable) override;
   void operator()(scalar_sqrt const &visitable) override;
   void operator()(scalar_exp const &visitable) override;
+  void operator()(scalar_sinh const &visitable) override;
+  void operator()(scalar_cosh const &visitable) override;
+  void operator()(scalar_tanh const &visitable) override;
   void operator()(scalar_sign const &visitable) override;
   void operator()(scalar_abs const &visitable) override;
   void operator()(scalar_pow const &visitable) override;

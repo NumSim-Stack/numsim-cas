@@ -221,6 +221,12 @@ public:
     return base::get_default();
   }
 
+  // (coeff + terms) - (-expr) --> (coeff + terms) + expr; a negative
+  // constant is a negation node too
+  expr_holder_t dispatch(typename Traits::negative_type const &rhs) {
+    return base::m_lhs + rhs.expr();
+  }
+
   // (coeff + terms) - 1
   expr_holder_t dispatch([[maybe_unused]] typename Traits::one_type const &) {
     return fold_constant_into_add_coeff<Traits>(

@@ -13,6 +13,7 @@
 #include <numsim_cas/scalar/scalar_atan.h>
 #include <numsim_cas/scalar/scalar_constant.h>
 #include <numsim_cas/scalar/scalar_cos.h>
+#include <numsim_cas/scalar/scalar_cosh.h>
 #include <numsim_cas/scalar/scalar_exp.h>
 #include <numsim_cas/scalar/scalar_expression.h>
 #include <numsim_cas/scalar/scalar_functions.h>
@@ -25,13 +26,16 @@
 #include <numsim_cas/scalar/scalar_power.h>
 #include <numsim_cas/scalar/scalar_sign.h>
 #include <numsim_cas/scalar/scalar_sin.h>
+#include <numsim_cas/scalar/scalar_sinh.h>
 #include <numsim_cas/scalar/scalar_sqrt.h>
 #include <numsim_cas/scalar/scalar_tan.h>
+#include <numsim_cas/scalar/scalar_tanh.h>
 #include <numsim_cas/scalar/scalar_visitor_typedef.h>
 #include <numsim_cas/scalar/scalar_zero.h>
 
 #include <numsim_cas/scalar/scalar_diff.h>
 #include <numsim_cas/scalar/scalar_operators.h>
+#include <numsim_cas/scalar/scalar_program.h>
 #include <numsim_cas/scalar/scalar_solve.h>
 #include <numsim_cas/scalar/scalar_std.h>
 #include <numsim_cas/scalar/visitors/scalar_differentiation.h>
