@@ -95,6 +95,17 @@ TYPED_TEST(TensorLatexPrinterTest, LATEX_Addition) {
   EXPECT_TENSOR_LATEX(X + Y, "\\boldsymbol{X}+\\boldsymbol{Y}");
 }
 
+// #518 — a power base is parenthesised, a negative one with its sign.
+TYPED_TEST(TensorLatexPrinterTest, LATEX_PowerBase) {
+  auto &X = this->X;
+  auto &Y = this->Y;
+  EXPECT_TENSOR_LATEX(pow(X, 2), "{\\boldsymbol{X}}^{2}");
+  EXPECT_TENSOR_LATEX(pow(X + Y, 2),
+                      "{\\left(\\boldsymbol{X}+\\boldsymbol{Y}\\right)}^{2}");
+  EXPECT_TENSOR_LATEX(pow(-X, 3), "{\\left(-\\boldsymbol{X}\\right)}^{3}");
+  EXPECT_TENSOR_LATEX(-X, "-\\boldsymbol{X}");
+}
+
 // --- Negation ---
 TYPED_TEST(TensorLatexPrinterTest, LATEX_Negation) {
   auto &X = this->X;
