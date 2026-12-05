@@ -208,11 +208,36 @@ private:
         return 1;
       return std::nullopt;
     }
+    if (is_same<scalar_pow>(e))
+      return judge_power(e.get<scalar_pow>());
     if (is_same<scalar_mul>(e))
       return judge_product(e.get<scalar_mul>());
     if (is_same<scalar_add>(e))
       return judge_sum(e.get<scalar_add>());
     return std::nullopt;
+  }
+
+  // A positive base keeps its sign under any finite real exponent; any other
+  // base needs an integer exponent for the power to have a sign at all.
+  std::optional<int> judge_power(scalar_pow const &power) {
+    auto const exponent =
+        domain_traits<scalar_expression>::try_numeric(power.expr_rhs());
+    if (!exponent || is_non_finite(*exponent))
+      return std::nullopt;
+    auto const *n = std::get_if<std::int64_t>(&exponent->raw());
+    bool const real = n ||
+                      std::holds_alternative<rational_t>(exponent->raw()) ||
+                      std::holds_alternative<double>(exponent->raw());
+    auto const base = (*this)(power.expr_lhs());
+    if (!base || !real)
+      return std::nullopt;
+    if (*base > 0)
+      return 1;
+    if (!n)
+      return std::nullopt;
+    if (*base == 0)
+      return *n > 0 ? std::optional<int>(0) : std::nullopt;
+    return *n % 2 == 0 ? 1 : -1;
   }
 
   // Every factor must be known.

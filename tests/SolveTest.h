@@ -873,6 +873,34 @@ TEST_F(ScalarSolveFixture, Solve_SharedSubexpressionsAreVisitedOnce) {
   EXPECT_EQ(numsim::cas::solve(x - e, x).size(), 1u);
 }
 
+// The stable root c/q is a quotient, so its sign has to be read through the
+// reciprocal power.
+TEST_F(ScalarSolveFixture, Solve_SignOfAQuotientRootIsDecided) {
+  using numsim::cas::solve;
+  using numsim::cas::solve_status;
+  numsim::cas::scalar_evaluator<double> ev;
+  auto [p] = numsim::cas::make_scalar_variable("p");
+  p.assumption(numsim::cas::positive{});
+
+  // both roots are negative
+  EXPECT_EQ(solve(pow(p, _2) + _3 * p + _1, p).status(),
+            solve_status::no_solution);
+
+  // one root of each sign
+  auto mixed = solve(pow(p, _2) - p - _1, p);
+  ASSERT_EQ(mixed.size(), 1u);
+  EXPECT_NEAR(ev.apply(mixed[0]), (1.0 + std::sqrt(5.0)) / 2.0, 1e-12);
+  EXPECT_TRUE(mixed.branches()[0].conditions.empty());
+
+  // both roots are positive, so neither keeps a condition
+  auto both = solve(pow(p, _2) - _3 * p + _1, p);
+  ASSERT_EQ(both.size(), 2u);
+  for (auto const &branch : both.branches())
+    EXPECT_TRUE(branch.conditions.empty()) << branch.value;
+  EXPECT_NEAR(ev.apply(both[0]) + ev.apply(both[1]), 3.0, 1e-12);
+  EXPECT_NEAR(ev.apply(both[0]) * ev.apply(both[1]), 1.0, 1e-12);
+}
+
 TEST(ExactLiterals, ReadAsShortestDecimals) {
   using namespace numsim::cas;
   auto is = [](double value, scalar_number const &expected) {
