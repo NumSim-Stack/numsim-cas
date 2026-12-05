@@ -6,6 +6,7 @@
 // op whose arguments land outside its domain would otherwise contribute
 // nothing while the suite stayed green.
 
+#include "FuzzyHarnessTest.h"
 #include "FuzzyScalarDiffTest.h"
 #include "FuzzyT2sDiffTest.h"
 #include "FuzzyTensorDiffTest.h"
@@ -19,6 +20,7 @@ struct OpOutcome {
   int emitted = 0;      // the named op itself produced the root
   int verified = 0;     // derivative compared against finite differences
   int skipped = 0;      // capability-limit exception
+  int failed = 0;       // wrong derivative, or an unexpected exception
   int unverifiable = 0; // non-finite values, or a stencil across a kink
 };
 
@@ -86,6 +88,8 @@ void check_op_health(char const *domain, Make make_machine,
         ++survived;
       if (result == fuzzy_detail::TestResult::Skip)
         ++outcome.skipped;
+      else if (result == fuzzy_detail::TestResult::Fail)
+        ++outcome.failed;
       else if (fuzzy_detail::global_verified() > verified_before)
         ++outcome.verified;
       else
@@ -100,7 +104,8 @@ void check_op_health(char const *domain, Make make_machine,
     EXPECT_GE(outcome.verified, floor)
         << domain << " op '" << name << "': " << outcome.emitted << " emitted, "
         << outcome.verified << " verified, " << outcome.skipped << " skipped, "
-        << outcome.unverifiable << " unverifiable of " << kRuns << " runs";
+        << outcome.failed << " failed, " << outcome.unverifiable
+        << " unverifiable of " << kRuns << " runs";
     if (root_tokens().count(name)) {
       EXPECT_GE(survived, outcome.emitted / 2)
           << domain << " op '" << name
@@ -130,6 +135,58 @@ TEST(FuzzyOpHealth, TensorOpsProduceVerifiableExpressions) {
       [](unsigned s) { return fuzzy_detail::FuzzyTensorMachine(s, 3); },
       {"otimes", "otimesu_l", "levi_civita", "simple_outer_product",
        "inner_product"});
+}
+
+// One op whose derivative never matches.
+class MismatchMachine
+    : public fuzzy_detail::FuzzyDiffBase<MismatchMachine,
+                                         fuzzy_detail::StubExprInfo> {
+  using Base =
+      fuzzy_detail::FuzzyDiffBase<MismatchMachine, fuzzy_detail::StubExprInfo>;
+  friend Base;
+
+public:
+  explicit MismatchMachine(unsigned seed) : Base(seed, 1) {
+    add_op("stub_op", 1, [](MismatchMachine &, std::size_t) {
+      return std::optional<fuzzy_detail::StubExprInfo>{
+          fuzzy_detail::StubExprInfo{{"x"}}};
+    });
+  }
+
+  fuzzy_detail::StubExprInfo generate_leaf() { return {{"x"}}; }
+  fuzzy_detail::StubExprInfo negation_fallback(std::size_t) { return {{"x"}}; }
+  std::vector<fuzzy_detail::StubVarEntry> const &get_diff_vars() const {
+    return m_vars;
+  }
+  static std::string get_var_name(fuzzy_detail::StubVarEntry const &v) {
+    return v.name;
+  }
+  static bool can_diff_wrt(fuzzy_detail::StubExprInfo const &,
+                           fuzzy_detail::StubVarEntry const &) {
+    return true;
+  }
+  std::optional<int> do_diff(fuzzy_detail::StubExprInfo const &,
+                             fuzzy_detail::StubVarEntry const &) {
+    return 0;
+  }
+  fuzzy_detail::VerifyResult verify(fuzzy_detail::StubExprInfo const &,
+                                    fuzzy_detail::StubVarEntry const &, int) {
+    return {false, "stub mismatch"};
+  }
+  void report_failure(std::string const &, fuzzy_detail::StubExprInfo const &,
+                      fuzzy_detail::StubVarEntry const * = nullptr,
+                      int const * = nullptr) {}
+
+private:
+  std::vector<fuzzy_detail::StubVarEntry> m_vars{{"x"}};
+};
+
+// A run whose derivative is wrong is reported as failed, not as unverifiable.
+TEST(FuzzyOpHealth, MismatchesAreReportedAsFailed) {
+  EXPECT_NONFATAL_FAILURE(
+      check_op_health<MismatchMachine>(
+          "stub", [](unsigned s) { return MismatchMachine(s); }),
+      "0 verified, 0 skipped, 24 failed, 0 unverifiable of 24 runs");
 }
 
 } // namespace
