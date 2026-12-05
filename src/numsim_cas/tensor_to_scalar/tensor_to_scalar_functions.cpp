@@ -84,6 +84,7 @@ norm(expression_holder<tensor_expression> const &expr) {
 
 expression_holder<tensor_to_scalar_expression>
 det(expression_holder<tensor_expression> const &expr) {
+  detail::require_all_valid("det", expr);
   assert(expr.get().rank() == 2);
 
   if (auto r = t2s_rules::try_det_zero(expr))

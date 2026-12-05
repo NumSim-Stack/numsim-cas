@@ -1741,6 +1741,7 @@ TEST(InvalidOperand, FactoriesRejectNullHolders) {
   EXPECT_REJECTED(sqrt(u));
   EXPECT_REJECTED(trace(t));
   EXPECT_REJECTED(norm(t));
+  EXPECT_REJECTED(det(t));
   EXPECT_REJECTED(pow(A, s));
   EXPECT_REJECTED(s * A);
   EXPECT_REJECTED(A * s);
@@ -1801,6 +1802,24 @@ TEST(InvalidOperand, NegationRejectsNullHolders) {
   EXPECT_THROW((void)(-s), invalid_expression_error);
   EXPECT_THROW((void)(-t), invalid_expression_error);
   EXPECT_THROW((void)(-u), invalid_expression_error);
+}
+
+// det reports a null operand the way trace and norm do, under its own name.
+TEST(InvalidOperand, DetNamesItselfLikeTraceAndNorm) {
+  expression_holder<tensor_expression> t;
+  auto const message = [](auto &&call) -> std::string {
+    try {
+      (void)call();
+    } catch (invalid_expression_error const &e) {
+      return e.what();
+    }
+    return "<no error>";
+  };
+  std::string const trace_message = message([&] { return trace(t); });
+  ASSERT_TRUE(trace_message.starts_with("trace: ")) << trace_message;
+  std::string const tail = trace_message.substr(5);
+  EXPECT_EQ(message([&] { return norm(t); }), "norm" + tail);
+  EXPECT_EQ(message([&] { return det(t); }), "det" + tail);
 }
 
 // Every error the library raises derives from cas_error, index sequences
