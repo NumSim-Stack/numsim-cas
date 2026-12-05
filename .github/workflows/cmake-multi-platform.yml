@@ -2,10 +2,19 @@ name: CMake on multiple platforms
 on:
   workflow_dispatch:
 
+  # A PR from a branch in this repo would otherwise run this workflow
+  # twice per commit: once for the push, once for the pull_request.
   push:
-    branches: [ "**" ]
+    branches: [ "main" ]
   pull_request:
     branches: [ "**" ]
+
+# Supersede in-progress runs for the same ref. On main the group is per
+# commit: a shared group would cancel the pending run of an earlier merge.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   build:
     runs-on: ${{ matrix.os }}
@@ -77,7 +86,7 @@ jobs:
         -DNUMSIM_CAS_BUILD_PARSER=${{ matrix.parser || 'OFF' }}
         -S ${{ github.workspace }}
     - name: Build
-      run: cmake --build ${{ steps.strings.outputs.build-output-dir }} --config ${{ matrix.build_type }}
+      run: cmake --build ${{ steps.strings.outputs.build-output-dir }} --config ${{ matrix.build_type }} --parallel 4
     - name: Test
       working-directory: ${{ steps.strings.outputs.build-output-dir }}
-      run: ctest --build-config ${{ matrix.build_type }} -VV
+      run: ctest --build-config ${{ matrix.build_type }} --parallel 4 --output-on-failure
