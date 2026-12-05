@@ -292,9 +292,12 @@ TEST(ParserDiagnostics, MustFailuresAreHumanReadable) {
       {"", "expression"},
       {"trace(A{rank=2,dim=3}", ")"},
       {"A{rank=2", "}"},
-      {"A{rank=2,dim=3} + ", "unexpected"},
+      // a trailing operator now reports its missing operand; "1 + 2 $"
+      // above still covers the end-of-input message
+      {"A{rank=2,dim=3} + ", "after '+'"},
       {"inner_product(A{rank=2,dim=3},[],A,[1,2])", "index"},
-      {"inner_product(A{rank=2,dim=3},[1,,2],A,[1,2])", "]"},
+      {"inner_product(A{rank=2,dim=3},[1,,2],A,[1,2])", "index after ','"},
+      {"inner_product(A{rank=2,dim=3},[1 2],A,[1,2])", "close the index list"},
       {"A{oops=2}", "rank"},
   };
   for (auto const &c : cases) {
@@ -404,6 +407,124 @@ TEST(ParserDiagnostics, WindowedCaretStillMarksTheOffendingByte) {
     // Position accessors report the source, not the window.
     EXPECT_EQ(e.position(), src.find('$'));
     EXPECT_EQ(e.column(), src.find('$') + 1);
+  }
+}
+
+// A binary operator commits: the operand it needs is reported where it is
+// missing, naming the operator, rather than as trailing input.
+TEST(ParserDiagnostics, MissingOperandNamesTheOperator) {
+  struct Case {
+    char const *src;
+    char const *op;
+  };
+  const Case cases[] = {
+      {"x + ", "'+'"},   {"x - ", "'-'"},   {"x * ", "'*'"},   {"x / ", "'/'"},
+      {"x ^ ", "'^'"},   {"x < ", "'<'"},   {"x <= ", "'<='"}, {"x > ", "'>'"},
+      {"x >= ", "'>='"}, {"x == ", "'=='"}, {"x != ", "'!='"},
+  };
+  for (auto const &c : cases) {
+    auto what = parse_failure_message(c.src);
+    expect_no_internals(what, c.src);
+    EXPECT_NE(what.find("expected an expression"), std::string::npos)
+        << c.src << " -> " << what;
+    EXPECT_NE(what.find(c.op), std::string::npos) << c.src << " -> " << what;
+  }
+}
+
+// The caret marks where the operand belongs, not the end of the input.
+TEST(ParserDiagnostics, MissingOperandCaretSitsAfterTheOperator) {
+  symbol_table syms;
+  try {
+    [[maybe_unused]] auto e = parse("x + * y", syms);
+    FAIL() << "expected a parse error";
+  } catch (parse_error const &e) {
+    EXPECT_EQ(e.position(), 4u) << e.what();
+    EXPECT_NE(std::string(e.what()).find("'+'"), std::string::npos) << e.what();
+  }
+}
+
+// A unary minus commits too: a missing operand names the '-', and the caret
+// sits after it.
+TEST(ParserDiagnostics, MissingOperandOfUnaryMinusNamesTheMinus) {
+  struct Case {
+    char const *src;
+    std::size_t position;
+  };
+  const Case cases[] = {
+      {"-", 1}, {"x^-", 3}, {"x*-", 3}, {"x - -", 5}, {"x - ", 4}, {"-(-", 3},
+  };
+  for (auto const &c : cases) {
+    symbol_table syms;
+    try {
+      [[maybe_unused]] auto e = parse(c.src, syms);
+      ADD_FAILURE() << "expected a parse error for: " << c.src;
+    } catch (parse_error const &e) {
+      std::string what = e.what();
+      EXPECT_NE(what.find("expected an expression after '-'"),
+                std::string::npos)
+          << c.src << " -> " << what;
+      EXPECT_EQ(e.position(), c.position) << c.src << " -> " << what;
+    }
+  }
+}
+
+// A comma commits to another item, in every comma-separated list.
+TEST(ParserDiagnostics, MissingItemAfterCommaIsReported) {
+  struct Case {
+    char const *src;
+    char const *expect;
+  };
+  const Case cases[] = {
+      {"inner_product(A{rank=2,dim=3},[1,2],A,)", "argument"},
+      {"inner_product(A{rank=2,dim=3},[1,],A,[1,2])", "index after ','"},
+      {"A{rank=2,}", "'dim=<n>' after ','"},
+      {"(x", ")"},
+  };
+  for (auto const &c : cases) {
+    auto what = parse_failure_message(c.src);
+    expect_no_internals(what, c.src);
+    EXPECT_NE(what.find(c.expect), std::string::npos)
+        << c.src << " -> " << what;
+  }
+}
+
+// Committing must not turn a legitimate backtrack into an error: every
+// shape where a rule is tried and abandoned still parses.
+TEST(ParserGrammar, CommitPointsLeaveValidInputParsing) {
+  char const *const valid[] = {
+      "x",
+      "1 + 2",
+      "x - y",
+      "x*y/z",
+      "2^3^2",
+      "-x",
+      "- - x",
+      "-x^2",
+      "(x + y) * z",
+      "x < y",
+      "x <= y",
+      "x >= y",
+      "x == y",
+      "x != y",
+      "x + y - z * w / v",
+      "sin(x)",
+      "pow(x, 2)",
+      "sin(x) + cos(y)",
+      "pow(pow(x, 2), 3)",
+      "trace(A{rank=2, dim=3})",
+      "A{rank=2, dim=3}",
+      "A{dim=3, rank=2}",
+      "trace(A{rank=2, dim=3}) + trace(A{rank=2, dim=3})",
+      "inner_product(A{rank=2, dim=3}, [1,2], A, [1,2])",
+      "dot_product(A{rank=2, dim=3}, [1,2], A, [1,2])",
+      // a name that is a function prefix but used as a variable
+      "sinh_like",
+      "x * 2 - 1",
+  };
+  for (auto const *src : valid) {
+    symbol_table syms;
+    EXPECT_NO_THROW({ [[maybe_unused]] auto e = parse(src, syms); })
+        << "should still parse: " << src;
   }
 }
 
@@ -683,6 +804,94 @@ TEST(ParserGrammar, BinaryMinusVsUnaryMinusAfterBinary) {
   // 5 - -3 should be 5 + 3 = 8 (binary minus then unary minus on 3).
   symbol_table syms;
   EXPECT_DOUBLE_EQ(eval_scalar(parse_scalar("5 - -3", syms), syms), 8.0);
+}
+
+TEST(ParserGrammar, NegativeExponentLiteral) {
+  symbol_table syms;
+  EXPECT_DOUBLE_EQ(eval_scalar(parse_scalar("2^-3", syms), syms), 0.125);
+}
+
+TEST(ParserGrammar, NegativeExponentOnIdentifier) {
+  symbol_table syms;
+  EXPECT_DOUBLE_EQ(eval_scalar(parse_scalar("x^-1", syms), syms, {{"x", 4.0}}),
+                   0.25);
+  EXPECT_DOUBLE_EQ(
+      eval_scalar(parse_scalar("x^-2.5", syms), syms, {{"x", 4.0}}),
+      std::pow(4.0, -2.5));
+}
+
+TEST(ParserGrammar, NegativeExponentMatchesParenthesizedForm) {
+  symbol_table bare;
+  symbol_table parens;
+  auto a = parse_scalar("x^-3", bare);
+  auto b = parse_scalar("x^(-3)", parens);
+  EXPECT_EQ(a.get().hash_value(), b.get().hash_value());
+  EXPECT_TRUE(*a == *b);
+}
+
+TEST(ParserGrammar, NegativeExponentKeepsRightAssociativity) {
+  // 2^-3^2 = 2^(-(3^2)) = 2^-9: the '^' tail binds before the
+  // negation of the exponent.
+  symbol_table syms;
+  EXPECT_DOUBLE_EQ(eval_scalar(parse_scalar("2^-3^2", syms), syms),
+                   std::pow(2.0, -9.0));
+}
+
+// A signed exponent still parses with the '^' and '-' commit points.
+TEST(ParserGrammar, CommitPointsKeepSignedExponentsParsing) {
+  symbol_table syms;
+  EXPECT_DOUBLE_EQ(eval_scalar(parse_scalar("2^-3", syms), syms), 0.125);
+  EXPECT_DOUBLE_EQ(eval_scalar(parse_scalar("x^-1", syms), syms, {{"x", 4.0}}),
+                   0.25);
+  EXPECT_DOUBLE_EQ(eval_scalar(parse_scalar("2^-3^2", syms), syms),
+                   std::pow(2.0, -9.0));
+  EXPECT_DOUBLE_EQ(eval_scalar(parse_scalar("2 ^ - 3", syms), syms), 0.125);
+}
+
+TEST(ParserGrammar, UnaryMinusOnTensorMatchesCppNegation) {
+  symbol_table syms;
+  auto parsed = parse_tensor("-A{rank=2, dim=3}", syms);
+  auto A = syms.get_or_declare_tensor("A", 2, 3);
+  EXPECT_TRUE(*parsed == *(-A));
+}
+
+TEST(ParserGrammar, UnaryMinusOnT2sMatchesCppNegation) {
+  symbol_table syms;
+  auto parsed = parse_t2s("-trace(A{rank=2, dim=3})", syms);
+  auto A = syms.get_or_declare_tensor("A", 2, 3);
+  EXPECT_TRUE(*parsed == *(-trace(A)));
+}
+
+TEST(ParserGrammar, UnaryMinusOnTensorSum) {
+  symbol_table syms;
+  auto parsed = parse_tensor("-(A{rank=2, dim=3} + B{rank=2, dim=3})", syms);
+  auto A = syms.get_or_declare_tensor("A", 2, 3);
+  auto B = syms.get_or_declare_tensor("B", 2, 3);
+  EXPECT_TRUE(*parsed == *(-(A + B)));
+}
+
+TEST(ParserGrammar, DoubleUnaryMinusOnTensorCancels) {
+  symbol_table syms;
+  auto parsed = parse_tensor("- -A{rank=2, dim=3}", syms);
+  auto A = syms.get_or_declare_tensor("A", 2, 3);
+  EXPECT_TRUE(*parsed == *A);
+}
+
+TEST(ParserGrammar, UnaryMinusOnDetIsT2s) {
+  symbol_table syms;
+  auto parsed = parse_t2s("-det(A{rank=2, dim=3})", syms);
+  auto A = syms.get_or_declare_tensor("A", 2, 3);
+  EXPECT_TRUE(*parsed == *(-det(A)));
+}
+
+TEST(ParserGrammar, UnaryMinusRejectsBracketList) {
+  symbol_table syms;
+  EXPECT_THROW(
+      {
+        [[maybe_unused]] auto e = parse_scalar(
+            "inner_product(A{rank=2, dim=3}, -[1, 2], A, [1, 2])", syms);
+      },
+      parse_error);
 }
 
 TEST(ParserGrammar, ComparisonLtReturnsIndicator) {
