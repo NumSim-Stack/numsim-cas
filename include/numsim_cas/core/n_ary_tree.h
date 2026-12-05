@@ -22,10 +22,8 @@ bool nary_coeff_equal(Holder const &lhs, Holder const &rhs) {
   return !lhs.is_valid() || lhs == rhs;
 }
 
-// Invalid orders before valid; both valid compare as expressions.
-// Equality short-circuits first: expression < is promotion-rank-sensitive
-// (int 2 orders before double 2.0) while == is value-based, and the two
-// must agree on equivalence for map lookups.
+// Invalid orders before valid; both valid compare as expressions, with
+// equality first so that < and == agree on equivalence for map lookups.
 template <typename Holder>
 bool nary_coeff_less(Holder const &lhs, Holder const &rhs) {
   if (lhs.is_valid() != rhs.is_valid())

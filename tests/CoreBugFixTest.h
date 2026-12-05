@@ -1226,13 +1226,14 @@ TEST(NAryCoeffEquality, HalfCoefficientsMerge) {
 
 // Review findings on #339 (PR #386): ordering/equality consistency, zero
 // children, reverse-direction like-term probe, stale cached hashes.
-TEST(NAryCoeffEquality, IntAndDoubleCoefficientSpellingsAreEquivalent) {
+// Int and double coefficients differ (#526); < must agree with ==, and the
+// like terms still cancel.
+TEST(NAryCoeffEquality, IntAndDoubleCoefficientsDifferConsistently) {
   auto [x, y] = make_scalar_variable("x", "y");
   auto a = (x + y) + x; // int-coefficient 2*x
   auto c = 2.0 * x + y; // double-coefficient 2*x
-  EXPECT_TRUE(*a == *c);
-  EXPECT_FALSE(*a < *c); // < equivalence must match ==
-  EXPECT_FALSE(*c < *a);
+  EXPECT_FALSE(*a == *c);
+  EXPECT_NE(*a < *c, *c < *a); // ordered one way, as unequal
   EXPECT_EQ(to_string(a - c), "0");
 }
 
@@ -1258,8 +1259,8 @@ TEST(NAryCoeffEquality, MutatedCopyDropsStaleCachedHash) {
   auto a = x + y;
   (void)a.get().hash_value(); // force the cache before merging
   auto b = a + x;             // 2*x+y built by mutating a copy of a
-  EXPECT_TRUE(*b == *(2.0 * x + y));
-  EXPECT_EQ(to_string(sin(b) - sin(2.0 * x + y)), "0");
+  EXPECT_TRUE(*b == *(2 * x + y));
+  EXPECT_EQ(to_string(sin(b) - sin(2 * x + y)), "0");
 }
 
 // Round-2 review on #339/#340: remaining stale-hash/collapse holes in the
@@ -1288,7 +1289,7 @@ TEST(RoundTwoReview, PowAddFallbackMerges) {
   auto [x, y] = make_scalar_variable("x", "y");
   expression_holder<scalar_expression> e;
   EXPECT_NO_THROW(e = (pow(x, 2.0) + y) + pow(x, 2.0));
-  EXPECT_TRUE(*e == *(2.0 * pow(x, 2.0) + y));
+  EXPECT_TRUE(*e == *(2 * pow(x, 2.0) + y));
 }
 
 TEST(RoundTwoReview, MulCoefficientDefaultIsOne) {
@@ -1610,7 +1611,7 @@ TEST(RoundSixReview, T2sSubWrapperMergeFoldsToCoeff) {
   auto w = [](auto e) {
     return make_expression<tensor_to_scalar_scalar_wrapper>(e);
   };
-  auto c2 = make_expression<scalar_constant>(2);
+  auto c2 = make_expression<scalar_constant>(2.0);
   auto e1 = (trace(A) + w(a + 3.0)) - w(a + 1.0);
   auto e2 = trace(A) + w(c2);
   auto e3 = (trace(A) + w(a + 3.0)) + (-w(a + 1.0));
@@ -1666,7 +1667,7 @@ TEST(RoundSevenReview, AddCancelsAgainstNegativeChild) {
     return make_expression<tensor_to_scalar_scalar_wrapper>(ex);
   };
   auto f = (trace(A) + w(a + 3.0)) + w(1.0 - a);
-  auto c4 = make_expression<scalar_constant>(4);
+  auto c4 = make_expression<scalar_constant>(4.0);
   EXPECT_TRUE(*f == *(trace(A) + w(c4))) << to_string(f);
 }
 
@@ -1813,7 +1814,7 @@ TEST(RoundElevenReview, TensorAddRhsFlattens) {
   EXPECT_TRUE(*((-C) + (A + B)) == *((A + B) - C));
   EXPECT_TRUE(is_same<tensor_zero>((A + (B + C)) - (A + B + C)));
   auto e = (A + (B + C)) + B;
-  EXPECT_TRUE(*e == *(A + 2.0 * B + C)) << to_string(e);
+  EXPECT_TRUE(*e == *(A + 2 * B + C)) << to_string(e);
 }
 
 // #344 — pow simplifier applied division-style rules to pow(a, -b) and
@@ -2094,17 +2095,17 @@ TEST(ScalarNumberOrdering, NaNSortsLast) {
   EXPECT_FALSE(numeric_less(nan, two));
 }
 
-// Constants spelled differently are one key in an ordered container.
-TEST(ScalarNumberOrdering, ConstantSpellingsAreOneKey) {
+// An int and a double of equal value are two keys in an ordered container,
+// consistently with == (#526).
+TEST(ScalarNumberOrdering, ConstantKindsAreTwoKeys) {
   auto ci = make_expression<scalar_constant>(std::int64_t{2});
   auto cd = make_expression<scalar_constant>(2.0);
-  EXPECT_TRUE(*ci == *cd);
-  EXPECT_FALSE(*ci < *cd);
-  EXPECT_FALSE(*cd < *ci);
+  EXPECT_FALSE(*ci == *cd);
+  EXPECT_NE(*ci < *cd, *cd < *ci);
   std::set<expression_holder<scalar_expression>> keys;
   keys.insert(ci);
   keys.insert(cd);
-  EXPECT_EQ(keys.size(), 1u);
+  EXPECT_EQ(keys.size(), 2u);
 }
 
 // #361 — hash_combine(double) hashed via static_cast<size_t>: UB for
@@ -2120,10 +2121,12 @@ TEST(HashCombineDouble, BitPatternNoTruncation) {
   EXPECT_EQ(d, e); // ±0 normalize together
 }
 
-TEST(HashCombineDouble, NumericallyEqualConstantsHashEqual) {
+// An exact number and a double are different constants (#526), so they
+// hash apart.
+TEST(HashCombineDouble, ExactAndDoubleConstantsHashApart) {
   auto ci = make_scalar_constant(2);
   auto cd = make_expression<scalar_constant>(2.0);
-  EXPECT_EQ(ci.get().hash_value(), cd.get().hash_value());
+  EXPECT_NE(ci.get().hash_value(), cd.get().hash_value());
   EXPECT_EQ(to_string(ci * cd), "4"); // folding across alternatives intact
   // fractional constants distinct
   auto h1 = make_expression<scalar_constant>(0.5);
