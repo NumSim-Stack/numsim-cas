@@ -1111,4 +1111,42 @@ TEST_F(AssumptionFixture, StaleDerivedFactsAreNotListed) {
   EXPECT_TRUE(e.get().assumptions().data().empty());
 }
 
+TEST_F(AssumptionFixture, AssigningASymbolManagerInvalidatesDerivedFacts) {
+  using namespace numsim::cas;
+  x.assumption(positive{});
+  auto e = x + 1;
+  ASSERT_TRUE(is_positive(e));
+  x.data()->assumptions() = numeric_assumption_manager{};
+  EXPECT_FALSE(is_positive(x));
+  EXPECT_FALSE(is_positive(e));
+  EXPECT_TRUE(is_same<scalar_abs>(abs(e)));
+
+  numeric_assumption_manager facts;
+  facts.insert(positive{});
+  facts.insert(nonnegative{});
+  facts.insert(nonzero{});
+  facts.insert(real_tag{});
+  x.data()->assumptions() = facts;
+  EXPECT_TRUE(is_positive(x));
+  EXPECT_TRUE(is_positive(e));
+  EXPECT_TRUE(abs(e) == e);
+
+  x.data()->assumptions() = std::move(facts);
+  auto const before = detail::current_assumption_epoch();
+  x.data()->assumptions() = numeric_assumption_manager{};
+  EXPECT_NE(detail::current_assumption_epoch(), before);
+  EXPECT_FALSE(is_positive(e));
+}
+
+TEST_F(AssumptionFixture, RawInsertedSymbolFactsSurviveUnrelatedAssertions) {
+  using namespace numsim::cas;
+  x.data()->assumptions().insert(positive{});
+  ASSERT_TRUE(is_positive(x));
+  y.assumption(negative{});
+  EXPECT_TRUE(is_positive(x));
+  EXPECT_TRUE(x.get().assumptions().contains(positive{}));
+  EXPECT_TRUE(is_positive(x + 1));
+  EXPECT_THROW(x.assumption(negative{}), invalid_assumption_error);
+}
+
 #endif // SCALARASSUMPTIONTEST_H

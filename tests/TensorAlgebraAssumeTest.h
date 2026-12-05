@@ -11,6 +11,7 @@
 #include <numsim_cas/tensor/tensor_assume.h>
 #include <numsim_cas/tensor/visitors/tensor_evaluator.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_positivity_propagation.h>
+#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_limit_visitor.h>
 
 namespace numsim::cas {
 
@@ -2035,6 +2036,68 @@ TEST(TensorAlgebraAssume, MutatedT2sCopyDropsDerivedFacts) {
   auto flipped = d * make_expression<tensor_to_scalar_scalar_wrapper>(
                          make_expression<scalar_constant>(-1));
   EXPECT_FALSE(positivity::read(flipped).contains(positive{}));
+}
+
+TEST(TensorAlgebraAssume, AnnotatedConstructionLeavesTheEpochAlone) {
+  auto [mu] = make_scalar_variable("mu");
+  mu.assumption(positive{});
+  auto [C, F, Q] = make_tensor_variable(
+      std::tuple{"C", 3, 2}, std::tuple{"F", 3, 2}, std::tuple{"Q", 3, 2});
+  C.assumption(positive_definite{});
+  Q.assumption(orthogonal{});
+  auto const before = detail::current_assumption_epoch();
+  auto const unchanged = [&] {
+    return detail::current_assumption_epoch() == before;
+  };
+
+  auto inv_c = inv(C);
+  EXPECT_TRUE(unchanged()) << "inv(C)";
+  EXPECT_TRUE(is_positive_definite(inv_c));
+  auto scaled = mu * C;
+  EXPECT_TRUE(unchanged()) << "mu*C";
+  EXPECT_TRUE(is_positive_definite(scaled));
+  auto doubled = 2 * C;
+  EXPECT_TRUE(unchanged()) << "2*C";
+  EXPECT_TRUE(is_positive_definite(doubled));
+  auto sandwich = trans(F) * C * F;
+  EXPECT_TRUE(unchanged()) << "trans(F)*C*F";
+  EXPECT_TRUE(is_positive_semidefinite(sandwich));
+  auto rotated = trans(Q) * C * Q;
+  EXPECT_TRUE(unchanged()) << "trans(Q)*C*Q";
+  EXPECT_TRUE(is_positive_definite(rotated));
+  (void)diff(det(C), C);
+  EXPECT_TRUE(unchanged()) << "diff(det(C), C)";
+  auto inv_scaled = inv(mu * C);
+  EXPECT_TRUE(unchanged()) << "inv(mu*C)";
+  EXPECT_TRUE(is_positive_definite(inv_scaled));
+}
+
+TEST(TensorAlgebraAssume, DetStaysPositiveAcrossLaterConstruction) {
+  auto [C, F] =
+      make_tensor_variable(std::tuple{"C", 3, 2}, std::tuple{"F", 3, 2});
+  C.assumption(positive_definite{});
+  auto J = det(C);
+  ASSERT_TRUE(J.get().assumptions().contains(positive{}));
+  (void)inv(C);
+  EXPECT_TRUE(J.get().assumptions().contains(positive{}));
+  tensor_to_scalar_limit_visitor v(det(F), {limit_target::point::zero_plus});
+  EXPECT_EQ(v.apply(J).dir, limit_result::direction::finite_positive);
+}
+
+TEST(TensorAlgebraAssume, AssigningATensorManagerInvalidatesDerivedFacts) {
+  auto [A] = make_tensor_variable(std::tuple{"A", 3, 2});
+  A.assumption(positive_definite{});
+  auto d = det(A);
+  ASSERT_TRUE(positivity::read(d).contains(positive{}));
+  auto const asserted = A.get().tensor_algebra_assumptions();
+  A.data()->tensor_algebra_assumptions() = tensor_algebra_assumption_manager{};
+  EXPECT_FALSE(is_positive_definite(A));
+  EXPECT_FALSE(positivity::read(d).contains(positive{}));
+
+  auto const before = detail::current_assumption_epoch();
+  A.data()->tensor_algebra_assumptions() = asserted;
+  EXPECT_TRUE(is_positive_definite(A));
+  EXPECT_NE(detail::current_assumption_epoch(), before);
 }
 
 } // namespace numsim::cas

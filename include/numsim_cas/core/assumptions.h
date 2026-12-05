@@ -154,15 +154,21 @@ public:
   numeric_assumption_manager(numeric_assumption_manager &&o) noexcept {
     store(o.load());
   }
+  // Replacing a node's facts is an assertion like insert/erase; a scratch
+  // manager is not attached and invalidates nothing.
   numeric_assumption_manager &operator=(numeric_assumption_manager const &o) {
-    if (this != &o)
+    if (this != &o) {
       store(o.load());
+      invalidate_dependents();
+    }
     return *this;
   }
   numeric_assumption_manager &
   operator=(numeric_assumption_manager &&o) noexcept {
-    if (this != &o)
+    if (this != &o) {
       store(o.load());
+      invalidate_dependents();
+    }
     return *this;
   }
 
@@ -344,14 +350,17 @@ public:
   tensor_algebra_assumption_manager(
       tensor_algebra_assumption_manager &&o) noexcept
       : set_(std::move(o.set_)) {}
+  // Replacing a node's facts invalidates like insert/erase.
   tensor_algebra_assumption_manager &
   operator=(tensor_algebra_assumption_manager const &o) {
     set_ = o.set_;
+    invalidate_dependents();
     return *this;
   }
   tensor_algebra_assumption_manager &
   operator=(tensor_algebra_assumption_manager &&o) noexcept {
     set_ = std::move(o.set_);
+    invalidate_dependents();
     return *this;
   }
 
