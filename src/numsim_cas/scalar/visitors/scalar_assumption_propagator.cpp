@@ -500,10 +500,8 @@ namespace {
 using expr_holder_t = expression_holder<scalar_expression>;
 
 // Ensure a child node's assumptions are populated via lazy inference.
-numeric_assumption_manager const &
-ensure_assumptions(expr_holder_t const &expr) {
-  infer_assumptions(expr);
-  return expr.data()->assumptions();
+numeric_assumption_manager ensure_assumptions(expr_holder_t const &expr) {
+  return infer_assumptions(expr);
 }
 
 // Shallow inference visitor — dispatches on node type, reads children's
@@ -511,11 +509,11 @@ ensure_assumptions(expr_holder_t const &expr) {
 // on the node.
 class shallow_inference_visitor final : public scalar_visitor_const_t {
 public:
-  void run(expr_holder_t const &expr, std::uint64_t epoch) {
-    if (!expr.is_valid())
-      return;
+  numeric_assumption_manager run(expr_holder_t const &expr,
+                                 std::uint64_t epoch) {
     expr.template get<scalar_visitable_t>().accept(*this);
     expr.data()->assumptions().replace_derived(m_result, epoch);
+    return m_result;
   }
 
   // Leaf nodes — compute intrinsic assumptions
@@ -814,18 +812,19 @@ private:
 
 } // anonymous namespace
 
-void infer_assumptions(expression_holder<scalar_expression> const &expr) {
+numeric_assumption_manager
+infer_assumptions(expression_holder<scalar_expression> const &expr) {
   if (!expr.is_valid())
-    return;
+    return {};
+  auto const &a = expr.data()->assumptions();
   // a symbol's facts are the user's; there is nothing to derive
   if (expr.get().is_symbol())
-    return;
+    return a.effective();
   auto const now = detail::current_assumption_epoch();
-  auto const &a = expr.data()->assumptions();
-  if (a.inferred() && !a.stale(now))
-    return;
+  if (auto established = a.established_at(now))
+    return *established;
   shallow_inference_visitor v;
-  v.run(expr, now);
+  return v.run(expr, now);
 }
 
 } // namespace numsim::cas
