@@ -1111,4 +1111,15 @@ TEST_F(AssumptionFixture, StaleDerivedFactsAreNotListed) {
   EXPECT_TRUE(e.get().assumptions().data().empty());
 }
 
+TEST_F(AssumptionFixture, RawInsertedSymbolFactsSurviveUnrelatedAssertions) {
+  using namespace numsim::cas;
+  x.data()->assumptions().insert(positive{});
+  ASSERT_TRUE(is_positive(x));
+  y.assumption(negative{});
+  EXPECT_TRUE(is_positive(x));
+  EXPECT_TRUE(x.get().assumptions().contains(positive{}));
+  EXPECT_TRUE(is_positive(x + 1));
+  EXPECT_THROW(x.assumption(negative{}), invalid_assumption_error);
+}
+
 #endif // SCALARASSUMPTIONTEST_H

@@ -817,6 +817,9 @@ private:
 void infer_assumptions(expression_holder<scalar_expression> const &expr) {
   if (!expr.is_valid())
     return;
+  // a symbol's facts are the user's; there is nothing to derive
+  if (expr.get().is_symbol())
+    return;
   auto const now = detail::current_assumption_epoch();
   auto const &a = expr.data()->assumptions();
   if (a.inferred() && !a.stale(now))
