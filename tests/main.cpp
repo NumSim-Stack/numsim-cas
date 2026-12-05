@@ -20,6 +20,7 @@
 #include "TensorExpressionTest.h"
 #include "TensorInvDiffSymTest.h"
 #include "TensorLatexPrinterTest.h"
+#include "TensorLikeTermsTest.h"
 #include "TensorPrinterTest.h"
 #include "TensorProjectorDifferentiationTest.h"
 #include "TensorSpacePropagationTest.h"

@@ -59,6 +59,7 @@ add_numsim_cas_test(numsim_cas_test
     TensorToScalarEvaluatorTest.h
     TensorToScalarExpressionTest.h
     ValueHashTest.h
+    TensorLikeTermsTest.h
     TensorToScalarSubstitutionTest.h
     ScalarLatexPrinterTest.h
     TensorLatexPrinterTest.h
