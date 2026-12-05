@@ -282,17 +282,37 @@ std::optional<int> known_sign(scalar_holder_t const &e) {
   return sign_query{}(e);
 }
 
-// sqrt that stays exact for a perfect square.
+// The integer root of a positive perfect square, in exact integer arithmetic.
+std::optional<std::int64_t> perfect_root(std::int64_t n) {
+  if (n <= 0)
+    return std::nullopt;
+  auto const square = static_cast<std::uint64_t>(n);
+  // the double root is off by at most a few units; both squares fit in 64 bits
+  auto root = static_cast<std::uint64_t>(std::sqrt(static_cast<double>(n)));
+  while (root * root > square)
+    --root;
+  while ((root + 1) * (root + 1) <= square)
+    ++root;
+  if (root * root != square)
+    return std::nullopt;
+  return static_cast<std::int64_t>(root);
+}
+
+// sqrt that stays exact for a perfect square; a reduced fraction is one
+// exactly when its numerator and denominator are.
 scalar_holder_t exact_sqrt(scalar_holder_t const &e) {
+  auto const constant = [](scalar_number const &value) {
+    return domain_traits<scalar_expression>::make_constant(value);
+  };
   if (auto value = domain_traits<scalar_expression>::try_numeric(e)) {
-    auto const *i = std::get_if<std::int64_t>(&value->raw());
-    constexpr std::int64_t limit = std::int64_t{1} << 52;
-    if (i && *i > 0 && *i <= limit) {
-      auto const root =
-          static_cast<std::int64_t>(std::llround(std::sqrt(double(*i))));
-      if (root * root == *i)
-        return domain_traits<scalar_expression>::make_constant(
-            scalar_number{root});
+    if (auto const *i = std::get_if<std::int64_t>(&value->raw())) {
+      if (auto const root = perfect_root(*i))
+        return constant(scalar_number{*root});
+    } else if (auto const *r = std::get_if<rational_t>(&value->raw())) {
+      auto const num = perfect_root(r->num);
+      auto const den = perfect_root(r->den);
+      if (num && den)
+        return constant(scalar_number{*num, *den});
     }
   }
   return sqrt(e);

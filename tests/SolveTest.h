@@ -901,6 +901,51 @@ TEST_F(ScalarSolveFixture, Solve_SignOfAQuotientRootIsDecided) {
   EXPECT_NEAR(ev.apply(both[0]) * ev.apply(both[1]), 1.0, 1e-12);
 }
 
+TEST_F(ScalarSolveFixture, Solve_RationalSquareDiscriminantsGiveExactRoots) {
+  using numsim::cas::solve;
+  using numsim::cas::solve_status;
+  auto k = [](auto v) { return numsim::cas::make_scalar_constant(v); };
+
+  auto r = solve(pow(x, _2) - k(1.5) * x + k(0.5), x);
+  ASSERT_EQ(r.size(), 2u);
+  EXPECT_PRINT(r[0], "1");
+  EXPECT_PRINT(r[1], "1/2");
+
+  auto [n] = numsim::cas::make_scalar_variable("n");
+  n.assumption(numsim::cas::integer{});
+  auto whole = solve(pow(n, _2) - k(1.5) * n + k(0.5), n);
+  ASSERT_EQ(whole.status(), solve_status::solved);
+  ASSERT_EQ(whole.size(), 1u);
+  EXPECT_PRINT(whole[0], "1");
+
+  // x^2 = 4/9 through rational coefficients
+  auto four_ninths = numsim::cas::make_scalar_constant(
+      numsim::cas::scalar_number{std::int64_t{4}, std::int64_t{9}});
+  auto q = solve(pow(x, _2) - four_ninths, x);
+  ASSERT_EQ(q.size(), 2u);
+  EXPECT_PRINT(q[0], "2/3");
+  EXPECT_PRINT(q[1], "-2/3");
+}
+
+// The integer root is exact over the whole int64 range, not only below 2^52.
+TEST_F(ScalarSolveFixture, Solve_LargePerfectSquaresGiveExactRoots) {
+  using numsim::cas::solve;
+  auto k = [](std::int64_t v) { return numsim::cas::make_scalar_constant(v); };
+  // discriminant 4 * 2^60 = (2^31)^2
+  auto r = solve(pow(x, _2) - k(std::int64_t{1} << 60), x);
+  ASSERT_EQ(r.size(), 2u);
+  EXPECT_PRINT(r[0], "1073741824");
+  EXPECT_PRINT(r[1], "-1073741824");
+
+  // one off a square: the root must not be rounded to an integer
+  auto off = solve(pow(x, _2) - k((std::int64_t{1} << 60) + 1), x);
+  ASSERT_EQ(off.size(), 2u);
+  EXPECT_FALSE(
+      numsim::cas::domain_traits<numsim::cas::scalar_expression>::try_numeric(
+          off[0])
+          .has_value());
+}
+
 TEST(ExactLiterals, ReadAsShortestDecimals) {
   using namespace numsim::cas;
   auto is = [](double value, scalar_number const &expected) {
