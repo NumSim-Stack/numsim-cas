@@ -82,6 +82,22 @@ TEST(ValueHash, FollowsAnInPlaceChangeOfTheCoefficient) {
   EXPECT_NE(value_hash_of(changed), value_hash_of(original));
 }
 
+// A subexpression shared by several terms is hashed once per call; hashing
+// each occurrence would take 2^40 steps here.
+TEST(ValueHash, SharedSubexpressionsAreHashedOnce) {
+  auto [x, y, z] = make_scalar_variable("x", "y", "z");
+  auto const build = [&] {
+    auto e = x + y;
+    for (int k = 0; k < 40; ++k) {
+      e = e * y * 2 + e * z * 3 + (k + 1);
+    }
+    return e;
+  };
+  auto const a = build();
+  EXPECT_EQ(value_hash_of(a), value_hash_of(build()));
+  EXPECT_NE(value_hash_of(a), value_hash_of(a + 1));
+}
+
 TEST(ValueHash, HashSetsKeepCoefficientVariantsApart) {
   auto [x] = make_scalar_variable("x");
   std::unordered_set<expression_holder<scalar_expression>> set{

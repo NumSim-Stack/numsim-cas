@@ -78,6 +78,8 @@ public:
    *
    * Expressions that are == have equal value hashes. Cached, except for nodes
    * whose coefficient can change after construction (n-ary trees and vectors).
+   * Like hash_value(), a cached hash does not follow a later in-place change
+   * of a node below it: change a copy, not a node that is already an operand.
    */
   [[nodiscard]] hash_type value_hash() const;
 
