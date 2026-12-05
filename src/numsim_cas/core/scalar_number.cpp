@@ -10,42 +10,59 @@ namespace numsim::cas {
 
 namespace {
 
-thread_local bool exactness_lost = false;
-thread_local double sum_growth = 1;
+// Arithmetic is recorded only while a scope is alive, so that it costs one
+// predictable branch everywhere else.
+struct exactness_watch {
+  int scopes = 0;
+  bool lost = false;
+  double sum_growth = 1;
+};
+constinit thread_local exactness_watch watch;
 
-scalar_number note_rounding(scalar_number result) noexcept {
-  exactness_lost |= std::holds_alternative<double>(result.raw());
-  return result;
+inline bool watching() noexcept { return watch.scopes != 0; }
+
+inline void note_rounding(scalar_number const &result) noexcept {
+  if (watching()) [[unlikely]]
+    watch.lost |= std::holds_alternative<double>(result.raw());
 }
 
 // The double sum x + y, noting how much of the larger term cancelled.
-double note_sum(double x, double y, double sum) noexcept {
-  if (x != 0 && y != 0 && std::signbit(x) != std::signbit(y))
-    sum_growth *= std::max(std::abs(x), std::abs(y)) / std::abs(sum);
+inline double note_sum(double x, double y, double sum) noexcept {
+  if (watching()) [[unlikely]] {
+    if (x != 0 && y != 0 && std::signbit(x) != std::signbit(y))
+      watch.sum_growth *= std::max(std::abs(x), std::abs(y)) / std::abs(sum);
+  }
   return sum;
 }
 
 // A product or quotient that underflowed has no accurate digit left.
-double note_underflow(double x, double value) noexcept {
-  if (x != 0 && std::abs(value) < std::numeric_limits<double>::min())
-    sum_growth = std::numeric_limits<double>::infinity();
+inline double note_underflow(double x, double value) noexcept {
+  if (watching()) [[unlikely]] {
+    if (x != 0 && std::abs(value) < std::numeric_limits<double>::min())
+      watch.sum_growth = std::numeric_limits<double>::infinity();
+  }
   return value;
 }
 
 } // namespace
 
 exactness_scope::exactness_scope() noexcept
-    : m_outer_lost(std::exchange(exactness_lost, false)),
-      m_outer_growth(std::exchange(sum_growth, 1)) {}
-
-exactness_scope::~exactness_scope() {
-  exactness_lost |= m_outer_lost;
-  sum_growth *= m_outer_growth;
+    : m_outer_lost(std::exchange(watch.lost, false)),
+      m_outer_growth(std::exchange(watch.sum_growth, 1)) {
+  ++watch.scopes;
 }
 
-bool exactness_scope::lost() const noexcept { return exactness_lost; }
+exactness_scope::~exactness_scope() {
+  --watch.scopes;
+  watch.lost |= m_outer_lost;
+  watch.sum_growth *= m_outer_growth;
+}
 
-double exactness_scope::error_growth() const noexcept { return sum_growth; }
+bool exactness_scope::lost() const noexcept { return watch.lost; }
+
+double exactness_scope::error_growth() const noexcept {
+  return watch.sum_growth;
+}
 
 // ─── Rational normalization ──────────────────────────────────────
 
@@ -279,81 +296,84 @@ scalar_number::variant_t rat_div(rational_t a, rational_t b) {
 // ─── Arithmetic ──────────────────────────────────────────────────
 
 scalar_number operator+(scalar_number const &a, scalar_number const &b) {
-  return note_rounding(
-      scalar_number(promote_binary(a.v_, b.v_, [](auto x, auto y) {
-        using T = std::decay_t<decltype(x)>;
-        if constexpr (is_rat_v<T>) {
-          return rat_add(x, y);
-        } else if constexpr (std::is_same_v<T, std::int64_t>) {
-          std::int64_t r;
-          if (add_overflows(x, y, r))
-            return scalar_number::variant_t{static_cast<double>(x) +
-                                            static_cast<double>(y)};
-          return scalar_number::variant_t{r};
-        } else if constexpr (std::is_same_v<T, double>) {
-          return scalar_number::variant_t{note_sum(x, y, x + y)};
-        } else {
-          return scalar_number::variant_t{x + y};
-        }
-      })));
+  scalar_number result(promote_binary(a.v_, b.v_, [](auto x, auto y) {
+    using T = std::decay_t<decltype(x)>;
+    if constexpr (is_rat_v<T>) {
+      return rat_add(x, y);
+    } else if constexpr (std::is_same_v<T, std::int64_t>) {
+      std::int64_t r;
+      if (add_overflows(x, y, r))
+        return scalar_number::variant_t{static_cast<double>(x) +
+                                        static_cast<double>(y)};
+      return scalar_number::variant_t{r};
+    } else if constexpr (std::is_same_v<T, double>) {
+      return scalar_number::variant_t{note_sum(x, y, x + y)};
+    } else {
+      return scalar_number::variant_t{x + y};
+    }
+  }));
+  note_rounding(result);
+  return result;
 }
 
 scalar_number operator-(scalar_number const &a, scalar_number const &b) {
-  return note_rounding(
-      scalar_number(promote_binary(a.v_, b.v_, [](auto x, auto y) {
-        using T = std::decay_t<decltype(x)>;
-        if constexpr (is_rat_v<T>) {
-          return rat_sub(x, y);
-        } else if constexpr (std::is_same_v<T, std::int64_t>) {
-          std::int64_t r;
-          if (sub_overflows(x, y, r))
-            return scalar_number::variant_t{static_cast<double>(x) -
-                                            static_cast<double>(y)};
-          return scalar_number::variant_t{r};
-        } else if constexpr (std::is_same_v<T, double>) {
-          return scalar_number::variant_t{note_sum(x, -y, x - y)};
-        } else {
-          return scalar_number::variant_t{x - y};
-        }
-      })));
+  scalar_number result(promote_binary(a.v_, b.v_, [](auto x, auto y) {
+    using T = std::decay_t<decltype(x)>;
+    if constexpr (is_rat_v<T>) {
+      return rat_sub(x, y);
+    } else if constexpr (std::is_same_v<T, std::int64_t>) {
+      std::int64_t r;
+      if (sub_overflows(x, y, r))
+        return scalar_number::variant_t{static_cast<double>(x) -
+                                        static_cast<double>(y)};
+      return scalar_number::variant_t{r};
+    } else if constexpr (std::is_same_v<T, double>) {
+      return scalar_number::variant_t{note_sum(x, -y, x - y)};
+    } else {
+      return scalar_number::variant_t{x - y};
+    }
+  }));
+  note_rounding(result);
+  return result;
 }
 
 scalar_number operator*(scalar_number const &a, scalar_number const &b) {
-  return note_rounding(
-      scalar_number(promote_binary(a.v_, b.v_, [](auto x, auto y) {
-        using T = std::decay_t<decltype(x)>;
-        if constexpr (is_rat_v<T>) {
-          return rat_mul(x, y);
-        } else if constexpr (std::is_same_v<T, std::int64_t>) {
-          std::int64_t r;
-          if (mul_overflows(x, y, r))
-            return scalar_number::variant_t{static_cast<double>(x) *
-                                            static_cast<double>(y)};
-          return scalar_number::variant_t{r};
-        } else if constexpr (std::is_same_v<T, double>) {
-          return scalar_number::variant_t{
-              note_underflow(y == 0 ? 0 : x, x * y)};
-        } else {
-          return scalar_number::variant_t{x * y};
-        }
-      })));
+  scalar_number result(promote_binary(a.v_, b.v_, [](auto x, auto y) {
+    using T = std::decay_t<decltype(x)>;
+    if constexpr (is_rat_v<T>) {
+      return rat_mul(x, y);
+    } else if constexpr (std::is_same_v<T, std::int64_t>) {
+      std::int64_t r;
+      if (mul_overflows(x, y, r))
+        return scalar_number::variant_t{static_cast<double>(x) *
+                                        static_cast<double>(y)};
+      return scalar_number::variant_t{r};
+    } else if constexpr (std::is_same_v<T, double>) {
+      return scalar_number::variant_t{note_underflow(y == 0 ? 0 : x, x * y)};
+    } else {
+      return scalar_number::variant_t{x * y};
+    }
+  }));
+  note_rounding(result);
+  return result;
 }
 
 scalar_number operator/(scalar_number const &a, scalar_number const &b) {
-  return note_rounding(
-      scalar_number(promote_binary(a.v_, b.v_, [](auto x, auto y) {
-        using T = std::decay_t<decltype(x)>;
-        if constexpr (is_rat_v<T>) {
-          return rat_div(x, y);
-        } else if constexpr (std::is_same_v<T, std::int64_t>) {
-          // int / int → rational (exact)
-          return normalize_rational(x, y);
-        } else if constexpr (std::is_same_v<T, double>) {
-          return scalar_number::variant_t{note_underflow(x, x / y)};
-        } else {
-          return scalar_number::variant_t{x / y};
-        }
-      })));
+  scalar_number result(promote_binary(a.v_, b.v_, [](auto x, auto y) {
+    using T = std::decay_t<decltype(x)>;
+    if constexpr (is_rat_v<T>) {
+      return rat_div(x, y);
+    } else if constexpr (std::is_same_v<T, std::int64_t>) {
+      // int / int → rational (exact)
+      return normalize_rational(x, y);
+    } else if constexpr (std::is_same_v<T, double>) {
+      return scalar_number::variant_t{note_underflow(x, x / y)};
+    } else {
+      return scalar_number::variant_t{x / y};
+    }
+  }));
+  note_rounding(result);
+  return result;
 }
 
 scalar_number operator-(scalar_number const &a) {
