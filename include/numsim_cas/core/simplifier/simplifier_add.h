@@ -8,6 +8,7 @@
 #include <numsim_cas/functions.h>
 #include <ranges>
 #include <set>
+#include <utility>
 
 namespace numsim::cas {
 namespace detail {
@@ -89,6 +90,10 @@ public:
       return expr_holder_t{};
     } else {
       using mul_type = typename Traits::mul_type;
+      using negative_type = typename Traits::negative_type;
+      if (is_same<negative_type>(a) || is_same<negative_type>(b)) {
+        return try_merge_negated(a, b);
+      }
       const bool a_mul{is_same<mul_type>(a)};
       const bool b_mul{is_same<mul_type>(b)};
       if (!a_mul && !b_mul)
@@ -111,6 +116,58 @@ public:
       return scaled_copy(m, coeff_or_one(m) +
                                 Traits::make_constant(scalar_number{1}));
     }
+  }
+
+  // A term as factor * core: c*T -> (c, T), -(u) -> (-c_u, T_u), T -> (1, T).
+  std::pair<expr_holder_t, expr_holder_t>
+  split_factor(expr_holder_t const &term) {
+    using mul_type = typename Traits::mul_type;
+    using negative_type = typename Traits::negative_type;
+    if (is_same<negative_type>(term)) {
+      auto [factor, core] =
+          split_factor(term.template get<negative_type>().expr());
+      return {-factor, core};
+    }
+    if (is_same<mul_type>(term)) {
+      auto const &m{term.template get<mul_type>()};
+      if (m.coeff().is_valid()) {
+        auto core{make_expression<mul_type>(m)};
+        auto &core_mul{core.template get<mul_type>()};
+        core_mul.coeff().free();
+        if (core_mul.size() == 1) {
+          return {m.coeff(), core_mul.symbol_map().begin()->second};
+        }
+        return {m.coeff(), core};
+      }
+    }
+    return {Traits::make_constant(scalar_number{1}), term};
+  }
+
+  // Like terms where one is a negation: (2*T) + (-(3*T)) -> -T. A negative
+  // result is the negation of a positive product, as negation builds it.
+  expr_holder_t try_merge_negated(expr_holder_t const &a,
+                                  expr_holder_t const &b) {
+    auto [factor_a, core_a] = split_factor(a);
+    auto [factor_b, core_b] = split_factor(b);
+    if (core_a != core_b) {
+      return expr_holder_t{};
+    }
+    auto factor{factor_a + factor_b};
+    auto val = Traits::try_numeric(factor);
+    if (val && *val < scalar_number{0}) {
+      return -scaled_core(Traits::make_constant(-*val), core_a);
+    }
+    return scaled_core(std::move(factor), core_a);
+  }
+
+  expr_holder_t scaled_core(expr_holder_t factor, expr_holder_t const &core) {
+    using mul_type = typename Traits::mul_type;
+    if (is_same<mul_type>(core)) {
+      return scaled_copy(core.template get<mul_type>(), std::move(factor));
+    }
+    auto mul{make_expression<mul_type>()};
+    mul.template get<mul_type>().push_back(core);
+    return scaled_copy(mul.template get<mul_type>(), std::move(factor));
   }
 
   template <typename MulT>
@@ -363,11 +420,16 @@ public:
       }
     }
     if (pos == add.symbol_map().end()) {
-      // negation pairs share no hash: (3-x)+x needs a -x probe; only an
-      // exact -x cancels — like-terms of -x would nest adds (round-7)
+      // negation pairs share no hash: (3-x)+x needs a -x probe; a like term
+      // of -x merges only if + folds the pair, else adds would nest (round-7)
       auto neg_probe{-base::m_rhs};
       pos = add.find_like(neg_probe);
       if (pos != add.symbol_map().end() && !(pos->second == neg_probe)) {
+        auto expr{fold_into_term(add, pos->second, base::m_rhs)};
+        if (expr.is_valid()) {
+          add.symbol_map().erase(pos);
+          return merge_and_finish(std::move(expr_add), add, std::move(expr));
+        }
         pos = add.symbol_map().end();
       }
     }

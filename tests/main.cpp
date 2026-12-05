@@ -2,6 +2,7 @@
 #include "IsotropicTensorFunctionTest.h"
 #include "LeviCivitaTest.h"
 #include "LimitVisitorTest.h"
+#include "NegatedLikeTermsTest.h"
 #include "NumericalDiffTest.h"
 #include "ParserTest.h"
 #include "ScalarAssumptionTest.h"
