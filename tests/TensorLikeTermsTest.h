@@ -60,6 +60,23 @@ TEST(TensorLikeTerms, ExistingMergesAreUnchanged) {
   EXPECT_EQ(X + Y - Y, X);
 }
 
+// Like terms with the same coefficient add their coefficients too; the pair
+// is not doubled as a whole, which nested 2*(2*X).
+TEST(TensorLikeTerms, EqualCoefficientsAdd) {
+  auto [X, Y, A] = like_terms_tensors();
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  auto [a] = make_scalar_variable("a");
+  EXPECT_EQ(c(2) * X + c(2) * X, c(4) * X);
+  EXPECT_EQ(c(0.5) * X + c(0.5) * X, X);
+  EXPECT_EQ((c(1) / c(2)) * X + (c(1) / c(2)) * X, X);
+  EXPECT_EQ(a * X + a * X, (c(2) * a) * X);
+  EXPECT_EQ((c(2) * X + Y) + c(2) * X, c(4) * X + Y);
+  EXPECT_EQ(c(2) * X + (c(2) * X + Y), c(4) * X + Y);
+  EXPECT_EQ(-(c(2) * X) - c(2) * X, -(c(4) * X));
+  EXPECT_EQ(c(2) * trans(X) + c(2) * trans(X), c(4) * trans(X));
+  EXPECT_TRUE(is_same<tensor_zero>((c(2) * X + c(2) * X) - c(4) * X));
+}
+
 } // namespace numsim::cas
 
 #endif // TENSORLIKETERMSTEST_H
