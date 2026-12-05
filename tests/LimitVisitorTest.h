@@ -841,6 +841,33 @@ TEST(GrowthRate, PowerOfInfiniteOrZeroBaseHasUnknownRate) {
   EXPECT_EQ(blown.rate.rate, gtype::unknown);
 }
 
+// An unknown rate is absorbing: a known rate must not replace it.
+TEST(GrowthRate, UnknownRateSurvivesProductAndQuotient) {
+  auto x = make_expression<scalar>("x");
+  scalar_limit_visitor to_inf(x, {pt::pos_infinity});
+  auto product = to_inf.apply(pow(x, make_scalar_constant(2)) * log(x));
+  ASSERT_EQ(product.dir, dir::pos_infinity);
+  EXPECT_EQ(product.rate.rate, gtype::unknown);
+
+  scalar_limit_visitor to_zero(x, {pt::zero_plus});
+  auto quotient = to_zero.apply(log(x) / x);
+  ASSERT_EQ(quotient.dir, dir::neg_infinity);
+  EXPECT_EQ(quotient.rate.rate, gtype::unknown);
+}
+
+TEST(GrowthRate, UnknownRateIsAbsorbingInTheAlgebra) {
+  using A = limit_algebra_probe;
+  const limit_result unrated{dir::pos_infinity, {gtype::unknown, 0.0}};
+  for (auto known : {gtype::logarithmic, gtype::polynomial, gtype::exponential,
+                     gtype::constant}) {
+    const limit_result rated{dir::pos_infinity, {known, 1.0}};
+    EXPECT_EQ(A::combine_mul(unrated, rated).rate.rate, gtype::unknown);
+    EXPECT_EQ(A::combine_mul(rated, unrated).rate.rate, gtype::unknown);
+    EXPECT_EQ(A::combine_add(unrated, rated).rate.rate, gtype::unknown);
+    EXPECT_EQ(A::combine_add(rated, unrated).rate.rate, gtype::unknown);
+  }
+}
+
 } // namespace numsim::cas
 
 #endif // LIMITVISITORTEST_H

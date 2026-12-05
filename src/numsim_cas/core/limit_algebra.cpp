@@ -75,7 +75,12 @@ int compare_growth(growth_rate a, growth_rate b) {
   return 0;
 }
 
+bool is_unknown(growth_rate r) { return r.rate == gtype::unknown; }
+
+// An unknown rate is absorbing: it may be faster than any known one.
 growth_rate faster_growth(growth_rate a, growth_rate b) {
+  if (is_unknown(a) || is_unknown(b))
+    return {gtype::unknown, 0.0};
   return compare_growth(a, b) >= 0 ? a : b;
 }
 
@@ -145,7 +150,10 @@ limit_result limit_algebra::combine_mul(limit_result a, limit_result b) {
   // inf * inf: larger infinity
   if (is_infinite(a.dir) && is_infinite(b.dir)) {
     growth_rate combined{};
-    if (a.rate.rate == gtype::polynomial && b.rate.rate == gtype::polynomial) {
+    if (is_unknown(a.rate) || is_unknown(b.rate)) {
+      combined = {gtype::unknown, 0.0};
+    } else if (a.rate.rate == gtype::polynomial &&
+               b.rate.rate == gtype::polynomial) {
       combined = {gtype::polynomial, a.rate.exponent + b.rate.exponent};
     } else if (a.rate.rate == gtype::exponential ||
                b.rate.rate == gtype::exponential) {
