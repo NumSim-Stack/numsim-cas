@@ -62,14 +62,19 @@ std::string format_message(std::string_view body, std::string_view source,
     if (line_text.size() > 2 * context) {
       std::size_t begin = caret > context ? caret - context : 0;
       std::size_t end = std::min(line_text.size(), caret + context);
-      // Do not cut a UTF-8 code point in half.
+      // Do not cut a UTF-8 code point in half. A code point has at most
+      // three continuation bytes; a longer run is not UTF-8 and is cut as is.
+      constexpr std::size_t max_continuation = 3;
       auto continuation = [&](std::size_t i) {
         return (static_cast<unsigned char>(line_text[i]) & 0xC0) == 0x80;
       };
-      while (begin < caret && continuation(begin)) {
+      for (std::size_t n = 0;
+           n < max_continuation && begin < caret && continuation(begin); ++n) {
         ++begin;
       }
-      while (end < line_text.size() && continuation(end)) {
+      for (std::size_t n = 0;
+           n < max_continuation && end < line_text.size() && continuation(end);
+           ++n) {
         ++end;
       }
       std::string_view window = line_text.substr(begin, end - begin);
