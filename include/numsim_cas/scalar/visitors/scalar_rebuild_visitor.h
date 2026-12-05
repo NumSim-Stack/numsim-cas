@@ -3,6 +3,7 @@
 
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/operators.h>
+#include <numsim_cas/core/recursion_depth.h>
 #include <numsim_cas/scalar/scalar_all.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/scalar/scalar_std.h>
@@ -17,7 +18,12 @@ public:
   ~scalar_rebuild_visitor() override = default;
 
   virtual expr_holder_t apply(expr_holder_t const &expr) {
+    // Only the outermost call is an entry point; a nested one may be handed
+    // an unset optional child, which passes through.
+    if (m_depth.outermost())
+      require_valid(expr, "scalar_rebuild_visitor::apply");
     if (expr.is_valid()) {
+      auto const nested = m_depth.enter();
       m_current = expr;
       expr.get<scalar_visitable_t>().accept(*this);
       return std::move(m_result);
@@ -141,6 +147,9 @@ public:
 protected:
   expr_holder_t m_current;
   expr_holder_t m_result;
+
+private:
+  detail::recursion_depth m_depth;
 };
 
 } // namespace numsim::cas
