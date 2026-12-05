@@ -21,7 +21,16 @@ add_insert_signed(n_ary_tree<Derived> &tree,
       auto neg{-entry};
       pos = tree.find_like(neg);
       if (pos != tree.symbol_map().end() && !(pos->second == neg)) {
-        pos = tree.symbol_map().end();
+        // a like term of the negation (2*X for -(3*X)) merges only if +
+        // folds the pair; a sum would nest in the tree
+        auto next = pos->second + entry;
+        if (next.get().id() == tree.id()) {
+          pos = tree.symbol_map().end();
+        } else {
+          tree.symbol_map().erase(pos);
+          entry = std::move(next);
+          continue;
+        }
       }
     }
     if (pos == tree.symbol_map().end()) {
