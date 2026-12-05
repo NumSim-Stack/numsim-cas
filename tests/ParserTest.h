@@ -296,7 +296,8 @@ TEST(ParserDiagnostics, MustFailuresAreHumanReadable) {
       // above still covers the end-of-input message
       {"A{rank=2,dim=3} + ", "after '+'"},
       {"inner_product(A{rank=2,dim=3},[],A,[1,2])", "index"},
-      {"inner_product(A{rank=2,dim=3},[1,,2],A,[1,2])", "]"},
+      {"inner_product(A{rank=2,dim=3},[1,,2],A,[1,2])", "index after ','"},
+      {"inner_product(A{rank=2,dim=3},[1 2],A,[1,2])", "close the index list"},
       {"A{oops=2}", "rank"},
   };
   for (auto const &c : cases) {
@@ -475,8 +476,8 @@ TEST(ParserDiagnostics, MissingItemAfterCommaIsReported) {
   };
   const Case cases[] = {
       {"inner_product(A{rank=2,dim=3},[1,2],A,)", "argument"},
-      {"inner_product(A{rank=2,dim=3},[1,],A,[1,2])", "index"},
-      {"A{rank=2,}", "rank"},
+      {"inner_product(A{rank=2,dim=3},[1,],A,[1,2])", "index after ','"},
+      {"A{rank=2,}", "'dim=<n>' after ','"},
       {"(x", ")"},
   };
   for (auto const &c : cases) {
