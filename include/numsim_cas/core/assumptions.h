@@ -138,10 +138,13 @@ public:
       : set_(o.set_), inferred_(o.inferred_), epoch_(o.epoch_) {}
   numeric_assumption_manager(numeric_assumption_manager &&o) noexcept
       : set_(std::move(o.set_)), inferred_(o.inferred_), epoch_(o.epoch_) {}
+  // Replacing a node's facts is an assertion like insert/erase; a scratch
+  // manager is not attached and invalidates nothing.
   numeric_assumption_manager &operator=(numeric_assumption_manager const &o) {
     set_ = o.set_;
     inferred_ = o.inferred_;
     epoch_ = o.epoch_;
+    invalidate_dependents();
     return *this;
   }
   numeric_assumption_manager &
@@ -149,6 +152,7 @@ public:
     set_ = std::move(o.set_);
     inferred_ = o.inferred_;
     epoch_ = o.epoch_;
+    invalidate_dependents();
     return *this;
   }
   ~numeric_assumption_manager() = default;
@@ -253,14 +257,17 @@ public:
   tensor_algebra_assumption_manager(
       tensor_algebra_assumption_manager &&o) noexcept
       : set_(std::move(o.set_)) {}
+  // Replacing a node's facts invalidates like insert/erase.
   tensor_algebra_assumption_manager &
   operator=(tensor_algebra_assumption_manager const &o) {
     set_ = o.set_;
+    invalidate_dependents();
     return *this;
   }
   tensor_algebra_assumption_manager &
   operator=(tensor_algebra_assumption_manager &&o) noexcept {
     set_ = std::move(o.set_);
+    invalidate_dependents();
     return *this;
   }
 

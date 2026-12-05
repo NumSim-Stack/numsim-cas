@@ -2084,6 +2084,22 @@ TEST(TensorAlgebraAssume, DetStaysPositiveAcrossLaterConstruction) {
   EXPECT_EQ(v.apply(J).dir, limit_result::direction::finite_positive);
 }
 
+TEST(TensorAlgebraAssume, AssigningATensorManagerInvalidatesDerivedFacts) {
+  auto [A] = make_tensor_variable(std::tuple{"A", 3, 2});
+  A.assumption(positive_definite{});
+  auto d = det(A);
+  ASSERT_TRUE(positivity::read(d).contains(positive{}));
+  auto const asserted = A.get().tensor_algebra_assumptions();
+  A.data()->tensor_algebra_assumptions() = tensor_algebra_assumption_manager{};
+  EXPECT_FALSE(is_positive_definite(A));
+  EXPECT_FALSE(positivity::read(d).contains(positive{}));
+
+  auto const before = detail::current_assumption_epoch();
+  A.data()->tensor_algebra_assumptions() = asserted;
+  EXPECT_TRUE(is_positive_definite(A));
+  EXPECT_NE(detail::current_assumption_epoch(), before);
+}
+
 } // namespace numsim::cas
 
 #endif // TENSORALGEBRAASSUMETEST_H
