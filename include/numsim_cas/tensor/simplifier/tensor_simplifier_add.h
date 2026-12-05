@@ -37,11 +37,6 @@ public:
   using algo::algo;
 
   [[nodiscard]] expr_holder_t get_default() {
-    if (algo::m_lhs == algo::m_rhs) {
-      auto constant{make_expression<scalar_constant>(2)};
-      return make_expression<tensor_scalar_mul>(std::move(constant),
-                                                std::move(algo::m_rhs));
-    }
     // Like terms: (c1*T)+(c2*T) → (c1+c2)*T, T+(c*T) → (1+c)*T, negations too
     if (auto merged = try_merge_like_terms(algo::m_lhs, algo::m_rhs);
         merged.is_valid()) {
