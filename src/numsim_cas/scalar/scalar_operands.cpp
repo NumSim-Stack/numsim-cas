@@ -3,6 +3,8 @@
 #include <ranges>
 #include <string>
 #include <type_traits>
+#include <unordered_map>
+#include <utility>
 
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/cas_error.h>
@@ -142,10 +144,23 @@ private:
 };
 
 // Copy-constructs each node, keeping its assumptions, payload and cached hash,
-// and replaces its operands by their copies.
+// and replaces its operands by their copies. A node that occurs several times
+// is copied once, so the copy shares subexpressions as the original does.
 class node_copier final : public scalar_visitor_const_t {
 public:
   expr_t result;
+
+  expr_t apply(expr_t const &expr) {
+    if (!expr.is_valid())
+      throw invalid_expression_error("deep_copy: invalid expression");
+    auto const *node{expr.data().get()};
+    if (auto it = m_copies.find(node); it != m_copies.end())
+      return it->second;
+    expr.get<scalar_visitable_t>().accept(*this);
+    auto copy{std::move(result)};
+    m_copies.emplace(node, copy);
+    return copy;
+  }
 
 #define NUMSIM_CAS_COPY_NODE(T)                                                \
   void operator()(T const &v) override { copy(v); }
@@ -170,36 +185,35 @@ private:
       auto &n{e.template get<Node>()};
       if constexpr (requires { n.symbol_map(); }) {
         if (n.coeff().is_valid())
-          n.coeff() = deep_copy(n.coeff());
+          n.coeff() = apply(n.coeff());
         auto old{std::move(n.symbol_map())};
         n.symbol_map().clear();
         for (auto const &child : old | std::views::values) {
-          auto c{deep_copy(child)};
+          auto c{apply(child)};
           n.symbol_map().emplace(c, c);
         }
       } else if constexpr (requires { n.expr_cond(); }) {
-        n.expr_cond() = deep_copy(n.expr_cond());
-        n.expr_then() = deep_copy(n.expr_then());
-        n.expr_else() = deep_copy(n.expr_else());
+        n.expr_cond() = apply(n.expr_cond());
+        n.expr_then() = apply(n.expr_then());
+        n.expr_else() = apply(n.expr_else());
       } else if constexpr (requires { n.expr_lhs(); }) {
-        n.expr_lhs() = deep_copy(n.expr_lhs());
-        n.expr_rhs() = deep_copy(n.expr_rhs());
+        n.expr_lhs() = apply(n.expr_lhs());
+        n.expr_rhs() = apply(n.expr_rhs());
       } else if constexpr (requires { n.expr(); }) {
-        n.expr() = deep_copy(n.expr());
+        n.expr() = apply(n.expr());
       }
       result = std::move(e);
     }
   }
+
+  std::unordered_map<scalar_expression const *, expr_t> m_copies;
 };
 
 } // namespace
 
 expr_t deep_copy(expr_t const &expr) {
-  if (!expr.is_valid())
-    throw invalid_expression_error("deep_copy: invalid expression");
   node_copier c;
-  expr.get<scalar_visitable_t>().accept(c);
-  return std::move(c.result);
+  return c.apply(expr);
 }
 
 std::vector<expr_t> operands(expr_t const &expr) {
@@ -221,6 +235,10 @@ expr_t with_operands(expr_t const &expr, std::span<expr_t const> ops) {
     throw invalid_expression_error("with_operands: wrong number of operands");
   if (ops.empty())
     return expr;
+  for (auto const &op : ops) {
+    if (!op.is_valid())
+      throw invalid_expression_error("with_operands: invalid operand");
+  }
   operand_replacer r(ops);
   expr.get<scalar_visitable_t>().accept(r);
   return std::move(r.result);
