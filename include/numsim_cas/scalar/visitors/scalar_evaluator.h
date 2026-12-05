@@ -148,6 +148,18 @@ public:
     m_result = std::exp(apply(visitable.expr()));
   }
 
+  void operator()(scalar_sinh const &visitable) override {
+    m_result = std::sinh(apply(visitable.expr()));
+  }
+
+  void operator()(scalar_cosh const &visitable) override {
+    m_result = std::cosh(apply(visitable.expr()));
+  }
+
+  void operator()(scalar_tanh const &visitable) override {
+    m_result = std::tanh(apply(visitable.expr()));
+  }
+
   void operator()(scalar_sign const &visitable) override {
     const ValueType u{apply(visitable.expr())};
     if (u > ValueType{0})
