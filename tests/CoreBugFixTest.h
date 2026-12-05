@@ -937,8 +937,9 @@ TEST(CoreBugFix, TanhStaysSoundForLargeArguments) {
 // above -179. Below that exp(-2x) squares past the double range and the
 // result degrades: first an over-estimate of up to 1.75x through a denormal
 // intermediate, then zero, then NaN past -354. Characterised here so the
-// degradation cannot widen unnoticed. Only a bare argument that evaluates
-// negative reaches it; tanh(-y) folds to -tanh(y) and stays exact.
+// degradation cannot widen unnoticed. A bare argument reaches it when it
+// evaluates negative; tanh(-u) folds to -tanh(u), so a negated argument
+// reaches it when it evaluates positive.
 TEST(CoreBugFix, TanhDerivativeDegradesOnlyInTheKnownBand) {
   auto [x] = make_scalar_variable("x");
   scalar_evaluator<double> ev;
@@ -967,12 +968,37 @@ TEST(CoreBugFix, TanhDerivativeDegradesOnlyInTheKnownBand) {
     EXPECT_TRUE(std::isnan(dv) || dv == 0.0) << v << " got " << dv;
   }
   // the negation fold routes a syntactically negated argument to the exact
-  // branch, so it stays correct inside the band
+  // branch while that argument is negative
   auto [y] = make_scalar_variable("y");
   auto dneg = diff(tanh(-y), y);
   scalar_evaluator<double> evy;
   evy.set(y, 186.25);
   EXPECT_NEAR(evy.apply(dneg), -truth(186.25), 1e-12 * truth(186.25));
+}
+
+// The negation fold mirrors the band: for tanh(-y) it sits where the argument
+// -y is positive, with the same over-estimate, zero and NaN stages.
+TEST(CoreBugFix, TanhDerivativeBandMirrorsForNegatedArgument) {
+  auto [y] = make_scalar_variable("y");
+  scalar_evaluator<double> ev;
+  auto truth = [](double v) {
+    const double e = std::exp(-2.0 * std::abs(v));
+    return 4.0 * e / ((1.0 + e) * (1.0 + e));
+  };
+
+  auto dneg = diff(tanh(-y), y);
+  ev.set(y, -186.25);
+  const double dv = ev.apply(dneg);
+  ASSERT_FALSE(std::isnan(dv));
+  EXPECT_LE(dv, 0.0);
+  EXPECT_GE(dv, -2.0 * truth(186.25));
+  // inexact here, unlike the same argument reached through a bare variable
+  EXPECT_GT(std::abs(dv + truth(186.25)), 0.5 * truth(186.25));
+
+  // a scaled negation carries the argument past the double range
+  auto dscaled = diff(tanh(make_scalar_constant(-2) * y), y);
+  const double ds = ev.apply(dscaled);
+  EXPECT_TRUE(std::isnan(ds) || ds == 0.0) << "got " << ds;
 }
 
 // ---------------------------------------------------------------------------
