@@ -329,6 +329,59 @@ TEST(ParserDiagnostics, SnippetIsBoundedForLongInput) {
   EXPECT_NE(what.find('^'), std::string::npos) << what;
 }
 
+// A run of continuation bytes is not a code point: it must not widen the
+// window.
+TEST(ParserDiagnostics, SnippetIsBoundedForInvalidUtf8) {
+  const std::string run(200000, '\x80');
+  auto what = parse_failure_message("x $ " + run);
+  EXPECT_LT(what.size(), 4096u) << "what() was " << what.size() << " bytes";
+  EXPECT_NE(what.find('^'), std::string::npos);
+
+  // Caret inside the run, so both window edges sit on continuation bytes.
+  parse_error mid("boom", run.size() / 2, run);
+  EXPECT_LT(std::string(mid.what()).size(), 4096u);
+}
+
+// Bounding the edge adjustment must still keep 2-, 3- and 4-byte code points
+// whole.
+TEST(ParserDiagnostics, WindowKeepsMultiByteCodePointsWhole) {
+  auto valid_utf8 = [](std::string const &s) {
+    std::size_t pending = 0;
+    for (unsigned char c : s) {
+      if (pending > 0) {
+        if ((c & 0xC0) != 0x80) {
+          return false;
+        }
+        --pending;
+      } else if ((c & 0xE0) == 0xC0) {
+        pending = 1;
+      } else if ((c & 0xF0) == 0xE0) {
+        pending = 2;
+      } else if ((c & 0xF8) == 0xF0) {
+        pending = 3;
+      } else if (c >= 0x80) {
+        return false;
+      }
+    }
+    return pending == 0;
+  };
+  for (std::string const unit :
+       {"\xc3\xa9", "\xe2\x82\xac", "\xf0\x9f\x98\x80"}) {
+    std::string src;
+    for (int i = 0; i < 150; ++i) {
+      src += unit;
+    }
+    // Every byte offset, including those that put the caret mid code point.
+    for (std::size_t offset = 0; offset <= src.size(); ++offset) {
+      parse_error e("boom", offset, src);
+      std::string what = e.what();
+      EXPECT_TRUE(valid_utf8(what))
+          << unit.size() << "-byte unit, offset " << offset;
+      EXPECT_LT(what.size(), 256u);
+    }
+  }
+}
+
 // Windowing shifts the snippet, so the caret must shift with it and the
 // reported position must stay in source coordinates.
 TEST(ParserDiagnostics, WindowedCaretStillMarksTheOffendingByte) {
