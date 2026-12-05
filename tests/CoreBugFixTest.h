@@ -2014,6 +2014,112 @@ TEST(ScalarNumberOverflow, Int64MinTimesRational) {
   EXPECT_TRUE(std::get_if<double>(&d.raw()) != nullptr);
 }
 
+// Cross-representation comparison must be exact: values that round onto the
+// same double are not equal, or equality stops being an equivalence relation.
+TEST(ScalarNumberExactness, CrossRepresentationEqualityIsTransitive) {
+  auto third = scalar_number(rational_t{1, 3});
+  auto third_d = scalar_number(1.0 / 3.0);
+  auto third_rounded = scalar_number(rational_t{6004799503160661LL, 1LL << 54});
+  // the rounded rational IS the double's exact value, so those stay equal;
+  // transitivity then requires 1/3 to differ from both
+  EXPECT_TRUE(third_rounded == third_d);
+  EXPECT_FALSE(third == third_d);
+  EXPECT_FALSE(third == third_rounded);
+
+  const std::int64_t two62 = std::int64_t{1} << 62;
+  auto big_a = scalar_number(two62 + 1);
+  auto big_b = scalar_number(two62 + 2);
+  auto big_d = scalar_number(static_cast<double>(two62));
+  EXPECT_FALSE(big_a == big_d);
+  EXPECT_FALSE(big_b == big_d);
+  EXPECT_FALSE(big_a == big_b);
+}
+
+// Exact spellings of one value stay equal, and equal values stay unordered.
+TEST(ScalarNumberExactness, EqualValuesAcrossSpellingsStayEqual) {
+  EXPECT_TRUE(scalar_number(std::int64_t{2}) == scalar_number(2.0));
+  EXPECT_TRUE(scalar_number(rational_t{1, 2}) == scalar_number(0.5));
+  EXPECT_TRUE(scalar_number(rational_t{3, 4}) == scalar_number(0.75));
+  EXPECT_FALSE(
+      numeric_less(scalar_number(rational_t{1, 2}), scalar_number(0.5)));
+  EXPECT_FALSE(
+      numeric_less(scalar_number(0.5), scalar_number(rational_t{1, 2})));
+  // and unequal neighbours are still ordered the right way round
+  EXPECT_TRUE(
+      numeric_less(scalar_number(rational_t{1, 3}), scalar_number(1.0 / 3.0)) !=
+      numeric_less(scalar_number(1.0 / 3.0), scalar_number(rational_t{1, 3})));
+  EXPECT_TRUE(
+      numeric_less(scalar_number(std::int64_t{1} << 62), scalar_number(1e300)));
+  EXPECT_TRUE(
+      numeric_less(scalar_number(-1e300), scalar_number(std::int64_t{-5})));
+  // INT64_MIN is exactly -2^63, the one magnitude a double can still match
+  EXPECT_TRUE(scalar_number(std::numeric_limits<std::int64_t>::min()) ==
+              scalar_number(-9223372036854775808.0));
+  EXPECT_FALSE(
+      numeric_less(scalar_number(-9223372036854775808.0),
+                   scalar_number(std::numeric_limits<std::int64_t>::min())));
+  EXPECT_FALSE(
+      numeric_less(scalar_number(std::numeric_limits<std::int64_t>::min()),
+                   scalar_number(-9223372036854775808.0)));
+  // INT64_MAX is below 2^63, so it must stay unequal
+  EXPECT_FALSE(scalar_number(std::numeric_limits<std::int64_t>::max()) ==
+               scalar_number(9223372036854775808.0));
+}
+
+// The comparison is exact at the int64 limits, where a double or long double
+// rounds both sides onto one value (long double is a double on MSVC).
+TEST(ScalarNumberExactness, ExactAtInt64LimitsAndDoubleExtremes) {
+  constexpr std::int64_t big = std::numeric_limits<std::int64_t>::max();
+  auto rat = [](std::int64_t n, std::int64_t d) {
+    return scalar_number(rational_t{n, d});
+  };
+  // (M-1)/M > (M-2)/(M-1) by 1/(M(M-1)), invisible to any floating type
+  EXPECT_TRUE(numeric_less(rat(big - 2, big - 1), rat(big - 1, big)));
+  EXPECT_FALSE(numeric_less(rat(big - 1, big), rat(big - 2, big - 1)));
+  EXPECT_TRUE(numeric_less(rat(-(big - 1), big), rat(-(big - 2), big - 1)));
+  EXPECT_FALSE(numeric_less(rat(big, big - 1), rat(big, big - 1)));
+
+  // a rational one part in 2^126 above 1 is not the double 1.0
+  EXPECT_FALSE(rat(big, big - 1) == scalar_number(1.0));
+  EXPECT_TRUE(numeric_less(scalar_number(1.0), rat(big, big - 1)));
+  EXPECT_FALSE(numeric_less(rat(big, big - 1), scalar_number(1.0)));
+  EXPECT_TRUE(numeric_less(rat(big - 1, big), scalar_number(1.0)));
+
+  // dyadic rationals are exactly their double
+  EXPECT_TRUE(rat(1, std::int64_t{1} << 62) ==
+              scalar_number(std::ldexp(1.0, -62)));
+  EXPECT_FALSE(rat(1, (std::int64_t{1} << 62) - 1) ==
+               scalar_number(std::ldexp(1.0, -62)));
+  EXPECT_TRUE(rat(-3, std::int64_t{1} << 40) ==
+              scalar_number(-3.0 * std::ldexp(1.0, -40)));
+
+  // denormals and infinities sit below / above every rational
+  const double denorm = std::numeric_limits<double>::denorm_min();
+  EXPECT_TRUE(numeric_less(scalar_number(denorm), rat(1, big)));
+  EXPECT_TRUE(numeric_less(rat(-1, big), scalar_number(denorm)));
+  EXPECT_TRUE(numeric_less(rat(-1, big), scalar_number(-denorm)));
+  EXPECT_FALSE(scalar_number(denorm) == rat(1, big));
+  const double inf = std::numeric_limits<double>::infinity();
+  EXPECT_TRUE(numeric_less(scalar_number(big), scalar_number(inf)));
+  EXPECT_TRUE(
+      numeric_less(scalar_number(-inf),
+                   scalar_number(std::numeric_limits<std::int64_t>::min())));
+  EXPECT_TRUE(numeric_less(rat(big, 2), scalar_number(1e300)));
+
+  // signed zero equals integer and rational zero
+  EXPECT_TRUE(scalar_number(-0.0) == scalar_number(std::int64_t{0}));
+  EXPECT_FALSE(
+      numeric_less(scalar_number(-0.0), scalar_number(std::int64_t{0})));
+
+  // NaN is unordered against every representation
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  for (auto const &n : {scalar_number(std::int64_t{1}), rat(1, 3)}) {
+    EXPECT_FALSE(n == scalar_number(nan));
+    EXPECT_FALSE(numeric_less(n, scalar_number(nan)));
+    EXPECT_FALSE(numeric_less(scalar_number(nan), n));
+  }
+}
+
 namespace {
 // Spellings of the same and of neighbouring values, across every
 // representation a scalar_number can hold.
