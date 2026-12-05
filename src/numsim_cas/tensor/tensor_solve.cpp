@@ -2,14 +2,23 @@
 
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/contains_expression.h>
+#include <numsim_cas/scalar/scalar_domain_traits.h>
 #include <numsim_cas/scalar/scalar_operators.h>
+#include <numsim_cas/scalar/scalar_solve.h>
+#include <numsim_cas/tensor/tensor_assume.h>
 #include <numsim_cas/tensor/tensor_definitions.h>
 #include <numsim_cas/tensor/tensor_diff.h>
+#include <numsim_cas/tensor/tensor_domain_traits.h>
 #include <numsim_cas/tensor/tensor_functions.h>
 #include <numsim_cas/tensor/tensor_operators.h>
 #include <numsim_cas/tensor/tensor_zero.h>
 #include <numsim_cas/tensor/visitors/tensor_substitution.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_scalar_wrapper.h>
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_substitution.h>
+
+#include <algorithm>
+#include <ranges>
+#include <variant>
 
 namespace numsim::cas {
 
@@ -40,52 +49,163 @@ std::optional<scalar_holder_t> try_identity_factor(tensor_holder_t const &D) {
   return std::nullopt;
 }
 
+// How a value is known to be orthogonal: det = +1, det = -1, or 0 when the
+// sign of the determinant is open.
+std::optional<int> known_rotation(tensor_holder_t const &value,
+                                  scalar_number const &scale = 1) {
+  if (is_same<tensor_negative>(value))
+    return known_rotation(value.get<tensor_negative>().expr(), -scale);
+  if (is_same<tensor_scalar_mul>(value)) {
+    auto const &product = value.get<tensor_scalar_mul>();
+    auto const factor =
+        domain_traits<scalar_expression>::try_numeric(product.expr_lhs());
+    // a rounded product may reach one by accident
+    bool const exact = factor && !std::holds_alternative<double>(factor->raw());
+    if (!exact && factor != scalar_number{1})
+      return std::nullopt;
+    return known_rotation(product.expr_rhs(), scale * *factor);
+  }
+  bool const negated = scale == scalar_number{-1};
+  if (!negated && scale != scalar_number{1})
+    return std::nullopt;
+
+  auto const &known = value.get().tensor_algebra_assumptions();
+  std::optional<int> det;
+  bool const is_identity =
+      value.get().rank() == 2 && is_same<identity_tensor>(value);
+  if (is_identity || known.contains(proper_rotation{}))
+    det = 1;
+  else if (known.contains(improper_rotation{}))
+    det = -1;
+  else if (value.get().rank() == 2 && is_same<permute_indices_wrapper>(value))
+    det = known_rotation(value.get<permute_indices_wrapper>().expr());
+  else if (value.get().rank() == 2 && is_same<tensor_inv>(value))
+    det = known_rotation(value.get<tensor_inv>().expr());
+  if (!det && is_orthogonal(value))
+    det = 0;
+  return det && negated && value.get().dim() % 2 != 0 ? -*det : det;
+}
+
+// Whether the value is known to have every property assumed of the unknown.
+bool shares_assumptions(tensor_holder_t const &x,
+                        tensor_holder_t const &value) {
+  auto const &known = value.get().tensor_algebra_assumptions();
+  for (auto const &property : x.get().tensor_algebra_assumptions().data()) {
+    bool shared = known.contains(property);
+    if (std::holds_alternative<orthogonal>(property))
+      shared = known_rotation(value).has_value();
+    else if (std::holds_alternative<proper_rotation>(property))
+      shared = known_rotation(value) == 1;
+    else if (std::holds_alternative<improper_rotation>(property))
+      shared = known_rotation(value) == -1;
+    if (!shared)
+      return false;
+  }
+  auto const &space = x.get().space();
+  if (!space)
+    return true;
+  auto const &other = value.get().space();
+  return other && other->perm == space->perm && other->trace == space->trace;
+}
+
+// Whether e is built from X by sums, scalar multiples and X-independent
+// choices. A constant derivative alone does not show that: diff treats the
+// condition of a piecewise expression as constant.
+bool is_affine(tensor_holder_t const &e, tensor_holder_t const &x) {
+  if (e == x || !contains_expression(e, x))
+    return true;
+  auto const both = [&](auto const &node) {
+    return is_affine(node.expr_then(), x) && is_affine(node.expr_else(), x);
+  };
+  if (is_same<tensor_negative>(e))
+    return is_affine(e.get<tensor_negative>().expr(), x);
+  if (is_same<tensor_scalar_mul>(e))
+    return is_affine(e.get<tensor_scalar_mul>().expr_rhs(), x);
+  if (is_same<tensor_if_then_else_scalar>(e))
+    return both(e.get<tensor_if_then_else_scalar>());
+  if (is_same<tensor_if_then_else_t2s>(e)) {
+    auto const &node = e.get<tensor_if_then_else_t2s>();
+    return !depends_on_tensor(node.expr_cond(), x) && both(node);
+  }
+  if (is_same<tensor_add>(e))
+    return std::ranges::all_of(
+        e.get<tensor_add>().symbol_map() | std::views::values,
+        [&](auto const &term) { return is_affine(term, x); });
+  return false;
+}
+
 } // namespace
 
 tensor_solver::tensor_solver(expr_holder_t const &expr, expr_holder_t const &x)
     : m_expr(expr), m_x(x) {}
 
-std::vector<tensor_solver::expr_holder_t> tensor_solver::solve() const {
-  // 1. Check if X appears in expr
-  if (!contains_expression(m_expr, m_x))
-    return {};
+solve_result<tensor_expression> tensor_solver::solve() const {
+  using result = solve_result<tensor_expression>;
 
-  // 2. Compute derivative (the "linear coefficient")
-  //    D has rank = rank_expr + rank_X
+  if (!is_affine(m_expr, m_x))
+    return result::without_solution(solve_status::unsupported);
+
+  // A rounded coefficient may have lost a term.
+  exactness_scope const scope;
+
+  // Linear coefficient: rank is rank_expr + rank_X.
   auto D = diff(m_expr, m_x);
 
-  // 3. Check linearity: derivative must not depend on X
-  if (contains_expression(D, m_x))
-    return {}; // nonlinear
-
-  // 4. Check D is not zero (degenerate)
-  if (is_same<tensor_zero>(D))
-    return {};
-
-  // 5. Get constant term by substituting X = 0
+  // X = 0 reads off the constant term; it is a probe, not a claim that zero
+  // satisfies X's assumptions, so it uses the unchecked typed call.
   auto zero_tensor =
       make_expression<tensor_zero>(m_x.get().dim(), m_x.get().rank());
-  auto b = substitute(m_expr, m_x, zero_tensor);
+  auto b = substitute(std::type_identity<tensor_expression>{},
+                      std::type_identity<tensor_expression>{}, m_expr, m_x,
+                      zero_tensor);
 
-  // 6. Build solution
-  auto neg_b = -b;
+  if (scope.lost())
+    return result::without_solution(solve_status::unsupported);
 
-  // Fast path: D is (scalar * identity_tensor)
-  // Then X = neg_b / scalar — no inv() needed
-  if (auto factor = try_identity_factor(D)) {
-    return {(get_scalar_one() / *factor) * neg_b};
-  }
+  // X cancelled out, so the constant that remains decides
+  if (is_same<tensor_zero>(D))
+    return result::without_solution(detail::residual_status(b));
 
-  // General case: D is not a scalar multiple of identity.
-  // The symbolic inv(D) : b approach is not supported because tmech::inv
-  // cannot handle rank-4 tensors without minor symmetry (e.g., the minor
-  // identity delta_ik delta_jl). Return empty to signal unsolvable.
-  return {};
+  // Any other D would need inv(D) : b, but tmech::inv cannot handle rank-4
+  // tensors without minor symmetry (e.g. delta_ik delta_jl).
+  auto factor = try_identity_factor(D);
+  if (!factor || domain_traits<scalar_expression>::try_numeric(*factor) ==
+                     scalar_number{0})
+    return result::without_solution(solve_status::unsupported);
+
+  return result::solved(
+      {{(get_scalar_one() / *factor) * -b,
+        {{condition_kind::nonzero,
+          make_expression<tensor_to_scalar_scalar_wrapper>(*factor)}}}});
 }
 
-std::vector<expression_holder<tensor_expression>>
-solve(expression_holder<tensor_expression> const &expr,
-      expression_holder<tensor_expression> const &x) {
+bool is_provably_nonzero(
+    expression_holder<tensor_to_scalar_expression> const &expr) {
+  return is_same<tensor_to_scalar_scalar_wrapper>(expr) &&
+         is_provably_nonzero(
+             expr.get<tensor_to_scalar_scalar_wrapper>().expr());
+}
+
+admissibility admit(expression_holder<tensor_expression> const &x,
+                    solve_result<tensor_expression>::branch &branch,
+                    bool exact) {
+  if (!exact) {
+    bool const free =
+        x.get().tensor_algebra_assumptions().data().empty() && !x.get().space();
+    return free ? admissibility::admissible : admissibility::undecidable;
+  }
+  std::erase_if(branch.conditions, [](auto const &c) {
+    return c.kind == condition_kind::nonzero && is_provably_nonzero(c.expr);
+  });
+  return shares_assumptions(x, branch.value) ? admissibility::admissible
+                                             : admissibility::undecidable;
+}
+
+solve_result<tensor_expression>
+tag_invoke(detail::solve_fn, std::type_identity<tensor_expression>,
+           std::type_identity<tensor_expression>,
+           expression_holder<tensor_expression> const &expr,
+           expression_holder<tensor_expression> const &x) {
   return tensor_solver(expr, x).solve();
 }
 
