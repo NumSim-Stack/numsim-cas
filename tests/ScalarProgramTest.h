@@ -331,7 +331,7 @@ TEST(ScalarProgram, ConcurrentEvaluationGivesTheSameValues) {
   std::vector<std::thread> threads;
   for (auto &o : out)
     threads.emplace_back(
-        [&program, &in, &o, n] { program.evaluate(in, n, o); });
+        [&program, &in, &o] { program.evaluate(in, o.size(), o); });
   for (auto &t : threads)
     t.join();
   for (auto const &o : out)
