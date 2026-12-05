@@ -65,10 +65,8 @@ TEST(ValueHash, EqualExpressionsHashEqual) {
   expect_equal_values(x + y + z, z + y + x);
   expect_equal_values(2 * x * y, y * x * 2);
   expect_equal_values(sin(2 * x) + y, y + sin(x * 2));
-  expect_equal_values(make_scalar_constant(2) * x,
-                      make_scalar_constant(2.0) * x);
   expect_equal_values(x + make_scalar_constant(3) * y,
-                      make_scalar_constant(3.0) * y + x);
+                      make_scalar_constant(3) * y + x);
 }
 
 TEST(ValueHash, FollowsAnInPlaceChangeOfTheCoefficient) {
@@ -107,7 +105,7 @@ TEST(ValueHash, HashSetsKeepCoefficientVariantsApart) {
       x + 2.5,
       make_scalar_constant(2) * x,
       make_scalar_constant(2.0) * x};
-  EXPECT_EQ(set.size(), 5u);
+  EXPECT_EQ(set.size(), 6u); // 2*x and 2.0*x differ in the kind of 2
   EXPECT_TRUE(set.contains(sin(0.7 * x)));
   EXPECT_FALSE(set.contains(sin(0.5 * x)));
 }

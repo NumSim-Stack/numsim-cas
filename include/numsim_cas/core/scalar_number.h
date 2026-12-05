@@ -109,9 +109,21 @@ private:
   variant_t v_;
 };
 
-// Value-normalizing hash: numerically equal constants must hash equal
-// across variant alternatives (int64 2 vs double 2.0 vs rational 2/1),
-// while doubles otherwise hash by bit pattern (#361).
+/// 0 for exact numbers (int, rational), 1 for double, 2 for complex. Constants
+/// of different kinds are different expressions even at equal value.
+inline int exactness_class(scalar_number const &value) noexcept {
+  switch (value.raw().index()) {
+  case 1:
+    return 1;
+  case 2:
+    return 2;
+  default:
+    return 0;
+  }
+}
+
+// Consistent with scalar_constant ==: exact numbers hash by value, doubles by
+// bit pattern with +-0 together, and an integral double apart from the integer.
 inline void hash_combine(std::size_t &seed, scalar_number const &value) {
   std::visit(
       [&](auto const &x) {
@@ -122,6 +134,7 @@ inline void hash_combine(std::size_t &seed, scalar_number const &value) {
           if (x >= -9.2e18 && x <= 9.2e18 &&
               x == static_cast<double>(static_cast<std::int64_t>(x))) {
             hash_combine(seed, static_cast<std::int64_t>(x));
+            hash_combine(seed, exactness_class(value));
             return;
           }
         }
