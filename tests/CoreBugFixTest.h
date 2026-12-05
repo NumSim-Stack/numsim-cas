@@ -1792,6 +1792,17 @@ TEST(InvalidOperand, FactoriesRejectNullHolders) {
 #undef EXPECT_REJECTED
 }
 
+// Unary minus rejects a null operand in every domain, like the binary
+// operators; it must not turn it into a zero.
+TEST(InvalidOperand, NegationRejectsNullHolders) {
+  expression_holder<scalar_expression> s;
+  expression_holder<tensor_expression> t;
+  expression_holder<tensor_to_scalar_expression> u;
+  EXPECT_THROW((void)(-s), invalid_expression_error);
+  EXPECT_THROW((void)(-t), invalid_expression_error);
+  EXPECT_THROW((void)(-u), invalid_expression_error);
+}
+
 // Every error the library raises derives from cas_error, index sequences
 // included.
 TEST(IndexSequenceIdentity, ErrorsDeriveFromCasError) {

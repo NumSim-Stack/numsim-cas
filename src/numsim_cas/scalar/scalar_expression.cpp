@@ -11,9 +11,6 @@ namespace numsim::cas {
 expression_holder<scalar_expression>
 tag_invoke(detail::neg_fn, std::type_identity<scalar_expression>,
            expression_holder<scalar_expression> const &e) {
-  if (!e.is_valid())
-    return get_scalar_zero();
-
   if (is_same<scalar_zero>(e))
     return get_scalar_zero();
 
