@@ -78,6 +78,14 @@ protected:
         update_hash<ternary_op<ThisBase, BaseCond, BaseThen, BaseElse>>()(
             *this);
   }
+
+  [[nodiscard]] std::size_t compute_value_hash() const override {
+    std::size_t seed = this->hash_value();
+    hash_combine(seed, m_cond.get().value_hash());
+    hash_combine(seed, m_then.get().value_hash());
+    hash_combine(seed, m_else.get().value_hash());
+    return seed;
+  }
   expression_holder<BaseCond> m_cond;
   expression_holder<BaseThen> m_then;
   expression_holder<BaseElse> m_else;
