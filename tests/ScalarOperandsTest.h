@@ -76,6 +76,18 @@ TEST(ScalarOperands, WrongCounts) {
   EXPECT_THROW((void)with_operands(x, v{y}), invalid_expression_error);
 }
 
+TEST(ScalarOperands, InvalidOperandThrows) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  using expr_t = expression_holder<scalar_expression>;
+  using v = std::vector<expr_t>;
+  EXPECT_THROW((void)with_operands(sin(x), v{expr_t{}}),
+               invalid_expression_error);
+  EXPECT_THROW((void)with_operands(pow(x, y), v{x, expr_t{}}),
+               invalid_expression_error);
+  EXPECT_THROW((void)with_operands(x + y, v{x, expr_t{}}),
+               invalid_expression_error);
+}
+
 namespace deep_copy_test {
 using expr_t = expression_holder<scalar_expression>;
 
@@ -109,6 +121,38 @@ TEST(ScalarDeepCopy, IsEqualAndSharesNoNode) {
     auto const a{deep_copy_test::nodes(e)};
     for (auto const *n : deep_copy_test::nodes(c))
       EXPECT_FALSE(a.contains(n)) << to_string(e);
+  }
+}
+
+// A subexpression that occurs several times is copied once: the copy has as
+// many nodes as the original, where one copy per occurrence would be 2^30.
+TEST(ScalarDeepCopy, KeepsSharedSubexpressionsShared) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  auto e{x + y};
+  for (int k = 0; k < 30; ++k)
+    e = sin(e) * cos(e) + (k + 1);
+  auto const distinct_nodes = [](deep_copy_test::expr_t const &root) {
+    std::set<scalar_expression const *> seen;
+    std::vector<deep_copy_test::expr_t> stack{root};
+    while (!stack.empty()) {
+      auto n{stack.back()};
+      stack.pop_back();
+      if (!seen.insert(&n.get()).second)
+        continue;
+      for (auto const &op : operands(n))
+        stack.push_back(op);
+    }
+    return seen;
+  };
+  auto const c{deep_copy(e)};
+  auto const original{distinct_nodes(e)};
+  auto const copied{distinct_nodes(c)};
+  EXPECT_EQ(copied.size(), original.size());
+  EXPECT_EQ(c.get().hash_value(), e.get().hash_value());
+  for (auto const *n : copied) {
+    if (n != &get_scalar_zero().get() && n != &get_scalar_one().get()) {
+      EXPECT_FALSE(original.contains(n));
+    }
   }
 }
 
