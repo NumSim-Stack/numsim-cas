@@ -2,6 +2,7 @@
 #define SUBSTITUTION_GUARD_H
 
 #include <string>
+#include <type_traits>
 #include <variant>
 
 #include <numsim_cas/core/cas_error.h>
@@ -43,6 +44,17 @@ void require_numeric_facts(Facts const &facts, Carried const &carried) {
   }
 }
 
+// The facts this call inferred. Where infer_assumptions reports them, they
+// are taken from its result; the node's manager may change under the caller.
+template <class Expr> numeric_assumption_manager inferred_facts(Expr const &e) {
+  if constexpr (std::is_void_v<decltype(infer_assumptions(e))>) {
+    infer_assumptions(e);
+    return e.get().assumptions();
+  } else {
+    return infer_assumptions(e);
+  }
+}
+
 inline char const *
 tensor_algebra_assumption_name(tensor_algebra_assumption const &a) {
   static_assert(std::variant_size_v<tensor_algebra_assumption> == 5);
@@ -62,8 +74,7 @@ validate_substitution(expression_holder<scalar_expression> const &old_val,
   auto const &facts = old_val.get().assumptions().data();
   if (facts.empty())
     return;
-  infer_assumptions(new_val);
-  detail::require_numeric_facts(facts, new_val.get().assumptions());
+  detail::require_numeric_facts(facts, detail::inferred_facts(new_val));
 }
 
 inline void
