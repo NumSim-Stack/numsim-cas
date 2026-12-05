@@ -21,7 +21,8 @@ fold_into_term(n_ary_tree<Derived> const &tree,
 }
 
 /// Insert `entry` into an add-semantics tree, combining with an existing
-/// exact match or exact negation until no collision remains; `is_zero`
+/// exact match or exact negation until no collision remains; a sum is
+/// inserted term by term, its coefficient added to the tree's. `is_zero`
 /// filters fully-cancelled results so {t, -t} pairs never coexist
 /// (round-8 review: such a pair downstream caused a double-consume merge).
 template <typename Derived, typename IsZero>
@@ -29,6 +30,22 @@ constexpr inline void
 add_insert_signed(n_ary_tree<Derived> &tree,
                   expression_holder<typename Derived::expr_t> entry,
                   IsZero &&is_zero) {
+  // a sum (x - (-(y+z)) inserts y+z) adds its coefficient and each term;
+  // pushed whole it would nest
+  if (entry.is_valid() && entry.get().id() == tree.id()) {
+    auto const &sum = dynamic_cast<n_ary_tree<Derived> const &>(entry.get());
+    if (sum.coeff().is_valid()) {
+      auto coeff =
+          tree.coeff().is_valid() ? tree.coeff() + sum.coeff() : sum.coeff();
+      if (is_zero(coeff))
+        tree.coeff().free();
+      else
+        tree.set_coeff(std::move(coeff));
+    }
+    for (auto const &[key, term] : sum.symbol_map())
+      add_insert_signed(tree, term, is_zero);
+    return;
+  }
   while (entry.is_valid() && !is_zero(entry)) {
     auto pos = tree.find_like(entry);
     if (pos == tree.symbol_map().end()) {

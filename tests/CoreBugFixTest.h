@@ -2382,6 +2382,51 @@ TEST(SumMinusNegativeConstant, FoldsIntoCoefficient) {
   EXPECT_EQ(s - (-y), s + y);
 }
 
+namespace {
+template <typename AddT, typename Holder> bool has_nested_sum(Holder const &e) {
+  if (!is_same<AddT>(e))
+    return false;
+  for (auto const &[key, child] : e.template get<AddT>().symbol_map())
+    if (is_same<AddT>(child))
+      return true;
+  return false;
+}
+} // namespace
+
+// a - b where -b is a sum: the sum is flattened, not nested as one term.
+TEST(SubtractNegatedSum, ScalarSumIsFlattened) {
+  auto [x, y, z] = make_scalar_variable("x", "y", "z");
+  auto const c = [](int v) { return make_scalar_constant(v); };
+  EXPECT_EQ(x - (-(y + z)), x + y + z);
+  EXPECT_EQ(c(3) - (-(c(1) + z)), c(4) + z);
+  EXPECT_EQ(c(3) - (-(y + z)), c(3) + y + z);
+  EXPECT_EQ(x - (-(x + y)), c(2) * x + y);
+  EXPECT_TRUE(is_same<scalar_zero>(x - (-(y - x)) - y));
+  for (auto const &e : {x - (-(y + z)), c(3) - (-(c(1) + z)), c(3) - (-(y + z)),
+                        (x + y) - (-(c(1) + z))})
+    EXPECT_FALSE(has_nested_sum<scalar_add>(e)) << to_string(e);
+}
+
+TEST(SubtractNegatedSum, TensorToScalarSumIsFlattened) {
+  auto [X, Y, Z] =
+      make_tensor_variable(std::tuple{"X", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"Y", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"Z", std::size_t{3}, std::size_t{2}});
+  auto const e = trace(X) - (-(trace(Y) + trace(Z)));
+  EXPECT_EQ(e, trace(X) + trace(Y) + trace(Z));
+  EXPECT_FALSE(has_nested_sum<tensor_to_scalar_add>(e)) << to_string(e);
+}
+
+TEST(SubtractNegatedSum, TensorSumIsFlattened) {
+  auto [X, Y, Z] =
+      make_tensor_variable(std::tuple{"X", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"Y", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"Z", std::size_t{3}, std::size_t{2}});
+  auto e = X - (-(Y + Z));
+  EXPECT_EQ(e, X + Y + Z);
+  EXPECT_FALSE(has_nested_sum<tensor_add>(e)) << to_string(e);
+}
+
 } // namespace numsim::cas
 
 #endif // COREBUGFIXTEST_H
