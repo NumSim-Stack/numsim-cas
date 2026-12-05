@@ -75,9 +75,9 @@ annotate_congruence_space(expression_holder<tensor_expression> const &result) {
     if (auto const &sp = mid.get().space())
       result.data()->set_space(*sp);
     if (mid_pd)
-      out_asm.insert(positive_definite{});
+      out_asm.insert_derived(positive_definite{});
     if (mid_psd)
-      out_asm.insert(positive_semidefinite{});
+      out_asm.insert_derived(positive_semidefinite{});
     return;
   }
 
@@ -86,7 +86,7 @@ annotate_congruence_space(expression_holder<tensor_expression> const &result) {
   if (is_symmetric(mid)) {
     result.data()->set_space({Symmetric{}, AnyTraceTag{}});
     if (mid_psd)
-      out_asm.insert(positive_semidefinite{});
+      out_asm.insert_derived(positive_semidefinite{});
   }
 }
 
@@ -270,8 +270,8 @@ inline void propagate_pd_psd_scalar_mul(
     return;
   auto &out = result.data()->tensor_algebra_assumptions();
   if (tensor_pd)
-    out.insert(positive_definite{});
-  out.insert(positive_semidefinite{}); // PD ⇒ PSD (#245 convention)
+    out.insert_derived(positive_definite{});
+  out.insert_derived(positive_semidefinite{}); // PD ⇒ PSD (#245 convention)
 }
 
 template <class L, class R>
