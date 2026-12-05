@@ -57,6 +57,14 @@ protected:
     }
   }
 
+  [[nodiscard]] std::size_t compute_value_hash() const override {
+    std::size_t seed = this->hash_value();
+    if (m_expr.is_valid()) {
+      hash_combine(seed, m_expr.get().value_hash());
+    }
+    return seed;
+  }
+
   expr_holder_t m_expr;
 };
 
