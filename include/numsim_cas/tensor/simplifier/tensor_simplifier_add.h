@@ -15,12 +15,13 @@ using tensor_traits = domain_traits<tensor_expression>;
 namespace simplifier {
 namespace tensor_detail {
 
-// Deep-compared like-term fold: (c1*T)+(c2*T) -> (c1+c2)*T, T+(c*T) -> (1+c)*T.
+// Deep-compared like-term fold: (c1*T)+(c2*T) -> (c1+c2)*T, T+(c*T) -> (1+c)*T,
+// a negation counting as factor -1: (2*T)+(-(3*T)) -> -T.
 // hash(c*T)==hash(T) by design, so hash equality alone must never merge.
 // Defined in tensor_simplifier_add.cpp where the scalar/tensor operators
 // are visible.
 [[nodiscard]] expression_holder<tensor_expression>
-try_merge_scalar_mul(expression_holder<tensor_expression> const &a,
+try_merge_like_terms(expression_holder<tensor_expression> const &a,
                      expression_holder<tensor_expression> const &b);
 
 // Tensor-specific add base: inherits generic add_dispatch for members/zero
@@ -41,8 +42,8 @@ public:
       return make_expression<tensor_scalar_mul>(std::move(constant),
                                                 std::move(algo::m_rhs));
     }
-    // Like terms: (c1*T)+(c2*T) → (c1+c2)*T, T+(c*T) → (1+c)*T
-    if (auto merged = try_merge_scalar_mul(algo::m_lhs, algo::m_rhs);
+    // Like terms: (c1*T)+(c2*T) → (c1+c2)*T, T+(c*T) → (1+c)*T, negations too
+    if (auto merged = try_merge_like_terms(algo::m_lhs, algo::m_rhs);
         merged.is_valid()) {
       return merged;
     }
@@ -133,32 +134,6 @@ private:
   tensor const &m_lhs_node;
 };
 
-// Thin wrapper: LHS is tensor_scalar_mul (tensor-specific, no generic equiv)
-class tensor_scalar_mul_add final : public add_default<tensor_scalar_mul_add> {
-public:
-  using expr_holder_t = expression_holder<tensor_expression>;
-  using base = add_default<tensor_scalar_mul_add>;
-  using base::dispatch;
-  using base::get_default;
-
-  tensor_scalar_mul_add(expr_holder_t lhs, expr_holder_t rhs);
-
-  // scalar_expr * lhs + rhs
-  template <typename Expr>
-  [[nodiscard]] expr_holder_t dispatch(Expr const &rhs);
-
-  // scalar_expr_lhs * lhs + scalar_expr_rhs * rhs
-  [[nodiscard]] expr_holder_t dispatch(tensor_scalar_mul const &rhs);
-
-  // (s*T) + (-T) → (s-1)*T
-  [[nodiscard]] expr_holder_t dispatch(tensor_negative const &rhs);
-
-private:
-  using base::m_lhs;
-  using base::m_rhs;
-  tensor_scalar_mul const &m_lhs_node;
-};
-
 // Thin wrapper: LHS is negative
 class add_negative final : public add_default<add_negative> {
 public:
@@ -170,8 +145,6 @@ public:
   add_negative(expr_holder_t lhs, expr_holder_t rhs);
 
   [[nodiscard]] expr_holder_t dispatch(tensor_negative const &rhs);
-
-  [[nodiscard]] expr_holder_t dispatch(tensor_scalar_mul const &rhs);
 
 private:
   using base::m_lhs;

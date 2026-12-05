@@ -24,6 +24,15 @@ public:
     structural_propagation::preserve_unary(*this, this->expr().get());
   }
 
+  // -(u) is a like term of -(v) when u is one of v: -(2*T) and -(3*T).
+  [[nodiscard]] bool like_term_of(expression const &rhs) const override {
+    if (this->hash_value() != rhs.hash_value())
+      return false;
+    auto const *other = dynamic_cast<tensor_negative const *>(&rhs);
+    return other != nullptr &&
+           this->expr().get().like_term_of(other->expr().get());
+  }
+
   tensor_negative() = delete;
   tensor_negative(tensor_negative const &add) = delete;
   tensor_negative(tensor_negative &&) = delete;
