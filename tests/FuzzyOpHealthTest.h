@@ -67,8 +67,7 @@ inline std::map<std::string, std::string> const &root_tokens() {
 }
 
 template <typename Machine, typename Make>
-void check_op_health(char const *domain, Make make_machine,
-                     std::set<std::string> const &rank_limited = {}) {
+void check_op_health(char const *domain, Make make_machine) {
   Machine probe = make_machine(1u);
   for (auto const &name : probe.op_names()) {
     OpOutcome outcome;
@@ -98,10 +97,7 @@ void check_op_health(char const *domain, Make make_machine,
     EXPECT_GE(outcome.emitted, 16)
         << domain << " op '" << name << "' was the root in only "
         << outcome.emitted << " of " << kRuns << " runs";
-    // Ops that can exceed the evaluator's rank ceiling skip legitimately;
-    // everything else must mostly get through.
-    int const floor = rank_limited.count(name) ? 4 : 12;
-    EXPECT_GE(outcome.verified, floor)
+    EXPECT_GE(outcome.verified, kRuns / 2)
         << domain << " op '" << name << "': " << outcome.emitted << " emitted, "
         << outcome.verified << " verified, " << outcome.skipped << " skipped, "
         << outcome.failed << " failed, " << outcome.unverifiable
@@ -128,13 +124,9 @@ TEST(FuzzyOpHealth, T2sOpsProduceVerifiableExpressions) {
 }
 
 TEST(FuzzyOpHealth, TensorOpsProduceVerifiableExpressions) {
-  // otimes and levi_civita raise the rank of the derivative, so they run
-  // into the evaluator's rank ceiling for a share of the seeds.
-  check_op_health<fuzzy_detail::FuzzyTensorMachine>(
-      "tensor",
-      [](unsigned s) { return fuzzy_detail::FuzzyTensorMachine(s, 3); },
-      {"otimes", "otimesu_l", "levi_civita", "simple_outer_product",
-       "inner_product"});
+  check_op_health<fuzzy_detail::FuzzyTensorMachine>("tensor", [](unsigned s) {
+    return fuzzy_detail::FuzzyTensorMachine(s, 3);
+  });
 }
 
 // One op whose derivative never matches.
