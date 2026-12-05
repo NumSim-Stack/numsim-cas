@@ -30,6 +30,7 @@ public:
       : base_t(std::forward<Args>(args)...), m_coeff(std::move(data.m_coeff)),
         m_data(std::move(data.m_data)) {
     this->m_hash_value = data.m_hash_value;
+    this->assumptions().reset_derived();
   }
 
   template <typename... Args>
@@ -37,6 +38,7 @@ public:
       : base_t(std::forward<Args>(args)...), m_coeff(data.m_coeff),
         m_data(data.m_data) {
     this->m_hash_value = data.m_hash_value;
+    this->assumptions().reset_derived();
   }
 
   ~n_ary_vector() override = default;
@@ -57,7 +59,10 @@ public:
 
   [[nodiscard]] inline auto &data() noexcept { return m_data; }
 
-  inline auto set_coeff(expr_holder_t const &expr) noexcept { m_coeff = expr; }
+  inline auto set_coeff(expr_holder_t const &expr) noexcept {
+    m_coeff = expr;
+    this->assumptions().reset_derived();
+  }
 
   [[nodiscard]] inline auto const &coeff() const noexcept { return m_coeff; }
   [[nodiscard]] inline auto &coeff() noexcept { return m_coeff; }
@@ -104,6 +109,7 @@ private:
 private:
   template <typename T> void insert_hash(T const &expr) {
     m_data.emplace_back(expr);
+    this->assumptions().reset_derived();
     update_hash_value();
   }
 };
