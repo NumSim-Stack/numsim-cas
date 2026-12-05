@@ -6,8 +6,10 @@
 #include "numsim_cas/core/substitute.h"
 #include "numsim_cas/numsim_cas.h"
 #include "numsim_cas/scalar/scalar_latex_io.h"
+#include "numsim_cas/scalar/simplifier/scalar_function_simplifier.h"
 #include "numsim_cas/scalar/visitors/scalar_limit_visitor.h"
 #include "numsim_cas/scalar/visitors/scalar_substitution.h"
+#include "numsim_cas/tensor/simplifier/tensor_projector_simplifier.h"
 #include "numsim_cas/tensor/tensor_latex_io.h"
 #include "numsim_cas/tensor/visitors/tensor_substitution.h"
 #include "numsim_cas/tensor_to_scalar/tensor_to_scalar_latex_io.h"
@@ -51,6 +53,42 @@ TEST_F(InvalidHolderFixture, SubstituteThrowsOnAnyOperand) {
   EXPECT_THROW((void)substitute(u, A, A), invalid_expression_error);
   EXPECT_THROW((void)substitute(x, s, x), invalid_expression_error);
   EXPECT_THROW((void)substitute(x, x, s), invalid_expression_error);
+}
+
+TEST_F(InvalidHolderFixture, RebuildVisitorsThrow) {
+  EXPECT_THROW((void)scalar_function_simplifier().apply(s),
+               invalid_expression_error);
+  EXPECT_THROW((void)tensor_projector_simplifier().apply(t),
+               invalid_expression_error);
+  EXPECT_THROW((void)scalar_rebuild_visitor().apply(s),
+               invalid_expression_error);
+  EXPECT_THROW((void)tensor_rebuild_visitor().apply(t),
+               invalid_expression_error);
+  EXPECT_THROW((void)tensor_to_scalar_rebuild_visitor().apply(u),
+               invalid_expression_error);
+  EXPECT_THROW((void)scalar_substitution(x, x).apply(s),
+               invalid_expression_error);
+  EXPECT_THROW((void)tensor_substitution<tensor_expression>(A, A).apply(t),
+               invalid_expression_error);
+  EXPECT_THROW(
+      (void)tensor_to_scalar_substitution<tensor_expression>(A, A).apply(u),
+      invalid_expression_error);
+}
+
+// Only the outermost call is an entry point: a visitor stays usable after a
+// rejected call, and an unset n-ary coefficient is not an error.
+TEST_F(InvalidHolderFixture, RebuildVisitorsStillRebuild) {
+  scalar_function_simplifier simplifier;
+  EXPECT_THROW((void)simplifier.apply(s), invalid_expression_error);
+  auto y = make_expression<scalar>("y");
+  auto sum = x + y;
+  ASSERT_FALSE(sum.get<scalar_add>().coeff().is_valid());
+  EXPECT_EQ(simplifier.apply(sum), sum);
+  EXPECT_THROW((void)simplifier.apply(s), invalid_expression_error);
+  auto B = make_expression<tensor>("B", 3, 2);
+  EXPECT_EQ(tensor_projector_simplifier().apply(A + B), A + B);
+  EXPECT_EQ(tensor_to_scalar_rebuild_visitor().apply(trace(A) + det(A)),
+            trace(A) + det(A));
 }
 
 TEST_F(InvalidHolderFixture, LimitsThrow) {
