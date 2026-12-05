@@ -129,6 +129,18 @@ TEST(FuzzyOpHealth, TensorOpsProduceVerifiableExpressions) {
   });
 }
 
+// The hint of a failing forced run must name a test that replays it.
+TEST(FuzzyOpHealth, ForcedRunNamesTheTestThatReplaysIt) {
+  fuzzy_detail::FuzzyScalarMachine machine(900003u, 3);
+  EXPECT_FALSE(machine.forced_reproduction_command().has_value());
+  machine.force_root_op("sin");
+  (void)machine.run_one_test();
+  EXPECT_EQ(machine.forced_reproduction_command().value_or(""),
+            "To reproduce: ./numsim_cas_fuzz_test "
+            "--gtest_filter='FuzzyOpHealth.ForcedRunNamesTheTestThatReplaysIt' "
+            "(forced root op 'sin', seed 900003)");
+}
+
 // One op whose derivative never matches.
 class MismatchMachine
     : public fuzzy_detail::FuzzyDiffBase<MismatchMachine,

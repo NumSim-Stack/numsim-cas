@@ -570,6 +570,8 @@ private:
   }
 
   std::string reproduction_command() const {
+    if (auto forced = this->forced_reproduction_command())
+      return *forced;
     std::string filter_prefix =
         m_combined ? "FuzzyT2sCombinedSeeds" : "FuzzyT2sPureSeeds";
     std::string test_prefix = m_combined ? "CombinedDepth" : "PureT2sDepth";

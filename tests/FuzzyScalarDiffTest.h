@@ -499,6 +499,8 @@ private:
   }
 
   std::string reproduction_command() const {
+    if (auto forced = this->forced_reproduction_command())
+      return *forced;
     unsigned param =
         (this->m_depth == 4) ? this->m_seed - 20000u : this->m_seed;
     return "To reproduce: ./numsim_cas_fuzz_test "

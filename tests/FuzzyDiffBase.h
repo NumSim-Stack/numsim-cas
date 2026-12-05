@@ -552,7 +552,22 @@ public:
 
   void force_root_op(std::string name) {
     m_forced_op = std::move(name);
+    m_forced_root = m_forced_op;
     m_forced_emitted = false;
+  }
+
+  // A forced-root run is replayed by the test that forced it; no seed test
+  // generates the same expression.
+  std::optional<std::string> forced_reproduction_command() const {
+    if (m_forced_root.empty())
+      return std::nullopt;
+    auto const *test = ::testing::UnitTest::GetInstance()->current_test_info();
+    std::string const filter =
+        test ? std::string(test->test_suite_name()) + "." + test->name()
+             : std::string("*");
+    return "To reproduce: ./numsim_cas_fuzz_test --gtest_filter='" + filter +
+           "' (forced root op '" + m_forced_root + "', seed " +
+           std::to_string(m_seed) + ")";
   }
 
   // True when the forced op itself produced the root; false when its
@@ -578,6 +593,7 @@ protected:
   std::vector<std::string> m_op_trace;
   std::string m_skip_reason;
   std::string m_forced_op;
+  std::string m_forced_root;
   bool m_forced_emitted = false;
   std::string m_last_expression;
 
