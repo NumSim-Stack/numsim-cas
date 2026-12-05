@@ -86,7 +86,7 @@ jobs:
         -DNUMSIM_CAS_BUILD_PARSER=${{ matrix.parser || 'OFF' }}
         -S ${{ github.workspace }}
     - name: Build
-      run: cmake --build ${{ steps.strings.outputs.build-output-dir }} --config ${{ matrix.build_type }} --parallel
+      run: cmake --build ${{ steps.strings.outputs.build-output-dir }} --config ${{ matrix.build_type }} --parallel 4
     - name: Test
       working-directory: ${{ steps.strings.outputs.build-output-dir }}
       run: ctest --build-config ${{ matrix.build_type }} --parallel 4 --output-on-failure
