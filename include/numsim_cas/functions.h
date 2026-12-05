@@ -6,6 +6,20 @@
 
 namespace numsim::cas {
 
+/// `a + b` if + folds the pair into one term, else an invalid holder: a sum
+/// would nest in `tree` as a child.
+template <typename Derived>
+[[nodiscard]] expression_holder<typename Derived::expr_t>
+fold_into_term(n_ary_tree<Derived> const &tree,
+               expression_holder<typename Derived::expr_t> const &a,
+               expression_holder<typename Derived::expr_t> const &b) {
+  auto sum = a + b;
+  if (sum.get().id() == tree.id()) {
+    return expression_holder<typename Derived::expr_t>{};
+  }
+  return sum;
+}
+
 /// Insert `entry` into an add-semantics tree, combining with an existing
 /// exact match or exact negation until no collision remains; `is_zero`
 /// filters fully-cancelled results so {t, -t} pairs never coexist
@@ -22,9 +36,9 @@ add_insert_signed(n_ary_tree<Derived> &tree,
       pos = tree.find_like(neg);
       if (pos != tree.symbol_map().end() && !(pos->second == neg)) {
         // a like term of the negation (2*X for -(3*X)) merges only if +
-        // folds the pair; a sum would nest in the tree
-        auto next = pos->second + entry;
-        if (next.get().id() == tree.id()) {
+        // folds the pair
+        auto next = fold_into_term(tree, pos->second, entry);
+        if (!next.is_valid()) {
           pos = tree.symbol_map().end();
         } else {
           tree.symbol_map().erase(pos);
