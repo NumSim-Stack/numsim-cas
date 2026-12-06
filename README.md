@@ -102,8 +102,8 @@ ctest --test-dir build
 
 - [numsim-cmake](https://github.com/NumSim-Stack/numsim-cmake) -- shared CMake modules; a
   sibling checkout `../numsim-cmake` is used when present, otherwise the pinned tag is fetched
-- [tmech](https://github.com/petlenz/tmech) -- the pinned commit, fetched automatically (or a
-  sibling checkout `../tmech`; an installed tmech is never used for the build)
+- [tmech](https://github.com/petlenz/tmech) -- the pinned commit, fetched automatically (an
+  installed tmech or a sibling checkout is never used for the build)
 - [GoogleTest](https://github.com/google/googletest) -- installed, or fetched automatically for tests
 
 Without `CMAKE_BUILD_TYPE` a top-level build is `Release`.
