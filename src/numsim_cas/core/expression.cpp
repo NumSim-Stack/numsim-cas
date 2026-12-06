@@ -1,8 +1,41 @@
 #include <numsim_cas/core/expression.h>
 
 #include <typeinfo>
+#include <unordered_map>
 
 namespace numsim::cas {
+
+namespace {
+// Value hashes of the uncached nodes met during one outermost value_hash()
+// call, so a node shared by several parents is hashed once per call.
+using value_hash_memo =
+    std::unordered_map<expression const *, expression::hash_type>;
+thread_local value_hash_memo *active_value_hash_memo = nullptr;
+} // namespace
+
+expression::hash_type expression::value_hash() const {
+  if (caches_value_hash()) {
+    if (!m_value_hash)
+      m_value_hash = compute_value_hash();
+    return m_value_hash;
+  }
+  if (active_value_hash_memo != nullptr) {
+    if (auto it = active_value_hash_memo->find(this);
+        it != active_value_hash_memo->end())
+      return it->second;
+    const auto hash = compute_value_hash();
+    active_value_hash_memo->emplace(this, hash);
+    return hash;
+  }
+  value_hash_memo memo;
+  struct scope {
+    explicit scope(value_hash_memo &m) { active_value_hash_memo = &m; }
+    ~scope() { active_value_hash_memo = nullptr; }
+    scope(scope const &) = delete;
+    scope &operator=(scope const &) = delete;
+  } guard(memo);
+  return compute_value_hash();
+}
 
 expression::hash_type const &expression::hash_value() const {
   if (!m_hash_value) {

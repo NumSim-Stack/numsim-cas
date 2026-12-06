@@ -85,6 +85,22 @@ public:
                          n_ary_vector<BaseRHS> const &rhs);
 
 protected:
+  // data() and coeff() are mutable: computed on request, like n_ary_tree.
+  [[nodiscard]] bool caches_value_hash() const noexcept override {
+    return false;
+  }
+
+  [[nodiscard]] std::size_t compute_value_hash() const override {
+    std::size_t seed = this->hash_value();
+    if (m_coeff.is_valid()) {
+      hash_combine(seed, m_coeff.get().value_hash());
+    }
+    for (const auto &child : m_data) {
+      hash_combine(seed, child.get().value_hash());
+    }
+    return seed;
+  }
+
   void update_hash_value() const override {
     this->m_hash_value = 0;
 
