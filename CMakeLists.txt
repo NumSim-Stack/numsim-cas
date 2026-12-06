@@ -32,8 +32,9 @@ option(NUMSIM_CAS_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanit
 # -----------------------------
 # Dependencies: tmech
 # -----------------------------
-# Strategy: never use an installed tmech (NO_FIND_PACKAGE), only the pinned
-# copy (or an explicit FETCHCONTENT_SOURCE_DIR_TMECH / sibling checkout).
+# Strategy: never use an installed tmech (NO_FIND_PACKAGE) or a sibling
+# checkout (no SIBLING), only the pinned copy or an explicit
+# FETCHCONTENT_SOURCE_DIR_TMECH.
 # This eliminates the stale-system-tmech bug class (#283/#248: pre-`db5d8aa`
 # installs silently produce NaN through the rank-4 `tmech::inv` Voigt path)
 # by construction — no marker check needed, no FATAL_ERROR path.
@@ -51,7 +52,6 @@ numsim_dependency(tmech
   TARGET tmech::tmech
   GIT_REPOSITORY https://github.com/petlenz/tmech.git
   GIT_TAG d7e27f30807fbd54dd7a0a0b1665a46da28d1681 # v1.1.1
-  SIBLING tmech
   NO_FIND_PACKAGE
   OPTIONS TMECH_BUILD_TESTS=OFF TMECH_BUILD_EXAMPLES=OFF TMECH_BUILD_BENCHMARK=OFF)
 
