@@ -81,7 +81,7 @@ int main() {
 
 ## Building
 
-Requires a C++23 compiler (GCC 14+, Clang 18+).
+Requires a C++23 compiler (GCC 14+, Clang 18+) and CMake 3.25+.
 
 ```bash
 cmake -B build -DCMAKE_BUILD_TYPE=Release
@@ -100,8 +100,14 @@ ctest --test-dir build
 
 ### Dependencies
 
-- [tmech](https://github.com/petlenz/tmech) -- fetched automatically via CMake FetchContent
-- [GoogleTest](https://github.com/google/googletest) -- fetched automatically for tests
+- [numsim-cmake](https://github.com/NumSim-Stack/numsim-cmake) -- shared CMake modules; a
+  sibling checkout `../numsim-cmake` is used when present, otherwise the pinned tag is fetched
+- [tmech](https://github.com/petlenz/tmech) -- the pinned commit, fetched automatically (an
+  installed tmech or a sibling checkout is never used for the build)
+- [GoogleTest](https://github.com/google/googletest) -- fetched automatically for tests (an installed
+  copy, 1.11 or newer, with `-DNUMSIM_USE_INSTALLED_GTEST=ON`)
+
+Without `CMAKE_BUILD_TYPE` a top-level build is `Release`.
 
 ### Consuming an installed package
 
