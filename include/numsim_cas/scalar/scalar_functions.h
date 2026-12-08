@@ -27,6 +27,7 @@ bool is_integer_exponent(expression_holder<scalar_expression> const &exp);
 std::optional<expression_holder<scalar_expression>>
 simplify_scalar_pow_pow_mul(scalar_pow const &lhs, scalar_pow const &rhs);
 
+// Numeric constant (zero, one or a constant), possibly negated.
 bool is_constant(expression_holder<scalar_expression> const &expr);
 
 // template <std::integral I>

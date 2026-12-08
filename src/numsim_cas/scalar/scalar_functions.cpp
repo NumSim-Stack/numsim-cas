@@ -107,11 +107,9 @@ simplify_scalar_pow_pow_mul(scalar_pow const &lhs, scalar_pow const &rhs) {
 }
 
 bool is_constant(expression_holder<scalar_expression> const &expr) {
-  if (is_same<scalar_negative>(expr)) {
-    const auto &neg_expr{expr.get<scalar_negative>().expr()};
-    return is_same<scalar_one>(neg_expr) || is_same<scalar_constant>(neg_expr);
-  }
-  return is_same<scalar_one>(expr) || is_same<scalar_constant>(expr);
+  if (is_same<scalar_negative>(expr))
+    return is_scalar_constant(expr.get<scalar_negative>().expr());
+  return is_scalar_constant(expr);
 }
 
 } // namespace numsim::cas
