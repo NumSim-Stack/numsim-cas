@@ -26,12 +26,12 @@ inline constexpr make_constant_fn make_constant{};
 
 template <class T> using decay_t = std::remove_cvref_t<T>;
 
-// A number usable as an operand or exponent: arithmetic, but not bool.
+// A number usable as an operand or exponent: arithmetic, but neither bool nor
+// an integer wider than 64 bits (scalar_number cannot hold it).
 template <class T>
 concept cas_number =
-    std::is_arithmetic_v<decay_t<T>> && !std::is_same_v<decay_t<T>, bool>;
-
-template <class T> inline constexpr bool is_arithmetic_v = cas_number<T>;
+    std::is_arithmetic_v<decay_t<T>> && !std::is_same_v<decay_t<T>, bool> &&
+    !(std::is_integral_v<decay_t<T>> && sizeof(decay_t<T>) > sizeof(long long));
 
 } // namespace detail
 } // namespace numsim::cas

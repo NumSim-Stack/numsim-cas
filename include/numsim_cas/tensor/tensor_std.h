@@ -58,7 +58,7 @@ template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
     }
     if (is_same<scalar_constant>(probe) && !try_int_constant(expr_rhs)) {
       throw invalid_expression_error("pow: tensor exponent must be an integer "
-                                     "constant in the int64 range");
+                                     "constant whose magnitude fits int64");
     }
   }
   // pow(0, n) → 0
