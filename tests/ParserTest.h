@@ -1065,6 +1065,19 @@ TEST(ParserGrammar, OuterProductAliasProducesIdenticalExpression) {
   EXPECT_EQ(e1.get().hash_value(), e2.get().hash_value());
 }
 
+TEST(ParserGrammar, TrAliasProducesTheTraceExpression) {
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto const expected = trace(C);
+  EXPECT_TRUE(*parse_t2s("tr(C)", syms) == *expected);
+  EXPECT_TRUE(*parse_t2s("trace(C)", syms) == *expected);
+  EXPECT_EQ(numsim::cas::to_string(expected), "tr(C)");
+  EXPECT_TRUE(*parse_t2s(numsim::cas::to_string(expected), syms) == *expected);
+  // a symbol named tr is still a symbol: a call needs the parenthesis
+  auto tr = syms.get_or_declare_scalar("tr");
+  EXPECT_TRUE(*parse_scalar("tr + 1", syms) == *(tr + make_scalar_constant(1)));
+}
+
 TEST(ParserGrammar, OuterProductOfScalarThrowsTypeMismatch) {
   symbol_table syms;
   EXPECT_THROW(
@@ -1496,12 +1509,11 @@ TEST(ParserGrammar, ChainedComparisonIsCStyleNotMathAnd) {
          "then compare), NOT math-style AND.";
 }
 
-TEST(ParserGrammar, T2sPlusScalarThrowsTypeMismatch) {
-  // Review finding (coverage gap 4): parallel to TensorPlusScalar.
+TEST(ParserGrammar, T2sPlusScalarMatchesCppOperator) {
   symbol_table syms;
-  EXPECT_THROW(
-      { [[maybe_unused]] auto e = parse("trace(A{rank=2, dim=3}) + 2", syms); },
-      type_mismatch_error);
+  auto A = syms.get_or_declare_tensor("A", 2, 3);
+  auto parsed = parse_t2s("trace(A) + 2", syms);
+  EXPECT_TRUE(*parsed == *(trace(A) + make_scalar_constant(2)));
 }
 
 TEST(ParserGrammar, EmptyInputThrows) {
@@ -2427,6 +2439,168 @@ TEST(ParserT2sDiv, ScalarOverTensorStillRefused) {
   EXPECT_THROW(
       { [[maybe_unused]] auto e = parse("C/trace(C)", syms); },
       type_mismatch_error);
+}
+
+namespace t2s_scalar_detail {
+using scalar_h = expression_holder<scalar_expression>;
+using t2s_h = expression_holder<tensor_to_scalar_expression>;
+
+struct scalar_case {
+  char const *src;
+  scalar_h value;
+};
+
+inline std::vector<scalar_case> scalar_cases(symbol_table &syms) {
+  auto x = syms.get_or_declare_scalar("x");
+  return {{"2", make_scalar_constant(2)},
+          {"0.5", make_scalar_constant(0.5)},
+          {"x", x},
+          {"(x*x+1)", x * x + make_scalar_constant(1)},
+          {"(-2)", make_scalar_constant(-2)}};
+}
+} // namespace t2s_scalar_detail
+
+TEST(ParserT2sScalar, AllOperatorsBothOrdersMatchCpp) {
+  using namespace t2s_scalar_detail;
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto q = trace(C);
+  for (auto const &c : scalar_cases(syms)) {
+    auto const &s = c.value;
+    std::string const k = c.src;
+    struct row {
+      std::string src;
+      t2s_h expected;
+    };
+    row const rows[] = {
+        {"trace(C) + " + k, q + s}, {k + " + trace(C)", s + q},
+        {"trace(C) - " + k, q - s}, {k + " - trace(C)", s - q},
+        {"trace(C) * " + k, q * s}, {k + " * trace(C)", s * q},
+        {"trace(C) / " + k, q / s}, {k + " / trace(C)", s / q},
+    };
+    for (auto const &r : rows) {
+      SCOPED_TRACE(r.src);
+      EXPECT_TRUE(*parse_t2s(r.src, syms) == *r.expected);
+    }
+  }
+}
+
+TEST(ParserT2sScalar, NestedFormsMatchCpp) {
+  using namespace t2s_scalar_detail;
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto mu = syms.get_or_declare_scalar("mu");
+  auto two = make_scalar_constant(2);
+  auto three = make_scalar_constant(3);
+  struct row {
+    char const *src;
+    t2s_h expected;
+  };
+  row const rows[] = {
+      {"mu/2*(trace(C) - 3)", mu / two * (trace(C) - three)},
+      {"(trace(C) - 3)^2", pow(trace(C) - three, 2)},
+      {"1 - det(C)", make_scalar_constant(1) - det(C)},
+      {"2/trace(C)", two / trace(C)},
+      {"trace(C)/2 - log(det(C))", trace(C) / two - log(det(C))},
+      {"mu*(trace(C) - 3) + 2", mu * (trace(C) - three) + two},
+      {"-(trace(C) + mu)", -(trace(C) + mu)},
+  };
+  for (auto const &r : rows) {
+    SCOPED_TRACE(r.src);
+    EXPECT_TRUE(*parse_t2s(r.src, syms) == *r.expected);
+  }
+}
+
+TEST(ParserT2sScalar, UnaryMinusAndPowersMatchCpp) {
+  using namespace t2s_scalar_detail;
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto x = syms.get_or_declare_scalar("x");
+  EXPECT_TRUE(*parse_t2s("-trace(C)", syms) == *(-trace(C)));
+  EXPECT_TRUE(*parse_t2s("trace(C)^x", syms) == *pow(trace(C), x));
+  EXPECT_TRUE(*parse_t2s("trace(C)^2", syms) == *pow(trace(C), 2));
+  EXPECT_TRUE(*parse_t2s("trace(C)^det(C)", syms) == *pow(trace(C), det(C)));
+}
+
+TEST(ParserT2sScalar, ZeroAndOneMatchCpp) {
+  using namespace t2s_scalar_detail;
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto q = trace(C);
+  auto zero = make_scalar_constant(0);
+  auto one = make_scalar_constant(1);
+  struct row {
+    char const *src;
+    t2s_h expected;
+  };
+  row const rows[] = {
+      {"trace(C) + 0", q + zero}, {"trace(C) - 0", q - zero},
+      {"0 - trace(C)", zero - q}, {"0 + trace(C)", zero + q},
+      {"trace(C) * 0", q * zero}, {"0 * trace(C)", zero * q},
+      {"trace(C) * 1", q * one},  {"1 * trace(C)", one * q},
+      {"trace(C) / 1", q / one},  {"0 / trace(C)", zero / q},
+  };
+  for (auto const &r : rows) {
+    SCOPED_TRACE(r.src);
+    EXPECT_TRUE(*parse_t2s(r.src, syms) == *r.expected);
+  }
+}
+
+TEST(ParserT2sScalar, DivisionByLiteralZeroFollowsCpp) {
+  using namespace t2s_scalar_detail;
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto zero = make_scalar_constant(0);
+  bool cpp_throws = false;
+  t2s_h expected;
+  try {
+    expected = trace(C) / zero;
+  } catch (std::exception const &) {
+    cpp_throws = true;
+  }
+  if (cpp_throws) {
+    EXPECT_THROW(
+        { [[maybe_unused]] auto e = parse_t2s("trace(C) / 0", syms); },
+        std::exception);
+  } else {
+    EXPECT_TRUE(*parse_t2s("trace(C) / 0", syms) == *expected);
+  }
+}
+
+TEST(ParserT2sScalar, PrintedFormsParseBack) {
+  using namespace t2s_scalar_detail;
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto mu = syms.get_or_declare_scalar("mu");
+  std::vector<t2s_h> exprs;
+  for (auto const &q : {det(C), trace(C)}) {
+    for (auto const &c : scalar_cases(syms)) {
+      auto const &s = c.value;
+      exprs.insert(exprs.end(),
+                   {q + s, s + q, q - s, s - q, q * s, s * q, q / s, s / q});
+    }
+  }
+  auto q = trace(C);
+  exprs.push_back(mu / make_scalar_constant(2) * (q - make_scalar_constant(3)));
+  exprs.push_back(pow(q - make_scalar_constant(3), 2));
+  exprs.push_back(q / make_scalar_constant(2) - log(norm(C)));
+  exprs.push_back(-(q + mu));
+  for (auto const &e : exprs) {
+    SCOPED_TRACE(numsim::cas::to_string(e));
+    auto back = parse_t2s(numsim::cas::to_string(e), syms);
+    EXPECT_TRUE(*back == *e);
+  }
+}
+
+TEST(ParserT2sScalar, TensorMixesStayRefused) {
+  symbol_table syms;
+  syms.get_or_declare_tensor("C", 2, 3);
+  for (char const *src : {"C + 2", "2 + C", "C - 2", "2 - C", "C + trace(C)",
+                          "trace(C) + C", "C - trace(C)", "trace(C) - C"}) {
+    SCOPED_TRACE(src);
+    EXPECT_THROW(
+        { [[maybe_unused]] auto e = parse(src, syms); }, type_mismatch_error);
+  }
 }
 
 } // namespace numsim::cas::parser_test

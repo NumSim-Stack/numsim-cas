@@ -104,59 +104,6 @@ require_scalar(registry::parser_value &v, std::size_t pos,
                             pos, source);
 }
 
-// Same-domain combinator: lhs OP rhs only when both values are in
-// the SAME alternative AND that alternative is an expression
-// (not index_list_value). Used by +, -, and the comparison
-// operators.
-template <typename Op>
-void combine_same_domain(parser_state &state, std::size_t pos, Op &&op,
-                         char const *op_name) {
-  if (state.values.size() < 2) {
-    throw syntax_error("operator missing left or right operand", pos,
-                       state.source);
-  }
-  auto rhs = std::move(state.values.back());
-  state.values.pop_back();
-  auto lhs = std::move(state.values.back());
-  state.values.pop_back();
-  // Reject index_list_value either side — operators don't take
-  // bracket-lists.
-  if (std::holds_alternative<registry::index_list_value>(lhs) ||
-      std::holds_alternative<registry::index_list_value>(rhs)) {
-    throw type_mismatch_error(std::string("operator '") + op_name +
-                                  "' does not accept bracket-list arguments",
-                              pos, state.source);
-  }
-  if (lhs.index() != rhs.index()) {
-    throw type_mismatch_error(std::string("operator '") + op_name +
-                                  "' requires both operands in the same domain "
-                                  "(scalar+scalar, tensor+tensor, or t2s+t2s)",
-                              pos, state.source);
-  }
-  state.values.emplace_back(std::visit(
-      [&](auto &&l, auto &&r) -> registry::parser_value {
-        using L = std::decay_t<decltype(l)>;
-        using R = std::decay_t<decltype(r)>;
-        if constexpr (std::is_same_v<L, registry::index_list_value> ||
-                      std::is_same_v<R, registry::index_list_value>) {
-          // Unreachable — guarded above. The throw exists so the
-          // lambda compiles for those instantiations; if it ever
-          // does fire (logic bug), the message + real position keep
-          // the diagnostic useful instead of pointing at byte 0.
-          throw type_mismatch_error("internal: index_list slipped past guard",
-                                    pos, state.source);
-        } else if constexpr (std::is_same_v<L, R>) {
-          return op(std::move(l), std::move(r));
-        } else {
-          // Unreachable — guarded by lhs.index() == rhs.index() above.
-          throw type_mismatch_error("internal: domain mismatch slipped past "
-                                    "same-domain guard",
-                                    0, std::string_view{});
-        }
-      },
-      std::move(lhs), std::move(rhs)));
-}
-
 // Scalar-only combinator: both operands must be scalar. Used by the six
 // comparison operators.
 template <typename Op>
@@ -188,6 +135,17 @@ struct kind_pair {
   arg_kind rhs;
 };
 
+// Same domain throughout, or a scalar with a tensor-to-scalar.
+inline constexpr kind_pair additive_pairs[] = {
+    {S, S}, {T, T}, {Q, Q}, {S, Q}, {Q, S}};
+struct add {
+  static constexpr char const *symbol = "+";
+  static constexpr auto &allowed = additive_pairs;
+};
+struct sub {
+  static constexpr char const *symbol = "-";
+  static constexpr auto &allowed = additive_pairs;
+};
 struct mul {
   static constexpr char const *symbol = "*";
   static constexpr kind_pair allowed[] = {{S, S}, {S, T}, {T, S},
@@ -240,6 +198,9 @@ template <typename Op, typename L, typename R> std::string refusal() {
       return head + "with a scalar base expects a scalar exponent; got "
                     "a tensor-to-scalar";
     }
+  } else if constexpr (std::is_same_v<Op, add> || std::is_same_v<Op, sub>) {
+    return head + "requires operands of the same domain, or a scalar with a "
+                  "tensor-to-scalar";
   } else {
     return head + "is not defined for this combination of operand types";
   }
@@ -374,17 +335,15 @@ template <> struct action<grammar::mul_tail_slash> {
 template <> struct action<grammar::add_tail_plus> {
   template <typename Input>
   static void apply(Input const &in, parser_state &state) {
-    combine_same_domain(
-        state, in.position().byte, [](auto &&a, auto &&b) { return a + b; },
-        "+");
+    combine_binary<op::add>(state, in.position().byte,
+                            [](auto &a, auto &b) { return a + b; });
   }
 };
 template <> struct action<grammar::add_tail_minus> {
   template <typename Input>
   static void apply(Input const &in, parser_state &state) {
-    combine_same_domain(
-        state, in.position().byte, [](auto &&a, auto &&b) { return a - b; },
-        "-");
+    combine_binary<op::sub>(state, in.position().byte,
+                            [](auto &a, auto &b) { return a - b; });
   }
 };
 
