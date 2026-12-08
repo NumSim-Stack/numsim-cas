@@ -118,19 +118,26 @@ Identifiers are typed lazily by the parser:
 
 ### Mixed-domain operator coercion
 
-The supported `tag_invoke` surface is hand-listed in the parser's
-`op::mul` / `op::div` / `op::pow` tables (see `src/numsim_cas/parser/actions.h`).
+The supported pairs are hand-listed in the parser's
+`op::add` / `op::sub` / `op::mul` / `op::div` / `op::pow` tables (see `src/numsim_cas/parser/actions.h`).
 The parser is intentionally narrower than the full library coercion
 surface — combinations needed for non-trivial mechanics expressions
 are in, the rest throw `type_mismatch_error`.
 
-`+` and `-` require **same-domain** operands:
+`+` and `-` take same-domain operands, and a scalar may be combined
+with a t2s on either side (`trace(C) - 3`, `1 - det(C)`). A scalar next
+to a tensor, or a t2s next to a tensor, is refused:
 
 | Operator | Left   | Right  | Result |
 |----------|--------|--------|--------|
 | `+` `-`  | scalar | scalar | scalar |
 | `+` `-`  | tensor | tensor | tensor |
 | `+` `-`  | t2s    | t2s    | t2s    |
+| `+` `-`  | t2s    | scalar | t2s    |
+| `+` `-`  | scalar | t2s    | t2s    |
+
+Every accepted pair gives the expression the C++ operators build for the
+same operands. Unary `-` works on all three domains.
 
 `*` allows scalar-coefficient flow into either tensor side and
 same-domain on t2s:
