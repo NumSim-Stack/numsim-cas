@@ -43,6 +43,8 @@
 // once under that name — the policy speaks to alias *creation*,
 // not to renaming. A future name-vs-alias question should be
 // decided against this rule before adding to the registry.
+// One exception: `tr` reads as `trace`, because the printer writes a
+// trace as `tr(...)` and printed expressions have to parse back.
 //
 // Note: `dot` and `dot_product` are both registered but are NOT
 // aliases of each other — `dot` is the 1-arg tensor→t2s norm
@@ -549,6 +551,8 @@ function_registry() {
 
     // ─── Tensor → t2s ──────────────────────────────────────────
     m.emplace("trace", tensor_to_scalar_unary([](auto t) { return trace(t); }));
+    // `tr` is what the printer writes for a trace; both names read back.
+    m.emplace("tr", tensor_to_scalar_unary([](auto t) { return trace(t); }));
     m.emplace("det", tensor_to_scalar_unary([](auto t) { return det(t); }));
     m.emplace("norm", tensor_to_scalar_unary([](auto t) { return norm(t); }));
     m.emplace("dot", tensor_to_scalar_unary([](auto t) { return dot(t); }));

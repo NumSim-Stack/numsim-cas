@@ -191,7 +191,7 @@ Functions are dispatched through a static table in
 | Scalar ternary | `if_then_else` | (scalar, scalar, scalar) → scalar |
 | Tensor → tensor | `trans` `inv` `sym` `dev` `vol` `skew` | tensor → tensor |
 | Tensor → tensor (binary) | `otimes` (alias: `outer_product`) | (tensor, tensor) → tensor |
-| Tensor → t2s | `trace` `det` `norm` `dot` | tensor → t2s |
+| Tensor → t2s | `trace` (alias: `tr`, the printed form) `det` `norm` `dot` | tensor → t2s |
 | Tensor constants | `zero_tensor(dim, rank)` `identity_tensor(dim, rank)` | (scalar, scalar) → tensor |
 | Tensor constants | `levi_civita(dim)` | (scalar) → tensor (rank == dim) |
 | Index permutation | `permute_indices(A, [i…])` | (tensor, `[i…]`) → tensor |

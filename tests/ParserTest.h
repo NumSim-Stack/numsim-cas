@@ -1065,6 +1065,19 @@ TEST(ParserGrammar, OuterProductAliasProducesIdenticalExpression) {
   EXPECT_EQ(e1.get().hash_value(), e2.get().hash_value());
 }
 
+TEST(ParserGrammar, TrAliasProducesTheTraceExpression) {
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto const expected = trace(C);
+  EXPECT_TRUE(*parse_t2s("tr(C)", syms) == *expected);
+  EXPECT_TRUE(*parse_t2s("trace(C)", syms) == *expected);
+  EXPECT_EQ(numsim::cas::to_string(expected), "tr(C)");
+  EXPECT_TRUE(*parse_t2s(numsim::cas::to_string(expected), syms) == *expected);
+  // a symbol named tr is still a symbol: a call needs the parenthesis
+  auto tr = syms.get_or_declare_scalar("tr");
+  EXPECT_TRUE(*parse_scalar("tr + 1", syms) == *(tr + make_scalar_constant(1)));
+}
+
 TEST(ParserGrammar, OuterProductOfScalarThrowsTypeMismatch) {
   symbol_table syms;
   EXPECT_THROW(
@@ -2559,14 +2572,15 @@ TEST(ParserT2sScalar, PrintedFormsParseBack) {
   symbol_table syms;
   auto C = syms.get_or_declare_tensor("C", 2, 3);
   auto mu = syms.get_or_declare_scalar("mu");
-  // the printer writes trace as `tr`, which the parser does not read
-  auto q = det(C);
   std::vector<t2s_h> exprs;
-  for (auto const &c : scalar_cases(syms)) {
-    auto const &s = c.value;
-    exprs.insert(exprs.end(),
-                 {q + s, s + q, q - s, s - q, q * s, s * q, q / s, s / q});
+  for (auto const &q : {det(C), trace(C)}) {
+    for (auto const &c : scalar_cases(syms)) {
+      auto const &s = c.value;
+      exprs.insert(exprs.end(),
+                   {q + s, s + q, q - s, s - q, q * s, s * q, q / s, s / q});
+    }
   }
+  auto q = trace(C);
   exprs.push_back(mu / make_scalar_constant(2) * (q - make_scalar_constant(3)));
   exprs.push_back(pow(q - make_scalar_constant(3), 2));
   exprs.push_back(q / make_scalar_constant(2) - log(norm(C)));
