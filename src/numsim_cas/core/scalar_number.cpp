@@ -5,6 +5,7 @@
 #include <cmath>
 #include <limits>
 #include <ostream>
+#include <string_view>
 
 namespace numsim::cas {
 
@@ -324,13 +325,13 @@ std::ostream &operator<<(std::ostream &os, scalar_number const &a) {
         if constexpr (is_rat_v<T>) {
           os << val.num << "/" << val.den;
         } else if constexpr (std::is_same_v<T, double>) {
-          // large whole doubles need their shortest round-trip form; the
-          // stream default keeps six digits
+          // only whole doubles a default stream would round are printed in
+          // shortest round-trip form
           if (std::isfinite(val) && std::abs(val) >= 0x1p53) {
             std::array<char, 40> buf;
             auto const res =
                 std::to_chars(buf.data(), buf.data() + buf.size(), val);
-            os.write(buf.data(), res.ptr - buf.data());
+            os << std::string_view(buf.data(), res.ptr - buf.data());
           } else {
             os << val;
           }

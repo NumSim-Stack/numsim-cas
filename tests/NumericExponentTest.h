@@ -1,11 +1,15 @@
 #ifndef NUMERICEXPONENTTEST_H
 #define NUMERICEXPONENTTEST_H
 
+#include <cfloat>
+#include <climits>
 #include <cstddef>
 #include <cstdint>
 #include <gtest/gtest.h>
+#include <iomanip>
 #include <limits>
 #include <memory>
+#include <sstream>
 #include <string>
 
 #include <numsim_cas/numsim_cas.h>
@@ -104,14 +108,32 @@ static_assert(!accepts_pow<tensor_h, bool>);
 static_assert(!accepts_binary<t2s_h, bool>);
 static_assert(!accepts_sum<t2s_h, bool>);
 static_assert(!accepts_pow<t2s_h, bool>);
+#ifdef __SIZEOF_INT128__
+// scalar_number holds at most 64 bits, so wider integers are refused.
+__extension__ using i128 = __int128;
+__extension__ using u128 = unsigned __int128;
+static_assert(!accepts_constant<i128>);
+static_assert(!accepts_constant<u128>);
+static_assert(!accepts_binary<scalar_h, i128>);
+static_assert(!accepts_lhs<scalar_h, u128>);
+static_assert(!accepts_sum<scalar_h, i128>);
+static_assert(!accepts_quotient<scalar_h, u128>);
+static_assert(!accepts_pow<scalar_h, i128>);
+static_assert(!accepts_binary<tensor_h, u128>);
+static_assert(!accepts_quotient<tensor_h, i128>);
+static_assert(!accepts_pow<tensor_h, u128>);
+static_assert(!accepts_binary<t2s_h, i128>);
+static_assert(!accepts_sum<t2s_h, u128>);
+static_assert(!accepts_pow<t2s_h, i128>);
+#endif
 static_assert(accepts_binary<scalar_h, unsigned> &&
               accepts_quotient<tensor_h, unsigned> &&
               accepts_pow<t2s_h, unsigned>);
 
 constexpr auto int64_max = std::numeric_limits<std::int64_t>::max();
 
-// Exponents outside the long long range: -2^63 (its magnitude does not fit)
-// and unsigned values above int64.
+// Exponents whose magnitude does not fit int64: -2^63 and unsigned values
+// above int64.
 template <class T> bool exponent_in_range(T v) {
   if constexpr (std::is_unsigned_v<T>) {
     return static_cast<std::uintmax_t>(v) <=
@@ -166,7 +188,7 @@ TYPED_TEST(NumericExponent, ExtremeValuesBuildExactConstants) {
   }
 }
 
-TEST(NumericExponentLimits, TensorPowRefusesExponentsOutsideInt64) {
+TEST(NumericExponentLimits, TensorPowRefusesExponentsBeyondInt64Magnitude) {
   auto const A = make_expression<tensor>("A", 3, 2);
   EXPECT_THROW((void)pow(A, std::numeric_limits<long long>::min()),
                invalid_expression_error);
@@ -189,6 +211,39 @@ TEST(NumericExponentLimits, TryIntConstantOfDoubles) {
     ASSERT_TRUE(n.has_value());
     EXPECT_EQ(*n, v);
   }
+}
+
+TEST(NumericExponentLimits, TryIntConstantRefusesNegatedInt64Min) {
+  auto const c =
+      make_expression<scalar_negative>(make_expression<scalar_constant>(
+          std::numeric_limits<std::int64_t>::min()));
+  EXPECT_FALSE(try_int_constant(c).has_value());
+}
+
+namespace {
+std::string printed(scalar_number const &n) {
+  std::ostringstream os;
+  os << n;
+  return os.str();
+}
+} // namespace
+
+TEST(NumericPrinting, WholeDoublesFromTwoPow53AreShortestRoundTrip) {
+  EXPECT_EQ(printed(scalar_number{0x1p53}), "9007199254740992");
+  EXPECT_EQ(printed(scalar_number{0x1p53 + 2}), "9007199254740994");
+  EXPECT_EQ(printed(scalar_number{-0x1p53}), "-9007199254740992");
+  EXPECT_EQ(printed(scalar_number{0x1p63}), "9223372036854775808");
+  EXPECT_EQ(printed(scalar_number{0x1p64}), "18446744073709551616");
+  EXPECT_EQ(printed(scalar_number{DBL_MAX}), "1.7976931348623157e+308");
+  EXPECT_EQ(to_string(make_scalar_constant(LLONG_MIN)), "-9223372036854775808");
+  // below 2^53 the stream's default form is kept
+  EXPECT_EQ(printed(scalar_number{0x1p53 - 1}), "9.0072e+15");
+}
+
+TEST(NumericPrinting, LargeDoubleConsumesStreamWidth) {
+  std::ostringstream os;
+  os << std::setw(30) << scalar_number{0x1p53} << "|" << scalar_number{1};
+  EXPECT_EQ(os.str(), "              9007199254740992|1");
 }
 
 TEST(NumericExponentLimits, MostNegativeIntegersNegateWithoutOverflow) {
