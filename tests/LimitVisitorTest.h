@@ -27,6 +27,20 @@ using pt = limit_target::point;
 // contains_expression tests
 // ═══════════════════════════════════════════════════════════════════
 
+// #519 — contains_symbol is defined: true if any scalar symbol occurs.
+TEST(ContainsSymbol, FindsASymbolAnywhere) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  auto const c = [](double v) { return make_scalar_constant(v); };
+  EXPECT_TRUE(contains_symbol(x));
+  EXPECT_TRUE(contains_symbol(2.5 * sin(x) + 1));
+  EXPECT_TRUE(contains_symbol(pow(c(2.5), y)));
+  EXPECT_TRUE(contains_symbol(if_then_else(lt(x, c(2)), c(3), c(4))));
+  EXPECT_FALSE(contains_symbol(c(2.5)));
+  EXPECT_FALSE(contains_symbol(get_scalar_zero()));
+  EXPECT_FALSE(contains_symbol(sin(c(2.5)) + exp(c(1.5))));
+  EXPECT_FALSE(contains_symbol(expression_holder<scalar_expression>{}));
+}
+
 TEST(ContainsExpr, ScalarSelf) {
   auto x = make_expression<scalar>("x");
   EXPECT_TRUE(contains_expression(x, x));

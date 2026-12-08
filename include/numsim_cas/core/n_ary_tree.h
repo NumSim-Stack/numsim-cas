@@ -22,10 +22,8 @@ bool nary_coeff_equal(Holder const &lhs, Holder const &rhs) {
   return !lhs.is_valid() || lhs == rhs;
 }
 
-// Invalid orders before valid; both valid compare as expressions.
-// Equality short-circuits first: expression < is promotion-rank-sensitive
-// (int 2 orders before double 2.0) while == is value-based, and the two
-// must agree on equivalence for map lookups.
+// Invalid orders before valid; both valid compare as expressions, with
+// equality first so that < and == agree on equivalence for map lookups.
 template <typename Holder>
 bool nary_coeff_less(Holder const &lhs, Holder const &rhs) {
   if (lhs.is_valid() != rhs.is_valid())
@@ -222,6 +220,29 @@ public:
                          n_ary_tree<BaseRHS> const &rhs);
 
 protected:
+  // The coefficient and the children change in place (set_coeff, coeff(),
+  // symbol_map()), so the value hash is computed on request.
+  [[nodiscard]] bool caches_value_hash() const noexcept override {
+    return false;
+  }
+
+  [[nodiscard]] std::size_t compute_value_hash() const override {
+    std::size_t seed = this->hash_value();
+    if (m_coeff.is_valid()) {
+      hash_combine(seed, m_coeff.get().value_hash());
+    }
+    std::vector<std::size_t> hashes;
+    hashes.reserve(m_symbol_map.size());
+    for (const auto &child : m_symbol_map | std::views::values) {
+      hashes.push_back(child.get().value_hash());
+    }
+    std::ranges::sort(hashes);
+    for (const auto h : hashes) {
+      hash_combine(seed, h);
+    }
+    return seed;
+  }
+
   void update_hash_value() const override {
     this->m_hash_value = 0;
 

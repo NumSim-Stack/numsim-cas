@@ -188,6 +188,12 @@ public:
    */
   void operator()(scalar_exp const &visitable/*,
                    [[maybe_unused]] Precedence parent_precedence*/) override;
+  void operator()(scalar_sinh const &visitable/*,
+                   [[maybe_unused]] Precedence parent_precedence*/) override;
+  void operator()(scalar_cosh const &visitable/*,
+                   [[maybe_unused]] Precedence parent_precedence*/) override;
+  void operator()(scalar_tanh const &visitable/*,
+                   [[maybe_unused]] Precedence parent_precedence*/) override;
 
   /**
    * @brief Prints a scalar sign expression.

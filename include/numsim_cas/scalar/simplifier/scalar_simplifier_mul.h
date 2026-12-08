@@ -14,6 +14,15 @@ namespace simplifier {
 
 using scalar_traits = domain_traits<scalar_expression>;
 
+/// `mul` times `factor`, combined with the factor of the same base (`f` or
+/// `pow(f,k)`) if `mul` holds one, so a product keeps one factor per base.
+expression_holder<scalar_expression>
+mul_with_factor(scalar_mul const &mul,
+                expression_holder<scalar_expression> factor);
+
+/// pow(b, e) * b, which is pow(b, e + 1).
+expression_holder<scalar_expression> times_base(scalar_pow const &power);
+
 template <typename Derived>
 class mul_default : public scalar_visitor_return_expr_t,
                     public detail::mul_dispatch<scalar_traits, Derived> {
@@ -27,6 +36,19 @@ public:
   // expr_lhs * (-expr_rhs) -->  -(expr_lhs * expr_rhs)
   expr_holder_t dispatch(scalar_negative const &rhs) {
     return -(std::move(m_lhs) * rhs.expr());
+  }
+
+  // f * (x*y*z)
+  expr_holder_t dispatch(scalar_mul const &rhs) {
+    return mul_with_factor(rhs, std::move(m_lhs));
+  }
+
+  // f * pow(f,k) --> pow(f,k+1)
+  expr_holder_t dispatch(scalar_pow const &rhs) {
+    if (!scalar_traits::try_numeric(m_lhs) && m_lhs == rhs.expr_lhs()) {
+      return times_base(rhs);
+    }
+    return get_default();
   }
 
 protected:
@@ -98,12 +120,7 @@ public:
 
   template <typename Expr>
   expr_holder_t dispatch([[maybe_unused]] Expr const &rhs) {
-    auto expr_mul{make_expression<scalar_mul>(m_lhs_node)};
-    auto &mul{expr_mul.template get<scalar_mul>()};
-    // merge duplicates into a pow instead of throwing; covers the
-    // (sin(x)*y)*sin(x) order and the mul*mul factor chain (review #346)
-    mul.merge_or_insert_mul(m_rhs);
-    return expr_mul;
+    return mul_with_factor(m_lhs_node, std::move(m_rhs));
   }
 
 private:
@@ -156,6 +173,15 @@ public:
   // pow(x,1) * (x*y*z)
   expr_holder_t dispatch([[maybe_unused]] scalar_mul const &rhs);
 
+  // pow(f,k) * f --> pow(f,k+1)
+  template <typename Expr>
+  expr_holder_t dispatch([[maybe_unused]] Expr const &rhs) {
+    if (m_lhs_node.expr_lhs() == m_rhs) {
+      return times_base(m_lhs_node);
+    }
+    return get_default();
+  }
+
 private:
   using base::m_lhs;
   using base::m_rhs;
@@ -175,8 +201,6 @@ public:
 
   /// x*x --> pow(x,2)
   expr_holder_t dispatch(scalar const &rhs);
-
-  expr_holder_t dispatch([[maybe_unused]] scalar_mul const &rhs);
 
   /// x * pow(x,expr) --> pow(x,expr+1)
   expr_holder_t dispatch(scalar_pow const &rhs);

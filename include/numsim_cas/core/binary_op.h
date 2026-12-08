@@ -125,6 +125,13 @@ protected:
     base::m_hash_value =
         update_hash<binary_op<ThisBase, BaseLHS, BaseRHS>>()(*this);
   }
+
+  [[nodiscard]] std::size_t compute_value_hash() const override {
+    std::size_t seed = this->hash_value();
+    hash_combine(seed, m_lhs.get().value_hash());
+    hash_combine(seed, m_rhs.get().value_hash());
+    return seed;
+  }
   /**
    * @brief Holds the left-hand side expression.
    */

@@ -24,6 +24,10 @@ public:
     structural_propagation::preserve_unary(*this, this->expr().get());
   }
 
+  [[nodiscard]] bool like_term_of(expression const &rhs) const override {
+    return negation_like_term_of(*this, rhs);
+  }
+
   tensor_negative() = delete;
   tensor_negative(tensor_negative const &add) = delete;
   tensor_negative(tensor_negative &&) = delete;
