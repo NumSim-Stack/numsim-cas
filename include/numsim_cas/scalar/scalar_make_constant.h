@@ -31,12 +31,11 @@ tag_invoke(make_constant_fn, std::type_identity<scalar_expression>,
   return make_expression<scalar_constant>(v);
 }
 
-// arithmetic -> scalar_constant. Integers are held as int64; an unsigned value
-// above that range, like any floating value, becomes the nearest double.
-// Negation happens on scalar_number, so the most negative int64 turns into
-// the exactly representable double -2^63 instead of overflowing.
+// Integers are held as int64; unsigned values above that range become the
+// nearest double. Negating a scalar_number turns int64 min into the exact
+// double -2^63 instead of overflowing.
 template <class T>
-requires std::is_arithmetic_v<std::remove_cvref_t<T>>
+requires cas_number<T>
 expression_holder<scalar_expression>
 tag_invoke(make_constant_fn, std::type_identity<scalar_expression>, T &&v) {
   using V = std::remove_cvref_t<T>;

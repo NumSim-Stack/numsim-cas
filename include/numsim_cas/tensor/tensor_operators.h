@@ -456,7 +456,7 @@ inline expression_holder<tensor_expression> tag_invoke(div_fn, L &&lhs,
 }
 
 template <class T>
-requires std::is_arithmetic_v<std::remove_cvref_t<T>>
+requires cas_number<T>
 expression_holder<scalar_expression>
 tag_invoke(make_constant_fn, std::type_identity<tensor_expression>, T &&v) {
   return tag_invoke(make_constant_fn{}, std::type_identity<scalar_expression>{},

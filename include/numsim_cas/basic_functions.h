@@ -80,8 +80,10 @@ namespace detail {
 // `int * holder`-style construction produce structurally identical nodes
 // (#184). Non-arithmetic types (e.g. `scalar_number`) fall through to
 // direct `scalar_constant` construction unchanged.
-template <typename T> auto make_one_scalar_constant(T &&v) {
-  if constexpr (std::is_arithmetic_v<std::remove_cvref_t<T>>) {
+template <typename T>
+requires(!std::is_same_v<std::remove_cvref_t<T>, bool>)
+auto make_one_scalar_constant(T &&v) {
+  if constexpr (detail::cas_number<T>) {
     return tag_invoke(make_constant_fn{},
                       std::type_identity<scalar_expression>{},
                       std::forward<T>(v));
@@ -92,6 +94,9 @@ template <typename T> auto make_one_scalar_constant(T &&v) {
 } // namespace detail
 
 template <typename A, typename B, typename... Rest>
+requires(!std::is_same_v<std::remove_cvref_t<A>, bool> &&
+         !std::is_same_v<std::remove_cvref_t<B>, bool> &&
+         (!std::is_same_v<std::remove_cvref_t<Rest>, bool> && ...))
 auto make_scalar_constant(A &&a, B &&b, Rest &&...rest) {
   return std::make_tuple(
       detail::make_one_scalar_constant(std::forward<A>(a)),
@@ -99,7 +104,9 @@ auto make_scalar_constant(A &&a, B &&b, Rest &&...rest) {
       detail::make_one_scalar_constant(std::forward<Rest>(rest))...);
 }
 
-template <typename Args> auto make_scalar_constant(Args &&args) {
+template <typename Args>
+requires(!std::is_same_v<std::remove_cvref_t<Args>, bool>)
+auto make_scalar_constant(Args &&args) {
   return detail::make_one_scalar_constant(std::forward<Args>(args));
 }
 

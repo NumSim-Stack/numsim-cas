@@ -166,7 +166,7 @@ tag_invoke(div_fn, L &&lhs, R &&rhs) {
 }
 
 template <class T>
-requires std::is_arithmetic_v<std::remove_cvref_t<T>>
+requires cas_number<T>
 expression_holder<scalar_expression>
 tag_invoke(make_constant_fn, std::type_identity<tensor_to_scalar_expression>,
            T &&v) {
