@@ -57,6 +57,76 @@ static_assert(requires(expression_holder<scalar_expression> x,
   pow(q, std::size_t{2});
 });
 
+// Numbers are arithmetic but never bool.
+static_assert(requires(expression_holder<scalar_expression> x,
+                       expression_holder<tensor_expression> A,
+                       expression_holder<tensor_to_scalar_expression> q) {
+  x * 2u;
+  2u * x;
+  x / 2u;
+  A * 2u;
+  A / 2u;
+  q * 2u;
+  q / 2u;
+  x + char{2};
+  A / char{2};
+  pow(x, char{2});
+  pow(A, char{2});
+  pow(q, char{2});
+});
+
+using scalar_h = expression_holder<scalar_expression>;
+using tensor_h = expression_holder<tensor_expression>;
+using t2s_h = expression_holder<tensor_to_scalar_expression>;
+// requires-expressions need a dependent type to be a soft failure
+template <class B>
+constexpr bool accepts_constant = requires(B b) { make_scalar_constant(b); };
+template <class E, class B>
+constexpr bool accepts_binary = requires(E e, B b) { e *b; };
+template <class E, class B>
+constexpr bool accepts_lhs = requires(E e, B b) { b *e; };
+template <class E, class B>
+constexpr bool accepts_sum = requires(E e, B b) { e + b; };
+template <class E, class B>
+constexpr bool accepts_quotient = requires(E e, B b) { e / b; };
+template <class E, class B>
+constexpr bool accepts_pow = requires(E e, B b) { pow(e, b); };
+static_assert(!accepts_constant<bool>);
+static_assert(!accepts_constant<bool const &>);
+static_assert(!accepts_binary<scalar_h, bool>);
+static_assert(!accepts_lhs<scalar_h, bool>);
+static_assert(!accepts_sum<scalar_h, bool>);
+static_assert(!accepts_quotient<scalar_h, bool>);
+static_assert(!accepts_pow<scalar_h, bool>);
+static_assert(!accepts_binary<tensor_h, bool>);
+static_assert(!accepts_quotient<tensor_h, bool>);
+static_assert(!accepts_pow<tensor_h, bool>);
+static_assert(!accepts_binary<t2s_h, bool>);
+static_assert(!accepts_sum<t2s_h, bool>);
+static_assert(!accepts_pow<t2s_h, bool>);
+static_assert(accepts_binary<scalar_h, unsigned> &&
+              accepts_quotient<tensor_h, unsigned> &&
+              accepts_pow<t2s_h, unsigned>);
+
+constexpr auto int64_max = std::numeric_limits<std::int64_t>::max();
+
+// Exponents outside the long long range: -2^63 (its magnitude does not fit)
+// and unsigned values above int64.
+template <class T> bool exponent_in_range(T v) {
+  if constexpr (std::is_unsigned_v<T>) {
+    return static_cast<std::uintmax_t>(v) <=
+           static_cast<std::uintmax_t>(int64_max);
+  } else {
+    return static_cast<long long>(v) != std::numeric_limits<long long>::min();
+  }
+}
+
+template <class H> bool holds_int64(H const &h) {
+  if (is_same<scalar_negative>(h))
+    return holds_int64(h.template get<scalar_negative>().expr());
+  return std::holds_alternative<std::int64_t>(get_scalar_number(h)->raw());
+}
+
 template <class T> class NumericExponent : public ::testing::Test {};
 
 using ExponentTypes =
@@ -81,14 +151,43 @@ TYPED_TEST(NumericExponent, ExtremeValuesBuildExactConstants) {
     if (v != 0 && v != 1) {
       EXPECT_TRUE(*pow(x, v) == *pow(x, c));
     }
-    // A matrix power needs an exponent that fits a long long; the stored
-    // double for -2^63 or an unsigned value above int64 does not.
-    if (try_int_constant(c)) {
+    if (exponent_in_range(v)) {
+      EXPECT_TRUE(holds_int64(c));
+      auto const n = try_int_constant(c);
+      ASSERT_TRUE(n.has_value());
+      EXPECT_EQ(*n, static_cast<long long>(v));
       EXPECT_TRUE(*pow(A, v) == *pow(A, c));
     } else {
+      EXPECT_FALSE(holds_int64(c));
+      EXPECT_FALSE(try_int_constant(c).has_value());
       EXPECT_THROW((void)pow(A, v), invalid_expression_error);
     }
     EXPECT_TRUE(*pow(q, v) == *pow(q, c));
+  }
+}
+
+TEST(NumericExponentLimits, TensorPowRefusesExponentsOutsideInt64) {
+  auto const A = make_expression<tensor>("A", 3, 2);
+  EXPECT_THROW((void)pow(A, std::numeric_limits<long long>::min()),
+               invalid_expression_error);
+  EXPECT_THROW((void)pow(A, 9223372036854775808ull), invalid_expression_error);
+  EXPECT_THROW((void)pow(A, std::numeric_limits<unsigned long long>::max()),
+               invalid_expression_error);
+}
+
+TEST(NumericExponentLimits, TryIntConstantOfDoubles) {
+  for (double const v : {0x1p63, -0x1p63, 1e300, -1e300,
+                         std::numeric_limits<double>::quiet_NaN(),
+                         std::numeric_limits<double>::infinity(),
+                         -std::numeric_limits<double>::infinity()}) {
+    EXPECT_FALSE(try_int_constant(make_scalar_constant(v)).has_value()) << v;
+  }
+  // the largest doubles below 2^63 are whole numbers
+  for (long long const v : {9223372036854774784LL, -9223372036854774784LL}) {
+    auto const n =
+        try_int_constant(make_scalar_constant(static_cast<double>(v)));
+    ASSERT_TRUE(n.has_value());
+    EXPECT_EQ(*n, v);
   }
 }
 
@@ -105,7 +204,7 @@ TEST(NumericExponentLimits, MostNegativeIntegersNegateWithoutOverflow) {
   EXPECT_TRUE(
       constant_value(make_scalar_constant(std::numeric_limits<int>::min())) ==
       scalar_number{std::int64_t{std::numeric_limits<int>::min()}});
-  // -2^63 is not an int64 magnitude; it is stored as the exact double.
+  // -2^63 fits a long long but its magnitude does not; it is the exact double.
   EXPECT_TRUE(constant_value(make_scalar_constant(
                   std::numeric_limits<long long>::min())) ==
               scalar_number{-9223372036854775808.0});
