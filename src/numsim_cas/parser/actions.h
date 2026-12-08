@@ -238,7 +238,7 @@ template <typename Op, typename L, typename R> std::string refusal() {
       }
     } else {
       return head + "with a scalar base expects a scalar exponent; got "
-                    "tensor-to-scalar";
+                    "a tensor-to-scalar";
     }
   } else {
     return head + "is not defined for this combination of operand types";
