@@ -144,19 +144,29 @@ same-domain on t2s:
 | `*`      | t2s    | scalar | t2s    |
 | `*`      | t2s    | t2s    | t2s    |
 
-`/` is even narrower — scalar denominators only, plus same-domain
-on t2s:
+`/` is narrower — scalar denominators, plus a t2s denominator under a
+scalar or t2s numerator:
 
 | Operator | Left   | Right  | Result |
 |----------|--------|--------|--------|
 | `/`      | scalar | scalar | scalar |
 | `/`      | tensor | scalar | tensor |
 | `/`      | t2s    | scalar | t2s    |
+| `/`      | scalar | t2s    | t2s    |
 | `/`      | t2s    | t2s    | t2s    |
+
+`^` takes a scalar or t2s base; a scalar base takes only a scalar
+exponent. Tensor bases and tensor exponents are refused:
+
+| Operator | Base   | Exponent | Result |
+|----------|--------|----------|--------|
+| `^`      | scalar | scalar   | scalar |
+| `^`      | t2s    | scalar   | t2s    |
+| `^`      | t2s    | t2s      | t2s    |
 
 Notable exclusions: `tensor * tensor` (use `inner_product` /
 `dot_product` explicitly), `tensor * t2s` / `t2s * tensor` (no
-auto-coercion in either direction), `tensor / t2s`. The plan
+auto-coercion in either direction), `tensor / t2s`, `scalar / tensor`. The plan
 originally listed broader coverage; the implementation narrowed
 to what `tag_invoke` overloads exist in the codebase today.
 

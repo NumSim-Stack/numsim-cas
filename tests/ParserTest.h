@@ -2341,14 +2341,86 @@ TEST(ParserT2sPow, RefusesTensorOperands) {
   } catch (type_mismatch_error const &e) {
     EXPECT_NE(std::string(e.what()).find("exponent"), std::string::npos);
   }
+  auto message_of = [&](char const *src) {
+    try {
+      [[maybe_unused]] auto e = parse(src, syms);
+    } catch (type_mismatch_error const &e) {
+      return std::string(e.what());
+    }
+    ADD_FAILURE() << src << " must be refused";
+    return std::string{};
+  };
+  EXPECT_NE(message_of("pow(trace(C), C)").find("no overload of 'pow'"),
+            std::string::npos);
+  EXPECT_NE(message_of("pow(C, 2)").find("no overload of 'pow'"),
+            std::string::npos);
+  EXPECT_NE(message_of("2^trace(C)").find("scalar base"), std::string::npos);
+  // both operands tensors: the base is reported first
+  auto both = message_of("C^C");
+  EXPECT_NE(both.find("base"), std::string::npos);
+  EXPECT_EQ(both.find("exponent"), std::string::npos);
+}
+
+// ─── scalar / t2s ──────────────────────────────────────────────────
+
+namespace t2s_div_detail {
+using scalar_h = expression_holder<scalar_expression>;
+inline scalar_h num(long long v) { return make_expression<scalar_constant>(v); }
+} // namespace t2s_div_detail
+
+TEST(ParserT2sDiv, ScalarOverT2sMatchesCpp) {
+  using namespace t2s_div_detail;
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto x = syms.get_or_declare_scalar("x");
+  EXPECT_TRUE(*parse_t2s("x / det(C)", syms) == *(x / det(C)));
+  EXPECT_TRUE(*parse_t2s("1/trace(C)", syms) == *(num(1) / trace(C)));
+}
+
+TEST(ParserT2sDiv, EnergyTermsMatchCpp) {
+  using namespace t2s_div_detail;
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto mu = syms.get_or_declare_scalar("mu");
+  auto x = syms.get_or_declare_scalar("x");
+  auto third = num(1) / num(3);
+  auto twothirds = num(2) / num(3);
+  struct row {
+    char const *src;
+    expression_holder<tensor_to_scalar_expression> expected;
+  };
+  row const rows[] = {
+      {"mu*det(C)^(-2/3)", mu * pow(det(C), -twothirds)},
+      {"2*det(C)^(-1/3)", num(2) * pow(det(C), -third)},
+      {"x*det(C)^-2", x * pow(det(C), -2)},
+      {"det(C)^-1*norm(C)^-2", pow(det(C), -1) * pow(norm(C), -2)},
+      {"1/trace(C)", num(1) / trace(C)},
+  };
+  for (auto const &r : rows) {
+    SCOPED_TRACE(r.src);
+    EXPECT_TRUE(*parse_t2s(r.src, syms) == *r.expected);
+  }
+}
+
+TEST(ParserT2sDiv, QuotientFormRoundTrips) {
+  using namespace t2s_div_detail;
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto x = syms.get_or_declare_scalar("x");
+  for (auto const &e : {x * pow(det(C), -2), x / det(C), x / norm(C)}) {
+    SCOPED_TRACE(numsim::cas::to_string(e));
+    auto back = parse_t2s(numsim::cas::to_string(e), syms);
+    EXPECT_TRUE(*back == *e);
+  }
+}
+
+TEST(ParserT2sDiv, ScalarOverTensorStillRefused) {
+  symbol_table syms;
+  syms.get_or_declare_tensor("C", 2, 3);
   EXPECT_THROW(
-      { [[maybe_unused]] auto e = parse("pow(trace(C), C)", syms); },
-      type_mismatch_error);
+      { [[maybe_unused]] auto e = parse("2/C", syms); }, type_mismatch_error);
   EXPECT_THROW(
-      { [[maybe_unused]] auto e = parse("pow(C, 2)", syms); },
-      type_mismatch_error);
-  EXPECT_THROW(
-      { [[maybe_unused]] auto e = parse("2^trace(C)", syms); },
+      { [[maybe_unused]] auto e = parse("C/trace(C)", syms); },
       type_mismatch_error);
 }
 

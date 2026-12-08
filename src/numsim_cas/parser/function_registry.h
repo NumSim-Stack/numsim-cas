@@ -91,6 +91,7 @@
 #include <functional>
 #include <iterator>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <variant>
@@ -125,6 +126,29 @@ using arg_vec = std::vector<parser_value>;
 /// raises `type_mismatch_error` with the call's position.
 enum class arg_kind { scalar, tensor, tensor_to_scalar, index_list };
 
+/// The `arg_kind` of a value-stack alternative. Left undefined for types
+/// that are not parser values so that using one is a compile error.
+template <typename T> struct kind_of;
+template <> struct kind_of<scalar_expr> {
+  static constexpr arg_kind value = arg_kind::scalar;
+};
+template <> struct kind_of<tensor_expr> {
+  static constexpr arg_kind value = arg_kind::tensor;
+};
+template <> struct kind_of<t2s_expr> {
+  static constexpr arg_kind value = arg_kind::tensor_to_scalar;
+};
+template <> struct kind_of<index_list_value> {
+  static constexpr arg_kind value = arg_kind::index_list;
+};
+template <typename T> inline constexpr arg_kind kind_of_v = kind_of<T>::value;
+
+/// True for the three expression alternatives (not a bracket list).
+template <typename T>
+concept expression_value =
+    std::is_same_v<T, scalar_expr> || std::is_same_v<T, tensor_expr> ||
+    std::is_same_v<T, t2s_expr>;
+
 struct function_entry {
   // arg_kinds.size() == arity.
   std::vector<arg_kind> arg_kinds;
@@ -140,23 +164,13 @@ inline function_entry scalar_unary(auto fn) {
             return fn(std::move(s));
           }};
 }
-inline function_entry scalar_binary(auto fn) {
-  return {{arg_kind::scalar, arg_kind::scalar},
+// A function of two expression arguments of holder types L and R.
+template <expression_value L, expression_value R>
+inline function_entry binary_entry(auto fn) {
+  return {{kind_of_v<L>, kind_of_v<R>},
           [fn = std::move(fn)](arg_vec a) -> parsed_expression {
-            auto &l = std::get<scalar_expr>(a[0]);
-            auto &r = std::get<scalar_expr>(a[1]);
-            return fn(std::move(l), std::move(r));
-          }};
-}
-// pow with a t2s base; the exponent is a scalar or a t2s expression.
-template <typename Exponent> inline function_entry t2s_pow_entry() {
-  constexpr auto k = std::is_same_v<Exponent, scalar_expr>
-                         ? arg_kind::scalar
-                         : arg_kind::tensor_to_scalar;
-  return {{arg_kind::tensor_to_scalar, k}, [](arg_vec a) -> parsed_expression {
-            auto &l = std::get<t2s_expr>(a[0]);
-            auto &r = std::get<Exponent>(a[1]);
-            return pow(std::move(l), std::move(r));
+            return fn(std::move(std::get<L>(a[0])),
+                      std::move(std::get<R>(a[1])));
           }};
 }
 inline function_entry scalar_ternary(auto fn) {
@@ -166,14 +180,6 @@ inline function_entry scalar_ternary(auto fn) {
             auto &y = std::get<scalar_expr>(a[1]);
             auto &z = std::get<scalar_expr>(a[2]);
             return fn(std::move(x), std::move(y), std::move(z));
-          }};
-}
-inline function_entry tensor_binary(auto fn) {
-  return {{arg_kind::tensor, arg_kind::tensor},
-          [fn = std::move(fn)](arg_vec a) -> parsed_expression {
-            auto &l = std::get<tensor_expr>(a[0]);
-            auto &r = std::get<tensor_expr>(a[1]);
-            return fn(std::move(l), std::move(r));
           }};
 }
 inline function_entry tensor_unary(auto fn) {
@@ -405,10 +411,9 @@ inline std::unordered_multimap<std::string, function_entry> const &
 function_registry() {
   static auto const r = [] {
     std::unordered_multimap<std::string, function_entry> m;
-    using detail::scalar_binary;
+    using detail::binary_entry;
     using detail::scalar_ternary;
     using detail::scalar_unary;
-    using detail::tensor_binary;
     using detail::tensor_to_scalar_unary;
     using detail::tensor_unary;
 
@@ -433,20 +438,29 @@ function_registry() {
     m.emplace("sign", scalar_unary([](auto x) { return sign(x); }));
 
     // ─── Scalar binary ─────────────────────────────────────────
-    m.emplace("pow", scalar_binary([](auto a, auto b) { return pow(a, b); }));
-    m.emplace("pow", detail::t2s_pow_entry<scalar_expr>());
-    m.emplace("pow", detail::t2s_pow_entry<t2s_expr>());
-    m.emplace("lt", scalar_binary([](auto a, auto b) { return lt(a, b); }));
-    m.emplace("le", scalar_binary([](auto a, auto b) { return le(a, b); }));
-    m.emplace("gt", scalar_binary([](auto a, auto b) { return gt(a, b); }));
-    m.emplace("ge", scalar_binary([](auto a, auto b) { return ge(a, b); }));
-    m.emplace("eq", scalar_binary([](auto a, auto b) { return eq(a, b); }));
-    m.emplace("ne", scalar_binary([](auto a, auto b) { return ne(a, b); }));
-    m.emplace("max", scalar_binary([](auto a, auto b) { return max(a, b); }));
-    m.emplace("min", scalar_binary([](auto a, auto b) { return min(a, b); }));
-    m.emplace("smoothed_macauley", scalar_binary([](auto e, auto eps) {
-                return smoothed_macauley(e, eps);
-              }));
+    auto const pow_fn = [](auto a, auto b) { return pow(a, b); };
+    m.emplace("pow", binary_entry<scalar_expr, scalar_expr>(pow_fn));
+    m.emplace("pow", binary_entry<t2s_expr, scalar_expr>(pow_fn));
+    m.emplace("pow", binary_entry<t2s_expr, t2s_expr>(pow_fn));
+    m.emplace("lt", binary_entry<scalar_expr, scalar_expr>(
+                        [](auto a, auto b) { return lt(a, b); }));
+    m.emplace("le", binary_entry<scalar_expr, scalar_expr>(
+                        [](auto a, auto b) { return le(a, b); }));
+    m.emplace("gt", binary_entry<scalar_expr, scalar_expr>(
+                        [](auto a, auto b) { return gt(a, b); }));
+    m.emplace("ge", binary_entry<scalar_expr, scalar_expr>(
+                        [](auto a, auto b) { return ge(a, b); }));
+    m.emplace("eq", binary_entry<scalar_expr, scalar_expr>(
+                        [](auto a, auto b) { return eq(a, b); }));
+    m.emplace("ne", binary_entry<scalar_expr, scalar_expr>(
+                        [](auto a, auto b) { return ne(a, b); }));
+    m.emplace("max", binary_entry<scalar_expr, scalar_expr>(
+                         [](auto a, auto b) { return max(a, b); }));
+    m.emplace("min", binary_entry<scalar_expr, scalar_expr>(
+                         [](auto a, auto b) { return min(a, b); }));
+    m.emplace("smoothed_macauley",
+              binary_entry<scalar_expr, scalar_expr>(
+                  [](auto e, auto eps) { return smoothed_macauley(e, eps); }));
 
     // ─── Scalar unary (piecewise / constitutive) ───────────────
     m.emplace("macauley_plus",
@@ -517,17 +531,18 @@ function_registry() {
     // their own dispatch lambdas; `OuterProductAliasProducesIdentical
     // Expression` in ParserTest.h locks the equivalence via hash so a
     // future divergence is caught.
-    m.emplace("otimes",
-              tensor_binary([](auto a, auto b) { return otimes(a, b); }));
+    m.emplace("otimes", binary_entry<tensor_expr, tensor_expr>(
+                            [](auto a, auto b) { return otimes(a, b); }));
     m.emplace("outer_product",
-              tensor_binary([](auto a, auto b) { return otimes(a, b); }));
+              binary_entry<tensor_expr, tensor_expr>(
+                  [](auto a, auto b) { return otimes(a, b); }));
     // The minor-symmetric-basis outer products: otimesu(A,B)_ijkl = A_ik B_jl,
     // otimesl(A,B)_ijkl = A_il B_jk. Domain abbreviations (differential
     // geometry), so no long-form alias per the aliasing policy above.
-    m.emplace("otimesu",
-              tensor_binary([](auto a, auto b) { return otimesu(a, b); }));
-    m.emplace("otimesl",
-              tensor_binary([](auto a, auto b) { return otimesl(a, b); }));
+    m.emplace("otimesu", binary_entry<tensor_expr, tensor_expr>(
+                             [](auto a, auto b) { return otimesu(a, b); }));
+    m.emplace("otimesl", binary_entry<tensor_expr, tensor_expr>(
+                             [](auto a, auto b) { return otimesl(a, b); }));
 
     // ─── Tensor → t2s ──────────────────────────────────────────
     m.emplace("trace", tensor_to_scalar_unary([](auto t) { return trace(t); }));
