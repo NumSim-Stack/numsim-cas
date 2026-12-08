@@ -119,7 +119,7 @@ Identifiers are typed lazily by the parser:
 ### Mixed-domain operator coercion
 
 The supported `tag_invoke` surface is hand-listed in the parser's
-`can_mul` / `can_div` predicates (see `src/numsim_cas/parser/actions.h`).
+`op::mul` / `op::div` / `op::pow` tables (see `src/numsim_cas/parser/actions.h`).
 The parser is intentionally narrower than the full library coercion
 surface — combinations needed for non-trivial mechanics expressions
 are in, the rest throw `type_mismatch_error`.
@@ -144,21 +144,32 @@ same-domain on t2s:
 | `*`      | t2s    | scalar | t2s    |
 | `*`      | t2s    | t2s    | t2s    |
 
-`/` is even narrower — scalar denominators only, plus same-domain
-on t2s:
+`/` is narrower — scalar denominators, plus a t2s denominator under a
+scalar or t2s numerator:
 
 | Operator | Left   | Right  | Result |
 |----------|--------|--------|--------|
 | `/`      | scalar | scalar | scalar |
 | `/`      | tensor | scalar | tensor |
 | `/`      | t2s    | scalar | t2s    |
+| `/`      | scalar | t2s    | t2s    |
 | `/`      | t2s    | t2s    | t2s    |
+
+`^` takes a scalar or t2s base; a scalar base takes only a scalar
+exponent. Tensor bases and tensor exponents are refused:
+
+| Operator | Base   | Exponent | Result |
+|----------|--------|----------|--------|
+| `^`      | scalar | scalar   | scalar |
+| `^`      | t2s    | scalar   | t2s    |
+| `^`      | t2s    | t2s      | t2s    |
 
 Notable exclusions: `tensor * tensor` (use `inner_product` /
 `dot_product` explicitly), `tensor * t2s` / `t2s * tensor` (no
-auto-coercion in either direction), `tensor / t2s`. The plan
-originally listed broader coverage; the implementation narrowed
-to what `tag_invoke` overloads exist in the codebase today.
+auto-coercion in either direction), `tensor / t2s`, `scalar / tensor` and
+`tensor ^ scalar`. The library has operators for some of these pairs; the
+parser refuses them deliberately and accepts only the pairs in the tables
+above.
 
 ## Function Registry
 
@@ -169,6 +180,7 @@ Functions are dispatched through a static table in
 |-------|-----------|-----------|
 | Scalar unary | `sin` `cos` `tan` `asin` `acos` `atan` `sinh` `cosh` `tanh` `asinh` `acosh` `atanh` `exp` `log` `log10` `sqrt` `abs` `sign` `macauley_plus` `macauley_minus` `heaviside` | scalar → scalar |
 | Scalar binary | `pow` `lt` `le` `gt` `ge` `eq` `ne` `max` `min` `smoothed_macauley` | (scalar, scalar) → scalar |
+| Power of t2s | `pow` | (t2s, scalar) or (t2s, t2s) → t2s; `a^b` accepts the same pairs |
 | Scalar ternary | `if_then_else` | (scalar, scalar, scalar) → scalar |
 | Tensor → tensor | `trans` `inv` `sym` `dev` `vol` `skew` | tensor → tensor |
 | Tensor → tensor (binary) | `otimes` (alias: `outer_product`) | (tensor, tensor) → tensor |

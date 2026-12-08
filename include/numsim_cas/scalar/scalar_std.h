@@ -109,7 +109,7 @@ template <scalar_expr_holder L, scalar_expr_holder R>
 }
 
 template <scalar_expr_holder L, typename R>
-requires std::is_arithmetic_v<std::remove_cvref_t<R>>
+requires detail::cas_number<R>
 [[nodiscard]] auto pow(L &&expr_lhs, R expr_rhs) {
   auto constant{detail::tag_invoke(detail::make_constant_fn{},
                                    std::type_identity<scalar_expression>{},

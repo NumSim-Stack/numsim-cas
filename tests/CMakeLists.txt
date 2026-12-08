@@ -29,6 +29,7 @@ add_numsim_cas_test(numsim_cas_test
     LimitVisitorTest.h
     NumericalDiffHelpers.h
     NumericalDiffTest.h
+    NumericExponentTest.h
     ParserTest.h
     ScalarAssumptionTest.h
     ScalarComparisonTest.h

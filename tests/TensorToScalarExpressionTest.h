@@ -1111,4 +1111,37 @@ TEST(T2sShapeValidation, InvariantsRejectNonRank2) {
   EXPECT_NO_THROW((void)det(X));
 }
 
+// A numeric exponent is canonicalised like the scalar domain's: a negative
+// number is the negation of a positive constant.
+TEST(T2sPowNumericExponent, NegativeExponentIsCanonical) {
+  using namespace numsim::cas;
+  auto C = make_expression<tensor>("C", 3, 2);
+  auto t = trace(C);
+  using sc = expression_holder<scalar_expression>;
+  auto const canon_int = -sc{make_expression<scalar_constant>(2)};
+  auto const canon_flt = -sc{make_expression<scalar_constant>(2.5)};
+  EXPECT_TRUE(*pow(t, -2) == *pow(t, canon_int));
+  EXPECT_TRUE(*pow(t, -2.5) == *pow(t, canon_flt));
+  EXPECT_TRUE(*pow(det(C), -2) == *pow(det(C), canon_int));
+  const long long ll = -2;
+  EXPECT_TRUE(*pow(t, ll) == *pow(t, canon_int));
+}
+
+TEST(T2sPowNumericExponent, DerivativePrintsCanonically) {
+  using namespace numsim::cas;
+  auto C = make_expression<tensor>("C", 3, 2);
+  auto t = trace(C);
+  using sc = expression_holder<scalar_expression>;
+  auto const canon = -sc{make_expression<scalar_constant>(2)};
+  EXPECT_EQ(to_string(diff(pow(t, -2), C)), to_string(diff(pow(t, canon), C)));
+}
+
+TEST(TensorPowNumericExponent, NegativeExponentIsCanonical) {
+  using namespace numsim::cas;
+  auto A = make_expression<tensor>("A", 3, 2);
+  using sc = expression_holder<scalar_expression>;
+  auto const canon = -sc{make_expression<scalar_constant>(2)};
+  EXPECT_TRUE(*pow(A, -2) == *pow(A, canon));
+}
+
 #endif // TENSORTOSCALAREXPRESSIONTEST_H

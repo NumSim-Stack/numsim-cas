@@ -38,9 +38,8 @@ concept cas_operand = requires { typename to_expr_result_t<T>; };
 template <class L, class R>
 concept cas_binary_op =
     (is_expression_holder_v<L> || is_expression_holder_v<R>) &&
-    (is_expression_holder_v<L> ||
-     std::is_arithmetic_v<std::remove_cvref_t<L>>) &&
-    (is_expression_holder_v<R> || std::is_arithmetic_v<std::remove_cvref_t<R>>);
+    (is_expression_holder_v<L> || cas_number<L>) &&
+    (is_expression_holder_v<R> || cas_number<R>);
 
 template <class Holder>
 using holder_base_t = typename std::remove_cvref_t<Holder>::expr_type;
@@ -59,7 +58,7 @@ constexpr auto operator+(L &&lhs,
   using namespace numsim::cas::detail;
   if constexpr (is_expression_holder_v<L> && is_expression_holder_v<R>) {
     return binary_add(std::forward<L>(lhs), std::forward<R>(rhs));
-  } else if constexpr (is_expression_holder_v<L> && is_arithmetic_v<R>) {
+  } else if constexpr (is_expression_holder_v<L> && cas_number<R>) {
     auto r2 = to_holder_like<L>(std::forward<R>(rhs));
     return binary_add(std::forward<L>(lhs), std::move(r2));
   } else {
@@ -75,7 +74,7 @@ constexpr auto operator-(L &&lhs,
   using namespace numsim::cas::detail;
   if constexpr (is_expression_holder_v<L> && is_expression_holder_v<R>) {
     return binary_sub(std::forward<L>(lhs), std::forward<R>(rhs));
-  } else if constexpr (is_expression_holder_v<L> && is_arithmetic_v<R>) {
+  } else if constexpr (is_expression_holder_v<L> && cas_number<R>) {
     auto r2 = to_holder_like<L>(std::forward<R>(rhs));
     return binary_sub(std::forward<L>(lhs), std::move(r2));
   } else {
@@ -91,7 +90,7 @@ constexpr auto operator*(L &&lhs,
   using namespace numsim::cas::detail;
   if constexpr (is_expression_holder_v<L> && is_expression_holder_v<R>) {
     return binary_mul(std::forward<L>(lhs), std::forward<R>(rhs));
-  } else if constexpr (is_expression_holder_v<L> && is_arithmetic_v<R>) {
+  } else if constexpr (is_expression_holder_v<L> && cas_number<R>) {
     auto r2 = to_holder_like<L>(std::forward<R>(rhs));
     return binary_mul(std::forward<L>(lhs), std::move(r2));
   } else {
@@ -107,7 +106,7 @@ constexpr auto operator/(L &&lhs,
   using namespace numsim::cas::detail;
   if constexpr (is_expression_holder_v<L> && is_expression_holder_v<R>) {
     return binary_div(std::forward<L>(lhs), std::forward<R>(rhs));
-  } else if constexpr (is_expression_holder_v<L> && is_arithmetic_v<R>) {
+  } else if constexpr (is_expression_holder_v<L> && cas_number<R>) {
     auto r2 = to_holder_like<L>(std::forward<R>(rhs));
     return binary_div(std::forward<L>(lhs), std::move(r2));
   } else {
