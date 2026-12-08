@@ -1,6 +1,8 @@
 #ifndef SCALAR_MAKE_CONSTANT_H
 #define SCALAR_MAKE_CONSTANT_H
 
+#include <cstdint>
+#include <limits>
 #include <numsim_cas/core/make_constant.h>
 #include <numsim_cas/core/scalar_number.h>
 #include <numsim_cas/scalar/scalar_expression.h>
@@ -29,34 +31,31 @@ tag_invoke(make_constant_fn, std::type_identity<scalar_expression>,
   return make_expression<scalar_constant>(v);
 }
 
-// arithmetic -> scalar_constant
+// arithmetic -> scalar_constant. Integers are held as int64; an unsigned value
+// above that range, like any floating value, becomes the nearest double.
+// Negation happens on scalar_number, so the most negative int64 turns into
+// the exactly representable double -2^63 instead of overflowing.
 template <class T>
 requires std::is_arithmetic_v<std::remove_cvref_t<T>>
 expression_holder<scalar_expression>
 tag_invoke(make_constant_fn, std::type_identity<scalar_expression>, T &&v) {
-  // adapt to your actual scalar number type:
   using V = std::remove_cvref_t<T>;
-  if constexpr (std::is_integral_v<T>) { // NOLINT(bugprone-branch-clone)
-    if (v == 0)
-      return get_scalar_zero();
-    if (v == 1)
-      return get_scalar_one();
-    if (v == -1)
-      return -get_scalar_one();
+  if constexpr (std::is_integral_v<V>) {
+    if constexpr (std::is_unsigned_v<V>) {
+      if (static_cast<std::uintmax_t>(v) >
+          static_cast<std::uintmax_t>(std::numeric_limits<std::int64_t>::max()))
+        return tag_invoke(make_constant_fn{},
+                          std::type_identity<scalar_expression>{},
+                          scalar_number{static_cast<double>(v)});
+    }
+    return tag_invoke(make_constant_fn{},
+                      std::type_identity<scalar_expression>{},
+                      scalar_number{static_cast<std::int64_t>(v)});
   } else {
-    // Floating: treat *exact* 0.0 and 1.0 as special
-    if (v == 0)
-      return get_scalar_zero();
-    if (v == 1)
-      return get_scalar_one();
-    if (v == -1)
-      return -get_scalar_one();
+    return tag_invoke(make_constant_fn{},
+                      std::type_identity<scalar_expression>{},
+                      scalar_number{static_cast<double>(v)});
   }
-  // TODO(#267): std::complex support
-  if (v < 0) {
-    return -make_expression<scalar_constant>(std::abs(static_cast<V>(v)));
-  }
-  return make_expression<scalar_constant>(static_cast<V>(v));
 }
 
 } // namespace numsim::cas::detail
