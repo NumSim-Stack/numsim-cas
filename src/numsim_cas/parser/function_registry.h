@@ -165,8 +165,9 @@ inline function_entry scalar_unary(auto fn) {
           }};
 }
 // A function of two expression arguments of holder types L and R.
-template <expression_value L, expression_value R>
-inline function_entry binary_entry(auto fn) {
+template <typename L, typename R> inline function_entry binary_entry(auto fn) {
+  static_assert(expression_value<L> && expression_value<R>,
+                "binary_entry arguments must be scalar, tensor or t2s holders");
   return {{kind_of_v<L>, kind_of_v<R>},
           [fn = std::move(fn)](arg_vec a) -> parsed_expression {
             return fn(std::move(std::get<L>(a[0])),

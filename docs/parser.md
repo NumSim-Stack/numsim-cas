@@ -119,7 +119,7 @@ Identifiers are typed lazily by the parser:
 ### Mixed-domain operator coercion
 
 The supported `tag_invoke` surface is hand-listed in the parser's
-`can_mul` / `can_div` predicates (see `src/numsim_cas/parser/actions.h`).
+`op::mul` / `op::div` / `op::pow` tables (see `src/numsim_cas/parser/actions.h`).
 The parser is intentionally narrower than the full library coercion
 surface — combinations needed for non-trivial mechanics expressions
 are in, the rest throw `type_mismatch_error`.

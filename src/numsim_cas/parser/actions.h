@@ -241,13 +241,6 @@ template <typename Op, typename L, typename R> std::string refusal() {
 }
 } // namespace op
 
-template <typename L, typename R>
-constexpr bool can_mul = op::allowed_v<op::mul, L, R>;
-template <typename L, typename R>
-constexpr bool can_div = op::allowed_v<op::div, L, R>;
-template <typename L, typename R>
-constexpr bool can_pow = op::allowed_v<op::pow, L, R>;
-
 // Pops two operands and applies `fn` when the pair is allowed for `Op`;
 // otherwise throws a type_mismatch_error at `pos`.
 template <typename Op, typename Fn>
