@@ -75,7 +75,7 @@ template <tensor_to_scalar_expr_holder ExprLHS, typename ExprRHS>
 requires std::is_arithmetic_v<std::remove_cvref_t<ExprRHS>>
 [[nodiscard]] auto pow(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs) {
   auto constant{make_expression<tensor_to_scalar_scalar_wrapper>(
-      make_expression<scalar_constant>(expr_rhs))};
+      make_scalar_constant(std::remove_cvref_t<ExprRHS>(expr_rhs)))};
   return pow(std::forward<ExprLHS>(expr_lhs), std::move(constant));
 }
 
@@ -83,7 +83,7 @@ template <tensor_to_scalar_expr_holder ExprLHS, typename ExprRHS>
 requires std::is_fundamental_v<std::remove_cvref_t<ExprRHS>>
 [[nodiscard]] auto pow(ExprLHS const &expr_lhs, ExprRHS &&expr_rhs) {
   auto constant{make_expression<tensor_to_scalar_scalar_wrapper>(
-      make_expression<scalar_constant>(expr_rhs))};
+      make_scalar_constant(std::remove_cvref_t<ExprRHS>(expr_rhs)))};
   return pow(expr_lhs, std::move(constant));
 }
 

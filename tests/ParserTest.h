@@ -2323,8 +2323,7 @@ TEST(ParserT2sPow, PrecedenceMatchesScalar) {
   EXPECT_TRUE(*parse_t2s("-trace(C)^2", syms) == *(-pow(I, 2)));
   EXPECT_TRUE(*parse_t2s("2*trace(C)^2", syms) ==
               *(make_expression<scalar_constant>(2) * pow(I, 2)));
-  using namespace t2s_pow_detail;
-  EXPECT_TRUE(*parse_t2s("trace(C)^-2", syms) == *pow(I, -num(2)));
+  EXPECT_TRUE(*parse_t2s("trace(C)^-2", syms) == *pow(I, -2));
 }
 
 TEST(ParserT2sPow, RefusesTensorOperands) {
