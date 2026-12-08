@@ -2228,7 +2228,7 @@ TEST(ParserFunctions, SpectralConstructionErrorsPropagate) {
 
 namespace t2s_pow_detail {
 using scalar_h = expression_holder<scalar_expression>;
-inline scalar_h num(long long v) { return make_expression<scalar_constant>(v); }
+inline scalar_h num(long long v) { return make_scalar_constant(v); }
 inline scalar_h minus_third() { return num(-1) / num(3); }
 } // namespace t2s_pow_detail
 
@@ -2355,6 +2355,11 @@ TEST(ParserT2sPow, RefusesTensorOperands) {
   EXPECT_NE(message_of("pow(C, 2)").find("no overload of 'pow'"),
             std::string::npos);
   EXPECT_NE(message_of("2^trace(C)").find("scalar base"), std::string::npos);
+  EXPECT_NE(message_of("2^C").find("expects a scalar exponent"),
+            std::string::npos);
+  EXPECT_NE(
+      message_of("trace(C)^C").find("scalar or tensor-to-scalar exponent"),
+      std::string::npos);
   // both operands tensors: the base is reported first
   auto both = message_of("C^C");
   EXPECT_NE(both.find("base"), std::string::npos);
@@ -2365,7 +2370,7 @@ TEST(ParserT2sPow, RefusesTensorOperands) {
 
 namespace t2s_div_detail {
 using scalar_h = expression_holder<scalar_expression>;
-inline scalar_h num(long long v) { return make_expression<scalar_constant>(v); }
+inline scalar_h num(long long v) { return make_scalar_constant(v); }
 } // namespace t2s_div_detail
 
 TEST(ParserT2sDiv, ScalarOverT2sMatchesCpp) {

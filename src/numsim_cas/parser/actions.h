@@ -92,9 +92,9 @@ struct parser_state {
 };
 
 // Helper: extract a scalar holder from a value-stack entry. Used by
-// the scalar-only comparison operators. The stack
-// now holds `parser_value` which includes `index_list_value`; that
-// alternative is rejected here (operators can't take index lists).
+// the scalar-only comparison operators. The stack holds `parser_value`,
+// which includes `index_list_value`; that alternative is rejected here
+// (operators can't take index lists).
 inline expression_holder<scalar_expression> &
 require_scalar(registry::parser_value &v, std::size_t pos,
                std::string_view source) {
@@ -173,7 +173,7 @@ void combine_scalar_only(parser_state &state, std::size_t pos, Op &&op) {
 }
 
 // Binary operators whose operand domains may differ. Each tag lists the
-// allowed (lhs kind, rhs kind) pairs and the diagnostic for a refused pair.
+// allowed (lhs kind, rhs kind) pairs; `refusal()` words the diagnostic.
 // The pairs are hand-listed rather than probed with `requires { l * r; }`:
 // the codebase's `cas_binary_op` concept admits some pairs whose body then
 // fails inside the operator, so SFINAE would not filter them.
@@ -229,8 +229,13 @@ template <typename Op, typename L, typename R> std::string refusal() {
     if constexpr (std::is_same_v<L, registry::tensor_expr>) {
       return head + "expects a scalar or tensor-to-scalar base; got a tensor";
     } else if constexpr (std::is_same_v<R, registry::tensor_expr>) {
-      return head + "expects a scalar or tensor-to-scalar exponent; "
-                    "got a tensor";
+      if constexpr (std::is_same_v<L, registry::scalar_expr>) {
+        return head + "with a scalar base expects a scalar exponent; "
+                      "got a tensor";
+      } else {
+        return head + "expects a scalar or tensor-to-scalar exponent; "
+                      "got a tensor";
+      }
     } else {
       return head + "with a scalar base expects a scalar exponent; got "
                     "tensor-to-scalar";

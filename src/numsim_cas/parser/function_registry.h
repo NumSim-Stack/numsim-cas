@@ -441,8 +441,6 @@ function_registry() {
     // ─── Scalar binary ─────────────────────────────────────────
     auto const pow_fn = [](auto a, auto b) { return pow(a, b); };
     m.emplace("pow", binary_entry<scalar_expr, scalar_expr>(pow_fn));
-    m.emplace("pow", binary_entry<t2s_expr, scalar_expr>(pow_fn));
-    m.emplace("pow", binary_entry<t2s_expr, t2s_expr>(pow_fn));
     m.emplace("lt", binary_entry<scalar_expr, scalar_expr>(
                         [](auto a, auto b) { return lt(a, b); }));
     m.emplace("le", binary_entry<scalar_expr, scalar_expr>(
@@ -462,6 +460,10 @@ function_registry() {
     m.emplace("smoothed_macauley",
               binary_entry<scalar_expr, scalar_expr>(
                   [](auto e, auto eps) { return smoothed_macauley(e, eps); }));
+
+    // ─── Power of a tensor-to-scalar base ──────────────────────
+    m.emplace("pow", binary_entry<t2s_expr, scalar_expr>(pow_fn));
+    m.emplace("pow", binary_entry<t2s_expr, t2s_expr>(pow_fn));
 
     // ─── Scalar unary (piecewise / constitutive) ───────────────
     m.emplace("macauley_plus",

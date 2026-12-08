@@ -166,9 +166,10 @@ exponent. Tensor bases and tensor exponents are refused:
 
 Notable exclusions: `tensor * tensor` (use `inner_product` /
 `dot_product` explicitly), `tensor * t2s` / `t2s * tensor` (no
-auto-coercion in either direction), `tensor / t2s`, `scalar / tensor`. The plan
-originally listed broader coverage; the implementation narrowed
-to what `tag_invoke` overloads exist in the codebase today.
+auto-coercion in either direction), `tensor / t2s`, `scalar / tensor` and
+`tensor ^ scalar`. The library has operators for some of these pairs; the
+parser refuses them deliberately and accepts only the pairs in the tables
+above.
 
 ## Function Registry
 
