@@ -1,5 +1,7 @@
 #include <numsim_cas/core/scalar_number.h>
 
+#include <array>
+#include <charconv>
 #include <cmath>
 #include <limits>
 #include <ostream>
@@ -321,6 +323,17 @@ std::ostream &operator<<(std::ostream &os, scalar_number const &a) {
         using T = std::decay_t<decltype(val)>;
         if constexpr (is_rat_v<T>) {
           os << val.num << "/" << val.den;
+        } else if constexpr (std::is_same_v<T, double>) {
+          // large whole doubles need their shortest round-trip form; the
+          // stream default keeps six digits
+          if (std::isfinite(val) && std::abs(val) >= 0x1p53) {
+            std::array<char, 40> buf;
+            auto const res =
+                std::to_chars(buf.data(), buf.data() + buf.size(), val);
+            os.write(buf.data(), res.ptr - buf.data());
+          } else {
+            os << val;
+          }
         } else {
           os << val;
         }
