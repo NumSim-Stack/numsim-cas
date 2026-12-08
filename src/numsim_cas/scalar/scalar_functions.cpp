@@ -2,6 +2,9 @@
 #include <numsim_cas/scalar/scalar_functions.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 
+#include <cmath>
+#include <limits>
+
 namespace numsim::cas {
 
 bool is_scalar_constant(
@@ -42,8 +45,11 @@ try_int_constant(expression_holder<scalar_expression> const &e) {
 
   if (is_same<scalar_negative>(e)) {
     auto const &inner = e.template get<scalar_negative>().expr();
-    if (auto v = try_int_constant(inner))
+    if (auto v = try_int_constant(inner)) {
+      if (*v == std::numeric_limits<long long>::min())
+        return std::nullopt;
       return -(*v);
+    }
     return std::nullopt;
   }
 
@@ -61,11 +67,14 @@ try_int_constant(expression_holder<scalar_expression> const &e) {
           out = static_cast<long long>(x);
           ok = true;
         } else if constexpr (std::is_floating_point_v<X>) {
-          // accept only exact integers (no eps)
-          auto r = std::llround(x);
-          if (static_cast<X>(r) == x) {
-            out = r;
-            ok = true;
+          // exact integers inside the long long range only; llround is
+          // unspecified outside it
+          if (std::isfinite(x) && x >= -0x1p63 && x < 0x1p63) {
+            auto r = std::llround(x);
+            if (static_cast<X>(r) == x) {
+              out = r;
+              ok = true;
+            }
           }
         } else {
           ok = false; // complex etc.
