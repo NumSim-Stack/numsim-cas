@@ -303,11 +303,11 @@ public:
     auto const &indices_temp = visitable.indices();
     if (indices_temp == sequence{2, 1}) {
       m_out << "trans(";
-      apply(visitable.expr(), m_parent_precedence);
+      apply(visitable.expr());
       m_out << ")";
     } else {
       m_out << "permute_indices(";
-      apply(visitable.expr(), m_parent_precedence);
+      apply(visitable.expr());
       m_out << ", ";
       m_out << visitable.indices();
       m_out << ")";
@@ -528,9 +528,9 @@ public:
 
   void operator()(tensor_pow const &visitable) override {
     m_out << "pow(";
-    apply(visitable.expr_lhs(), m_parent_precedence);
+    apply(visitable.expr_lhs());
     m_out << ",";
-    apply(visitable.expr_rhs(), m_parent_precedence);
+    apply(visitable.expr_rhs());
     m_out << ")";
   }
 

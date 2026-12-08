@@ -167,6 +167,34 @@ TEST(TensorPrinterAudit, TensorToScalarWithTensorMul) {
   EXPECT_NE(s.find("*"), std::string::npos) << "got: " << s;
 }
 
+TEST(TensorPrinter, NegativeExponentPrintsAsWrittenInsideProducts) {
+  auto C = make_expression<tensor>("C", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto x = make_expression<scalar>("x");
+  EXPECT_EQ(print(B * pow(C, -1)), "B*pow(C,-1)");
+  EXPECT_EQ(print(2 * pow(C, -1)), "2*pow(C,-1)");
+  EXPECT_EQ(print((1 + x) * pow(C, -1)), "(1+x)*pow(C,-1)");
+  EXPECT_EQ(print(B * pow(C, -3)), "B*pow(C,-3)");
+}
+
+TEST(TensorPrinter, PowExponentIsPrintedWithoutOuterPrecedence) {
+  auto C = make_expression<tensor>("C", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto x = make_expression<scalar>("x");
+  EXPECT_EQ(print(B * pow(C, -x)), "B*pow(C,-x)");
+  EXPECT_EQ(print(B * pow(C, x + 1)), "B*pow(C,1+x)");
+  EXPECT_EQ(print(B * pow(C, -2 * x)), "B*pow(C,-2*x)");
+}
+
+TEST(TensorPrinter, FunctionArgumentsAreNotParenthesisedByTheParent) {
+  auto C = make_expression<tensor>("C", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  EXPECT_EQ(print(C * trans(B + C)), "C*trans(B+C)");
+  EXPECT_EQ(print(2 * trans(B + C)), "2*trans(B+C)");
+  EXPECT_EQ(print(C * permute_indices(B + C, sequence{1, 2})),
+            "C*permute_indices(B+C, {1, 2})");
+}
+
 } // namespace numsim::cas
 
 #endif // TENSORPRINTERTEST_H
