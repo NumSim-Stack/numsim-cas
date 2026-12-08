@@ -2224,6 +2224,135 @@ TEST(ParserFunctions, SpectralConstructionErrorsPropagate) {
       invalid_expression_error); // index out of range
 }
 
+// ─── Powers of tensor-to-scalar expressions ────────────────────────
+
+namespace t2s_pow_detail {
+using scalar_h = expression_holder<scalar_expression>;
+inline scalar_h num(long long v) { return make_expression<scalar_constant>(v); }
+inline scalar_h minus_third() { return num(-1) / num(3); }
+} // namespace t2s_pow_detail
+
+TEST(ParserT2sPow, NeoHookeanInvariantForm) {
+  using namespace t2s_pow_detail;
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto Id = make_expression<identity_tensor>(std::size_t{3}, std::size_t{2});
+  auto mu = syms.get_or_declare_scalar("mu");
+  auto parsed = parse_t2s(
+      "0.5*mu*(trace(C)*det(C)^(-1/3) - trace(identity_tensor(3, 2)))", syms);
+  auto expected = scalar_h{make_expression<scalar_constant>(0.5)} * mu *
+                  (trace(C) * pow(det(C), minus_third()) - trace(Id));
+  EXPECT_TRUE(*parsed == *expected);
+  EXPECT_SAME_PRINT(parsed, expected);
+}
+
+TEST(ParserT2sPow, PolynomialInInvariant) {
+  using namespace t2s_pow_detail;
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto Id = make_expression<identity_tensor>(std::size_t{3}, std::size_t{2});
+  auto c1 = syms.get_or_declare_scalar("c1");
+  auto c2 = syms.get_or_declare_scalar("c2");
+  auto parsed = parse_t2s("c1*(trace(C) - trace(identity_tensor(3, 2))) + "
+                          "c2*(trace(C) - trace(identity_tensor(3, 2)))^2",
+                          syms);
+  auto I1m3 = trace(C) - trace(Id);
+  auto expected = c1 * I1m3 + c2 * pow(I1m3, 2);
+  EXPECT_TRUE(*parsed == *expected);
+}
+
+TEST(ParserT2sPow, FunctionFormMatchesOperator) {
+  using namespace t2s_pow_detail;
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto f = parse_t2s("pow(det(C), -1/3)", syms);
+  auto o = parse_t2s("det(C)^(-1/3)", syms);
+  EXPECT_TRUE(*f == *pow(det(C), minus_third()));
+  EXPECT_TRUE(*f == *o);
+}
+
+TEST(ParserT2sPow, T2sExponent) {
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto op = parse_t2s("det(C)^trace(C)", syms);
+  auto fn = parse_t2s("pow(det(C), trace(C))", syms);
+  EXPECT_TRUE(*op == *pow(det(C), trace(C)));
+  EXPECT_TRUE(*fn == *op);
+}
+
+TEST(ParserT2sPow, DerivativeMatchesCppBuiltEnergy) {
+  using namespace t2s_pow_detail;
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto Id = make_expression<identity_tensor>(std::size_t{3}, std::size_t{2});
+  auto mu = syms.get_or_declare_scalar("mu");
+  auto c1 = syms.get_or_declare_scalar("c1");
+  auto c2 = syms.get_or_declare_scalar("c2");
+  auto W1 = parse_t2s(
+      "0.5*mu*(trace(C)*det(C)^(-1/3) - trace(identity_tensor(3, 2)))", syms);
+  auto E1 = scalar_h{make_expression<scalar_constant>(0.5)} * mu *
+            (trace(C) * pow(det(C), minus_third()) - trace(Id));
+  EXPECT_SAME_PRINT(diff(W1, C), diff(E1, C));
+  auto W2 = parse_t2s("c1*(trace(C) - trace(identity_tensor(3, 2))) + "
+                      "c2*(trace(C) - trace(identity_tensor(3, 2)))^2",
+                      syms);
+  auto I1m3 = trace(C) - trace(Id);
+  auto E2 = c1 * I1m3 + c2 * pow(I1m3, 2);
+  EXPECT_SAME_PRINT(diff(W2, C), diff(E2, C));
+}
+
+TEST(ParserT2sPow, PrintedFormRoundTrips) {
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto e = pow(det(C), norm(C));
+  auto back = parse_t2s(numsim::cas::to_string(e), syms);
+  EXPECT_TRUE(*back == *e);
+  auto e2 = parse_t2s("det(C)^(-1/3)", syms);
+  auto back2 = parse_t2s(numsim::cas::to_string(e2), syms);
+  EXPECT_TRUE(*back2 == *e2);
+}
+
+TEST(ParserT2sPow, PrecedenceMatchesScalar) {
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto I = trace(C);
+  // right associative, unary minus binds looser than ^
+  EXPECT_TRUE(*parse_t2s("trace(C)^2^3", syms) ==
+              *pow(I, pow(make_expression<scalar_constant>(2),
+                          make_expression<scalar_constant>(3))));
+  EXPECT_TRUE(*parse_t2s("-trace(C)^2", syms) == *(-pow(I, 2)));
+  EXPECT_TRUE(*parse_t2s("2*trace(C)^2", syms) ==
+              *(make_expression<scalar_constant>(2) * pow(I, 2)));
+  using namespace t2s_pow_detail;
+  EXPECT_TRUE(*parse_t2s("trace(C)^-2", syms) == *pow(I, -num(2)));
+}
+
+TEST(ParserT2sPow, RefusesTensorOperands) {
+  symbol_table syms;
+  syms.get_or_declare_tensor("C", 2, 3);
+  try {
+    [[maybe_unused]] auto e = parse("C^2", syms);
+    FAIL() << "tensor base must be refused";
+  } catch (type_mismatch_error const &e) {
+    EXPECT_NE(std::string(e.what()).find("base"), std::string::npos);
+  }
+  try {
+    [[maybe_unused]] auto e = parse("trace(C)^C", syms);
+    FAIL() << "tensor exponent must be refused";
+  } catch (type_mismatch_error const &e) {
+    EXPECT_NE(std::string(e.what()).find("exponent"), std::string::npos);
+  }
+  EXPECT_THROW(
+      { [[maybe_unused]] auto e = parse("pow(trace(C), C)", syms); },
+      type_mismatch_error);
+  EXPECT_THROW(
+      { [[maybe_unused]] auto e = parse("pow(C, 2)", syms); },
+      type_mismatch_error);
+  EXPECT_THROW(
+      { [[maybe_unused]] auto e = parse("2^trace(C)", syms); },
+      type_mismatch_error);
+}
+
 } // namespace numsim::cas::parser_test
 
 // #355 — deeply nested input must raise parse_error, not overflow the

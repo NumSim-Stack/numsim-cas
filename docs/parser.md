@@ -169,6 +169,7 @@ Functions are dispatched through a static table in
 |-------|-----------|-----------|
 | Scalar unary | `sin` `cos` `tan` `asin` `acos` `atan` `sinh` `cosh` `tanh` `asinh` `acosh` `atanh` `exp` `log` `log10` `sqrt` `abs` `sign` `macauley_plus` `macauley_minus` `heaviside` | scalar → scalar |
 | Scalar binary | `pow` `lt` `le` `gt` `ge` `eq` `ne` `max` `min` `smoothed_macauley` | (scalar, scalar) → scalar |
+| Power of t2s | `pow` | (t2s, scalar) or (t2s, t2s) → t2s; `a^b` accepts the same pairs |
 | Scalar ternary | `if_then_else` | (scalar, scalar, scalar) → scalar |
 | Tensor → tensor | `trans` `inv` `sym` `dev` `vol` `skew` | tensor → tensor |
 | Tensor → tensor (binary) | `otimes` (alias: `outer_product`) | (tensor, tensor) → tensor |

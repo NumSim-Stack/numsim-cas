@@ -148,6 +148,17 @@ inline function_entry scalar_binary(auto fn) {
             return fn(std::move(l), std::move(r));
           }};
 }
+// pow with a t2s base; the exponent is a scalar or a t2s expression.
+template <typename Exponent> inline function_entry t2s_pow_entry() {
+  constexpr auto k = std::is_same_v<Exponent, scalar_expr>
+                         ? arg_kind::scalar
+                         : arg_kind::tensor_to_scalar;
+  return {{arg_kind::tensor_to_scalar, k}, [](arg_vec a) -> parsed_expression {
+            auto &l = std::get<t2s_expr>(a[0]);
+            auto &r = std::get<Exponent>(a[1]);
+            return pow(std::move(l), std::move(r));
+          }};
+}
 inline function_entry scalar_ternary(auto fn) {
   return {{arg_kind::scalar, arg_kind::scalar, arg_kind::scalar},
           [fn = std::move(fn)](arg_vec a) -> parsed_expression {
@@ -423,6 +434,8 @@ function_registry() {
 
     // ─── Scalar binary ─────────────────────────────────────────
     m.emplace("pow", scalar_binary([](auto a, auto b) { return pow(a, b); }));
+    m.emplace("pow", detail::t2s_pow_entry<scalar_expr>());
+    m.emplace("pow", detail::t2s_pow_entry<t2s_expr>());
     m.emplace("lt", scalar_binary([](auto a, auto b) { return lt(a, b); }));
     m.emplace("le", scalar_binary([](auto a, auto b) { return le(a, b); }));
     m.emplace("gt", scalar_binary([](auto a, auto b) { return gt(a, b); }));

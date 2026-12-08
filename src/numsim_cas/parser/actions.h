@@ -382,6 +382,58 @@ template <> struct action<grammar::add_tail_minus> {
   }
 };
 
+// Power: scalar^scalar, t2s^scalar and t2s^t2s. Tensor bases and tensor
+// exponents are refused with a message naming the offending side.
+inline void apply_power(parser_state &state, std::size_t pos) {
+  if (state.values.size() < 2) {
+    throw syntax_error("operator missing left or right operand", pos,
+                       state.source);
+  }
+  auto rhs = std::move(state.values.back());
+  state.values.pop_back();
+  auto lhs = std::move(state.values.back());
+  state.values.pop_back();
+  using scalar_h = expression_holder<scalar_expression>;
+  using t2s_h = expression_holder<tensor_to_scalar_expression>;
+  if (std::holds_alternative<registry::index_list_value>(lhs) ||
+      std::holds_alternative<registry::index_list_value>(rhs)) {
+    throw type_mismatch_error("operator '^' does not accept bracket-list "
+                              "arguments",
+                              pos, state.source);
+  }
+  if (!std::holds_alternative<scalar_h>(rhs) &&
+      !std::holds_alternative<t2s_h>(rhs)) {
+    throw type_mismatch_error("operator '^' expects a scalar or "
+                              "tensor-to-scalar exponent; got a tensor",
+                              pos, state.source);
+  }
+  if (std::holds_alternative<scalar_h>(lhs)) {
+    if (!std::holds_alternative<scalar_h>(rhs)) {
+      throw type_mismatch_error("operator '^' with a scalar base expects a "
+                                "scalar exponent; got tensor-to-scalar",
+                                pos, state.source);
+    }
+    state.values.emplace_back(
+        pow(std::get<scalar_h>(lhs), std::get<scalar_h>(rhs)));
+    return;
+  }
+  if (auto *base = std::get_if<t2s_h>(&lhs)) {
+    std::visit(
+        [&](auto &exponent) {
+          using E = std::decay_t<decltype(exponent)>;
+          if constexpr (std::is_same_v<E, scalar_h> ||
+                        std::is_same_v<E, t2s_h>) {
+            state.values.emplace_back(pow(*base, exponent));
+          }
+        },
+        rhs);
+    return;
+  }
+  throw type_mismatch_error("operator '^' expects a scalar or "
+                            "tensor-to-scalar base; got a tensor",
+                            pos, state.source);
+}
+
 // ─── Power (right-associative) ────────────────────────────────────
 // `power_tail` matches `^ <unary>` where the inner rule recurses
 // — by the time this action fires, the exponent has fully reduced
@@ -389,8 +441,7 @@ template <> struct action<grammar::add_tail_minus> {
 template <> struct action<grammar::power_tail> {
   template <typename Input>
   static void apply(Input const &in, parser_state &state) {
-    combine_scalar_only(state, in.position().byte,
-                        [](auto &&a, auto &&b) { return pow(a, b); });
+    apply_power(state, in.position().byte);
   }
 };
 
