@@ -107,6 +107,9 @@ class scalar_sqrt;
 class scalar_log;
 class scalar_ln;
 class scalar_exp;
+class scalar_sinh;
+class scalar_cosh;
+class scalar_tanh;
 class scalar_sign;
 class scalar_abs;
 

@@ -32,6 +32,9 @@ public:
   void operator()(scalar_cos const &) override;
   void operator()(scalar_tan const &) override;
   void operator()(scalar_exp const &) override;
+  void operator()(scalar_sinh const &) override;
+  void operator()(scalar_cosh const &) override;
+  void operator()(scalar_tanh const &) override;
   void operator()(scalar_log const &) override;
   void operator()(scalar_sqrt const &) override;
   void operator()(scalar_abs const &) override;

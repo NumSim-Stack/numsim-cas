@@ -179,6 +179,21 @@ template<typename Stream>
   print_unary("exp", visitable);
 }
 
+template <typename Stream>
+void scalar_printer<Stream>::operator()(scalar_sinh const &visitable) {
+  print_unary("sinh", visitable);
+}
+
+template <typename Stream>
+void scalar_printer<Stream>::operator()(scalar_cosh const &visitable) {
+  print_unary("cosh", visitable);
+}
+
+template <typename Stream>
+void scalar_printer<Stream>::operator()(scalar_tanh const &visitable) {
+  print_unary("tanh", visitable);
+}
+
 template<typename Stream>
   void scalar_printer<Stream>::operator()(scalar_sign const &visitable/*,
                    [[maybe_unused]] Precedence parent_precedence*/) {

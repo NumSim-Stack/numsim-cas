@@ -40,17 +40,23 @@ public:
 
   auto const &value() const noexcept { return m_value; }
 
+  // Exact numbers and doubles are never equal: 2 != 2.0, 1/2 != 0.5.
   friend inline bool operator==(scalar_constant const &a,
                                 scalar_constant const &b) {
-    return a.value() == b.value();
+    return is_exact(a.value()) == is_exact(b.value()) && a.value() == b.value();
   }
   friend inline bool operator!=(scalar_constant const &a,
                                 scalar_constant const &b) {
     return !(a == b);
   }
+  // By value; equal values by kind, exact first, so < agrees with ==.
   friend inline bool operator<(scalar_constant const &a,
                                scalar_constant const &b) {
-    return a.value() < b.value();
+    if (a.value() < b.value())
+      return true;
+    if (b.value() < a.value())
+      return false;
+    return is_exact(a.value()) && !is_exact(b.value());
   }
   friend inline bool operator>(scalar_constant const &a,
                                scalar_constant const &b) {

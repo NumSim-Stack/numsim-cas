@@ -35,6 +35,9 @@ public:
   void operator()(scalar_asin const &) override;
   void operator()(scalar_acos const &) override;
   void operator()(scalar_atan const &) override;
+  void operator()(scalar_sinh const &) override;
+  void operator()(scalar_cosh const &) override;
+  void operator()(scalar_tanh const &) override;
   void operator()(scalar_named_expression const &) override;
 
   // ─── Comparison nodes (#136) — evaluate to 0/1 (Real) ──────────────

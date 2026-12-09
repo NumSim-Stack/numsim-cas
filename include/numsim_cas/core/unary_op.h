@@ -57,6 +57,14 @@ protected:
     }
   }
 
+  [[nodiscard]] std::size_t compute_value_hash() const override {
+    std::size_t seed = this->hash_value();
+    if (m_expr.is_valid()) {
+      hash_combine(seed, m_expr.get().value_hash());
+    }
+    return seed;
+  }
+
   expr_holder_t m_expr;
 };
 
@@ -94,6 +102,18 @@ template <typename BaseLHS, typename ExprBaseLHS, typename BaseRHS,
 bool operator!=(unary_op<BaseLHS, ExprBaseLHS> const &lhs,
                 unary_op<BaseRHS, ExprBaseRHS> const &rhs) {
   return !(lhs == rhs);
+}
+
+// like_term_of of a negation node: -(u) is a like term of -(v) when u is one
+// of v, so -(2*x) and -(3*x) meet in a sum.
+template <typename Negation>
+[[nodiscard]] bool negation_like_term_of(Negation const &self,
+                                         expression const &rhs) {
+  if (self.hash_value() != rhs.hash_value())
+    return false;
+  auto const *other = dynamic_cast<Negation const *>(&rhs);
+  return other != nullptr &&
+         self.expr().get().like_term_of(other->expr().get());
 }
 
 } // namespace numsim::cas

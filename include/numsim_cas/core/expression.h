@@ -72,6 +72,17 @@ public:
    */
   hash_type const &hash_value() const;
 
+  /**
+   * @brief Hash of the value of the expression: unlike hash_value() it counts
+   * the coefficients of sums and products, so 2*x and 3*x differ.
+   *
+   * Expressions that are == have equal value hashes. Cached like hash_value();
+   * a node that changes in place drops its cache. A cached hash does not
+   * follow a later in-place change of a node below it: change a copy, not a
+   * node that is already an operand.
+   */
+  [[nodiscard]] hash_type value_hash() const;
+
   [[nodiscard]] virtual type_id id() const noexcept = 0;
 
   /**
@@ -110,10 +121,19 @@ protected:
 
   virtual void update_hash_value() const = 0;
 
+  /// value_hash() of this node; hash_value() holds all of a leaf's payload.
+  [[nodiscard]] virtual hash_type compute_value_hash() const {
+    return hash_value();
+  }
+  /// For a node that changes in place: its cached value hash is stale.
+  void invalidate_value_hash() const noexcept { m_value_hash = 0; }
+
   numeric_assumption_manager m_assumption{};
-  // NOTE: lazy hash caching is not thread-safe. If multithreading is
-  // introduced, protect update_hash_value() with synchronization.
+  // NOTE: lazy hash caching (both caches) is not thread-safe. If
+  // multithreading is introduced, protect both with synchronization.
   mutable hash_type m_hash_value{0};
+  // Not copied: copies are what simplifiers mutate.
+  mutable hash_type m_value_hash{0};
 };
 
 } // namespace numsim::cas

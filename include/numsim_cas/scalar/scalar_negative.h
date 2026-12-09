@@ -16,6 +16,10 @@ public:
       : base(std::move(static_cast<base &&>(data))) {}
   scalar_negative(scalar_negative const &data)
       : base(static_cast<base const &>(data)) {}
+  [[nodiscard]] bool like_term_of(expression const &rhs) const override {
+    return negation_like_term_of(*this, rhs);
+  }
+
   scalar_negative() = delete;
   ~scalar_negative() override = default;
   const scalar_negative &operator=(scalar_negative &&) = delete;

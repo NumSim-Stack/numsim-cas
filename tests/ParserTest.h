@@ -12,6 +12,8 @@
 #ifdef NUMSIM_CAS_PARSER_ENABLED
 
 #include <gtest/gtest.h>
+#include <iomanip>
+#include <sstream>
 
 #include "cas_test_helpers.h"
 
@@ -293,6 +295,35 @@ TEST(ParserGrammar, IntegerLiteralEvaluatesToValue) {
 TEST(ParserGrammar, DecimalLiteralEvaluatesToValue) {
   symbol_table syms;
   EXPECT_DOUBLE_EQ(eval_scalar(parse_scalar("3.14", syms), syms), 3.14);
+}
+
+// #516 — exponent notation, as operator<< writes it at precision 17.
+TEST(ParserGrammar, ExponentLiteralEvaluatesToValue) {
+  symbol_table syms;
+  EXPECT_EQ(eval_scalar(parse_scalar("2.7182818284590448e-07", syms), syms),
+            2.7182818284590448e-07);
+  EXPECT_EQ(eval_scalar(parse_scalar("6.02214076e+23", syms), syms),
+            6.02214076e+23);
+  EXPECT_EQ(eval_scalar(parse_scalar("1e5", syms), syms), 1e5);
+  EXPECT_EQ(eval_scalar(parse_scalar("2.5E3", syms), syms), 2500.0);
+  EXPECT_EQ(eval_scalar(parse_scalar("3.e-2*x", syms), syms, {{"x", 2.0}}),
+            0.06);
+}
+
+TEST(ParserGrammar, PrintedExpressionWithTinyConstantRoundTrips) {
+  symbol_table syms;
+  auto x = syms.get_or_declare_scalar("x");
+  auto e = make_scalar_constant(2.718281828459045e-7) * x +
+           make_scalar_constant(6.02214076e23);
+  std::ostringstream os;
+  os << std::setprecision(17) << e;
+  EXPECT_EQ(parse_scalar(os.str(), syms), e) << os.str();
+}
+
+TEST(ParserGrammar, ExponentNeedsDigits) {
+  symbol_table syms;
+  EXPECT_ANY_THROW((void)parse_scalar("2e", syms));
+  EXPECT_ANY_THROW((void)parse_scalar("2e+", syms));
 }
 
 TEST(ParserGrammar, IdentifierResolvesToScalarVariable) {

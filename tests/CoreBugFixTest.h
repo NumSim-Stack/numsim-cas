@@ -1227,13 +1227,14 @@ TEST(NAryCoeffEquality, HalfCoefficientsMerge) {
 
 // Review findings on #339 (PR #386): ordering/equality consistency, zero
 // children, reverse-direction like-term probe, stale cached hashes.
-TEST(NAryCoeffEquality, IntAndDoubleCoefficientSpellingsAreEquivalent) {
+// Int and double coefficients differ (#526); < must agree with ==, and the
+// like terms still cancel.
+TEST(NAryCoeffEquality, IntAndDoubleCoefficientsDifferConsistently) {
   auto [x, y] = make_scalar_variable("x", "y");
   auto a = (x + y) + x; // int-coefficient 2*x
   auto c = 2.0 * x + y; // double-coefficient 2*x
-  EXPECT_TRUE(*a == *c);
-  EXPECT_FALSE(*a < *c); // < equivalence must match ==
-  EXPECT_FALSE(*c < *a);
+  EXPECT_FALSE(*a == *c);
+  EXPECT_NE(*a < *c, *c < *a); // ordered one way, as unequal
   EXPECT_EQ(to_string(a - c), "0");
 }
 
@@ -1259,8 +1260,8 @@ TEST(NAryCoeffEquality, MutatedCopyDropsStaleCachedHash) {
   auto a = x + y;
   (void)a.get().hash_value(); // force the cache before merging
   auto b = a + x;             // 2*x+y built by mutating a copy of a
-  EXPECT_TRUE(*b == *(2.0 * x + y));
-  EXPECT_EQ(to_string(sin(b) - sin(2.0 * x + y)), "0");
+  EXPECT_TRUE(*b == *(2 * x + y));
+  EXPECT_EQ(to_string(sin(b) - sin(2 * x + y)), "0");
 }
 
 // Round-2 review on #339/#340: remaining stale-hash/collapse holes in the
@@ -1289,7 +1290,7 @@ TEST(RoundTwoReview, PowAddFallbackMerges) {
   auto [x, y] = make_scalar_variable("x", "y");
   expression_holder<scalar_expression> e;
   EXPECT_NO_THROW(e = (pow(x, 2.0) + y) + pow(x, 2.0));
-  EXPECT_TRUE(*e == *(2.0 * pow(x, 2.0) + y));
+  EXPECT_TRUE(*e == *(2 * pow(x, 2.0) + y));
 }
 
 TEST(RoundTwoReview, MulCoefficientDefaultIsOne) {
@@ -1654,7 +1655,7 @@ TEST(RoundSixReview, T2sSubWrapperMergeFoldsToCoeff) {
   auto w = [](auto e) {
     return make_expression<tensor_to_scalar_scalar_wrapper>(e);
   };
-  auto c2 = make_expression<scalar_constant>(2);
+  auto c2 = make_expression<scalar_constant>(2.0);
   auto e1 = (trace(A) + w(a + 3.0)) - w(a + 1.0);
   auto e2 = trace(A) + w(c2);
   auto e3 = (trace(A) + w(a + 3.0)) + (-w(a + 1.0));
@@ -1710,7 +1711,7 @@ TEST(RoundSevenReview, AddCancelsAgainstNegativeChild) {
     return make_expression<tensor_to_scalar_scalar_wrapper>(ex);
   };
   auto f = (trace(A) + w(a + 3.0)) + w(1.0 - a);
-  auto c4 = make_expression<scalar_constant>(4);
+  auto c4 = make_expression<scalar_constant>(4.0);
   EXPECT_TRUE(*f == *(trace(A) + w(c4))) << to_string(f);
 }
 
@@ -1857,7 +1858,7 @@ TEST(RoundElevenReview, TensorAddRhsFlattens) {
   EXPECT_TRUE(*((-C) + (A + B)) == *((A + B) - C));
   EXPECT_TRUE(is_same<tensor_zero>((A + (B + C)) - (A + B + C)));
   auto e = (A + (B + C)) + B;
-  EXPECT_TRUE(*e == *(A + 2.0 * B + C)) << to_string(e);
+  EXPECT_TRUE(*e == *(A + 2 * B + C)) << to_string(e);
 }
 
 // #344 — pow simplifier applied division-style rules to pow(a, -b) and
@@ -1938,8 +1939,6 @@ TEST(MulDuplicateFactor, FunctionFactorIntoProduct) {
   EXPECT_NO_THROW(e2 = log(x) * (log(x) * y));
   EXPECT_NEAR(ev.apply(e2), std::log(2.0) * std::log(2.0) * 3.0, 1e-15);
 
-  // sin(x) and pow(sin(x),2) are distinct exact keys, so the product keeps
-  // both factors (value-correct; pow-base folding is epic #379's scope)
   expression_holder<scalar_expression> e3;
   EXPECT_NO_THROW(e3 = sin(x) * (pow(sin(x), 2.0) * y));
   EXPECT_NEAR(ev.apply(e3), std::pow(std::sin(2.0), 3.0) * 3.0, 1e-12);
@@ -1960,6 +1959,38 @@ TEST(MulDuplicateFactor, MirroredOrdersFold) {
   EXPECT_NEAR(ev.apply(b), std::sin(2.0) * std::sin(2.0) * 15.0, 1e-14);
   EXPECT_NO_THROW(c = (sin(x) * y) * (sin(x) * y));
   EXPECT_NEAR(ev.apply(c), std::pow(std::sin(2.0) * 3.0, 2.0), 1e-13);
+}
+
+// #514 — a factor multiplied into a product combines with the factor of the
+// same base, f or pow(f,k), so a product holds one factor per base.
+TEST(MulDuplicateFactor, FactorMergesWithPowOfSameBase) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  scalar_evaluator<double> ev;
+  ev.set(x, 2.0);
+  ev.set(y, 3.0);
+
+  expression_holder<scalar_expression> g, gx, xg;
+  EXPECT_NO_THROW(g = x * (sin(x) * pow(x, 2)));
+  EXPECT_EQ(g, pow(x, 3) * sin(x));
+  EXPECT_NO_THROW(gx = g * x);
+  EXPECT_NO_THROW(xg = x * g);
+  EXPECT_EQ(gx, pow(x, 4) * sin(x));
+  EXPECT_EQ(xg, gx);
+  EXPECT_NEAR(ev.apply(gx), 16.0 * std::sin(2.0), 1e-13);
+
+  EXPECT_EQ(sin(x) * pow(sin(x), 2), pow(sin(x), 3));
+  EXPECT_EQ(pow(sin(x), 2) * sin(x), pow(sin(x), 3));
+  EXPECT_EQ(abs(x) * (y * pow(abs(x), 6)), pow(abs(x), 7) * y);
+  EXPECT_EQ((y * pow(abs(x), 6)) * abs(x), pow(abs(x), 7) * y);
+  EXPECT_EQ(sin(x) * (pow(sin(x), 2) * y), pow(sin(x), 3) * y);
+}
+
+// #514 — a factor that cancels against its pow leaves the rest of the product.
+TEST(MulDuplicateFactor, CancellingFactorLeavesTheRest) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  EXPECT_EQ(x * (y * pow(x, -1)), y);
+  EXPECT_EQ(sin(x) * (y * pow(sin(x), -1)), y);
+  EXPECT_EQ(sin(x) * (2.5 * y * pow(sin(x), -1)), 2.5 * y);
 }
 
 // #345 — pow distributes/merges over products only for integer exponents.
@@ -2138,17 +2169,17 @@ TEST(ScalarNumberOrdering, NaNSortsLast) {
   EXPECT_FALSE(numeric_less(nan, two));
 }
 
-// Constants spelled differently are one key in an ordered container.
-TEST(ScalarNumberOrdering, ConstantSpellingsAreOneKey) {
+// An int and a double of equal value are two keys in an ordered container,
+// consistently with == (#526).
+TEST(ScalarNumberOrdering, ConstantKindsAreTwoKeys) {
   auto ci = make_expression<scalar_constant>(std::int64_t{2});
   auto cd = make_expression<scalar_constant>(2.0);
-  EXPECT_TRUE(*ci == *cd);
-  EXPECT_FALSE(*ci < *cd);
-  EXPECT_FALSE(*cd < *ci);
+  EXPECT_FALSE(*ci == *cd);
+  EXPECT_NE(*ci < *cd, *cd < *ci);
   std::set<expression_holder<scalar_expression>> keys;
   keys.insert(ci);
   keys.insert(cd);
-  EXPECT_EQ(keys.size(), 1u);
+  EXPECT_EQ(keys.size(), 2u);
 }
 
 // #361 — hash_combine(double) hashed via static_cast<size_t>: UB for
@@ -2164,10 +2195,12 @@ TEST(HashCombineDouble, BitPatternNoTruncation) {
   EXPECT_EQ(d, e); // ±0 normalize together
 }
 
-TEST(HashCombineDouble, NumericallyEqualConstantsHashEqual) {
+// An exact number and a double are different constants (#526), so they
+// hash apart.
+TEST(HashCombineDouble, ExactAndDoubleConstantsHashApart) {
   auto ci = make_scalar_constant(2);
   auto cd = make_expression<scalar_constant>(2.0);
-  EXPECT_EQ(ci.get().hash_value(), cd.get().hash_value());
+  EXPECT_NE(ci.get().hash_value(), cd.get().hash_value());
   EXPECT_EQ(to_string(ci * cd), "4"); // folding across alternatives intact
   // fractional constants distinct
   auto h1 = make_expression<scalar_constant>(0.5);
@@ -2374,6 +2407,68 @@ TEST(RoundTwoReview, DoubleNegatedFractionalExponentRejected) {
   auto neg2 =
       make_expression<scalar_negative>(make_expression<scalar_constant>(2));
   EXPECT_NO_THROW((void)pow(X, std::move(neg2)));
+}
+
+// #517 — a sum minus a negation is the sum plus the negated term: a negative
+// constant folds into the coefficient.
+TEST(SumMinusNegativeConstant, FoldsIntoCoefficient) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  auto const s = x + exp(y);
+  EXPECT_EQ(s - make_scalar_constant(-2), s + make_scalar_constant(2));
+  EXPECT_EQ(s - make_scalar_constant(-2.5), s + make_scalar_constant(2.5));
+  EXPECT_EQ(s - (-make_scalar_constant(2)), s + make_scalar_constant(2));
+  EXPECT_EQ((1.5 + sin(x)) - make_scalar_constant(-2.7),
+            make_scalar_constant(4.2) + sin(x));
+  EXPECT_EQ((2 * x + 3) - make_scalar_constant(-2), 2 * x + 5);
+  EXPECT_EQ((x - 2) - make_scalar_constant(-2), x);
+  EXPECT_EQ(to_string(s - make_scalar_constant(-2)), "2+x+exp(y)");
+  // the same for a negation that is not a number
+  EXPECT_EQ(s - (-y), s + y);
+}
+
+namespace {
+template <typename AddT, typename Holder> bool has_nested_sum(Holder const &e) {
+  if (!is_same<AddT>(e))
+    return false;
+  for (auto const &[key, child] : e.template get<AddT>().symbol_map())
+    if (is_same<AddT>(child))
+      return true;
+  return false;
+}
+} // namespace
+
+// a - b where -b is a sum: the sum is flattened, not nested as one term.
+TEST(SubtractNegatedSum, ScalarSumIsFlattened) {
+  auto [x, y, z] = make_scalar_variable("x", "y", "z");
+  auto const c = [](int v) { return make_scalar_constant(v); };
+  EXPECT_EQ(x - (-(y + z)), x + y + z);
+  EXPECT_EQ(c(3) - (-(c(1) + z)), c(4) + z);
+  EXPECT_EQ(c(3) - (-(y + z)), c(3) + y + z);
+  EXPECT_EQ(x - (-(x + y)), c(2) * x + y);
+  EXPECT_TRUE(is_same<scalar_zero>(x - (-(y - x)) - y));
+  for (auto const &e : {x - (-(y + z)), c(3) - (-(c(1) + z)), c(3) - (-(y + z)),
+                        (x + y) - (-(c(1) + z))})
+    EXPECT_FALSE(has_nested_sum<scalar_add>(e)) << to_string(e);
+}
+
+TEST(SubtractNegatedSum, TensorToScalarSumIsFlattened) {
+  auto [X, Y, Z] =
+      make_tensor_variable(std::tuple{"X", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"Y", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"Z", std::size_t{3}, std::size_t{2}});
+  auto const e = trace(X) - (-(trace(Y) + trace(Z)));
+  EXPECT_EQ(e, trace(X) + trace(Y) + trace(Z));
+  EXPECT_FALSE(has_nested_sum<tensor_to_scalar_add>(e)) << to_string(e);
+}
+
+TEST(SubtractNegatedSum, TensorSumIsFlattened) {
+  auto [X, Y, Z] =
+      make_tensor_variable(std::tuple{"X", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"Y", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"Z", std::size_t{3}, std::size_t{2}});
+  auto e = X - (-(Y + Z));
+  EXPECT_EQ(e, X + Y + Z);
+  EXPECT_FALSE(has_nested_sum<tensor_add>(e)) << to_string(e);
 }
 
 } // namespace numsim::cas

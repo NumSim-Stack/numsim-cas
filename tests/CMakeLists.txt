@@ -35,6 +35,9 @@ add_numsim_cas_test(numsim_cas_test
     ScalarComparisonTest.h
     ScalarDifferentiationTest.h
     ScalarEvaluatorTest.h
+    ScalarProgramTest.h
+    ScalarHyperbolicTest.h
+    ScalarOperandsTest.h
     ScalarExpressionTest.h
     ScalarSubstitutionTest.h
     TensorAnnotationMatrixTest.h
@@ -50,6 +53,10 @@ add_numsim_cas_test(numsim_cas_test
     TensorToScalarMulOperatorTest.h
     TensorToScalarEvaluatorTest.h
     TensorToScalarExpressionTest.h
+    ValueHashTest.h
+    TensorLikeTermsTest.h
+    NegatedLikeTermsTest.h
+    NumberKindTest.h
     TensorToScalarSubstitutionTest.h
     ScalarLatexPrinterTest.h
     TensorLatexPrinterTest.h

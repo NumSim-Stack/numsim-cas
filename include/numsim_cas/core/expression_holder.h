@@ -212,4 +212,17 @@ bool operator!=(expression_holder<ExprBaseT> const &lhs,
 
 } // namespace numsim::cas
 
+// Hashes the value (coefficients included), consistent with operator==.
+template <typename ExprBaseT>
+struct std::hash<numsim::cas::expression_holder<ExprBaseT>> {
+  std::size_t
+  operator()(numsim::cas::expression_holder<ExprBaseT> const &expr) const {
+    if (!expr.is_valid()) {
+      throw numsim::cas::invalid_expression_error(
+          "std::hash<expression_holder>: hashing invalid (null) expression");
+    }
+    return expr.get().value_hash();
+  }
+};
+
 #endif // EXPRESSION_HOLDER_H
