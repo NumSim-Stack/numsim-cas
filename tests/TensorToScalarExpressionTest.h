@@ -1310,7 +1310,8 @@ TEST(T2sNumericConstant, OneRepresentationInAddCoefficients) {
 }
 
 namespace t2s_fold_detail {
-inline t2s_h t2s_const(double v) {
+// Keeps the kind of the number: an int is exact, a double stays a double.
+template <class T> inline t2s_h t2s_const(T v) {
   return domain_traits<tensor_to_scalar_expression>::from_scalar(
       make_scalar_constant(v));
 }
