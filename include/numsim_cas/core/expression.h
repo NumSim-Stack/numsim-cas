@@ -76,10 +76,10 @@ public:
    * @brief Hash of the value of the expression: unlike hash_value() it counts
    * the coefficients of sums and products, so 2*x and 3*x differ.
    *
-   * Expressions that are == have equal value hashes. Cached, except for nodes
-   * whose coefficient can change after construction (n-ary trees and vectors).
-   * Like hash_value(), a cached hash does not follow a later in-place change
-   * of a node below it: change a copy, not a node that is already an operand.
+   * Expressions that are == have equal value hashes. Cached like hash_value();
+   * a node that changes in place drops its cache. A cached hash does not
+   * follow a later in-place change of a node below it: change a copy, not a
+   * node that is already an operand.
    */
   [[nodiscard]] hash_type value_hash() const;
 
@@ -125,9 +125,8 @@ protected:
   [[nodiscard]] virtual hash_type compute_value_hash() const {
     return hash_value();
   }
-  /// Whether value_hash() may be cached: not for a node that is mutated in
-  /// place.
-  [[nodiscard]] virtual bool caches_value_hash() const noexcept { return true; }
+  /// For a node that changes in place: its cached value hash is stale.
+  void invalidate_value_hash() const noexcept { m_value_hash = 0; }
 
   numeric_assumption_manager m_assumption{};
   // NOTE: lazy hash caching (both caches) is not thread-safe. If
