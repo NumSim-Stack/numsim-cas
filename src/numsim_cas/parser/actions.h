@@ -92,9 +92,9 @@ struct parser_state {
 };
 
 // Helper: extract a scalar holder from a value-stack entry. Used by
-// the scalar-only operators (`^` and the comparisons). The stack
-// now holds `parser_value` which includes `index_list_value`; that
-// alternative is rejected here (operators can't take index lists).
+// the scalar-only comparison operators. The stack holds `parser_value`,
+// which includes `index_list_value`; that alternative is rejected here
+// (operators can't take index lists).
 inline expression_holder<scalar_expression> &
 require_scalar(registry::parser_value &v, std::size_t pos,
                std::string_view source) {
@@ -104,61 +104,8 @@ require_scalar(registry::parser_value &v, std::size_t pos,
                             pos, source);
 }
 
-// Same-domain combinator: lhs OP rhs only when both values are in
-// the SAME alternative AND that alternative is an expression
-// (not index_list_value). Used by +, -, and the comparison
-// operators.
-template <typename Op>
-void combine_same_domain(parser_state &state, std::size_t pos, Op &&op,
-                         char const *op_name) {
-  if (state.values.size() < 2) {
-    throw syntax_error("operator missing left or right operand", pos,
-                       state.source);
-  }
-  auto rhs = std::move(state.values.back());
-  state.values.pop_back();
-  auto lhs = std::move(state.values.back());
-  state.values.pop_back();
-  // Reject index_list_value either side — operators don't take
-  // bracket-lists.
-  if (std::holds_alternative<registry::index_list_value>(lhs) ||
-      std::holds_alternative<registry::index_list_value>(rhs)) {
-    throw type_mismatch_error(std::string("operator '") + op_name +
-                                  "' does not accept bracket-list arguments",
-                              pos, state.source);
-  }
-  if (lhs.index() != rhs.index()) {
-    throw type_mismatch_error(std::string("operator '") + op_name +
-                                  "' requires both operands in the same domain "
-                                  "(scalar+scalar, tensor+tensor, or t2s+t2s)",
-                              pos, state.source);
-  }
-  state.values.emplace_back(std::visit(
-      [&](auto &&l, auto &&r) -> registry::parser_value {
-        using L = std::decay_t<decltype(l)>;
-        using R = std::decay_t<decltype(r)>;
-        if constexpr (std::is_same_v<L, registry::index_list_value> ||
-                      std::is_same_v<R, registry::index_list_value>) {
-          // Unreachable — guarded above. The throw exists so the
-          // lambda compiles for those instantiations; if it ever
-          // does fire (logic bug), the message + real position keep
-          // the diagnostic useful instead of pointing at byte 0.
-          throw type_mismatch_error("internal: index_list slipped past guard",
-                                    pos, state.source);
-        } else if constexpr (std::is_same_v<L, R>) {
-          return op(std::move(l), std::move(r));
-        } else {
-          // Unreachable — guarded by lhs.index() == rhs.index() above.
-          throw type_mismatch_error("internal: domain mismatch slipped past "
-                                    "same-domain guard",
-                                    0, std::string_view{});
-        }
-      },
-      std::move(lhs), std::move(rhs)));
-}
-
-// Scalar-only combinator: both operands must be scalar. Used by ^
-// (power) and the six comparison operators.
+// Scalar-only combinator: both operands must be scalar. Used by the six
+// comparison operators.
 template <typename Op>
 void combine_scalar_only(parser_state &state, std::size_t pos, Op &&op) {
   if (state.values.size() < 2) {
@@ -172,75 +119,98 @@ void combine_scalar_only(parser_state &state, std::size_t pos, Op &&op) {
   state.values.emplace_back(op(std::move(lhs), std::move(rhs)));
 }
 
-// Compile-time table: which (L, R) pairs the codebase's `operator*`
-// supports as a user-facing call producing a valid result holder.
-// We hand-list rather than relying on `requires { l * r; }` SFINAE
-// because the codebase's `cas_binary_op` concept is permissive
-// enough to admit some pairs whose body then fails — the failure
-// is inside the operator, not at overload resolution, so SFINAE
-// doesn't filter it. Hand-listing matches the documented
-// type-coercion table in the plan.
-template <typename L, typename R>
-constexpr bool can_mul =
-    (std::is_same_v<L, expression_holder<scalar_expression>> &&
-     std::is_same_v<R, expression_holder<scalar_expression>>) ||
-    (std::is_same_v<L, expression_holder<scalar_expression>> &&
-     std::is_same_v<R, expression_holder<tensor_expression>>) ||
-    (std::is_same_v<L, expression_holder<tensor_expression>> &&
-     std::is_same_v<R, expression_holder<scalar_expression>>) ||
-    (std::is_same_v<L, expression_holder<scalar_expression>> &&
-     std::is_same_v<R, expression_holder<tensor_to_scalar_expression>>) ||
-    (std::is_same_v<L, expression_holder<tensor_to_scalar_expression>> &&
-     std::is_same_v<R, expression_holder<scalar_expression>>) ||
-    (std::is_same_v<L, expression_holder<tensor_to_scalar_expression>> &&
-     std::is_same_v<R, expression_holder<tensor_to_scalar_expression>>);
+// Binary operators whose operand domains may differ. Each tag lists the
+// allowed (lhs kind, rhs kind) pairs; `refusal()` words the diagnostic.
+// The pairs are hand-listed rather than probed with `requires { l * r; }`:
+// the codebase's `cas_binary_op` concept admits some pairs whose body then
+// fails inside the operator, so SFINAE would not filter them.
+namespace op {
+using registry::arg_kind;
+inline constexpr auto S = arg_kind::scalar;
+inline constexpr auto T = arg_kind::tensor;
+inline constexpr auto Q = arg_kind::tensor_to_scalar; // t2s
 
-// `operator/` has a NARROWER set: scalar denominators only, plus
-// the (t2s,t2s) same-domain case. (s/t) and (s/t2s) intentionally
-// excluded — these aren't in the codebase's tag_invoke surface.
-template <typename L, typename R>
-constexpr bool can_div =
-    (std::is_same_v<L, expression_holder<scalar_expression>> &&
-     std::is_same_v<R, expression_holder<scalar_expression>>) ||
-    (std::is_same_v<L, expression_holder<tensor_expression>> &&
-     std::is_same_v<R, expression_holder<scalar_expression>>) ||
-    (std::is_same_v<L, expression_holder<tensor_to_scalar_expression>> &&
-     std::is_same_v<R, expression_holder<scalar_expression>>) ||
-    (std::is_same_v<L, expression_holder<tensor_to_scalar_expression>> &&
-     std::is_same_v<R, expression_holder<tensor_to_scalar_expression>>);
+struct kind_pair {
+  arg_kind lhs;
+  arg_kind rhs;
+};
 
-// Mixed-domain `*`: use `can_mul` table. The `can_mul` predicate is
-// false for any pair involving `index_list_value`, so those fall
-// into the else branch and throw — no extra guard needed.
-template <typename Op>
-void combine_mul(parser_state &state, std::size_t pos, Op &&op) {
-  if (state.values.size() < 2) {
-    throw syntax_error("operator missing left or right operand", pos,
-                       state.source);
+// Same domain throughout, or a scalar with a tensor-to-scalar.
+inline constexpr kind_pair additive_pairs[] = {
+    {S, S}, {T, T}, {Q, Q}, {S, Q}, {Q, S}};
+struct add {
+  static constexpr char const *symbol = "+";
+  static constexpr auto &allowed = additive_pairs;
+};
+struct sub {
+  static constexpr char const *symbol = "-";
+  static constexpr auto &allowed = additive_pairs;
+};
+struct mul {
+  static constexpr char const *symbol = "*";
+  static constexpr kind_pair allowed[] = {{S, S}, {S, T}, {T, S},
+                                          {S, Q}, {Q, S}, {Q, Q}};
+};
+// Scalar denominators, plus (scalar, t2s) and (t2s, t2s).
+struct div {
+  static constexpr char const *symbol = "/";
+  static constexpr kind_pair allowed[] = {
+      {S, S}, {T, S}, {Q, S}, {S, Q}, {Q, Q}};
+};
+// The base is scalar or t2s; a scalar base takes only a scalar exponent.
+struct pow {
+  static constexpr char const *symbol = "^";
+  static constexpr kind_pair allowed[] = {{S, S}, {Q, S}, {Q, Q}};
+};
+
+template <typename Op, typename L, typename R>
+constexpr bool allowed_v = [] {
+  if constexpr (registry::expression_value<L> &&
+                registry::expression_value<R>) {
+    for (auto const &p : Op::allowed) {
+      if (p.lhs == registry::kind_of_v<L> && p.rhs == registry::kind_of_v<R>) {
+        return true;
+      }
+    }
   }
-  auto rhs = std::move(state.values.back());
-  state.values.pop_back();
-  auto lhs = std::move(state.values.back());
-  state.values.pop_back();
-  state.values.emplace_back(std::visit(
-      [&](auto &&l, auto &&r) -> registry::parser_value {
-        using L = std::decay_t<decltype(l)>;
-        using R = std::decay_t<decltype(r)>;
-        if constexpr (can_mul<L, R>) {
-          return op(std::move(l), std::move(r));
-        } else {
-          throw type_mismatch_error(
-              "operator '*' is not defined for this combination of "
-              "operand types",
-              pos, state.source);
-        }
-      },
-      std::move(lhs), std::move(rhs)));
+  return false;
+}();
+
+// Names the offending side for a refused pair.
+template <typename Op, typename L, typename R> std::string refusal() {
+  using namespace std::string_literals;
+  auto const head = "operator '"s + Op::symbol + "' ";
+  if constexpr (!registry::expression_value<L> ||
+                !registry::expression_value<R>) {
+    return head + "does not accept bracket-list arguments";
+  } else if constexpr (std::is_same_v<Op, pow>) {
+    if constexpr (std::is_same_v<L, registry::tensor_expr>) {
+      return head + "expects a scalar or tensor-to-scalar base; got a tensor";
+    } else if constexpr (std::is_same_v<R, registry::tensor_expr>) {
+      if constexpr (std::is_same_v<L, registry::scalar_expr>) {
+        return head + "with a scalar base expects a scalar exponent; "
+                      "got a tensor";
+      } else {
+        return head + "expects a scalar or tensor-to-scalar exponent; "
+                      "got a tensor";
+      }
+    } else {
+      return head + "with a scalar base expects a scalar exponent; got "
+                    "a tensor-to-scalar";
+    }
+  } else if constexpr (std::is_same_v<Op, add> || std::is_same_v<Op, sub>) {
+    return head + "requires operands of the same domain, or a scalar with a "
+                  "tensor-to-scalar";
+  } else {
+    return head + "is not defined for this combination of operand types";
+  }
 }
+} // namespace op
 
-// Mixed-domain `/`: use `can_div` table.
-template <typename Op>
-void combine_div(parser_state &state, std::size_t pos, Op &&op) {
+// Pops two operands and applies `fn` when the pair is allowed for `Op`;
+// otherwise throws a type_mismatch_error at `pos`.
+template <typename Op, typename Fn>
+void combine_binary(parser_state &state, std::size_t pos, Fn &&fn) {
   if (state.values.size() < 2) {
     throw syntax_error("operator missing left or right operand", pos,
                        state.source);
@@ -253,13 +223,10 @@ void combine_div(parser_state &state, std::size_t pos, Op &&op) {
       [&](auto &&l, auto &&r) -> registry::parser_value {
         using L = std::decay_t<decltype(l)>;
         using R = std::decay_t<decltype(r)>;
-        if constexpr (can_div<L, R>) {
-          return op(std::move(l), std::move(r));
+        if constexpr (op::allowed_v<Op, L, R>) {
+          return fn(l, r);
         } else {
-          throw type_mismatch_error(
-              "operator '/' is not defined for this combination of "
-              "operand types",
-              pos, state.source);
+          throw type_mismatch_error(op::refusal<Op, L, R>(), pos, state.source);
         }
       },
       std::move(lhs), std::move(rhs)));
@@ -354,31 +321,29 @@ template <> struct action<grammar::identifier> {
 template <> struct action<grammar::mul_tail_star> {
   template <typename Input>
   static void apply(Input const &in, parser_state &state) {
-    combine_mul(state, in.position().byte,
-                [](auto &&a, auto &&b) { return a * b; });
+    combine_binary<op::mul>(state, in.position().byte,
+                            [](auto &a, auto &b) { return a * b; });
   }
 };
 template <> struct action<grammar::mul_tail_slash> {
   template <typename Input>
   static void apply(Input const &in, parser_state &state) {
-    combine_div(state, in.position().byte,
-                [](auto &&a, auto &&b) { return a / b; });
+    combine_binary<op::div>(state, in.position().byte,
+                            [](auto &a, auto &b) { return a / b; });
   }
 };
 template <> struct action<grammar::add_tail_plus> {
   template <typename Input>
   static void apply(Input const &in, parser_state &state) {
-    combine_same_domain(
-        state, in.position().byte, [](auto &&a, auto &&b) { return a + b; },
-        "+");
+    combine_binary<op::add>(state, in.position().byte,
+                            [](auto &a, auto &b) { return a + b; });
   }
 };
 template <> struct action<grammar::add_tail_minus> {
   template <typename Input>
   static void apply(Input const &in, parser_state &state) {
-    combine_same_domain(
-        state, in.position().byte, [](auto &&a, auto &&b) { return a - b; },
-        "-");
+    combine_binary<op::sub>(state, in.position().byte,
+                            [](auto &a, auto &b) { return a - b; });
   }
 };
 
@@ -389,8 +354,8 @@ template <> struct action<grammar::add_tail_minus> {
 template <> struct action<grammar::power_tail> {
   template <typename Input>
   static void apply(Input const &in, parser_state &state) {
-    combine_scalar_only(state, in.position().byte,
-                        [](auto &&a, auto &&b) { return pow(a, b); });
+    combine_binary<op::pow>(state, in.position().byte,
+                            [](auto &a, auto &b) { return pow(a, b); });
   }
 };
 

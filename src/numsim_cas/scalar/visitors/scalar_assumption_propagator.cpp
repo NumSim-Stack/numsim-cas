@@ -4,7 +4,10 @@
 #include <numsim_cas/scalar/scalar_functions.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/scalar/scalar_std.h>
+
+#include <cmath>
 #include <ranges>
+#include <variant>
 
 namespace numsim::cas {
 
@@ -132,39 +135,54 @@ void scalar_assumption_propagator::operator()(scalar_constant const &v) {
 
 // ─── Arithmetic ────────────────────────────────────────────────────
 
+// Sign rules for a sum, shared by the eager and the lazy inference.
+namespace {
+class add_sign_rule {
+public:
+  void account(numeric_assumption_manager const &ca) {
+    const bool pos = ca.contains(positive{});
+    const bool neg = ca.contains(negative{});
+    all_pos_ &= pos;
+    all_neg_ &= neg;
+    all_nonneg_ &= pos || ca.contains(nonnegative{});
+    all_nonpos_ &= neg || ca.contains(nonpositive{});
+    any_pos_ |= pos;
+    any_neg_ |= neg;
+  }
+
+  // a sum of nonnegatives is positive as soon as one term is
+  numeric_assumption_manager result() const {
+    const bool sum_pos = all_pos_ || (all_nonneg_ && any_pos_);
+    const bool sum_neg = all_neg_ || (all_nonpos_ && any_neg_);
+    numeric_assumption_manager m;
+    if (sum_pos)
+      m.insert(positive{});
+    if (sum_neg)
+      m.insert(negative{});
+    if (all_nonneg_)
+      m.insert(nonnegative{});
+    if (all_nonpos_)
+      m.insert(nonpositive{});
+    if (sum_pos || sum_neg)
+      m.insert(nonzero{});
+    if (all_nonneg_ || all_nonpos_)
+      m.insert(real_tag{});
+    return m;
+  }
+
+private:
+  bool all_pos_{true}, all_neg_{true}, all_nonneg_{true}, all_nonpos_{true};
+  bool any_pos_{false}, any_neg_{false};
+};
+} // namespace
+
 void scalar_assumption_propagator::operator()(scalar_add const &v) {
-  bool all_pos = true, all_neg = true;
-  bool all_nonneg = true, all_nonpos = true;
-
-  if (v.coeff().is_valid()) {
-    auto ca = apply(v.coeff());
-    all_pos &= ca.contains(positive{});
-    all_neg &= ca.contains(negative{});
-    all_nonneg &= ca.contains(nonnegative{});
-    all_nonpos &= ca.contains(nonpositive{});
-  }
-
-  for (auto const &child : v.symbol_map() | std::views::values) {
-    auto ca = apply(child);
-    all_pos &= ca.contains(positive{});
-    all_neg &= ca.contains(negative{});
-    all_nonneg &= ca.contains(nonnegative{});
-    all_nonpos &= ca.contains(nonpositive{});
-  }
-
-  m_result = {};
-  if (all_pos)
-    m_result.insert(positive{});
-  if (all_neg)
-    m_result.insert(negative{});
-  if (all_nonneg)
-    m_result.insert(nonnegative{});
-  if (all_nonpos)
-    m_result.insert(nonpositive{});
-  if (all_pos || all_neg)
-    m_result.insert(nonzero{});
-  if (all_nonneg || all_nonpos)
-    m_result.insert(real_tag{});
+  add_sign_rule rule;
+  if (v.coeff().is_valid())
+    rule.account(apply(v.coeff()));
+  for (auto const &child : v.symbol_map() | std::views::values)
+    rule.account(apply(child));
+  m_result = rule.result();
 }
 
 void scalar_assumption_propagator::operator()(scalar_mul const &v) {
@@ -231,6 +249,38 @@ void scalar_assumption_propagator::operator()(scalar_negative const &v) {
     m_result.insert(integer{});
 }
 
+// sqrt and a fractional power are NaN on a negative argument, so a provably
+// negative operand carries no real-domain facts. An unknown-sign operand keeps
+// them: unassumed symbols are real-by-default here.
+static bool is_provably_negative(numeric_assumption_manager const &a) {
+  return a.contains(negative{}) ||
+         (a.contains(nonpositive{}) && a.contains(nonzero{}));
+}
+
+// A negative base has a real power only for an integer exponent, so anything
+// not provably an integer may be NaN.
+static bool
+is_provably_integer(expression_holder<scalar_expression> const &exponent,
+                    numeric_assumption_manager const &exp_a) {
+  if (try_int_constant(exponent) || exp_a.contains(integer{}))
+    return true;
+  auto value = domain_traits<scalar_expression>::try_numeric(exponent);
+  if (!value)
+    return false;
+  return std::visit(
+      [](auto const &x) {
+        using V = std::decay_t<decltype(x)>;
+        if constexpr (std::is_same_v<V, rational_t>) {
+          return x.den == 1;
+        } else if constexpr (std::is_same_v<V, double>) {
+          return std::isfinite(x) && std::floor(x) == x;
+        } else {
+          return false;
+        }
+      },
+      value->raw());
+}
+
 // #311 — shared scalar_pow assumption rule, used by BOTH the eager
 // propagator (below) and the lazy shallow_inference_visitor. Extracted so
 // the two can't drift out of sync (an earlier divergence caused the
@@ -260,7 +310,8 @@ pow_assumptions(numeric_assumption_manager const &base_a,
     m.insert(nonzero{});
     m.insert(real_tag{});
   }
-  if (base_a.contains(real_tag{}) && exp_a.contains(real_tag{}))
+  if (base_a.contains(real_tag{}) && exp_a.contains(real_tag{}) &&
+      !(is_provably_negative(base_a) && !is_provably_integer(exponent, exp_a)))
     m.insert(real_tag{});
   return m;
 }
@@ -282,10 +333,11 @@ void scalar_assumption_propagator::operator()(scalar_abs const &v) {
     m_result.insert(positive{});
 }
 
-void scalar_assumption_propagator::operator()(
-    [[maybe_unused]] scalar_sqrt const &v) {
-  apply(v.expr());
+void scalar_assumption_propagator::operator()(scalar_sqrt const &v) {
+  auto ca = apply(v.expr());
   m_result = {};
+  if (is_provably_negative(ca))
+    return;
   m_result.insert(nonnegative{});
   m_result.insert(real_tag{});
 }
@@ -634,35 +686,12 @@ public:
 
   // Arithmetic
   void operator()(scalar_add const &v) override {
-    bool all_pos = true, all_neg = true;
-    bool all_nonneg = true, all_nonpos = true;
-    if (v.coeff().is_valid()) {
-      auto const &ca = ensure_assumptions(v.coeff());
-      all_pos &= ca.contains(positive{});
-      all_neg &= ca.contains(negative{});
-      all_nonneg &= ca.contains(nonnegative{});
-      all_nonpos &= ca.contains(nonpositive{});
-    }
-    for (auto const &child : v.symbol_map() | std::views::values) {
-      auto const &ca = ensure_assumptions(child);
-      all_pos &= ca.contains(positive{});
-      all_neg &= ca.contains(negative{});
-      all_nonneg &= ca.contains(nonnegative{});
-      all_nonpos &= ca.contains(nonpositive{});
-    }
-    m_result = {};
-    if (all_pos)
-      m_result.insert(positive{});
-    if (all_neg)
-      m_result.insert(negative{});
-    if (all_nonneg)
-      m_result.insert(nonnegative{});
-    if (all_nonpos)
-      m_result.insert(nonpositive{});
-    if (all_pos || all_neg)
-      m_result.insert(nonzero{});
-    if (all_nonneg || all_nonpos)
-      m_result.insert(real_tag{});
+    add_sign_rule rule;
+    if (v.coeff().is_valid())
+      rule.account(ensure_assumptions(v.coeff()));
+    for (auto const &child : v.symbol_map() | std::views::values)
+      rule.account(ensure_assumptions(child));
+    m_result = rule.result();
   }
 
   void operator()(scalar_mul const &v) override {
@@ -738,8 +767,11 @@ public:
       m_result.insert(positive{});
   }
 
-  void operator()([[maybe_unused]] scalar_sqrt const &v) override {
+  void operator()(scalar_sqrt const &v) override {
+    auto const &ca = ensure_assumptions(v.expr());
     m_result = {};
+    if (is_provably_negative(ca))
+      return;
     m_result.insert(nonnegative{});
     m_result.insert(real_tag{});
   }

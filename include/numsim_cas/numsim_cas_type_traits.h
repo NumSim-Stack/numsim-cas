@@ -1,6 +1,7 @@
 #ifndef NUMSIM_CAS_TYPE_TRAITS_H
 #define NUMSIM_CAS_TYPE_TRAITS_H
 
+#include "core/make_constant.h"
 #include "numsim_cas_forward.h"
 #include "tensor/data/tensor_data.h"
 #include "tensor/data/tensor_data_eval.h"
@@ -237,8 +238,7 @@ template <> struct promote_expr_base<scalar_expression, tensor_expression> {
 template <class LBase, class RBase>
 using promote_expr_base_t = typename promote_expr_base<LBase, RBase>::type;
 
-template <class T>
-inline constexpr bool is_number_v = std::is_arithmetic_v<std::decay_t<T>>;
+template <class T> inline constexpr bool is_number_v = cas_number<T>;
 
 } // namespace detail
 

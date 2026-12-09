@@ -4,6 +4,7 @@
 #include "LimitVisitorTest.h"
 #include "NegatedLikeTermsTest.h"
 #include "NumberKindTest.h"
+#include "NumericExponentTest.h"
 #include "NumericalDiffTest.h"
 #include "ParserTest.h"
 #include "ScalarAssumptionTest.h"

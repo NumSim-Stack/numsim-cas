@@ -1556,4 +1556,24 @@ TYPED_TEST(TensorExpressionTest, TensorIfThenElseDiffEqualBranchesCollapses) {
       << numsim::cas::to_string(d);
 }
 
+TEST(TensorPowNumericExponent, ConstantPowersShareTheBaseHash) {
+  using namespace numsim::cas;
+  auto C = make_expression<tensor>("C", 3, 2);
+  auto const h = C.get().hash_value();
+  EXPECT_EQ(pow(C, 2).get().hash_value(), h);
+  EXPECT_EQ(pow(C, -1).get().hash_value(), h);
+  EXPECT_EQ(pow(C, -3).get().hash_value(), h);
+  EXPECT_EQ(pow(C, -make_scalar_constant(2)).get().hash_value(), h);
+  EXPECT_EQ(pow(C, make_scalar_constant(-3)).get().hash_value(), h);
+}
+
+TEST(TensorPowNumericExponent, NegatedConstantPowersCollect) {
+  using namespace numsim::cas;
+  auto C = make_expression<tensor>("C", 3, 2);
+  EXPECT_PRINT(pow(C, -1) + pow(C, -make_scalar_constant(1)), "2*pow(C,-1)");
+  EXPECT_PRINT(C * pow(C, -2), "pow(C,-1)");
+  EXPECT_PRINT(C * pow(C, -make_scalar_constant(2)), "pow(C,-1)");
+  EXPECT_PRINT(C * pow(C, -1), "I");
+}
+
 #endif // TENSOREXPRESSIONTEST_H

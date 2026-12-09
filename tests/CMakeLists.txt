@@ -5,25 +5,16 @@ project(numsim_cas_test)
 enable_testing()
 include(CTest)
 
-include(FetchContent)
+# GoogleTest v1.15.2: installed, else fetched.
+include(NumSimGoogleTest)
+numsim_googletest()
 
-#google test
-find_package(GTest QUIET)
-if(NOT GTest_FOUND)
-	FetchContent_Declare(
-	  googletest
-	  URL https://github.com/google/googletest/archive/refs/tags/v1.15.2.zip
-	  DOWNLOAD_EXTRACT_TIMESTAMP true
-	)
-	# For Windows: Prevent overriding the parent project's compiler/linker settings
-	set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
-	FetchContent_MakeAvailable(googletest)
-endif()
-
+# Kept instead of numsim_add_test: the sanitizer build instruments the library
+# too (NUMSIM_CAS_SANITIZERS), and each suite also runs once as a whole process.
 include(GoogleTest)
 macro(add_numsim_cas_test TARGET_NAME)
     add_executable(${TARGET_NAME} ${ARGN})
-    target_link_libraries(${TARGET_NAME} PRIVATE gtest NumSim_CAS)
+    target_link_libraries(${TARGET_NAME} PRIVATE GTest::gtest NumSim_CAS)
     add_test(NAME ${TARGET_NAME} COMMAND ${TARGET_NAME})
     gtest_discover_tests(${TARGET_NAME} DISCOVERY_TIMEOUT 30)
 endmacro()
@@ -38,6 +29,7 @@ add_numsim_cas_test(numsim_cas_test
     LimitVisitorTest.h
     NumericalDiffHelpers.h
     NumericalDiffTest.h
+    NumericExponentTest.h
     ParserTest.h
     ScalarAssumptionTest.h
     ScalarComparisonTest.h
@@ -77,6 +69,7 @@ add_numsim_cas_test(numsim_cas_fuzz_test
 )
 
 foreach(target numsim_cas_test numsim_cas_fuzz_test)
+    numsim_target_warnings(${target} WERROR)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         # Deprecation warnings stay visible but don't fail the build.
         # Step 7 of the SymPy assumption-system redesign marked the
@@ -85,7 +78,7 @@ foreach(target numsim_cas_test numsim_cas_fuzz_test)
         # ~200 existing test call sites use them and would all become
         # errors under -Werror; downgrade just this one warning so the
         # soft-deprecation signal stays present without breaking CI.
-        target_compile_options(${target} PRIVATE -Wall -Wuninitialized -Werror=uninitialized -Wpedantic -Werror -Wextra -pedantic -Wno-error=comment -Wno-error=overloaded-virtual -Wno-error=pessimizing-move -Wno-error=deprecated-declarations)
+        target_compile_options(${target} PRIVATE -Wuninitialized -Werror=uninitialized -pedantic -Wno-error=comment -Wno-error=overloaded-virtual -Wno-error=pessimizing-move -Wno-error=deprecated-declarations)
     elseif(CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
         target_compile_options(${target} PRIVATE /WX /bigobj /Zc:preprocessor)
     endif()
