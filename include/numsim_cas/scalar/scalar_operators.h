@@ -5,6 +5,7 @@
 #include <numsim_cas/core/make_constant.h>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/core/promote_expr.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
 
 #include <numsim_cas/scalar/scalar_binary_simplify_fwd.h>
 #include <numsim_cas/scalar/scalar_constant.h>
@@ -36,6 +37,9 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<scalar_expression>>
 inline expression_holder<scalar_expression> tag_invoke(add_fn, L &&lhs,
                                                        R &&rhs) {
+  if (auto folded =
+          fold_numbers_add<domain_traits<scalar_expression>>(lhs, rhs))
+    return *folded;
   if (is_same<scalar_negative>(rhs) &&
       lhs == rhs.template get<scalar_negative>().expr()) {
     return get_scalar_zero();
@@ -58,6 +62,9 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<scalar_expression>>
 inline expression_holder<scalar_expression> tag_invoke(sub_fn, L &&lhs,
                                                        R &&rhs) {
+  if (auto folded =
+          fold_numbers_sub<domain_traits<scalar_expression>>(lhs, rhs))
+    return *folded;
   auto &_lhs{lhs.template get<scalar_visitable_t>()};
   simplifier::sub_base visitor(std::forward<L>(lhs), std::forward<R>(rhs));
   return _lhs.accept(visitor);
@@ -70,6 +77,9 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<scalar_expression>>
 inline expression_holder<scalar_expression> tag_invoke(mul_fn, L &&lhs,
                                                        R &&rhs) {
+  if (auto folded =
+          fold_numbers_mul<domain_traits<scalar_expression>>(lhs, rhs))
+    return *folded;
   // #310 — positivity is inferred lazily on query (shallow_inference_visitor
   // via is_positive/infer_assumptions), not propagated eagerly here.
   auto &_lhs{lhs.template get<scalar_visitable_t>()};
@@ -91,14 +101,8 @@ inline expression_holder<scalar_expression> tag_invoke(div_fn, L &&lhs,
   using traits = domain_traits<scalar_expression>;
   auto lhs_val = traits::try_numeric(lhs);
   auto rhs_val = traits::try_numeric(rhs);
-  if (lhs_val && rhs_val && !(*rhs_val == scalar_number{0})) {
-    auto result = *lhs_val / *rhs_val;
-    if (result == scalar_number{0})
-      return get_scalar_zero();
-    if (result == scalar_number{1})
-      return get_scalar_one();
-    return traits::make_constant(result);
-  }
+  if (lhs_val && rhs_val && !(*rhs_val == scalar_number{0}))
+    return traits::make_constant(*lhs_val / *rhs_val);
   // x / 1 → x
   if (rhs_val && *rhs_val == scalar_number{1}) {
     return std::forward<L>(lhs);

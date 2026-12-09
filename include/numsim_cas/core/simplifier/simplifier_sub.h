@@ -5,6 +5,7 @@
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/scalar_number.h>
 #include <numsim_cas/core/simplifier/simplifier_common.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <ranges>
 #include <set>
 
@@ -172,7 +173,7 @@ public:
     if (Traits::try_numeric(base::m_lhs)) {
       if (rhs.coeff().is_valid()) {
         auto coeff = base::m_lhs - rhs.coeff();
-        if (!is_same<typename Traits::zero_type>(coeff))
+        if (!is_zero_number<Traits>(coeff))
           add.set_coeff(std::move(coeff));
       } else {
         add.set_coeff(base::m_lhs);
@@ -270,7 +271,7 @@ public:
     auto &add{expr.template get<typename Traits::add_type>()};
     if (lhs.coeff().is_valid() && rhs.coeff().is_valid()) {
       auto coeff = lhs.coeff() - rhs.coeff();
-      if (!is_same<typename Traits::zero_type>(coeff))
+      if (!is_zero_number<Traits>(coeff))
         add.set_coeff(std::move(coeff));
     } else if (lhs.coeff().is_valid()) {
       add.set_coeff(lhs.coeff());
@@ -283,7 +284,7 @@ public:
       if (pos != rhs.symbol_map().end()) {
         used_expr.insert(pos->second);
         auto combined = child - pos->second;
-        if (!is_same<typename Traits::zero_type>(combined))
+        if (!is_zero_number<Traits>(combined))
           insert_signed<Traits>(add, std::move(combined));
       } else {
         insert_signed<Traits>(add, child);
@@ -314,7 +315,7 @@ public:
     if (pos != add.symbol_map().end()) {
       auto combined{pos->second - base::m_rhs};
       add.symbol_map().erase(pos);
-      if (!is_same<typename Traits::zero_type>(combined))
+      if (!is_zero_number<Traits>(combined))
         insert_signed<Traits>(add, std::move(combined));
       return finalize_add<Traits>(std::move(expr_add));
     }

@@ -4,6 +4,7 @@
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/scalar/scalar_all.h>
+#include <numsim_cas/scalar/scalar_constant_recognition.h>
 #include <numsim_cas/scalar/scalar_globals.h>
 #include <optional>
 
@@ -27,29 +28,10 @@ template <> struct domain_traits<scalar_expression> {
   static expr_holder_t one() { return get_scalar_one(); }
 
   static std::optional<scalar_number> try_numeric(expr_holder_t const &expr) {
-    if (!expr.is_valid())
-      return std::nullopt;
-    if (is_same<scalar_zero>(expr))
-      return scalar_number{0};
-    if (is_same<scalar_one>(expr))
-      return scalar_number{1};
-    if (is_same<scalar_constant>(expr))
-      return expr.template get<scalar_constant>().value();
-    if (is_same<scalar_negative>(expr)) {
-      auto inner = try_numeric(expr.template get<scalar_negative>().expr());
-      if (inner)
-        return -(*inner);
-    }
-    return std::nullopt;
+    return detail::try_extract_scalar_number(expr);
   }
 
   static expr_holder_t make_constant(scalar_number const &value) {
-    // Route through the canonical-form dispatch (#184). Centralises
-    // 0 → scalar_zero singleton, 1 → scalar_one singleton,
-    // -1 → -scalar_one, negative → -scalar_constant(|v|), positive →
-    // scalar_constant(v). Keeps simplifier-built coefficients
-    // structurally identical to constants built via the public
-    // make_scalar_constant / `int * holder` paths.
     return detail::tag_invoke(detail::make_constant_fn{},
                               std::type_identity<scalar_expression>{}, value);
   }

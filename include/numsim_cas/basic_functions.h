@@ -79,12 +79,7 @@ concept constant_operand =
     !std::is_arithmetic_v<std::remove_cvref_t<T>> || cas_number<T>;
 
 // Single-value factory shared by the 1-arg and N-arg `make_scalar_constant`
-// overloads. Arithmetic types route through the canonicalisation in
-// `scalar_make_constant.h`'s `tag_invoke(make_constant_fn, …)` — same path
-// used by `int * holder` operators — so `make_scalar_constant(int)` and
-// `int * holder`-style construction produce structurally identical nodes
-// (#184). Non-arithmetic types (e.g. `scalar_number`) fall through to
-// direct `scalar_constant` construction unchanged.
+// overloads: numbers of every type go through the canonical constant factory.
 template <typename T>
 requires(detail::constant_operand<T>)
 auto make_one_scalar_constant(T &&v) {
@@ -93,7 +88,9 @@ auto make_one_scalar_constant(T &&v) {
                       std::type_identity<scalar_expression>{},
                       std::forward<T>(v));
   } else {
-    return make_expression<scalar_constant>(std::forward<T>(v));
+    return tag_invoke(make_constant_fn{},
+                      std::type_identity<scalar_expression>{},
+                      scalar_number{std::forward<T>(v)});
   }
 }
 } // namespace detail

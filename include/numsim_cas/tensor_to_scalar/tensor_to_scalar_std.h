@@ -123,7 +123,7 @@ namespace tensor_to_scalar_detail {
 [[nodiscard]] inline expression_holder<tensor_to_scalar_expression>
 t2s_constant(scalar_number v) {
   return domain_traits<tensor_to_scalar_expression>::from_scalar(
-      make_expression<scalar_constant>(v));
+      make_scalar_constant(v));
 }
 } // namespace tensor_to_scalar_detail
 

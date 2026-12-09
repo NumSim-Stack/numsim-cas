@@ -5,6 +5,7 @@
 #include <numsim_cas/core/make_constant.h>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/core/promote_expr.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
 
 #include <numsim_cas/scalar/scalar_globals.h>
 #include <numsim_cas/scalar/scalar_std.h>
@@ -27,6 +28,10 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<tensor_to_scalar_expression>>
 inline expression_holder<tensor_to_scalar_expression>
 tag_invoke(add_fn, [[maybe_unused]] L &&lhs, [[maybe_unused]] R &&rhs) {
+  if (auto folded =
+          fold_numbers_add<domain_traits<tensor_to_scalar_expression>>(lhs,
+                                                                       rhs))
+    return *folded;
   auto &_lhs{lhs.template get<tensor_to_scalar_visitable_t>()};
   tensor_to_scalar_detail::simplifier::add_base visitor(std::forward<L>(lhs),
                                                         std::forward<R>(rhs));
@@ -63,6 +68,10 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<tensor_to_scalar_expression>>
 inline expression_holder<tensor_to_scalar_expression>
 tag_invoke(sub_fn, [[maybe_unused]] L &&lhs, [[maybe_unused]] R &&rhs) {
+  if (auto folded =
+          fold_numbers_sub<domain_traits<tensor_to_scalar_expression>>(lhs,
+                                                                       rhs))
+    return *folded;
   auto &_lhs{lhs.template get<tensor_to_scalar_visitable_t>()};
   tensor_to_scalar_detail::simplifier::sub_base visitor(std::forward<L>(lhs),
                                                         std::forward<R>(rhs));
@@ -100,6 +109,10 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<tensor_to_scalar_expression>>
 inline expression_holder<tensor_to_scalar_expression>
 tag_invoke(mul_fn, [[maybe_unused]] L &&lhs, [[maybe_unused]] R &&rhs) {
+  if (auto folded =
+          fold_numbers_mul<domain_traits<tensor_to_scalar_expression>>(lhs,
+                                                                       rhs))
+    return *folded;
   // #260 — snapshot sign tags before forwarding (visitor may move L/R).
   const auto lhs_tags = positivity::read(lhs);
   const auto rhs_tags = positivity::read(rhs);

@@ -50,19 +50,15 @@ constant_mul::constant_mul(expr_holder_t lhs, expr_holder_t rhs)
       m_lhs_node{base::m_lhs.template get<scalar_constant>()} {}
 
 constant_mul::expr_holder_t constant_mul::dispatch(scalar_constant const &rhs) {
-  const auto value{m_lhs_node.value() * rhs.value()};
-  return make_expression<scalar_constant>(value);
+  return scalar_traits::make_constant(m_lhs_node.value() * rhs.value());
 }
 
 constant_mul::expr_holder_t
 constant_mul::dispatch([[maybe_unused]] scalar_mul const &rhs) {
-  if (m_lhs_node.value() == 1) {
-    return std::move(m_rhs);
-  }
   auto mul_expr{make_expression<scalar_mul>(rhs)};
   auto &mul{mul_expr.template get<scalar_mul>()};
   auto coeff{get_coefficient<scalar_traits>(mul, 1) * m_lhs_node.value()};
-  mul.set_coeff(make_expression<scalar_constant>(coeff));
+  mul.set_coeff(scalar_traits::make_constant(coeff));
   return mul_expr;
 }
 
