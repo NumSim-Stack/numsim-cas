@@ -1464,4 +1464,70 @@ TEST(ScalarFold, OneMinusSumUsesTheConstantRule) {
   EXPECT_TRUE(*(two - (two + x)) == *(-x));
 }
 
+TEST(T2sScalarParts, ZeroDivisorStaysTheSameEverywhere) {
+  using namespace numsim::cas;
+  auto C = make_expression<tensor>("C", 3, 2);
+  auto x = make_expression<scalar>("x");
+  auto tr = trace(C);
+  auto dt = det(C);
+  auto zero = make_scalar_constant(0);
+  EXPECT_TRUE(*substitute(tr / x, x, zero) == *(tr / zero));
+  EXPECT_TRUE(*(tr / zero) == *(tr / (tr - tr)));
+  EXPECT_TRUE(*(dt / (tr / zero)) == *(dt * pow(tr / zero, -1)));
+  EXPECT_FALSE(is_same<tensor_to_scalar_zero>(tr / zero));
+}
+
+TEST(T2sScalarParts, ScalarDerivativeOfWrappedScalarsIsCanonical) {
+  using namespace numsim::cas;
+  using t2s = domain_traits<tensor_to_scalar_expression>;
+  auto x = make_expression<scalar>("x");
+  auto const wx = make_expression<tensor_to_scalar_scalar_wrapper>(x);
+  EXPECT_TRUE(is_same<tensor_to_scalar_one>(diff(wx, x)));
+  EXPECT_TRUE(*diff(make_expression<tensor_to_scalar_scalar_wrapper>(
+                        make_scalar_constant(2) * x),
+                    x) == *t2s::from_scalar(make_scalar_constant(2)));
+}
+
+TEST(T2sScalarParts, ConstantsStayCanonicalAcrossPaths) {
+  using namespace numsim::cas;
+  using t2s = domain_traits<tensor_to_scalar_expression>;
+  auto C = make_expression<tensor>("C", 3, 2);
+  auto x = make_expression<scalar>("x");
+  auto tr = trace(C);
+  auto w = [](auto e) {
+    return make_expression<tensor_to_scalar_scalar_wrapper>(e);
+  };
+  auto const n3 = make_scalar_constant(3);
+  auto const n1 = make_scalar_constant(1);
+  auto const ONE = make_expression<tensor_to_scalar_one>();
+  // numbers that come out of a wrapper merge are canonical constants
+  EXPECT_TRUE(*((tr + w(x)) + w(-x + n3)) == *(tr + t2s::from_scalar(n3)));
+  EXPECT_TRUE(*((tr + w(x)) + w(-x + n1)) == *(tr + ONE));
+  EXPECT_TRUE(*((tr + w(x)) + w(-x)) == *tr);
+  EXPECT_TRUE(*((tr + w(x + n3)) - w(x)) == *(tr + t2s::from_scalar(n3)));
+  EXPECT_TRUE(*((tr + w(x + n1)) - w(x)) == *(tr + ONE));
+  EXPECT_TRUE(*((tr + w(x)) - w(x)) == *tr);
+  EXPECT_TRUE(is_same<tensor_to_scalar_zero>(w(x) + w(-x)));
+  EXPECT_TRUE(is_same<tensor_to_scalar_one>(w(x + 1) + w(-x)));
+  EXPECT_TRUE(is_same<tensor_to_scalar_zero>(w(x) - w(x)));
+  EXPECT_TRUE(is_same<tensor_to_scalar_one>(w(x + 1) - w(x)));
+  EXPECT_TRUE(is_same<tensor_to_scalar_one>(w(x) * w(pow(x, -1))));
+  EXPECT_TRUE(*(w(make_scalar_constant(2)) * w(n3)) ==
+              *t2s::from_scalar(make_scalar_constant(6)));
+  EXPECT_TRUE(*((tr + w(x)) + (-w(x))) == *tr);
+  EXPECT_TRUE(*(w(x) + ONE) == *w(x + n1));
+  // a raw negated wrapper (the operators never build one) is normalized
+  auto const raw_negated = [&](auto const &s) {
+    return make_expression<tensor_to_scalar_negative>(w(s));
+  };
+  EXPECT_TRUE(*((tr + w(x + n1)) + raw_negated(x)) == *(tr + ONE));
+  auto const sum = tr + det(C);
+  EXPECT_TRUE(*(sum + raw_negated(-n1)) == *(sum + ONE));
+  EXPECT_TRUE(*(sum + raw_negated(x)) == *(sum + w(-x)));
+  EXPECT_TRUE(*(-make_expression<tensor_to_scalar_one>()) ==
+              *t2s::from_scalar(make_scalar_constant(-1)));
+  EXPECT_TRUE(*(-t2s::from_scalar(n3)) ==
+              *t2s::from_scalar(make_scalar_constant(-3)));
+}
+
 #endif // TENSORTOSCALAREXPRESSIONTEST_H
