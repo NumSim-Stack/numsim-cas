@@ -74,7 +74,7 @@ template <tensor_to_scalar_expr_holder ExprLHS,
 template <tensor_to_scalar_expr_holder ExprLHS, typename ExprRHS>
 requires detail::cas_number<ExprRHS>
 [[nodiscard]] auto pow(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs) {
-  auto constant{make_expression<tensor_to_scalar_scalar_wrapper>(
+  auto constant{domain_traits<tensor_to_scalar_expression>::from_scalar(
       make_scalar_constant(std::remove_cvref_t<ExprRHS>(expr_rhs)))};
   return pow(std::forward<ExprLHS>(expr_lhs), std::move(constant));
 }
@@ -82,7 +82,7 @@ requires detail::cas_number<ExprRHS>
 template <tensor_to_scalar_expr_holder ExprLHS, typename ExprRHS>
 requires detail::cas_number<ExprRHS>
 [[nodiscard]] auto pow(ExprLHS const &expr_lhs, ExprRHS &&expr_rhs) {
-  auto constant{make_expression<tensor_to_scalar_scalar_wrapper>(
+  auto constant{domain_traits<tensor_to_scalar_expression>::from_scalar(
       make_scalar_constant(std::remove_cvref_t<ExprRHS>(expr_rhs)))};
   return pow(expr_lhs, std::move(constant));
 }
@@ -90,7 +90,7 @@ requires detail::cas_number<ExprRHS>
 template <tensor_to_scalar_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
 [[nodiscard]] auto pow(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs) {
   return pow(std::forward<ExprLHS>(expr_lhs),
-             make_expression<tensor_to_scalar_scalar_wrapper>(
+             domain_traits<tensor_to_scalar_expression>::from_scalar(
                  std::forward<ExprRHS>(expr_rhs)));
 }
 
@@ -122,7 +122,7 @@ template <tensor_to_scalar_expr_holder Expr>
 namespace tensor_to_scalar_detail {
 [[nodiscard]] inline expression_holder<tensor_to_scalar_expression>
 t2s_constant(scalar_number v) {
-  return make_expression<tensor_to_scalar_scalar_wrapper>(
+  return domain_traits<tensor_to_scalar_expression>::from_scalar(
       make_expression<scalar_constant>(v));
 }
 } // namespace tensor_to_scalar_detail

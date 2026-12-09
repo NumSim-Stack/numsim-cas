@@ -2577,6 +2577,22 @@ TEST(ParserT2sScalar, ZeroAndOneMatchCpp) {
   }
 }
 
+TEST(ParserT2sScalar, ZeroAndOneFoldToTheirExplicitForms) {
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto q = trace(C);
+  for (char const *src : {"trace(C) * 0", "0 * trace(C)", "0 / trace(C)"}) {
+    SCOPED_TRACE(src);
+    EXPECT_TRUE(is_same<tensor_to_scalar_zero>(parse_t2s(src, syms)));
+  }
+  for (char const *src : {"trace(C) + 0", "0 + trace(C)", "trace(C) - 0",
+                          "trace(C) * 1", "1 * trace(C)", "trace(C) / 1"}) {
+    SCOPED_TRACE(src);
+    EXPECT_TRUE(*parse_t2s(src, syms) == *q);
+  }
+  EXPECT_TRUE(*parse_t2s("0 - trace(C)", syms) == *(-q));
+}
+
 TEST(ParserT2sScalar, DivisionByLiteralZeroFollowsCpp) {
   using namespace t2s_scalar_detail;
   symbol_table syms;

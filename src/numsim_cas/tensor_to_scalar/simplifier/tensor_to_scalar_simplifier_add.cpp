@@ -58,8 +58,8 @@ n_ary_add::dispatch(tensor_to_scalar_scalar_wrapper const &rhs) {
     auto &rhs_w = m_rhs.get<tensor_to_scalar_scalar_wrapper>();
     auto merged = existing_w.expr() + rhs_w.expr();
     add.symbol_map().erase(wrappers[0]);
-    auto wrapper =
-        make_expression<tensor_to_scalar_scalar_wrapper>(std::move(merged));
+    auto wrapper = domain_traits<tensor_to_scalar_expression>::from_scalar(
+        std::move(merged));
     auto val = Traits::try_numeric(wrapper);
     if (!val) {
       add.push_back(std::move(wrapper));
@@ -92,8 +92,8 @@ n_ary_add::expr_holder_t
 n_ary_add::dispatch(tensor_to_scalar_negative const &rhs) {
   if (is_same<tensor_to_scalar_scalar_wrapper>(rhs.expr())) {
     auto &w = rhs.expr().template get<tensor_to_scalar_scalar_wrapper>();
-    m_rhs = make_expression<tensor_to_scalar_scalar_wrapper>(-w.expr());
-    return dispatch(m_rhs.template get<tensor_to_scalar_scalar_wrapper>());
+    m_rhs = domain_traits<tensor_to_scalar_expression>::from_scalar(-w.expr());
+    return m_rhs.template get<tensor_to_scalar_visitable_t>().accept(*this);
   }
   return algo::dispatch(rhs);
 }
@@ -113,12 +113,21 @@ constant_add::dispatch(tensor_to_scalar_scalar_wrapper const &rhs) {
   auto &lhs_w = m_lhs.get<tensor_to_scalar_scalar_wrapper>();
   auto &rhs_w = m_rhs.get<tensor_to_scalar_scalar_wrapper>();
   auto result = lhs_w.expr() + rhs_w.expr();
-  auto wrapper =
-      make_expression<tensor_to_scalar_scalar_wrapper>(std::move(result));
+  auto wrapper = domain_traits<tensor_to_scalar_expression>::from_scalar(
+      std::move(result));
   auto val = Traits::try_numeric(wrapper);
   if (val && *val == scalar_number{0})
     return Traits::zero();
   return wrapper;
+}
+
+constant_add::expr_holder_t
+constant_add::dispatch(tensor_to_scalar_one const &rhs) {
+  using Traits = domain_traits<tensor_to_scalar_expression>;
+  if (Traits::try_numeric(m_lhs))
+    return algo::dispatch(rhs);
+  auto &lhs_w = m_lhs.get<tensor_to_scalar_scalar_wrapper>();
+  return Traits::from_scalar(lhs_w.expr() + get_scalar_one());
 }
 
 // --- n_ary_mul_add virtual function bodies ---

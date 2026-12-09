@@ -21,10 +21,15 @@ tag_invoke(detail::neg_fn, std::type_identity<tensor_to_scalar_expression>,
     return e.get<tensor_to_scalar_negative>().expr();
   }
 
+  // -1 is the canonical constant, like every other number
+  if (is_same<tensor_to_scalar_one>(e))
+    return domain_traits<tensor_to_scalar_expression>::make_constant(
+        scalar_number{-1});
+
   // -w(s) = w(-s): a negative wrapper and a wrapped negative are the same
   // value; normalize to one shape so identity checks agree (round-7 review).
   if (is_same<tensor_to_scalar_scalar_wrapper>(e)) {
-    return make_expression<tensor_to_scalar_scalar_wrapper>(
+    return domain_traits<tensor_to_scalar_expression>::from_scalar(
         -e.get<tensor_to_scalar_scalar_wrapper>().expr());
   }
 

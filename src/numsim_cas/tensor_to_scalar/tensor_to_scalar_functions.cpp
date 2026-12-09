@@ -157,7 +157,7 @@ second_invariant(expression_holder<tensor_expression> const &expr) {
   auto tr_A = trace(expr);
   auto tr_AA = trace(expr * expr);
   // (tr_A * tr_A - tr_AA) / 2. Use a scalar_constant(2) wrapped as t2s.
-  auto two = make_expression<tensor_to_scalar_scalar_wrapper>(
+  auto two = domain_traits<tensor_to_scalar_expression>::from_scalar(
       make_expression<scalar_constant>(2));
   return (tr_A * tr_A - tr_AA) / two;
 }

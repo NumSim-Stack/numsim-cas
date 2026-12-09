@@ -40,8 +40,8 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<tensor_to_scalar_expression>>
 inline expression_holder<tensor_to_scalar_expression>
 tag_invoke(add_fn, [[maybe_unused]] L &&lhs, [[maybe_unused]] R &&rhs) {
-  return rhs +
-         make_expression<tensor_to_scalar_scalar_wrapper>(std::forward<L>(lhs));
+  return rhs + domain_traits<tensor_to_scalar_expression>::from_scalar(
+                   std::forward<L>(lhs));
 }
 
 template <class L, class R>
@@ -52,8 +52,8 @@ requires std::same_as<std::remove_cvref_t<L>,
 inline expression_holder<tensor_to_scalar_expression>
 tag_invoke(add_fn, [[maybe_unused]] L &&lhs, [[maybe_unused]] R &&rhs) {
 
-  return lhs +
-         make_expression<tensor_to_scalar_scalar_wrapper>(std::forward<R>(rhs));
+  return lhs + domain_traits<tensor_to_scalar_expression>::from_scalar(
+                   std::forward<R>(rhs));
 }
 
 template <class L, class R>
@@ -76,7 +76,7 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<tensor_to_scalar_expression>>
 inline expression_holder<tensor_to_scalar_expression>
 tag_invoke(sub_fn, L &&lhs, R &&rhs) {
-  return make_expression<tensor_to_scalar_scalar_wrapper>(
+  return domain_traits<tensor_to_scalar_expression>::from_scalar(
              std::forward<L>(lhs)) -
          std::forward<R>(rhs);
 }
@@ -89,7 +89,8 @@ requires std::same_as<std::remove_cvref_t<L>,
 inline expression_holder<tensor_to_scalar_expression>
 tag_invoke(sub_fn, L &&lhs, R &&rhs) {
   return std::forward<L>(lhs) -
-         make_expression<tensor_to_scalar_scalar_wrapper>(std::forward<R>(rhs));
+         domain_traits<tensor_to_scalar_expression>::from_scalar(
+             std::forward<R>(rhs));
 }
 
 template <class L, class R>
@@ -117,8 +118,8 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<scalar_expression>>
 inline expression_holder<tensor_to_scalar_expression>
 tag_invoke(mul_fn, L &&lhs, R &&rhs) {
-  return lhs *
-         make_expression<tensor_to_scalar_scalar_wrapper>(std::forward<R>(rhs));
+  return lhs * domain_traits<tensor_to_scalar_expression>::from_scalar(
+                   std::forward<R>(rhs));
 }
 
 template <class L, class R>
@@ -128,8 +129,8 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<tensor_to_scalar_expression>>
 inline expression_holder<tensor_to_scalar_expression>
 tag_invoke(mul_fn, L &&lhs, R &&rhs) {
-  return rhs *
-         make_expression<tensor_to_scalar_scalar_wrapper>(std::forward<L>(lhs));
+  return rhs * domain_traits<tensor_to_scalar_expression>::from_scalar(
+                   std::forward<L>(lhs));
 }
 
 template <class L, class R>
@@ -140,7 +141,7 @@ requires std::same_as<std::remove_cvref_t<L>,
 inline expression_holder<tensor_to_scalar_expression>
 tag_invoke(div_fn, L &&lhs, R &&rhs) {
   return std::forward<L>(lhs) *
-         pow(make_expression<tensor_to_scalar_scalar_wrapper>(
+         pow(domain_traits<tensor_to_scalar_expression>::from_scalar(
                  std::forward<R>(rhs)),
              -get_scalar_one());
 }

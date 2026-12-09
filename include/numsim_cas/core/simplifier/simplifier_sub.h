@@ -167,12 +167,20 @@ public:
                          typename Traits::add_type const &rhs) {
     auto add_expr{make_expression<typename Traits::add_type>()};
     auto &add{add_expr.template get<typename Traits::add_type>()};
-    if (rhs.coeff().is_valid()) {
-      auto coeff = base::m_lhs - rhs.coeff();
-      if (!is_same<typename Traits::zero_type>(coeff))
-        add.set_coeff(std::move(coeff));
+    // A symbolic lhs absorbs the coefficient and becomes a child; the
+    // coefficient of the result stays a number.
+    if (Traits::try_numeric(base::m_lhs)) {
+      if (rhs.coeff().is_valid()) {
+        auto coeff = base::m_lhs - rhs.coeff();
+        if (!is_same<typename Traits::zero_type>(coeff))
+          add.set_coeff(std::move(coeff));
+      } else {
+        add.set_coeff(base::m_lhs);
+      }
     } else {
-      add.set_coeff(base::m_lhs);
+      auto lhs_child =
+          rhs.coeff().is_valid() ? base::m_lhs - rhs.coeff() : base::m_lhs;
+      insert_signed<Traits>(add, std::move(lhs_child));
     }
     for (auto &child : rhs.symbol_map() | std::views::values) {
       insert_signed<Traits>(add, -child);
@@ -486,6 +494,12 @@ public:
       return Traits::make_constant(value);
     }
     return get_default();
+  }
+
+  // 1 - (coeff + x): the rule every other constant already has
+  expr_holder_t dispatch(typename Traits::add_type const &rhs) {
+    return constant_sub_dispatch<Traits>(base::m_lhs, base::m_rhs)
+        .dispatch(rhs);
   }
 };
 

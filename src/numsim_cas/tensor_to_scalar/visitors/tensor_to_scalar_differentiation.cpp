@@ -185,7 +185,7 @@ void tensor_to_scalar_differentiation::operator()(
     return;
   }
   // 1/(2*sqrt(g)) * dg -> t2s * tensor
-  auto two = make_expression<tensor_to_scalar_scalar_wrapper>(
+  auto two = domain_traits<tensor_to_scalar_expression>::from_scalar(
       make_expression<scalar_constant>(2));
   auto inv_2sqrt = pow(two * m_expr, -get_scalar_one());
   m_result = make_expression<tensor_to_scalar_with_tensor_mul>(std::move(dg),
