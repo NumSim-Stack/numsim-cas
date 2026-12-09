@@ -57,6 +57,7 @@ add_numsim_cas_test(numsim_cas_test
     TensorLikeTermsTest.h
     NegatedLikeTermsTest.h
     NumberKindTest.h
+    OrderIndependenceTest.h
     TensorToScalarSubstitutionTest.h
     ScalarLatexPrinterTest.h
     TensorLatexPrinterTest.h
