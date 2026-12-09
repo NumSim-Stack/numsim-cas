@@ -1,20 +1,21 @@
 #ifndef FUNCTIONS_H
 #define FUNCTIONS_H
 
+#include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/n_ary_tree.h>
 #include <numsim_cas/core/operators.h>
 
 namespace numsim::cas {
 
 /// `a + b` if + folds the pair into one term, else an invalid holder: a sum
-/// would nest in `tree` as a child.
+/// would nest in the tree as a child.
 template <typename Derived>
 [[nodiscard]] expression_holder<typename Derived::expr_t>
-fold_into_term(n_ary_tree<Derived> const &tree,
+fold_into_term(n_ary_tree<Derived> const &,
                expression_holder<typename Derived::expr_t> const &a,
                expression_holder<typename Derived::expr_t> const &b) {
   auto sum = a + b;
-  if (sum.get().id() == tree.id()) {
+  if (is_same<n_ary_tree<Derived>>(sum)) {
     return expression_holder<typename Derived::expr_t>{};
   }
   return sum;
@@ -32,8 +33,8 @@ add_insert_signed(n_ary_tree<Derived> &tree,
                   IsZero &&is_zero) {
   // a sum (x - (-(y+z)) inserts y+z) adds its coefficient and each term;
   // pushed whole it would nest
-  if (entry.is_valid() && entry.get().id() == tree.id()) {
-    auto const &sum = dynamic_cast<n_ary_tree<Derived> const &>(entry.get());
+  if (is_same<n_ary_tree<Derived>>(entry)) {
+    auto const &sum = entry.template get<n_ary_tree<Derived>>();
     if (sum.coeff().is_valid()) {
       auto coeff =
           tree.coeff().is_valid() ? tree.coeff() + sum.coeff() : sum.coeff();
