@@ -43,8 +43,7 @@ public:
   // Exact numbers and doubles are never equal: 2 != 2.0, 1/2 != 0.5.
   friend inline bool operator==(scalar_constant const &a,
                                 scalar_constant const &b) {
-    return exactness_class(a.value()) == exactness_class(b.value()) &&
-           a.value() == b.value();
+    return is_exact(a.value()) == is_exact(b.value()) && a.value() == b.value();
   }
   friend inline bool operator!=(scalar_constant const &a,
                                 scalar_constant const &b) {
@@ -57,7 +56,7 @@ public:
       return true;
     if (b.value() < a.value())
       return false;
-    return exactness_class(a.value()) < exactness_class(b.value());
+    return is_exact(a.value()) && !is_exact(b.value());
   }
   friend inline bool operator>(scalar_constant const &a,
                                scalar_constant const &b) {

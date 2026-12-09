@@ -109,17 +109,11 @@ private:
   variant_t v_;
 };
 
-/// 0 for exact numbers (int, rational), 1 for double, 2 for complex. Constants
-/// of different kinds are different expressions even at equal value.
-inline int exactness_class(scalar_number const &value) noexcept {
-  switch (value.raw().index()) {
-  case 1:
-    return 1;
-  case 2:
-    return 2;
-  default:
-    return 0;
-  }
+/// True for an exact number (int, rational). An exact number and a double are
+/// different constants even at equal value.
+[[nodiscard]] inline bool is_exact(scalar_number const &value) noexcept {
+  return std::holds_alternative<std::int64_t>(value.raw()) ||
+         std::holds_alternative<rational_t>(value.raw());
 }
 
 // Consistent with scalar_constant ==: exact numbers hash by value, doubles by
@@ -133,8 +127,9 @@ inline void hash_combine(std::size_t &seed, scalar_number const &value) {
           // |x| >= 2^63 (review on #361)
           if (x >= -9.2e18 && x <= 9.2e18 &&
               x == static_cast<double>(static_cast<std::int64_t>(x))) {
+            // as the integer of the same value, set apart by its kind
             hash_combine(seed, static_cast<std::int64_t>(x));
-            hash_combine(seed, exactness_class(value));
+            hash_combine(seed, !is_exact(value));
             return;
           }
         }
