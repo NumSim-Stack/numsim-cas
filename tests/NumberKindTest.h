@@ -156,6 +156,22 @@ TEST(NumberKind, PowerWithANumberFoldsLikeWithAConstant) {
   EXPECT_EQ(pow(x, 0), get_scalar_one());
 }
 
+TEST(NumberKind, ACoefficientFoldingToOneIsDropped) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  EXPECT_EQ(c(2) * (c(rational_t{1, 2}) * x), x);
+  EXPECT_EQ((c(rational_t{1, 2}) * x) * c(2), x);
+  EXPECT_EQ(c(2) * (c(rational_t{-1, 2}) * x), -x);
+  EXPECT_EQ(c(2) * (c(rational_t{1, 2}) * x * y), x * y);
+  EXPECT_EQ((c(rational_t{1, 2}) * x * y) * c(2), x * y);
+  EXPECT_EQ(c(0.5) * (c(2) * x), c(1.0) * x);
+  auto [X] =
+      make_tensor_variable(std::tuple{"X", std::size_t{3}, std::size_t{2}});
+  auto const tr = trace(X);
+  EXPECT_EQ(c(2) * (c(rational_t{1, 2}) * tr), tr);
+  EXPECT_EQ((c(rational_t{1, 2}) * tr) * c(2), tr);
+}
+
 } // namespace numsim::cas
 
 #endif // NUMBERKINDTEST_H

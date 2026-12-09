@@ -270,7 +270,7 @@ TEST(OrderIndependence, SumsOfThree) {
 TEST(OrderIndependence, ProductsOfThree) {
   checker ck;
   check_triples(ck, '*', false);
-  ck.expect_within("scalar products of three", 153);
+  ck.expect_within("scalar products of three", 63);
 }
 
 TEST(OrderIndependence, TensorToScalarSumsOfThree) {
@@ -330,7 +330,7 @@ TEST(OrderIndependence, Powers) {
   check_spellings(
       ck, {"b pow:1/2 b pow:1/2 *", "b pow:1/2 pow:2", "b"},
       [](double, double b) { return b > 0 ? b : std::nan(""); }, false);
-  ck.expect_within("powers", 92);
+  ck.expect_within("powers", 91);
 }
 
 } // namespace numsim::cas
