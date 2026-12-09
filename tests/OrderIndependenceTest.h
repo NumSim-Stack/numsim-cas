@@ -14,7 +14,6 @@
 #include <iostream>
 #include <map>
 #include <memory>
-#include <random>
 #include <sstream>
 #include <string>
 #include <variant>
@@ -99,7 +98,7 @@ struct atom {
   double value = 0;
 };
 
-// Symbols x, y and a tensor A at a random sample point, and the operand pool.
+// Symbols x, y and a tensor A at a sample point, and the operand pool.
 struct sample {
   S x = make_expression<scalar>("x");
   S y = make_expression<scalar>("y");
@@ -110,14 +109,17 @@ struct sample {
   std::vector<atom> scalars, mixed;
 
   sample() {
-    std::mt19937 rng(7);
-    std::uniform_real_distribution<double> d(0.5, 1.5);
-    x_value = d(rng);
-    y_value = d(rng);
+    // Fixed values, so the skipped sets and the counts match on every platform.
+    x_value = 0.72733907496470684;
+    y_value = 0.8189722278108631;
+    double const entries[3][3] = {
+        {1.6434668688642613, -0.013324527648035555, -0.057596169832768669},
+        {-0.070838747764576965, 1.3760230305721834, -0.024188336771536777},
+        {-0.14522689225139757, 0.0083294373820453904, 1.6106404368308767}};
     tmech::tensor<double, 3, 2> a;
     for (std::size_t i = 0; i < 3; ++i)
       for (std::size_t j = 0; j < 3; ++j)
-        a(i, j) = 0.3 * (d(rng) - 1.0) + (i == j ? 1.5 : 0.0);
+        a(i, j) = entries[i][j];
     A_value = std::make_shared<tensor_data<double, 3, 2>>(a);
 
     leaves = {{"x", x},
