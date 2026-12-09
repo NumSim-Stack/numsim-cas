@@ -67,9 +67,10 @@ public:
   /// `int(3) < double(3.0)` is `false`. `operator<` shares these semantics;
   /// this name states the intent at call sites that fold comparisons.
   ///
-  /// Cross-representation comparison promotes to the wider type, so a
-  /// rational and a double are compared as doubles. Values beyond 2^53 can
-  /// therefore compare equal after rounding while their exact values differ.
+  /// Cross-representation comparison is exact: an integer or rational is
+  /// compared with a double by value, without rounding either side, so
+  /// values that share a rounded double (beyond 2^53) still compare unequal.
+  /// A NaN is unordered: neither less nor equal.
   ///
   /// **Known limitations** (locked in by tests in ScalarComparisonTest.h):
   ///

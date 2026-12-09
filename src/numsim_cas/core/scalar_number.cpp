@@ -345,6 +345,114 @@ std::ostream &operator<<(std::ostream &os, scalar_number const &a) {
 
 // ─── Comparison ──────────────────────────────────────────────────
 
+namespace {
+// Unsigned 128-bit value as two limbs; the comparisons below must be exact on
+// every platform, so no compiler 128-bit type or intrinsic is used.
+struct u128 {
+  std::uint64_t hi;
+  std::uint64_t lo;
+};
+
+constexpr u128 mul_u64(std::uint64_t a, std::uint64_t b) {
+  const std::uint64_t mask = 0xFFFFFFFFull;
+  const std::uint64_t a0 = a & mask, a1 = a >> 32;
+  const std::uint64_t b0 = b & mask, b1 = b >> 32;
+  const std::uint64_t p00 = a0 * b0, p01 = a0 * b1, p10 = a1 * b0,
+                      p11 = a1 * b1;
+  const std::uint64_t mid = (p00 >> 32) + (p01 & mask) + (p10 & mask);
+  return {p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32),
+          (mid << 32) | (p00 & mask)};
+}
+
+constexpr int cmp_u128(u128 a, u128 b) {
+  if (a.hi != b.hi)
+    return a.hi < b.hi ? -1 : 1;
+  return a.lo < b.lo ? -1 : (a.lo > b.lo ? 1 : 0);
+}
+
+constexpr int bit_length(std::uint64_t v) {
+  int n = 0;
+  while (v != 0) {
+    ++n;
+    v >>= 1;
+  }
+  return n;
+}
+
+// v << k for 0 <= k < 128; the caller guarantees no bit is shifted out.
+constexpr u128 shl_u128(u128 v, int k) {
+  if (k == 0)
+    return v;
+  if (k >= 64)
+    return {v.lo << (k - 64), 0};
+  return {(v.hi << k) | (v.lo >> (64 - k)), v.lo << k};
+}
+
+constexpr std::uint64_t magnitude_u64(std::int64_t v) {
+  return v < 0 ? std::uint64_t{0} - static_cast<std::uint64_t>(v)
+               : static_cast<std::uint64_t>(v);
+}
+
+// Exact three-way comparison of the rational num/den (den > 0) against a
+// double, plus `unordered` for NaN. Promoting to double instead would round,
+// so values sharing a rounded representation would compare equal and equality
+// would stop being transitive.
+constexpr int cmp_unordered = 2;
+
+int compare_rational_double(std::int64_t num, std::int64_t den, double d) {
+  if (std::isnan(d))
+    return cmp_unordered;
+
+  const int sign_rat = (num > 0) - (num < 0);
+  const int sign_dbl = (d > 0.0) - (d < 0.0);
+  if (sign_rat != sign_dbl)
+    return sign_rat < sign_dbl ? -1 : 1;
+  if (sign_rat == 0)
+    return 0;
+  if (std::isinf(d))
+    return sign_rat > 0 ? -1 : 1;
+
+  // |d| = mantissa * 2^shift with an exact 53-bit integer mantissa, so
+  // |num|/den <=> |d| becomes |num| <=> mantissa * den * 2^shift.
+  int exponent = 0;
+  const double fraction = std::frexp(std::fabs(d), &exponent);
+  const auto mantissa = static_cast<std::uint64_t>(std::ldexp(fraction, 53));
+  const int shift = exponent - 53;
+
+  const u128 lhs{0, magnitude_u64(num)};
+  const u128 product = mul_u64(mantissa, static_cast<std::uint64_t>(den));
+  int magnitude = 0;
+  if (shift >= 0) {
+    // product >= 1, so a shift of 64 or more, or one that drops a bit,
+    // already exceeds any 64-bit |num|
+    if (shift >= 64 || (shift > 0 && (product.hi >> (64 - shift)) != 0)) {
+      magnitude = -1;
+    } else {
+      magnitude = cmp_u128(lhs, shl_u128(product, shift));
+    }
+  } else {
+    // product < 2^116, so |num| * 2^k that needs 128 or more bits is larger
+    const int k = -shift;
+    if (k >= 128 || bit_length(lhs.lo) + k > 128) {
+      magnitude = 1;
+    } else {
+      magnitude = cmp_u128(shl_u128(lhs, k), product);
+    }
+  }
+  return sign_rat > 0 ? magnitude : -magnitude;
+}
+
+// Exact comparison of an int64 or rational against a double.
+template <class T> int compare_with_double(T const &v, double d) {
+  if constexpr (is_rat_v<T>) {
+    return compare_rational_double(v.num, v.den, d);
+  } else {
+    return compare_rational_double(static_cast<std::int64_t>(v), 1, d);
+  }
+}
+
+} // namespace
+
 bool operator==(scalar_number const &a, scalar_number const &b) {
   int ra = promotion_rank(a.v_.index());
   int rb = promotion_rank(b.v_.index());
@@ -376,9 +484,13 @@ bool operator==(scalar_number const &a, scalar_number const &b) {
         using Y = std::decay_t<decltype(y)>;
         if constexpr (is_cplx_v<X> || is_cplx_v<Y>) {
           return to_complex(x) == to_complex(y);
-        } else if constexpr (std::is_same_v<X, double> ||
+        } else if constexpr (std::is_same_v<X, double> &&
                              std::is_same_v<Y, double>) {
-          return to_double(x) == to_double(y);
+          return x == y;
+        } else if constexpr (std::is_same_v<X, double>) {
+          return compare_with_double(y, x) == 0;
+        } else if constexpr (std::is_same_v<Y, double>) {
+          return compare_with_double(x, y) == 0;
         } else if constexpr (is_rat_v<X> || is_rat_v<Y>) {
           auto rx = to_rational(x);
           auto ry = to_rational(y);
@@ -391,24 +503,20 @@ bool operator==(scalar_number const &a, scalar_number const &b) {
 }
 
 namespace {
-// Compare two rationals safely against int64 overflow in the
-// cross-multiplication. With both denominators positive (rational_t
-// invariant) the inequality `a.num/a.den < b.num/b.den` is equivalent
-// to `a.num*b.den < b.num*a.den`, but each product can overflow int64
-// for numerator/denominator pairs near 2^63. (#142)
-//
-// __int128 path: GCC/Clang. Exact, no precision loss, single multiply.
-// long-double fallback: MSVC. Correct for the typical small-rational
-// CAS use case (≤ ~2^53 magnitude); loses precision beyond that.
+// a.num/a.den < b.num/b.den (dens positive), compared as exact 128-bit
+// cross products so int64 numerators and denominators near 2^63 cannot
+// overflow.
 bool rat_less(rational_t a, rational_t b) {
-#if defined(__SIZEOF_INT128__)
-  __int128 lhs = static_cast<__int128>(a.num) * b.den;
-  __int128 rhs = static_cast<__int128>(b.num) * a.den;
-  return lhs < rhs;
-#else
-  return static_cast<long double>(a.num) * static_cast<long double>(b.den) <
-         static_cast<long double>(b.num) * static_cast<long double>(a.den);
-#endif
+  const int sa = (a.num > 0) - (a.num < 0);
+  const int sb = (b.num > 0) - (b.num < 0);
+  if (sa != sb)
+    return sa < sb;
+  if (sa == 0)
+    return false;
+  const int magnitude = cmp_u128(
+      mul_u64(magnitude_u64(a.num), static_cast<std::uint64_t>(b.den)),
+      mul_u64(magnitude_u64(b.num), static_cast<std::uint64_t>(a.den)));
+  return sa > 0 ? magnitude < 0 : magnitude > 0;
 }
 } // namespace
 
@@ -450,9 +558,15 @@ bool numeric_less(scalar_number const &a, scalar_number const &b) {
           if (cx.real() != cy.real())
             return cx.real() < cy.real();
           return cx.imag() < cy.imag();
-        } else if constexpr (std::is_same_v<X, double> ||
+        } else if constexpr (std::is_same_v<X, double> &&
                              std::is_same_v<Y, double>) {
-          return to_double(x) < to_double(y);
+          return x < y;
+        } else if constexpr (std::is_same_v<X, double>) {
+          const int cmp = compare_with_double(y, x);
+          return cmp != cmp_unordered && cmp > 0;
+        } else if constexpr (std::is_same_v<Y, double>) {
+          const int cmp = compare_with_double(x, y);
+          return cmp != cmp_unordered && cmp < 0;
         } else if constexpr (is_rat_v<X> || is_rat_v<Y>) {
           return rat_less(to_rational(x), to_rational(y));
         } else {

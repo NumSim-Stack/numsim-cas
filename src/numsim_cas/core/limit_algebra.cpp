@@ -75,7 +75,12 @@ int compare_growth(growth_rate a, growth_rate b) {
   return 0;
 }
 
+bool is_unknown(growth_rate r) { return r.rate == gtype::unknown; }
+
+// An unknown rate is absorbing: it may be faster than any known one.
 growth_rate faster_growth(growth_rate a, growth_rate b) {
+  if (is_unknown(a) || is_unknown(b))
+    return {gtype::unknown, 0.0};
   return compare_growth(a, b) >= 0 ? a : b;
 }
 
@@ -145,7 +150,10 @@ limit_result limit_algebra::combine_mul(limit_result a, limit_result b) {
   // inf * inf: larger infinity
   if (is_infinite(a.dir) && is_infinite(b.dir)) {
     growth_rate combined{};
-    if (a.rate.rate == gtype::polynomial && b.rate.rate == gtype::polynomial) {
+    if (is_unknown(a.rate) || is_unknown(b.rate)) {
+      combined = {gtype::unknown, 0.0};
+    } else if (a.rate.rate == gtype::polynomial &&
+               b.rate.rate == gtype::polynomial) {
       combined = {gtype::polynomial, a.rate.exponent + b.rate.exponent};
     } else if (a.rate.rate == gtype::exponential ||
                b.rate.rate == gtype::exponential) {
@@ -224,10 +232,11 @@ limit_result limit_algebra::apply_pow(limit_result base, limit_result exponent,
         // 0^(+c) = 0
         return {dir::zero};
       } else {
-        // 0^(-c) = +inf (polynomial) when the base stays positive
+        // 0^(-c) = +inf when the base stays positive; the exponent's
+        // magnitude is unknown, so the growth rate is too
         if (!zero_from_above)
           return {dir::unknown};
-        return {dir::pos_infinity, {gtype::polynomial, 1.0}};
+        return {dir::pos_infinity, {gtype::unknown, 0.0}};
       }
     case dir::finite_positive:
       // finite_pos ^ finite = finite_pos
@@ -237,8 +246,8 @@ limit_result limit_algebra::apply_pow(limit_result base, limit_result exponent,
       return {dir::unknown};
     case dir::pos_infinity:
       if (exp_positive) {
-        // (+inf)^(+c) = +inf (polynomial)
-        return {dir::pos_infinity, {gtype::polynomial, 1.0}};
+        // (+inf)^(+c) = +inf, at a rate set by an exponent we do not know
+        return {dir::pos_infinity, {gtype::unknown, 0.0}};
       } else {
         // (+inf)^(-c) = 0
         return {dir::zero};
