@@ -25,6 +25,15 @@ static void set_numeric_coeff(tensor_to_scalar_mul &mul,
   mul.set_coeff(t2s_traits::make_constant(value));
 }
 
+// A product without coefficient and with one child is that child.
+static mul_base::expr_holder_t
+collapse_unit_product(mul_base::expr_holder_t product) {
+  auto const &mul{product.template get<tensor_to_scalar_mul>()};
+  if (!mul.coeff().is_valid() && mul.size() == 1)
+    return mul.symbol_map().begin()->second;
+  return product;
+}
+
 constant_mul::constant_mul(expr_holder_t lhs, expr_holder_t rhs)
     : base(std::move(lhs), std::move(rhs)),
       lhs_val{t2s_traits::try_numeric(base::m_lhs)} {}
@@ -60,7 +69,7 @@ constant_mul::dispatch(tensor_to_scalar_mul const &rhs) {
   }
   auto coeff{get_coefficient<t2s_traits>(mul, 1)};
   set_numeric_coeff(mul, coeff * *lhs_val);
-  return mul_expr;
+  return collapse_unit_product(std::move(mul_expr));
 }
 
 // --- mul_base helpers ---
@@ -144,7 +153,7 @@ mul_base::dispatch(tensor_to_scalar_mul const &lhs) {
     auto mul_expr{make_expression<tensor_to_scalar_mul>(lhs)};
     auto &mul{mul_expr.template get<tensor_to_scalar_mul>()};
     set_numeric_coeff(mul, get_coefficient<t2s_traits>(mul, 1) * *v);
-    return mul_expr;
+    return collapse_unit_product(std::move(mul_expr));
   }
   // mul * mul → merge (flatten)
   if (is_same<tensor_to_scalar_mul>(m_rhs)) {
@@ -166,7 +175,7 @@ mul_base::dispatch(tensor_to_scalar_mul const &lhs) {
     for (auto const &[k, v] : rhs_mul.symbol_map()) {
       push_or_combine(mul, v);
     }
-    return new_mul;
+    return collapse_unit_product(std::move(new_mul));
   }
 
   auto new_mul{make_expression<tensor_to_scalar_mul>(lhs)};
