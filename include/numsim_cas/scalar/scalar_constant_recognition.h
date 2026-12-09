@@ -4,6 +4,7 @@
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/scalar_number.h>
 #include <numsim_cas/scalar/scalar_constant.h>
+#include <numsim_cas/scalar/scalar_negative.h>
 #include <numsim_cas/scalar/scalar_one.h>
 #include <numsim_cas/scalar/scalar_zero.h>
 
@@ -31,6 +32,28 @@ is_constant_zero(expression_holder<scalar_expression> const &e) {
          (is_same<scalar_constant>(e) &&
           e.get<scalar_constant>().value() == scalar_number{0});
 }
+
+namespace detail {
+// The number `e` stands for: zero, one, a constant, or a negation of one of
+// them. The single numeric extractor of the scalar domain.
+[[nodiscard]] inline std::optional<scalar_number>
+try_extract_scalar_number(expression_holder<scalar_expression> const &e) {
+  if (!e.is_valid())
+    return std::nullopt;
+  if (is_same<scalar_zero>(e))
+    return scalar_number{0};
+  if (is_same<scalar_one>(e))
+    return scalar_number{1};
+  if (is_same<scalar_constant>(e))
+    return e.template get<scalar_constant>().value();
+  if (is_same<scalar_negative>(e)) {
+    if (auto inner =
+            try_extract_scalar_number(e.template get<scalar_negative>().expr()))
+      return -*inner;
+  }
+  return std::nullopt;
+}
+} // namespace detail
 
 } // namespace numsim::cas
 

@@ -49,32 +49,6 @@ namespace numsim::cas {
 [[nodiscard]] std::string
 to_string(expression_holder<scalar_expression> const &expr);
 
-namespace detail {
-// Extract a scalar_number from `e` if it represents a literal value:
-// scalar_zero, scalar_one, scalar_constant, or a (possibly nested)
-// negation of any of those. Returns nullopt otherwise. Shared by
-// pow() constant folding and by the six comparison free functions
-// below. Recursion through negation defends against the rare path
-// where `make_expression<scalar_negative>` is called twice without
-// going through `operator-` (which would have collapsed `-(-x)`).
-inline std::optional<scalar_number>
-try_extract_scalar_number(expression_holder<scalar_expression> const &e) {
-  if (is_same<scalar_zero>(e))
-    return scalar_number{0};
-  if (is_same<scalar_one>(e))
-    return scalar_number{1};
-  if (is_same<scalar_constant>(e))
-    return e.template get<scalar_constant>().value();
-  if (is_same<scalar_negative>(e)) {
-    auto inner =
-        try_extract_scalar_number(e.template get<scalar_negative>().expr());
-    if (inner)
-      return -*inner;
-  }
-  return std::nullopt;
-}
-} // namespace detail
-
 template <scalar_expr_holder L, scalar_expr_holder R>
 [[nodiscard]] auto pow(L &&expr_lhs, R &&expr_rhs) {
   assert(expr_rhs.is_valid());
@@ -84,7 +58,7 @@ template <scalar_expr_holder L, scalar_expr_holder R>
     return get_scalar_one();
   }
 
-  if (is_same<scalar_zero>(expr_rhs))
+  if (is_constant_zero(expr_rhs))
     return get_scalar_one();
 
   if (is_constant_one(expr_rhs))
@@ -96,13 +70,10 @@ template <scalar_expr_holder L, scalar_expr_holder R>
     auto rhs_val = detail::try_extract_scalar_number(expr_rhs);
     if (lhs_val && rhs_val) {
       auto result = pow(*lhs_val, *rhs_val);
-      if (result) {
-        if (*result == scalar_number{0})
-          return get_scalar_zero();
-        if (*result == scalar_number{1})
-          return get_scalar_one();
-        return make_expression<scalar_constant>(*result);
-      }
+      if (result)
+        return detail::tag_invoke(detail::make_constant_fn{},
+                                  std::type_identity<scalar_expression>{},
+                                  *result);
     }
   }
 
@@ -114,12 +85,10 @@ template <scalar_expr_holder L, scalar_expr_holder R>
 template <scalar_expr_holder L, typename R>
 requires detail::cas_number<R>
 [[nodiscard]] auto pow(L &&expr_lhs, R expr_rhs) {
-  auto constant{detail::tag_invoke(detail::make_constant_fn{},
-                                   std::type_identity<scalar_expression>{},
-                                   expr_rhs)};
-  // #310 — positivity inferred lazily on query, not propagated here.
-  return binary_scalar_pow_simplify(std::forward<L>(expr_lhs),
-                                    std::move(constant));
+  return pow(std::forward<L>(expr_lhs),
+             detail::tag_invoke(detail::make_constant_fn{},
+                                std::type_identity<scalar_expression>{},
+                                expr_rhs));
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto sin(E &&e) {

@@ -13,6 +13,20 @@ factor_base(expression_holder<scalar_expression> const &factor) {
   }
   return factor;
 }
+
+// The product without its coefficient; a single factor stands for itself.
+expression_holder<scalar_expression> without_coeff(scalar_mul const &mul) {
+  if (mul.symbol_map().size() == 1)
+    return mul.symbol_map().begin()->second;
+  auto result{make_expression<scalar_mul>(mul)};
+  result.get<scalar_mul>().set_coeff(expression_holder<scalar_expression>{});
+  return result;
+}
+
+bool has_numeric_coeff(scalar_mul const &mul) {
+  return mul.coeff().is_valid() &&
+         scalar_traits::try_numeric(mul.coeff()).has_value();
+}
 } // namespace
 
 expression_holder<scalar_expression> times_base(scalar_pow const &power) {
@@ -50,19 +64,20 @@ constant_mul::constant_mul(expr_holder_t lhs, expr_holder_t rhs)
       m_lhs_node{base::m_lhs.template get<scalar_constant>()} {}
 
 constant_mul::expr_holder_t constant_mul::dispatch(scalar_constant const &rhs) {
-  const auto value{m_lhs_node.value() * rhs.value()};
-  return make_expression<scalar_constant>(value);
+  return scalar_traits::make_constant(m_lhs_node.value() * rhs.value());
 }
 
 constant_mul::expr_holder_t
 constant_mul::dispatch([[maybe_unused]] scalar_mul const &rhs) {
-  if (m_lhs_node.value() == 1) {
-    return std::move(m_rhs);
-  }
+  // Rebuilt as number * rest, so a coefficient folding to 1 or -1 drops.
+  if (has_numeric_coeff(rhs))
+    return scalar_traits::make_constant(get_coefficient<scalar_traits>(rhs, 1) *
+                                        m_lhs_node.value()) *
+           without_coeff(rhs);
   auto mul_expr{make_expression<scalar_mul>(rhs)};
   auto &mul{mul_expr.template get<scalar_mul>()};
   auto coeff{get_coefficient<scalar_traits>(mul, 1) * m_lhs_node.value()};
-  mul.set_coeff(make_expression<scalar_constant>(coeff));
+  mul.set_coeff(scalar_traits::make_constant(coeff));
   return mul_expr;
 }
 
@@ -73,6 +88,8 @@ n_ary_mul::n_ary_mul(expr_holder_t lhs, expr_holder_t rhs)
 // expr * constant
 n_ary_mul::expr_holder_t
 n_ary_mul::dispatch([[maybe_unused]] scalar_constant const &rhs) {
+  if (has_numeric_coeff(m_lhs_node))
+    return (m_lhs_node.coeff() * m_rhs) * without_coeff(m_lhs_node);
   auto mul_expr{make_expression<scalar_mul>(m_lhs_node)};
   auto &mul{mul_expr.template get<scalar_mul>()};
   auto coeff{mul.coeff().is_valid() ? mul.coeff() * m_rhs : m_rhs};

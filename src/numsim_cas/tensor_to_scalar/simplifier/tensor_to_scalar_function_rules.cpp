@@ -44,7 +44,7 @@ std::optional<t2s_holder> try_trace_identity(tensor_holder const &e) {
   if (is_same<identity_tensor>(e)) {
     auto dim = e.get().dim();
     return domain_traits<tensor_to_scalar_expression>::from_scalar(
-        make_expression<scalar_constant>(static_cast<int>(dim)));
+        make_scalar_constant(static_cast<int>(dim)));
   }
   return {};
 }
@@ -167,7 +167,7 @@ std::optional<t2s_holder> try_det_scalar_mul(tensor_holder const &e) {
   if (is_same<tensor_scalar_mul>(e)) {
     auto const &sm = e.get<tensor_scalar_mul>();
     auto dim = static_cast<int>(sm.expr_rhs().get().dim());
-    auto dim_expr = make_expression<scalar_constant>(dim);
+    auto dim_expr = make_scalar_constant(dim);
     return pow(sm.expr_lhs(), std::move(dim_expr)) * det(sm.expr_rhs());
   }
   return {};

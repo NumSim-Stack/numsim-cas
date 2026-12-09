@@ -5,6 +5,7 @@
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/scalar_number.h>
 #include <numsim_cas/core/simplifier/simplifier_common.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <numsim_cas/functions.h>
 #include <ranges>
 #include <set>
@@ -37,10 +38,7 @@ public:
       if (lhs_numeric && rhs_numeric) {
         auto lhs_val = Traits::try_numeric(m_lhs);
         auto rhs_val = Traits::try_numeric(m_rhs);
-        auto sum = *lhs_val + *rhs_val;
-        if (sum == scalar_number{0})
-          return Traits::zero(m_lhs);
-        return Traits::make_constant(sum);
+        return Traits::make_constant(*lhs_val + *rhs_val);
       }
 
       // Like terms first: (c1*T)+(c2*T) → (c1+c2)*T, T+(c*T) → (1+c)*T
@@ -379,11 +377,11 @@ public:
   expr_holder_t merge_and_finish(expr_holder_t expr_add,
                                  typename Traits::add_type &add,
                                  expr_holder_t combined) {
-    if (!is_same<typename Traits::zero_type>(combined)) {
+    if (!is_zero_number<Traits>(combined)) {
       // signed insert: the combined term may exactly negate an existing
       // child; a plain insert would leave a {t,-t} pair (round-8 review)
       add_insert_signed(add, std::move(combined), [](expr_holder_t const &e) {
-        return is_same<typename Traits::zero_type>(e);
+        return is_zero_number<Traits>(e);
       });
     }
     add.invalidate_hash();
@@ -447,9 +445,8 @@ public:
   expr_holder_t dispatch(typename Traits::add_type const &rhs) {
     auto expr{make_expression<typename Traits::add_type>()};
     auto &add{expr.template get<typename Traits::add_type>()};
-    merge_add(lhs, rhs, add, [](expr_holder_t const &e) {
-      return is_same<typename Traits::zero_type>(e);
-    });
+    merge_add(lhs, rhs, add,
+              [](expr_holder_t const &e) { return is_zero_number<Traits>(e); });
     return finalize_add<Traits>(std::move(expr));
   }
 

@@ -120,6 +120,58 @@ TEST(NumberKind, ExpressionsDifferingInTheKindOfANumberDiffer) {
   EXPECT_EQ(sin(c(2) * x) - sin(c(2) * x), get_scalar_zero());
 }
 
+// One exactness rule on every path: only exact 0, 1 and -1 are singletons.
+TEST(NumberKind, OnlyExactNumbersBecomeSingletons) {
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  EXPECT_EQ(number_kind(c(1.0)), "double");
+  EXPECT_EQ(number_kind(c(0.0)), "double");
+  EXPECT_EQ(number_kind(c(0.5) + c(0.5)), "double");
+  EXPECT_EQ(number_kind(c(0.5) - c(0.5)), "double");
+  EXPECT_EQ(number_kind(c(2.0) * c(0.5)), "double");
+  EXPECT_EQ((c(1) + c(0.5)) + c(0.5), c(1) + (c(0.5) + c(0.5)));
+  EXPECT_TRUE(is_same<scalar_zero>(c(scalar_number{0})));
+  EXPECT_TRUE(is_same<scalar_one>(c(rational_t{2, 2})));
+  EXPECT_EQ(c(scalar_number{-2}), c(-2));
+  auto const half =
+      domain_traits<tensor_to_scalar_expression>::make_constant(0.5);
+  EXPECT_TRUE(is_same<tensor_to_scalar_scalar_wrapper>(half + half));
+  EXPECT_TRUE(is_same<tensor_to_scalar_one>(
+      domain_traits<tensor_to_scalar_expression>::make_constant(1)));
+}
+
+TEST(NumberKind, NegativeNumbersHaveOneForm) {
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  EXPECT_EQ(pow(c(-1), c(2)) * pow(c(-1), c(-1)), c(-1));
+  EXPECT_TRUE(is_same<scalar_one>(c(-1) * pow(c(-1), c(3))));
+  EXPECT_EQ(pow(c(-2), c(3)), c(-8));
+  EXPECT_EQ(c(scalar_number{-1, 2}), -c(rational_t{1, 2}));
+}
+
+TEST(NumberKind, PowerWithANumberFoldsLikeWithAConstant) {
+  auto [x] = make_scalar_variable("x");
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  EXPECT_EQ(pow(c(2), -1), pow(c(2), c(-1)));
+  EXPECT_TRUE(is_same<scalar_one>(pow(c(1), -1)));
+  EXPECT_EQ(x * pow(c(1), -1), x);
+  EXPECT_EQ(pow(x, 0), get_scalar_one());
+}
+
+TEST(NumberKind, ACoefficientFoldingToOneIsDropped) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  EXPECT_EQ(c(2) * (c(rational_t{1, 2}) * x), x);
+  EXPECT_EQ((c(rational_t{1, 2}) * x) * c(2), x);
+  EXPECT_EQ(c(2) * (c(rational_t{-1, 2}) * x), -x);
+  EXPECT_EQ(c(2) * (c(rational_t{1, 2}) * x * y), x * y);
+  EXPECT_EQ((c(rational_t{1, 2}) * x * y) * c(2), x * y);
+  EXPECT_EQ(c(0.5) * (c(2) * x), c(1.0) * x);
+  auto [X] =
+      make_tensor_variable(std::tuple{"X", std::size_t{3}, std::size_t{2}});
+  auto const tr = trace(X);
+  EXPECT_EQ(c(2) * (c(rational_t{1, 2}) * tr), tr);
+  EXPECT_EQ((c(rational_t{1, 2}) * tr) * c(2), tr);
+}
+
 } // namespace numsim::cas
 
 #endif // NUMBERKINDTEST_H
