@@ -15,6 +15,16 @@ using t2s_traits = domain_traits<tensor_to_scalar_expression>;
 static void push_or_combine(tensor_to_scalar_mul &mul,
                             mul_base::expr_holder_t const &child);
 
+// A coefficient of 1 is stored as no coefficient.
+static void set_numeric_coeff(tensor_to_scalar_mul &mul,
+                              scalar_number const &value) {
+  if (value == scalar_number{1}) {
+    mul.coeff().free();
+    return;
+  }
+  mul.set_coeff(t2s_traits::make_constant(value));
+}
+
 constant_mul::constant_mul(expr_holder_t lhs, expr_holder_t rhs)
     : base(std::move(lhs), std::move(rhs)),
       lhs_val{t2s_traits::try_numeric(base::m_lhs)} {}
@@ -29,11 +39,14 @@ constant_mul::dispatch(tensor_to_scalar_scalar_wrapper const &) {
   auto &lhs_w = base::m_lhs.template get<tensor_to_scalar_scalar_wrapper>();
   auto &rhs_w = base::m_rhs.template get<tensor_to_scalar_scalar_wrapper>();
   auto result = lhs_w.expr() * rhs_w.expr();
-  return make_expression<tensor_to_scalar_scalar_wrapper>(std::move(result));
+  return t2s_traits::from_scalar(std::move(result));
 }
 
 constant_mul::expr_holder_t
 constant_mul::dispatch(tensor_to_scalar_mul const &rhs) {
+  if (lhs_val && *lhs_val == scalar_number{0}) {
+    return t2s_traits::zero();
+  }
   if (lhs_val && *lhs_val == scalar_number{1}) {
     return std::move(m_rhs);
   }
@@ -46,8 +59,7 @@ constant_mul::dispatch(tensor_to_scalar_mul const &rhs) {
     return mul_expr;
   }
   auto coeff{get_coefficient<t2s_traits>(mul, 1)};
-  coeff = coeff * *lhs_val;
-  mul.set_coeff(t2s_traits::make_constant(coeff));
+  set_numeric_coeff(mul, coeff * *lhs_val);
   return mul_expr;
 }
 
@@ -122,6 +134,18 @@ mul_base::mul_base(expr_holder_t lhs, expr_holder_t rhs)
 
 [[nodiscard]] mul_base::expr_holder_t
 mul_base::dispatch(tensor_to_scalar_mul const &lhs) {
+  // mul * number: 0 absorbs, 1 is the identity, anything else joins the
+  // coefficient
+  if (auto const v = t2s_traits::try_numeric(m_rhs)) {
+    if (*v == scalar_number{0})
+      return t2s_traits::zero();
+    if (*v == scalar_number{1})
+      return m_lhs;
+    auto mul_expr{make_expression<tensor_to_scalar_mul>(lhs)};
+    auto &mul{mul_expr.template get<tensor_to_scalar_mul>()};
+    set_numeric_coeff(mul, get_coefficient<t2s_traits>(mul, 1) * *v);
+    return mul_expr;
+  }
   // mul * mul → merge (flatten)
   if (is_same<tensor_to_scalar_mul>(m_rhs)) {
     auto const &rhs_mul = m_rhs.template get<tensor_to_scalar_mul>();
@@ -131,7 +155,10 @@ mul_base::dispatch(tensor_to_scalar_mul const &lhs) {
       if (mul.coeff().is_valid()) {
         auto new_coeff = mul.coeff() * rhs_mul.coeff();
         mul.coeff().free();
-        mul.set_coeff(std::move(new_coeff));
+        if (auto const v = t2s_traits::try_numeric(new_coeff))
+          set_numeric_coeff(mul, *v);
+        else
+          mul.set_coeff(std::move(new_coeff));
       } else {
         mul.set_coeff(rhs_mul.coeff());
       }

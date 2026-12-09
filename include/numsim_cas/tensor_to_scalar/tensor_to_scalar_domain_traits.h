@@ -48,12 +48,24 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
     return std::nullopt;
   }
 
+  // Canonical constant, parallel to the scalar domain: 0 and 1 are the t2s
+  // singletons, every other number wraps the canonical scalar constant.
   static expr_holder_t make_constant(scalar_number const &value) {
-    // Wrap the canonical scalar form (#184) — keeps t2s-coefficient
-    // shapes identical to user-built ones for -1/0/1/negative cases.
+    if (value == scalar_number{0})
+      return zero();
+    if (value == scalar_number{1})
+      return one();
     return make_expression<tensor_to_scalar_scalar_wrapper>(
         detail::tag_invoke(detail::make_constant_fn{},
                            std::type_identity<scalar_expression>{}, value));
+  }
+
+  // Scalar as a t2s expression: numbers take the canonical constant form,
+  // symbolic scalars are wrapped.
+  static expr_holder_t from_scalar(expression_holder<scalar_expression> s) {
+    if (auto const v = domain_traits<scalar_expression>::try_numeric(s))
+      return make_constant(*v);
+    return make_expression<tensor_to_scalar_scalar_wrapper>(std::move(s));
   }
 };
 

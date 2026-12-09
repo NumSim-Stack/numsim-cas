@@ -60,7 +60,7 @@ eigen_decomposition::basis_derivative(std::size_t a) const {
   const std::size_t dim = m_expr.get().dim();
   auto const Ea = basis(a);
   auto const la = value(a);
-  auto const two = make_expression<tensor_to_scalar_scalar_wrapper>(
+  auto const two = domain_traits<tensor_to_scalar_expression>::from_scalar(
       make_expression<scalar_constant>(2));
 
   // ∂E_a/∂A = Σ_{b≠a} 1/(λ_a − λ_b) [ E_a ⊙ E_b + E_b ⊙ E_a ], with the

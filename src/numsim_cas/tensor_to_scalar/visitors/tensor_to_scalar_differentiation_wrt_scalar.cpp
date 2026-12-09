@@ -27,7 +27,7 @@ namespace {
 // derivative.
 inline expression_holder<tensor_to_scalar_expression>
 wrap_scalar(expression_holder<scalar_expression> s) {
-  return make_expression<tensor_to_scalar_scalar_wrapper>(std::move(s));
+  return domain_traits<tensor_to_scalar_expression>::from_scalar(std::move(s));
 }
 
 } // namespace

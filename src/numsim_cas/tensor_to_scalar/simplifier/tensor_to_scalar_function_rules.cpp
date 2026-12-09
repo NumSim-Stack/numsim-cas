@@ -43,7 +43,7 @@ std::optional<t2s_holder> try_trace_identity(tensor_holder const &e) {
   // the caller asserts rank 2, so this is the Kronecker delta
   if (is_same<identity_tensor>(e)) {
     auto dim = e.get().dim();
-    return make_expression<tensor_to_scalar_scalar_wrapper>(
+    return domain_traits<tensor_to_scalar_expression>::from_scalar(
         make_expression<scalar_constant>(static_cast<int>(dim)));
   }
   return {};
