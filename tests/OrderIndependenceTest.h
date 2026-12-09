@@ -1,0 +1,336 @@
+#ifndef ORDERINDEPENDENCETEST_H
+#define ORDERINDEPENDENCETEST_H
+
+#include "numsim_cas/numsim_cas.h"
+#include "numsim_cas/scalar/visitors/scalar_evaluator.h"
+#include "numsim_cas/tensor/data/tensor_data.h"
+#include "numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
+#include "gtest/gtest.h"
+
+#include <algorithm>
+#include <cmath>
+#include <exception>
+#include <functional>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <random>
+#include <sstream>
+#include <string>
+#include <variant>
+#include <vector>
+
+namespace numsim::cas {
+namespace order_independence {
+
+// Every order, bracketing and spelling of a small set of operands must give
+// one value; the structure should be one too (counted against a budget).
+using S = expression_holder<scalar_expression>;
+using T = expression_holder<tensor_to_scalar_expression>;
+using V = std::variant<S, T>;
+
+inline S num(scalar_number const &v) {
+  return domain_traits<scalar_expression>::make_constant(v);
+}
+
+template <class F> V lift(F f, V const &a, V const &b) {
+  return std::visit([&](auto const &l, auto const &r) -> V { return f(l, r); },
+                    a, b);
+}
+
+inline std::pair<std::size_t, std::size_t> hashes(V const &v) {
+  return std::visit(
+      [](auto const &e) {
+        return std::pair{e.get().hash_value(), e.get().value_hash()};
+      },
+      v);
+}
+
+inline scalar_number parse_number(std::string const &s) {
+  if (s.find('.') != std::string::npos)
+    return std::stod(s);
+  auto const slash = s.find('/');
+  if (slash == std::string::npos)
+    return std::stoll(s);
+  return {std::stoll(s.substr(0, slash)), std::stoll(s.substr(slash + 1))};
+}
+
+using names = std::map<std::string, V>;
+
+// An expression in postfix: named leaves and numbers; operators + - * /,
+// neg, sin, exp, log, pow:k (exponent as a constant), powi:k (as a C++ int).
+inline V postfix(std::string const &src, names const &leaves) {
+  std::vector<V> st;
+  std::istringstream in(src);
+  for (std::string t; in >> t;) {
+    if (leaves.contains(t)) {
+      st.push_back(leaves.at(t));
+    } else if (t == "neg") {
+      st.back() = std::visit([](auto const &e) -> V { return -e; }, st.back());
+    } else if (t == "sin" || t == "exp" || t == "log") {
+      auto const &e = std::get<S>(st.back());
+      st.back() = t == "sin" ? sin(e) : t == "exp" ? exp(e) : log(e);
+    } else if (t.starts_with("pow")) {
+      bool const as_int = t.starts_with("powi:");
+      auto const k = t.substr(as_int ? 5 : 4);
+      st.back() = std::visit(
+          [&](auto const &e) -> V {
+            return as_int ? pow(e, std::stoi(k)) : pow(e, num(parse_number(k)));
+          },
+          st.back());
+    } else if (t.size() == 1 && std::string("+-*/").find(t[0]) != t.npos) {
+      auto const r = st.back();
+      st.pop_back();
+      auto const &l = st.back();
+      st.back() = t == "+"   ? lift(std::plus<>{}, l, r)
+                  : t == "-" ? lift(std::minus<>{}, l, r)
+                  : t == "*" ? lift(std::multiplies<>{}, l, r)
+                             : lift(std::divides<>{}, l, r);
+    } else {
+      st.push_back(num(parse_number(t)));
+    }
+  }
+  return st.back();
+}
+
+struct atom {
+  std::string name;
+  V expr;
+  double value = 0;
+};
+
+// Symbols x, y and a tensor A at a random sample point, and the operand pool.
+struct sample {
+  S x = make_expression<scalar>("x");
+  S y = make_expression<scalar>("y");
+  expression_holder<tensor_expression> A = make_expression<tensor>("A", 3, 2);
+  std::shared_ptr<tensor_data<double, 3, 2>> A_value;
+  double x_value = 0, y_value = 0;
+  names leaves;
+  std::vector<atom> scalars, mixed;
+
+  sample() {
+    std::mt19937 rng(7);
+    std::uniform_real_distribution<double> d(0.5, 1.5);
+    x_value = d(rng);
+    y_value = d(rng);
+    tmech::tensor<double, 3, 2> a;
+    for (std::size_t i = 0; i < 3; ++i)
+      for (std::size_t j = 0; j < 3; ++j)
+        a(i, j) = 0.3 * (d(rng) - 1.0) + (i == j ? 1.5 : 0.0);
+    A_value = std::make_shared<tensor_data<double, 3, 2>>(a);
+
+    leaves = {{"x", x},
+              {"y", y},
+              {"tr", trace(A)},
+              {"det", det(A)},
+              {"norm", norm(A)}};
+    for (std::string e :
+         {"x",      "y",         "0",          "1",           "-1",
+          "2",      "1/2",       "0.5",        "2.0",         "-0.5",
+          "x neg",  "x pow:2",   "x pow:-1",   "x pow:1/2",   "x sin",
+          "x exp",  "x log",     "2 x *",      "-2 x *",      "x y *",
+          "x 1 +",  "x y -",     "tr",         "det",         "norm",
+          "tr neg", "tr powi:2", "tr powi:-1", "det pow:1/3", "2 tr *",
+          "x tr *", "tr det *",  "tr det +",   "tr 1 +"}) {
+      auto const v = postfix(e, leaves);
+      (std::holds_alternative<S>(v) ? scalars : mixed)
+          .push_back({"(" + e + ")", v, eval(v)});
+    }
+  }
+
+  double eval(V const &v) {
+    if (auto const *s = std::get_if<S>(&v)) {
+      scalar_evaluator<double> ev;
+      ev.set(x, x_value);
+      ev.set(y, y_value);
+      return ev.apply(*s);
+    }
+    tensor_to_scalar_evaluator<double> ev;
+    ev.set(A, A_value);
+    ev.set_scalar(x, x_value);
+    ev.set_scalar(y, y_value);
+    return ev.apply(std::get<T>(v));
+  }
+};
+
+inline sample &the_sample() {
+  static sample s;
+  return s;
+}
+
+// Hard failures (throw, wrong value, == with different hashes) are
+// collected; sets whose spellings give more than one structure are counted.
+struct checker {
+  sample &s = the_sample();
+  std::vector<std::string> hard;
+  int sets = 0, not_independent = 0;
+
+  void check(std::vector<atom const *> const &operands,
+             std::vector<std::string> const &spellings, double ref) {
+    std::string set;
+    auto args = s.leaves;
+    for (std::size_t i = 0; i < operands.size(); ++i) {
+      set += operands[i]->name + " ";
+      args[std::string{char('a' + i)}] = operands[i]->expr;
+    }
+    ++sets;
+    std::vector<V> reps;
+    for (auto const &spelling : spellings) {
+      V e;
+      try {
+        e = postfix(spelling, args);
+      } catch (std::exception const &ex) {
+        hard.push_back(set + ": " + spelling + " throws " + ex.what());
+        continue;
+      }
+      double const v = s.eval(e);
+      if (!(std::abs(v - ref) <=
+            1e-9 * std::max({1.0, std::abs(v), std::abs(ref)})))
+        hard.push_back(set + ": " + spelling + " = " + std::to_string(v) +
+                       ", expected " + std::to_string(ref));
+      auto const rep = std::ranges::find(reps, e);
+      if (rep == reps.end())
+        reps.push_back(e);
+      else if (hashes(*rep) != hashes(e))
+        hard.push_back(set + ": " + spelling + " is == but hashes differ");
+    }
+    if (reps.size() > 1)
+      ++not_independent;
+  }
+
+  // Ratchet: budgets record today's counts and may only go down.
+  void expect_within(char const *what, int budget) const {
+    EXPECT_TRUE(hard.empty()) << what << ": " << hard.size()
+                              << " hard failures, first: " << hard.front();
+    EXPECT_LE(not_independent, budget) << what << ", of " << sets << " sets";
+    if (not_independent < budget)
+      std::cout << "[ order    ] " << what << ": " << not_independent << " of "
+                << sets << " sets depend on the order, budget " << budget
+                << "\n";
+  }
+};
+
+// Sums or products of three operands, every order and both bracketings;
+// with_mixed takes the triples holding at least one tensor-to-scalar operand.
+inline void check_triples(checker &ck, char op, bool with_mixed) {
+  std::vector<atom const *> all;
+  for (auto const &a : ck.s.scalars)
+    all.push_back(&a);
+  if (with_mixed)
+    for (auto const &a : ck.s.mixed)
+      all.push_back(&a);
+  std::vector<std::string> spellings;
+  for (std::string p : {"abc", "acb", "bac", "bca", "cab", "cba"}) {
+    std::string const a{p[0]}, b{p[1]}, c{p[2]}, o{op};
+    spellings.push_back(a + " " + b + " " + o + " " + c + " " + o);
+    spellings.push_back(a + " " + b + " " + c + " " + o + " " + o);
+  }
+  auto const n = all.size();
+  for (std::size_t i = 0; i < n; ++i)
+    for (std::size_t j = i; j < n; ++j)
+      for (std::size_t k = j; k < n; ++k) {
+        if (with_mixed && k < ck.s.scalars.size())
+          continue;
+        auto const v = std::vector{all[i]->value, all[j]->value, all[k]->value};
+        double const ref = op == '+' ? v[0] + v[1] + v[2] : v[0] * v[1] * v[2];
+        ck.check({all[i], all[j], all[k]}, spellings, ref);
+      }
+}
+
+// Spellings of one value over every ordered pair (a, b) of operands, or over
+// every single operand b when value ignores its first argument (NaN skips).
+inline void check_spellings(checker &ck, std::vector<std::string> const &family,
+                            double (*value)(double, double),
+                            bool pairs = true) {
+  std::vector<atom const *> all;
+  for (auto const *pool : {&ck.s.scalars, &ck.s.mixed})
+    for (auto const &a : *pool)
+      all.push_back(&a);
+  for (auto const *a : all)
+    for (auto const *b : all) {
+      double const ref = value(a->value, b->value);
+      if ((pairs || a == b) && std::isfinite(ref))
+        ck.check({a, b}, family, ref);
+    }
+}
+
+} // namespace order_independence
+
+using namespace order_independence;
+
+TEST(OrderIndependence, SumsOfThree) {
+  checker ck;
+  check_triples(ck, '+', false);
+  ck.expect_within("scalar sums of three", 174);
+}
+
+TEST(OrderIndependence, ProductsOfThree) {
+  checker ck;
+  check_triples(ck, '*', false);
+  ck.expect_within("scalar products of three", 158);
+}
+
+TEST(OrderIndependence, TensorToScalarSumsOfThree) {
+  checker ck;
+  check_triples(ck, '+', true);
+  ck.expect_within("tensor-to-scalar sums of three", 1279);
+}
+
+TEST(OrderIndependence, TensorToScalarProductsOfThree) {
+  checker ck;
+  check_triples(ck, '*', true);
+  ck.expect_within("tensor-to-scalar products of three", 2438);
+}
+
+TEST(OrderIndependence, Subtraction) {
+  checker ck;
+  check_spellings(
+      ck, {"a b -", "a b neg +", "b neg a +", "a -1 b * +", "b a - neg"},
+      [](double a, double b) { return a - b; });
+  ck.expect_within("subtraction spellings", 908);
+}
+
+TEST(OrderIndependence, Negation) {
+  checker ck;
+  check_spellings(ck, {"a b + neg", "a neg b neg +", "a neg b -"},
+                  [](double a, double b) { return -(a + b); });
+  check_spellings(ck, {"a b * neg", "a neg b *", "a b neg *", "-1 a b * *"},
+                  [](double a, double b) { return -(a * b); });
+  ck.expect_within("negation spellings", 1281);
+}
+
+TEST(OrderIndependence, Division) {
+  checker ck;
+  check_spellings(
+      ck,
+      {"a b /", "a b pow:-1 *", "a b powi:-1 *", "b pow:-1 a *", "a 1 b / *"},
+      [](double a, double b) { return a / b; });
+  ck.expect_within("division spellings", 428);
+}
+
+TEST(OrderIndependence, Powers) {
+  checker ck;
+  check_spellings(
+      ck, {"b b *", "b pow:2", "b powi:2"},
+      [](double, double b) { return b * b; }, false);
+  check_spellings(
+      ck, {"b pow:-1", "b powi:-1", "1 b /", "b b b * /"},
+      [](double, double b) { return 1 / b; }, false);
+  check_spellings(
+      ck, {"b b /", "1"}, [](double, double b) { return b / b; }, false);
+  check_spellings(
+      ck, {"b b pow:2 *", "b pow:2 b *", "b pow:3"},
+      [](double, double b) { return b * b * b; }, false);
+  check_spellings(
+      ck, {"b pow:2 b /", "b pow:2 b pow:-1 *", "b"},
+      [](double, double b) { return b * b / b; }, false);
+  check_spellings(
+      ck, {"b pow:1/2 b pow:1/2 *", "b pow:1/2 pow:2", "b"},
+      [](double, double b) { return b > 0 ? b : std::nan(""); }, false);
+  ck.expect_within("powers", 108);
+}
+
+} // namespace numsim::cas
+
+#endif // ORDERINDEPENDENCETEST_H

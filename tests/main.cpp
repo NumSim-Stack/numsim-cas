@@ -6,6 +6,7 @@
 #include "NumberKindTest.h"
 #include "NumericExponentTest.h"
 #include "NumericalDiffTest.h"
+#include "OrderIndependenceTest.h"
 #include "ParserTest.h"
 #include "ScalarAssumptionTest.h"
 #include "ScalarComparisonTest.h"
