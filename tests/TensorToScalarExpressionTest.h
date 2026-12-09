@@ -1315,7 +1315,8 @@ inline t2s_h t2s_const(double v) {
       make_scalar_constant(v));
 }
 
-// Terms for the order-independence lock-in, indexed by the sets below.
+// Terms for the listed-set lock-in tests; full order independence is not
+// claimed.
 inline std::vector<t2s_h> term_pool() {
   auto C = make_expression<tensor>("C", 3, 2);
   auto x = make_expression<scalar>("x");
@@ -1354,7 +1355,7 @@ template <class F> inline bool order_independent(std::vector<int> idx, F op) {
 }
 } // namespace t2s_fold_detail
 
-TEST(T2sNumericConstant, SumsAreOrderIndependent) {
+TEST(T2sNumericConstant, ListedSumsAreOrderIndependent) {
   using namespace t2s_fold_detail;
   auto add = [](t2s_h const &a, t2s_h const &b) { return a + b; };
   for (auto const &set : std::vector<std::vector<int>>{
@@ -1372,7 +1373,7 @@ TEST(T2sNumericConstant, SumsAreOrderIndependent) {
   }
 }
 
-TEST(T2sNumericConstant, ProductsAreOrderIndependent) {
+TEST(T2sNumericConstant, ListedProductsAreOrderIndependent) {
   using namespace t2s_fold_detail;
   auto mul = [](t2s_h const &a, t2s_h const &b) { return a * b; };
   for (auto const &set : std::vector<std::vector<int>>{
@@ -1528,6 +1529,68 @@ TEST(T2sScalarParts, ConstantsStayCanonicalAcrossPaths) {
               *t2s::from_scalar(make_scalar_constant(-1)));
   EXPECT_TRUE(*(-t2s::from_scalar(n3)) ==
               *t2s::from_scalar(make_scalar_constant(-3)));
+}
+
+namespace t2s_fold_detail {
+inline bool has_one_child_product(t2s_h const &e) {
+  if (!e.is_valid())
+    return false;
+  if (is_same<tensor_to_scalar_mul>(e)) {
+    auto const &m = e.get<tensor_to_scalar_mul>();
+    if (!m.coeff().is_valid() && m.size() == 1)
+      return true;
+    return std::ranges::any_of(m.symbol_map() | std::views::values,
+                               has_one_child_product);
+  }
+  if (is_same<tensor_to_scalar_add>(e))
+    return std::ranges::any_of(e.get<tensor_to_scalar_add>().symbol_map() |
+                                   std::views::values,
+                               has_one_child_product);
+  if (is_same<tensor_to_scalar_negative>(e))
+    return has_one_child_product(e.get<tensor_to_scalar_negative>().expr());
+  if (is_same<tensor_to_scalar_pow>(e)) {
+    auto const &p = e.get<tensor_to_scalar_pow>();
+    return has_one_child_product(p.expr_lhs()) ||
+           has_one_child_product(p.expr_rhs());
+  }
+  return false;
+}
+} // namespace t2s_fold_detail
+
+TEST(T2sNumericConstant, UnitCoefficientLeavesNoOneChildProduct) {
+  using namespace t2s_fold_detail;
+  auto C = make_expression<tensor>("C", 3, 2);
+  auto tr = trace(C);
+  auto const sum = make_scalar_constant(1) + tr;
+  auto const minus_one = t2s_const(-1);
+  EXPECT_TRUE(*(minus_one * (minus_one * sum)) == *sum);
+  EXPECT_TRUE(*(t2s_const(2) * sum * t2s_const(0.5)) == *sum);
+  EXPECT_TRUE(*(sum * t2s_const(2) * t2s_const(0.5)) == *sum);
+  EXPECT_TRUE(*(sum * (minus_one * minus_one)) == *sum);
+  auto const pool = term_pool();
+  std::size_t checked{0};
+  for (auto const &a : pool)
+    for (auto const &b : pool) {
+      for (auto const &c : pool) {
+        EXPECT_FALSE(has_one_child_product(a * b * c));
+        EXPECT_FALSE(has_one_child_product(a * (b * c)));
+        ++checked;
+      }
+    }
+  EXPECT_GT(checked, 1000u);
+}
+
+TEST(T2sScalarFold, SumDerivativeUsesTheScalarPartOfTheSum) {
+  using namespace numsim::cas;
+  auto C = make_expression<tensor>("C", 3, 2);
+  auto x = make_expression<scalar>("x");
+  auto dt = det(C);
+  auto one = make_scalar_constant(1);
+  EXPECT_TRUE(is_same<tensor_to_scalar_one>(diff(x - (dt + one), x)));
+  EXPECT_TRUE(*diff(-(x + one) - (dt + one), x) ==
+              *t2s_fold_detail::t2s_const(-1));
+  auto y = make_expression<scalar>("y");
+  EXPECT_TRUE(is_same<tensor_to_scalar_one>(diff(x + (-y) - dt, x)));
 }
 
 #endif // TENSORTOSCALAREXPRESSIONTEST_H
