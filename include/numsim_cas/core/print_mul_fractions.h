@@ -4,6 +4,7 @@
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/scalar_number.h>
+#include <numsim_cas/printer_base.h>
 #include <utility>
 #include <vector>
 
@@ -39,6 +40,29 @@ auto partition_mul_fractions(HashMap const &hash_map)
   }
 
   return {std::move(numerator), std::move(denominator)};
+}
+
+// Prints the denominator of a product: b, pow(b,k) or (b1*pow(b2,k)).
+template <typename Stream, typename ExprHolder, typename Apply>
+void print_denominator(Stream &out,
+                       std::vector<fraction_entry<ExprHolder>> const &denom,
+                       Apply apply) {
+  const bool multi = denom.size() > 1;
+  if (multi)
+    out << "(";
+  for (std::size_t i = 0; i < denom.size(); ++i) {
+    if (i > 0)
+      out << "*";
+    if (denom[i].pos_exponent != scalar_number{1}) {
+      out << "pow(";
+      apply(denom[i].base, Precedence::None);
+      out << "," << denom[i].pos_exponent << ")";
+    } else {
+      apply(denom[i].base, Precedence::Division_RHS);
+    }
+  }
+  if (multi)
+    out << ")";
 }
 
 } // namespace numsim::cas

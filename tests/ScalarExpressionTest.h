@@ -154,7 +154,7 @@ TEST_F(ScalarFixture, PRINT_DivisionFormat) {
        &d = this->d;
   auto &_1 = this->_1, &_2 = this->_2;
 
-  EXPECT_PRINT(z * pow(x * y, -_2), "z/pow(x*y,2)");
+  EXPECT_PRINT(z * pow(x * y, -_2), "z/(pow(x,2)*pow(y,2))");
   EXPECT_PRINT(z * pow(x, -_1) * pow(y, -_1), "z/(x*y)");
   EXPECT_PRINT(z * pow(x, -1) * pow(y, -1), "z/(x*y)");
   EXPECT_PRINT(_1 / _2, "1/2");
@@ -163,7 +163,7 @@ TEST_F(ScalarFixture, PRINT_DivisionFormat) {
   EXPECT_PRINT(pow(pow(y, -_2), -_2), "pow(y,4)");
   EXPECT_PRINT(pow(pow(y, -_2), _2), "pow(y,-4)");
   EXPECT_PRINT(x * pow(y, -_2), "x/pow(y,2)");
-  EXPECT_PRINT(pow(x, -_1) * pow(y, -_1), "pow(x*y,-1)");
+  EXPECT_PRINT(pow(x, -_1) * pow(y, -_1), "1/(x*y)");
   EXPECT_PRINT(pow(pow(cos(x), -1), 2), "pow(cos(x),-2)");
   // pow(pow(x, a), -y) composes exponents only where (x^a)^b = x^(a*b) holds:
   // a symbolic exponent may be fractional, so an unknown-sign base stays put.
@@ -178,7 +178,7 @@ TEST_F(ScalarFixture, PRINT_DivisionFormat) {
   EXPECT_PRINT(pow(pow(pd, _2), -y), "pow(pd,-2*y)");
   EXPECT_PRINT(pow(pow(pd, y), -z), "pow(pd,-y*z)");
   EXPECT_PRINT(x / 1, "x");
-  EXPECT_PRINT(x / (-2), "-x/2");
+  EXPECT_PRINT(x / (-2), "-(1/2)*x");
   EXPECT_PRINT(x / y, "x/y");
   EXPECT_PRINT(a / b / c / d, "a/(b*c*d)");
   EXPECT_PRINT(a / b + c + d, "c+d+a/b");
@@ -403,7 +403,7 @@ TEST_F(ScalarFixture, POW_Simplification) {
   // --- Mul-pow extraction: pow(x*pow(y,a), b) → pow(x,b)*pow(y,a*b) ---
   // Extraction composes a with b, so it needs the same condition.
   EXPECT_PRINT(pow(x * pow(y, _2), _3), "pow(x,3)*pow(y,6)");
-  EXPECT_PRINT(pow(x * pow(y, z), _2), "pow(x*pow(y,z),2)");
+  EXPECT_PRINT(pow(x * pow(y, z), _2), "pow(x,2)*pow(pow(y,z),2)");
   auto pe = numsim::cas::make_expression<numsim::cas::scalar>("pe");
   numsim::cas::assume(pe, numsim::cas::nonnegative{});
   EXPECT_PRINT(pow(x * pow(pe, z), _2), "pow(x,2)*pow(pe,2*z)");
