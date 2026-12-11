@@ -587,8 +587,8 @@ TEST_F(TensorToScalarDifferentiationTest, TanhOfTraceGradient) {
   EXPECT_TRUE(tmech::almost_equal(result, expected, 1e-10));
 }
 
-// Chain-rule factors meet in one t2s product, (X f) g = X (f g), so the
-// product simplifier sees det(Y) and its inverse together.
+// Chain-rule factors meet in one t2s product, (X f) g = X (f g), instead of
+// nesting; det(Y)*pow(det(Y),-1) itself is not cancelled by t2s products yet.
 TEST_F(TensorToScalarDifferentiationTest, ChainRuleFactorsShareOneProduct) {
   auto d = diff(log(detY), Y);
   auto contracted =
