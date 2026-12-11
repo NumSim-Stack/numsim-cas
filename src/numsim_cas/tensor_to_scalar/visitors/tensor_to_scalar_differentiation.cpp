@@ -190,11 +190,6 @@ void tensor_to_scalar_differentiation::operator()(
   if (is_same<tensor_zero>(dA)) {
     return; // zero
   }
-  // Special case: if dA is identity_tensor, I:I{4} = I
-  if (is_same<identity_tensor>(dA)) {
-    m_result = m_I;
-    return;
-  }
   m_result = inner_product(m_I, sequence{1, 2}, std::move(dA), sequence{1, 2});
 }
 
@@ -202,12 +197,6 @@ void tensor_to_scalar_differentiation::operator()(
 void tensor_to_scalar_differentiation::operator()(tensor_dot const &visitable) {
   auto dA = diff(visitable.expr(), m_arg);
   if (is_same<tensor_zero>(dA)) {
-    return;
-  }
-
-  // Special case: if dA is identity_tensor, inner(A, idx, I{4}, idx) = A
-  if (is_same<identity_tensor>(dA)) {
-    m_result = 2 * visitable.expr();
     return;
   }
 
@@ -260,11 +249,6 @@ void tensor_to_scalar_differentiation::operator()(
     return;
   }
   auto Ei = eigen_decomposition(visitable.expr()).basis(visitable.index());
-  // dB = I{4} (differentiating w.r.t. B itself) ⇒ E_i : I{4} = E_i.
-  if (is_same<identity_tensor>(dB)) {
-    m_result = std::move(Ei);
-    return;
-  }
   m_result = inner_product(std::move(Ei), sequence{1, 2}, std::move(dB),
                            sequence{1, 2});
 }

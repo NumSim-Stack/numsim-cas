@@ -4,6 +4,7 @@
 #include "cas_test_helpers.h"
 #include <gtest/gtest.h>
 
+#include <numsim_cas/core/contains_expression.h>
 #include <numsim_cas/core/diff.h>
 #include <numsim_cas/numsim_cas.h>
 #include <numsim_cas/tensor/tensor_diff.h>
@@ -594,6 +595,24 @@ TEST_F(TensorToScalarDifferentiationTest, ChainRuleFactorsShareOneProduct) {
   auto contracted =
       inner_product(inv(trans(Y)), sequence{1, 2}, diff(Y, Y), sequence{1, 2});
   EXPECT_EQ(d, contracted * (detY * pow(detY, make_scalar_constant(-1))));
+}
+
+// det(Y)' = det(Y) inv(Y)^T: the contraction with dY/dY = I{4} is gone.
+TEST_F(TensorToScalarDifferentiationTest,
+       DetDerivativeHasNoIdentityContraction) {
+  auto d = diff(detY, Y);
+  auto I4 = make_expression<identity_tensor>(dim, std::size_t{4});
+  EXPECT_EQ(d, inv(trans(Y)) * detY);
+  EXPECT_FALSE(contains_expression(d, I4));
+}
+
+// tr(Y^T Y)': the rank-4 identity from dY/dY no longer appears.
+TEST_F(TensorToScalarDifferentiationTest,
+       TraceOfRightCauchyGreenHasNoRank4Identity) {
+  auto C = inner_product(trans(Y), sequence{2}, Y, sequence{1});
+  auto d = diff(trace(C), Y);
+  auto I4 = make_expression<identity_tensor>(dim, std::size_t{4});
+  EXPECT_FALSE(contains_expression(d, I4));
 }
 
 } // namespace numsim::cas

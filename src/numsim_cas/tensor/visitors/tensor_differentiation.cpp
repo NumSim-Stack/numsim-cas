@@ -327,12 +327,6 @@ void tensor_differentiation::operator()(tensor_eigenprojection const &v) {
   if (!dB.is_valid() || is_same<tensor_zero>(dB))
     return;
   auto dEdB = eigen_decomposition(v.expr()).basis_derivative(v.index());
-  // Differentiating w.r.t. B itself: dB/dB is the 4th-order identity, so
-  // (∂E_a/∂B) : I{4} = ∂E_a/∂B.
-  if (is_same<identity_tensor>(dB)) {
-    m_result = std::move(dEdB);
-    return;
-  }
   m_result = inner_product(std::move(dEdB), sequence{3, 4}, std::move(dB),
                            sequence{1, 2});
 }
@@ -355,11 +349,6 @@ void tensor_differentiation::operator()(
   if (!dB.is_valid() || is_same<tensor_zero>(dB))
     return;
   auto tangent = isotropic_tangent(visitable.expr(), visitable.kind());
-  // dB = I{4} (differentiating w.r.t. B itself) ⇒ (∂f/∂B) : I{4} = ∂f/∂B.
-  if (is_same<identity_tensor>(dB)) {
-    m_result = std::move(tangent);
-    return;
-  }
   m_result = inner_product(std::move(tangent), sequence{3, 4}, std::move(dB),
                            sequence{1, 2});
 }
