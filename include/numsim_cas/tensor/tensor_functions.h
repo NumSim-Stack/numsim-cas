@@ -419,7 +419,8 @@ template <tensor_expr_holder Expr>
                   tensor.expr_rhs(), std::move(indices_new_rhs));
   }
 
-  // outer_product_wrapper
+  if (rank == 2 && indices == sequence{2, 1})
+    return trans(std::forward<Expr>(expr));
   return make_expression<permute_indices_wrapper>(std::forward<Expr>(expr),
                                                   std::move(indices));
 }

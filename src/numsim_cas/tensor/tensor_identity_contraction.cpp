@@ -98,8 +98,6 @@ std::optional<tensor_holder_t> contract(tensor_holder_t const &a,
   }
   if (detail::is_identity_permutation(a_out))
     return a;
-  if (a_rank == 2 && a_out == sequence{2, 1})
-    return trans(a);
   return permute_indices(a, std::move(a_out));
 }
 
