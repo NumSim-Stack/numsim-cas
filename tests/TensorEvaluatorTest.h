@@ -1505,57 +1505,60 @@ TEST(TensorEval, EigenprojectionDerivativeWrtScalar) {
   }
 }
 
-// Every contraction with the identity (plain or permuted), over any slots and
-// on either side, keeps the value of the unsimplified contraction node.
-TEST(TensorEval, IdentityContractionKeepsValue) {
-  constexpr std::size_t d = 3;
+// ordered k-tuples of distinct 0-based slots
+inline std::vector<sequence> slot_tuples(std::size_t rank, std::size_t k) {
+  std::vector<sequence> out;
+  sequence cur;
+  auto rec = [&](auto &&self) -> void {
+    if (cur.size() == k) {
+      out.push_back(cur);
+      return;
+    }
+    for (std::size_t s = 0; s < rank; ++s) {
+      if (std::find(cur.begin(), cur.end(), s) != cur.end())
+        continue;
+      cur.push_back(s);
+      self(self);
+      cur.resize(cur.size() - 1);
+    }
+  };
+  rec(rec);
+  return out;
+}
+
+// Contracts X (rank 2) and A (rank 4) with I, I{4} and all 24 permutations
+// of I{4}, over any slots and on either side; each rewritten form must keep
+// the value of the unsimplified contraction node.
+template <std::size_t d> std::size_t check_identity_contractions() {
   auto X = make_expression<tensor>("X", d, 2);
   auto A = make_expression<tensor>("A", d, 4);
   auto I4 = make_expression<identity_tensor>(d, std::size_t{4});
   tensor_evaluator<double> ev;
   auto x_data = std::make_shared<tensor_data<double, d, 2>>();
   auto a_data = std::make_shared<tensor_data<double, d, 4>>();
-  for (std::size_t i = 0; i < 9; ++i)
+  for (std::size_t i = 0; i < d * d; ++i)
     x_data->raw_data()[i] = std::sin(1.0 + static_cast<double>(i));
-  for (std::size_t i = 0; i < 81; ++i)
+  for (std::size_t i = 0; i < d * d * d * d; ++i)
     a_data->raw_data()[i] = std::cos(0.5 + 0.3 * static_cast<double>(i));
   ev.set(X, x_data);
   ev.set(A, a_data);
 
   std::vector<tensor_expr_t> deltas{
-      make_expression<identity_tensor>(d, std::size_t{2}), I4,
-      permute_indices(I4, sequence{2, 1, 3, 4}),
-      permute_indices(I4, sequence{1, 3, 2, 4}),
-      permute_indices(I4, sequence{3, 1, 4, 2})};
-
-  // ordered k-tuples of distinct 0-based slots
-  auto tuples = [](std::size_t rank, std::size_t k) {
-    std::vector<sequence> out;
-    sequence cur;
-    auto rec = [&](auto &&self) -> void {
-      if (cur.size() == k) {
-        out.push_back(cur);
-        return;
-      }
-      for (std::size_t s = 0; s < rank; ++s) {
-        if (std::find(cur.begin(), cur.end(), s) != cur.end())
-          continue;
-        cur.push_back(s);
-        self(self);
-        cur.resize(cur.size() - 1);
-      }
-    };
-    rec(rec);
-    return out;
-  };
+      make_expression<identity_tensor>(d, std::size_t{2})};
+  std::vector<std::size_t> q{0, 1, 2, 3};
+  do {
+    sequence p(4);
+    std::copy(q.begin(), q.end(), p.begin());
+    deltas.push_back(permute_indices(I4, std::move(p)));
+  } while (std::next_permutation(q.begin(), q.end()));
 
   std::size_t rewritten = 0;
   for (auto const &op : {X, A}) {
     for (auto const &D : deltas) {
       const auto ro = op.get().rank(), rd = D.get().rank();
       for (std::size_t k = 1; k <= std::min(ro, rd) && ro + rd > 2 * k; ++k) {
-        for (auto const &so : tuples(ro, k)) {
-          for (auto const &sd : tuples(rd, k)) {
+        for (auto const &so : slot_tuples(ro, k)) {
+          for (auto const &sd : slot_tuples(rd, k)) {
             for (bool d_first : {false, true}) {
               auto const &l = d_first ? D : op;
               auto const &r = d_first ? op : D;
@@ -1563,7 +1566,7 @@ TEST(TensorEval, IdentityContractionKeepsValue) {
               auto const &sr = d_first ? so : sd;
               auto fast = inner_product(l, sl, r, sr);
               auto ref = make_expression<inner_product_wrapper>(l, sl, r, sr);
-              ASSERT_EQ(fast.get().rank(), ref.get().rank());
+              EXPECT_EQ(fast.get().rank(), ref.get().rank());
               if (is_same<inner_product_wrapper>(fast))
                 continue;
               ++rewritten;
@@ -1571,16 +1574,24 @@ TEST(TensorEval, IdentityContractionKeepsValue) {
               auto vr = ev.apply(ref);
               const auto n = static_cast<std::size_t>(
                   std::pow(d, static_cast<double>(ref.get().rank())));
-              for (std::size_t i = 0; i < n; ++i)
-                ASSERT_NEAR(vf->raw_data()[i], vr->raw_data()[i], tol)
-                    << fast << " vs " << ref;
+              for (std::size_t i = 0; i < n; ++i) {
+                if (std::abs(vf->raw_data()[i] - vr->raw_data()[i]) > tol) {
+                  ADD_FAILURE() << fast << " vs " << ref << " at dim " << d;
+                  return rewritten;
+                }
+              }
             }
           }
         }
       }
     }
   }
-  EXPECT_GT(rewritten, std::size_t{100});
+  return rewritten;
+}
+
+TEST(TensorEval, IdentityContractionKeepsValue) {
+  EXPECT_GT(check_identity_contractions<2>(), std::size_t{1000});
+  EXPECT_GT(check_identity_contractions<3>(), std::size_t{1000});
 }
 
 // Odd-rank identities stay unsimplified and evaluate like the plain node.
