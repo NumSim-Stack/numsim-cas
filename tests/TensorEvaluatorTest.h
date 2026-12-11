@@ -1583,6 +1583,21 @@ TEST(TensorEval, IdentityContractionKeepsValue) {
   EXPECT_GT(rewritten, std::size_t{100});
 }
 
+// Odd-rank identities stay unsimplified and evaluate like the plain node.
+TEST(TensorEval, OddRankIdentityContractionIsKept) {
+  auto X = make_expression<tensor>("X", 3, 2);
+  tensor_evaluator<double> ev;
+  ev.set(X, std::make_shared<tensor_data<double, 3, 2>>());
+  for (std::size_t r : {1, 3, 5}) {
+    auto I = make_expression<identity_tensor>(3, r);
+    auto e = inner_product(X, sequence{2}, I, sequence{1});
+    EXPECT_EQ(e, make_expression<inner_product_wrapper>(X, sequence{2}, I,
+                                                        sequence{1}));
+    EXPECT_EQ(e.get().rank(), r);
+    EXPECT_THROW((void)ev.apply(e), evaluation_error);
+  }
+}
+
 // tmech oracle for the forms the material code generator emits.
 TEST(TensorEval, IdentityContractionMatchesTmech) {
   auto X = make_expression<tensor>("X", 3, 2);

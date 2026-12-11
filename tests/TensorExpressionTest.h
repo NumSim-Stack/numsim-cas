@@ -1632,6 +1632,21 @@ TEST(TensorIdentityContraction, PartialContractionGivesOuterIdentity) {
 }
 
 // Both slots of one pair contracted is a trace of the operand: kept.
+// Odd-rank identities have no Kronecker pairing: left unsimplified.
+TEST(TensorIdentityContraction, OddRankIdentityIsKept) {
+  using namespace numsim::cas;
+  auto X = make_expression<tensor>("X", 3, 2);
+  for (std::size_t r : {1, 3, 5}) {
+    auto I = make_expression<identity_tensor>(3, r);
+    auto lhs = inner_product(X, sequence{2}, I, sequence{1});
+    EXPECT_TRUE(is_same<inner_product_wrapper>(lhs)) << r;
+    EXPECT_EQ(lhs.get().rank(), r);
+    auto rhs = inner_product(I, sequence{1}, X, sequence{1});
+    EXPECT_TRUE(is_same<inner_product_wrapper>(rhs)) << r;
+    EXPECT_EQ(rhs.get().rank(), r);
+  }
+}
+
 TEST(TensorIdentityContraction, TraceLikeContractionIsKept) {
   using namespace numsim::cas;
   auto X = make_expression<tensor>("X", 3, 2);

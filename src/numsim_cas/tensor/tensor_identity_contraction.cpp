@@ -12,9 +12,12 @@ namespace {
 using tensor_holder_t = expression_holder<tensor_expression>;
 
 // partner[s] is the slot tied to slot s by a Kronecker delta, for the
-// identity tensor and for any index permutation of it.
+// identity tensor and for any index permutation of it. Odd ranks have no
+// pairing.
 std::optional<std::vector<std::size_t>>
 delta_partners(tensor_holder_t const &e) {
+  if (e.get().rank() == 0 || e.get().rank() % 2 != 0)
+    return std::nullopt;
   auto pairing = [](std::size_t rank) {
     std::vector<std::size_t> p(rank);
     const auto half = rank / 2;
