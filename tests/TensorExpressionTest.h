@@ -1576,4 +1576,95 @@ TEST(TensorPowNumericExponent, NegatedConstantPowersCollect) {
   EXPECT_PRINT(C * pow(C, -1), "I");
 }
 
+// Contracting one slot of each Kronecker pair of the identity renames the
+// other operand's slots: the operand itself or a permutation of it.
+TEST(TensorIdentityContraction, FullPairsGiveTheOperand) {
+  using namespace numsim::cas;
+  auto X = make_expression<tensor>("X", 3, 2);
+  auto A = make_expression<tensor>("A", 3, 4);
+  auto I2 = make_expression<identity_tensor>(3, std::size_t{2});
+  auto I4 = make_expression<identity_tensor>(3, std::size_t{4});
+
+  EXPECT_EQ(inner_product(X, sequence{1, 2}, I4, sequence{1, 2}), X);
+  EXPECT_EQ(inner_product(X, sequence{1, 2}, I4, sequence{3, 4}), X);
+  EXPECT_EQ(inner_product(I4, sequence{3, 4}, X, sequence{1, 2}), X);
+  EXPECT_EQ(inner_product(I4, sequence{1, 2}, X, sequence{1, 2}), X);
+  EXPECT_EQ(inner_product(X, sequence{2, 1}, I4, sequence{1, 2}), trans(X));
+  EXPECT_EQ(inner_product(I4, sequence{1, 2}, X, sequence{2, 1}), trans(X));
+
+  EXPECT_EQ(inner_product(X, sequence{2}, I2, sequence{1}), X);
+  EXPECT_EQ(inner_product(I2, sequence{2}, X, sequence{1}), X);
+  EXPECT_EQ(inner_product(X, sequence{1}, I2, sequence{1}), trans(X));
+  EXPECT_EQ(inner_product(I2, sequence{1}, X, sequence{2}), trans(X));
+
+  EXPECT_EQ(inner_product(A, sequence{3, 4}, I4, sequence{1, 2}), A);
+  EXPECT_EQ(inner_product(I4, sequence{3, 4}, A, sequence{1, 2}), A);
+  EXPECT_EQ(inner_product(A, sequence{1, 2}, I4, sequence{1, 2}),
+            permute_indices(A, sequence{3, 4, 1, 2}));
+  EXPECT_EQ(inner_product(I4, sequence{3, 4}, A, sequence{3, 4}),
+            permute_indices(A, sequence{3, 4, 1, 2}));
+  EXPECT_EQ(inner_product(I4, sequence{3, 4}, I4, sequence{1, 2}), I4);
+}
+
+TEST(TensorIdentityContraction, PermutedIdentity) {
+  using namespace numsim::cas;
+  auto X = make_expression<tensor>("X", 3, 2);
+  auto I4 = make_expression<identity_tensor>(3, std::size_t{4});
+  // P_abkl = δ_bk δ_al, so X_ab P_abkl = X_lk
+  auto P = permute_indices(I4, sequence{2, 1, 3, 4});
+  EXPECT_EQ(inner_product(X, sequence{1, 2}, P, sequence{1, 2}), trans(X));
+  EXPECT_EQ(inner_product(P, sequence{3, 4}, X, sequence{1, 2}), trans(X));
+  EXPECT_EQ(inner_product(X, sequence{1, 2}, P, sequence{2, 1}), X);
+}
+
+// One slot of only some pairs: the untouched pairs stay as an outer identity.
+TEST(TensorIdentityContraction, PartialContractionGivesOuterIdentity) {
+  using namespace numsim::cas;
+  auto X = make_expression<tensor>("X", 3, 2);
+  auto I2 = make_expression<identity_tensor>(3, std::size_t{2});
+  auto I4 = make_expression<identity_tensor>(3, std::size_t{4});
+  auto r = inner_product(X, sequence{2}, I4, sequence{1});
+  EXPECT_EQ(r, otimesu(X, I2));
+  EXPECT_FALSE(is_same<inner_product_wrapper>(r));
+  // I_ijal X_am = X_im δ_jl
+  EXPECT_EQ(inner_product(I4, sequence{3}, X, sequence{1}),
+            otimes(X, sequence{1, 4}, I2, sequence{2, 3}));
+}
+
+// Both slots of one pair contracted is a trace of the operand: kept.
+// Odd-rank identities have no Kronecker pairing: left unsimplified.
+TEST(TensorIdentityContraction, OddRankIdentityIsKept) {
+  using namespace numsim::cas;
+  auto X = make_expression<tensor>("X", 3, 2);
+  for (std::size_t r : {1, 3, 5}) {
+    auto I = make_expression<identity_tensor>(3, r);
+    auto lhs = inner_product(X, sequence{2}, I, sequence{1});
+    EXPECT_TRUE(is_same<inner_product_wrapper>(lhs)) << r;
+    EXPECT_EQ(lhs.get().rank(), r);
+    auto rhs = inner_product(I, sequence{1}, X, sequence{1});
+    EXPECT_TRUE(is_same<inner_product_wrapper>(rhs)) << r;
+    EXPECT_EQ(rhs.get().rank(), r);
+  }
+}
+
+TEST(TensorIdentityContraction, TraceLikeContractionIsKept) {
+  using namespace numsim::cas;
+  auto X = make_expression<tensor>("X", 3, 2);
+  auto A = make_expression<tensor>("A", 3, 4);
+  auto I2 = make_expression<identity_tensor>(3, std::size_t{2});
+  auto I4 = make_expression<identity_tensor>(3, std::size_t{4});
+  EXPECT_TRUE(is_same<inner_product_wrapper>(
+      inner_product(I2, sequence{1, 2}, A, sequence{1, 2})));
+  EXPECT_TRUE(is_same<inner_product_wrapper>(
+      inner_product(X, sequence{1, 2}, I4, sequence{1, 3})));
+}
+
+// Permutations composing to the identity cancel.
+TEST(TensorIdentityContraction, InversePermutationsCancel) {
+  using namespace numsim::cas;
+  auto A = make_expression<tensor>("A", 3, 4);
+  auto P = permute_indices(A, sequence{2, 1, 3, 4});
+  EXPECT_EQ(permute_indices(P, sequence{2, 1, 3, 4}), A);
+}
+
 #endif // TENSOREXPRESSIONTEST_H
