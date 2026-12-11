@@ -39,13 +39,24 @@ bool nonnegative_numeric_base(typename Traits::expr_holder_t const &base) {
   return v.has_value() && !numeric_less(*v, scalar_number{0});
 }
 
+// With an integer n, (x^a)^n = x^(a·n) wherever the left side is real, unless
+// a·n is an integer while a is not: (x^(1/2))^2 is undefined for x < 0, x not.
+inline bool integer_power_composes(scalar_number const &a,
+                                   scalar_number const &n) {
+  if (!pow_integer_exponent(n))
+    return false;
+  return pow_integer_exponent(a) || !pow_integer_exponent(a * n);
+}
+
 template <typename Traits>
 bool pow_exponents_compose(typename Traits::expr_holder_t const &base,
                            typename Traits::expr_holder_t const &inner_exp,
                            typename Traits::expr_holder_t const &outer_exp) {
-  return nonnegative_numeric_base<Traits>(base) ||
-         (numeric_integer_exponent<Traits>(inner_exp) &&
-          numeric_integer_exponent<Traits>(outer_exp));
+  if (nonnegative_numeric_base<Traits>(base))
+    return true;
+  auto const a = Traits::try_numeric(inner_exp);
+  auto const n = Traits::try_numeric(outer_exp);
+  return a && n && integer_power_composes(*a, *n);
 }
 
 // Extracting pow(z,c) out of pow(x*pow(z,c), n) composes c with n, so each

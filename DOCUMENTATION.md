@@ -1319,6 +1319,7 @@ GitHub Actions workflow runs on every push and PR:
 | `simplifier_sub.h` | Generic subtraction simplification (~419 LOC) |
 | `simplifier_mul.h` | Generic multiplication simplification (~88 LOC) |
 | `simplifier_pow.h` | Generic power simplification (~179 LOC) |
+| `simplifier_product.h` | Product normal form: one factor per base, used by the scalar domain |
 
 ### 14.3 Scalar Domain (`include/numsim_cas/scalar/`)
 

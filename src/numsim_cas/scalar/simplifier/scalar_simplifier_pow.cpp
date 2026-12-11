@@ -1,5 +1,6 @@
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/core/scalar_number.h>
+#include <numsim_cas/core/simplifier/simplifier_product.h>
 #include <numsim_cas/scalar/scalar_definitions.h>
 #include <numsim_cas/scalar/scalar_make_constant.h>
 #include <numsim_cas/scalar/scalar_operators.h>
@@ -16,13 +17,17 @@ bool provably_integer(expression_holder<scalar_expression> const &e) {
   return detail::numeric_integer_exponent<scalar_traits>(e) || is_integer(e);
 }
 
-/// (x^a)^b = x^(a*b) needs integer exponents, unless x is known nonnegative.
+/// (x^a)^b = x^(a*b) needs integer exponents, unless x is known nonnegative
+/// or a*b keeps the real domain of the left side.
 bool exponents_compose(expression_holder<scalar_expression> const &base,
                        expression_holder<scalar_expression> const &inner_exp,
                        expression_holder<scalar_expression> const &outer_exp) {
   if (is_nonnegative(base) || is_positive(base))
     return true;
-  return provably_integer(inner_exp) && provably_integer(outer_exp);
+  if (provably_integer(inner_exp) && provably_integer(outer_exp))
+    return true;
+  return detail::pow_exponents_compose<scalar_traits>(base, inner_exp,
+                                                      outer_exp);
 }
 
 } // namespace
@@ -156,10 +161,11 @@ pow_base::expr_holder_t pow_base::dispatch(scalar_pow const &) {
   return _rhs.accept(visitor);
 }
 
-pow_base::expr_holder_t pow_base::dispatch(scalar_mul const &) {
-  auto &_rhs{m_rhs.template get<scalar_visitable_t>()};
-  mul_pow visitor(std::move(m_lhs), std::move(m_rhs));
-  return _rhs.accept(visitor);
+pow_base::expr_holder_t pow_base::dispatch(scalar_mul const &mul) {
+  auto const positive = [](expr_holder_t const &e) { return is_positive(e); };
+  if (auto r = detail::distribute_pow<scalar_traits>(mul, m_rhs, positive))
+    return std::move(*r);
+  return make_expression<scalar_pow>(std::move(m_lhs), std::move(m_rhs));
 }
 
 } // namespace numsim::cas::simplifier
