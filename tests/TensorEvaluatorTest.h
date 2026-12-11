@@ -1,8 +1,11 @@
 #ifndef TENSOREVALUATORTEST_H
 #define TENSOREVALUATORTEST_H
 
+#include <algorithm>
+#include <cmath>
 #include <gtest/gtest.h>
 #include <memory>
+#include <vector>
 
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/diff.h>
@@ -17,6 +20,7 @@
 #include <numsim_cas/tensor/tensor_std.h>
 #include <numsim_cas/tensor/visitors/tensor_evaluator.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_functions.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_std.h>
 
 namespace numsim::cas {
 
@@ -1499,6 +1503,144 @@ TEST(TensorEval, EigenprojectionDerivativeWrtScalar) {
     EXPECT_TRUE(tmech::almost_equal(tmech::eval(analytic), fd, 1e-6))
         << "dE_" << a << "/ds mismatch vs finite difference";
   }
+}
+
+// Every contraction with the identity (plain or permuted), over any slots and
+// on either side, keeps the value of the unsimplified contraction node.
+TEST(TensorEval, IdentityContractionKeepsValue) {
+  constexpr std::size_t d = 3;
+  auto X = make_expression<tensor>("X", d, 2);
+  auto A = make_expression<tensor>("A", d, 4);
+  auto I4 = make_expression<identity_tensor>(d, std::size_t{4});
+  tensor_evaluator<double> ev;
+  auto x_data = std::make_shared<tensor_data<double, d, 2>>();
+  auto a_data = std::make_shared<tensor_data<double, d, 4>>();
+  for (std::size_t i = 0; i < 9; ++i)
+    x_data->raw_data()[i] = std::sin(1.0 + static_cast<double>(i));
+  for (std::size_t i = 0; i < 81; ++i)
+    a_data->raw_data()[i] = std::cos(0.5 + 0.3 * static_cast<double>(i));
+  ev.set(X, x_data);
+  ev.set(A, a_data);
+
+  std::vector<tensor_expr_t> deltas{
+      make_expression<identity_tensor>(d, std::size_t{2}), I4,
+      permute_indices(I4, sequence{2, 1, 3, 4}),
+      permute_indices(I4, sequence{1, 3, 2, 4}),
+      permute_indices(I4, sequence{3, 1, 4, 2})};
+
+  // ordered k-tuples of distinct 0-based slots
+  auto tuples = [](std::size_t rank, std::size_t k) {
+    std::vector<sequence> out;
+    sequence cur;
+    auto rec = [&](auto &&self) -> void {
+      if (cur.size() == k) {
+        out.push_back(cur);
+        return;
+      }
+      for (std::size_t s = 0; s < rank; ++s) {
+        if (std::find(cur.begin(), cur.end(), s) != cur.end())
+          continue;
+        cur.push_back(s);
+        self(self);
+        cur.resize(cur.size() - 1);
+      }
+    };
+    rec(rec);
+    return out;
+  };
+
+  std::size_t rewritten = 0;
+  for (auto const &op : {X, A}) {
+    for (auto const &D : deltas) {
+      const auto ro = op.get().rank(), rd = D.get().rank();
+      for (std::size_t k = 1; k <= std::min(ro, rd) && ro + rd > 2 * k; ++k) {
+        for (auto const &so : tuples(ro, k)) {
+          for (auto const &sd : tuples(rd, k)) {
+            for (bool d_first : {false, true}) {
+              auto const &l = d_first ? D : op;
+              auto const &r = d_first ? op : D;
+              auto const &sl = d_first ? sd : so;
+              auto const &sr = d_first ? so : sd;
+              auto fast = inner_product(l, sl, r, sr);
+              auto ref = make_expression<inner_product_wrapper>(l, sl, r, sr);
+              ASSERT_EQ(fast.get().rank(), ref.get().rank());
+              if (is_same<inner_product_wrapper>(fast))
+                continue;
+              ++rewritten;
+              auto vf = ev.apply(fast);
+              auto vr = ev.apply(ref);
+              const auto n = static_cast<std::size_t>(
+                  std::pow(d, static_cast<double>(ref.get().rank())));
+              for (std::size_t i = 0; i < n; ++i)
+                ASSERT_NEAR(vf->raw_data()[i], vr->raw_data()[i], tol)
+                    << fast << " vs " << ref;
+            }
+          }
+        }
+      }
+    }
+  }
+  EXPECT_GT(rewritten, std::size_t{100});
+}
+
+// tmech oracle for the forms the material code generator emits.
+TEST(TensorEval, IdentityContractionMatchesTmech) {
+  auto X = make_expression<tensor>("X", 3, 2);
+  auto I4 = make_expression<identity_tensor>(3, std::size_t{4});
+  tensor_evaluator<double> ev;
+  auto x_data = std::make_shared<tensor_data<double, 3, 2>>();
+  for (std::size_t i = 0; i < 9; ++i)
+    x_data->raw_data()[i] = 1.0 + static_cast<double>(i * i);
+  ev.set(X, x_data);
+  auto const &x = x_data->data();
+  const tmech::tensor<double, 3, 2> I = tmech::eye<double, 3, 2>();
+  const tmech::tensor<double, 3, 4> II = tmech::otimesu(I, I);
+
+  auto full = inner_product(X, sequence{1, 2}, I4, sequence{1, 2});
+  EXPECT_TRUE(tmech::almost_equal(
+      as_tmech<3, 2>(*ev.apply(full)),
+      tmech::tensor<double, 3, 2>(
+          tmech::inner_product<tmech::sequence<1, 2>, tmech::sequence<1, 2>>(
+              x, II)),
+      tol));
+  auto swapped = inner_product(I4, sequence{1, 2}, X, sequence{2, 1});
+  EXPECT_TRUE(tmech::almost_equal(
+      as_tmech<3, 2>(*ev.apply(swapped)),
+      tmech::tensor<double, 3, 2>(
+          tmech::inner_product<tmech::sequence<1, 2>, tmech::sequence<2, 1>>(
+              II, x)),
+      tol));
+  auto partial = inner_product(X, sequence{2}, I4, sequence{1});
+  EXPECT_TRUE(tmech::almost_equal(
+      as_tmech<3, 4>(*ev.apply(partial)),
+      tmech::tensor<double, 3, 4>(
+          tmech::inner_product<tmech::sequence<2>, tmech::sequence<1>>(x, II)),
+      tol));
+}
+
+// Derivatives that used to carry identity contractions and J J^-1 factors.
+TEST(TensorEval, NeoHookeDerivativeTermsKeepValue) {
+  auto F = make_expression<tensor>("F", 3, 2);
+  tensor_evaluator<double> ev;
+  auto f_data = std::make_shared<tensor_data<double, 3, 2>>();
+  // clang-format off
+  const double f[] = {1.2, 0.1, 0.0,
+                      0.2, 0.9, 0.1,
+                      0.0, 0.3, 1.1};
+  // clang-format on
+  for (std::size_t i = 0; i < 9; ++i)
+    f_data->raw_data()[i] = f[i];
+  ev.set(F, f_data);
+  auto const &x = f_data->data();
+
+  auto C = inner_product(trans(F), sequence{2}, F, sequence{1});
+  auto dI1 = diff(trace(C), F);
+  EXPECT_TRUE(tmech::almost_equal(as_tmech<3, 2>(*ev.apply(dI1)),
+                                  tmech::tensor<double, 3, 2>(2.0 * x), tol));
+  auto dlogJ = diff(log(det(F)), F);
+  EXPECT_TRUE(tmech::almost_equal(
+      as_tmech<3, 2>(*ev.apply(dlogJ)),
+      tmech::tensor<double, 3, 2>(tmech::trans(tmech::inv(x))), tol));
 }
 
 } // namespace numsim::cas

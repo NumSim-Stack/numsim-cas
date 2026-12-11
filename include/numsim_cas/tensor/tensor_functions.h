@@ -189,6 +189,15 @@ template <tensor_expr_holder Expr>
 }
 
 namespace detail_ip {
+/// Contraction with the identity (or a permutation of it) over at most one
+/// slot of each Kronecker pair: the other operand with its contracted slots
+/// renamed, times an outer identity for the untouched pairs.
+std::optional<expression_holder<tensor_expression>>
+try_contract_identity(expression_holder<tensor_expression> const &lhs,
+                      sequence const &lhs_indices,
+                      expression_holder<tensor_expression> const &rhs,
+                      sequence const &rhs_indices);
+
 /// If RHS is a rank-2 projector and both index sets are {1,2},
 /// normalize X:{1,2} P:{1,2} → sym/dev/vol/skew(X).
 template <tensor_expr_holder ExprLHS, tensor_expr_holder ExprRHS>
@@ -231,6 +240,9 @@ template <tensor_expr_holder ExprLHS, tensor_expr_holder ExprRHS>
     return make_expression<tensor_zero>(lhs.get().dim(), rank);
   }
 
+  if (auto id =
+          detail_ip::try_contract_identity(lhs, lhs_indices, rhs, rhs_indices))
+    return std::move(*id);
   if (auto norm = detail_ip::try_normalize_reversed_projector(lhs, lhs_indices,
                                                               rhs, rhs_indices))
     return std::move(*norm);
@@ -252,6 +264,9 @@ inner_product(ExprLHS &&lhs, sequence const &lhs_indices, ExprRHS &&rhs,
     return make_expression<tensor_zero>(lhs.get().dim(), rank);
   }
 
+  if (auto id =
+          detail_ip::try_contract_identity(lhs, lhs_indices, rhs, rhs_indices))
+    return std::move(*id);
   if (auto norm = detail_ip::try_normalize_reversed_projector(lhs, lhs_indices,
                                                               rhs, rhs_indices))
     return std::move(*norm);
@@ -312,6 +327,15 @@ template <tensor_expr_holder ExprLHS, tensor_expr_holder ExprRHS>
       std::forward<ExprRHS>(rhs), std::move(sequence{2, 3}));
 }
 
+namespace detail {
+inline bool is_identity_permutation(sequence const &p) noexcept {
+  for (std::size_t i = 0; i < p.size(); ++i)
+    if (p[i] != i)
+      return false;
+  return true;
+}
+} // namespace detail
+
 template <tensor_expr_holder Expr>
 [[nodiscard]] constexpr inline auto permute_indices(Expr &&expr,
                                                     sequence &&indices) {
@@ -359,6 +383,8 @@ template <tensor_expr_holder Expr>
     for (std::size_t i{0}; i < t_indices.size(); ++i) {
       new_order[i] = indices[t_indices[i]];
     }
+    if (detail::is_identity_permutation(new_order))
+      return tensor.expr();
     return make_expression<permute_indices_wrapper>(tensor.expr(),
                                                     std::move(new_order));
   }
