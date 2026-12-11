@@ -588,6 +588,15 @@ TEST_F(TensorToScalarDifferentiationTest, TanhOfTraceGradient) {
   EXPECT_TRUE(tmech::almost_equal(result, expected, 1e-10));
 }
 
+// Chain-rule factors meet in one t2s product, (X f) g = X (f g), instead of
+// nesting; det(Y)*pow(det(Y),-1) itself is not cancelled by t2s products yet.
+TEST_F(TensorToScalarDifferentiationTest, ChainRuleFactorsShareOneProduct) {
+  auto d = diff(log(detY), Y);
+  auto contracted =
+      inner_product(inv(trans(Y)), sequence{1, 2}, diff(Y, Y), sequence{1, 2});
+  EXPECT_EQ(d, contracted * (detY * pow(detY, make_scalar_constant(-1))));
+}
+
 // det(Y)' = det(Y) inv(Y)^T: the contraction with dY/dY = I{4} is gone.
 TEST_F(TensorToScalarDifferentiationTest,
        DetDerivativeHasNoIdentityContraction) {

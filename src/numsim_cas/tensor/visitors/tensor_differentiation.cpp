@@ -679,7 +679,7 @@ void tensor_differentiation::operator()(
   tensor_holder_t result;
 
   if (dA.is_valid()) {
-    result = make_expression<tensor_to_scalar_with_tensor_mul>(dA, f);
+    result = std::move(dA) * f;
   }
 
   if (df.is_valid()) {
