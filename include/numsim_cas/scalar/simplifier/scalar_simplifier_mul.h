@@ -9,6 +9,8 @@
 #include <numsim_cas/scalar/scalar_functions.h>
 #include <numsim_cas/scalar/scalar_std.h>
 
+#include <optional>
+
 namespace numsim::cas {
 namespace simplifier {
 
@@ -19,6 +21,12 @@ using scalar_traits = domain_traits<scalar_expression>;
 expression_holder<scalar_expression>
 mul_with_factor(scalar_mul const &mul,
                 expression_holder<scalar_expression> factor);
+
+/// lhs * rhs with pow(a*b, n) split where it meets a factor of base a, so
+/// x / (c*x) is 1/c; nullopt where nothing is shared.
+std::optional<expression_holder<scalar_expression>>
+split_shared_pow_product(expression_holder<scalar_expression> const &lhs,
+                         expression_holder<scalar_expression> const &rhs);
 
 /// pow(b, e) * b, which is pow(b, e + 1).
 expression_holder<scalar_expression> times_base(scalar_pow const &power);
