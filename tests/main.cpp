@@ -8,6 +8,7 @@
 #include "NumericalDiffTest.h"
 #include "OrderIndependenceTest.h"
 #include "ParserTest.h"
+#include "ProductNormalFormTest.h"
 #include "ScalarAssumptionTest.h"
 #include "ScalarComparisonTest.h"
 #include "ScalarDifferentiationTest.h"

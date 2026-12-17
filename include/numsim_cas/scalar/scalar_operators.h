@@ -82,9 +82,7 @@ inline expression_holder<scalar_expression> tag_invoke(mul_fn, L &&lhs,
     return *folded;
   // #310 — positivity is inferred lazily on query (shallow_inference_visitor
   // via is_positive/infer_assumptions), not propagated eagerly here.
-  auto &_lhs{lhs.template get<scalar_visitable_t>()};
-  simplifier::mul_base visitor(std::forward<L>(lhs), std::forward<R>(rhs));
-  return _lhs.accept(visitor);
+  return binary_scalar_mul_simplify(lhs, rhs);
 }
 
 template <class L, class R>

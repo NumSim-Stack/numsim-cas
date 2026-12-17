@@ -20,6 +20,7 @@ template <> struct domain_traits<scalar_expression> {
   using one_type = scalar_one;
   using constant_type = scalar_constant;
   using pow_type = scalar_pow;
+  using exp_type = scalar_exp;
   using symbol_type = scalar;
   using visitable_t = scalar_visitable_t;
   using visitor_return_expr_t = scalar_visitor_return_expr_t;
