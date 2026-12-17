@@ -6,6 +6,7 @@
 #include <numsim_cas/core/n_ary_tree.h>
 #include <numsim_cas/numsim_cas_forward.h>
 #include <numsim_cas/numsim_cas_type_traits.h>
+#include <stdexcept>
 #include <vector>
 
 namespace numsim::cas {
@@ -67,6 +68,8 @@ public:
 
   [[nodiscard]] inline auto const &data() noexcept { return m_data; }
   void erase_factor(std::size_t index) {
+    if (index >= m_data.size())
+      throw std::out_of_range("n_ary_vector::erase_factor index out of range");
     m_data.erase(m_data.begin() + static_cast<std::ptrdiff_t>(index));
     this->m_hash_value = 0;
     this->invalidate_value_hash();

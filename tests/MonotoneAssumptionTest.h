@@ -21,6 +21,8 @@ TEST(MonotoneAssumptions, ControlledNaryEditInvalidatesCachedProof) {
   sum.data()->assumptions().insert_derived(positive{});
   sum.get<scalar_add>().emplace_term(x, x);
   EXPECT_FALSE(sum.data()->assumptions().contains(positive{}));
+  auto factors = make_expression<tensor_mul>(3, 2);
+  EXPECT_THROW(factors.get<tensor_mul>().erase_factor(0), std::out_of_range);
 }
 
 TEST(MonotoneAssumptions, OtherOperandEditsDropOldProofs) {
