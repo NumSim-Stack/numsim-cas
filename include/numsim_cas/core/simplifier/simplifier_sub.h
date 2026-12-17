@@ -5,6 +5,7 @@
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/scalar_number.h>
 #include <numsim_cas/core/simplifier/simplifier_common.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <ranges>
 #include <set>
 
@@ -167,12 +168,20 @@ public:
                          typename Traits::add_type const &rhs) {
     auto add_expr{make_expression<typename Traits::add_type>()};
     auto &add{add_expr.template get<typename Traits::add_type>()};
-    if (rhs.coeff().is_valid()) {
-      auto coeff = base::m_lhs - rhs.coeff();
-      if (!is_same<typename Traits::zero_type>(coeff))
-        add.set_coeff(std::move(coeff));
+    // A symbolic lhs absorbs the coefficient and becomes a child; the
+    // coefficient of the result stays a number.
+    if (Traits::try_numeric(base::m_lhs)) {
+      if (rhs.coeff().is_valid()) {
+        auto coeff = base::m_lhs - rhs.coeff();
+        if (!is_zero_number<Traits>(coeff))
+          add.set_coeff(std::move(coeff));
+      } else {
+        add.set_coeff(base::m_lhs);
+      }
     } else {
-      add.set_coeff(base::m_lhs);
+      auto lhs_child =
+          rhs.coeff().is_valid() ? base::m_lhs - rhs.coeff() : base::m_lhs;
+      insert_signed<Traits>(add, std::move(lhs_child));
     }
     for (auto &child : rhs.symbol_map() | std::views::values) {
       insert_signed<Traits>(add, -child);
@@ -221,6 +230,12 @@ public:
     return base::get_default();
   }
 
+  // (coeff + terms) - (-expr) --> (coeff + terms) + expr; a negative
+  // constant is a negation node too
+  expr_holder_t dispatch(typename Traits::negative_type const &rhs) {
+    return base::m_lhs + rhs.expr();
+  }
+
   // (coeff + terms) - 1
   expr_holder_t dispatch([[maybe_unused]] typename Traits::one_type const &) {
     return fold_constant_into_add_coeff<Traits>(
@@ -256,7 +271,7 @@ public:
     auto &add{expr.template get<typename Traits::add_type>()};
     if (lhs.coeff().is_valid() && rhs.coeff().is_valid()) {
       auto coeff = lhs.coeff() - rhs.coeff();
-      if (!is_same<typename Traits::zero_type>(coeff))
+      if (!is_zero_number<Traits>(coeff))
         add.set_coeff(std::move(coeff));
     } else if (lhs.coeff().is_valid()) {
       add.set_coeff(lhs.coeff());
@@ -269,7 +284,7 @@ public:
       if (pos != rhs.symbol_map().end()) {
         used_expr.insert(pos->second);
         auto combined = child - pos->second;
-        if (!is_same<typename Traits::zero_type>(combined))
+        if (!is_zero_number<Traits>(combined))
           insert_signed<Traits>(add, std::move(combined));
       } else {
         insert_signed<Traits>(add, child);
@@ -300,7 +315,7 @@ public:
     if (pos != add.symbol_map().end()) {
       auto combined{pos->second - base::m_rhs};
       add.symbol_map().erase(pos);
-      if (!is_same<typename Traits::zero_type>(combined))
+      if (!is_zero_number<Traits>(combined))
         insert_signed<Traits>(add, std::move(combined));
       return finalize_add<Traits>(std::move(expr_add));
     }
@@ -480,6 +495,12 @@ public:
       return Traits::make_constant(value);
     }
     return get_default();
+  }
+
+  // 1 - (coeff + x): the rule every other constant already has
+  expr_holder_t dispatch(typename Traits::add_type const &rhs) {
+    return constant_sub_dispatch<Traits>(base::m_lhs, base::m_rhs)
+        .dispatch(rhs);
   }
 };
 

@@ -40,7 +40,7 @@ public:
   const tensor_pow &operator=(tensor_pow &&) = delete;
 
   void update_hash_value() const override {
-    if (is_scalar_constant(this->m_rhs)) { // #284: singleton-aware
+    if (is_constant(this->m_rhs)) {
       base::m_hash_value = this->m_lhs.get().hash_value();
     } else {
       base::m_hash_value = 0;

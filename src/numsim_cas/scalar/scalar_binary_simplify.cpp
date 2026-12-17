@@ -1,4 +1,8 @@
+#include <numsim_cas/core/simplifier/simplifier_product.h>
 #include <numsim_cas/scalar/scalar_binary_simplify_fwd.h>
+#include <numsim_cas/scalar/scalar_domain_traits.h>
+#include <numsim_cas/scalar/scalar_operators.h>
+#include <numsim_cas/scalar/scalar_std.h>
 #include <numsim_cas/scalar/simplifier/scalar_simplifier_pow.h>
 
 namespace numsim::cas {
@@ -9,6 +13,12 @@ binary_scalar_pow_simplify(expression_holder<scalar_expression> lhs,
   auto &_lhs{lhs.template get<scalar_visitable_t>()};
   simplifier::pow_base visitor(std::move(lhs), std::move(rhs));
   return _lhs.accept(visitor);
+}
+
+expression_holder<scalar_expression>
+binary_scalar_mul_simplify(expression_holder<scalar_expression> const &lhs,
+                           expression_holder<scalar_expression> const &rhs) {
+  return detail::multiply<domain_traits<scalar_expression>>(lhs, rhs);
 }
 
 } // namespace numsim::cas

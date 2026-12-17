@@ -10,6 +10,7 @@
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_definitions.h>
 #include <ranges>
 #include <unordered_set>
+#include <utility>
 
 namespace numsim::cas {
 
@@ -42,16 +43,18 @@ private:
   std::size_t m_seen = 0;
 };
 
+// Finds a sub-expression for which `match` holds.
+template <typename Match>
 class scalar_contains_visitor final : public scalar_visitor_const_t {
 public:
   using expr_holder_t = expression_holder<scalar_expression>;
 
-  scalar_contains_visitor(expr_holder_t const &needle) : m_needle(needle) {}
+  explicit scalar_contains_visitor(Match match) : m_match(std::move(match)) {}
 
   bool apply(expr_holder_t const &expr) {
     if (!expr.is_valid())
       return false;
-    if (expr == m_needle)
+    if (m_match(expr))
       return true;
     if (m_absent.known(expr.data().get()))
       return false;
@@ -102,6 +105,9 @@ public:
   void operator()(scalar_sqrt const &v) override { check(v.expr()); }
   void operator()(scalar_log const &v) override { check(v.expr()); }
   void operator()(scalar_exp const &v) override { check(v.expr()); }
+  void operator()(scalar_sinh const &v) override { check(v.expr()); }
+  void operator()(scalar_cosh const &v) override { check(v.expr()); }
+  void operator()(scalar_tanh const &v) override { check(v.expr()); }
   void operator()(scalar_sign const &v) override { check(v.expr()); }
   void operator()(scalar_abs const &v) override { check(v.expr()); }
   void operator()(scalar_named_expression const &v) override {
@@ -140,7 +146,7 @@ private:
       check(v.expr_rhs());
   }
 
-  expr_holder_t m_needle;
+  Match m_match;
   absent_set m_absent;
   bool m_found = false;
 };
@@ -397,8 +403,18 @@ bool t2s_depends_on_tensor_impl(
 
 bool contains_expression(expression_holder<scalar_expression> const &haystack,
                          expression_holder<scalar_expression> const &needle) {
-  scalar_contains_visitor v(needle);
+  scalar_contains_visitor v(
+      [&needle](expression_holder<scalar_expression> const &e) {
+        return e == needle;
+      });
   return v.apply(haystack);
+}
+
+bool contains_symbol(expression_holder<scalar_expression> const &expr) {
+  scalar_contains_visitor v([](expression_holder<scalar_expression> const &e) {
+    return is_same<scalar>(e);
+  });
+  return v.apply(expr);
 }
 
 bool contains_expression(expression_holder<tensor_expression> const &haystack,
