@@ -59,14 +59,26 @@ template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
       probe = probe.template get<scalar_negative>().expr();
     }
     if (is_same<scalar_constant>(probe) && !try_int_constant(expr_rhs)) {
-      throw invalid_expression_error(
-          "pow: tensor exponent must be an integer constant");
+      throw invalid_expression_error("pow: tensor exponent must be an integer "
+                                     "constant whose magnitude fits int64");
     }
   }
   // pow(0, n) → 0
   if (is_same<tensor_zero>(expr_lhs))
     return make_expression<tensor_zero>(expr_lhs.get().dim(),
                                         expr_lhs.get().rank());
+  // CONTRACT NOTE (#576): keep symbolic intermediate exponents visible to
+  // tensor_evaluator's integer gate. Integer assumptions do not constrain
+  // runtime bindings. The same restriction applies to exponent addition in
+  // tensor_simplifier_mul.cpp.
+  if (is_same<tensor_pow>(expr_lhs) && !is_constant_one(expr_rhs)) {
+    auto const &inner = expr_lhs.template get<tensor_pow>();
+    if (try_int_constant(inner.expr_rhs()) && try_int_constant(expr_rhs))
+      return pow(inner.expr_lhs(), inner.expr_rhs() * expr_rhs);
+    return make_expression<tensor_pow>(std::forward<ExprLHS>(expr_lhs),
+                                       std::forward<ExprRHS>(expr_rhs));
+  }
+
   // pow(A, 0) → identity
   if (is_constant_zero(expr_rhs)) {
     return make_expression<identity_tensor>(expr_lhs.get().dim(),
@@ -76,12 +88,6 @@ template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
   // pow(A, 1) → A
   if (is_constant_one(expr_rhs)) {
     return std::forward<ExprLHS>(expr_lhs);
-  }
-
-  // pow(pow(A, a), b) → pow(A, a*b)
-  if (is_same<tensor_pow>(expr_lhs)) {
-    auto const &inner = expr_lhs.template get<tensor_pow>();
-    return pow(inner.expr_lhs(), inner.expr_rhs() * expr_rhs);
   }
 
   // pow(I, n) → I. The rank-2 identity is its own n-th power under
@@ -109,10 +115,11 @@ template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
 }
 
 template <tensor_expr_holder ExprLHS, typename ExprRHS>
-requires std::is_integral_v<std::remove_cvref_t<ExprRHS>>
+requires(detail::cas_number<ExprRHS> &&
+         std::is_integral_v<std::remove_cvref_t<ExprRHS>>)
 [[nodiscard]] auto pow(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs) {
-  auto constant{
-      numsim::cas::make_expression<numsim::cas::scalar_constant>(expr_rhs)};
+  auto constant{numsim::cas::make_scalar_constant(
+      std::remove_cvref_t<ExprRHS>(expr_rhs))};
   return pow(std::forward<ExprLHS>(expr_lhs), std::move(constant));
 }
 

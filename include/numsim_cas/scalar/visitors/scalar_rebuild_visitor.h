@@ -100,6 +100,18 @@ public:
     m_result = exp(apply(v.expr()));
   }
 
+  void operator()(scalar_sinh const &v) override {
+    m_result = sinh(apply(v.expr()));
+  }
+
+  void operator()(scalar_cosh const &v) override {
+    m_result = cosh(apply(v.expr()));
+  }
+
+  void operator()(scalar_tanh const &v) override {
+    m_result = tanh(apply(v.expr()));
+  }
+
   void operator()(scalar_sign const &v) override {
     m_result = sign(apply(v.expr()));
   }

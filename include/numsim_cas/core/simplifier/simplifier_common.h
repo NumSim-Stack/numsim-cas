@@ -4,6 +4,7 @@
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/expression_holder.h>
 #include <numsim_cas/core/scalar_number.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <numsim_cas/functions.h>
 
 namespace numsim::cas::detail {
@@ -53,7 +54,7 @@ inline void insert_signed(typename Traits::add_type &add,
                           typename Traits::expr_holder_t entry) {
   add_insert_signed(add, std::move(entry),
                     [](typename Traits::expr_holder_t const &e) {
-                      return is_same<typename Traits::zero_type>(e);
+                      return is_zero_number<Traits>(e);
                     });
 }
 

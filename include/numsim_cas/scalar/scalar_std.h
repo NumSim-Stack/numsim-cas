@@ -15,6 +15,7 @@
 #include <numsim_cas/scalar/scalar_constant.h>
 #include <numsim_cas/scalar/scalar_constant_recognition.h>
 #include <numsim_cas/scalar/scalar_cos.h>
+#include <numsim_cas/scalar/scalar_cosh.h>
 #include <numsim_cas/scalar/scalar_eq.h>
 #include <numsim_cas/scalar/scalar_exp.h>
 #include <numsim_cas/scalar/scalar_expression.h>
@@ -35,8 +36,10 @@
 #include <numsim_cas/scalar/scalar_power.h>
 #include <numsim_cas/scalar/scalar_sign.h>
 #include <numsim_cas/scalar/scalar_sin.h>
+#include <numsim_cas/scalar/scalar_sinh.h>
 #include <numsim_cas/scalar/scalar_sqrt.h>
 #include <numsim_cas/scalar/scalar_tan.h>
+#include <numsim_cas/scalar/scalar_tanh.h>
 #include <numsim_cas/scalar/scalar_zero.h>
 #include <numsim_cas/scalar/simplifier/scalar_function_rules.h>
 
@@ -44,32 +47,6 @@ namespace numsim::cas {
 
 [[nodiscard]] std::string
 to_string(expression_holder<scalar_expression> const &expr);
-
-namespace detail {
-// Extract a scalar_number from `e` if it represents a literal value:
-// scalar_zero, scalar_one, scalar_constant, or a (possibly nested)
-// negation of any of those. Returns nullopt otherwise. Shared by
-// pow() constant folding and by the six comparison free functions
-// below. Recursion through negation defends against the rare path
-// where `make_expression<scalar_negative>` is called twice without
-// going through `operator-` (which would have collapsed `-(-x)`).
-inline std::optional<scalar_number>
-try_extract_scalar_number(expression_holder<scalar_expression> const &e) {
-  if (is_same<scalar_zero>(e))
-    return scalar_number{0};
-  if (is_same<scalar_one>(e))
-    return scalar_number{1};
-  if (is_same<scalar_constant>(e))
-    return e.template get<scalar_constant>().value();
-  if (is_same<scalar_negative>(e)) {
-    auto inner =
-        try_extract_scalar_number(e.template get<scalar_negative>().expr());
-    if (inner)
-      return -*inner;
-  }
-  return std::nullopt;
-}
-} // namespace detail
 
 template <scalar_expr_holder L, scalar_expr_holder R>
 [[nodiscard]] auto pow(L &&expr_lhs, R &&expr_rhs) {
@@ -79,7 +56,7 @@ template <scalar_expr_holder L, scalar_expr_holder R>
     return get_scalar_one();
   }
 
-  if (is_same<scalar_zero>(expr_rhs))
+  if (is_constant_zero(expr_rhs))
     return get_scalar_one();
 
   if (is_constant_one(expr_rhs))
@@ -91,13 +68,10 @@ template <scalar_expr_holder L, scalar_expr_holder R>
     auto rhs_val = detail::try_extract_scalar_number(expr_rhs);
     if (lhs_val && rhs_val) {
       auto result = pow(*lhs_val, *rhs_val);
-      if (result) {
-        if (*result == scalar_number{0})
-          return get_scalar_zero();
-        if (*result == scalar_number{1})
-          return get_scalar_one();
-        return make_expression<scalar_constant>(*result);
-      }
+      if (result)
+        return detail::tag_invoke(detail::make_constant_fn{},
+                                  std::type_identity<scalar_expression>{},
+                                  *result);
     }
   }
 
@@ -107,14 +81,12 @@ template <scalar_expr_holder L, scalar_expr_holder R>
 }
 
 template <scalar_expr_holder L, typename R>
-requires std::is_arithmetic_v<std::remove_cvref_t<R>>
+requires detail::cas_number<R>
 [[nodiscard]] auto pow(L &&expr_lhs, R expr_rhs) {
-  auto constant{detail::tag_invoke(detail::make_constant_fn{},
-                                   std::type_identity<scalar_expression>{},
-                                   expr_rhs)};
-  // #310 — positivity inferred lazily on query, not propagated here.
-  return binary_scalar_pow_simplify(std::forward<L>(expr_lhs),
-                                    std::move(constant));
+  return pow(std::forward<L>(expr_lhs),
+             detail::tag_invoke(detail::make_constant_fn{},
+                                std::type_identity<scalar_expression>{},
+                                expr_rhs));
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto sin(E &&e) {
@@ -521,51 +493,36 @@ template <scalar_expr_holder E> [[nodiscard]] auto log10(E &&e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto sinh(E const &e) {
+  detail::require_all_valid("sinh", e);
+  using holder = expression_holder<scalar_expression>;
   if (is_same<scalar_zero>(e))
-    return get_scalar_zero();
-  expression_holder<scalar_expression> two =
-      make_expression<scalar_constant>(scalar_number{2});
-  return (exp(e) - exp(-e)) / std::move(two);
+    return holder{get_scalar_zero()};
+  // sinh(-x) = -sinh(x)
+  if (is_same<scalar_negative>(e))
+    return holder{-sinh(e.template get<scalar_negative>().expr())};
+  return holder{make_expression<scalar_sinh>(e)};
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto cosh(E const &e) {
+  detail::require_all_valid("cosh", e);
+  using holder = expression_holder<scalar_expression>;
   if (is_same<scalar_zero>(e))
-    return get_scalar_one();
-  // cosh(-x) = cosh(x) — fold the negation away so chain rules see the
-  // simpler form.
+    return holder{get_scalar_one()};
+  // cosh(-x) = cosh(x)
   if (is_same<scalar_negative>(e))
-    return cosh(e.template get<scalar_negative>().expr());
-  expression_holder<scalar_expression> two =
-      make_expression<scalar_constant>(scalar_number{2});
-  return (exp(e) + exp(-e)) / std::move(two);
+    return holder{cosh(e.template get<scalar_negative>().expr())};
+  return holder{make_expression<scalar_cosh>(e)};
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto tanh(E const &e) {
+  detail::require_all_valid("tanh", e);
+  using holder = expression_holder<scalar_expression>;
   if (is_same<scalar_zero>(e))
-    return get_scalar_zero();
+    return holder{get_scalar_zero()};
   // tanh(-x) = -tanh(x)
   if (is_same<scalar_negative>(e))
-    return -tanh(e.template get<scalar_negative>().expr());
-  // tanh(x) = (exp(2x) - 1) / (exp(2x) + 1). The naive sinh(e)/cosh(e)
-  // form expands to a sum/difference of exp(x) and exp(-x), and the
-  // quotient-rule differentiation of that quotient tries to insert the
-  // shared exp(x) child twice into the same n_ary_add — tripping
-  // n_ary_tree::insert_hash's duplicate guard (#180). The alt form has
-  // only one exp() term so diff() doesn't fan out into colliding adds.
-  // The two forms are algebraically identical:
-  //   (e^x - e^{-x}) / (e^x + e^{-x}) = (e^{2x} - 1) / (e^{2x} + 1).
-  // Closes #180.
-  expression_holder<scalar_expression> one = get_scalar_one();
-  expression_holder<scalar_expression> two =
-      make_expression<scalar_constant>(scalar_number{2});
-  auto e2x = exp(std::move(two) * e);
-  // Bind numerator and denominator first; C++'s unspecified evaluation
-  // order for `/` arguments combined with `std::move(e2x)` in one branch
-  // could move `e2x` before the other branch uses it (mirror of the
-  // atanh evaluation-order fix in this same file).
-  auto num = e2x - one;
-  auto den = std::move(e2x) + std::move(one);
-  return std::move(num) / std::move(den);
+    return holder{-tanh(e.template get<scalar_negative>().expr())};
+  return holder{make_expression<scalar_tanh>(e)};
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto asinh(E const &e) {

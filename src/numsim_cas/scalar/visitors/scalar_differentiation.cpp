@@ -135,6 +135,22 @@ void scalar_differentiation::operator()(scalar_exp const &visitable) {
   apply_inner_unary(visitable);
 }
 
+void scalar_differentiation::operator()(scalar_sinh const &visitable) {
+  m_result = cosh(visitable.expr());
+  apply_inner_unary(visitable);
+}
+
+void scalar_differentiation::operator()(scalar_cosh const &visitable) {
+  m_result = sinh(visitable.expr());
+  apply_inner_unary(visitable);
+}
+
+// tanh' = 1 / cosh^2: finite where 1 - tanh^2 would lose all digits.
+void scalar_differentiation::operator()(scalar_tanh const &visitable) {
+  m_result = pow(cosh(visitable.expr()), -2);
+  apply_inner_unary(visitable);
+}
+
 void scalar_differentiation::operator()(scalar_abs const &visitable) {
   if (is_positive(visitable.expr()) || is_nonnegative(visitable.expr())) {
     // |u| = u when u >= 0, so d|u|/dx = u'
