@@ -4,6 +4,7 @@
 #include "cas_test_helpers.h"
 #include <gtest/gtest.h>
 
+#include <numsim_cas/core/contains_expression.h>
 #include <numsim_cas/core/diff.h>
 #include <numsim_cas/numsim_cas.h>
 #include <numsim_cas/tensor/tensor_diff.h>
@@ -622,7 +623,7 @@ TEST_F(TensorToScalarDifferentiationTest, TanhOfLargeTraceGradientIsSound) {
   }
 }
 
-// Same degradation as the scalar side, characterised on the t2s path: exact
+// The t2s composition retains a negative-side degradation band: exact
 // down to a trace of -179, an over-estimate of at most 1.75x below it, then
 // zero, then NaN past -354.
 TEST_F(TensorToScalarDifferentiationTest,
@@ -653,6 +654,33 @@ TEST_F(TensorToScalarDifferentiationTest,
     const double g = grad00(t);
     EXPECT_TRUE(std::isnan(g) || g == 0.0) << t << " got " << g;
   }
+}
+
+// Chain-rule factors meet in one t2s product, (X f) g = X (f g), instead of
+// nesting; det(Y)*pow(det(Y),-1) itself is not cancelled by t2s products yet.
+TEST_F(TensorToScalarDifferentiationTest, ChainRuleFactorsShareOneProduct) {
+  auto d = diff(log(detY), Y);
+  auto contracted =
+      inner_product(inv(trans(Y)), sequence{1, 2}, diff(Y, Y), sequence{1, 2});
+  EXPECT_EQ(d, contracted * (detY * pow(detY, make_scalar_constant(-1))));
+}
+
+// det(Y)' = det(Y) inv(Y)^T: the contraction with dY/dY = I{4} is gone.
+TEST_F(TensorToScalarDifferentiationTest,
+       DetDerivativeHasNoIdentityContraction) {
+  auto d = diff(detY, Y);
+  auto I4 = make_expression<identity_tensor>(dim, std::size_t{4});
+  EXPECT_EQ(d, inv(trans(Y)) * detY);
+  EXPECT_FALSE(contains_expression(d, I4));
+}
+
+// tr(Y^T Y)': the rank-4 identity from dY/dY no longer appears.
+TEST_F(TensorToScalarDifferentiationTest,
+       TraceOfRightCauchyGreenHasNoRank4Identity) {
+  auto C = inner_product(trans(Y), sequence{2}, Y, sequence{1});
+  auto d = diff(trace(C), Y);
+  auto I4 = make_expression<identity_tensor>(dim, std::size_t{4});
+  EXPECT_FALSE(contains_expression(d, I4));
 }
 
 } // namespace numsim::cas

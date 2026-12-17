@@ -87,6 +87,8 @@ public:
 
   // domain-specific: wrapper - wrapper → unwrap, sub in scalar domain, re-wrap
   expr_holder_t dispatch(tensor_to_scalar_scalar_wrapper const &);
+  // symbolic wrapper - 1 → unwrap, sub in scalar domain, re-wrap
+  expr_holder_t dispatch(tensor_to_scalar_one const &);
 
 #define NUMSIM_LOOP_OVER(T) expr_holder_t operator()(T const &n) override;
   NUMSIM_CAS_TENSOR_TO_SCALAR_NODE_LIST(NUMSIM_LOOP_OVER, NUMSIM_LOOP_OVER)

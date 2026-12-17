@@ -86,11 +86,20 @@ public:
       m_out << "\\lambda_{" << idx << "}";
       first = false;
     }
-    m_out << "\\right]";
+    m_out << "\\right]\\left(";
+    apply(visitable.expr());
+    m_out << "\\right)";
   }
 
   void operator()(tensor_to_scalar_negative const &visitable) override {
     constexpr auto precedence{Precedence::Unary};
+    // A power base is wrapped whole: {\left(-x\right)}^{2}.
+    if (m_parent_precedence == Precedence::Unary) {
+      m_out << "\\left(-";
+      apply(visitable.expr(), precedence);
+      m_out << "\\right)";
+      return;
+    }
     m_out << "-";
     apply(visitable.expr(), precedence);
   }
