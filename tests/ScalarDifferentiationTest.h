@@ -145,7 +145,7 @@ TEST(ScalarDifferentiationAudit, ScalarExp) {
 
 TEST(ScalarDifferentiationAudit, ScalarSqrt) {
   auto x = make_expression<scalar>("x");
-  auto two = make_expression<scalar_constant>(2.0);
+  auto two = make_expression<scalar_constant>(2);
   // d/dx sqrt(x) = 1 / (2*sqrt(x))
   auto d = diff(sqrt(x), x);
   expect_is_zero(d - (get_scalar_one() / (two * sqrt(x))));
@@ -154,7 +154,7 @@ TEST(ScalarDifferentiationAudit, ScalarSqrt) {
 TEST(ScalarDifferentiationAudit, ScalarAsin) {
   auto x = make_expression<scalar>("x");
   auto one = get_scalar_one();
-  auto two = make_expression<scalar_constant>(2.0);
+  auto two = make_expression<scalar_constant>(2);
   // d/dx asin(x) = 1 / sqrt(1 - x^2)
   auto d = diff(asin(x), x);
   expect_is_zero(d - (one / sqrt(one - pow(x, two))));
@@ -163,7 +163,7 @@ TEST(ScalarDifferentiationAudit, ScalarAsin) {
 TEST(ScalarDifferentiationAudit, ScalarAcos) {
   auto x = make_expression<scalar>("x");
   auto one = get_scalar_one();
-  auto two = make_expression<scalar_constant>(2.0);
+  auto two = make_expression<scalar_constant>(2);
   // d/dx acos(x) = -1 / sqrt(1 - x^2)
   auto d = diff(acos(x), x);
   expect_is_zero(d + (one / sqrt(one - pow(x, two))));
@@ -172,7 +172,7 @@ TEST(ScalarDifferentiationAudit, ScalarAcos) {
 TEST(ScalarDifferentiationAudit, ScalarAtan) {
   auto x = make_expression<scalar>("x");
   auto one = get_scalar_one();
-  auto two = make_expression<scalar_constant>(2.0);
+  auto two = make_expression<scalar_constant>(2);
   // d/dx atan(x) = 1 / (1 + x^2)
   auto d = diff(atan(x), x);
   expect_is_zero(d - (one / (one + pow(x, two))));

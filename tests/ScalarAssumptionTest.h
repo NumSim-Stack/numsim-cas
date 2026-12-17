@@ -186,6 +186,53 @@ TEST_F(AssumptionFixture, PowRealByDefaultConventionPreserved) {
       << "pow(positive, 3) must remain positive";
 }
 
+// sqrt and a fractional power of a provably negative argument are NaN, so
+// they carry no nonnegativity or realness.
+TEST_F(AssumptionFixture, NoDomainClaimsForNegativeRadicand) {
+  numsim::cas::assume(x, numsim::cas::negative{});
+  numsim::cas::assume(y, numsim::cas::positive{});
+  auto sn = sqrt(x);
+  auto an = numsim::cas::propagate_assumptions(sn);
+  EXPECT_FALSE(an.contains(numsim::cas::nonnegative{}));
+  EXPECT_FALSE(an.contains(numsim::cas::real_tag{}));
+  EXPECT_FALSE(numsim::cas::is_nonnegative(sqrt(x)));
+
+  auto sp = sqrt(y);
+  auto ap = numsim::cas::propagate_assumptions(sp);
+  EXPECT_TRUE(ap.contains(numsim::cas::nonnegative{}));
+  EXPECT_TRUE(ap.contains(numsim::cas::real_tag{}));
+
+  auto half = numsim::cas::make_expression<numsim::cas::scalar_constant>(
+      numsim::cas::scalar_number{numsim::cas::rational_t{1, 2}});
+  auto pn = numsim::cas::propagate_assumptions(pow(x, half));
+  EXPECT_FALSE(pn.contains(numsim::cas::real_tag{}));
+  // integer exponents stay real on a negative base
+  auto pi = numsim::cas::propagate_assumptions(pow(x, 3));
+  EXPECT_TRUE(pi.contains(numsim::cas::real_tag{}));
+  auto pe = numsim::cas::propagate_assumptions(pow(x, 2));
+  EXPECT_TRUE(pe.contains(numsim::cas::nonnegative{}));
+}
+
+// A sum is negative once every term is nonpositive and one is negative, so
+// composed negativity reaches the radicand guard.
+TEST_F(AssumptionFixture, ComposedNegativeSumIsNegative) {
+  auto minus_square =
+      -pow(x, 2) -
+      numsim::cas::make_expression<numsim::cas::scalar_constant>(1);
+  auto sa = numsim::cas::propagate_assumptions(minus_square);
+  EXPECT_TRUE(sa.contains(numsim::cas::negative{}));
+
+  auto sn = numsim::cas::propagate_assumptions(sqrt(minus_square));
+  EXPECT_FALSE(sn.contains(numsim::cas::nonnegative{}));
+  EXPECT_FALSE(sn.contains(numsim::cas::real_tag{}));
+
+  // a nonpositive term with no strictly negative one stays merely nonpositive
+  auto only_nonpos = -pow(x, 2);
+  auto oa = numsim::cas::propagate_assumptions(only_nonpos);
+  EXPECT_FALSE(oa.contains(numsim::cas::negative{}));
+  EXPECT_TRUE(oa.contains(numsim::cas::nonpositive{}));
+}
+
 TEST_F(AssumptionFixture, PropagateSqrt) {
   auto e = sqrt(x);
   auto a = numsim::cas::propagate_assumptions(e);
@@ -229,6 +276,21 @@ TEST_F(AssumptionFixture, SqrtPow2NonnegReturnsBase) {
   auto e = sqrt(pow(x, 2));
   // sqrt(x^2) with x>=0 should give x directly
   EXPECT_PRINT(e, "x");
+}
+
+TEST_F(AssumptionFixture, PowOfPowFoldsForNonnegativeBase) {
+  numsim::cas::assume(x, numsim::cas::nonnegative{});
+  auto half = numsim::cas::make_expression<numsim::cas::scalar_constant>(
+      numsim::cas::scalar_number{1, 2});
+  // (x^2)^(1/2) = x once x >= 0 is known
+  EXPECT_PRINT(numsim::cas::pow(numsim::cas::pow(x, 2), half), "x");
+}
+
+TEST_F(AssumptionFixture, PowOfPowKeepsFractionalExponentsForUnknownSign) {
+  auto half = numsim::cas::make_expression<numsim::cas::scalar_constant>(
+      numsim::cas::scalar_number{1, 2});
+  EXPECT_PRINT(numsim::cas::pow(numsim::cas::pow(y, 2), half),
+               "pow(pow(y,2),1/2)");
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -1147,6 +1209,61 @@ TEST_F(AssumptionFixture, RawInsertedSymbolFactsSurviveUnrelatedAssertions) {
   EXPECT_TRUE(x.get().assumptions().contains(positive{}));
   EXPECT_TRUE(is_positive(x + 1));
   EXPECT_THROW(x.assumption(negative{}), invalid_assumption_error);
+}
+
+// The lazy inference (is_*) must agree with the eager one on sums.
+TEST_F(AssumptionFixture, LazySumRuleMatchesEager) {
+  using namespace numsim::cas;
+  x.assumption(positive{});
+  y.assumption(nonnegative{});
+  EXPECT_TRUE(is_positive(x + y));
+  EXPECT_TRUE(propagate_assumptions(x + y).contains(positive{}));
+
+  z.assumption(negative{});
+  auto w = std::get<0>(make_scalar_variable("w"));
+  w.assumption(nonnegative{});
+  auto radicand = -pow(z, 2) - w;
+  EXPECT_TRUE(is_negative(radicand));
+  EXPECT_FALSE(is_nonnegative(sqrt(radicand)));
+  EXPECT_FALSE(is_real(sqrt(radicand)));
+  EXPECT_TRUE(is_same<scalar_abs>(abs(sqrt(radicand))));
+}
+
+// A negative base has a real power only for an integer exponent.
+TEST_F(AssumptionFixture, NegativeBaseNeedsProvablyIntegerExponent) {
+  using namespace numsim::cas;
+  x.assumption(negative{});
+  y.assumption(real_tag{});
+  z.assumption(integer{});
+  EXPECT_FALSE(is_real(pow(x, y)));
+  EXPECT_TRUE(is_real(pow(x, z)));
+  EXPECT_TRUE(is_real(pow(x, make_expression<scalar_constant>(3))));
+  EXPECT_FALSE(is_real(pow(x, make_expression<scalar_constant>(1.5))));
+  EXPECT_TRUE(is_real(pow(x, make_expression<scalar_constant>(2.0))));
+}
+
+TEST_F(AssumptionFixture, EagerDerivedFactsFollowTheLeaves) {
+  using namespace numsim::cas;
+  x.assumption(positive{});
+  auto e = x + 1;
+  ASSERT_TRUE(propagate_assumptions(e).contains(positive{}));
+  ASSERT_TRUE(e.get().assumptions().contains(positive{}));
+  x.data()->assumptions().clear();
+  EXPECT_FALSE(e.get().assumptions().contains(positive{}));
+  EXPECT_FALSE(propagate_assumptions(e).contains(positive{}));
+  EXPECT_FALSE(is_positive(e));
+  EXPECT_TRUE(is_same<scalar_abs>(abs(e)));
+}
+
+TEST_F(AssumptionFixture, MutableCoefficientDropsDerivedFacts) {
+  using namespace numsim::cas;
+  x.assumption(positive{});
+  y.assumption(positive{});
+  auto e = x * y;
+  ASSERT_TRUE(is_positive(e));
+  e.template get<scalar_mul>().coeff() = make_expression<scalar_constant>(-1);
+  EXPECT_FALSE(is_positive(e));
+  EXPECT_TRUE(is_negative(e));
 }
 
 #endif // SCALARASSUMPTIONTEST_H

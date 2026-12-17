@@ -34,6 +34,7 @@ public:
   bool empty() const noexcept { return m_data.empty(); }
 
   void reserve(std::size_t n) { m_data.reserve(n); }
+  void push_back(index_t i) { m_data.push_back(i); }
   void resize(std::size_t n) { m_data.resize(n); }
 
   auto begin() noexcept { return m_data.begin(); }

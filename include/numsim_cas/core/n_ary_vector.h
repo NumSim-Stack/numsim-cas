@@ -57,15 +57,26 @@ public:
 
   [[nodiscard]] inline auto const &data() const noexcept { return m_data; }
 
-  [[nodiscard]] inline auto &data() noexcept { return m_data; }
+  // Mutable access may change a factor or the coefficient: the value hash
+  // is dropped.
+  [[nodiscard]] inline auto &data() noexcept {
+    this->invalidate_value_hash();
+    this->assumptions().reset_derived();
+    return m_data;
+  }
 
   inline auto set_coeff(expr_holder_t const &expr) noexcept {
-    m_coeff = expr;
+    this->invalidate_value_hash();
     this->assumptions().reset_derived();
+    m_coeff = expr;
   }
 
   [[nodiscard]] inline auto const &coeff() const noexcept { return m_coeff; }
-  [[nodiscard]] inline auto &coeff() noexcept { return m_coeff; }
+  [[nodiscard]] inline auto &coeff() noexcept {
+    this->invalidate_value_hash();
+    this->assumptions().reset_derived();
+    return m_coeff;
+  }
 
   //  template <typename _Base, typename _DerivedLHS, typename _DerivedRHS>
   //  friend bool operator<(n_ary_vector<_Base, _DerivedLHS> const &lhs,
@@ -90,6 +101,17 @@ public:
                          n_ary_vector<BaseRHS> const &rhs);
 
 protected:
+  [[nodiscard]] std::size_t compute_value_hash() const override {
+    std::size_t seed = this->hash_value();
+    if (m_coeff.is_valid()) {
+      hash_combine(seed, m_coeff.get().value_hash());
+    }
+    for (const auto &child : m_data) {
+      hash_combine(seed, child.get().value_hash());
+    }
+    return seed;
+  }
+
   void update_hash_value() const override {
     this->m_hash_value = 0;
 
@@ -109,6 +131,7 @@ private:
 private:
   template <typename T> void insert_hash(T const &expr) {
     m_data.emplace_back(expr);
+    this->invalidate_value_hash();
     this->assumptions().reset_derived();
     update_hash_value();
   }

@@ -60,7 +60,7 @@ inline void mark_positive(expression_holder<Expr> const &e) {
   a.insert_derived(numsim::cas::nonnegative{});
   a.insert_derived(numsim::cas::nonzero{});
   a.insert_derived(numsim::cas::real_tag{});
-  a.set_inferred();
+  a.set_inferred_at(detail::current_assumption_epoch());
 }
 
 template <typename Expr>
@@ -72,7 +72,7 @@ inline void mark_negative(expression_holder<Expr> const &e) {
   a.insert_derived(numsim::cas::nonpositive{});
   a.insert_derived(numsim::cas::nonzero{});
   a.insert_derived(numsim::cas::real_tag{});
-  a.set_inferred();
+  a.set_inferred_at(detail::current_assumption_epoch());
 }
 
 template <typename Expr>
@@ -81,7 +81,7 @@ inline void mark_nonnegative(expression_holder<Expr> const &e) {
   NUMSIM_CAS_POSITIVITY_ASSERT_NO_CONTRADICTION(a, numsim::cas::negative{});
   a.insert_derived(numsim::cas::nonnegative{});
   a.insert_derived(numsim::cas::real_tag{});
-  a.set_inferred();
+  a.set_inferred_at(detail::current_assumption_epoch());
 }
 
 template <typename Expr>
@@ -90,7 +90,7 @@ inline void mark_nonpositive(expression_holder<Expr> const &e) {
   NUMSIM_CAS_POSITIVITY_ASSERT_NO_CONTRADICTION(a, numsim::cas::positive{});
   a.insert_derived(numsim::cas::nonpositive{});
   a.insert_derived(numsim::cas::real_tag{});
-  a.set_inferred();
+  a.set_inferred_at(detail::current_assumption_epoch());
 }
 
 // pos·pos → pos; (≥nonneg)·(≥nonneg) → nonneg. Stronger rule first, else

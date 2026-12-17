@@ -22,10 +22,8 @@ bool nary_coeff_equal(Holder const &lhs, Holder const &rhs) {
   return !lhs.is_valid() || lhs == rhs;
 }
 
-// Invalid orders before valid; both valid compare as expressions.
-// Equality short-circuits first: expression < is promotion-rank-sensitive
-// (int 2 orders before double 2.0) while == is value-based, and the two
-// must agree on equivalence for map lookups.
+// Invalid orders before valid; both valid compare as expressions, with
+// equality first so that < and == agree on equivalence for map lookups.
 template <typename Holder>
 bool nary_coeff_less(Holder const &lhs, Holder const &rhs) {
   if (lhs.is_valid() != rhs.is_valid())
@@ -81,9 +79,9 @@ public:
 
   // Copies carry the source's cached hash; any mutation must drop it or
   // == fast-rejects on the stale value and cancellation silently fails.
-  // Facts derived from the old children go with it.
   inline void invalidate_hash() noexcept {
     this->m_hash_value = 0;
+    this->invalidate_value_hash();
     this->assumptions().reset_derived();
   }
 
@@ -189,25 +187,39 @@ public:
     return m_symbol_map;
   }
 
-  [[nodiscard]] inline auto &symbol_map() noexcept { return m_symbol_map; }
+  // Mutable access may change a term: the value hash is dropped.
+  [[nodiscard]] inline auto &symbol_map() noexcept {
+    this->invalidate_value_hash();
+    this->assumptions().reset_derived();
+    return m_symbol_map;
+  }
   [[nodiscard]] inline auto symbol_map_values() noexcept {
+    this->invalidate_value_hash();
+    this->assumptions().reset_derived();
     return m_symbol_map | std::views::values;
   }
   [[nodiscard]] inline auto symbol_map_values() const noexcept {
     return m_symbol_map | std::views::values;
   }
 
+  // The coefficient is part of the value hash, not of hash_value().
   inline auto set_coeff(expr_holder_t const &expr) noexcept {
-    m_coeff = expr;
+    this->invalidate_value_hash();
     this->assumptions().reset_derived();
+    m_coeff = expr;
   }
   inline auto set_coeff(expr_holder_t &&expr) noexcept {
+    this->invalidate_value_hash();
     this->assumptions().reset_derived();
     m_coeff = std::move(expr);
   }
 
   [[nodiscard]] inline auto const &coeff() const noexcept { return m_coeff; }
-  [[nodiscard]] inline auto &coeff() noexcept { return m_coeff; }
+  [[nodiscard]] inline auto &coeff() noexcept {
+    this->invalidate_value_hash();
+    this->assumptions().reset_derived();
+    return m_coeff;
+  }
 
   //  template <typename _Base, typename _DerivedLHS, typename _DerivedRHS>
   //  friend bool operator<(n_ary_tree<_Base, _DerivedLHS> const &lhs,
@@ -232,6 +244,23 @@ public:
                          n_ary_tree<BaseRHS> const &rhs);
 
 protected:
+  [[nodiscard]] std::size_t compute_value_hash() const override {
+    std::size_t seed = this->hash_value();
+    if (m_coeff.is_valid()) {
+      hash_combine(seed, m_coeff.get().value_hash());
+    }
+    std::vector<std::size_t> hashes;
+    hashes.reserve(m_symbol_map.size());
+    for (const auto &child : m_symbol_map | std::views::values) {
+      hashes.push_back(child.get().value_hash());
+    }
+    std::ranges::sort(hashes);
+    for (const auto h : hashes) {
+      hash_combine(seed, h);
+    }
+    return seed;
+  }
+
   void update_hash_value() const override {
     this->m_hash_value = 0;
 

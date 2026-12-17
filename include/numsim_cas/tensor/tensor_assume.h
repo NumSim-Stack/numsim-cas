@@ -131,7 +131,8 @@ namespace detail {
 //     case in continuum-mechanics elasticity tangents; without this
 //     branch the helper would overwrite MinorMajor with rank-2 Sym
 //     and lose the rank-4 structural info).
-// Incompatible spaces (Skew, plain Major-only without Minor, etc.)
+// The public PD/PSD helpers reject Skew before reaching this function.
+// Other unrecognised spaces (plain Major-only without Minor, etc.)
 // still get overwritten — but ONLY at rank-2, since `Symmetric{}` is
 // a rank-2 perm. For rank-4 with no recognised space, the helper is
 // a no-op: writing a rank-2 Sym tag to a rank-4 tensor would be a
@@ -166,6 +167,9 @@ assume_orthogonal(expression_holder<tensor_expression> const &expr) {
 inline void
 assume_proper_rotation(expression_holder<tensor_expression> const &expr) {
   detail::require_symbol(expr.get(), "assume_proper_rotation");
+  if (expr.get().tensor_algebra_assumptions().contains(improper_rotation{}))
+    detail::reject_space_contradiction("assume_proper_rotation",
+                                       "improper_rotation");
   expr.data()->tensor_algebra_assumptions().insert(proper_rotation{});
 }
 
@@ -174,6 +178,9 @@ assume_proper_rotation(expression_holder<tensor_expression> const &expr) {
 inline void
 assume_improper_rotation(expression_holder<tensor_expression> const &expr) {
   detail::require_symbol(expr.get(), "assume_improper_rotation");
+  if (expr.get().tensor_algebra_assumptions().contains(proper_rotation{}))
+    detail::reject_space_contradiction("assume_improper_rotation",
+                                       "proper_rotation");
   expr.data()->tensor_algebra_assumptions().insert(improper_rotation{});
 }
 

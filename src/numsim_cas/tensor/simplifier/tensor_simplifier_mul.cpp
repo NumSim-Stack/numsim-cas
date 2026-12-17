@@ -13,8 +13,12 @@ tensor_pow_mul::tensor_pow_mul(expr_holder_t lhs, expr_holder_t rhs)
 
 tensor_pow_mul::expr_holder_t
 tensor_pow_mul::dispatch([[maybe_unused]] tensor const &rhs) {
+  // CONTRACT NOTE (#576): like nested powers in tensor_std.h, exponent
+  // addition must not hide a symbolic exponent from tensor_evaluator's
+  // integer gate. Assumptions alone do not validate runtime bindings.
   // hash(c*T)==hash(T) by design, so compare the base expression deeply
-  if (m_lhs_node.expr_lhs() == m_rhs) {
+  if (m_lhs_node.expr_lhs() == m_rhs &&
+      try_int_constant(m_lhs_node.expr_rhs())) {
     const auto rhs_expr{m_lhs_node.expr_rhs() + get_scalar_one()};
     return make_expression<tensor_pow>(m_lhs_node.expr_lhs(), rhs_expr);
   }
@@ -24,7 +28,9 @@ tensor_pow_mul::dispatch([[maybe_unused]] tensor const &rhs) {
 tensor_pow_mul::expr_holder_t
 tensor_pow_mul::dispatch([[maybe_unused]] tensor_pow const &rhs) {
   // pow hashes alias their base's hash; deep-compare the bases
-  if (m_lhs_node.expr_lhs() == rhs.expr_lhs()) {
+  if (m_lhs_node.expr_lhs() == rhs.expr_lhs() &&
+      try_int_constant(m_lhs_node.expr_rhs()) &&
+      try_int_constant(rhs.expr_rhs())) {
     const auto rhs_expr{m_lhs_node.expr_rhs() + rhs.expr_rhs()};
     return make_expression<tensor_pow>(m_lhs_node.expr_lhs(), rhs_expr);
   }
@@ -61,7 +67,7 @@ symbol_mul::expr_holder_t symbol_mul::dispatch(tensor const &rhs) {
 /// X * pow(X,expr) --> pow(X,expr+1)
 symbol_mul::expr_holder_t symbol_mul::dispatch(tensor_pow const &rhs) {
   // hash(pow(c*X,e))==hash(X) can alias; deep-compare the pow base
-  if (m_lhs == rhs.expr_lhs()) {
+  if (m_lhs == rhs.expr_lhs() && try_int_constant(rhs.expr_rhs())) {
     return pow(m_lhs, rhs.expr_rhs() + get_scalar_one());
   }
   return get_default();

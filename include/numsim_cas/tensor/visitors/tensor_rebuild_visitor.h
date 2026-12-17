@@ -3,6 +3,7 @@
 
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/operators.h>
+#include <numsim_cas/core/recursion_depth.h>
 #include <numsim_cas/eigen_decomposition.h>
 #include <numsim_cas/tensor/projector_algebra.h>
 #include <numsim_cas/tensor/tensor_definitions.h>
@@ -21,7 +22,12 @@ public:
   ~tensor_rebuild_visitor() override = default;
 
   virtual tensor_holder_t apply(tensor_holder_t const &expr) {
+    // Only the outermost call is an entry point; a nested one may be handed
+    // an unset optional child, which passes through.
+    if (m_depth.outermost())
+      require_valid(expr, "tensor_rebuild_visitor::apply");
     if (expr.is_valid()) {
+      auto const nested = m_depth.enter();
       m_current = expr;
       expr.get<tensor_visitable_t>().accept(*this);
       // #93 — reconstructions below build fresh nodes (variadic ctors)
@@ -171,6 +177,9 @@ public:
 protected:
   tensor_holder_t m_current;
   tensor_holder_t m_result;
+
+private:
+  detail::recursion_depth m_depth;
 };
 
 } // namespace numsim::cas

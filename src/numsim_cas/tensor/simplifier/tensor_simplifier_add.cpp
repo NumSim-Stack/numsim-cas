@@ -5,32 +5,52 @@
 #include <numsim_cas/tensor/tensor_functions.h>
 #include <numsim_cas/tensor/tensor_operators.h>
 
+#include <utility>
+
 namespace numsim::cas {
 namespace simplifier {
 namespace tensor_detail {
 
+namespace {
+
+using tensor_holder_t = expression_holder<tensor_expression>;
+using scalar_holder_t = expression_holder<scalar_expression>;
+
+// A term as factor * core: c*T -> (c, T), -(u) -> (-c_u, T_u), T -> (1, T).
+std::pair<scalar_holder_t, tensor_holder_t>
+split_factor(tensor_holder_t const &term) {
+  if (is_same<tensor_negative>(term)) {
+    auto [factor, core] = split_factor(term.get<tensor_negative>().expr());
+    return {-factor, core};
+  }
+  if (is_same<tensor_scalar_mul>(term)) {
+    auto const &m{term.get<tensor_scalar_mul>()};
+    return {m.expr_lhs(), m.expr_rhs()};
+  }
+  return {get_scalar_one(), term};
+}
+
+// factor * core with a negative factor as a negation, as negation builds it:
+// -(3*T), and -T for -1.
+tensor_holder_t scale(scalar_holder_t const &factor,
+                      tensor_holder_t const &core) {
+  if (is_same<scalar_negative>(factor)) {
+    return -(factor.get<scalar_negative>().expr() * core);
+  }
+  return factor * core;
+}
+
+} // namespace
+
 [[nodiscard]] expression_holder<tensor_expression>
-try_merge_scalar_mul(expression_holder<tensor_expression> const &a,
+try_merge_like_terms(expression_holder<tensor_expression> const &a,
                      expression_holder<tensor_expression> const &b) {
-  using expr_holder_t = expression_holder<tensor_expression>;
-  const bool a_mul{is_same<tensor_scalar_mul>(a)};
-  const bool b_mul{is_same<tensor_scalar_mul>(b)};
-  if (a_mul && b_mul) {
-    auto const &am{a.get<tensor_scalar_mul>()};
-    auto const &bm{b.get<tensor_scalar_mul>()};
-    if (am.expr_rhs() == bm.expr_rhs()) {
-      return (am.expr_lhs() + bm.expr_lhs()) * am.expr_rhs();
-    }
-    return expr_holder_t{};
+  auto [factor_a, core_a] = split_factor(a);
+  auto [factor_b, core_b] = split_factor(b);
+  if (core_a != core_b) {
+    return tensor_holder_t{};
   }
-  if (a_mul || b_mul) {
-    auto const &m{(a_mul ? a : b).get<tensor_scalar_mul>()};
-    auto const &other{a_mul ? b : a};
-    if (m.expr_rhs() == other) {
-      return (m.expr_lhs() + 1) * m.expr_rhs();
-    }
-  }
-  return expr_holder_t{};
+  return scale(factor_a + factor_b, core_a);
 }
 
 // ------------------------------------------------------------
@@ -155,40 +175,6 @@ symbol_add::dispatch(tensor const &rhs) {
 }
 
 // ------------------------------------------------------------
-// tensor_scalar_mul_add
-// ------------------------------------------------------------
-tensor_scalar_mul_add::tensor_scalar_mul_add(expr_holder_t lhs,
-                                             expr_holder_t rhs)
-    : base(std::move(lhs), std::move(rhs)),
-      m_lhs_node{base::m_lhs.template get<tensor_scalar_mul>()} {}
-
-template <typename Expr>
-[[nodiscard]] tensor_scalar_mul_add::expr_holder_t
-tensor_scalar_mul_add::dispatch(Expr const & /*rhs*/) {
-  if (m_lhs_node.expr_rhs() == m_rhs) {
-    return (m_lhs_node.expr_lhs() + 1) * m_rhs;
-  }
-  return get_default();
-}
-
-[[nodiscard]] tensor_scalar_mul_add::expr_holder_t
-tensor_scalar_mul_add::dispatch(tensor_scalar_mul const &rhs) {
-  if (m_lhs_node.expr_rhs() == rhs.expr_rhs()) {
-    return (m_lhs_node.expr_lhs() + rhs.expr_lhs()) * rhs.expr_rhs();
-  }
-  return get_default();
-}
-
-// (s*T) + (-T) → (s-1)*T
-[[nodiscard]] tensor_scalar_mul_add::expr_holder_t
-tensor_scalar_mul_add::dispatch(tensor_negative const &rhs) {
-  if (m_lhs_node.expr_rhs() == rhs.expr()) {
-    return (m_lhs_node.expr_lhs() - 1) * m_lhs_node.expr_rhs();
-  }
-  return get_default();
-}
-
-// ------------------------------------------------------------
 // add_negative
 // ------------------------------------------------------------
 add_negative::add_negative(expr_holder_t lhs, expr_holder_t rhs)
@@ -198,15 +184,6 @@ add_negative::add_negative(expr_holder_t lhs, expr_holder_t rhs)
 [[nodiscard]] add_negative::expr_holder_t
 add_negative::dispatch(tensor_negative const &rhs) {
   return -(m_lhs_node.expr() + rhs.expr());
-}
-
-// (-T) + (s*T) → (s-1)*T
-[[nodiscard]] add_negative::expr_holder_t
-add_negative::dispatch(tensor_scalar_mul const &rhs) {
-  if (m_lhs_node.expr() == rhs.expr_rhs()) {
-    return (rhs.expr_lhs() - 1) * rhs.expr_rhs();
-  }
-  return get_default();
 }
 
 // ------------------------------------------------------------
@@ -227,8 +204,9 @@ add_base::add_base(expr_holder_t lhs, expr_holder_t rhs)
 
 [[nodiscard]] add_base::expr_holder_t
 add_base::dispatch(tensor_scalar_mul const &) {
+  // like terms merge in get_default (try_merge_like_terms)
   auto &_rhs{m_rhs.template get<tensor_visitable_t>()};
-  tensor_scalar_mul_add visitor(std::move(m_lhs), std::move(m_rhs));
+  add_default<void> visitor(std::move(m_lhs), std::move(m_rhs));
   return _rhs.accept(visitor);
 }
 

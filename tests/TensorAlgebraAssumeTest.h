@@ -2100,6 +2100,38 @@ TEST(TensorAlgebraAssume, AssigningATensorManagerInvalidatesDerivedFacts) {
   EXPECT_NE(detail::current_assumption_epoch(), before);
 }
 
+TEST(TensorAlgebraAssumption, OppositeChiralitiesAreRejected) {
+  auto [P, R] =
+      make_tensor_variable(std::tuple{"P", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"R", std::size_t{3}, std::size_t{2}});
+  assume_proper_rotation(P);
+  EXPECT_THROW(assume_improper_rotation(P), invalid_assumption_error);
+  EXPECT_TRUE(is_proper_rotation(P));
+  EXPECT_FALSE(is_improper_rotation(P));
+  assume_improper_rotation(R);
+  EXPECT_THROW(assume_proper_rotation(R), invalid_assumption_error);
+  EXPECT_TRUE(is_improper_rotation(R));
+  EXPECT_FALSE(is_proper_rotation(R));
+}
+
+TEST(TensorAlgebraOperatorPropagation, DerivedSignsExpireWithTensorFacts) {
+  auto [A, B] =
+      make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"B", std::size_t{3}, std::size_t{2}});
+  A.assumption(positive_definite{});
+  B.assumption(positive_definite{});
+  auto product = det(A) * det(B);
+  auto negated = -det(A);
+  auto power = pow(det(A), 3);
+  ASSERT_TRUE(positivity::read(product).contains(positive{}));
+  ASSERT_TRUE(positivity::read(negated).contains(negative{}));
+  ASSERT_TRUE(positivity::read(power).contains(positive{}));
+  A.data()->tensor_algebra_assumptions().clear();
+  EXPECT_FALSE(positivity::read(product).contains(positive{}));
+  EXPECT_FALSE(positivity::read(negated).contains(negative{}));
+  EXPECT_FALSE(positivity::read(power).contains(positive{}));
+}
+
 } // namespace numsim::cas
 
 #endif // TENSORALGEBRAASSUMETEST_H
