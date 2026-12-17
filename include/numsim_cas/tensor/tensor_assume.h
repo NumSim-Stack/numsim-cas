@@ -85,6 +85,9 @@ assume_volumetric(expression_holder<tensor_expression> const &expr) {
 inline void
 assume_deviatoric(expression_holder<tensor_expression> const &expr) {
   detail::require_symbol(expr.get(), "assume_deviatoric");
+  if (expr.get().tensor_algebra_assumptions().contains(positive_definite{}))
+    detail::reject_space_contradiction("assume_deviatoric",
+                                       "positive_definite");
   detail::require_not_skew(expr.get(), "assume_deviatoric");
   detail::require_not_kind(expr.get(), "assume_deviatoric", ProjKind::Vol,
                            "volumetric");
@@ -188,6 +191,10 @@ assume_improper_rotation(expression_holder<tensor_expression> const &expr) {
 inline void
 assume_positive_definite(expression_holder<tensor_expression> const &expr) {
   detail::require_symbol(expr.get(), "assume_positive_definite");
+  if (auto const &sp = expr.get().space();
+      sp && std::holds_alternative<DeviatoricTag>(sp->trace))
+    detail::reject_space_contradiction("assume_positive_definite",
+                                       "deviatoric");
   detail::require_not_skew(expr.get(), "assume_positive_definite");
   detail::set_symmetric_unless_more_specific(expr.data().get());
   auto &a = expr.data()->tensor_algebra_assumptions();

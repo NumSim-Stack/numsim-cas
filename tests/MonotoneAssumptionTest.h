@@ -8,6 +8,33 @@
 #include <vector>
 
 namespace numsim::cas {
+TEST(MonotoneAssumptions, BinaryOperandEditDropsOldProof) {
+  auto [x, y] = make_scalar_variable("edit_x", "edit_y");
+  x.assumption(positive{});
+  y.assumption(negative{});
+  auto original = pow(x, 3);
+  EXPECT_TRUE(is_positive(original));
+  auto edited = make_expression<scalar_pow>(original.get<scalar_pow>());
+  edited.get<scalar_pow>().set_expr_lhs(y);
+  EXPECT_FALSE(is_positive(edited));
+  auto [z] = make_scalar_variable("edit_z");
+  z.assumption(positive{});
+  EXPECT_FALSE(is_positive(edited));
+}
+
+TEST(MonotoneAssumptions, PositiveDefiniteAndDeviatoricRejectBothOrders) {
+  auto [a, b] = make_tensor_variable(std::tuple{"pd_dev_a", 3, 2},
+                                     std::tuple{"pd_dev_b", 3, 2});
+  a.assumption(positive_definite{});
+  EXPECT_THROW(a.assumption(DeviatoricTag{}), invalid_assumption_error);
+  EXPECT_TRUE(is_positive_definite(a));
+  EXPECT_FALSE(is_deviatoric(a));
+  b.assumption(DeviatoricTag{});
+  EXPECT_THROW(b.assumption(positive_definite{}), invalid_assumption_error);
+  EXPECT_TRUE(is_deviatoric(b));
+  EXPECT_FALSE(is_positive_definite(b));
+}
+
 namespace monotone_assumption_test {
 
 template <typename Manager, typename First, typename Extra>

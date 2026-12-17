@@ -160,10 +160,13 @@ public:
     assertion_added(replacement.facts & ~old);
     return *this;
   }
+  // A move into a symbol can reject fact withdrawal and must remain throwable.
+  // NOLINTBEGIN(performance-noexcept-move-constructor)
   basic_assumption_manager &operator=(basic_assumption_manager &&o) {
     // Copying two atomic words also preserves an attached source symbol.
     return *this = static_cast<basic_assumption_manager const &>(o);
   }
+  // NOLINTEND(performance-noexcept-move-constructor)
 
   void insert(Fact a) {
     auto const bit = bit_of(a);

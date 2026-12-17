@@ -197,8 +197,8 @@ private:
         n.expr_then() = apply(n.expr_then());
         n.expr_else() = apply(n.expr_else());
       } else if constexpr (requires { n.expr_lhs(); }) {
-        n.expr_lhs() = apply(n.expr_lhs());
-        n.expr_rhs() = apply(n.expr_rhs());
+        n.set_expr_lhs(apply(n.expr_lhs()));
+        n.set_expr_rhs(apply(n.expr_rhs()));
       } else if constexpr (requires { n.expr(); }) {
         n.expr() = apply(n.expr());
       }

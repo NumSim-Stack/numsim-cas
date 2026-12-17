@@ -86,22 +86,20 @@ refine_tensor_space(tensor_space const &old, tensor_space const &added) {
   if (old.perm != added.perm) {
     if (std::holds_alternative<General>(old.perm))
       result.perm = added.perm;
-    else if (std::holds_alternative<General>(added.perm)) {
-      // The old permutation constraint is stronger.
-    } else if ((std::holds_alternative<Minor>(old.perm) &&
-                std::holds_alternative<Major>(added.perm)) ||
-               (std::holds_alternative<Major>(old.perm) &&
-                std::holds_alternative<Minor>(added.perm)))
+    else if ((std::holds_alternative<Minor>(old.perm) &&
+              std::holds_alternative<Major>(added.perm)) ||
+             (std::holds_alternative<Major>(old.perm) &&
+              std::holds_alternative<Minor>(added.perm)) ||
+             (std::holds_alternative<MinorMajor>(added.perm) &&
+              (std::holds_alternative<Minor>(old.perm) ||
+               std::holds_alternative<Major>(old.perm))))
       result.perm = MinorMajor{};
-    else if (std::holds_alternative<MinorMajor>(old.perm) &&
-             (std::holds_alternative<Minor>(added.perm) ||
-              std::holds_alternative<Major>(added.perm))) {
-      // MinorMajor already carries the added constraint.
-    } else if (std::holds_alternative<MinorMajor>(added.perm) &&
-               (std::holds_alternative<Minor>(old.perm) ||
-                std::holds_alternative<Major>(old.perm)))
-      result.perm = MinorMajor{};
-    else
+    else if (std::holds_alternative<General>(added.perm) ||
+             (std::holds_alternative<MinorMajor>(old.perm) &&
+              (std::holds_alternative<Minor>(added.perm) ||
+               std::holds_alternative<Major>(added.perm)))) {
+      // The old constraint is stronger.
+    } else
       return std::nullopt;
   }
   if (old.trace != added.trace) {

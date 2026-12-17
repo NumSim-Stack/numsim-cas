@@ -55,6 +55,10 @@ public:
   }
   void set_space(tensor_space s) {
     if (is_symbol()) {
+      if (std::holds_alternative<DeviatoricTag>(s.trace) &&
+          m_tensor_algebra_assumptions.contains(positive_definite{}))
+        throw invalid_assumption_error(
+            "positive definite symbols cannot be deviatoric");
       if (m_tensor_space) {
         auto refined = refine_tensor_space(*m_tensor_space, s);
         if (!refined)
