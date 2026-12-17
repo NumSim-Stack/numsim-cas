@@ -327,17 +327,17 @@ public:
 
         if (const auto number = get_scalar_number(exp_pos)) {
           if (*number == 1) {
-            sp.apply(p.expr_lhs(), Precedence::None);
+            sp.apply(p.expr_lhs(), Precedence::Unary);
           } else {
             m_out << "{";
-            sp.apply(p.expr_lhs(), Precedence::None);
+            sp.apply(p.expr_lhs(), Precedence::Unary);
             m_out << "}^{";
             m_out << *number;
             m_out << "}";
           }
         } else {
           m_out << "{";
-          sp.apply(p.expr_lhs(), Precedence::None);
+          sp.apply(p.expr_lhs(), Precedence::Unary);
           m_out << "}^{";
           sp.apply(exp_pos);
           m_out << "}";

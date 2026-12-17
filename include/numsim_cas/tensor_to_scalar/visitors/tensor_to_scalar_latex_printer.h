@@ -157,12 +157,12 @@ public:
           m_out << " \\cdot ";
         if (entry.pos_exponent != scalar_number{1}) {
           m_out << "{";
-          apply(entry.base, Precedence::None);
+          apply(entry.base, Precedence::Unary);
           m_out << "}^{";
           m_out << entry.pos_exponent;
           m_out << "}";
         } else {
-          apply(entry.base, Precedence::None);
+          apply(entry.base, Precedence::Unary);
         }
         dfirst = false;
       }
