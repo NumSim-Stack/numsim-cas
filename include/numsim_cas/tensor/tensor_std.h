@@ -65,6 +65,18 @@ template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
   if (is_same<tensor_zero>(expr_lhs))
     return make_expression<tensor_zero>(expr_lhs.get().dim(),
                                         expr_lhs.get().rank());
+  // CONTRACT NOTE (#576): keep symbolic intermediate exponents visible to
+  // tensor_evaluator's integer gate. Integer assumptions do not constrain
+  // runtime bindings. The same restriction applies to exponent addition in
+  // tensor_simplifier_mul.cpp.
+  if (is_same<tensor_pow>(expr_lhs) && !is_constant_one(expr_rhs)) {
+    auto const &inner = expr_lhs.template get<tensor_pow>();
+    if (try_int_constant(inner.expr_rhs()) && try_int_constant(expr_rhs))
+      return pow(inner.expr_lhs(), inner.expr_rhs() * expr_rhs);
+    return make_expression<tensor_pow>(std::forward<ExprLHS>(expr_lhs),
+                                       std::forward<ExprRHS>(expr_rhs));
+  }
+
   // pow(A, 0) → identity
   if (is_constant_zero(expr_rhs)) {
     return make_expression<identity_tensor>(expr_lhs.get().dim(),
@@ -74,12 +86,6 @@ template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
   // pow(A, 1) → A
   if (is_constant_one(expr_rhs)) {
     return std::forward<ExprLHS>(expr_lhs);
-  }
-
-  // pow(pow(A, a), b) → pow(A, a*b)
-  if (is_same<tensor_pow>(expr_lhs)) {
-    auto const &inner = expr_lhs.template get<tensor_pow>();
-    return pow(inner.expr_lhs(), inner.expr_rhs() * expr_rhs);
   }
 
   // pow(I, n) → I. The rank-2 identity is its own n-th power under
