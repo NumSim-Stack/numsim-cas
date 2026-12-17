@@ -102,6 +102,50 @@ TEST(PowProductInverse, RationalPowerOfPositiveProductCancels) {
             pow(y, minus_half));
 }
 
+TEST(PowProductInverse, FractionalInnerPowerTerminates) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  auto const power = pow(pow(x, exact_number(1, 2)) * y, exact_number(2));
+  auto const lhs = x * power;
+  auto const rhs = power * x;
+  EXPECT_EQ(lhs, rhs);
+  scalar_evaluator<double> ev;
+  ev.set(x, 4.0);
+  ev.set(y, 3.0);
+  EXPECT_DOUBLE_EQ(ev.apply(lhs), 144.0);
+  EXPECT_DOUBLE_EQ(ev.apply(rhs), 144.0);
+}
+
+TEST(PowProductInverse, SymbolicInnerPowerTerminates) {
+  auto [x, y, a] = make_scalar_variable("x", "y", "a");
+  auto const power = pow(pow(x, a) * y, exact_number(2));
+  auto const lhs = x * power;
+  auto const rhs = power * x;
+  EXPECT_EQ(lhs, rhs);
+  scalar_evaluator<double> ev;
+  ev.set(x, 4.0);
+  ev.set(y, 3.0);
+  ev.set(a, 0.5);
+  EXPECT_DOUBLE_EQ(ev.apply(lhs), 144.0);
+  EXPECT_DOUBLE_EQ(ev.apply(rhs), 144.0);
+}
+
+TEST(PowProductInverse, MixedSharedFactorsExtractOnlyEligiblePower) {
+  auto [x, y, z] = make_scalar_variable("x", "y", "z");
+  auto const half = exact_number(1, 2);
+  auto const two = exact_number(2);
+  auto const power = pow(pow(x, half) * pow(y, two) * z, two);
+  auto const other = x * y;
+  auto const expected =
+      (x * pow(y, exact_number(5))) * pow(pow(x, half) * z, two);
+  EXPECT_EQ(other * power, expected);
+  EXPECT_EQ(power * other, expected);
+  scalar_evaluator<double> ev;
+  ev.set(x, 4.0);
+  ev.set(y, 3.0);
+  ev.set(z, 2.0);
+  EXPECT_DOUBLE_EQ(ev.apply(other * power), 15552.0);
+}
+
 // Expressions without a cancelling factor print as before.
 TEST(PowProductInverse, UnrelatedExpressionsPrintUnchanged) {
   auto [x, y, z] = make_scalar_variable("x", "y", "z");

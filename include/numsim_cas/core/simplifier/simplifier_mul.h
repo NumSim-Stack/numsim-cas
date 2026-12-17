@@ -4,6 +4,7 @@
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/scalar_number.h>
+#include <numsim_cas/core/simplifier/simplifier_pow.h>
 
 #include <algorithm>
 #include <optional>
@@ -136,8 +137,15 @@ split_pow_of_product(typename Traits::expr_holder_t const &power,
     return std::nullopt;
   auto const &product{node.expr_lhs().template get<mul_type>()};
   auto const &n{node.expr_rhs()};
-  auto const is_shared = [&bases](typename Traits::expr_holder_t const &f) {
-    return std::ranges::find(bases, pow_split_base<Traits>(f)) != bases.end();
+  auto const is_shared = [&bases, &n](typename Traits::expr_holder_t const &f) {
+    if (std::ranges::find(bases, pow_split_base<Traits>(f)) == bases.end())
+      return false;
+    if (is_same<pow_type>(f)) {
+      auto const &factor = f.template get<pow_type>();
+      return pow_exponents_compose<Traits>(factor.expr_lhs(), factor.expr_rhs(),
+                                           n);
+    }
+    return true;
   };
   bool shared{false};
   for (auto const &[key, factor] : product.symbol_map())
