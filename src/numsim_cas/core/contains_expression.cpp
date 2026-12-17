@@ -403,6 +403,8 @@ bool t2s_depends_on_tensor_impl(
 
 bool contains_expression(expression_holder<scalar_expression> const &haystack,
                          expression_holder<scalar_expression> const &needle) {
+  require_valid(haystack, "contains_expression");
+  require_valid(needle, "contains_expression");
   scalar_contains_visitor v(
       [&needle](expression_holder<scalar_expression> const &e) {
         return e == needle;
@@ -411,6 +413,7 @@ bool contains_expression(expression_holder<scalar_expression> const &haystack,
 }
 
 bool contains_symbol(expression_holder<scalar_expression> const &expr) {
+  require_valid(expr, "contains_symbol");
   scalar_contains_visitor v([](expression_holder<scalar_expression> const &e) {
     return is_same<scalar>(e);
   });
@@ -419,6 +422,8 @@ bool contains_symbol(expression_holder<scalar_expression> const &expr) {
 
 bool contains_expression(expression_holder<tensor_expression> const &haystack,
                          expression_holder<tensor_expression> const &needle) {
+  require_valid(haystack, "contains_expression");
+  require_valid(needle, "contains_expression");
   absent_set absent;
   tensor_contains_visitor v(needle, absent);
   return v.apply(haystack);
@@ -427,6 +432,8 @@ bool contains_expression(expression_holder<tensor_expression> const &haystack,
 bool depends_on_tensor(
     expression_holder<tensor_to_scalar_expression> const &expr,
     expression_holder<tensor_expression> const &tensor_var) {
+  require_valid(expr, "depends_on_tensor");
+  require_valid(tensor_var, "depends_on_tensor");
   absent_set absent;
   return t2s_depends_on_tensor_impl(expr, tensor_var, absent);
 }
