@@ -39,7 +39,7 @@ add_insert_signed(n_ary_tree<Derived> &tree,
       auto coeff =
           tree.coeff().is_valid() ? tree.coeff() + sum.coeff() : sum.coeff();
       if (is_zero(coeff))
-        tree.coeff().free();
+        tree.set_coeff({});
       else
         tree.set_coeff(std::move(coeff));
     }
@@ -59,7 +59,7 @@ add_insert_signed(n_ary_tree<Derived> &tree,
         if (!next.is_valid()) {
           pos = tree.symbol_map().end();
         } else {
-          tree.symbol_map().erase(pos);
+          tree.erase_term(pos);
           entry = std::move(next);
           continue;
         }
@@ -70,7 +70,7 @@ add_insert_signed(n_ary_tree<Derived> &tree,
       return;
     }
     auto next = pos->second + entry;
-    tree.symbol_map().erase(pos);
+    tree.erase_term(pos);
     entry = std::move(next);
   }
 }

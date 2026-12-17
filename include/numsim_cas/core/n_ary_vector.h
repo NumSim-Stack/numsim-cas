@@ -65,12 +65,12 @@ public:
 
   [[nodiscard]] inline auto const &data() const noexcept { return m_data; }
 
-  // Mutable access may change a factor or the coefficient: the value hash
-  // is dropped.
-  [[nodiscard]] inline auto &data() noexcept {
+  [[nodiscard]] inline auto const &data() noexcept { return m_data; }
+  void erase_factor(std::size_t index) {
+    m_data.erase(m_data.begin() + static_cast<std::ptrdiff_t>(index));
+    this->m_hash_value = 0;
     this->invalidate_value_hash();
     reset_derived_facts();
-    return m_data;
   }
 
   inline auto set_coeff(expr_holder_t const &expr) noexcept {
@@ -80,11 +80,7 @@ public:
   }
 
   [[nodiscard]] inline auto const &coeff() const noexcept { return m_coeff; }
-  [[nodiscard]] inline auto &coeff() noexcept {
-    this->invalidate_value_hash();
-    reset_derived_facts();
-    return m_coeff;
-  }
+  [[nodiscard]] inline auto const &coeff() noexcept { return m_coeff; }
 
   //  template <typename _Base, typename _DerivedLHS, typename _DerivedRHS>
   //  friend bool operator<(n_ary_vector<_Base, _DerivedLHS> const &lhs,

@@ -1247,7 +1247,7 @@ TEST_F(AssumptionFixture, MutableCoefficientDropsDerivedFacts) {
   y.assumption(positive{});
   auto e = x * y;
   ASSERT_TRUE(is_positive(e));
-  e.template get<scalar_mul>().coeff() = make_expression<scalar_constant>(-1);
+  e.template get<scalar_mul>().set_coeff(make_expression<scalar_constant>(-1));
   EXPECT_FALSE(is_positive(e));
   EXPECT_TRUE(is_negative(e));
 }

@@ -70,12 +70,12 @@ fold_constant_into_add_coeff(
   auto &add = expr.template get<typename Traits::add_type>();
   if (add.coeff().is_valid() && !Traits::try_numeric(add.coeff())) {
     auto sym = add.coeff();
-    add.coeff().free();
+    add.set_coeff({});
     add.set_coeff(sym + Traits::make_constant(delta));
     return finalize_add<Traits>(std::move(expr));
   }
   const auto value{get_coefficient<Traits>(add, 0) + delta};
-  add.coeff().free();
+  add.set_coeff({});
   if (value != 0) {
     add.set_coeff(Traits::make_constant(value));
   }

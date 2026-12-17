@@ -49,6 +49,12 @@ additional consequences. A structural mutation of a compound's children or
 coefficient must still clear its old derived facts: that mutation changes the
 expression being proved.
 
+N-ary maps, factor lists, and coefficients are exposed as read-only views.
+Use `emplace_term`, `erase_term`, `clear_terms`, or `set_terms` to edit a tree;
+use `push_back` or `erase_factor` to edit a factor vector; use `set_coeff`
+for either coefficient. These methods invalidate proofs and caches at the
+time of the edit, including when a caller retained an earlier read-only view.
+
 Numeric and tensor-algebra fact sets use atomic bitmasks; inference unions facts
 before publishing its completion epoch. This supports concurrent inference on
 an unchanged tree. It does not make concurrent symbol annotation or structural

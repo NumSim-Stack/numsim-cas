@@ -135,8 +135,7 @@ public:
   // Like terms share the coefficient-blind hash, so only the equal-hash run
   // around lower_bound needs scanning.
   [[nodiscard]] auto find_like(expression_holder<expr_t> const &entry) {
-    auto cit = std::as_const(*this).find_like(entry);
-    return m_symbol_map.erase(cit, cit); // no-op const_iterator -> iterator
+    return std::as_const(*this).find_like(entry);
   }
 
   [[nodiscard]] auto find_like(expression_holder<expr_t> const &entry) const {
@@ -195,21 +194,32 @@ public:
     return m_symbol_map;
   }
 
-  // Mutable access may change a term: the value hash is dropped.
-  [[nodiscard]] inline auto &symbol_map() noexcept {
-    this->invalidate_value_hash();
-    reset_derived_facts();
+  [[nodiscard]] inline auto const &symbol_map() noexcept {
     return m_symbol_map;
   }
   [[nodiscard]] inline auto symbol_map_values() noexcept {
-    this->invalidate_value_hash();
-    reset_derived_facts();
-    return m_symbol_map | std::views::values;
+    return std::as_const(m_symbol_map) | std::views::values;
   }
   [[nodiscard]] inline auto symbol_map_values() const noexcept {
     return m_symbol_map | std::views::values;
   }
-
+  template <typename Key> void erase_term(Key const &key) {
+    m_symbol_map.erase(key);
+    invalidate_hash();
+  }
+  void clear_terms() noexcept {
+    m_symbol_map.clear();
+    invalidate_hash();
+  }
+  template <typename Map> void set_terms(Map &&terms) {
+    m_symbol_map = std::forward<Map>(terms);
+    invalidate_hash();
+  }
+  template <typename Key, typename Value>
+  void emplace_term(Key &&key, Value &&value) {
+    m_symbol_map.emplace(std::forward<Key>(key), std::forward<Value>(value));
+    invalidate_hash();
+  }
   // The coefficient is part of the value hash, not of hash_value().
   inline auto set_coeff(expr_holder_t const &expr) noexcept {
     this->invalidate_value_hash();
@@ -223,11 +233,7 @@ public:
   }
 
   [[nodiscard]] inline auto const &coeff() const noexcept { return m_coeff; }
-  [[nodiscard]] inline auto &coeff() noexcept {
-    this->invalidate_value_hash();
-    reset_derived_facts();
-    return m_coeff;
-  }
+  [[nodiscard]] inline auto const &coeff() noexcept { return m_coeff; }
 
   //  template <typename _Base, typename _DerivedLHS, typename _DerivedRHS>
   //  friend bool operator<(n_ary_tree<_Base, _DerivedLHS> const &lhs,

@@ -84,7 +84,7 @@ n_ary_mul::expr_holder_t n_ary_mul::dispatch([[maybe_unused]] Expr const &rhs) {
   auto &mul{expr_mul.template get<tensor_mul>()};
   if (!m_lhs_node.data().empty() && m_lhs_node.data().back() == m_rhs) {
     auto last_element{m_lhs_node.data().back()};
-    mul.data().erase(mul.data().end() - 1);
+    mul.erase_factor(mul.data().size() - 1);
     return std::move(expr_mul) * (last_element * m_rhs);
   }
   mul.push_back(m_rhs);

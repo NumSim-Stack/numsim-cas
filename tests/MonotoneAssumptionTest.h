@@ -8,6 +8,21 @@
 #include <vector>
 
 namespace numsim::cas {
+static_assert(std::is_const_v<std::remove_reference_t<
+                  decltype(std::declval<scalar_add &>().symbol_map())>>);
+static_assert(std::is_const_v<std::remove_reference_t<
+                  decltype(std::declval<tensor_mul &>().data())>>);
+static_assert(std::is_const_v<std::remove_reference_t<
+                  decltype(std::declval<scalar_mul &>().coeff())>>);
+
+TEST(MonotoneAssumptions, ControlledNaryEditInvalidatesCachedProof) {
+  auto [x] = make_scalar_variable("nary_edit_x");
+  auto sum = make_expression<scalar_add>();
+  sum.data()->assumptions().insert_derived(positive{});
+  sum.get<scalar_add>().emplace_term(x, x);
+  EXPECT_FALSE(sum.data()->assumptions().contains(positive{}));
+}
+
 TEST(MonotoneAssumptions, OtherOperandEditsDropOldProofs) {
   auto [x, y] = make_scalar_variable("other_edit_x", "other_edit_y");
   auto unary = make_expression<scalar_negative>(x);

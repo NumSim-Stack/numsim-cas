@@ -314,7 +314,7 @@ public:
     auto pos{add.symbol_map().find(base::m_rhs)};
     if (pos != add.symbol_map().end()) {
       auto combined{pos->second - base::m_rhs};
-      add.symbol_map().erase(pos);
+      add.erase_term(pos);
       if (!is_zero_number<Traits>(combined))
         insert_signed<Traits>(add, std::move(combined));
       return finalize_add<Traits>(std::move(expr_add));

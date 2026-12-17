@@ -66,8 +66,7 @@ public:
       auto &mul = body.template get<mul_type>();
       if (magnitude != scalar_number{1})
         mul.set_coeff(Traits::make_constant(magnitude));
-      mul.symbol_map() = std::move(m_factors);
-      mul.invalidate_hash();
+      mul.set_terms(std::move(m_factors));
     }
     return negative ? make_expression<negative_type>(std::move(body)) : body;
   }
