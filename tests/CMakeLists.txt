@@ -70,7 +70,9 @@ add_numsim_cas_test(numsim_cas_fuzz_test
     cas_test_helpers.h
 )
 
-foreach(target numsim_cas_test numsim_cas_fuzz_test)
+add_numsim_cas_test(numsim_cas_library_constant_test LibraryConstantTest.cpp)
+
+foreach(target numsim_cas_test numsim_cas_fuzz_test numsim_cas_library_constant_test)
     numsim_target_warnings(${target} WERROR)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         # Deprecation warnings stay visible but don't fail the build.
