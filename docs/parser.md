@@ -85,7 +85,8 @@ power            = primary , [ '^' , power ] ;                  (* right-recursi
 primary          = number | function_call | tensor_decl
                  | identifier | '(' , expression , ')' ;
 
-number           = digits , [ '.' , [ digits ] ] | '.' , digits ;
+number           = digits , [ '.' , [ digits ] ] , [ exponent ] ;
+exponent         = ('e' | 'E') , [ '+' | '-' ] , digits ;
 digits           = digit , { digit } ;
 identifier       = (alpha | '_') , { alnum | '_' } ;
 
@@ -104,7 +105,10 @@ inside identifiers or numbers. Comparison operators evaluate to scalar
 indicators (`1.0` / `0.0`), so `a < b < c` parses C-style as
 `(a < b) < c`, **not** as math-style `(a < b) AND (b < c)`. Number
 parsing uses `std::from_chars` and is locale-independent — `1.5` is
-always one-and-a-half, regardless of `LC_NUMERIC`.
+always one-and-a-half, regardless of `LC_NUMERIC`. An exponent may follow
+an integer or decimal mantissa (`1e5`, `2.5E3`, `3.e-2`); its digits are
+required, so `2e` and `2e+` are rejected. Literals containing a decimal
+point or exponent are parsed as doubles.
 
 ## Type System
 
@@ -238,7 +242,7 @@ All ten parse against the current registry:
 | # | Input | Domain | Notes |
 |---|-------|--------|-------|
 | 1 | `42` | scalar | integer literal |
-| 2 | `3.14` | scalar | decimal literal (locale-independent; no exponent — `1.5e3` is unsupported) |
+| 2 | `3.14` | scalar | decimal literal (locale-independent; exponent notation such as `1.5e3` is also supported) |
 | 3 | `sin(x)^2 + cos(x)^2` | scalar | implicit scalar `x`; differentiates to 0 |
 | 4 | `a*x^2 + b*x + c` | scalar | four implicit scalars |
 | 5 | `2 ^ 3 ^ 2` | scalar | right-assoc → 512, not 64 |
