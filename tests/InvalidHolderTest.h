@@ -45,6 +45,10 @@ TEST_F(InvalidHolderFixture, DiffThrowsOnEitherOperand) {
   EXPECT_THROW((void)diff(t, x), invalid_expression_error);
   EXPECT_THROW((void)diff(u, x), invalid_expression_error);
   EXPECT_THROW((void)diff(x, s), invalid_expression_error);
+  EXPECT_THROW((void)diff(A, t), invalid_expression_error);
+  EXPECT_THROW((void)diff(trace(A), t), invalid_expression_error);
+  EXPECT_THROW((void)diff(A, s), invalid_expression_error);
+  EXPECT_THROW((void)diff(trace(A), s), invalid_expression_error);
 }
 
 TEST_F(InvalidHolderFixture, SubstituteThrowsOnAnyOperand) {
@@ -53,6 +57,10 @@ TEST_F(InvalidHolderFixture, SubstituteThrowsOnAnyOperand) {
   EXPECT_THROW((void)substitute(u, A, A), invalid_expression_error);
   EXPECT_THROW((void)substitute(x, s, x), invalid_expression_error);
   EXPECT_THROW((void)substitute(x, x, s), invalid_expression_error);
+  EXPECT_THROW((void)substitute(A, t, A), invalid_expression_error);
+  EXPECT_THROW((void)substitute(A, A, t), invalid_expression_error);
+  EXPECT_THROW((void)substitute(trace(A), t, A), invalid_expression_error);
+  EXPECT_THROW((void)substitute(trace(A), A, t), invalid_expression_error);
 }
 
 TEST_F(InvalidHolderFixture, RebuildVisitorsThrow) {
@@ -101,6 +109,7 @@ TEST_F(InvalidHolderFixture, LimitsThrow) {
 }
 
 TEST_F(InvalidHolderFixture, ContainsThrowsOnInvalidHaystack) {
+  EXPECT_THROW((void)contains_symbol(s), invalid_expression_error);
   EXPECT_THROW((void)contains_expression(s, x), invalid_expression_error);
   EXPECT_THROW((void)contains_expression(t, A), invalid_expression_error);
   EXPECT_THROW((void)depends_on_tensor(u, A), invalid_expression_error);

@@ -1,31 +1,31 @@
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/core/scalar_number.h>
+#include <numsim_cas/core/simplifier/simplifier_product.h>
 #include <numsim_cas/scalar/scalar_definitions.h>
 #include <numsim_cas/scalar/scalar_make_constant.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/scalar/scalar_std.h>
 #include <numsim_cas/scalar/simplifier/scalar_simplifier_pow.h>
 
-namespace numsim::cas::simplifier {
-
-namespace {
-
-/// A provably integer exponent: a numeric integer, or a symbol carrying the
-/// integer assumption.
-bool provably_integer(expression_holder<scalar_expression> const &e) {
-  return detail::numeric_integer_exponent<scalar_traits>(e) || is_integer(e);
-}
-
-/// (x^a)^b = x^(a*b) needs integer exponents, unless x is known nonnegative.
-bool exponents_compose(expression_holder<scalar_expression> const &base,
-                       expression_holder<scalar_expression> const &inner_exp,
-                       expression_holder<scalar_expression> const &outer_exp) {
-  if (is_nonnegative(base) || is_positive(base))
+namespace numsim::cas {
+bool domain_traits<scalar_expression>::power_exponents_compose(
+    expr_holder_t const &base, expr_holder_t const &inner,
+    expr_holder_t const &outer) {
+  auto integer = [](expr_holder_t const &e) {
+    return detail::numeric_integer_exponent<domain_traits<scalar_expression>>(
+               e) ||
+           is_integer(e);
+  };
+  if (is_nonnegative(base) || is_positive(base) ||
+      (integer(inner) && integer(outer)))
     return true;
-  return provably_integer(inner_exp) && provably_integer(outer_exp);
+  auto const a = try_numeric(inner);
+  auto const n = try_numeric(outer);
+  return a && n && detail::integer_power_composes(*a, *n);
 }
+} // namespace numsim::cas
 
-} // namespace
+namespace numsim::cas::simplifier {
 
 pow_pow::pow_pow(expr_holder_t lhs, expr_holder_t rhs)
     : base(std::move(lhs), std::move(rhs)),
@@ -35,7 +35,8 @@ pow_pow::pow_pow(expr_holder_t lhs, expr_holder_t rhs)
 /// (The double-negative case pow(pow(x,-a),-b) = pow(x,ab) is covered by
 /// the a*b exponent multiply above; closed #268.)
 pow_pow::expr_holder_t pow_pow::compose() {
-  if (!exponents_compose(m_lhs_node.expr_lhs(), m_lhs_node.expr_rhs(), m_rhs))
+  if (!detail::pow_exponents_compose<scalar_traits>(
+          m_lhs_node.expr_lhs(), m_lhs_node.expr_rhs(), m_rhs))
     return get_default();
   return pow(m_lhs_node.expr_lhs(), m_lhs_node.expr_rhs() * m_rhs);
 }
@@ -58,7 +59,8 @@ mul_pow::mul_pow(expr_holder_t lhs, expr_holder_t rhs)
 bool mul_pow::factors_compose(std::vector<expr_holder_t> const &pows) const {
   for (auto const &entry : pows) {
     auto const &p{entry.get<scalar_pow>()};
-    if (!exponents_compose(p.expr_lhs(), p.expr_rhs(), m_rhs))
+    if (!detail::pow_exponents_compose<scalar_traits>(p.expr_lhs(),
+                                                      p.expr_rhs(), m_rhs))
       return false;
   }
   return true;
@@ -156,10 +158,11 @@ pow_base::expr_holder_t pow_base::dispatch(scalar_pow const &) {
   return _rhs.accept(visitor);
 }
 
-pow_base::expr_holder_t pow_base::dispatch(scalar_mul const &) {
-  auto &_rhs{m_rhs.template get<scalar_visitable_t>()};
-  mul_pow visitor(std::move(m_lhs), std::move(m_rhs));
-  return _rhs.accept(visitor);
+pow_base::expr_holder_t pow_base::dispatch(scalar_mul const &mul) {
+  auto const positive = [](expr_holder_t const &e) { return is_positive(e); };
+  if (auto r = detail::distribute_pow<scalar_traits>(mul, m_rhs, positive))
+    return std::move(*r);
+  return make_expression<scalar_pow>(std::move(m_lhs), std::move(m_rhs));
 }
 
 } // namespace numsim::cas::simplifier

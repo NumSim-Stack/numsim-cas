@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.22)
+cmake_minimum_required(VERSION 3.25)
 
 project(NumSim_CAS
   VERSION 1.0.0
@@ -6,10 +6,12 @@ project(NumSim_CAS
   DESCRIPTION "NumSim_CAS description"
 )
 
-# Don't hard-force Debug in multi-config IDEs
-if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
-  set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type (Debug, Release, RelWithDebInfo, MinSizeRel)" FORCE)
-endif()
+# Shared NumSim CMake modules: ../numsim-cmake when present, else the pinned tag.
+include(cmake/numsim_bootstrap.cmake)
+include(NumSimOptimization)
+numsim_optimization()
+include(NumSimDependency)
+include(NumSimWarnings)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
@@ -20,30 +22,22 @@ include(CMakePackageConfigHelpers)
 # -----------------------------
 # Options
 # -----------------------------
-if(CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME)
-  set(IS_TOPLEVEL_PROJECT TRUE)
-else()
-  set(IS_TOPLEVEL_PROJECT FALSE)
-endif()
-
-option(NUMSIM_CAS_INSTALL_LIBRARY "Install NumSim_CAS into default locations" ${IS_TOPLEVEL_PROJECT})
+option(NUMSIM_CAS_INSTALL_LIBRARY "Install NumSim_CAS into default locations" ${PROJECT_IS_TOP_LEVEL})
 option(NUMSIM_CAS_BUILD_EXAMPLES "Build NumSim_CAS examples" OFF)
-option(NUMSIM_CAS_BUILD_TESTS "Build NumSim_CAS test suite" ${IS_TOPLEVEL_PROJECT})
+option(NUMSIM_CAS_BUILD_TESTS "Build NumSim_CAS test suite" ${PROJECT_IS_TOP_LEVEL})
 option(NUMSIM_CAS_BUILD_BENCHMARK "Build NumSim_CAS benchmark" OFF)
 option(NUMSIM_CAS_BUILD_PARSER "Build the optional PEGTL-based string parser (issue #214)" OFF)
 option(NUMSIM_CAS_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 
-set(INSTALL_GTEST OFF CACHE BOOL "Install GoogleTest" FORCE)
-
 # -----------------------------
 # Dependencies: tmech
 # -----------------------------
-# Strategy: ALWAYS use the pinned FetchContent copy for our build,
-# regardless of whether a system tmech is installed. This eliminates the
-# stale-system-tmech bug class (#283/#248: pre-`db5d8aa` installs silently
-# produce NaN through the rank-4 `tmech::inv` Voigt path) by construction
-# — no marker check needed, no FATAL_ERROR path, no way for a system
-# install to leak into the build.
+# Strategy: never use an installed tmech (NO_FIND_PACKAGE) or a sibling
+# checkout (no SIBLING), only the pinned copy or an explicit
+# FETCHCONTENT_SOURCE_DIR_TMECH.
+# This eliminates the stale-system-tmech bug class (#283/#248: pre-`db5d8aa`
+# installs silently produce NaN through the rank-4 `tmech::inv` Voigt path)
+# by construction — no marker check needed, no FATAL_ERROR path.
 #
 # Bump GIT_TAG as a separate maintenance PR.
 # v1.1.1 (d7e27f3): includes tmech #29 "Fix inner_product returning zeros for a
@@ -54,15 +48,12 @@ set(INSTALL_GTEST OFF CACHE BOOL "Install GoogleTest" FORCE)
 # system_nonlinear_equations` ICEs g++-14 in general_lu_decomposition. The pin
 # reads only these TMECH_-prefixed toggles; setting the bare BUILD_TESTS /
 # BUILD_EXAMPLES names would clobber the cache of any project embedding us.
-set(TMECH_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(TMECH_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(TMECH_BUILD_BENCHMARK OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(
-  tmech
+numsim_dependency(tmech
+  TARGET tmech::tmech
   GIT_REPOSITORY https://github.com/petlenz/tmech.git
   GIT_TAG d7e27f30807fbd54dd7a0a0b1665a46da28d1681 # v1.1.1
-)
-FetchContent_MakeAvailable(tmech)
+  NO_FIND_PACKAGE
+  OPTIONS TMECH_BUILD_TESTS=OFF TMECH_BUILD_EXAMPLES=OFF TMECH_BUILD_BENCHMARK=OFF)
 
 # Registers the installable-package smoke test as a ctest. The test re-resolves
 # our install tree from a throwaway consumer, so a consumer-side
@@ -155,19 +146,26 @@ target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_23)
 
 # Compiler warnings and flags. Per-config flags use generator expressions so
 # they also apply under multi-config generators, where CMAKE_BUILD_TYPE is empty.
+# The shared NumSim set, plus this project's exceptions and Debug-only checks.
+numsim_target_warnings(${PROJECT_NAME})
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(${PROJECT_NAME} PRIVATE
-        -Wall -Wextra -Wpedantic -Wno-comment -Wno-overloaded-virtual
-        $<$<CONFIG:Debug>:-Wshadow;-Wfloat-conversion;-Wnon-virtual-dtor;-Wcast-align;-Wunused;-Wnull-dereference;-Wdouble-promotion>
-        $<$<CONFIG:Release>:-O3>)
+        -Wno-comment -Wno-overloaded-virtual
+        $<$<CONFIG:Debug>:-Wshadow;-Wfloat-conversion;-Wnon-virtual-dtor;-Wcast-align;-Wunused;-Wnull-dereference;-Wdouble-promotion>)
+    # Optimisation flags only when built on its own; a parent project decides.
+    if(PROJECT_IS_TOP_LEVEL)
+        target_compile_options(${PROJECT_NAME} PRIVATE $<$<CONFIG:Release>:-O3>)
+    endif()
 elseif(CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
     target_compile_options(${PROJECT_NAME} PUBLIC /bigobj)
     target_compile_options(${PROJECT_NAME} PRIVATE
         /W4 /EHsc /utf-8 /permissive- /Zc:preprocessor
-        $<$<CONFIG:Debug>:/sdl>
-        $<$<CONFIG:Release>:/O2;/GL>)
-    # /LTCG pairs with the PRIVATE /GL above; it must not reach consumers.
-    target_link_options(${PROJECT_NAME} PRIVATE $<$<CONFIG:Release>:/LTCG>)
+        $<$<CONFIG:Debug>:/sdl>)
+    if(PROJECT_IS_TOP_LEVEL)
+        target_compile_options(${PROJECT_NAME} PRIVATE $<$<CONFIG:Release>:/O2;/GL>)
+        # /LTCG pairs with the PRIVATE /GL above; it must not reach consumers.
+        target_link_options(${PROJECT_NAME} PRIVATE $<$<CONFIG:Release>:/LTCG>)
+    endif()
 endif()
 
 # Sanitizers
@@ -260,10 +258,8 @@ if(NUMSIM_CAS_BUILD_PARSER)
     CXX_EXTENSIONS OFF
   )
 
-  if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(NumSim_CAS_Parser PRIVATE
-      -Wall -Wextra -Wpedantic)
-  elseif(CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
+  numsim_target_warnings(NumSim_CAS_Parser)
+  if(CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
     target_compile_options(NumSim_CAS_Parser PRIVATE
       /W4 /EHsc /utf-8 /permissive- /Zc:preprocessor)
   endif()

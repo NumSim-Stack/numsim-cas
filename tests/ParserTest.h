@@ -12,6 +12,8 @@
 #ifdef NUMSIM_CAS_PARSER_ENABLED
 
 #include <gtest/gtest.h>
+#include <iomanip>
+#include <sstream>
 
 #include "cas_test_helpers.h"
 
@@ -253,12 +255,241 @@ TEST(ParseError, MultiLineSourceCaretAlignsWithCorrectLine) {
       << what;
 }
 
+// ─── Diagnostics: no PEGTL internals, bounded snippets ─────────────
+
+namespace {
+// Returns what() for a failing parse; fails the calling test if the
+// parse succeeds.
+std::string parse_failure_message(std::string const &src) {
+  symbol_table syms;
+  try {
+    [[maybe_unused]] auto e = parse(src, syms);
+  } catch (parse_error const &e) {
+    return e.what();
+  }
+  ADD_FAILURE() << "expected a parse error for: " << src;
+  return {};
+}
+
+void expect_no_internals(std::string const &what, std::string const &src) {
+  EXPECT_EQ(what.find("tao::pegtl"), std::string::npos)
+      << "PEGTL type name leaked for input '" << src << "':\n"
+      << what;
+  EXPECT_EQ(what.find("grammar::"), std::string::npos)
+      << "grammar rule name leaked for input '" << src << "':\n"
+      << what;
+}
+} // namespace
+
+// Every must-guarded rule reports in user terms. One case per rule that
+// can raise: eof, expression, function_call_close, index_list items,
+// index_list_close, tensor_kv_list, tensor_decl_close.
+TEST(ParserDiagnostics, MustFailuresAreHumanReadable) {
+  struct Case {
+    char const *src;
+    char const *expect;
+  };
+  const Case cases[] = {
+      {"1 + 2 $", "unexpected"},
+      {"", "expression"},
+      {"trace(A{rank=2,dim=3}", ")"},
+      {"A{rank=2", "}"},
+      {"A{rank=2,dim=3} + ", "unexpected"},
+      {"inner_product(A{rank=2,dim=3},[],A,[1,2])", "index"},
+      {"inner_product(A{rank=2,dim=3},[1,,2],A,[1,2])", "]"},
+      {"A{oops=2}", "rank"},
+  };
+  for (auto const &c : cases) {
+    auto what = parse_failure_message(c.src);
+    expect_no_internals(what, c.src);
+    EXPECT_NE(what.find(c.expect), std::string::npos)
+        << "input '" << c.src << "' should mention '" << c.expect
+        << "'; what() was:\n"
+        << what;
+  }
+}
+
+// An out-of-range literal is well-formed input, not garbage.
+TEST(ParserDiagnostics, OutOfRangeLiteralsReportRange) {
+  auto integer_what = parse_failure_message("99999999999999999999");
+  EXPECT_EQ(integer_what.find("malformed"), std::string::npos) << integer_what;
+  EXPECT_NE(integer_what.find("range"), std::string::npos) << integer_what;
+
+  auto decimal_what = parse_failure_message(std::string(400, '9') + ".0");
+  EXPECT_EQ(decimal_what.find("malformed"), std::string::npos) << decimal_what;
+  EXPECT_NE(decimal_what.find("range"), std::string::npos) << decimal_what;
+
+  for (auto const *literal : {"1e9999", "1E9999", "1e-9999"}) {
+    auto what = parse_failure_message(literal);
+    EXPECT_NE(what.find("decimal literal exceeds representable range"),
+              std::string::npos)
+        << literal << ": " << what;
+  }
+}
+
+// what() must stay readable regardless of input size.
+TEST(ParserDiagnostics, SnippetIsBoundedForLongInput) {
+  std::string big(200000, '1');
+  big[100000] = '$';
+  auto what = parse_failure_message(big);
+  EXPECT_LT(what.size(), 4096u) << "what() was " << what.size() << " bytes";
+  EXPECT_NE(what.find('^'), std::string::npos) << what;
+}
+
+// A run of continuation bytes is not a code point: it must not widen the
+// window.
+TEST(ParserDiagnostics, SnippetIsBoundedForInvalidUtf8) {
+  const std::string run(200000, '\x80');
+  auto what = parse_failure_message("x $ " + run);
+  EXPECT_LT(what.size(), 4096u) << "what() was " << what.size() << " bytes";
+  EXPECT_NE(what.find('^'), std::string::npos);
+
+  // Caret inside the run, so both window edges sit on continuation bytes.
+  parse_error mid("boom", run.size() / 2, run);
+  EXPECT_LT(std::string(mid.what()).size(), 4096u);
+}
+
+// Bounding the edge adjustment must still keep 2-, 3- and 4-byte code points
+// whole.
+TEST(ParserDiagnostics, WindowKeepsMultiByteCodePointsWhole) {
+  auto valid_utf8 = [](std::string const &s) {
+    std::size_t pending = 0;
+    for (unsigned char c : s) {
+      if (pending > 0) {
+        if ((c & 0xC0) != 0x80) {
+          return false;
+        }
+        --pending;
+      } else if ((c & 0xE0) == 0xC0) {
+        pending = 1;
+      } else if ((c & 0xF0) == 0xE0) {
+        pending = 2;
+      } else if ((c & 0xF8) == 0xF0) {
+        pending = 3;
+      } else if (c >= 0x80) {
+        return false;
+      }
+    }
+    return pending == 0;
+  };
+  for (std::string const unit :
+       {"\xc3\xa9", "\xe2\x82\xac", "\xf0\x9f\x98\x80"}) {
+    std::string src;
+    for (int i = 0; i < 150; ++i) {
+      src += unit;
+    }
+    // Every byte offset, including those that put the caret mid code point.
+    for (std::size_t offset = 0; offset <= src.size(); ++offset) {
+      parse_error e("boom", offset, src);
+      std::string what = e.what();
+      EXPECT_TRUE(valid_utf8(what))
+          << unit.size() << "-byte unit, offset " << offset;
+      EXPECT_LT(what.size(), 256u);
+    }
+  }
+}
+
+// Windowing shifts the snippet, so the caret must shift with it and the
+// reported position must stay in source coordinates.
+TEST(ParserDiagnostics, WindowedCaretStillMarksTheOffendingByte) {
+  std::string src = std::string(200, 'x') + " $ " + std::string(200, 'y');
+  symbol_table syms;
+  try {
+    [[maybe_unused]] auto e = parse(src, syms);
+    FAIL() << "expected a parse error";
+  } catch (parse_error const &e) {
+    std::string what = e.what();
+    auto snippet_begin = what.find("\n  ");
+    ASSERT_NE(snippet_begin, std::string::npos) << what;
+    auto caret_begin = what.find("\n  ", snippet_begin + 1);
+    ASSERT_NE(caret_begin, std::string::npos) << what;
+    std::string snippet =
+        what.substr(snippet_begin + 3, caret_begin - snippet_begin - 3);
+    std::string caret_line = what.substr(caret_begin + 3);
+    auto caret = caret_line.find('^');
+    ASSERT_NE(caret, std::string::npos) << what;
+    ASSERT_LT(caret, snippet.size()) << what;
+    EXPECT_EQ(snippet[caret], '$') << what;
+    // Position accessors report the source, not the window.
+    EXPECT_EQ(e.position(), src.find('$'));
+    EXPECT_EQ(e.column(), src.find('$') + 1);
+  }
+}
+
 // ─── parse_error: subclass extra fields ────────────────────────────
 
 TEST(ParseError, UnknownSymbolErrorCarriesName) {
   unknown_symbol_error e("foo", 0, std::string_view{});
   EXPECT_EQ(e.name(), "foo");
   EXPECT_NE(std::string(e.what()).find("foo"), std::string::npos);
+}
+
+// A window edge must not split a multi-byte code point.
+TEST(ParseError, WindowKeepsUtf8CodePointsWhole) {
+  std::string src;
+  for (int i = 0; i < 150; ++i) {
+    src += "\xc3\xa9";
+  }
+  auto valid_utf8 = [](std::string const &s) {
+    std::size_t pending = 0;
+    for (unsigned char c : s) {
+      if (pending > 0) {
+        if ((c & 0xC0) != 0x80) {
+          return false;
+        }
+        --pending;
+      } else if ((c & 0xE0) == 0xC0) {
+        pending = 1;
+      } else if ((c & 0xC0) == 0x80) {
+        return false;
+      }
+    }
+    return pending == 0;
+  };
+  for (std::size_t offset = 0; offset <= src.size(); offset += 2) {
+    parse_error e("boom", offset, src);
+    EXPECT_TRUE(valid_utf8(e.what())) << "offset " << offset;
+  }
+  // Odd offsets put the caret mid code point; the snippet must still be whole.
+  for (std::size_t offset = 1; offset < src.size(); offset += 2) {
+    parse_error e("boom", offset, src);
+    EXPECT_TRUE(valid_utf8(e.what())) << "offset " << offset;
+  }
+}
+
+// At the end of input and at the window limits the caret stays on its byte.
+TEST(ParseError, WindowCaretAtEndAndAtTheLimits) {
+  auto caret_col = [](std::string const &what) {
+    auto snippet = what.find("\n  ");
+    auto caret_line = what.find("\n  ", snippet + 1);
+    return what.find('^', caret_line) - caret_line - 3;
+  };
+  // Exactly 120 bytes: not windowed.
+  std::string s120(120, 'x');
+  EXPECT_EQ(caret_col(parse_error("m", 120, s120).what()), 120u);
+  // 121 bytes: windowed; caret at the end sits under the position after the
+  // last window byte.
+  std::string s121(121, 'x');
+  std::string end_what = parse_error("m", 121, s121).what();
+  EXPECT_EQ(end_what.substr(end_what.find("\n  ") + 3, 3), "...");
+  EXPECT_EQ(caret_col(end_what), 63u);
+  // Caret at the start: no leading ellipsis, trailing one.
+  std::string start_what = parse_error("m", 0, s121).what();
+  EXPECT_EQ(caret_col(start_what), 0u);
+  EXPECT_NE(start_what.find("xxx..."), std::string::npos);
+}
+
+// A name with several registered arities must report all of them, not
+// whichever overload was visited first.
+TEST(ParseError, ArityErrorListsEveryExpectedArity) {
+  arity_error e("contract", std::vector<std::size_t>{1, 4}, /*actual=*/2, 0,
+                std::string_view{});
+  std::string what = e.what();
+  EXPECT_NE(what.find("1"), std::string::npos) << what;
+  EXPECT_NE(what.find("4"), std::string::npos) << what;
+  EXPECT_NE(what.find("2"), std::string::npos) << what;
+  EXPECT_EQ(e.expected_arities(), (std::vector<std::size_t>{1, 4}));
+  EXPECT_EQ(e.actual_arity(), 2u);
 }
 
 TEST(ParseError, ArityErrorCarriesCounts) {
@@ -293,6 +524,35 @@ TEST(ParserGrammar, IntegerLiteralEvaluatesToValue) {
 TEST(ParserGrammar, DecimalLiteralEvaluatesToValue) {
   symbol_table syms;
   EXPECT_DOUBLE_EQ(eval_scalar(parse_scalar("3.14", syms), syms), 3.14);
+}
+
+// #516 — exponent notation, as operator<< writes it at precision 17.
+TEST(ParserGrammar, ExponentLiteralEvaluatesToValue) {
+  symbol_table syms;
+  EXPECT_EQ(eval_scalar(parse_scalar("2.7182818284590448e-07", syms), syms),
+            2.7182818284590448e-07);
+  EXPECT_EQ(eval_scalar(parse_scalar("6.02214076e+23", syms), syms),
+            6.02214076e+23);
+  EXPECT_EQ(eval_scalar(parse_scalar("1e5", syms), syms), 1e5);
+  EXPECT_EQ(eval_scalar(parse_scalar("2.5E3", syms), syms), 2500.0);
+  EXPECT_EQ(eval_scalar(parse_scalar("3.e-2*x", syms), syms, {{"x", 2.0}}),
+            0.06);
+}
+
+TEST(ParserGrammar, PrintedExpressionWithTinyConstantRoundTrips) {
+  symbol_table syms;
+  auto x = syms.get_or_declare_scalar("x");
+  auto e = make_scalar_constant(2.718281828459045e-7) * x +
+           make_scalar_constant(6.02214076e23);
+  std::ostringstream os;
+  os << std::setprecision(17) << e;
+  EXPECT_EQ(parse_scalar(os.str(), syms), e) << os.str();
+}
+
+TEST(ParserGrammar, ExponentNeedsDigits) {
+  symbol_table syms;
+  EXPECT_ANY_THROW((void)parse_scalar("2e", syms));
+  EXPECT_ANY_THROW((void)parse_scalar("2e+", syms));
 }
 
 TEST(ParserGrammar, IdentifierResolvesToScalarVariable) {
@@ -1065,6 +1325,19 @@ TEST(ParserGrammar, OuterProductAliasProducesIdenticalExpression) {
   EXPECT_EQ(e1.get().hash_value(), e2.get().hash_value());
 }
 
+TEST(ParserGrammar, TrAliasProducesTheTraceExpression) {
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto const expected = trace(C);
+  EXPECT_TRUE(*parse_t2s("tr(C)", syms) == *expected);
+  EXPECT_TRUE(*parse_t2s("trace(C)", syms) == *expected);
+  EXPECT_EQ(numsim::cas::to_string(expected), "tr(C)");
+  EXPECT_TRUE(*parse_t2s(numsim::cas::to_string(expected), syms) == *expected);
+  // a symbol named tr is still a symbol: a call needs the parenthesis
+  auto tr = syms.get_or_declare_scalar("tr");
+  EXPECT_TRUE(*parse_scalar("tr + 1", syms) == *(tr + make_scalar_constant(1)));
+}
+
 TEST(ParserGrammar, OuterProductOfScalarThrowsTypeMismatch) {
   symbol_table syms;
   EXPECT_THROW(
@@ -1496,12 +1769,11 @@ TEST(ParserGrammar, ChainedComparisonIsCStyleNotMathAnd) {
          "then compare), NOT math-style AND.";
 }
 
-TEST(ParserGrammar, T2sPlusScalarThrowsTypeMismatch) {
-  // Review finding (coverage gap 4): parallel to TensorPlusScalar.
+TEST(ParserGrammar, T2sPlusScalarMatchesCppOperator) {
   symbol_table syms;
-  EXPECT_THROW(
-      { [[maybe_unused]] auto e = parse("trace(A{rank=2, dim=3}) + 2", syms); },
-      type_mismatch_error);
+  auto A = syms.get_or_declare_tensor("A", 2, 3);
+  auto parsed = parse_t2s("trace(A) + 2", syms);
+  EXPECT_TRUE(*parsed == *(trace(A) + make_scalar_constant(2)));
 }
 
 TEST(ParserGrammar, EmptyInputThrows) {
@@ -2222,6 +2494,389 @@ TEST(ParserFunctions, SpectralConstructionErrorsPropagate) {
         [[maybe_unused]] auto e = parse("eigenvalue(A{rank=2, dim=3}, 5)", st);
       },
       invalid_expression_error); // index out of range
+}
+
+// ─── Powers of tensor-to-scalar expressions ────────────────────────
+
+namespace t2s_pow_detail {
+using scalar_h = expression_holder<scalar_expression>;
+inline scalar_h num(long long v) { return make_scalar_constant(v); }
+inline scalar_h minus_third() { return num(-1) / num(3); }
+} // namespace t2s_pow_detail
+
+TEST(ParserT2sPow, NeoHookeanInvariantForm) {
+  using namespace t2s_pow_detail;
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto Id = make_expression<identity_tensor>(std::size_t{3}, std::size_t{2});
+  auto mu = syms.get_or_declare_scalar("mu");
+  auto parsed = parse_t2s(
+      "0.5*mu*(trace(C)*det(C)^(-1/3) - trace(identity_tensor(3, 2)))", syms);
+  auto expected = scalar_h{make_expression<scalar_constant>(0.5)} * mu *
+                  (trace(C) * pow(det(C), minus_third()) - trace(Id));
+  EXPECT_TRUE(*parsed == *expected);
+  EXPECT_SAME_PRINT(parsed, expected);
+}
+
+TEST(ParserT2sPow, PolynomialInInvariant) {
+  using namespace t2s_pow_detail;
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto Id = make_expression<identity_tensor>(std::size_t{3}, std::size_t{2});
+  auto c1 = syms.get_or_declare_scalar("c1");
+  auto c2 = syms.get_or_declare_scalar("c2");
+  auto parsed = parse_t2s("c1*(trace(C) - trace(identity_tensor(3, 2))) + "
+                          "c2*(trace(C) - trace(identity_tensor(3, 2)))^2",
+                          syms);
+  auto I1m3 = trace(C) - trace(Id);
+  auto expected = c1 * I1m3 + c2 * pow(I1m3, 2);
+  EXPECT_TRUE(*parsed == *expected);
+}
+
+TEST(ParserT2sPow, FunctionFormMatchesOperator) {
+  using namespace t2s_pow_detail;
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto f = parse_t2s("pow(det(C), -1/3)", syms);
+  auto o = parse_t2s("det(C)^(-1/3)", syms);
+  EXPECT_TRUE(*f == *pow(det(C), minus_third()));
+  EXPECT_TRUE(*f == *o);
+}
+
+TEST(ParserT2sPow, T2sExponent) {
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto op = parse_t2s("det(C)^trace(C)", syms);
+  auto fn = parse_t2s("pow(det(C), trace(C))", syms);
+  EXPECT_TRUE(*op == *pow(det(C), trace(C)));
+  EXPECT_TRUE(*fn == *op);
+}
+
+TEST(ParserT2sPow, DerivativeMatchesCppBuiltEnergy) {
+  using namespace t2s_pow_detail;
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto Id = make_expression<identity_tensor>(std::size_t{3}, std::size_t{2});
+  auto mu = syms.get_or_declare_scalar("mu");
+  auto c1 = syms.get_or_declare_scalar("c1");
+  auto c2 = syms.get_or_declare_scalar("c2");
+  auto W1 = parse_t2s(
+      "0.5*mu*(trace(C)*det(C)^(-1/3) - trace(identity_tensor(3, 2)))", syms);
+  auto E1 = scalar_h{make_expression<scalar_constant>(0.5)} * mu *
+            (trace(C) * pow(det(C), minus_third()) - trace(Id));
+  EXPECT_SAME_PRINT(diff(W1, C), diff(E1, C));
+  auto W2 = parse_t2s("c1*(trace(C) - trace(identity_tensor(3, 2))) + "
+                      "c2*(trace(C) - trace(identity_tensor(3, 2)))^2",
+                      syms);
+  auto I1m3 = trace(C) - trace(Id);
+  auto E2 = c1 * I1m3 + c2 * pow(I1m3, 2);
+  EXPECT_SAME_PRINT(diff(W2, C), diff(E2, C));
+}
+
+TEST(ParserT2sPow, PrintedFormRoundTrips) {
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto e = pow(det(C), norm(C));
+  auto back = parse_t2s(numsim::cas::to_string(e), syms);
+  EXPECT_TRUE(*back == *e);
+  auto e2 = parse_t2s("det(C)^(-1/3)", syms);
+  auto back2 = parse_t2s(numsim::cas::to_string(e2), syms);
+  EXPECT_TRUE(*back2 == *e2);
+}
+
+TEST(ParserT2sPow, PrecedenceMatchesScalar) {
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto I = trace(C);
+  // right associative, unary minus binds looser than ^
+  EXPECT_TRUE(*parse_t2s("trace(C)^2^3", syms) ==
+              *pow(I, pow(make_expression<scalar_constant>(2),
+                          make_expression<scalar_constant>(3))));
+  EXPECT_TRUE(*parse_t2s("-trace(C)^2", syms) == *(-pow(I, 2)));
+  EXPECT_TRUE(*parse_t2s("2*trace(C)^2", syms) ==
+              *(make_expression<scalar_constant>(2) * pow(I, 2)));
+  EXPECT_TRUE(*parse_t2s("trace(C)^-2", syms) == *pow(I, -2));
+}
+
+TEST(ParserT2sPow, RefusesTensorOperands) {
+  symbol_table syms;
+  syms.get_or_declare_tensor("C", 2, 3);
+  try {
+    [[maybe_unused]] auto e = parse("C^2", syms);
+    FAIL() << "tensor base must be refused";
+  } catch (type_mismatch_error const &e) {
+    EXPECT_NE(std::string(e.what()).find("base"), std::string::npos);
+  }
+  try {
+    [[maybe_unused]] auto e = parse("trace(C)^C", syms);
+    FAIL() << "tensor exponent must be refused";
+  } catch (type_mismatch_error const &e) {
+    EXPECT_NE(std::string(e.what()).find("exponent"), std::string::npos);
+  }
+  auto message_of = [&](char const *src) {
+    try {
+      [[maybe_unused]] auto e = parse(src, syms);
+    } catch (type_mismatch_error const &e) {
+      return std::string(e.what());
+    }
+    ADD_FAILURE() << src << " must be refused";
+    return std::string{};
+  };
+  EXPECT_NE(message_of("pow(trace(C), C)").find("no overload of 'pow'"),
+            std::string::npos);
+  EXPECT_NE(message_of("pow(C, 2)").find("no overload of 'pow'"),
+            std::string::npos);
+  EXPECT_NE(message_of("2^trace(C)").find("scalar base"), std::string::npos);
+  EXPECT_NE(message_of("2^C").find("expects a scalar exponent"),
+            std::string::npos);
+  EXPECT_NE(
+      message_of("trace(C)^C").find("scalar or tensor-to-scalar exponent"),
+      std::string::npos);
+  // both operands tensors: the base is reported first
+  auto both = message_of("C^C");
+  EXPECT_NE(both.find("base"), std::string::npos);
+  EXPECT_EQ(both.find("exponent"), std::string::npos);
+}
+
+// ─── scalar / t2s ──────────────────────────────────────────────────
+
+namespace t2s_div_detail {
+using scalar_h = expression_holder<scalar_expression>;
+inline scalar_h num(long long v) { return make_scalar_constant(v); }
+} // namespace t2s_div_detail
+
+TEST(ParserT2sDiv, ScalarOverT2sMatchesCpp) {
+  using namespace t2s_div_detail;
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto x = syms.get_or_declare_scalar("x");
+  EXPECT_TRUE(*parse_t2s("x / det(C)", syms) == *(x / det(C)));
+  EXPECT_TRUE(*parse_t2s("1/trace(C)", syms) == *(num(1) / trace(C)));
+}
+
+TEST(ParserT2sDiv, EnergyTermsMatchCpp) {
+  using namespace t2s_div_detail;
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto mu = syms.get_or_declare_scalar("mu");
+  auto x = syms.get_or_declare_scalar("x");
+  auto third = num(1) / num(3);
+  auto twothirds = num(2) / num(3);
+  struct row {
+    char const *src;
+    expression_holder<tensor_to_scalar_expression> expected;
+  };
+  row const rows[] = {
+      {"mu*det(C)^(-2/3)", mu * pow(det(C), -twothirds)},
+      {"2*det(C)^(-1/3)", num(2) * pow(det(C), -third)},
+      {"x*det(C)^-2", x * pow(det(C), -2)},
+      {"det(C)^-1*norm(C)^-2", pow(det(C), -1) * pow(norm(C), -2)},
+      {"1/trace(C)", num(1) / trace(C)},
+  };
+  for (auto const &r : rows) {
+    SCOPED_TRACE(r.src);
+    EXPECT_TRUE(*parse_t2s(r.src, syms) == *r.expected);
+  }
+}
+
+TEST(ParserT2sDiv, QuotientFormRoundTrips) {
+  using namespace t2s_div_detail;
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto x = syms.get_or_declare_scalar("x");
+  for (auto const &e : {x * pow(det(C), -2), x / det(C), x / norm(C)}) {
+    SCOPED_TRACE(numsim::cas::to_string(e));
+    auto back = parse_t2s(numsim::cas::to_string(e), syms);
+    EXPECT_TRUE(*back == *e);
+  }
+}
+
+TEST(ParserT2sDiv, ScalarOverTensorStillRefused) {
+  symbol_table syms;
+  syms.get_or_declare_tensor("C", 2, 3);
+  EXPECT_THROW(
+      { [[maybe_unused]] auto e = parse("2/C", syms); }, type_mismatch_error);
+  EXPECT_THROW(
+      { [[maybe_unused]] auto e = parse("C/trace(C)", syms); },
+      type_mismatch_error);
+}
+
+namespace t2s_scalar_detail {
+using scalar_h = expression_holder<scalar_expression>;
+using t2s_h = expression_holder<tensor_to_scalar_expression>;
+
+struct scalar_case {
+  char const *src;
+  scalar_h value;
+};
+
+inline std::vector<scalar_case> scalar_cases(symbol_table &syms) {
+  auto x = syms.get_or_declare_scalar("x");
+  return {{"2", make_scalar_constant(2)},
+          {"0.5", make_scalar_constant(0.5)},
+          {"x", x},
+          {"(x*x+1)", x * x + make_scalar_constant(1)},
+          {"(-2)", make_scalar_constant(-2)}};
+}
+} // namespace t2s_scalar_detail
+
+TEST(ParserT2sScalar, AllOperatorsBothOrdersMatchCpp) {
+  using namespace t2s_scalar_detail;
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto q = trace(C);
+  for (auto const &c : scalar_cases(syms)) {
+    auto const &s = c.value;
+    std::string const k = c.src;
+    struct row {
+      std::string src;
+      t2s_h expected;
+    };
+    row const rows[] = {
+        {"trace(C) + " + k, q + s}, {k + " + trace(C)", s + q},
+        {"trace(C) - " + k, q - s}, {k + " - trace(C)", s - q},
+        {"trace(C) * " + k, q * s}, {k + " * trace(C)", s * q},
+        {"trace(C) / " + k, q / s}, {k + " / trace(C)", s / q},
+    };
+    for (auto const &r : rows) {
+      SCOPED_TRACE(r.src);
+      EXPECT_TRUE(*parse_t2s(r.src, syms) == *r.expected);
+    }
+  }
+}
+
+TEST(ParserT2sScalar, NestedFormsMatchCpp) {
+  using namespace t2s_scalar_detail;
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto mu = syms.get_or_declare_scalar("mu");
+  auto two = make_scalar_constant(2);
+  auto three = make_scalar_constant(3);
+  struct row {
+    char const *src;
+    t2s_h expected;
+  };
+  row const rows[] = {
+      {"mu/2*(trace(C) - 3)", mu / two * (trace(C) - three)},
+      {"(trace(C) - 3)^2", pow(trace(C) - three, 2)},
+      {"1 - det(C)", make_scalar_constant(1) - det(C)},
+      {"2/trace(C)", two / trace(C)},
+      {"trace(C)/2 - log(det(C))", trace(C) / two - log(det(C))},
+      {"mu*(trace(C) - 3) + 2", mu * (trace(C) - three) + two},
+      {"-(trace(C) + mu)", -(trace(C) + mu)},
+  };
+  for (auto const &r : rows) {
+    SCOPED_TRACE(r.src);
+    EXPECT_TRUE(*parse_t2s(r.src, syms) == *r.expected);
+  }
+}
+
+TEST(ParserT2sScalar, UnaryMinusAndPowersMatchCpp) {
+  using namespace t2s_scalar_detail;
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto x = syms.get_or_declare_scalar("x");
+  EXPECT_TRUE(*parse_t2s("-trace(C)", syms) == *(-trace(C)));
+  EXPECT_TRUE(*parse_t2s("trace(C)^x", syms) == *pow(trace(C), x));
+  EXPECT_TRUE(*parse_t2s("trace(C)^2", syms) == *pow(trace(C), 2));
+  EXPECT_TRUE(*parse_t2s("trace(C)^det(C)", syms) == *pow(trace(C), det(C)));
+}
+
+TEST(ParserT2sScalar, ZeroAndOneMatchCpp) {
+  using namespace t2s_scalar_detail;
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto q = trace(C);
+  auto zero = make_scalar_constant(0);
+  auto one = make_scalar_constant(1);
+  struct row {
+    char const *src;
+    t2s_h expected;
+  };
+  row const rows[] = {
+      {"trace(C) + 0", q + zero}, {"trace(C) - 0", q - zero},
+      {"0 - trace(C)", zero - q}, {"0 + trace(C)", zero + q},
+      {"trace(C) * 0", q * zero}, {"0 * trace(C)", zero * q},
+      {"trace(C) * 1", q * one},  {"1 * trace(C)", one * q},
+      {"trace(C) / 1", q / one},  {"0 / trace(C)", zero / q},
+  };
+  for (auto const &r : rows) {
+    SCOPED_TRACE(r.src);
+    EXPECT_TRUE(*parse_t2s(r.src, syms) == *r.expected);
+  }
+}
+
+TEST(ParserT2sScalar, ZeroAndOneFoldToTheirExplicitForms) {
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto q = trace(C);
+  for (char const *src : {"trace(C) * 0", "0 * trace(C)", "0 / trace(C)"}) {
+    SCOPED_TRACE(src);
+    EXPECT_TRUE(is_same<tensor_to_scalar_zero>(parse_t2s(src, syms)));
+  }
+  for (char const *src : {"trace(C) + 0", "0 + trace(C)", "trace(C) - 0",
+                          "trace(C) * 1", "1 * trace(C)", "trace(C) / 1"}) {
+    SCOPED_TRACE(src);
+    EXPECT_TRUE(*parse_t2s(src, syms) == *q);
+  }
+  EXPECT_TRUE(*parse_t2s("0 - trace(C)", syms) == *(-q));
+}
+
+TEST(ParserT2sScalar, DivisionByLiteralZeroFollowsCpp) {
+  using namespace t2s_scalar_detail;
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto zero = make_scalar_constant(0);
+  bool cpp_throws = false;
+  t2s_h expected;
+  try {
+    expected = trace(C) / zero;
+  } catch (std::exception const &) {
+    cpp_throws = true;
+  }
+  if (cpp_throws) {
+    EXPECT_THROW(
+        { [[maybe_unused]] auto e = parse_t2s("trace(C) / 0", syms); },
+        std::exception);
+  } else {
+    EXPECT_TRUE(*parse_t2s("trace(C) / 0", syms) == *expected);
+  }
+}
+
+TEST(ParserT2sScalar, PrintedFormsParseBack) {
+  using namespace t2s_scalar_detail;
+  symbol_table syms;
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto mu = syms.get_or_declare_scalar("mu");
+  std::vector<t2s_h> exprs;
+  for (auto const &q : {det(C), trace(C)}) {
+    for (auto const &c : scalar_cases(syms)) {
+      auto const &s = c.value;
+      exprs.insert(exprs.end(),
+                   {q + s, s + q, q - s, s - q, q * s, s * q, q / s, s / q});
+    }
+  }
+  auto q = trace(C);
+  exprs.push_back(mu / make_scalar_constant(2) * (q - make_scalar_constant(3)));
+  exprs.push_back(pow(q - make_scalar_constant(3), 2));
+  exprs.push_back(q / make_scalar_constant(2) - log(norm(C)));
+  exprs.push_back(-(q + mu));
+  for (auto const &e : exprs) {
+    SCOPED_TRACE(numsim::cas::to_string(e));
+    auto back = parse_t2s(numsim::cas::to_string(e), syms);
+    EXPECT_TRUE(*back == *e);
+  }
+}
+
+TEST(ParserT2sScalar, TensorMixesStayRefused) {
+  symbol_table syms;
+  syms.get_or_declare_tensor("C", 2, 3);
+  for (char const *src : {"C + 2", "2 + C", "C - 2", "2 - C", "C + trace(C)",
+                          "trace(C) + C", "C - trace(C)", "trace(C) - C"}) {
+    SCOPED_TRACE(src);
+    EXPECT_THROW(
+        { [[maybe_unused]] auto e = parse(src, syms); }, type_mismatch_error);
+  }
 }
 
 } // namespace numsim::cas::parser_test

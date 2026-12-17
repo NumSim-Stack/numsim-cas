@@ -95,6 +95,13 @@ public:
 
   void operator()(tensor_to_scalar_negative const &visitable) override {
     constexpr auto precedence{Precedence::Unary};
+    // A power base is wrapped whole: {\left(-x\right)}^{2}.
+    if (m_parent_precedence == Precedence::Unary) {
+      m_out << "\\left(-";
+      apply(visitable.expr(), precedence);
+      m_out << "\\right)";
+      return;
+    }
     m_out << "-";
     apply(visitable.expr(), precedence);
   }
@@ -152,12 +159,12 @@ public:
           m_out << " \\cdot ";
         if (entry.pos_exponent != scalar_number{1}) {
           m_out << "{";
-          apply(entry.base, Precedence::None);
+          apply(entry.base, Precedence::Unary);
           m_out << "}^{";
           m_out << entry.pos_exponent;
           m_out << "}";
         } else {
-          apply(entry.base, Precedence::None);
+          apply(entry.base, Precedence::Unary);
         }
         dfirst = false;
       }
