@@ -168,8 +168,8 @@ TEST(PowProductInverse, TensorToScalarSymbolicInnerPowerTerminates) {
   EXPECT_NE(pow(pow(x, y), 2), pow(x, 2 * y));
 }
 
-// Expressions without a cancelling factor print as before.
-TEST(PowProductInverse, UnrelatedExpressionsPrintUnchanged) {
+// Expressions without a cancelling factor use the product normal form.
+TEST(PowProductInverse, UnrelatedExpressionsUseProductNormalForm) {
   auto [x, y, z] = make_scalar_variable("x", "y", "z");
   EXPECT_PRINT(x / y, "x/y");
   EXPECT_PRINT(x * y / z, "x*y/z");
@@ -177,8 +177,8 @@ TEST(PowProductInverse, UnrelatedExpressionsPrintUnchanged) {
   EXPECT_PRINT(pow(x * y, exact_number(1, 2)), "pow(x*y,1/2)");
   EXPECT_PRINT(z / (x + y), "z/(x+y)");
   EXPECT_PRINT(pow(x + y, exact_number(-2)) * x, "x/pow(x+y,2)");
-  EXPECT_PRINT(pow(x * y, exact_number(-1)), "pow(x*y,-1)");
-  EXPECT_PRINT(z / pow(x * y, exact_number(2)), "z/pow(x*y,2)");
+  EXPECT_PRINT(pow(x * y, exact_number(-1)), "1/(x*y)");
+  EXPECT_PRINT(z / pow(x * y, exact_number(2)), "z/(pow(x,2)*pow(y,2))");
   EXPECT_PRINT(z * pow(x * y, exact_number(-1)), "z/(x*y)");
 }
 

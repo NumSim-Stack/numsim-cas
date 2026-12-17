@@ -540,7 +540,7 @@ TEST(CoreBugFix, MulPowCollapsesWhenOnlyCoefficientRemains) {
   auto c2 = make_scalar_constant(2);
   auto c3 = make_scalar_constant(3);
   EXPECT_EQ(to_string(pow(c2 * pow(z, c3), c2)), "4*pow(z,6)");
-  EXPECT_EQ(to_string(pow(pow(z, c3) * pow(y, c3), c2)), "pow(y*z,6)");
+  EXPECT_EQ(to_string(pow(pow(z, c3) * pow(y, c3), c2)), "pow(y,6)*pow(z,6)");
 }
 
 // NOTE: a deterministic multi-iteration (>1) test would require the
@@ -2008,8 +2008,8 @@ TEST(PowDistributeGuard, FractionalExponentDoesNotDistribute) {
 TEST(PowDistributeGuard, FractionalSameExponentDoesNotMerge) {
   auto [x, y] = make_scalar_variable("x", "y");
   EXPECT_NE(to_string(pow(x, 0.5) * pow(y, 0.5)), "pow(x*y,1/2)");
-  // integer exponent still merges
-  EXPECT_EQ(to_string(pow(x, 2.0) * pow(y, 2.0)), "pow(x*y,2)");
+  // integer powers of a product stay expanded
+  EXPECT_EQ(to_string(pow(x, 2.0) * pow(y, 2.0)), "pow(x,2)*pow(y,2)");
 }
 
 // Round-2 review on #345: pow-split canonical form and the mul producer.

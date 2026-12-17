@@ -1,7 +1,9 @@
 #ifndef TENSOR_PRINTER_H
 #define TENSOR_PRINTER_H
 
+#include <numsim_cas/core/print_mul_fractions.h>
 #include <numsim_cas/printer_base.h>
+#include <numsim_cas/scalar/scalar_domain_traits.h>
 #include <numsim_cas/scalar/scalar_functions.h>
 #include <numsim_cas/scalar/visitors/scalar_printer.h>
 #include <numsim_cas/tensor/tensor_definitions.h>
@@ -439,6 +441,16 @@ public:
       }
     }
 
+    // tensor * (product of negative powers)  ->  tensor / product
+    if (auto denom = reciprocal_factors(visitable.expr_lhs()); !denom.empty()) {
+      apply(visitable.expr_rhs(), precedence);
+      m_out << "/";
+      print_denominator(m_out, denom,
+                        [&sp](auto const &e, Precedence p) { sp.apply(e, p); });
+      end(precedence, parent_precedence);
+      return;
+    }
+
     // scalar
     apply(visitable.expr_lhs(), precedence);
     m_out << "*";
@@ -446,6 +458,23 @@ public:
     apply(visitable.expr_rhs(), precedence);
 
     end(precedence, parent_precedence);
+  }
+
+  // The denominator of a product of negative powers only, in print order;
+  // empty for anything else.
+  static std::vector<fraction_entry<expression_holder<scalar_expression>>>
+  reciprocal_factors(expression_holder<scalar_expression> const &s) {
+    auto const mul = is_same_r<scalar_mul>(s);
+    if (!mul || mul->get().coeff().is_valid())
+      return {};
+    auto [num, denom] =
+        partition_mul_fractions<domain_traits<scalar_expression>>(
+            mul->get().symbol_map());
+    if (!num.empty())
+      return {};
+    std::ranges::sort(denom, detail::scalar_pretty_printer{},
+                      [](auto const &e) -> auto const & { return e.base; });
+    return denom;
   }
 
   // void
