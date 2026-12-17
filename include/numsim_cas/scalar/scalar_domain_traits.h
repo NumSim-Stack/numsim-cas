@@ -28,6 +28,10 @@ template <> struct domain_traits<scalar_expression> {
   static expr_holder_t zero(expr_holder_t const &) { return zero(); }
   static expr_holder_t one() { return get_scalar_one(); }
 
+  static bool power_exponents_compose(expr_holder_t const &base,
+                                      expr_holder_t const &inner,
+                                      expr_holder_t const &outer);
+
   static std::optional<scalar_number> try_numeric(expr_holder_t const &expr) {
     return detail::try_extract_scalar_number(expr);
   }

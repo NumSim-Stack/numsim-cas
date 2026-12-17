@@ -80,6 +80,8 @@ inline expression_holder<scalar_expression> tag_invoke(mul_fn, L &&lhs,
   if (auto folded =
           fold_numbers_mul<domain_traits<scalar_expression>>(lhs, rhs))
     return *folded;
+  if (auto split = simplifier::split_shared_pow_product(lhs, rhs))
+    return *split;
   // #310 — positivity is inferred lazily on query (shallow_inference_visitor
   // via is_positive/infer_assumptions), not propagated eagerly here.
   return binary_scalar_mul_simplify(lhs, rhs);

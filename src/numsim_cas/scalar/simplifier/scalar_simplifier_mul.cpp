@@ -2,6 +2,8 @@
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/scalar/simplifier/scalar_simplifier_mul.h>
 
+#include <algorithm>
+
 namespace numsim::cas {
 namespace simplifier {
 
@@ -23,11 +25,43 @@ expression_holder<scalar_expression> without_coeff(scalar_mul const &mul) {
   return result;
 }
 
+// A product with a factor erased: its coefficient or its one factor where
+// nothing else is left, so a degenerate product never leaves this file.
+expression_holder<scalar_expression>
+collapsed(expression_holder<scalar_expression> expr) {
+  auto &mul{expr.get<scalar_mul>()};
+  mul.invalidate_hash();
+  if (mul.symbol_map().empty())
+    return mul.coeff().is_valid() ? mul.coeff() : get_scalar_one();
+  if (mul.symbol_map().size() == 1 && !mul.coeff().is_valid())
+    return mul.symbol_map().begin()->second;
+  return expr;
+}
+
 bool has_numeric_coeff(scalar_mul const &mul) {
   return mul.coeff().is_valid() &&
          scalar_traits::try_numeric(mul.coeff()).has_value();
 }
 } // namespace
+
+// pow(a*b, n) = pow(a, n)*pow(b, n) for integer n; otherwise only for a
+// numeric n with every factor positive.
+std::optional<expression_holder<scalar_expression>>
+split_shared_pow_product(expression_holder<scalar_expression> const &lhs,
+                         expression_holder<scalar_expression> const &rhs) {
+  auto const splits = [](scalar_mul const &product,
+                         expression_holder<scalar_expression> const &n) {
+    if (try_int_constant(n))
+      return true;
+    if (!scalar_traits::try_numeric(n) ||
+        (product.coeff().is_valid() && !is_positive(product.coeff())))
+      return false;
+    return std::ranges::all_of(product.symbol_map(), [](auto const &entry) {
+      return is_positive(entry.second);
+    });
+  };
+  return detail::split_shared_pow_product<scalar_traits>(lhs, rhs, splits);
+}
 
 expression_holder<scalar_expression> times_base(scalar_pow const &power) {
   return pow(power.expr_lhs(), power.expr_rhs() + get_scalar_one());
@@ -107,25 +141,11 @@ n_ary_mul::dispatch([[maybe_unused]] scalar_pow const &rhs) {
   auto expr_mul{make_expression<scalar_mul>(m_lhs_node)};
   auto &mul{expr_mul.template get<scalar_mul>()};
 
-  // round-2 review: the erase mutates a copied node - drop the stale
-  // cached hash and collapse a degenerate single-child/empty remainder
-  // before feeding it back into * (a coeffless mul{y} once produced
-  // ((x*y)*pow(x,-1)) - y == -3 downstream)
-  const auto collapse = [&]() -> expr_holder_t {
-    mul.invalidate_hash();
-    if (mul.symbol_map().empty()) {
-      return mul.coeff().is_valid() ? mul.coeff() : get_scalar_one();
-    }
-    if (mul.symbol_map().size() == 1 && !mul.coeff().is_valid()) {
-      return mul.symbol_map().begin()->second;
-    }
-    return expr_mul;
-  };
-
   const auto &smap{m_lhs_node.symbol_map()};
   if (smap.contains(rhs.expr_lhs())) {
     mul.symbol_map().erase(rhs.expr_lhs());
-    return collapse() * pow(rhs.expr_lhs(), rhs.expr_rhs() + get_scalar_one());
+    return collapsed(expr_mul) *
+           pow(rhs.expr_lhs(), rhs.expr_rhs() + get_scalar_one());
   }
 
   const auto pows{get_all<scalar_pow>(m_lhs_node)};
@@ -133,7 +153,7 @@ n_ary_mul::dispatch([[maybe_unused]] scalar_pow const &rhs) {
     if (auto pow{simplify_scalar_pow_pow_mul(expr.template get<scalar_pow>(),
                                              rhs)}) {
       mul.symbol_map().erase(expr);
-      return collapse() * std::move(*pow);
+      return collapsed(expr_mul) * std::move(*pow);
     }
   }
 
@@ -251,11 +271,8 @@ scalar_pow_mul::dispatch([[maybe_unused]] scalar_mul const &rhs) {
   const auto &smap{rhs.symbol_map()};
   if (smap.contains(m_lhs_node.expr_lhs())) {
     mul.symbol_map().erase(m_lhs_node.expr_lhs());
-    mul.invalidate_hash();
-    expr_mul =
-        std::move(expr_mul) *
-        pow(m_lhs_node.expr_lhs(), m_lhs_node.expr_rhs() + get_scalar_one());
-    return expr_mul;
+    return collapsed(std::move(expr_mul)) *
+           pow(m_lhs_node.expr_lhs(), m_lhs_node.expr_rhs() + get_scalar_one());
   }
 
   const auto pows{get_all<scalar_pow>(rhs)};
@@ -263,9 +280,7 @@ scalar_pow_mul::dispatch([[maybe_unused]] scalar_mul const &rhs) {
     if (auto pow{simplify_scalar_pow_pow_mul(
             m_lhs_node, expr.template get<scalar_pow>())}) {
       mul.symbol_map().erase(expr);
-      mul.invalidate_hash();
-      expr_mul = std::move(expr_mul) * std::move(*pow);
-      return expr_mul;
+      return collapsed(std::move(expr_mul)) * std::move(*pow);
     }
   }
 
