@@ -43,6 +43,10 @@ template <typename Traits>
 bool pow_exponents_compose(typename Traits::expr_holder_t const &base,
                            typename Traits::expr_holder_t const &inner_exp,
                            typename Traits::expr_holder_t const &outer_exp) {
+  if constexpr (requires {
+                  Traits::power_exponents_compose(base, inner_exp, outer_exp);
+                })
+    return Traits::power_exponents_compose(base, inner_exp, outer_exp);
   return nonnegative_numeric_base<Traits>(base) ||
          (numeric_integer_exponent<Traits>(inner_exp) &&
           numeric_integer_exponent<Traits>(outer_exp));

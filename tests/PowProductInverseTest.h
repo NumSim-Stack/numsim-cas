@@ -146,6 +146,28 @@ TEST(PowProductInverse, MixedSharedFactorsExtractOnlyEligiblePower) {
   EXPECT_DOUBLE_EQ(ev.apply(other * power), 15552.0);
 }
 
+TEST(PowProductInverse, TensorToScalarFractionalInnerPowerTerminates) {
+  auto [A, B] =
+      make_tensor_variable(std::tuple{"A", 3, 2}, std::tuple{"B", 3, 2});
+  auto x = trace(A);
+  auto y = trace(B);
+  auto power = pow(pow(x, exact_number(1, 2)) * y, 2);
+  EXPECT_EQ(x * power, power * x);
+  EXPECT_NE(power, x * pow(y, 2));
+  auto inverse = pow(pow(x, exact_number(1, 2)) * y, -2);
+  EXPECT_EQ(x * inverse, inverse * x);
+}
+
+TEST(PowProductInverse, TensorToScalarSymbolicInnerPowerTerminates) {
+  auto [A, B] =
+      make_tensor_variable(std::tuple{"A", 3, 2}, std::tuple{"B", 3, 2});
+  auto x = trace(A);
+  auto y = trace(B);
+  auto power = pow(pow(x, y) * y, 2);
+  EXPECT_EQ(x * power, power * x);
+  EXPECT_NE(pow(pow(x, y), 2), pow(x, 2 * y));
+}
+
 // Expressions without a cancelling factor print as before.
 TEST(PowProductInverse, UnrelatedExpressionsPrintUnchanged) {
   auto [x, y, z] = make_scalar_variable("x", "y", "z");
