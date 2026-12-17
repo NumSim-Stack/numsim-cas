@@ -3,6 +3,7 @@
 
 #include "gtest/gtest.h"
 #include <numsim_cas/numsim_cas.h>
+#include <numsim_cas/tensor/visitors/tensor_evaluator.h>
 
 #include <cmath>
 #include <cstddef>
@@ -1665,6 +1666,84 @@ TEST(TensorIdentityContraction, InversePermutationsCancel) {
   auto A = make_expression<tensor>("A", 3, 4);
   auto P = permute_indices(A, sequence{2, 1, 3, 4});
   EXPECT_EQ(permute_indices(P, sequence{2, 1, 3, 4}), A);
+}
+
+// #576: scalar integer assumptions do not validate evaluator bindings.
+TYPED_TEST(TensorExpressionTest, MatrixPowerPreservesSymbolicExponentDomains) {
+  using namespace numsim::cas;
+  auto X = this->X;
+  auto a = this->a;
+  auto b = this->b;
+  for (bool integer_assumptions : {false, true}) {
+    if (integer_assumptions) {
+      assume(a, integer{});
+      assume(b, integer{});
+    }
+    auto inner = pow(X, a);
+    auto nested = pow(inner, b);
+    ASSERT_TRUE(is_same<tensor_pow>(nested));
+    EXPECT_EQ(nested.template get<tensor_pow>().expr_lhs(), inner);
+    EXPECT_EQ(pow(inner, 2).template get<tensor_pow>().expr_lhs(), inner);
+    EXPECT_EQ(pow(inner, 0).template get<tensor_pow>().expr_lhs(), inner);
+    EXPECT_EQ(pow(inner, 1), inner);
+    EXPECT_EQ(pow(pow(X, 2), b).template get<tensor_pow>().expr_lhs(),
+              pow(X, 2));
+
+    tensor_evaluator<double> ev;
+    auto data = std::make_shared<tensor_data<double, TestFixture::Dim, 2>>();
+    for (std::size_t i = 0; i < TestFixture::Dim; ++i)
+      data->data()(i, i) = 2.0;
+    ev.set(X, data);
+    ev.set_scalar(a, 0.5);
+    ev.set_scalar(b, 2.0);
+    EXPECT_THROW((void)ev.apply(nested), evaluation_error);
+    EXPECT_THROW((void)ev.apply(pow(inner, 0)), evaluation_error);
+    EXPECT_THROW((void)ev.apply(inner * inner), evaluation_error);
+    auto replaced = substitute(substitute(nested, a, make_scalar_constant(0.5)),
+                               b, make_scalar_constant(2));
+    EXPECT_THROW((void)ev.apply(replaced), evaluation_error);
+    ev.set_scalar(a, 2.0);
+    ev.set_scalar(b, 0.5);
+    EXPECT_THROW((void)ev.apply(nested), evaluation_error);
+
+    auto product = pow(X, a) * pow(X, b);
+    auto right = X * pow(X, a);
+    auto left = pow(X, a) * X;
+    EXPECT_TRUE(is_same<tensor_mul>(product));
+    EXPECT_TRUE(is_same<tensor_mul>(right));
+    EXPECT_TRUE(is_same<tensor_mul>(left));
+    ev.set_scalar(a, 0.5);
+    ev.set_scalar(b, 0.5);
+    EXPECT_THROW((void)ev.apply(product), evaluation_error);
+    EXPECT_THROW((void)ev.apply(right), evaluation_error);
+    EXPECT_THROW((void)ev.apply(left), evaluation_error);
+    ev.set_scalar(a, 2.0);
+    ev.set_scalar(b, 3.0);
+    EXPECT_NEAR(ev.apply(nested)->raw_data()[0], 64.0, 1e-12);
+    EXPECT_NEAR(ev.apply(product)->raw_data()[0], 32.0, 1e-12);
+    // The inverse data wrapper supports dimensions 2 and 3 only.
+    if constexpr (TestFixture::Dim > 1) {
+      ev.set_scalar(b, -1.0);
+      EXPECT_NEAR(ev.apply(nested)->raw_data()[0], 0.25, 1e-12);
+      EXPECT_NEAR(ev.apply(product)->raw_data()[0], 2.0, 1e-12);
+    }
+  }
+}
+
+TYPED_TEST(TensorExpressionTest, MatrixPowerIntegerCompositionAndOrder) {
+  using namespace numsim::cas;
+  auto X = this->X;
+  auto Y = this->Y;
+  EXPECT_EQ(pow(pow(X, 2), 3), pow(X, 6));
+  EXPECT_EQ(pow(pow(X, -2), 3), pow(X, -6));
+  EXPECT_EQ(pow(pow(X, 2), -3), pow(X, -6));
+  auto ordered = pow(X, this->a) * Y * pow(X, this->b);
+  ASSERT_TRUE(is_same<tensor_mul>(ordered));
+  auto const &factors = ordered.template get<tensor_mul>().data();
+  ASSERT_EQ(factors.size(), 3U);
+  EXPECT_EQ(factors[0], pow(X, this->a));
+  EXPECT_EQ(factors[1], Y);
+  EXPECT_EQ(factors[2], pow(X, this->b));
 }
 
 #endif // TENSOREXPRESSIONTEST_H
