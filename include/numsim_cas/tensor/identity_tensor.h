@@ -63,6 +63,9 @@ namespace numsim::cas {
  *   `tensor_to_scalar_functions.cpp`).
  * - `tensor_mul`: `X · I = X` for rank-2 (the multiplicative identity for
  *   the rank-2 contraction; higher-rank cases fall through to the default).
+ * - `inner_product` over one slot of each Kronecker pair, of `I` or a
+ *   permutation of it, gives the other operand with its slots renamed;
+ *   untouched pairs remain as an outer identity factor.
  *
  * ## Construction
  *

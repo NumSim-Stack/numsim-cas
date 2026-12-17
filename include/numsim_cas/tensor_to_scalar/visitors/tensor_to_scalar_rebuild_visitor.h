@@ -72,7 +72,7 @@ public:
 
   // Unary scalar -> t2s (cross-domain!)
   void operator()(tensor_to_scalar_scalar_wrapper const &v) override {
-    m_result = make_expression<tensor_to_scalar_scalar_wrapper>(
+    m_result = domain_traits<tensor_to_scalar_expression>::from_scalar(
         apply_scalar(v.expr()));
   }
 

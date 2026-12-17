@@ -8,10 +8,10 @@ namespace numsim::cas {
 namespace simplifier {
 
 // ------------------------------------------------------------
-// Pythagorean identity helper
+// Pythagorean identity helper: the one has the kind of the exponents.
 // ------------------------------------------------------------
-static std::optional<expression_holder<scalar_expression>>
-try_trig_pythagorean(scalar_pow const &a, scalar_pow const &b) {
+static std::optional<scalar_number> try_trig_pythagorean(scalar_pow const &a,
+                                                         scalar_pow const &b) {
   // Both exponents must be constant 2
   auto a_exp = is_same_r<scalar_constant>(a.expr_rhs());
   auto b_exp = is_same_r<scalar_constant>(b.expr_rhs());
@@ -21,17 +21,21 @@ try_trig_pythagorean(scalar_pow const &a, scalar_pow const &b) {
     return {};
   if (b_exp->get().value() != scalar_number{2})
     return {};
+  auto const one =
+      is_exact(a_exp->get().value()) && is_exact(b_exp->get().value())
+          ? scalar_number{1}
+          : scalar_number{1.0};
 
   // One base must be sin(x) and the other cos(x) for same x
   auto a_sin = is_same_r<scalar_sin>(a.expr_lhs());
   auto b_cos = is_same_r<scalar_cos>(b.expr_lhs());
   if (a_sin && b_cos && a_sin->get().expr() == b_cos->get().expr())
-    return get_scalar_one();
+    return one;
 
   auto a_cos = is_same_r<scalar_cos>(a.expr_lhs());
   auto b_sin = is_same_r<scalar_sin>(b.expr_lhs());
   if (a_cos && b_sin && a_cos->get().expr() == b_sin->get().expr())
-    return get_scalar_one();
+    return one;
 
   return {};
 }
@@ -44,8 +48,8 @@ pow_add::pow_add(expr_holder_t lhs, expr_holder_t rhs)
       m_lhs_node{algo::m_lhs.template get<scalar_pow>()} {}
 
 pow_add::expr_holder_t pow_add::dispatch(scalar_pow const &rhs) {
-  if (auto result = try_trig_pythagorean(m_lhs_node, rhs))
-    return std::move(*result);
+  if (auto one = try_trig_pythagorean(m_lhs_node, rhs))
+    return scalar_traits::make_constant(*one);
   return algo::get_default();
 }
 
@@ -55,11 +59,11 @@ pow_add::expr_holder_t pow_add::dispatch(scalar_pow const &rhs) {
 n_ary_add::expr_holder_t n_ary_add::dispatch(scalar_pow const &rhs) {
   const auto pows = get_all<scalar_pow>(lhs);
   for (const auto &e : pows) {
-    if (auto result = try_trig_pythagorean(e.template get<scalar_pow>(), rhs)) {
+    if (auto one = try_trig_pythagorean(e.template get<scalar_pow>(), rhs)) {
       auto add_expr{make_expression<scalar_add>(lhs)};
       auto &add{add_expr.template get<scalar_add>()};
       add.symbol_map().erase(e);
-      const auto value{get_coefficient<scalar_traits>(lhs, 0) + 1};
+      const auto value{get_coefficient<scalar_traits>(lhs, 0) + *one};
       add.coeff().free();
       if (value != 0) {
         add.set_coeff(scalar_traits::make_constant(value));

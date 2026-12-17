@@ -164,6 +164,13 @@ void scalar_latex_printer<Stream>::operator()(
   constexpr auto precedence{Precedence::Negative};
   const auto parent_precedence{m_parent_precedence};
 
+  // A power base is wrapped whole: {\left(-x\right)}^{2}.
+  if (parent_precedence == Precedence::Unary) {
+    m_out << "\\left(-";
+    apply(visitable.expr(), precedence);
+    m_out << "\\right)";
+    return;
+  }
   m_out << "-";
   begin(precedence, parent_precedence);
   apply(visitable.expr(), precedence);
@@ -185,6 +192,21 @@ void scalar_latex_printer<Stream>::operator()(scalar_sqrt const &visitable) {
 template <typename Stream>
 void scalar_latex_printer<Stream>::operator()(scalar_exp const &visitable) {
   print_unary("\\exp", visitable);
+}
+
+template <typename Stream>
+void scalar_latex_printer<Stream>::operator()(scalar_sinh const &visitable) {
+  print_unary("\\sinh", visitable);
+}
+
+template <typename Stream>
+void scalar_latex_printer<Stream>::operator()(scalar_cosh const &visitable) {
+  print_unary("\\cosh", visitable);
+}
+
+template <typename Stream>
+void scalar_latex_printer<Stream>::operator()(scalar_tanh const &visitable) {
+  print_unary("\\tanh", visitable);
 }
 
 template <typename Stream>

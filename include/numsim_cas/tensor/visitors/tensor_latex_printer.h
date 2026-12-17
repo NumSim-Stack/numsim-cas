@@ -130,6 +130,13 @@ public:
     constexpr auto precedence{Precedence::Negative};
     const auto parent_precedence{m_parent_precedence};
 
+    // A power base is wrapped whole: {\left(-A\right)}^{2}.
+    if (parent_precedence == Precedence::Unary) {
+      m_out << "\\left(-";
+      apply(visitable.expr(), precedence);
+      m_out << "\\right)";
+      return;
+    }
     m_out << "-";
     begin(precedence, parent_precedence);
     apply(visitable.expr(), precedence);
@@ -392,7 +399,7 @@ public:
 
   void operator()(tensor_pow const &visitable) override {
     m_out << "{";
-    apply(visitable.expr_lhs(), Precedence::None);
+    apply(visitable.expr_lhs(), Precedence::Unary);
     m_out << "}^{";
     apply(visitable.expr_rhs(), Precedence::None);
     m_out << "}";

@@ -57,8 +57,8 @@ template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
       probe = probe.template get<scalar_negative>().expr();
     }
     if (is_same<scalar_constant>(probe) && !try_int_constant(expr_rhs)) {
-      throw invalid_expression_error(
-          "pow: tensor exponent must be an integer constant");
+      throw invalid_expression_error("pow: tensor exponent must be an integer "
+                                     "constant whose magnitude fits int64");
     }
   }
   // pow(0, n) → 0
@@ -107,10 +107,11 @@ template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
 }
 
 template <tensor_expr_holder ExprLHS, typename ExprRHS>
-requires std::is_integral_v<std::remove_cvref_t<ExprRHS>>
+requires(detail::cas_number<ExprRHS> &&
+         std::is_integral_v<std::remove_cvref_t<ExprRHS>>)
 [[nodiscard]] auto pow(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs) {
-  auto constant{
-      numsim::cas::make_expression<numsim::cas::scalar_constant>(expr_rhs)};
+  auto constant{numsim::cas::make_scalar_constant(
+      std::remove_cvref_t<ExprRHS>(expr_rhs))};
   return pow(std::forward<ExprLHS>(expr_lhs), std::move(constant));
 }
 

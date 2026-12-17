@@ -1,13 +1,29 @@
 #ifndef FUNCTIONS_H
 #define FUNCTIONS_H
 
+#include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/n_ary_tree.h>
 #include <numsim_cas/core/operators.h>
 
 namespace numsim::cas {
 
+/// `a + b` if + folds the pair into one term, else an invalid holder: a sum
+/// would nest in the tree as a child.
+template <typename Derived>
+[[nodiscard]] expression_holder<typename Derived::expr_t>
+fold_into_term(n_ary_tree<Derived> const &,
+               expression_holder<typename Derived::expr_t> const &a,
+               expression_holder<typename Derived::expr_t> const &b) {
+  auto sum = a + b;
+  if (is_same<n_ary_tree<Derived>>(sum)) {
+    return expression_holder<typename Derived::expr_t>{};
+  }
+  return sum;
+}
+
 /// Insert `entry` into an add-semantics tree, combining with an existing
-/// exact match or exact negation until no collision remains; `is_zero`
+/// exact match or exact negation until no collision remains; a sum is
+/// inserted term by term, its coefficient added to the tree's. `is_zero`
 /// filters fully-cancelled results so {t, -t} pairs never coexist
 /// (round-8 review: such a pair downstream caused a double-consume merge).
 template <typename Derived, typename IsZero>
@@ -15,13 +31,38 @@ constexpr inline void
 add_insert_signed(n_ary_tree<Derived> &tree,
                   expression_holder<typename Derived::expr_t> entry,
                   IsZero &&is_zero) {
+  // a sum (x - (-(y+z)) inserts y+z) adds its coefficient and each term;
+  // pushed whole it would nest
+  if (is_same<n_ary_tree<Derived>>(entry)) {
+    auto const &sum = entry.template get<n_ary_tree<Derived>>();
+    if (sum.coeff().is_valid()) {
+      auto coeff =
+          tree.coeff().is_valid() ? tree.coeff() + sum.coeff() : sum.coeff();
+      if (is_zero(coeff))
+        tree.coeff().free();
+      else
+        tree.set_coeff(std::move(coeff));
+    }
+    for (auto const &[key, term] : sum.symbol_map())
+      add_insert_signed(tree, term, is_zero);
+    return;
+  }
   while (entry.is_valid() && !is_zero(entry)) {
     auto pos = tree.find_like(entry);
     if (pos == tree.symbol_map().end()) {
       auto neg{-entry};
       pos = tree.find_like(neg);
       if (pos != tree.symbol_map().end() && !(pos->second == neg)) {
-        pos = tree.symbol_map().end();
+        // a like term of the negation (2*X for -(3*X)) merges only if +
+        // folds the pair
+        auto next = fold_into_term(tree, pos->second, entry);
+        if (!next.is_valid()) {
+          pos = tree.symbol_map().end();
+        } else {
+          tree.symbol_map().erase(pos);
+          entry = std::move(next);
+          continue;
+        }
       }
     }
     if (pos == tree.symbol_map().end()) {

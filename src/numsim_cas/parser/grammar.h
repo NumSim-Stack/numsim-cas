@@ -52,12 +52,17 @@ struct ws : pegtl::star<pegtl::space> {};
 // ─── Numeric literals ─────────────────────────────────────────────
 // integer:  one or more digits
 // decimal:  digits '.' digits   OR   digits '.'   (e.g. "2.")
-// number:   decimal | integer  (decimal first so the parser doesn't
-//           greedily consume the leading digits as an integer)
+// exponent: [eE] [+-]? digits; a number with one is a double ("1e5")
+// number:   (decimal | integer) exponent?  (decimal first so the parser
+//           doesn't greedily consume the leading digits as an integer)
 struct integer_literal : pegtl::plus<pegtl::digit> {};
 struct decimal_literal : pegtl::seq<pegtl::plus<pegtl::digit>, pegtl::one<'.'>,
                                     pegtl::star<pegtl::digit>> {};
-struct number_literal : pegtl::sor<decimal_literal, integer_literal> {};
+struct exponent_part
+    : pegtl::seq<pegtl::one<'e', 'E'>, pegtl::opt<pegtl::one<'+', '-'>>,
+                 pegtl::plus<pegtl::digit>> {};
+struct number_literal : pegtl::seq<pegtl::sor<decimal_literal, integer_literal>,
+                                   pegtl::opt<exponent_part>> {};
 
 // ─── Identifiers ──────────────────────────────────────────────────
 // `[a-zA-Z_][a-zA-Z0-9_]*`. The parser treats every bare identifier
@@ -179,12 +184,12 @@ struct paren_expression
 struct primary : pegtl::sor<number_literal, function_call, tensor_decl,
                             identifier, paren_expression> {};
 
-// ─── Power level (highest precedence): primary ('^' power)? ──────
-// Right-recursive: the `^`'s right operand is `power` itself, NOT
-// `primary`. That makes `2 ^ 3 ^ 2` parse as `2 ^ (3 ^ 2) = 512`.
-// (PEGTL's `list<X, Y>` is left-associative; the right-recursion
-// here is the canonical workaround.)
-struct power_tail : pegtl::seq<ws, caret_op, ws, power> {};
+// ─── Power level (highest precedence): primary ('^' unary)? ──────
+// Right-recursive through `unary`, which reaches `power` again: that
+// keeps `2 ^ 3 ^ 2` as `2 ^ (3 ^ 2) = 512` while also admitting a
+// signed exponent (`x^-1`). Left operands stay at `primary`, so
+// `-x^2` is still decided at the `unary` level as `-(x^2)`.
+struct power_tail : pegtl::seq<ws, caret_op, ws, unary> {};
 struct power : pegtl::seq<primary, pegtl::opt<power_tail>> {};
 
 // ─── Unary minus: '-' unary | power ──────────────────────────────
