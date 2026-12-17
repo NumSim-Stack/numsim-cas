@@ -30,7 +30,7 @@ public:
       : base_t(std::forward<Args>(args)...), m_coeff(std::move(data.m_coeff)),
         m_data(std::move(data.m_data)) {
     this->m_hash_value = data.m_hash_value;
-    this->assumptions().reset_derived();
+    reset_derived_facts();
   }
 
   template <typename... Args>
@@ -38,7 +38,15 @@ public:
       : base_t(std::forward<Args>(args)...), m_coeff(data.m_coeff),
         m_data(data.m_data) {
     this->m_hash_value = data.m_hash_value;
+    reset_derived_facts();
+  }
+
+  void reset_derived_facts() noexcept {
     this->assumptions().reset_derived();
+    if constexpr (requires { this->tensor_algebra_assumptions(); }) {
+      this->tensor_algebra_assumptions().reset_derived();
+      this->clear_space();
+    }
   }
 
   ~n_ary_vector() override = default;
@@ -61,20 +69,20 @@ public:
   // is dropped.
   [[nodiscard]] inline auto &data() noexcept {
     this->invalidate_value_hash();
-    this->assumptions().reset_derived();
+    reset_derived_facts();
     return m_data;
   }
 
   inline auto set_coeff(expr_holder_t const &expr) noexcept {
     this->invalidate_value_hash();
-    this->assumptions().reset_derived();
+    reset_derived_facts();
     m_coeff = expr;
   }
 
   [[nodiscard]] inline auto const &coeff() const noexcept { return m_coeff; }
   [[nodiscard]] inline auto &coeff() noexcept {
     this->invalidate_value_hash();
-    this->assumptions().reset_derived();
+    reset_derived_facts();
     return m_coeff;
   }
 
@@ -132,7 +140,7 @@ private:
   template <typename T> void insert_hash(T const &expr) {
     m_data.emplace_back(expr);
     this->invalidate_value_hash();
-    this->assumptions().reset_derived();
+    reset_derived_facts();
     update_hash_value();
   }
 };

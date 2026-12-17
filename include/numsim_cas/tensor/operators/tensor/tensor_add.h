@@ -26,13 +26,13 @@ public:
 
   /// Override push_back to maintain a running space join.
   inline void push_back(expr_holder_t const &expr) {
-    join_child_space(expr.get());
     base::push_back(expr);
+    recompute_space();
   }
 
   inline void push_back(expr_holder_t &&expr) {
-    join_child_space(expr.get());
     base::push_back(std::move(expr));
+    recompute_space();
   }
 
   /// Recompute the space join from the current children (for merge-based

@@ -8,6 +8,29 @@
 #include <vector>
 
 namespace numsim::cas {
+TEST(MonotoneAssumptions, OtherOperandEditsDropOldProofs) {
+  auto [x, y] = make_scalar_variable("other_edit_x", "other_edit_y");
+  auto unary = make_expression<scalar_negative>(x);
+  unary.data()->assumptions().insert_derived(positive{});
+  unary.get<scalar_negative>().set_expr(y);
+  EXPECT_FALSE(unary.data()->assumptions().contains(positive{}));
+
+  auto ternary = make_expression<scalar_if_then_else>(x, x, x);
+  ternary.data()->assumptions().insert_derived(positive{});
+  ternary.get<scalar_if_then_else>().set_expr_else(y);
+  EXPECT_FALSE(ternary.data()->assumptions().contains(positive{}));
+}
+
+TEST(MonotoneAssumptions, TensorNaryEditDropsOldAlgebraProof) {
+  auto [a, b] = make_tensor_variable(std::tuple{"nary_a", 3, 2},
+                                     std::tuple{"nary_b", 3, 2});
+  auto sum = make_expression<tensor_add>(3, 2);
+  sum.get<tensor_add>().push_back(a);
+  sum.data()->tensor_algebra_assumptions().insert_derived(orthogonal{});
+  sum.get<tensor_add>().push_back(b);
+  EXPECT_FALSE(sum.data()->tensor_algebra_assumptions().contains(orthogonal{}));
+}
+
 TEST(MonotoneAssumptions, BinaryOperandEditDropsOldProof) {
   auto [x, y] = make_scalar_variable("edit_x", "edit_y");
   x.assumption(positive{});

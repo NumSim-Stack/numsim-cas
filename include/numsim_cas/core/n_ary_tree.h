@@ -56,7 +56,7 @@ public:
       : base_t(std::forward<Args>(args)...), m_coeff(std::move(data.m_coeff)),
         m_symbol_map(std::move(data.m_symbol_map)) {
     this->m_hash_value = data.m_hash_value;
-    this->assumptions().reset_derived();
+    reset_derived_facts();
   }
 
   template <typename... Args>
@@ -64,7 +64,15 @@ public:
       : base_t(std::forward<Args>(args)...), m_coeff(data.m_coeff),
         m_symbol_map(data.m_symbol_map) {
     this->m_hash_value = data.m_hash_value;
+    reset_derived_facts();
+  }
+
+  void reset_derived_facts() noexcept {
     this->assumptions().reset_derived();
+    if constexpr (requires { this->tensor_algebra_assumptions(); }) {
+      this->tensor_algebra_assumptions().reset_derived();
+      this->clear_space();
+    }
   }
 
   ~n_ary_tree() override = default;
@@ -82,7 +90,7 @@ public:
   inline void invalidate_hash() noexcept {
     this->m_hash_value = 0;
     this->invalidate_value_hash();
-    this->assumptions().reset_derived();
+    reset_derived_facts();
   }
 
   // Insert `entry`, combining with any colliding map entry first.
@@ -190,12 +198,12 @@ public:
   // Mutable access may change a term: the value hash is dropped.
   [[nodiscard]] inline auto &symbol_map() noexcept {
     this->invalidate_value_hash();
-    this->assumptions().reset_derived();
+    reset_derived_facts();
     return m_symbol_map;
   }
   [[nodiscard]] inline auto symbol_map_values() noexcept {
     this->invalidate_value_hash();
-    this->assumptions().reset_derived();
+    reset_derived_facts();
     return m_symbol_map | std::views::values;
   }
   [[nodiscard]] inline auto symbol_map_values() const noexcept {
@@ -205,19 +213,19 @@ public:
   // The coefficient is part of the value hash, not of hash_value().
   inline auto set_coeff(expr_holder_t const &expr) noexcept {
     this->invalidate_value_hash();
-    this->assumptions().reset_derived();
+    reset_derived_facts();
     m_coeff = expr;
   }
   inline auto set_coeff(expr_holder_t &&expr) noexcept {
     this->invalidate_value_hash();
-    this->assumptions().reset_derived();
+    reset_derived_facts();
     m_coeff = std::move(expr);
   }
 
   [[nodiscard]] inline auto const &coeff() const noexcept { return m_coeff; }
   [[nodiscard]] inline auto &coeff() noexcept {
     this->invalidate_value_hash();
-    this->assumptions().reset_derived();
+    reset_derived_facts();
     return m_coeff;
   }
 

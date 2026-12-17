@@ -43,9 +43,22 @@ public:
    */
   ~unary_op() override = default;
 
-  [[nodiscard]] constexpr expr_holder_t &expr() noexcept { return m_expr; }
+  [[nodiscard]] constexpr expr_holder_t const &expr() noexcept {
+    return m_expr;
+  }
   [[nodiscard]] constexpr expr_holder_t const &expr() const noexcept {
     return m_expr;
+  }
+
+  template <typename Operand> void set_expr(Operand &&operand) {
+    m_expr = std::forward<Operand>(operand);
+    this->m_hash_value = 0;
+    this->invalidate_value_hash();
+    this->assumptions().reset_derived();
+    if constexpr (requires { this->tensor_algebra_assumptions(); }) {
+      this->tensor_algebra_assumptions().reset_derived();
+      this->clear_space();
+    }
   }
 
 protected:

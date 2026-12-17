@@ -53,10 +53,35 @@ public:
   [[nodiscard]] inline auto const &expr_cond() const noexcept { return m_cond; }
   [[nodiscard]] inline auto const &expr_then() const noexcept { return m_then; }
   [[nodiscard]] inline auto const &expr_else() const noexcept { return m_else; }
-  [[nodiscard]] inline auto &expr_cond() noexcept { return m_cond; }
-  [[nodiscard]] inline auto &expr_then() noexcept { return m_then; }
-  [[nodiscard]] inline auto &expr_else() noexcept { return m_else; }
+  [[nodiscard]] inline auto const &expr_cond() noexcept { return m_cond; }
+  [[nodiscard]] inline auto const &expr_then() noexcept { return m_then; }
+  [[nodiscard]] inline auto const &expr_else() noexcept { return m_else; }
 
+  template <typename Operand> void set_expr_cond(Operand &&operand) {
+    m_cond = std::forward<Operand>(operand);
+    invalidate_after_operand_change();
+  }
+  template <typename Operand> void set_expr_then(Operand &&operand) {
+    m_then = std::forward<Operand>(operand);
+    invalidate_after_operand_change();
+  }
+  template <typename Operand> void set_expr_else(Operand &&operand) {
+    m_else = std::forward<Operand>(operand);
+    invalidate_after_operand_change();
+  }
+
+private:
+  void invalidate_after_operand_change() {
+    this->m_hash_value = 0;
+    this->invalidate_value_hash();
+    this->assumptions().reset_derived();
+    if constexpr (requires { this->tensor_algebra_assumptions(); }) {
+      this->tensor_algebra_assumptions().reset_derived();
+      this->clear_space();
+    }
+  }
+
+public:
   // Without these the derived-type comparison in visitable_impl resolves back
   // to expression::operator==/< and recurses until the stack overflows.
   template <typename B, typename C, typename T, typename E>
