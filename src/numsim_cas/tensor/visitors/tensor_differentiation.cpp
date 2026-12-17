@@ -385,28 +385,8 @@ void tensor_differentiation::operator()(tensor_inv const &visitable) {
     }
     if (sign != 0) {
       auto T_swap = otimes(invA, sequence{1, 4}, invA, sequence{3, 2});
-      // The 1/2 constant: function-local static. Magic-static
-      // initialization is thread-safe per C++17 [stmt.dcl]; the lazy
-      // hash computation on the shared instance (mutable m_hash_value
-      // in expression_base) is NOT synchronized — see the note in
-      // include/numsim_cas/core/expression.h. The codebase is
-      // single-threaded today so this is fine; if multithreading lands,
-      // this static needs to participate in whatever synchronization
-      // scheme the hash cache adopts.
-      //
-      // PEER-SITE NOTE: scalar_constant(scalar_number{1, 2}) is also
-      // inlined per-call at scalar_simplifier_pow.cpp:95, scalar_std.h:
-      // 208 and :233. Sibling 1/4 and 1/8 magic-statics live in the
-      // rank-4 branch below (for the Minor and MinorMajor symmetrizer
-      // prefactors). All these sites are construction-time and not on
-      // a hot path; the diff visitor IS called per tensor_inv per
-      // derivative, hence the local statics here. DO NOT unify the
-      // sites into a `get_scalar_half()` (or `_fourth` / `_eighth`) in
-      // scalar_globals.h — the existing get_scalar_zero /
-      // get_scalar_one return dedicated SINGLETON NODE TYPES
-      // (scalar_zero / scalar_one), not constants; promoting a
-      // rational-constant to the same API is a category mismatch
-      // (intentionally rolled back in commit ad4d824).
+      // Initialize all caches before publishing this shared constant;
+      // subsequent differentiation in other threads only reads it.
       static auto const half =
           make_expression<scalar_constant>(scalar_number{1, 2});
       T = (sign > 0 ? T + T_swap : T - T_swap) * half;

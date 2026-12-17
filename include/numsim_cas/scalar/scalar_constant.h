@@ -31,6 +31,8 @@ public:
     // assume(c, positive{}) on a literal (step 4 rejects non-Symbols),
     // and they shouldn't need to — a literal 5 IS positive by value.
     annotate_from_value();
+    update_hash_value();
+    this->m_value_hash = this->compute_value_hash();
   }
   scalar_constant(scalar_constant const &) = default;
   scalar_constant(scalar_constant &&) noexcept = default;

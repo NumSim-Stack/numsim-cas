@@ -9,7 +9,18 @@ namespace numsim::cas {
 class scalar_one final : public scalar_node_base_t<scalar_one> {
 public:
   using base = scalar_node_base_t<scalar_one>;
-  scalar_one() {}
+  scalar_one() {
+    update_hash_value();
+    this->m_value_hash = this->m_hash_value;
+    auto &a = this->assumptions();
+    a.insert(integer{});
+    a.insert(rational{});
+    a.insert(real_tag{});
+    a.insert(positive{});
+    a.insert(nonnegative{});
+    a.insert(nonzero{});
+    a.set_inferred();
+  }
   scalar_one(scalar_one &&data) noexcept
       : base(std::move(static_cast<base &&>(data))) {}
   scalar_one(scalar_one const &data) : base(static_cast<base const &>(data)) {}
