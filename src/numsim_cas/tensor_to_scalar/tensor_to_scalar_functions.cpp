@@ -127,7 +127,7 @@ det(expression_holder<tensor_expression> const &expr) {
     a.insert_derived(nonnegative{});
     a.insert_derived(nonzero{});
     a.insert_derived(real_tag{});
-    // Derived from expr's annotation: discarded once that changes.
+    // Derived from the operand; older proofs stay valid as its facts grow.
     a.set_inferred_at(detail::current_assumption_epoch());
   }
   if (is_positive_semidefinite(expr)) {

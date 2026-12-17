@@ -178,40 +178,19 @@ TEST(TensorInvDiffSym, GeneralRank2InvDiffUnchanged) {
          "path";
 }
 
-// ── SkewClearedSpaceDispatchFallsThroughToMagnus ──────────────────────────
-// Asymmetry between is_symmetric() and is_skew(): the former consults the
-// algebra-assumption manager for PD/PSD ⇒ symmetric, the latter does NOT
-// (skew has no algebra-manager backing). Consequence: clearing the space
-// on a skew-annotated tensor drops the classification entirely, and the
-// dispatch falls through to general Magnus.
-//
-// Verification uses a *structural* hash comparison between two diff results:
-// one with `assume_skew` still annotated (skew kernel: wraps a
-// tensor_scalar_mul of `half` × `tensor_add(T_base, tensor_negative(T_swap))`
-// — n_ary_tree stores the negation via a wrapping `tensor_negative` node,
-// not via an internal sign), one after `clear_space` (Magnus kernel: bare
-// `T_base = otimes(...)`). The two AST shapes differ in NODE TYPES, not
-// just coefficients, so the hash distinguishes them — the n_ary_tree
-// coefficient-exclusion rule doesn't affect this comparison.
-TEST(TensorInvDiffSym, SkewClearedSpaceDispatchFallsThroughToMagnus) {
+// A skew symbol keeps its constraints. A separate general symbol exercises
+// the unconstrained Magnus kernel without withdrawing the skew assertion.
+TEST(TensorInvDiffSym, SkewAndGeneralSymbolsUseDistinctKernels) {
   auto X = make_expression<tensor>("X", std::size_t{2}, std::size_t{2});
-  assume_skew(X);
-  ASSERT_TRUE(is_skew(X)) << "precondition: skew annotated via space";
+  X.assumption(Skew{});
   auto diff_with_skew = diff(inv(X), X);
   ASSERT_TRUE(diff_with_skew.is_valid());
-
-  X.data()->clear_space();
-  EXPECT_FALSE(is_skew(X))
-      << "is_skew() drops to false because skew has no algebra-manager "
-         "fallback (unlike is_symmetric which keeps PD/PSD)";
-  auto diff_after_clear = diff(inv(X), X);
-  ASSERT_TRUE(diff_after_clear.is_valid());
-
-  EXPECT_NE(diff_with_skew.get().hash_value(),
-            diff_after_clear.get().hash_value())
-      << "After clearing space the dispatch must fall through to general "
-         "Magnus (no swap term, no ½), yielding a structurally different "
-         "AST from the skew-kernel result above";
+  EXPECT_THROW(X.data()->clear_space(), invalid_assumption_error);
+  EXPECT_TRUE(is_skew(X));
+  auto general = make_expression<tensor>("G", std::size_t{2}, std::size_t{2});
+  auto diff_general = diff(inv(general), general);
+  ASSERT_TRUE(diff_general.is_valid());
+  EXPECT_NE(diff_with_skew.get().hash_value(), diff_general.get().hash_value());
 }
 
 // ── VolumetricDispatchEndToEndDiffersFromUnannotated ──────────────────────
@@ -248,20 +227,11 @@ TEST(TensorInvDiffSym, VolumetricDispatchEndToEndDiffersFromUnannotated) {
          "unannotated case (via leaf base case P_vol AND/OR sym kernel)";
 }
 
-// ── PdAlgebraDispatchIsolatesSymKernel ────────────────────────────────────
-// Kernel-isolation lock-in: uses `assume_positive_definite(X); clear_space`
-// so X has PD in the algebra-manager but no space tag. Two consequences:
-//   1. is_symmetric(X) returns true (via the algebra-manager path) →
-//      dispatch picks the sym kernel.
-//   2. diff(X, X) at the leaf base case sees empty space → returns
-//      identity_tensor (NOT a projector), same as the unannotated case.
-// So the ONLY structural difference between this diff and an unannotated
-// diff is the kernel choice. Hash inequality therefore pins the kernel
-// dispatch in isolation, unlike the end-to-end Volumetric test above.
+// Raw PD insertion isolates algebra-driven symmetry from the structural
+// leaf projector, without first adding and then withdrawing a space tag.
 TEST(TensorInvDiffSym, PdAlgebraDispatchIsolatesSymKernel) {
   auto X = make_expression<tensor>("X", std::size_t{3}, std::size_t{2});
-  assume_positive_definite(X);
-  X.data()->clear_space();
+  X.data()->tensor_algebra_assumptions().insert(positive_definite{});
   ASSERT_TRUE(is_symmetric(X))
       << "precondition: PD-without-space still classifies as symmetric "
          "via the algebra-manager path";
@@ -315,7 +285,7 @@ TEST(TensorInvDiffSym, PdAlgebraDispatchIsolatesSymKernel) {
 // What we DO catch:
 //   - sym vs general dispatch (different node hierarchy via the
 //     tensor_add/tensor_scalar_mul wrappers) — locked in by
-//     SkewClearedSpaceDispatchFallsThroughToMagnus,
+//     SkewAndGeneralSymbolsUseDistinctKernels,
 //     VolumetricDispatchEndToEndDiffersFromUnannotated, and
 //     PdAlgebraDispatchIsolatesSymKernel.
 //   - sym kernel correctness at dim=3 — SymmetricRank2InvDiffMatchesNumeric.
@@ -333,28 +303,13 @@ TEST(TensorInvDiffSym, PdAlgebraDispatchIsolatesSymKernel) {
 // scalar_constant coefficients in tensor_scalar_mul), the math has to be
 // trusted from the derivation in tensor_differentiation.cpp's doc comment.
 
-// ── PdAnnotationWithClearedSpaceStillRoutesToSymKernel ────────────────────
-// Soundness regression for the dispatch logic: assume_positive_definite
-// writes {Sym, AnyTrace} to space AND inserts positive_definite into the
-// algebra-assumption manager. If a user then calls clear_space(), the
-// space tag is gone but the PD annotation remains. is_symmetric() picks
-// the PD-implies-symmetric path; raw holds_alternative<Symmetric>(perm)
-// would not. This test pins that the dispatch uses the former, so a
-// future change reverting to raw variant checks is caught.
-//
-// IMPORTANT TIMING: clear_space() is called BEFORE inv()/diff(). The
-// dispatch is queried lazily at diff() time, so the cleared space is
-// what's seen. If a future refactor caches the kernel choice at inv()
-// construction time, this test would silently start exercising the
-// wrong path (it would get the sym kernel from the still-Sym-annotated
-// X at inv()-time, not from the post-clear query). The lazy-dispatch
-// assumption is load-bearing for what this test actually pins.
-TEST(TensorInvDiffSym, PdAnnotationWithClearedSpaceStillRoutesToSymKernel) {
+// Raw PD insertion leaves space unset. Dispatch must use the PD-implies-
+// symmetric query rather than inspecting the space variant alone.
+TEST(TensorInvDiffSym, PdAnnotationWithoutSpaceStillRoutesToSymKernel) {
   auto X = make_expression<tensor>("X", std::size_t{3}, std::size_t{2});
-  assume_positive_definite(X);
-  X.data()->clear_space();
+  X.data()->tensor_algebra_assumptions().insert(positive_definite{});
   ASSERT_FALSE(X.get().space().has_value())
-      << "precondition: space cleared, only algebra-manager PD remains";
+      << "precondition: no space, only algebra-manager PD";
   ASSERT_TRUE(is_symmetric(X))
       << "precondition: PD ⇒ symmetric via algebra-manager path";
 

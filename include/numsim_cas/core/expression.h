@@ -23,7 +23,7 @@ public:
   /**
    * @brief Default constructor.
    */
-  expression() { m_assumption.attach_to_node(); }
+  expression() = default;
 
   /**
    * @brief Copy constructor.
@@ -44,9 +44,7 @@ public:
    * identity in the current model — it's user-asserted metadata).
    */
   expression(expression const &data)
-      : m_assumption(data.m_assumption), m_hash_value(data.m_hash_value) {
-    m_assumption.attach_to_node();
-  }
+      : m_assumption(data.m_assumption), m_hash_value(data.m_hash_value) {}
 
   /**
    * @brief Move constructor.
@@ -54,9 +52,7 @@ public:
    */
   expression(expression &&data) noexcept
       : m_assumption(std::move(data.m_assumption)),
-        m_hash_value(data.m_hash_value) {
-    m_assumption.attach_to_node();
-  }
+        m_hash_value(data.m_hash_value) {}
 
   /**
    * @brief Virtual destructor.

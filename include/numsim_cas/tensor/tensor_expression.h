@@ -14,40 +14,30 @@ class tensor_expression : public expression {
 public:
   using expr_t = tensor_expression;
 
-  tensor_expression() { m_tensor_algebra_assumptions.attach_to_node(); }
+  tensor_expression() = default;
   tensor_expression(std::size_t dim, std::size_t rank) noexcept
-      : m_dim(dim), m_rank(rank) {
-    m_tensor_algebra_assumptions.attach_to_node();
-  }
+      : m_dim(dim), m_rank(rank) {}
   // NOTE: 2-arg constructors intentionally do NOT copy m_tensor_space.
   // Used by n_ary_tree which constructs a fresh base and manages space
   // separately.
   tensor_expression(tensor_expression &&data, std::size_t dim,
                     std::size_t rank) noexcept
       : expression(std::move(static_cast<expression &&>(data))), m_dim(dim),
-        m_rank(rank) {
-    m_tensor_algebra_assumptions.attach_to_node();
-  }
+        m_rank(rank) {}
   tensor_expression(tensor_expression const &data, std::size_t dim,
                     std::size_t rank)
       : expression(static_cast<expression const &>(data)), m_dim(dim),
-        m_rank(rank) {
-    m_tensor_algebra_assumptions.attach_to_node();
-  }
+        m_rank(rank) {}
   tensor_expression(tensor_expression const &data)
       : expression(static_cast<expression const &>(data)), m_dim(data.m_dim),
         m_rank(data.m_rank), m_tensor_space(data.m_tensor_space),
-        m_tensor_algebra_assumptions(data.m_tensor_algebra_assumptions) {
-    m_tensor_algebra_assumptions.attach_to_node();
-  }
+        m_tensor_algebra_assumptions(data.m_tensor_algebra_assumptions) {}
   tensor_expression(tensor_expression &&data) noexcept
       : expression(std::move(static_cast<expression &&>(data))),
         m_dim(data.m_dim), m_rank(data.m_rank),
         m_tensor_space(std::move(data.m_tensor_space)),
         m_tensor_algebra_assumptions(
-            std::move(data.m_tensor_algebra_assumptions)) {
-    m_tensor_algebra_assumptions.attach_to_node();
-  }
+            std::move(data.m_tensor_algebra_assumptions)) {}
   ~tensor_expression() override = default;
 
   const tensor_expression &operator=(tensor_expression const &) = delete;
@@ -63,7 +53,25 @@ public:
   [[nodiscard]] std::optional<tensor_space> const &space() const noexcept {
     return m_tensor_space;
   }
-  void set_space(tensor_space s) noexcept { m_tensor_space = std::move(s); }
+  void set_space(tensor_space s) {
+    if (is_symbol()) {
+      if (m_tensor_space) {
+        auto refined = refine_tensor_space(*m_tensor_space, s);
+        if (!refined)
+          throw invalid_assumption_error(
+              "set_space cannot discard or contradict a symbol's space; use "
+              "a new symbol");
+        if (refined->perm == m_tensor_space->perm &&
+            refined->trace == m_tensor_space->trace)
+          return;
+        s = std::move(*refined);
+      }
+      m_tensor_space = std::move(s);
+      detail::assumption_epoch.fetch_add(1, std::memory_order_relaxed);
+      return;
+    }
+    m_tensor_space = std::move(s);
+  }
   // Virtualized so closed-form constants (identity_tensor, tensor_projector,
   // ...) can override to a no-op. Their structural classification is
   // intrinsic to the type, not user-supplied — clearing would create
@@ -71,7 +79,12 @@ public:
   // a clear). One virtual call here; called once in
   // tensor_add::join_child_space on this (an n_ary_tree, not a closed-form
   // constant), so the overhead is irrelevant in practice.
-  virtual void clear_space() noexcept { m_tensor_space.reset(); }
+  virtual void clear_space() {
+    if (is_symbol())
+      throw invalid_assumption_error(
+          "symbol space cannot be withdrawn; use a new symbol");
+    m_tensor_space.reset();
+  }
 
   // Algebra-property assumptions on the tensor's values (orthogonal, PD,
   // PSD). Orthogonal to the projector-space classification carried by

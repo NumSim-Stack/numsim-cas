@@ -409,6 +409,12 @@ Tensor Symbols can carry user-asserted facts in two storage layers:
 The two are orthogonal: a tensor can be both PD (algebra) and Sym
 (structural); PD additionally implies Sym via cross-mechanism propagation.
 
+Symbol facts may only be added or refined. Removing an algebra assumption,
+clearing a symbol's managers or space, or assigning a manager that loses facts
+throws `invalid_assumption_error`. Compatible space assertions accumulate;
+reasserting Symmetric does not erase Volumetric. Use a new symbol to change the
+model's assumptions. See [the shared assumption contract](assumptions.md).
+
 ### Asserting facts
 
 The fluent variadic API:

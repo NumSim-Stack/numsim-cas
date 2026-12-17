@@ -189,12 +189,11 @@ inline void
 assume_positive_definite(expression_holder<tensor_expression> const &expr) {
   detail::require_symbol(expr.get(), "assume_positive_definite");
   detail::require_not_skew(expr.get(), "assume_positive_definite");
+  detail::set_symmetric_unless_more_specific(expr.data().get());
   auto &a = expr.data()->tensor_algebra_assumptions();
   a.insert(positive_definite{});
   // PD => PSD by definition.
   a.insert(positive_semidefinite{});
-  // PD => symmetric (cross-mechanism implication onto the space field).
-  detail::set_symmetric_unless_more_specific(expr.data().get());
 }
 
 [[deprecated("use expression_holder<tensor_expression>::assumption() instead")]]
@@ -202,9 +201,9 @@ inline void
 assume_positive_semidefinite(expression_holder<tensor_expression> const &expr) {
   detail::require_symbol(expr.get(), "assume_positive_semidefinite");
   detail::require_not_skew(expr.get(), "assume_positive_semidefinite");
+  detail::set_symmetric_unless_more_specific(expr.data().get());
   auto &a = expr.data()->tensor_algebra_assumptions();
   a.insert(positive_semidefinite{});
-  detail::set_symmetric_unless_more_specific(expr.data().get());
 }
 
 // Remove a single algebra assumption. Mirrors scalar_assume.h's

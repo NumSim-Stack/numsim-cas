@@ -31,6 +31,7 @@ add_numsim_cas_test(numsim_cas_test
     NumericalDiffTest.h
     NumericExponentTest.h
     ParserTest.h
+    MonotoneAssumptionTest.h
     ScalarAssumptionTest.h
     ScalarComparisonTest.h
     ScalarDifferentiationTest.h

@@ -38,6 +38,8 @@ and from v0.1.0 onward the project adheres to [Semantic Versioning](https://semv
 
 ### Changed
 
+- Symbol assumptions are monotone (#533): additions and refinements are accepted; withdrawal through the named helpers, raw manager erase/clear, tensor space clearing, or fact-losing manager assignment throws `invalid_assumption_error`. Numeric and tensor-algebra managers share an atomic fact store, older derived facts remain believed, and the epoch advances only for new symbol assertions. Determinant sign queries pick up later PD/PSD annotations. See `docs/assumptions.md` for migration and completeness limits.
+
 - Renamed `tensor_if_then_else` → `tensor_if_then_else_scalar` to make the cond's domain explicit and symmetric with the new `tensor_if_then_else_t2s` sibling (#241). The factory `if_then_else(scalar_cond, then, else)` call site is unchanged; only the type name. Closes part of #241.
 - Visitor type lists consolidated to a single `tensor_visitor_typedef.h` driven by the `NUMSIM_CAS_TENSOR_NODE_LIST` macro.
 - Replaced the rank-2-only `kronecker_delta` node with the general `identity_tensor` node. The two were doing the same work at rank 2 (every visitor delegated to a common helper); the only behavioural difference was the printer. Differentiation results are now consistent across paths — both `diff(A, A)` and `diff(trace(A), A)` produce `identity_tensor`. Added comprehensive Doxygen to `identity_tensor.h` and a new "Identity Tensor" section in `docs/tensor.md` documenting the rank-2 (Kronecker delta) and rank-2R (minor identity) forms, plus the `tmech::eye` vs `tmech::otimesu` footgun for rank ≥ 4. Closes #188.

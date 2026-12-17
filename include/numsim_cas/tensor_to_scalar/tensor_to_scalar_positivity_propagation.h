@@ -4,6 +4,8 @@
 #include <numsim_cas/core/positivity_propagation.h>
 #include <numsim_cas/scalar/scalar_assume.h>
 #include <numsim_cas/scalar/scalar_expression.h>
+#include <numsim_cas/tensor/tensor_assume.h>
+#include <numsim_cas/tensor_to_scalar/tensor_det.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_domain_traits.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_expression.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_scalar_wrapper.h>
@@ -33,6 +35,20 @@ read(expression_holder<tensor_to_scalar_expression> const &e) {
     infer_assumptions(inner);
     for (auto const &t : inner.data()->assumptions().data())
       m.insert(t);
+  }
+  // A determinant constructed before its operand was annotated can learn
+  // the new fact without rebuilding the expression or mutating this node.
+  if (is_same<tensor_det>(e)) {
+    auto const &operand = e.template get<tensor_det>().expr();
+    if (is_positive_definite(operand)) {
+      m.insert(numsim::cas::positive{});
+      m.insert(numsim::cas::nonnegative{});
+      m.insert(numsim::cas::nonzero{});
+      m.insert(numsim::cas::real_tag{});
+    } else if (is_positive_semidefinite(operand)) {
+      m.insert(numsim::cas::nonnegative{});
+      m.insert(numsim::cas::real_tag{});
+    }
   }
   if (m.contains(numsim::cas::integer{}) ||
       m.contains(numsim::cas::rational{}) ||

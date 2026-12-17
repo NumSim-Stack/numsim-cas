@@ -50,15 +50,13 @@ TEST_F(AssumptionFixture, AssumeNegativeSetsImplied) {
   EXPECT_FALSE(numsim::cas::is_positive(x));
 }
 
-TEST_F(AssumptionFixture, RemoveAssumptionRemovesOnly) {
-  numsim::cas::assume(x, numsim::cas::positive{});
-  EXPECT_TRUE(numsim::cas::is_positive(x));
-
-  numsim::cas::remove_assumption(x, numsim::cas::positive{});
-  EXPECT_FALSE(numsim::cas::is_positive(x));
-  // implied assumptions remain
-  EXPECT_TRUE(numsim::cas::is_nonnegative(x));
-  EXPECT_TRUE(numsim::cas::is_nonzero(x));
+TEST_F(AssumptionFixture, RemoveAssumptionCannotWithdrawSymbolFacts) {
+  using namespace numsim::cas;
+  x.assumption(positive{});
+  EXPECT_THROW(remove_assumption(x, positive{}), invalid_assumption_error);
+  EXPECT_TRUE(is_positive(x));
+  EXPECT_TRUE(is_nonnegative(x));
+  EXPECT_TRUE(is_nonzero(x));
 }
 
 TEST_F(AssumptionFixture, QueryHelpers) {
@@ -1049,26 +1047,21 @@ TEST_F(AssumptionFixture, ContradictionRejectedAfterSymbolWasUsed) {
 //  Inferred facts follow the leaves
 // ═══════════════════════════════════════════════════════════════════════
 
-TEST_F(AssumptionFixture, WithdrawnAssumptionReachesDependents) {
+TEST_F(AssumptionFixture,
+       WithdrawalIsRejectedBeforeDependentsCanBecomeUnsound) {
   using namespace numsim::cas;
   z.assumption(positive{});
   auto ez = z + 1;
+  ASSERT_TRUE(is_positive(ez));
+  auto const before = detail::current_assumption_epoch();
+  EXPECT_THROW(remove_assumption(z, positive{}), invalid_assumption_error);
+  EXPECT_THROW(z.data()->assumptions().erase(nonnegative{}),
+               invalid_assumption_error);
+  EXPECT_THROW(z.data()->assumptions().clear(), invalid_assumption_error);
+  EXPECT_EQ(detail::current_assumption_epoch(), before);
+  EXPECT_TRUE(is_positive(z));
   EXPECT_TRUE(is_positive(ez));
-
-  remove_assumption(z, positive{});
-  remove_assumption(z, nonnegative{});
-  remove_assumption(z, nonzero{});
-  EXPECT_FALSE(is_positive(ez));
-  EXPECT_FALSE(is_nonnegative(ez));
-  EXPECT_TRUE(is_same<scalar_abs>(abs(ez)));
-
-  // the raw manager path is public too and must invalidate the same way
-  x.assumption(positive{});
-  auto ex = x + 1;
-  EXPECT_TRUE(is_positive(ex));
-  x.data()->assumptions().clear();
-  EXPECT_FALSE(is_positive(ex));
-  EXPECT_TRUE(is_same<scalar_abs>(abs(ex)));
+  EXPECT_TRUE(abs(ez) == ez);
 }
 
 TEST_F(AssumptionFixture, LateAssumptionReachesDependents) {
@@ -1084,17 +1077,15 @@ TEST_F(AssumptionFixture, LateAssumptionReachesDependents) {
   EXPECT_TRUE(is_positive(e));
 }
 
-TEST_F(AssumptionFixture, FoldsAlreadyTakenAreNotUndone) {
+TEST_F(AssumptionFixture, FactsConsumedByFoldsCannotBeWithdrawn) {
   using namespace numsim::cas;
-  // Folds consume the fact at construction; withdrawing it later rebuilds
-  // nothing. Queries on the surviving expression do follow the leaf.
   z.assumption(positive{});
   auto folded = abs(z);
   EXPECT_PRINT(folded, "z");
-  remove_assumption(z, positive{});
-  remove_assumption(z, nonnegative{});
+  EXPECT_THROW(remove_assumption(z, positive{}), invalid_assumption_error);
+  EXPECT_THROW(remove_assumption(z, nonnegative{}), invalid_assumption_error);
   EXPECT_PRINT(folded, "z");
-  EXPECT_TRUE(is_same<scalar_abs>(abs(z)));
+  EXPECT_TRUE(abs(z) == folded);
 }
 
 // A copy that is then mutated must not inherit facts derived for the source.
@@ -1163,41 +1154,38 @@ TEST_F(AssumptionFixture, OddRejectedOnSymbolPinnedToZero) {
   EXPECT_THROW(y.assumption(nonpositive{}), invalid_assumption_error);
 }
 
-TEST_F(AssumptionFixture, StaleDerivedFactsAreNotListed) {
+TEST_F(AssumptionFixture, OlderDerivedFactsRemainBelieved) {
   using namespace numsim::cas;
   x.assumption(positive{});
   auto e = x + x * x;
   ASSERT_TRUE(is_positive(e));
-  ASSERT_FALSE(e.get().assumptions().data().empty());
   y.assumption(negative{});
-  EXPECT_TRUE(e.get().assumptions().data().empty());
+  EXPECT_TRUE(e.get().assumptions().contains(positive{}));
+  EXPECT_FALSE(e.get().assumptions().data().empty());
+  EXPECT_TRUE(is_positive(e));
 }
 
-TEST_F(AssumptionFixture, AssigningASymbolManagerInvalidatesDerivedFacts) {
+TEST_F(AssumptionFixture, SymbolManagerAssignmentMustPreserveFacts) {
   using namespace numsim::cas;
   x.assumption(positive{});
   auto e = x + 1;
   ASSERT_TRUE(is_positive(e));
-  x.data()->assumptions() = numeric_assumption_manager{};
-  EXPECT_FALSE(is_positive(x));
-  EXPECT_FALSE(is_positive(e));
-  EXPECT_TRUE(is_same<scalar_abs>(abs(e)));
-
-  numeric_assumption_manager facts;
-  facts.insert(positive{});
-  facts.insert(nonnegative{});
-  facts.insert(nonzero{});
-  facts.insert(real_tag{});
-  x.data()->assumptions() = facts;
+  auto const before = detail::current_assumption_epoch();
+  EXPECT_THROW(x.data()->assumptions() = numeric_assumption_manager{},
+               invalid_assumption_error);
+  EXPECT_EQ(detail::current_assumption_epoch(), before);
   EXPECT_TRUE(is_positive(x));
   EXPECT_TRUE(is_positive(e));
-  EXPECT_TRUE(abs(e) == e);
-
-  x.data()->assumptions() = std::move(facts);
-  auto const before = detail::current_assumption_epoch();
-  x.data()->assumptions() = numeric_assumption_manager{};
+  auto facts = x.get().assumptions();
+  facts.insert(integer{});
+  x.data()->assumptions() = facts;
+  EXPECT_TRUE(is_integer(x));
+  EXPECT_TRUE(is_positive(e));
   EXPECT_NE(detail::current_assumption_epoch(), before);
-  EXPECT_FALSE(is_positive(e));
+  EXPECT_NO_THROW(x.data()->assumptions() = std::move(facts));
+  EXPECT_THROW(x.data()->assumptions() = numeric_assumption_manager{},
+               invalid_assumption_error);
+  EXPECT_TRUE(is_positive(e));
 }
 
 TEST_F(AssumptionFixture, RawInsertedSymbolFactsSurviveUnrelatedAssertions) {
@@ -1244,15 +1232,13 @@ TEST_F(AssumptionFixture, NegativeBaseNeedsProvablyIntegerExponent) {
 
 TEST_F(AssumptionFixture, EagerDerivedFactsFollowTheLeaves) {
   using namespace numsim::cas;
-  x.assumption(positive{});
   auto e = x + 1;
-  ASSERT_TRUE(propagate_assumptions(e).contains(positive{}));
-  ASSERT_TRUE(e.get().assumptions().contains(positive{}));
-  x.data()->assumptions().clear();
-  EXPECT_FALSE(e.get().assumptions().contains(positive{}));
   EXPECT_FALSE(propagate_assumptions(e).contains(positive{}));
-  EXPECT_FALSE(is_positive(e));
-  EXPECT_TRUE(is_same<scalar_abs>(abs(e)));
+  x.assumption(positive{});
+  EXPECT_TRUE(propagate_assumptions(e).contains(positive{}));
+  y.assumption(negative{});
+  EXPECT_TRUE(e.get().assumptions().contains(positive{}));
+  EXPECT_TRUE(is_positive(e));
 }
 
 TEST_F(AssumptionFixture, MutableCoefficientDropsDerivedFacts) {

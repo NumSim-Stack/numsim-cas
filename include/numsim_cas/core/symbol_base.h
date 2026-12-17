@@ -15,11 +15,15 @@ public:
   symbol_base(symbol_base const &) noexcept = delete;
   symbol_base(symbol_base &&data) noexcept
       : base_t(std::move(static_cast<base_t &&>(data))),
-        m_name(std::move(data.m_name)) {}
+        m_name(std::move(data.m_name)) {
+    protect_symbol_facts();
+  }
 
   template <typename... Args>
   explicit symbol_base(std::string const &name, Args &&...args)
-      : base_t(std::forward<Args>(args)...), m_name(name) {}
+      : base_t(std::forward<Args>(args)...), m_name(name) {
+    protect_symbol_facts();
+  }
 
   ~symbol_base() override {}
 
@@ -43,6 +47,13 @@ public:
 public:
   // assumption_manager<expr_type> m_assumptions;
   // assumption<std::any> m_assumptions;
+
+private:
+  void protect_symbol_facts() noexcept {
+    this->assumptions().attach_to_symbol();
+    if constexpr (requires { this->tensor_algebra_assumptions(); })
+      this->tensor_algebra_assumptions().attach_to_symbol();
+  }
 
 protected:
   void update_hash_value() const override {

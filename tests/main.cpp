@@ -3,6 +3,7 @@
 #include "IsotropicTensorFunctionTest.h"
 #include "LeviCivitaTest.h"
 #include "LimitVisitorTest.h"
+#include "MonotoneAssumptionTest.h"
 #include "NegatedLikeTermsTest.h"
 #include "NumberKindTest.h"
 #include "NumericExponentTest.h"

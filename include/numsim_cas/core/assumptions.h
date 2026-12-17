@@ -1,8 +1,10 @@
 #ifndef ASSUMPTIONS_H
 #define ASSUMPTIONS_H
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/core/core_fwd.h>
 #include <numsim_cas/numsim_cas_type_traits.h>
 #include <numsim_cas/tensor/sequence.h>
@@ -121,190 +123,160 @@ struct tensor_algebra_assumption_less {
 
 // ---------- Managers ----------
 namespace detail {
-// Bumped whenever a fact is asserted on or withdrawn from a node; facts
-// derived from other nodes re-derive on their next query.
+// Bumped only when a new fact is asserted on a symbol. Older derived facts
+// stay valid; queries re-derive to discover additional consequences.
 inline std::atomic<std::uint64_t> assumption_epoch{1};
 inline std::uint64_t current_assumption_epoch() noexcept {
   return assumption_epoch.load(std::memory_order_relaxed);
 }
 } // namespace detail
 
-class numeric_assumption_manager {
+// One storage and write policy for numeric and tensor algebra facts. Every
+// alternative is an empty tag, so atomic masks replace mutable sets on query
+// paths. New tags automatically receive the same monotonicity checks.
+template <typename Fact, typename Less> class basic_assumption_manager {
 public:
-  numeric_assumption_manager() = default;
-  // attached_ is a property of the manager's place, not of its contents:
-  // copies are scratch until a node claims them.
-  numeric_assumption_manager(numeric_assumption_manager const &o)
-      : set_(o.set_), inferred_(o.inferred_), epoch_(o.epoch_) {}
-  numeric_assumption_manager(numeric_assumption_manager &&o) noexcept
-      : set_(std::move(o.set_)), inferred_(o.inferred_), epoch_(o.epoch_) {}
-  // Replacing a node's facts is an assertion like insert/erase; a scratch
-  // manager is not attached and invalidates nothing.
-  numeric_assumption_manager &operator=(numeric_assumption_manager const &o) {
-    set_ = o.set_;
-    inferred_ = o.inferred_;
-    epoch_ = o.epoch_;
-    invalidate_dependents();
-    return *this;
-  }
-  numeric_assumption_manager &
-  operator=(numeric_assumption_manager &&o) noexcept {
-    set_ = std::move(o.set_);
-    inferred_ = o.inferred_;
-    epoch_ = o.epoch_;
-    invalidate_dependents();
-    return *this;
-  }
-  ~numeric_assumption_manager() = default;
+  using set_type = std::set<Fact, Less>;
 
-  void insert(numeric_assumption a) {
-    set_.insert(a);
-    invalidate_dependents();
+  basic_assumption_manager() = default;
+  // Ownership belongs to the manager's place, never to a snapshot. Moves
+  // snapshot too: moving a symbol's manager must not withdraw its facts.
+  basic_assumption_manager(basic_assumption_manager const &o) {
+    store(o.load());
   }
-  void erase(numeric_assumption const &a) {
-    set_.erase(a);
-    invalidate_dependents();
+  basic_assumption_manager(basic_assumption_manager &&o) noexcept {
+    store(o.load());
   }
-  // A fact derived before the last assertion is no longer believed.
-  bool contains(numeric_assumption const &a) const {
-    if (stale(detail::current_assumption_epoch()))
-      return false;
-    return set_.find(a) != set_.end();
+  basic_assumption_manager &operator=(basic_assumption_manager const &o) {
+    if (this == &o)
+      return *this;
+    auto const replacement = o.load();
+    auto const old = mask();
+    if (symbol_ && (replacement.facts & old) != old)
+      throw invalid_assumption_error(
+          "manager assignment cannot withdraw symbol assumptions; use a new "
+          "symbol");
+    store(replacement);
+    assertion_added(replacement.facts & ~old);
+    return *this;
   }
+  basic_assumption_manager &operator=(basic_assumption_manager &&o) {
+    // Copying two atomic words also preserves an attached source symbol.
+    return *this = static_cast<basic_assumption_manager const &>(o);
+  }
+
+  void insert(Fact a) {
+    auto const bit = bit_of(a);
+    auto const old = facts_.fetch_or(bit, std::memory_order_acq_rel);
+    assertion_added(bit & ~old);
+  }
+  void erase(Fact const &a) {
+    require_not_symbol();
+    facts_.fetch_and(~bit_of(a), std::memory_order_acq_rel);
+    inferred_epoch_.store(0, std::memory_order_release);
+  }
+  bool contains(Fact const &a) const { return (mask() & bit_of(a)) != 0; }
   void clear() {
-    set_.clear();
-    invalidate_dependents();
+    require_not_symbol();
+    facts_.store(0, std::memory_order_release);
+    inferred_epoch_.store(0, std::memory_order_release);
   }
-  // Same view as contains(): stale derived facts are not reported.
-  auto const &data() const {
-    static std::set<numeric_assumption, numeric_assumption_less> const none;
-    return stale(detail::current_assumption_epoch()) ? none : set_;
-  }
-
-  // The facts as currently believed, detached from any node: stale derived
-  // ones are dropped rather than re-derived. Domains without a propagator
-  // read through this.
-  numeric_assumption_manager effective() const {
-    numeric_assumption_manager m;
-    if (!stale(detail::current_assumption_epoch()))
-      m.set_ = set_;
-    return m;
+  set_type data() const {
+    set_type result;
+    auto const held = mask();
+    [&]<std::size_t... I>(std::index_sequence<I...>) {
+      ((held & (std::uint64_t{1} << I)
+            ? (void)result.emplace(std::in_place_index<I>)
+            : (void)0),
+       ...);
+    }(std::make_index_sequence<std::variant_size_v<Fact>>{});
+    return result;
   }
 
-  // Facts the library establishes itself: intrinsic to a constant or
-  // computed from children. They invalidate nothing.
-  void insert_derived(numeric_assumption a) { set_.insert(a); }
-  void replace_derived(numeric_assumption_manager const &facts,
+  // Older proofs remain valid when symbol facts only grow. Snapshots keep
+  // them even when inference is due again to discover more consequences.
+  basic_assumption_manager effective() const { return *this; }
+  void insert_derived(Fact a) { insert(a); }
+  void replace_derived(basic_assumption_manager const &facts,
                        std::uint64_t epoch) {
-    set_ = facts.set_;
-    inferred_ = true;
-    epoch_ = epoch;
+    auto const additions = facts.mask();
+    auto const old = facts_.fetch_or(additions, std::memory_order_acq_rel);
+    assertion_added(additions & ~old);
+    // Publish completion after the union. An acquire load of this stamp
+    // sees all facts established by that inference, including empty results.
+    inferred_epoch_.store(epoch, std::memory_order_release);
   }
 
-  // inferred(): the facts are established. Intrinsic ones (epoch 0) are
-  // never re-derived; facts stamped with an epoch go stale when it moves.
-  bool inferred() const noexcept { return inferred_; }
+  bool inferred() const noexcept {
+    return inferred_epoch_.load(std::memory_order_acquire) != 0;
+  }
   void set_inferred() noexcept {
-    inferred_ = true;
-    epoch_ = 0;
+    inferred_epoch_.store(intrinsic_epoch, std::memory_order_release);
   }
   void set_inferred_at(std::uint64_t epoch) noexcept {
-    inferred_ = true;
-    epoch_ = epoch;
+    inferred_epoch_.store(epoch, std::memory_order_release);
   }
+  // Stale means potentially incomplete, never false.
   bool stale(std::uint64_t now) const noexcept {
-    return epoch_ != 0 && epoch_ != now;
+    auto const epoch = inferred_epoch_.load(std::memory_order_acquire);
+    return epoch != 0 && epoch != intrinsic_epoch && epoch != now;
   }
-
-  // Drops every fact: a compound whose children changed has no facts of its
-  // own until they are derived again.
-  void reset_derived() noexcept {
-    set_.clear();
-    inferred_ = false;
-    epoch_ = 0;
-  }
-
-  // Only managers that live on a node invalidate dependents; scratch
-  // managers built while inferring must not.
-  void attach_to_node() noexcept { attached_ = true; }
+  // Changing an expression's children/coefficient changes the proposition
+  // being proved, so structural mutation must still drop its old facts.
+  void reset_derived() { clear(); }
 
 private:
-  void invalidate_dependents() noexcept {
-    if (attached_)
+  template <typename> friend class symbol_base;
+  // Only actual named leaves claim ownership. Transparent scalar wrappers
+  // forward assertions to their inner symbol; their own facts are derived.
+  void attach_to_symbol() noexcept { symbol_ = true; }
+  void require_not_symbol() const {
+    if (symbol_)
+      throw invalid_assumption_error(
+          "symbol assumptions cannot be withdrawn; use a new symbol");
+  }
+  void assertion_added(std::uint64_t additions) noexcept {
+    if (symbol_ && additions != 0)
       detail::assumption_epoch.fetch_add(1, std::memory_order_relaxed);
   }
+  static constexpr std::uint64_t intrinsic_epoch = ~std::uint64_t{0};
+  static_assert(std::variant_size_v<Fact> <= 64);
+  static_assert(
+      []<std::size_t... I>(std::index_sequence<I...>) {
+        return (std::is_empty_v<std::variant_alternative_t<I, Fact>> && ...);
+      }(std::make_index_sequence<std::variant_size_v<Fact>>{}),
+      "payload assumptions need storage beyond a bitmask");
+  static std::uint64_t bit_of(Fact const &fact) noexcept {
+    return std::uint64_t{1} << fact.index();
+  }
+  std::uint64_t mask() const noexcept {
+    return facts_.load(std::memory_order_acquire);
+  }
+  struct snapshot {
+    std::uint64_t epoch;
+    std::uint64_t facts;
+  };
+  snapshot load() const noexcept {
+    // Read the completion stamp first. Facts only grow during inference, so
+    // a later mask is at least as complete as this stamp promises.
+    auto const epoch = inferred_epoch_.load(std::memory_order_acquire);
+    return {epoch, mask()};
+  }
+  void store(snapshot s) noexcept {
+    facts_.store(s.facts, std::memory_order_release);
+    inferred_epoch_.store(s.epoch, std::memory_order_release);
+  }
 
-  std::set<numeric_assumption, numeric_assumption_less> set_;
-  bool inferred_{false};
-  bool attached_{false};
-  std::uint64_t epoch_{0};
+  std::atomic<std::uint64_t> facts_{0};
+  std::atomic<std::uint64_t> inferred_epoch_{0};
+  bool symbol_{false};
 };
 
-// Manager for tensor algebra-property assumptions (orthogonal, PD, PSD).
-// Mirrors numeric_assumption_manager's set-based shape: multiple tags can
-// be active simultaneously, and implications (PD => PSD) are encoded as
-// joint insertions in assume_positive_definite(). NOTE: direct manager
-// access (manager.insert(positive_definite{}) without going through
-// assume_positive_definite) bypasses the implication chain — same leaky
-// abstraction as numeric_assumption_manager. Prefer the assume_* helpers
-// in tensor_assume.h.
-class tensor_algebra_assumption_manager {
-public:
-  tensor_algebra_assumption_manager() = default;
-  // attached_ belongs to the manager's place, not its contents.
-  tensor_algebra_assumption_manager(tensor_algebra_assumption_manager const &o)
-      : set_(o.set_) {}
-  tensor_algebra_assumption_manager(
-      tensor_algebra_assumption_manager &&o) noexcept
-      : set_(std::move(o.set_)) {}
-  // Replacing a node's facts invalidates like insert/erase.
-  tensor_algebra_assumption_manager &
-  operator=(tensor_algebra_assumption_manager const &o) {
-    set_ = o.set_;
-    invalidate_dependents();
-    return *this;
-  }
-  tensor_algebra_assumption_manager &
-  operator=(tensor_algebra_assumption_manager &&o) noexcept {
-    set_ = std::move(o.set_);
-    invalidate_dependents();
-    return *this;
-  }
-
-  // Asserted or withdrawn by the user: numeric facts derived from this
-  // tensor (det's positivity, say) must not outlive it.
-  void insert(tensor_algebra_assumption a) {
-    set_.insert(a);
-    invalidate_dependents();
-  }
-  void erase(tensor_algebra_assumption const &a) {
-    set_.erase(a);
-    invalidate_dependents();
-  }
-  void clear() {
-    set_.clear();
-    invalidate_dependents();
-  }
-  void attach_to_node() noexcept { attached_ = true; }
-
-  // Derived at construction from the operands' own facts; invalidates
-  // nothing, since the operands' assertions already did.
-  void insert_derived(tensor_algebra_assumption a) { set_.insert(a); }
-
-  bool contains(tensor_algebra_assumption const &a) const {
-    return set_.find(a) != set_.end();
-  }
-  auto const &data() const { return set_; }
-
-private:
-  void invalidate_dependents() noexcept {
-    if (attached_)
-      detail::assumption_epoch.fetch_add(1, std::memory_order_relaxed);
-  }
-
-  std::set<tensor_algebra_assumption, tensor_algebra_assumption_less> set_;
-  bool attached_{false};
-};
+using numeric_assumption_manager =
+    basic_assumption_manager<numeric_assumption, numeric_assumption_less>;
+using tensor_algebra_assumption_manager =
+    basic_assumption_manager<tensor_algebra_assumption,
+                             tensor_algebra_assumption_less>;
 
 // class tensor_space_manager {
 // public:

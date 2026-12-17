@@ -78,6 +78,41 @@ struct tensor_space {
       trace;
 };
 
+// Accumulate compatible constraints without forgetting an earlier assertion.
+// A missing result means this representation cannot express their refinement.
+inline std::optional<tensor_space>
+refine_tensor_space(tensor_space const &old, tensor_space const &added) {
+  auto result = old;
+  if (old.perm != added.perm) {
+    if (std::holds_alternative<General>(old.perm))
+      result.perm = added.perm;
+    else if (std::holds_alternative<General>(added.perm)) {
+      // The old permutation constraint is stronger.
+    } else if ((std::holds_alternative<Minor>(old.perm) &&
+                std::holds_alternative<Major>(added.perm)) ||
+               (std::holds_alternative<Major>(old.perm) &&
+                std::holds_alternative<Minor>(added.perm)))
+      result.perm = MinorMajor{};
+    else if (std::holds_alternative<MinorMajor>(old.perm) &&
+             (std::holds_alternative<Minor>(added.perm) ||
+              std::holds_alternative<Major>(added.perm))) {
+      // MinorMajor already carries the added constraint.
+    } else if (std::holds_alternative<MinorMajor>(added.perm) &&
+               (std::holds_alternative<Minor>(old.perm) ||
+                std::holds_alternative<Major>(old.perm)))
+      result.perm = MinorMajor{};
+    else
+      return std::nullopt;
+  }
+  if (old.trace != added.trace) {
+    if (std::holds_alternative<AnyTraceTag>(old.trace))
+      result.trace = added.trace;
+    else if (!std::holds_alternative<AnyTraceTag>(added.trace))
+      return std::nullopt;
+  }
+  return result;
+}
+
 /// Join two tensor_space values for addition.
 /// Same space → same; both Symmetric perm → {Symmetric, AnyTrace}; else →
 /// nullopt.
