@@ -38,7 +38,8 @@ TEST(ContainsSymbol, FindsASymbolAnywhere) {
   EXPECT_FALSE(contains_symbol(c(2.5)));
   EXPECT_FALSE(contains_symbol(get_scalar_zero()));
   EXPECT_FALSE(contains_symbol(sin(c(2.5)) + exp(c(1.5))));
-  EXPECT_FALSE(contains_symbol(expression_holder<scalar_expression>{}));
+  EXPECT_THROW(contains_symbol(expression_holder<scalar_expression>{}),
+               invalid_expression_error);
 }
 
 TEST(ContainsExpr, ScalarSelf) {
