@@ -1,5 +1,7 @@
 # Prioritized open issues
 
+[Live GitHub Project](https://github.com/orgs/NumSim-Stack/projects/2)
+
 As of 2026-12-18, this backlog ranks all 115 open issues in `NumSim-Stack/numsim-cas`. Rank 1 is the next issue to resolve.
 
 Priority bands: **P0** = correctness or active merge blockers; **P1** = concrete reliability and propagation gaps; **P2** = features and quality improvements; **P3** = broad epics, roadmaps, and long-horizon work. Within a band, dependencies and user-visible impact guide the order. Re-rank after merges and new findings. Issues #590, #533, #490, and #491 are grouped first because PR #586 is currently addressing them; keep them open until that PR merges. The remaining order is an initial triage proposal, not a severity label on the issues.
