@@ -2041,7 +2041,7 @@ TEST(TensorAlgebraAssume, AnnotatedConstructionLeavesTheEpochAlone) {
   auto rotated = trans(Q) * C * Q;
   EXPECT_TRUE(unchanged()) << "trans(Q)*C*Q";
   EXPECT_TRUE(is_positive_definite(rotated));
-  (void)diff(det(C), C);
+  [[maybe_unused]] auto det_derivative = diff(det(C), C);
   EXPECT_TRUE(unchanged()) << "diff(det(C), C)";
   auto inv_scaled = inv(mu * C);
   EXPECT_TRUE(unchanged()) << "inv(mu*C)";
@@ -2054,7 +2054,7 @@ TEST(TensorAlgebraAssume, DetStaysPositiveAcrossLaterConstruction) {
   C.assumption(positive_definite{});
   auto J = det(C);
   ASSERT_TRUE(J.get().assumptions().contains(positive{}));
-  (void)inv(C);
+  [[maybe_unused]] auto inverse = inv(C);
   EXPECT_TRUE(J.get().assumptions().contains(positive{}));
   tensor_to_scalar_limit_visitor v(det(F), {limit_target::point::zero_plus});
   EXPECT_EQ(v.apply(J).dir, limit_result::direction::finite_positive);

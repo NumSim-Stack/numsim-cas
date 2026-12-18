@@ -5,6 +5,8 @@
 #include <numsim_cas/core/expression_holder.h>
 #include <numsim_cas/core/require_symbol.h>
 #include <numsim_cas/scalar/scalar_expression.h>
+#include <optional>
+#include <string_view>
 
 namespace numsim::cas {
 
@@ -14,8 +16,9 @@ void infer_assumptions(expression_holder<scalar_expression> const &expr);
 namespace detail {
 // A fact is rejected when it, or anything it implies, contradicts what the
 // symbol already carries. Implications mirror the joint insertions below.
-inline char const *contradicting_fact(numeric_assumption_manager const &a,
-                                      numeric_assumption const &fact) {
+inline std::optional<std::string_view>
+contradicting_fact(numeric_assumption_manager const &a,
+                   numeric_assumption const &fact) {
   auto const has = [&](auto tag) { return a.contains(tag); };
   // an odd integer is never zero
   bool const has_nonzero = a.contains(nonzero{}) || a.contains(odd{});
@@ -64,16 +67,16 @@ inline char const *contradicting_fact(numeric_assumption_manager const &a,
     return "odd";
   if (implies_odd && has(even{}))
     return "even";
-  return nullptr;
+  return std::nullopt;
 }
 
 inline void reject_contradiction(expression_holder<scalar_expression> const &e,
                                  std::string_view fn_name,
                                  numeric_assumption const &fact) {
-  if (auto const *existing = contradicting_fact(e.data()->assumptions(), fact))
+  if (auto existing = contradicting_fact(e.data()->assumptions(), fact))
     throw invalid_assumption_error(std::string(fn_name) +
                                    ": contradicts the symbol's existing '" +
-                                   existing + "' assumption");
+                                   std::string(*existing) + "' assumption");
 }
 } // namespace detail
 

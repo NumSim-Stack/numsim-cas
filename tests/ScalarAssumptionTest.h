@@ -165,9 +165,9 @@ TEST_F(AssumptionFixture, ComplexConstantRejectedAtConstruction) {
   // The low-level make_expression path is the same chokepoint.
   EXPECT_THROW(
       {
-        auto h = numsim::cas::make_expression<numsim::cas::scalar_constant>(
-            numsim::cas::scalar_number{std::complex<double>{1.0, 1.0}});
-        (void)h;
+        [[maybe_unused]] auto h =
+            numsim::cas::make_expression<numsim::cas::scalar_constant>(
+                numsim::cas::scalar_number{std::complex<double>{1.0, 1.0}});
       },
       numsim::cas::invalid_expression_error);
 }
@@ -568,8 +568,9 @@ TEST_F(AssumptionFixture, AssumeEvenOnCompoundThrows) {
 // these, the only coverage is indirect via abs/sign simplifications.
 
 TEST(ScalarConstantValueAssumptions, PositiveIntegerCarriesIntegerAndPositive) {
-  auto c = numsim::cas::make_expression<numsim::cas::scalar_constant>(
-      std::int64_t{5});
+  [[maybe_unused]] auto c =
+      numsim::cas::make_expression<numsim::cas::scalar_constant>(
+          std::int64_t{5});
   EXPECT_TRUE(numsim::cas::is_positive(c));
   EXPECT_TRUE(numsim::cas::is_nonnegative(c));
   EXPECT_TRUE(numsim::cas::is_nonzero(c));
@@ -580,8 +581,9 @@ TEST(ScalarConstantValueAssumptions, PositiveIntegerCarriesIntegerAndPositive) {
 
 TEST(ScalarConstantValueAssumptions, NegativeIntegerCarriesNegative) {
   // QA Q3a: no existing test exercised the negative-int branch.
-  auto c = numsim::cas::make_expression<numsim::cas::scalar_constant>(
-      std::int64_t{-5});
+  [[maybe_unused]] auto c =
+      numsim::cas::make_expression<numsim::cas::scalar_constant>(
+          std::int64_t{-5});
   EXPECT_TRUE(numsim::cas::is_negative(c));
   EXPECT_TRUE(numsim::cas::is_nonpositive(c));
   EXPECT_TRUE(numsim::cas::is_nonzero(c));
@@ -622,7 +624,8 @@ TEST(ScalarConstantValueAssumptions, NegativeDoubleCarriesNegative) {
   // with negative-int but a distinct code path. Negative assertions
   // close the NOT-side (architect/QA: pins against a regression that
   // accidentally inserts nonneg/positive for all non-positive values).
-  auto c = numsim::cas::make_expression<numsim::cas::scalar_constant>(-5.0);
+  [[maybe_unused]] auto c =
+      numsim::cas::make_expression<numsim::cas::scalar_constant>(-5.0);
   EXPECT_TRUE(numsim::cas::is_negative(c));
   EXPECT_TRUE(numsim::cas::is_nonpositive(c));
   EXPECT_TRUE(numsim::cas::is_nonzero(c));
@@ -638,7 +641,8 @@ TEST(ScalarConstantValueAssumptions, NegativeDoubleCarriesNegative) {
 TEST(ScalarConstantValueAssumptions, NonzeroDoubleDoesNotClaimInteger) {
   // Counterpart to the zero case: a non-zero double like 5.0 must NOT
   // claim integer or rational. QA: symmetric with negative-double test.
-  auto c = numsim::cas::make_expression<numsim::cas::scalar_constant>(5.0);
+  [[maybe_unused]] auto c =
+      numsim::cas::make_expression<numsim::cas::scalar_constant>(5.0);
   EXPECT_TRUE(numsim::cas::is_positive(c));
   EXPECT_TRUE(numsim::cas::is_real(c));
   EXPECT_FALSE(numsim::cas::is_integer(c))
@@ -654,8 +658,9 @@ TEST(ScalarConstantValueAssumptions, RationalDenomOneNormalizesToInteger) {
   // normalization ever regressed, integer-claiming on a rational_t with
   // unit denominator would silently fail. This test pins the invariant
   // via the constant's observable behavior.
-  auto c = numsim::cas::make_expression<numsim::cas::scalar_constant>(
-      numsim::cas::rational_t{7, 1});
+  [[maybe_unused]] auto c =
+      numsim::cas::make_expression<numsim::cas::scalar_constant>(
+          numsim::cas::rational_t{7, 1});
   EXPECT_TRUE(numsim::cas::is_integer(c))
       << "rational_t{N, 1} must normalize to int64{N} and claim integer";
   EXPECT_TRUE(numsim::cas::is_rational(c));
@@ -667,8 +672,9 @@ TEST(ScalarConstantValueAssumptions,
   // QA Q3c: rational with non-unit denominator — the only live rational_t
   // branch (scalar_number normalizes den==1 to int64). Verify the
   // negation (den != 1 → not integer but still rational + real).
-  auto c = numsim::cas::make_expression<numsim::cas::scalar_constant>(
-      numsim::cas::rational_t{1, 3});
+  [[maybe_unused]] auto c =
+      numsim::cas::make_expression<numsim::cas::scalar_constant>(
+          numsim::cas::rational_t{1, 3});
   EXPECT_TRUE(numsim::cas::is_positive(c));
   EXPECT_TRUE(numsim::cas::is_real(c));
   EXPECT_TRUE(numsim::cas::is_rational(c));
@@ -680,9 +686,9 @@ TEST(ScalarConstantValueAssumptions, ComplexValueRejectedAtConstruction) {
   // so re-admitting complex must be deliberate (#267).
   EXPECT_THROW(
       {
-        auto c = numsim::cas::make_expression<numsim::cas::scalar_constant>(
-            std::complex<double>{1.0, 1.0});
-        (void)c;
+        [[maybe_unused]] auto c =
+            numsim::cas::make_expression<numsim::cas::scalar_constant>(
+                std::complex<double>{1.0, 1.0});
       },
       numsim::cas::invalid_expression_error);
 }
@@ -1118,26 +1124,29 @@ TEST_F(AssumptionFixture, ConstructionLeavesTheEpochAlone) {
   auto [A, B] =
       make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
                            std::tuple{"B", std::size_t{3}, std::size_t{2}});
-  (void)make_expression<scalar_zero>();
-  (void)make_expression<scalar_one>();
-  (void)make_expression<scalar_constant>(3);
-  (void)make_expression<scalar_constant>(-2.5);
-  (void)make_expression<scalar_constant>(scalar_number{rational_t{1, 2}});
-  (void)make_expression<identity_tensor>(3, 2);
-  (void)make_expression<identity_tensor>(3, 4);
-  (void)make_expression<tensor_zero>(3, 2);
-  (void)make_expression<levi_civita_tensor>(3);
-  (void)make_expression<tensor_to_scalar_zero>();
-  (void)make_expression<tensor_to_scalar_one>();
-  (void)P_sym(3);
-  (void)P_vol(3);
-  (void)P_devi(3);
-  (void)trans(A * B);
-  (void)inv(A + B);
-  (void)(sym(A) + dev(B));
-  (void)(trace(A) * det(B));
-  (void)(sin(p) * q + p * p);
-  (void)diff(p * p * q, p);
+  [[maybe_unused]] auto constructed_1 = make_expression<scalar_zero>();
+  [[maybe_unused]] auto constructed_2 = make_expression<scalar_one>();
+  [[maybe_unused]] auto constructed_3 = make_expression<scalar_constant>(3);
+  [[maybe_unused]] auto constructed_4 = make_expression<scalar_constant>(-2.5);
+  [[maybe_unused]] auto constructed_5 =
+      make_expression<scalar_constant>(scalar_number{rational_t{1, 2}});
+  [[maybe_unused]] auto constructed_6 = make_expression<identity_tensor>(3, 2);
+  [[maybe_unused]] auto constructed_7 = make_expression<identity_tensor>(3, 4);
+  [[maybe_unused]] auto constructed_8 = make_expression<tensor_zero>(3, 2);
+  [[maybe_unused]] auto constructed_9 = make_expression<levi_civita_tensor>(3);
+  [[maybe_unused]] auto constructed_10 =
+      make_expression<tensor_to_scalar_zero>();
+  [[maybe_unused]] auto constructed_11 =
+      make_expression<tensor_to_scalar_one>();
+  [[maybe_unused]] auto constructed_12 = P_sym(3);
+  [[maybe_unused]] auto constructed_13 = P_vol(3);
+  [[maybe_unused]] auto constructed_14 = P_devi(3);
+  [[maybe_unused]] auto constructed_15 = trans(A * B);
+  [[maybe_unused]] auto constructed_16 = inv(A + B);
+  [[maybe_unused]] auto constructed_17 = sym(A) + dev(B);
+  [[maybe_unused]] auto constructed_18 = trace(A) * det(B);
+  [[maybe_unused]] auto constructed_19 = sin(p) * q + p * p;
+  [[maybe_unused]] auto constructed_20 = diff(p * p * q, p);
   EXPECT_EQ(detail::current_assumption_epoch(), before);
   // a user assertion still bumps it
   p.assumption(positive{});

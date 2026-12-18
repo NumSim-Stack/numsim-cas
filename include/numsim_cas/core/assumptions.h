@@ -188,10 +188,12 @@ public:
     set_type result;
     auto const held = mask();
     [&]<std::size_t... I>(std::index_sequence<I...>) {
-      ((held & (std::uint64_t{1} << I)
-            ? (void)result.emplace(std::in_place_index<I>)
-            : (void)0),
-       ...);
+      (
+          [&] {
+            if (held & (std::uint64_t{1} << I))
+              result.emplace(std::in_place_index<I>);
+          }(),
+          ...);
     }(std::make_index_sequence<std::variant_size_v<Fact>>{});
     return result;
   }
