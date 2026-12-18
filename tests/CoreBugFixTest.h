@@ -2280,6 +2280,26 @@ TEST(SubstitutionAssumptions, TensorReplacementMustCarryTheAssumption) {
   EXPECT_NO_THROW((void)substitute(skew(G), G, X));
 }
 
+TEST(SubstitutionAssumptions, ZeroSatisfiesTensorSpaceConstraints) {
+  auto [M] =
+      make_tensor_variable(std::tuple{"M", std::size_t{3}, std::size_t{4}});
+  M.assumption(Minor{});
+  auto zero4 = make_expression<tensor_zero>(3, 4);
+  EXPECT_EQ(substitute(M, M, zero4), zero4);
+
+  auto [V] =
+      make_tensor_variable(std::tuple{"V", std::size_t{3}, std::size_t{2}});
+  V.assumption(VolumetricTag{});
+  auto zero2 = make_expression<tensor_zero>(3, 2);
+  EXPECT_EQ(substitute(V, V, zero2), zero2);
+
+  // A space-safe zero must not bypass a separate algebra assumption.
+  auto [P] =
+      make_tensor_variable(std::tuple{"P", std::size_t{3}, std::size_t{2}});
+  P.assumption(positive_definite{});
+  EXPECT_THROW((void)substitute(P, P, zero2), invalid_expression_error);
+}
+
 TEST(SubstitutionAssumptions, AlgebraAssumptionsAreChecked) {
   auto [P, Q] =
       make_tensor_variable(std::tuple{"P", std::size_t{3}, std::size_t{2}},

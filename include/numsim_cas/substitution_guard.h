@@ -83,7 +83,11 @@ validate_substitution(expression_holder<tensor_expression> const &old_val,
   if (!old_val.is_valid() || !new_val.is_valid() || !old_val.get().is_symbol())
     return;
 
-  if (auto const &sp = old_val.get().space(); sp) {
+  // Zero belongs to every tensor space, even when its node carries no space
+  // tag (for example, it has both Minor and Major symmetry). Algebra facts
+  // such as positive definiteness still need to be checked below.
+  if (auto const &sp = old_val.get().space();
+      sp && !is_same<tensor_zero>(new_val)) {
     bool perm_ok = true;
     if (std::holds_alternative<Symmetric>(sp->perm))
       perm_ok = is_symmetric(new_val);
