@@ -185,22 +185,22 @@ private:
       auto &n{e.template get<Node>()};
       if constexpr (requires { n.symbol_map(); }) {
         if (n.coeff().is_valid())
-          n.coeff() = apply(n.coeff());
+          n.set_coeff(apply(n.coeff()));
         auto old{std::move(n.symbol_map())};
-        n.symbol_map().clear();
+        n.clear_terms();
         for (auto const &child : old | std::views::values) {
           auto c{apply(child)};
-          n.symbol_map().emplace(c, c);
+          n.emplace_term(c, c);
         }
       } else if constexpr (requires { n.expr_cond(); }) {
-        n.expr_cond() = apply(n.expr_cond());
-        n.expr_then() = apply(n.expr_then());
-        n.expr_else() = apply(n.expr_else());
+        n.set_expr_cond(apply(n.expr_cond()));
+        n.set_expr_then(apply(n.expr_then()));
+        n.set_expr_else(apply(n.expr_else()));
       } else if constexpr (requires { n.expr_lhs(); }) {
-        n.expr_lhs() = apply(n.expr_lhs());
-        n.expr_rhs() = apply(n.expr_rhs());
+        n.set_expr_lhs(apply(n.expr_lhs()));
+        n.set_expr_rhs(apply(n.expr_rhs()));
       } else if constexpr (requires { n.expr(); }) {
-        n.expr() = apply(n.expr());
+        n.set_expr(apply(n.expr()));
       }
       result = std::move(e);
     }

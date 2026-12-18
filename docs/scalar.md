@@ -316,6 +316,11 @@ construction-time simplification and the assumption propagator. The model
 follows SymPy: only **Symbols** carry user-asserted facts; compounds derive
 facts from structure + leaves, and constants self-classify from their value.
 
+A symbol's facts only grow: contradictory assertions and withdrawal through
+`remove_assumption`, manager `erase`/`clear`, or fact-losing assignment throw
+`invalid_assumption_error`. Use a new symbol for different assumptions. See
+[the shared assumption contract](assumptions.md).
+
 ### Asserting facts
 
 The fluent API on `expression_holder<scalar_expression>`:
@@ -372,10 +377,10 @@ is_integer(x);    is_even(x);
 is_rational(x);   is_real(x);
 ```
 
-Each helper calls `infer_assumptions(expr)` (a no-op if the
-`numeric_assumption_manager::inferred_` flag is set, the lazy-evaluation
-cache) before reading the assumption set. So compound queries
-(`is_positive(x + y)`) trigger the propagator on first call.
+Each helper calls `infer_assumptions(expr)` before reading the fact set.
+Compound queries populate the cache on first use and re-run inference when a
+symbol assertion advances the epoch. Previously proved facts remain valid;
+inference can add newly provable facts.
 
 ### Closed-form constants
 

@@ -72,7 +72,7 @@ n_ary_add::dispatch([[maybe_unused]] Expr const &rhs) {
   }
   if (pos != add.symbol_map().end()) {
     auto combined{pos->second + m_rhs};
-    add.symbol_map().erase(pos);
+    add.erase_term(pos);
     if (!is_same<tensor_zero>(combined)) {
       // signed insert: the combined term may exactly negate another child
       // ((5A-2A)+(-3A) left a {2A,-(2A)} pair, round-9 review)
@@ -132,7 +132,7 @@ n_ary_add::dispatch(tensor_negative const &rhs) {
   if (pos != m_lhs_node.symbol_map().end()) {
     auto expr{make_expression<tensor_add>(m_lhs_node)};
     auto &add{expr.template get<tensor_add>()};
-    add.symbol_map().erase(expr_rhs);
+    add.erase_term(expr_rhs);
     add.invalidate_hash();
     add.recompute_space();
     if (add.size() == 1 && !add.coeff().is_valid()) {

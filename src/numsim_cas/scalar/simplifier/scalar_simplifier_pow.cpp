@@ -78,7 +78,7 @@ mul_pow::dispatch([[maybe_unused]] scalar_negative const &rhs) {
     expr_holder_t result;
     for (const auto &expr : pows) {
       const auto &pow_expr{expr.get<scalar_pow>()};
-      mul.symbol_map().erase(expr);
+      mul.erase_term(expr);
       mul.invalidate_hash();
       auto pow_n{pow(pow_expr.expr_lhs(), pow_expr.expr_rhs() * m_rhs)};
       if (!result.is_valid()) {
@@ -112,7 +112,7 @@ mul_pow::expr_holder_t mul_pow::dispatch([[maybe_unused]] Expr const &rhs) {
     expr_holder_t result;
     for (const auto &expr : pows) {
       const auto &pow_expr{expr.get<scalar_pow>()};
-      mul.symbol_map().erase(expr);
+      mul.erase_term(expr);
       mul.invalidate_hash();
       auto pow_n{pow(pow_expr.expr_lhs(), pow_expr.expr_rhs() * m_rhs)};
       if (!result.is_valid()) {

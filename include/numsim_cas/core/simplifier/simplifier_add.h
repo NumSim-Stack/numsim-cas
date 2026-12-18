@@ -131,7 +131,7 @@ public:
       if (m.coeff().is_valid()) {
         auto core{make_expression<mul_type>(m)};
         auto &core_mul{core.template get<mul_type>()};
-        core_mul.coeff().free();
+        core_mul.set_coeff({});
         if (core_mul.size() == 1) {
           return {m.coeff(), core_mul.symbol_map().begin()->second};
         }
@@ -177,7 +177,7 @@ public:
     auto expr{make_expression<mul_type>(m)};
     auto &mul{expr.template get<mul_type>()};
     if (val && *val == scalar_number{1}) {
-      mul.coeff().free();
+      mul.set_coeff({});
       if (mul.size() == 1)
         return mul.symbol_map().begin()->second;
       return expr;
@@ -425,7 +425,7 @@ public:
       if (pos != add.symbol_map().end() && !(pos->second == neg_probe)) {
         auto expr{fold_into_term(add, pos->second, base::m_rhs)};
         if (expr.is_valid()) {
-          add.symbol_map().erase(pos);
+          add.erase_term(pos);
           return merge_and_finish(std::move(expr_add), add, std::move(expr));
         }
         pos = add.symbol_map().end();
@@ -433,7 +433,7 @@ public:
     }
     if (pos != add.symbol_map().end()) {
       auto expr{pos->second + base::m_rhs};
-      add.symbol_map().erase(pos);
+      add.erase_term(pos);
       return merge_and_finish(std::move(expr_add), add, std::move(expr));
     }
     add.push_back(base::m_rhs);
@@ -457,7 +457,7 @@ public:
     if (pos != lhs.symbol_map().end() && pos->second == rhs.expr()) {
       auto expr{make_expression<typename Traits::add_type>(lhs)};
       auto &add{expr.template get<typename Traits::add_type>()};
-      add.symbol_map().erase(rhs.expr());
+      add.erase_term(rhs.expr());
       add.invalidate_hash();
       if (add.size() == 0) {
         return add.coeff().is_valid() ? add.coeff() : Traits::zero();

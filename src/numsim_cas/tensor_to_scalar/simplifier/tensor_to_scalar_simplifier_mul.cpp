@@ -19,7 +19,7 @@ static void push_or_combine(tensor_to_scalar_mul &mul,
 static void set_numeric_coeff(tensor_to_scalar_mul &mul,
                               scalar_number const &value) {
   if (value == scalar_number{1}) {
-    mul.coeff().free();
+    mul.set_coeff({});
     return;
   }
   mul.set_coeff(t2s_traits::make_constant(value));
@@ -109,7 +109,7 @@ static bool try_fold_numeric_pow(tensor_to_scalar_mul &mul,
           t2s_traits::make_constant(*existing_base_val * *child_base_val);
       auto combined = make_expression<tensor_to_scalar_pow>(
           std::move(combined_base), pow_node.expr_rhs());
-      mul.symbol_map().erase(it);
+      mul.erase_term(it);
       mul.push_back(std::move(combined));
       return true;
     }
@@ -131,7 +131,7 @@ static void push_or_combine(tensor_to_scalar_mul &mul,
     if (pos == mul.symbol_map().end())
       break;
     auto combined = pos->second * entry;
-    mul.symbol_map().erase(pos);
+    mul.erase_term(pos);
     entry = std::move(combined);
   }
   mul.push_back(std::move(entry));
@@ -163,7 +163,7 @@ mul_base::dispatch(tensor_to_scalar_mul const &lhs) {
     if (rhs_mul.coeff().is_valid()) {
       if (mul.coeff().is_valid()) {
         auto new_coeff = mul.coeff() * rhs_mul.coeff();
-        mul.coeff().free();
+        mul.set_coeff({});
         if (auto const v = t2s_traits::try_numeric(new_coeff))
           set_numeric_coeff(mul, *v);
         else

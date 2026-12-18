@@ -53,7 +53,29 @@ public:
   [[nodiscard]] std::optional<tensor_space> const &space() const noexcept {
     return m_tensor_space;
   }
-  void set_space(tensor_space s) noexcept { m_tensor_space = std::move(s); }
+  void set_space(tensor_space s) {
+    if (is_symbol()) {
+      if (std::holds_alternative<DeviatoricTag>(s.trace) &&
+          m_tensor_algebra_assumptions.contains(positive_definite{}))
+        throw invalid_assumption_error(
+            "positive definite symbols cannot be deviatoric");
+      if (m_tensor_space) {
+        auto refined = refine_tensor_space(*m_tensor_space, s);
+        if (!refined)
+          throw invalid_assumption_error(
+              "set_space cannot discard or contradict a symbol's space; use "
+              "a new symbol");
+        if (refined->perm == m_tensor_space->perm &&
+            refined->trace == m_tensor_space->trace)
+          return;
+        s = std::move(*refined);
+      }
+      m_tensor_space = std::move(s);
+      detail::advance_assumption_epoch();
+      return;
+    }
+    m_tensor_space = std::move(s);
+  }
   // Virtualized so closed-form constants (identity_tensor, tensor_projector,
   // ...) can override to a no-op. Their structural classification is
   // intrinsic to the type, not user-supplied — clearing would create
@@ -61,7 +83,12 @@ public:
   // a clear). One virtual call here; called once in
   // tensor_add::join_child_space on this (an n_ary_tree, not a closed-form
   // constant), so the overhead is irrelevant in practice.
-  virtual void clear_space() noexcept { m_tensor_space.reset(); }
+  virtual void clear_space() {
+    if (is_symbol())
+      throw invalid_assumption_error(
+          "symbol space cannot be withdrawn; use a new symbol");
+    m_tensor_space.reset();
+  }
 
   // Algebra-property assumptions on the tensor's values (orthogonal, PD,
   // PSD). Orthogonal to the projector-space classification carried by

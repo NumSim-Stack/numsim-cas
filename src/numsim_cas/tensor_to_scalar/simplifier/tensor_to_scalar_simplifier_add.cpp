@@ -57,7 +57,7 @@ n_ary_add::dispatch(tensor_to_scalar_scalar_wrapper const &rhs) {
     auto &existing_w = wrappers[0].get<tensor_to_scalar_scalar_wrapper>();
     auto &rhs_w = m_rhs.get<tensor_to_scalar_scalar_wrapper>();
     auto merged = existing_w.expr() + rhs_w.expr();
-    add.symbol_map().erase(wrappers[0]);
+    add.erase_term(wrappers[0]);
     auto wrapper = domain_traits<tensor_to_scalar_expression>::from_scalar(
         std::move(merged));
     auto val = Traits::try_numeric(wrapper);
@@ -69,7 +69,7 @@ n_ary_add::dispatch(tensor_to_scalar_scalar_wrapper const &rhs) {
         auto new_coeff = add.coeff() + wrapper;
         auto cval = Traits::try_numeric(new_coeff);
         if (cval && *cval == scalar_number{0}) {
-          add.coeff().free();
+          add.set_coeff({});
         } else {
           add.set_coeff(std::move(new_coeff));
         }

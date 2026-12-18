@@ -99,14 +99,35 @@ public:
    * @brief Retrieves the left-hand side expression.
    * @return A reference to the left-hand side expression.
    */
-  [[nodiscard]] inline auto &expr_lhs() noexcept { return m_lhs; }
+  [[nodiscard]] inline const auto &expr_lhs() noexcept { return m_lhs; }
 
   /**
    * @brief Retrieves the right-hand side expression.
    * @return A reference to the right-hand side expression.
    */
-  [[nodiscard]] inline auto &expr_rhs() noexcept { return m_rhs; }
+  [[nodiscard]] inline const auto &expr_rhs() noexcept { return m_rhs; }
 
+  template <typename Operand> void set_expr_lhs(Operand &&operand) {
+    m_lhs = std::forward<Operand>(operand);
+    invalidate_after_operand_change();
+  }
+  template <typename Operand> void set_expr_rhs(Operand &&operand) {
+    m_rhs = std::forward<Operand>(operand);
+    invalidate_after_operand_change();
+  }
+
+private:
+  void invalidate_after_operand_change() {
+    this->m_hash_value = 0;
+    this->invalidate_value_hash();
+    this->assumptions().reset_derived();
+    if constexpr (requires { this->tensor_algebra_assumptions(); }) {
+      this->tensor_algebra_assumptions().reset_derived();
+      this->clear_space();
+    }
+  }
+
+public:
   template <typename B, typename L, typename R>
   friend bool operator<(binary_op<B, L, R> const &lhs,
                         binary_op<B, L, R> const &rhs);

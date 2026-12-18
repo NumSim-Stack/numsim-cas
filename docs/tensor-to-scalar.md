@@ -348,6 +348,16 @@ from the underlying scalar/tensor operands:
 
   See `docs/sympy-assumption-redesign.md` step 5 for the dispatch design.
 
+The inner symbol follows the [monotone assumption contract](assumptions.md):
+its facts can grow but cannot be withdrawn. The wrapper's own cache contains
+derived information; editing that cache does not remove the inner symbol's
+assertions.
+
+`positivity::read(expr)` returns a snapshot of sign facts and re-reads the
+sources of scalar wrappers and determinants. It therefore sees PD/PSD facts
+added to a determinant's tensor after construction. General t2s products and
+powers still use eager sign propagation and can miss later additions.
+
 ### Closed-form constants
 
 `tensor_to_scalar_zero` and `tensor_to_scalar_one` self-annotate their

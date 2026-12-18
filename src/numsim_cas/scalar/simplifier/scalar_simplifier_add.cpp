@@ -62,9 +62,9 @@ n_ary_add::expr_holder_t n_ary_add::dispatch(scalar_pow const &rhs) {
     if (auto one = try_trig_pythagorean(e.template get<scalar_pow>(), rhs)) {
       auto add_expr{make_expression<scalar_add>(lhs)};
       auto &add{add_expr.template get<scalar_add>()};
-      add.symbol_map().erase(e);
+      add.erase_term(e);
       const auto value{get_coefficient<scalar_traits>(lhs, 0) + *one};
-      add.coeff().free();
+      add.set_coeff({});
       if (value != 0) {
         add.set_coeff(scalar_traits::make_constant(value));
       }

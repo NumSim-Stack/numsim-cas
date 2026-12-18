@@ -78,7 +78,7 @@ mul_with_factor(scalar_mul const &mul,
       continue;
     }
     auto combined{child * factor};
-    tree.symbol_map().erase(child);
+    tree.erase_term(child);
     tree.invalidate_hash();
     // The rest may have collapsed, and the combined factor may be one.
     expression_holder<scalar_expression> rest{result};
@@ -143,7 +143,7 @@ n_ary_mul::dispatch([[maybe_unused]] scalar_pow const &rhs) {
 
   const auto &smap{m_lhs_node.symbol_map()};
   if (smap.contains(rhs.expr_lhs())) {
-    mul.symbol_map().erase(rhs.expr_lhs());
+    mul.erase_term(rhs.expr_lhs());
     return collapsed(expr_mul) *
            pow(rhs.expr_lhs(), rhs.expr_rhs() + get_scalar_one());
   }
@@ -152,7 +152,7 @@ n_ary_mul::dispatch([[maybe_unused]] scalar_pow const &rhs) {
   for (const auto &expr : pows) {
     if (auto pow{simplify_scalar_pow_pow_mul(expr.template get<scalar_pow>(),
                                              rhs)}) {
-      mul.symbol_map().erase(expr);
+      mul.erase_term(expr);
       return collapsed(expr_mul) * std::move(*pow);
     }
   }
@@ -194,7 +194,7 @@ exp_mul::expr_holder_t exp_mul::dispatch(scalar_mul const &rhs) {
 
   const auto exps{get_all<scalar_exp>(rhs)};
   for (const auto &e : exps) {
-    mul.symbol_map().erase(e);
+    mul.erase_term(e);
     mul.invalidate_hash();
     expr_mul = std::move(expr_mul) *
                exp(m_lhs_node.expr() + e.template get<scalar_exp>().expr());
@@ -215,7 +215,7 @@ n_ary_mul::dispatch([[maybe_unused]] scalar_exp const &rhs) {
 
   const auto exps{get_all<scalar_exp>(m_lhs_node)};
   for (const auto &e : exps) {
-    mul.symbol_map().erase(e);
+    mul.erase_term(e);
     mul.invalidate_hash();
     expr_mul = std::move(expr_mul) *
                exp(e.template get<scalar_exp>().expr() + rhs.expr());
@@ -270,7 +270,7 @@ scalar_pow_mul::dispatch([[maybe_unused]] scalar_mul const &rhs) {
 
   const auto &smap{rhs.symbol_map()};
   if (smap.contains(m_lhs_node.expr_lhs())) {
-    mul.symbol_map().erase(m_lhs_node.expr_lhs());
+    mul.erase_term(m_lhs_node.expr_lhs());
     return collapsed(std::move(expr_mul)) *
            pow(m_lhs_node.expr_lhs(), m_lhs_node.expr_rhs() + get_scalar_one());
   }
@@ -279,7 +279,7 @@ scalar_pow_mul::dispatch([[maybe_unused]] scalar_mul const &rhs) {
   for (const auto &expr : pows) {
     if (auto pow{simplify_scalar_pow_pow_mul(
             m_lhs_node, expr.template get<scalar_pow>())}) {
-      mul.symbol_map().erase(expr);
+      mul.erase_term(expr);
       return collapsed(std::move(expr_mul)) * std::move(*pow);
     }
   }

@@ -39,10 +39,12 @@ scalar_assumption_propagator::apply(expr_holder_t const &expr) {
     return m_result;
   }
   expr.template get<scalar_visitable_t>().accept(*this);
-  // Write inferred assumptions back onto the node
-  for (auto const &a : m_result.data()) {
-    expr.data()->assumptions().insert(a);
-  }
+  // Symbol facts belong to the user. Compound facts are unioned with
+  // earlier ones, as in lazy inference, and stamped with the epoch that
+  // justifies them.
+  if (!expr.get().is_symbol())
+    expr.data()->assumptions().replace_derived(
+        m_result, detail::current_assumption_epoch());
   return m_result;
 }
 
@@ -140,6 +142,7 @@ namespace {
 class add_sign_rule {
 public:
   void account(numeric_assumption_manager const &ca) {
+    seen_ = true;
     const bool pos = ca.contains(positive{});
     const bool neg = ca.contains(negative{});
     all_pos_ &= pos;
@@ -152,6 +155,15 @@ public:
 
   // a sum of nonnegatives is positive as soon as one term is
   numeric_assumption_manager result() const {
+    if (!seen_) {
+      numeric_assumption_manager zero;
+      zero.insert(nonnegative{});
+      zero.insert(nonpositive{});
+      zero.insert(real_tag{});
+      zero.insert(integer{});
+      zero.insert(rational{});
+      return zero;
+    }
     const bool sum_pos = all_pos_ || (all_nonneg_ && any_pos_);
     const bool sum_neg = all_neg_ || (all_nonpos_ && any_neg_);
     numeric_assumption_manager m;
@@ -173,6 +185,7 @@ public:
 private:
   bool all_pos_{true}, all_neg_{true}, all_nonneg_{true}, all_nonpos_{true};
   bool any_pos_{false}, any_neg_{false};
+  bool seen_{false};
 };
 } // namespace
 
@@ -310,7 +323,10 @@ pow_assumptions(numeric_assumption_manager const &base_a,
     m.insert(nonzero{});
     m.insert(real_tag{});
   }
-  if (base_a.contains(real_tag{}) && exp_a.contains(real_tag{}) &&
+  const bool nonneg_base =
+      base_a.contains(nonnegative{}) || base_a.contains(positive{});
+  if ((base_a.contains(real_tag{}) || nonneg_base) &&
+      exp_a.contains(real_tag{}) &&
       !(is_provably_negative(base_a) && !is_provably_integer(exponent, exp_a)))
     m.insert(real_tag{});
   return m;
@@ -602,15 +618,11 @@ ensure_assumptions(expr_holder_t const &expr) {
 // on the node.
 class shallow_inference_visitor final : public scalar_visitor_const_t {
 public:
-  void run(expr_holder_t const &expr) {
+  void run(expr_holder_t const &expr, std::uint64_t epoch) {
     if (!expr.is_valid())
       return;
     expr.template get<scalar_visitable_t>().accept(*this);
-    // Write inferred assumptions onto the node
-    auto &a = expr.data()->assumptions();
-    a.clear();
-    for (auto const &x : m_result.data())
-      a.insert(x);
+    expr.data()->assumptions().replace_derived(m_result, epoch);
   }
 
   // Leaf nodes — compute intrinsic assumptions
@@ -906,11 +918,17 @@ private:
 } // anonymous namespace
 
 void infer_assumptions(expression_holder<scalar_expression> const &expr) {
-  if (!expr.is_valid() || expr.data()->assumptions().inferred())
+  if (!expr.is_valid())
+    return;
+  // a symbol's facts are the user's; there is nothing to derive
+  if (expr.get().is_symbol())
+    return;
+  auto const now = detail::current_assumption_epoch();
+  auto const &a = expr.data()->assumptions();
+  if (a.inferred() && !a.stale(now))
     return;
   shallow_inference_visitor v;
-  v.run(expr);
-  expr.data()->assumptions().set_inferred();
+  v.run(expr, now);
 }
 
 } // namespace numsim::cas
