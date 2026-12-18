@@ -71,7 +71,7 @@ public:
         s = std::move(*refined);
       }
       m_tensor_space = std::move(s);
-      detail::assumption_epoch.fetch_add(1, std::memory_order_relaxed);
+      detail::advance_assumption_epoch();
       return;
     }
     m_tensor_space = std::move(s);

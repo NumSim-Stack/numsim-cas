@@ -25,6 +25,7 @@ contradicting_fact(numeric_assumption_manager const &a,
   bool implies_positive = false, implies_negative = false;
   bool implies_nonnegative = false, implies_nonpositive = false;
   bool implies_nonzero = false, implies_even = false, implies_odd = false;
+  bool implies_rational = false, implies_irrational = false;
   std::visit(
       [&](auto const &f) {
         using F = std::decay_t<decltype(f)>;
@@ -39,11 +40,17 @@ contradicting_fact(numeric_assumption_manager const &a,
         else if constexpr (std::is_same_v<F, nonzero>)
           implies_nonzero = true;
         else if constexpr (std::is_same_v<F, even>)
-          implies_even = true;
+          implies_even = implies_rational = true;
         else if constexpr (std::is_same_v<F, odd>)
-          implies_odd = implies_nonzero = true;
+          implies_odd = implies_nonzero = implies_rational = true;
+        else if constexpr (std::is_same_v<F, integer> ||
+                           std::is_same_v<F, rational>)
+          implies_rational = true;
+        else if constexpr (std::is_same_v<F, irrational>)
+          implies_irrational = true;
       },
       fact);
+  implies_rational |= std::holds_alternative<prime>(fact);
   if (implies_positive && has(negative{}))
     return "negative";
   if (implies_positive && has(nonpositive{}))
@@ -67,6 +74,10 @@ contradicting_fact(numeric_assumption_manager const &a,
     return "odd";
   if (implies_odd && has(even{}))
     return "even";
+  if (implies_rational && has(irrational{}))
+    return "irrational";
+  if (implies_irrational && (has(rational{}) || has(integer{})))
+    return "rational";
   return std::nullopt;
 }
 

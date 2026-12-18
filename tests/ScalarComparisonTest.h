@@ -239,7 +239,6 @@ TEST(ScalarComparison, AssumptionFold_AbsAgainstZero) {
 
 TEST(ScalarComparison, AssumptionFold_SqrtAgainstNegative) {
   auto [x] = make_scalar_variable("x");
-  x.assumption(nonnegative{});
   // sqrt(x) is nonnegative, -1 is negative ⇒ sqrt(x) >= -1 is true.
   auto neg_one = -make_scalar_constant(1);
   EXPECT_TRUE(is_same<scalar_one>(ge(sqrt(x), neg_one)));

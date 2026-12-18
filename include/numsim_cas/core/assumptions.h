@@ -123,12 +123,11 @@ struct tensor_algebra_assumption_less {
 
 // ---------- Managers ----------
 namespace detail {
-// Bumped only when a new fact is asserted on a symbol. Older derived facts
-// stay valid; queries re-derive to discover additional consequences.
-inline std::atomic<std::uint64_t> assumption_epoch{1};
-inline std::uint64_t current_assumption_epoch() noexcept {
-  return assumption_epoch.load(std::memory_order_relaxed);
-}
+// Advanced only when a new fact is asserted on a symbol. Older derived facts
+// stay valid; queries re-derive to discover additional consequences. The
+// counter lives in the library so every module shares one copy.
+std::uint64_t current_assumption_epoch() noexcept;
+void advance_assumption_epoch() noexcept;
 } // namespace detail
 
 // One storage and write policy for numeric and tensor algebra facts. Every
@@ -242,7 +241,7 @@ private:
   }
   void assertion_added(std::uint64_t additions) noexcept {
     if (symbol_ && additions != 0)
-      detail::assumption_epoch.fetch_add(1, std::memory_order_relaxed);
+      detail::advance_assumption_epoch();
   }
   static constexpr std::uint64_t intrinsic_epoch = ~std::uint64_t{0};
   static_assert(std::variant_size_v<Fact> <= 64);

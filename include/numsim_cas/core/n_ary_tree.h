@@ -56,7 +56,7 @@ public:
       : base_t(std::forward<Args>(args)...), m_coeff(std::move(data.m_coeff)),
         m_symbol_map(std::move(data.m_symbol_map)) {
     this->m_hash_value = data.m_hash_value;
-    reset_derived_facts();
+    carry_derived_facts(data);
   }
 
   template <typename... Args>
@@ -64,7 +64,17 @@ public:
       : base_t(std::forward<Args>(args)...), m_coeff(data.m_coeff),
         m_symbol_map(data.m_symbol_map) {
     this->m_hash_value = data.m_hash_value;
-    reset_derived_facts();
+    carry_derived_facts(data);
+  }
+
+  // A copy has the same children and coefficient, so its facts stay valid
+  // until the first mutation resets them.
+  void carry_derived_facts(n_ary_tree const &data) {
+    this->assumptions() = data.assumptions();
+    if constexpr (requires { this->tensor_algebra_assumptions(); }) {
+      this->tensor_algebra_assumptions() = data.tensor_algebra_assumptions();
+      this->clear_space();
+    }
   }
 
   void reset_derived_facts() noexcept {

@@ -136,9 +136,9 @@ namespace detail {
 //     and lose the rank-4 structural info).
 // The public PD/PSD helpers reject Skew before reaching this function.
 // Other unrecognised spaces (plain Major-only without Minor, etc.)
-// still get overwritten — but ONLY at rank-2, since `Symmetric{}` is
-// a rank-2 perm. For rank-4 with no recognised space, the helper is
-// a no-op: writing a rank-2 Sym tag to a rank-4 tensor would be a
+// are refined with Symmetric by set_space — but ONLY at rank-2, since
+// `Symmetric{}` is a rank-2 perm. For rank-4 with no recognised space, the
+// helper is a no-op: writing a rank-2 Sym tag to a rank-4 tensor would be a
 // structural mismatch. The user can call assume_minor_major /
 // assume_major explicitly if they want a sym subspace on a rank-4
 // input; the PD/PSD algebra-manager implication still stands.
@@ -223,11 +223,8 @@ assume_positive_semidefinite(expression_holder<tensor_expression> const &expr) {
 }
 
 // Remove a single algebra assumption. Mirrors scalar_assume.h's
-// remove_assumption. NOTE: this does NOT undo cross-mechanism
-// implications — removing positive_definite{} leaves the
-// {Symmetric, AnyTraceTag} space tag in place, since the user's
-// original belief "A is symmetric" may still stand independently.
-// Use clear_space() separately if the space tag should also go.
+// remove_assumption. A symbol's facts are monotone, so this throws on a
+// symbol and only applies to derived facts on other nodes.
 inline void remove_assumption(expression_holder<tensor_expression> const &expr,
                               tensor_algebra_assumption const &a) {
   expr.data()->tensor_algebra_assumptions().erase(a);

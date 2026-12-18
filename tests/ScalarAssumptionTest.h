@@ -232,7 +232,6 @@ TEST_F(AssumptionFixture, ComposedNegativeSumIsNegative) {
 }
 
 TEST_F(AssumptionFixture, PropagateSqrt) {
-  x.assumption(numsim::cas::nonnegative{});
   auto e = sqrt(x);
   auto a = numsim::cas::propagate_assumptions(e);
   EXPECT_TRUE(a.contains(numsim::cas::nonnegative{}));
@@ -340,7 +339,6 @@ TEST_F(AssumptionFixture, InferExpPositive) {
 }
 
 TEST_F(AssumptionFixture, InferSqrtNonneg) {
-  x.assumption(numsim::cas::nonnegative{});
   auto e = sqrt(x);
   EXPECT_TRUE(numsim::cas::is_nonnegative(e));
 }

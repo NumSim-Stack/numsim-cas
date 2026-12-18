@@ -13,12 +13,24 @@ TEST(MonotoneAssumptions, DomainInferenceRemainsSoundAfterNegativeAssertion) {
   x.assumption(real_tag{});
   auto root = sqrt(x);
   auto power = pow(x, 0.5);
-  EXPECT_FALSE(is_nonnegative(root));
-  EXPECT_FALSE(is_real(power));
+  EXPECT_TRUE(is_nonnegative(root));
+  EXPECT_TRUE(is_real(power));
   x.assumption(negative{});
-  EXPECT_FALSE(is_nonnegative(root));
-  EXPECT_FALSE(is_real(root));
-  EXPECT_FALSE(is_real(power));
+  // earlier proofs stay believed; expressions built afterwards see the fact
+  EXPECT_TRUE(is_nonnegative(root));
+  auto fresh_root = sqrt(x);
+  auto fresh_power = pow(x, 0.5);
+  EXPECT_FALSE(is_nonnegative(fresh_root));
+  EXPECT_FALSE(is_real(fresh_root));
+  EXPECT_FALSE(is_real(fresh_power));
+}
+
+TEST(MonotoneAssumptions, NonnegativeBaseWithRealExponentIsReal) {
+  auto [x, p] = make_scalar_variable("pow_base", "pow_exp");
+  x.assumption(nonnegative{});
+  p.assumption(real_tag{});
+  EXPECT_TRUE(is_real(pow(x, p)));
+  EXPECT_TRUE(is_real(pow(x, 0.5)));
 }
 
 TEST(MonotoneAssumptions, ImproperRotationRejectsDefinitenessInEitherOrder) {
@@ -337,6 +349,137 @@ TEST(MonotoneAssumptions, MovedSymbolsRetainTheirWritePolicy) {
   EXPECT_THROW(moved_A.tensor_algebra_assumptions().clear(),
                invalid_assumption_error);
   EXPECT_THROW(moved_A.clear_space(), invalid_assumption_error);
+}
+
+TEST(MonotoneAssumptions, EpochIsReadAndAdvancedThroughLibraryFunctions) {
+  auto const before = detail::current_assumption_epoch();
+  detail::advance_assumption_epoch();
+  EXPECT_EQ(detail::current_assumption_epoch(), before + 1);
+  auto [x] = make_scalar_variable("epoch_fn_x");
+  x.assumption(positive{});
+  EXPECT_GT(detail::current_assumption_epoch(), before + 1);
+}
+
+TEST(MonotoneAssumptions, ManyTermTensorSumKeepsItsJoinedSpace) {
+  constexpr int n = 64;
+  std::vector<expression_holder<tensor_expression>> terms;
+  for (int i = 0; i < n; ++i) {
+    auto t = make_expression<tensor>("sum_sym_" + std::to_string(i),
+                                     std::size_t{3}, std::size_t{2});
+    t.assumption(Symmetric{});
+    terms.push_back(t);
+  }
+  auto sum = terms.front();
+  for (int i = 1; i < n; ++i)
+    sum = sum + terms[static_cast<std::size_t>(i)];
+  ASSERT_TRUE(is_same<tensor_add>(sum));
+  EXPECT_EQ(sum.get<tensor_add>().size(), static_cast<std::size_t>(n));
+  EXPECT_TRUE(is_symmetric(sum));
+
+  auto general =
+      make_expression<tensor>("sum_general", std::size_t{3}, std::size_t{2});
+  auto mixed = sum + general;
+  EXPECT_FALSE(is_symmetric(mixed));
+}
+
+TEST(MonotoneAssumptions, CopyOfTreeKeepsFactsUntilMutated) {
+  auto [x, y] = make_scalar_variable("copy_x", "copy_y");
+  x.assumption(positive{});
+  y.assumption(positive{});
+  auto sum = x + y;
+  ASSERT_TRUE(is_positive(sum));
+  scalar_add copy(sum.get<scalar_add>());
+  EXPECT_TRUE(copy.assumptions().contains(positive{}));
+  copy.clear_terms();
+  EXPECT_FALSE(copy.assumptions().contains(positive{}));
+
+  tensor_add source(3, 2);
+  source.tensor_algebra_assumptions().insert(positive_definite{});
+  tensor_add tcopy(source);
+  EXPECT_TRUE(tcopy.tensor_algebra_assumptions().contains(positive_definite{}));
+  tcopy.clear_terms();
+  EXPECT_FALSE(
+      tcopy.tensor_algebra_assumptions().contains(positive_definite{}));
+}
+
+namespace monotone_assumption_test {
+template <typename M> void assign(M &to, M const &from) { to = from; }
+template <typename M> void move_assign(M &to, M &&from) {
+  to = std::move(from);
+}
+} // namespace monotone_assumption_test
+
+TEST(MonotoneAssumptions, SelfAssignmentKeepsSymbolFacts) {
+  scalar x{"self_x"};
+  x.assumptions().insert(positive{});
+  auto &m = x.assumptions();
+  EXPECT_NO_THROW(monotone_assumption_test::assign(m, m));
+  EXPECT_NO_THROW(monotone_assumption_test::move_assign(m, std::move(m)));
+  EXPECT_TRUE(m.contains(positive{}));
+  tensor A{"self_A", 3, 2};
+  A.tensor_algebra_assumptions().insert(positive_definite{});
+  auto &t = A.tensor_algebra_assumptions();
+  EXPECT_NO_THROW(monotone_assumption_test::assign(t, t));
+  EXPECT_TRUE(t.contains(positive_definite{}));
+}
+
+TEST(MonotoneAssumptions, SwapOfManagersRequiresEqualFactSets) {
+  scalar a{"swap_a"}, b{"swap_b"};
+  a.assumptions().insert(positive{});
+  b.assumptions().insert(positive{});
+  EXPECT_NO_THROW(std::swap(a.assumptions(), b.assumptions()));
+  EXPECT_TRUE(a.assumptions().contains(positive{}));
+  EXPECT_TRUE(b.assumptions().contains(positive{}));
+  b.assumptions().insert(integer{});
+  EXPECT_THROW(std::swap(a.assumptions(), b.assumptions()),
+               invalid_assumption_error);
+  EXPECT_TRUE(b.assumptions().contains(integer{}));
+  EXPECT_TRUE(b.assumptions().contains(positive{}));
+}
+
+TEST(MonotoneAssumptions, WrapperAssertionRejectsContradiction) {
+  auto [x] = make_scalar_variable("wrapped_x");
+  x.assumption(positive{});
+  auto wrapped = make_expression<tensor_to_scalar_scalar_wrapper>(x);
+  EXPECT_THROW(wrapped.assumption(negative{}), invalid_assumption_error);
+  EXPECT_TRUE(is_positive(x));
+  EXPECT_NO_THROW(wrapped.assumption(integer{}));
+  EXPECT_TRUE(is_integer(x));
+}
+
+TEST(MonotoneAssumptions, RawSetSpaceKeepsYoungAndPartialTraceFacts) {
+  tensor_space young{Young{{{1, 2}, {3}}}, AnyTraceTag{}};
+  auto Y = make_expression<tensor>("raw_young", std::size_t{3}, std::size_t{3});
+  Y.data()->set_space(young);
+  EXPECT_NO_THROW(Y.data()->set_space(young));
+  EXPECT_THROW(Y.data()->set_space({Young{{{1}, {2, 3}}}, AnyTraceTag{}}),
+               invalid_assumption_error);
+  EXPECT_THROW(Y.data()->set_space({Skew{}, AnyTraceTag{}}),
+               invalid_assumption_error);
+  EXPECT_EQ(Y.get().space()->perm, young.perm);
+
+  tensor_space traced{General{}, PartialTraceTag{{{1, 2}}}};
+  auto P = make_expression<tensor>("raw_trace", std::size_t{3}, std::size_t{3});
+  P.data()->set_space(traced);
+  EXPECT_NO_THROW(P.data()->set_space(traced));
+  EXPECT_THROW(P.data()->set_space({General{}, PartialTraceTag{{{1, 3}}}}),
+               invalid_assumption_error);
+  EXPECT_THROW(P.data()->set_space({General{}, DeviatoricTag{}}),
+               invalid_assumption_error);
+  EXPECT_EQ(P.get().space()->trace, traced.trace);
+}
+
+TEST(MonotoneAssumptions, RationalAndIrrationalAreContradictory) {
+  auto holder = make_expression<scalar>("rat_y");
+  holder.data()->assumptions().insert(irrational{});
+  EXPECT_THROW(holder.assumption(rational{}), invalid_assumption_error);
+  EXPECT_THROW(holder.assumption(integer{}), invalid_assumption_error);
+  EXPECT_THROW(holder.assumption(prime{}), invalid_assumption_error);
+  EXPECT_FALSE(holder.data()->assumptions().contains(rational{}));
+  auto [q] = make_scalar_variable("rat_q");
+  q.assumption(rational{});
+  EXPECT_TRUE(detail::contradicting_fact(q.data()->assumptions(),
+                                         numeric_assumption{irrational{}}));
 }
 
 } // namespace numsim::cas

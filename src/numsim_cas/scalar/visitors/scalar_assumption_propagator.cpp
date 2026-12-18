@@ -39,9 +39,9 @@ scalar_assumption_propagator::apply(expr_holder_t const &expr) {
     return m_result;
   }
   expr.template get<scalar_visitable_t>().accept(*this);
-  // Symbol facts belong to the user. Compound facts depend on the leaves
-  // just as in lazy inference, so replace (rather than accumulate) them
-  // and record the epoch that justifies them.
+  // Symbol facts belong to the user. Compound facts are unioned with
+  // earlier ones, as in lazy inference, and stamped with the epoch that
+  // justifies them.
   if (!expr.get().is_symbol())
     expr.data()->assumptions().replace_derived(
         m_result, detail::current_assumption_epoch());
@@ -323,7 +323,11 @@ pow_assumptions(numeric_assumption_manager const &base_a,
     m.insert(nonzero{});
     m.insert(real_tag{});
   }
-  if (base_a.contains(real_tag{}) && is_provably_integer(exponent, exp_a))
+  const bool nonneg_base =
+      base_a.contains(nonnegative{}) || base_a.contains(positive{});
+  if ((base_a.contains(real_tag{}) || nonneg_base) &&
+      exp_a.contains(real_tag{}) &&
+      !(is_provably_negative(base_a) && !is_provably_integer(exponent, exp_a)))
     m.insert(real_tag{});
   return m;
 }
@@ -348,7 +352,7 @@ void scalar_assumption_propagator::operator()(scalar_abs const &v) {
 void scalar_assumption_propagator::operator()(scalar_sqrt const &v) {
   auto ca = apply(v.expr());
   m_result = {};
-  if (!ca.contains(nonnegative{}) && !ca.contains(positive{}))
+  if (is_provably_negative(ca))
     return;
   m_result.insert(nonnegative{});
   m_result.insert(real_tag{});
@@ -778,7 +782,7 @@ public:
   void operator()(scalar_sqrt const &v) override {
     auto const &ca = ensure_assumptions(v.expr());
     m_result = {};
-    if (!ca.contains(nonnegative{}) && !ca.contains(positive{}))
+    if (is_provably_negative(ca))
       return;
     m_result.insert(nonnegative{});
     m_result.insert(real_tag{});

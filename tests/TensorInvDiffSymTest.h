@@ -178,8 +178,8 @@ TEST(TensorInvDiffSym, GeneralRank2InvDiffUnchanged) {
          "path";
 }
 
-// A skew symbol keeps its constraints. A separate general symbol exercises
-// the unconstrained Magnus kernel without withdrawing the skew assertion.
+// A skew symbol keeps its constraints. A distinct, equally named general
+// symbol exercises the unconstrained kernel, so only the kernel can differ.
 TEST(TensorInvDiffSym, SkewAndGeneralSymbolsUseDistinctKernels) {
   auto X = make_expression<tensor>("X", std::size_t{2}, std::size_t{2});
   X.assumption(Skew{});
@@ -187,7 +187,9 @@ TEST(TensorInvDiffSym, SkewAndGeneralSymbolsUseDistinctKernels) {
   ASSERT_TRUE(diff_with_skew.is_valid());
   EXPECT_THROW(X.data()->clear_space(), invalid_assumption_error);
   EXPECT_TRUE(is_skew(X));
-  auto general = make_expression<tensor>("G", std::size_t{2}, std::size_t{2});
+  auto general = make_expression<tensor>("X", std::size_t{2}, std::size_t{2});
+  ASSERT_EQ(X.get().hash_value(), general.get().hash_value());
+  ASSERT_FALSE(is_skew(general));
   auto diff_general = diff(inv(general), general);
   ASSERT_TRUE(diff_general.is_valid());
   EXPECT_NE(diff_with_skew.get().hash_value(), diff_general.get().hash_value());
