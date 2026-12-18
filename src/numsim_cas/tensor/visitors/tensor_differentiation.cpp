@@ -417,20 +417,16 @@ void tensor_differentiation::operator()(tensor_inv const &visitable) {
     // See #250's "Compact form via the projector framework".
     auto T = otimes(invA, sequence{1, 2, 5, 6}, invA, sequence{7, 8, 3, 4});
 
-    // Dispatch on annotation. `is_minor_major` implies `is_minor`
-    // algebraically (MinorMajor ⊃ Minor), but `is_minor()` checks the
-    // perm tag for `Minor` specifically — not `MinorMajor`. Keep the
-    // explicit OR so dispatch survives a future predicate refactor
-    // (e.g. if `is_minor` becomes "exactly Minor"). Same defensive
-    // pattern as the rank-2 sign dispatch above.
-    const bool minor = is_minor(A) || is_minor_major(A);
+    // MinorMajor satisfies both minor and major symmetry. The public
+    // predicates include those implications; check the stronger case
+    // separately to choose its full symmetrizer below.
+    const bool minor = is_minor(A);
     const bool major_full = is_minor_major(A);
     // Major-only (Z_2) — distinct from MinorMajor (D_4) above. A
     // Major-annotated input without Minor goes through the 2-element
     // (id + major-pair-swap) symmetrizer with 1/2 prefactor. Mutually
-    // exclusive with `minor` since perm is a variant; the explicit
-    // `!minor` guard makes that invariant local rather than relying on
-    // tensor_space's variant property a few files away. Closes the Z_2
+    // exclusive with `minor`; the explicit `!minor` guard keeps that
+    // requirement local to the dispatch. Closes the Z_2
     // major parity gap left by #299/#301.
     const bool major_only = !minor && is_major(A);
 

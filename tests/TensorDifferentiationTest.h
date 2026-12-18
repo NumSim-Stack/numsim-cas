@@ -804,15 +804,10 @@ TEST(TensorDiffRank4Inv, AnnotationDispatchProducesDistinctResults) {
   EXPECT_EQ(d_min.get().rank(), 8u);
   EXPECT_EQ(d_maj.get().rank(), 8u);
   EXPECT_EQ(d_mm.get().rank(), 8u);
-  // Predicate tripwire (pass-2 review): the visitor's dispatch uses
-  // `is_minor(A) || is_minor_major(A)` because `is_minor()` checks the
-  // perm tag for `Minor` specifically — not `MinorMajor`. If a future
-  // refactor makes `is_minor` return true for `MinorMajor` inputs, the
-  // OR becomes redundant and this assertion forces a re-review of the
-  // dispatch logic.
-  EXPECT_FALSE(is_minor(C_mm))
-      << "is_minor() is expected to be perm-tag-specific (Minor only). "
-         "If this fires, revisit the OR at tensor_differentiation.cpp:393.";
+  // MinorMajor retains both weaker symmetry facts. The visitor uses
+  // is_minor_major() separately to select the full 8-term kernel.
+  EXPECT_TRUE(is_minor(C_mm));
+  EXPECT_TRUE(is_major(C_mm));
 
   EXPECT_NE(d_gen.get().hash_value(), d_min.get().hash_value())
       << "General Magnus and Minor-symmetrized kernels must differ.\n"
