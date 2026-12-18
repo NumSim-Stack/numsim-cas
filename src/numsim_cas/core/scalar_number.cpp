@@ -463,13 +463,17 @@ bool operator==(scalar_number const &a, scalar_number const &b) {
         a.v_, b.v_);
   }
 
-  // Cross-rank comparison: promote to common type
+  // Cross-rank comparison: preserve exact real values
   return std::visit(
       [](auto const &x, auto const &y) -> bool {
         using X = std::decay_t<decltype(x)>;
         using Y = std::decay_t<decltype(y)>;
-        if constexpr (is_cplx_v<X> || is_cplx_v<Y>) {
-          return to_complex(x) == to_complex(y);
+        if constexpr (is_cplx_v<X> && is_cplx_v<Y>) {
+          return x == y;
+        } else if constexpr (is_cplx_v<X>) {
+          return x.imag() == 0.0 && scalar_number(x.real()) == scalar_number(y);
+        } else if constexpr (is_cplx_v<Y>) {
+          return y.imag() == 0.0 && scalar_number(x) == scalar_number(y.real());
         } else if constexpr (std::is_same_v<X, double> &&
                              std::is_same_v<Y, double>) {
           return x == y;
@@ -538,12 +542,20 @@ bool numeric_less(scalar_number const &a, scalar_number const &b) {
       [](auto const &x, auto const &y) -> bool {
         using X = std::decay_t<decltype(x)>;
         using Y = std::decay_t<decltype(y)>;
-        if constexpr (is_cplx_v<X> || is_cplx_v<Y>) {
-          auto cx = to_complex(x);
-          auto cy = to_complex(y);
-          if (cx.real() != cy.real())
-            return cx.real() < cy.real();
-          return cx.imag() < cy.imag();
+        if constexpr (is_cplx_v<X> && is_cplx_v<Y>) {
+          if (x.real() != y.real())
+            return x.real() < y.real();
+          return x.imag() < y.imag();
+        } else if constexpr (is_cplx_v<X>) {
+          const scalar_number real(x.real()), other(y);
+          if (real != other)
+            return numeric_less(real, other);
+          return x.imag() < 0.0;
+        } else if constexpr (is_cplx_v<Y>) {
+          const scalar_number real(y.real()), other(x);
+          if (other != real)
+            return numeric_less(other, real);
+          return 0.0 < y.imag();
         } else if constexpr (std::is_same_v<X, double> &&
                              std::is_same_v<Y, double>) {
           return x < y;

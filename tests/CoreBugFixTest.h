@@ -2035,6 +2035,69 @@ TEST(ScalarNumberExactness, CrossRepresentationEqualityIsTransitive) {
   EXPECT_FALSE(big_a == big_b);
 }
 
+// A complex value must not reconnect real values separated by exact comparison.
+TEST(ScalarNumberExactness, ComplexComparisonsPreserveExactRealValues) {
+  const scalar_number third(rational_t{1, 3});
+  const scalar_number rounded(1.0 / 3.0);
+  const scalar_number complex_third(std::complex<double>{1.0 / 3.0, 0.0});
+  EXPECT_NE(third, complex_third);
+  EXPECT_NE(complex_third, third);
+  EXPECT_EQ(rounded, complex_third);
+  EXPECT_LT(complex_third, third);
+  EXPECT_FALSE(third < complex_third);
+
+  const std::int64_t big = std::int64_t{1} << 62;
+  const scalar_number complex_big(
+      std::complex<double>{static_cast<double>(big), 0.0});
+  EXPECT_EQ(scalar_number(big), complex_big);
+  EXPECT_NE(scalar_number(big + 1), complex_big);
+  EXPECT_LT(complex_big, scalar_number(big + 1));
+  EXPECT_FALSE(scalar_number(big + 1) < complex_big);
+
+  // Imaginary components break ties only when the real components are exact
+  // equals.
+  for (double imag : {-1.0, 1.0}) {
+    const scalar_number z(std::complex<double>{1.0 / 3.0, imag});
+    EXPECT_LT(z, third);
+    EXPECT_FALSE(third < z);
+    EXPECT_NE(z, rounded);
+    EXPECT_EQ(numeric_less(z, rounded), imag < 0.0);
+    EXPECT_EQ(numeric_less(rounded, z), imag > 0.0);
+  }
+
+  const std::vector<scalar_number> values{
+      third,
+      rounded,
+      complex_third,
+      scalar_number(rational_t{6004799503160661LL, 1LL << 54}),
+      scalar_number(big),
+      scalar_number(big + 1),
+      complex_big,
+      scalar_number(rational_t{1, 2}),
+      scalar_number(0.5),
+      scalar_number(std::complex<double>{0.5, 0.0}),
+      scalar_number(std::complex<double>{0.5, -1.0}),
+      scalar_number(std::complex<double>{0.5, 1.0})};
+  auto equivalent = [](auto const &a, auto const &b) {
+    return !(a < b) && !(b < a);
+  };
+  for (auto const &a : values) {
+    for (auto const &b : values) {
+      EXPECT_EQ(a == b, b == a);
+      EXPECT_EQ(a == b, equivalent(a, b));
+      EXPECT_EQ(a < b, numeric_less(a, b));
+      for (auto const &c : values) {
+        if (a == b && b == c)
+          EXPECT_EQ(a, c);
+        if (a < b && b < c)
+          EXPECT_LT(a, c);
+        if (equivalent(a, b) && equivalent(b, c))
+          EXPECT_TRUE(equivalent(a, c));
+      }
+    }
+  }
+}
+
 // Exact spellings of one value stay equal, and equal values stay unordered.
 TEST(ScalarNumberExactness, EqualValuesAcrossSpellingsStayEqual) {
   EXPECT_TRUE(scalar_number(std::int64_t{2}) == scalar_number(2.0));
