@@ -1,62 +1,60 @@
 #ifndef SCALAR_MAKE_CONSTANT_H
 #define SCALAR_MAKE_CONSTANT_H
 
+#include <cstdint>
+#include <limits>
 #include <numsim_cas/core/make_constant.h>
 #include <numsim_cas/core/scalar_number.h>
 #include <numsim_cas/scalar/scalar_expression.h>
 #include <numsim_cas/scalar/scalar_globals.h>
+#include <numsim_cas/scalar/scalar_negative.h>
 
 namespace numsim::cas::detail {
 
-// scalar_number → canonical scalar_expression holder. Shared by the
-// simplifier coefficient-collapse paths (via `scalar_traits::make_constant`)
-// AND by the arithmetic-literal overload below, so both routes produce
-// structurally identical nodes for the same value (#184). Without this
-// the simplifier would build raw `scalar_constant{1}` for sums collapsing
-// to one while the public API returned the `scalar_one` singleton.
+// scalar_number → canonical scalar_expression holder, the one factory every
+// constant goes through. Only exact 0, 1 and -1 become the singletons (a
+// double stays a double); a negative number is the negation of its magnitude.
 inline expression_holder<scalar_expression>
 tag_invoke(make_constant_fn, std::type_identity<scalar_expression>,
            scalar_number const &v) {
-  if (v == scalar_number{0})
+  if (is_exact(v) && v == scalar_number{0})
     return get_scalar_zero();
-  if (v == scalar_number{1})
+  if (is_exact(v) && v == scalar_number{1})
     return get_scalar_one();
-  if (v == scalar_number{-1})
-    return -get_scalar_one();
-  if (numeric_less(v, scalar_number{0})) {
-    return -make_expression<scalar_constant>(-v);
-  }
+  if (is_exact(v) && v == scalar_number{-1})
+    return make_expression<scalar_negative>(get_scalar_one());
+  if (std::holds_alternative<double>(v.raw()) && v == scalar_number{0})
+    return make_expression<scalar_constant>(0.0); // -0.0 too
+  if (numeric_less(v, scalar_number{0}))
+    return make_expression<scalar_negative>(
+        make_expression<scalar_constant>(-v));
   return make_expression<scalar_constant>(v);
 }
 
-// arithmetic -> scalar_constant
+// Integers are held as int64; unsigned values above that range become the
+// nearest double. Negating a scalar_number turns int64 min into the exact
+// double -2^63 instead of overflowing.
 template <class T>
-requires std::is_arithmetic_v<std::remove_cvref_t<T>>
+requires cas_number<T>
 expression_holder<scalar_expression>
 tag_invoke(make_constant_fn, std::type_identity<scalar_expression>, T &&v) {
-  // adapt to your actual scalar number type:
   using V = std::remove_cvref_t<T>;
-  if constexpr (std::is_integral_v<T>) { // NOLINT(bugprone-branch-clone)
-    if (v == 0)
-      return get_scalar_zero();
-    if (v == 1)
-      return get_scalar_one();
-    if (v == -1)
-      return -get_scalar_one();
+  if constexpr (std::is_integral_v<V>) {
+    if constexpr (std::is_unsigned_v<V>) {
+      if (static_cast<std::uintmax_t>(v) >
+          static_cast<std::uintmax_t>(std::numeric_limits<std::int64_t>::max()))
+        return tag_invoke(make_constant_fn{},
+                          std::type_identity<scalar_expression>{},
+                          scalar_number{static_cast<double>(v)});
+    }
+    return tag_invoke(make_constant_fn{},
+                      std::type_identity<scalar_expression>{},
+                      scalar_number{static_cast<std::int64_t>(v)});
   } else {
-    // Floating: treat *exact* 0.0 and 1.0 as special
-    if (v == 0)
-      return get_scalar_zero();
-    if (v == 1)
-      return get_scalar_one();
-    if (v == -1)
-      return -get_scalar_one();
+    return tag_invoke(make_constant_fn{},
+                      std::type_identity<scalar_expression>{},
+                      scalar_number{static_cast<double>(v)});
   }
-  // TODO(#267): std::complex support
-  if (v < 0) {
-    return -make_expression<scalar_constant>(std::abs(static_cast<V>(v)));
-  }
-  return make_expression<scalar_constant>(static_cast<V>(v));
 }
 
 } // namespace numsim::cas::detail

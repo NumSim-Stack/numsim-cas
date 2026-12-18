@@ -54,8 +54,8 @@ n_ary_sub::dispatch(tensor_to_scalar_scalar_wrapper const &rhs) {
     auto &rhs_w = m_rhs.get<tensor_to_scalar_scalar_wrapper>();
     auto merged = existing_w.expr() - rhs_w.expr();
     add.symbol_map().erase(wrappers[0]);
-    auto wrapper =
-        make_expression<tensor_to_scalar_scalar_wrapper>(std::move(merged));
+    auto wrapper = domain_traits<tensor_to_scalar_expression>::from_scalar(
+        std::move(merged));
     auto val = Traits::try_numeric(wrapper);
     if (!val) {
       add.push_back(std::move(wrapper));
@@ -96,12 +96,21 @@ constant_sub::dispatch(tensor_to_scalar_scalar_wrapper const &rhs) {
   auto &lhs_w = m_lhs.get<tensor_to_scalar_scalar_wrapper>();
   auto &rhs_w = m_rhs.get<tensor_to_scalar_scalar_wrapper>();
   auto result = lhs_w.expr() - rhs_w.expr();
-  auto wrapper =
-      make_expression<tensor_to_scalar_scalar_wrapper>(std::move(result));
+  auto wrapper = domain_traits<tensor_to_scalar_expression>::from_scalar(
+      std::move(result));
   auto val = Traits::try_numeric(wrapper);
   if (val && *val == scalar_number{0})
     return Traits::zero();
   return wrapper;
+}
+
+constant_sub::expr_holder_t
+constant_sub::dispatch(tensor_to_scalar_one const &rhs) {
+  using Traits = domain_traits<tensor_to_scalar_expression>;
+  if (Traits::try_numeric(m_lhs))
+    return algo::dispatch(rhs);
+  auto &lhs_w = m_lhs.get<tensor_to_scalar_scalar_wrapper>();
+  return Traits::from_scalar(lhs_w.expr() - get_scalar_one());
 }
 
 sub_base::sub_base(expr_holder_t lhs, expr_holder_t rhs)

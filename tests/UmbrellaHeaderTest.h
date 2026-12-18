@@ -37,6 +37,8 @@ inline std::set<std::string> excluded_headers() {
       "scalar/visitors/scalar_comparison_print_helper.h",
       // Wired to nothing; kept until it is either used or removed.
       "tensor/simplifier/tensor_projector_simplifier.h",
+      // Shared internal product normalization used by implementation files.
+      "core/simplifier/simplifier_product.h",
   };
 }
 

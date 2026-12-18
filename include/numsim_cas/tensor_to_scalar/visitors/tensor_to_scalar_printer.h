@@ -62,11 +62,13 @@ public:
 
   auto apply(expression_holder<tensor_to_scalar_expression> const &expr,
              [[maybe_unused]] Precedence parent_precedence = Precedence::None) {
-    if (expr.is_valid()) {
-      m_parent_precedence = parent_precedence;
-      static_cast<const tensor_to_scalar_visitable_t &>(expr.get())
-          .accept(static_cast<tensor_to_scalar_visitor_const_t &>(*this));
+    if (!expr.is_valid()) {
+      m_out << "<invalid>";
+      return;
     }
+    m_parent_precedence = parent_precedence;
+    static_cast<const tensor_to_scalar_visitable_t &>(expr.get())
+        .accept(static_cast<tensor_to_scalar_visitor_const_t &>(*this));
   }
 
   void operator()(tensor_trace const &visitable) override {
@@ -160,24 +162,9 @@ public:
         return detail::is_scalar_like(e.base);
       });
       m_out << "/";
-      const bool multi = denom.size() > 1;
-      if (multi)
-        m_out << "(";
-      for (std::size_t i = 0; i < denom.size(); ++i) {
-        if (i > 0)
-          m_out << "*";
-        if (denom[i].pos_exponent == scalar_number{1}) {
-          apply(denom[i].base, Precedence::Division_RHS);
-        } else {
-          m_out << "pow(";
-          apply(denom[i].base);
-          m_out << ",";
-          m_out << denom[i].pos_exponent;
-          m_out << ")";
-        }
-      }
-      if (multi)
-        m_out << ")";
+      print_denominator(m_out, denom, [this](auto const &e, Precedence p) {
+        this->apply(e, p);
+      });
     }
 
     end(precedence, parent_precedence);

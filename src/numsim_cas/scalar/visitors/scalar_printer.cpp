@@ -14,15 +14,14 @@ template <typename Stream>
 void scalar_printer<Stream>::apply(
     expression_holder<scalar_expression> const &expr,
     [[maybe_unused]] Precedence parent_precedence) {
-  if (expr.is_valid()) {
-    m_parent_precedence = parent_precedence;
-    static_cast<const scalar_visitable_t &>(expr.get())
-        .accept(static_cast<base_visitor &>(*this));
-    // std::visit([this, parent_precedence](
-    //                auto &&arg) { (*this)(arg, parent_precedence); },
-    //            *expr);
-    m_first_term = false;
+  if (!expr.is_valid()) {
+    m_out << "<invalid>";
+    return;
   }
+  m_parent_precedence = parent_precedence;
+  static_cast<const scalar_visitable_t &>(expr.get())
+      .accept(static_cast<base_visitor &>(*this));
+  m_first_term = false;
 }
 
 template<typename Stream>
@@ -100,24 +99,9 @@ void scalar_printer<Stream>::operator()(scalar_mul const &visitable) {
 
   if (!denom.empty()) {
     m_out << "/";
-    const bool multi = denom.size() > 1;
-    if (multi)
-      m_out << "(";
-    for (std::size_t i = 0; i < denom.size(); ++i) {
-      if (i > 0)
-        m_out << "*";
-      if (denom[i].pos_exponent != scalar_number{1}) {
-        m_out << "pow(";
-        apply(denom[i].base);
-        m_out << ",";
-        m_out << denom[i].pos_exponent;
-        m_out << ")";
-      } else {
-        apply(denom[i].base, Precedence::Division_RHS);
-      }
-    }
-    if (multi)
-      m_out << ")";
+    print_denominator(m_out, denom, [this](auto const &e, Precedence p) {
+      this->apply(e, p);
+    });
   }
   end(precedence, parent_precedence);
 }
@@ -177,6 +161,21 @@ template<typename Stream>
   void scalar_printer<Stream>::operator()(scalar_exp const &visitable/*,
                    [[maybe_unused]] Precedence parent_precedence*/) {
   print_unary("exp", visitable);
+}
+
+template <typename Stream>
+void scalar_printer<Stream>::operator()(scalar_sinh const &visitable) {
+  print_unary("sinh", visitable);
+}
+
+template <typename Stream>
+void scalar_printer<Stream>::operator()(scalar_cosh const &visitable) {
+  print_unary("cosh", visitable);
+}
+
+template <typename Stream>
+void scalar_printer<Stream>::operator()(scalar_tanh const &visitable) {
+  print_unary("tanh", visitable);
 }
 
 template<typename Stream>

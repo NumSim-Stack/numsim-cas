@@ -17,6 +17,10 @@ public:
       : base(std::move(static_cast<base &&>(data))) {}
   tensor_to_scalar_negative(tensor_to_scalar_negative const &data)
       : base(static_cast<base const &>(data)) {}
+  [[nodiscard]] bool like_term_of(expression const &rhs) const override {
+    return negation_like_term_of(*this, rhs);
+  }
+
   tensor_to_scalar_negative() = delete;
   ~tensor_to_scalar_negative() override = default;
   const tensor_to_scalar_negative &

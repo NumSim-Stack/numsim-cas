@@ -42,11 +42,13 @@ public:
 
   auto apply(expression_holder<tensor_to_scalar_expression> const &expr,
              Precedence parent_precedence = Precedence::None) {
-    if (expr.is_valid()) {
-      m_parent_precedence = parent_precedence;
-      static_cast<const tensor_to_scalar_visitable_t &>(expr.get())
-          .accept(static_cast<tensor_to_scalar_visitor_const_t &>(*this));
+    if (!expr.is_valid()) {
+      m_out << "<invalid>";
+      return;
     }
+    m_parent_precedence = parent_precedence;
+    static_cast<const tensor_to_scalar_visitable_t &>(expr.get())
+        .accept(static_cast<tensor_to_scalar_visitor_const_t &>(*this));
   }
 
   void operator()(tensor_trace const &visitable) override {
@@ -86,11 +88,20 @@ public:
       m_out << "\\lambda_{" << idx << "}";
       first = false;
     }
-    m_out << "\\right]";
+    m_out << "\\right]\\left(";
+    apply(visitable.expr());
+    m_out << "\\right)";
   }
 
   void operator()(tensor_to_scalar_negative const &visitable) override {
     constexpr auto precedence{Precedence::Unary};
+    // A power base is wrapped whole: {\left(-x\right)}^{2}.
+    if (m_parent_precedence == Precedence::Unary) {
+      m_out << "\\left(-";
+      apply(visitable.expr(), precedence);
+      m_out << "\\right)";
+      return;
+    }
     m_out << "-";
     apply(visitable.expr(), precedence);
   }
@@ -148,12 +159,12 @@ public:
           m_out << " \\cdot ";
         if (entry.pos_exponent != scalar_number{1}) {
           m_out << "{";
-          apply(entry.base, Precedence::None);
+          apply(entry.base, Precedence::Unary);
           m_out << "}^{";
           m_out << entry.pos_exponent;
           m_out << "}";
         } else {
-          apply(entry.base, Precedence::None);
+          apply(entry.base, Precedence::Unary);
         }
         dfirst = false;
       }

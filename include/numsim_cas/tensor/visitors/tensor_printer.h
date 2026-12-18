@@ -1,7 +1,9 @@
 #ifndef TENSOR_PRINTER_H
 #define TENSOR_PRINTER_H
 
+#include <numsim_cas/core/print_mul_fractions.h>
 #include <numsim_cas/printer_base.h>
+#include <numsim_cas/scalar/scalar_domain_traits.h>
 #include <numsim_cas/scalar/scalar_functions.h>
 #include <numsim_cas/scalar/visitors/scalar_printer.h>
 #include <numsim_cas/tensor/tensor_definitions.h>
@@ -53,12 +55,13 @@ public:
    */
   auto apply(expression_holder<tensor_expression> const &expr,
              [[maybe_unused]] Precedence parent_precedence = Precedence::None) {
-    if (expr.is_valid()) {
-      m_parent_precedence = parent_precedence;
-      static_cast<const tensor_visitable_t &>(expr.get())
-          .accept(static_cast<base_visitor &>(*this));
-      // m_first_term = false;
+    if (!expr.is_valid()) {
+      m_out << "<invalid>";
+      return;
     }
+    m_parent_precedence = parent_precedence;
+    static_cast<const tensor_visitable_t &>(expr.get())
+        .accept(static_cast<base_visitor &>(*this));
   }
 
   /**
@@ -303,11 +306,11 @@ public:
     auto const &indices_temp = visitable.indices();
     if (indices_temp == sequence{2, 1}) {
       m_out << "trans(";
-      apply(visitable.expr(), m_parent_precedence);
+      apply(visitable.expr());
       m_out << ")";
     } else {
       m_out << "permute_indices(";
-      apply(visitable.expr(), m_parent_precedence);
+      apply(visitable.expr());
       m_out << ", ";
       m_out << visitable.indices();
       m_out << ")";
@@ -439,6 +442,16 @@ public:
       }
     }
 
+    // tensor * (product of negative powers)  ->  tensor / product
+    if (auto denom = reciprocal_factors(visitable.expr_lhs()); !denom.empty()) {
+      apply(visitable.expr_rhs(), precedence);
+      m_out << "/";
+      print_denominator(m_out, denom,
+                        [&sp](auto const &e, Precedence p) { sp.apply(e, p); });
+      end(precedence, parent_precedence);
+      return;
+    }
+
     // scalar
     apply(visitable.expr_lhs(), precedence);
     m_out << "*";
@@ -446,6 +459,23 @@ public:
     apply(visitable.expr_rhs(), precedence);
 
     end(precedence, parent_precedence);
+  }
+
+  // The denominator of a product of negative powers only, in print order;
+  // empty for anything else.
+  static std::vector<fraction_entry<expression_holder<scalar_expression>>>
+  reciprocal_factors(expression_holder<scalar_expression> const &s) {
+    auto const mul = is_same_r<scalar_mul>(s);
+    if (!mul || mul->get().coeff().is_valid())
+      return {};
+    auto [num, denom] =
+        partition_mul_fractions<domain_traits<scalar_expression>>(
+            mul->get().symbol_map());
+    if (!num.empty())
+      return {};
+    std::ranges::sort(denom, detail::scalar_pretty_printer{},
+                      [](auto const &e) -> auto const & { return e.base; });
+    return denom;
   }
 
   // void
@@ -528,9 +558,9 @@ public:
 
   void operator()(tensor_pow const &visitable) override {
     m_out << "pow(";
-    apply(visitable.expr_lhs(), m_parent_precedence);
+    apply(visitable.expr_lhs());
     m_out << ",";
-    apply(visitable.expr_rhs(), m_parent_precedence);
+    apply(visitable.expr_rhs());
     m_out << ")";
   }
 
