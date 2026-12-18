@@ -236,7 +236,10 @@ TEST(MonotoneAssumptions, SpaceRefinementPreservesAllPriorConstraints) {
   EXPECT_EQ(detail::current_assumption_epoch(), before);
 
   C.assumption(Minor{});
+  EXPECT_TRUE(is_minor(C));
   C.assumption(Major{});
+  EXPECT_TRUE(is_minor(C));
+  EXPECT_TRUE(is_major(C));
   ASSERT_TRUE(C.get().space());
   EXPECT_TRUE(std::holds_alternative<MinorMajor>(C.get().space()->perm));
   before = detail::current_assumption_epoch();

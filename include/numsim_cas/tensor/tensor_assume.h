@@ -296,14 +296,16 @@ inline bool is_minor(expression_holder<tensor_expression> const &expr) {
   auto const &sp = expr.get().space();
   if (!sp)
     return false;
-  return std::holds_alternative<Minor>(sp->perm);
+  return std::holds_alternative<Minor>(sp->perm) ||
+         std::holds_alternative<MinorMajor>(sp->perm);
 }
 
 inline bool is_major(expression_holder<tensor_expression> const &expr) {
   auto const &sp = expr.get().space();
   if (!sp)
     return false;
-  return std::holds_alternative<Major>(sp->perm);
+  return std::holds_alternative<Major>(sp->perm) ||
+         std::holds_alternative<MinorMajor>(sp->perm);
 }
 
 inline bool is_minor_major(expression_holder<tensor_expression> const &expr) {
