@@ -49,11 +49,18 @@ additional consequences. A structural mutation of a compound's children or
 coefficient must still clear its old derived facts: that mutation changes the
 expression being proved.
 
+Inference requires evidence for domain claims. For example, `sqrt(x)` is
+known real and nonnegative only when `x` is known nonnegative; merely lacking
+a negative assumption does not prove that condition. This matters because
+earlier derived facts are retained as symbols gain assertions.
+
 N-ary maps, factor lists, and coefficients are exposed as read-only views.
 Use `emplace_term`, `erase_term`, `clear_terms`, or `set_terms` to edit a tree;
 use `push_back` or `erase_factor` to edit a factor vector; use `set_coeff`
 for either coefficient. These methods invalidate proofs and caches at the
 time of the edit, including when a caller retained an earlier read-only view.
+`set_terms` copies incoming map entries, including from an rvalue map, so
+references to the caller's map cannot become writable aliases into the tree.
 
 Numeric and tensor-algebra fact sets use atomic bitmasks; inference unions facts
 before publishing its completion epoch. This supports concurrent inference on

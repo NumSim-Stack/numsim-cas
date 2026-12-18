@@ -212,7 +212,9 @@ public:
     invalidate_hash();
   }
   template <typename Map> void set_terms(Map &&terms) {
-    m_symbol_map = std::forward<Map>(terms);
+    // Copy even from rvalues: moving map nodes would transfer any retained
+    // references to their values into this tree and bypass invalidation.
+    m_symbol_map = terms;
     invalidate_hash();
   }
   template <typename Key, typename Value>

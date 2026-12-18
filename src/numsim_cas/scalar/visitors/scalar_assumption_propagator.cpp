@@ -142,6 +142,7 @@ namespace {
 class add_sign_rule {
 public:
   void account(numeric_assumption_manager const &ca) {
+    seen_ = true;
     const bool pos = ca.contains(positive{});
     const bool neg = ca.contains(negative{});
     all_pos_ &= pos;
@@ -154,6 +155,15 @@ public:
 
   // a sum of nonnegatives is positive as soon as one term is
   numeric_assumption_manager result() const {
+    if (!seen_) {
+      numeric_assumption_manager zero;
+      zero.insert(nonnegative{});
+      zero.insert(nonpositive{});
+      zero.insert(real_tag{});
+      zero.insert(integer{});
+      zero.insert(rational{});
+      return zero;
+    }
     const bool sum_pos = all_pos_ || (all_nonneg_ && any_pos_);
     const bool sum_neg = all_neg_ || (all_nonpos_ && any_neg_);
     numeric_assumption_manager m;
@@ -175,6 +185,7 @@ public:
 private:
   bool all_pos_{true}, all_neg_{true}, all_nonneg_{true}, all_nonpos_{true};
   bool any_pos_{false}, any_neg_{false};
+  bool seen_{false};
 };
 } // namespace
 
@@ -312,8 +323,7 @@ pow_assumptions(numeric_assumption_manager const &base_a,
     m.insert(nonzero{});
     m.insert(real_tag{});
   }
-  if (base_a.contains(real_tag{}) && exp_a.contains(real_tag{}) &&
-      !(is_provably_negative(base_a) && !is_provably_integer(exponent, exp_a)))
+  if (base_a.contains(real_tag{}) && is_provably_integer(exponent, exp_a))
     m.insert(real_tag{});
   return m;
 }
@@ -338,7 +348,7 @@ void scalar_assumption_propagator::operator()(scalar_abs const &v) {
 void scalar_assumption_propagator::operator()(scalar_sqrt const &v) {
   auto ca = apply(v.expr());
   m_result = {};
-  if (is_provably_negative(ca))
+  if (!ca.contains(nonnegative{}) && !ca.contains(positive{}))
     return;
   m_result.insert(nonnegative{});
   m_result.insert(real_tag{});
@@ -768,7 +778,7 @@ public:
   void operator()(scalar_sqrt const &v) override {
     auto const &ca = ensure_assumptions(v.expr());
     m_result = {};
-    if (is_provably_negative(ca))
+    if (!ca.contains(nonnegative{}) && !ca.contains(positive{}))
       return;
     m_result.insert(nonnegative{});
     m_result.insert(real_tag{});

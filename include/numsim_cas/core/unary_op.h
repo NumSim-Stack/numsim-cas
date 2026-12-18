@@ -51,7 +51,18 @@ public:
   }
 
   template <typename Operand> void set_expr(Operand &&operand) {
-    m_expr = std::forward<Operand>(operand);
+    expr_holder_t replacement(std::forward<Operand>(operand));
+    if constexpr (requires {
+                    replacement.get().dim();
+                    replacement.get().rank();
+                  }) {
+      if (m_expr.is_valid() && replacement.is_valid() &&
+          (m_expr.get().dim() != replacement.get().dim() ||
+           m_expr.get().rank() != replacement.get().rank()))
+        throw invalid_expression_error(
+            "replacement tensor operand must keep its dimension and rank");
+    }
+    m_expr = std::move(replacement);
     this->m_hash_value = 0;
     this->invalidate_value_hash();
     this->assumptions().reset_derived();

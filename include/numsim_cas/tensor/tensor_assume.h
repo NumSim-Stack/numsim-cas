@@ -181,6 +181,9 @@ assume_proper_rotation(expression_holder<tensor_expression> const &expr) {
 inline void
 assume_improper_rotation(expression_holder<tensor_expression> const &expr) {
   detail::require_symbol(expr.get(), "assume_improper_rotation");
+  if (expr.get().tensor_algebra_assumptions().contains(positive_semidefinite{}))
+    detail::reject_space_contradiction("assume_improper_rotation",
+                                       "positive_semidefinite");
   if (expr.get().tensor_algebra_assumptions().contains(proper_rotation{}))
     detail::reject_space_contradiction("assume_improper_rotation",
                                        "proper_rotation");
@@ -191,6 +194,9 @@ assume_improper_rotation(expression_holder<tensor_expression> const &expr) {
 inline void
 assume_positive_definite(expression_holder<tensor_expression> const &expr) {
   detail::require_symbol(expr.get(), "assume_positive_definite");
+  if (expr.get().tensor_algebra_assumptions().contains(improper_rotation{}))
+    detail::reject_space_contradiction("assume_positive_definite",
+                                       "improper_rotation");
   if (auto const &sp = expr.get().space();
       sp && std::holds_alternative<DeviatoricTag>(sp->trace))
     detail::reject_space_contradiction("assume_positive_definite",
@@ -207,6 +213,9 @@ assume_positive_definite(expression_holder<tensor_expression> const &expr) {
 inline void
 assume_positive_semidefinite(expression_holder<tensor_expression> const &expr) {
   detail::require_symbol(expr.get(), "assume_positive_semidefinite");
+  if (expr.get().tensor_algebra_assumptions().contains(improper_rotation{}))
+    detail::reject_space_contradiction("assume_positive_semidefinite",
+                                       "improper_rotation");
   detail::require_not_skew(expr.get(), "assume_positive_semidefinite");
   detail::set_symmetric_unless_more_specific(expr.data().get());
   auto &a = expr.data()->tensor_algebra_assumptions();

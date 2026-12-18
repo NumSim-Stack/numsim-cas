@@ -8,6 +8,60 @@
 #include <vector>
 
 namespace numsim::cas {
+TEST(MonotoneAssumptions, DomainInferenceRemainsSoundAfterNegativeAssertion) {
+  auto [x] = make_scalar_variable("domain_x");
+  x.assumption(real_tag{});
+  auto root = sqrt(x);
+  auto power = pow(x, 0.5);
+  EXPECT_FALSE(is_nonnegative(root));
+  EXPECT_FALSE(is_real(power));
+  x.assumption(negative{});
+  EXPECT_FALSE(is_nonnegative(root));
+  EXPECT_FALSE(is_real(root));
+  EXPECT_FALSE(is_real(power));
+}
+
+TEST(MonotoneAssumptions, ImproperRotationRejectsDefinitenessInEitherOrder) {
+  auto [a, b, c] = make_tensor_variable(std::tuple{"improper_a", 3, 2},
+                                        std::tuple{"improper_b", 3, 2},
+                                        std::tuple{"improper_c", 3, 2});
+  assume_improper_rotation(a);
+  EXPECT_THROW(a.assumption(positive_definite{}), invalid_assumption_error);
+  EXPECT_THROW(a.assumption(positive_semidefinite{}), invalid_assumption_error);
+  EXPECT_FALSE(is_positive_definite(a));
+  b.assumption(positive_definite{});
+  EXPECT_THROW(assume_improper_rotation(b), invalid_assumption_error);
+  c.assumption(positive_semidefinite{});
+  EXPECT_THROW(assume_improper_rotation(c), invalid_assumption_error);
+}
+
+TEST(MonotoneAssumptions, SetTermsDoesNotTransferWritableAliases) {
+  auto [x, y] = make_scalar_variable("alias_x", "alias_y");
+  auto sum = make_expression<scalar_add>();
+  auto terms = sum.get<scalar_add>().symbol_map();
+  terms.emplace(x, x);
+  auto &alias = terms.begin()->second;
+  sum.get<scalar_add>().set_terms(std::move(terms));
+  alias = y;
+  EXPECT_EQ(sum.get<scalar_add>().symbol_map().begin()->second, x);
+}
+
+TEST(MonotoneAssumptions, UnaryTensorEditPreservesShape) {
+  auto [a, v] = make_tensor_variable(std::tuple{"shape_a", 3, 2},
+                                     std::tuple{"shape_v", 3, 1});
+  auto inverse = make_expression<tensor_inv>(a);
+  EXPECT_THROW(inverse.get<tensor_inv>().set_expr(v), invalid_expression_error);
+  EXPECT_EQ(inverse.get<tensor_inv>().expr(), a);
+}
+
+TEST(MonotoneAssumptions, EmptySumHasNoStrictSign) {
+  auto sum = make_expression<scalar_add>();
+  EXPECT_FALSE(is_positive(sum));
+  EXPECT_FALSE(is_negative(sum));
+  EXPECT_FALSE(is_nonzero(sum));
+  EXPECT_TRUE(is_nonnegative(sum));
+}
+
 static_assert(std::is_const_v<std::remove_reference_t<
                   decltype(std::declval<scalar_add &>().symbol_map())>>);
 static_assert(std::is_const_v<std::remove_reference_t<
