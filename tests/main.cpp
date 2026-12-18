@@ -43,6 +43,7 @@
 #include "TensorToScalarMulOperatorTest.h"
 #include "TensorToScalarPrinterTest.h"
 #include "TensorToScalarSubstitutionTest.h"
+#include "UmbrellaHeaderTest.h"
 #include "ValueHashTest.h"
 #include "gtest/gtest.h"
 
