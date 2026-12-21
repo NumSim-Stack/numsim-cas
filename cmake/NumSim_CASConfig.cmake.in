@@ -2,7 +2,7 @@
 
 include(CMakeFindDependencyMacro)
 
-# NumSim_CAS is built against tmech b3d4adf1ec34aa3608f6aecac89604b2233d1748.
+# NumSim_CAS is built against tmech 16cd75b9e0337c0158db259b9469fbb77c996c1a.
 # Consumer-provided tmech must contain that commit's shared spectral APIs
 # (decompose_ascending, isotropic_scalar_derivative, confluent_divided_difference).
 # find_dependency cannot enforce a Git commit floor. Older versions can also

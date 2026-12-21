@@ -54,14 +54,9 @@ higher-order divided differences use a clustered Taylor expansion to avoid
 cancellation; coincident points retain their analytic derivative limits. No
 expression-graph pattern matching is used.
 
-The numerical routines were transferred to tmech under BSD-3-Clause with the
-explicit authorization of copyright owner Peter Lenz and attribution there.
-This does not relicense the remaining CAS symbolic implementation, adapters or
-cache: the repository's existing GPL-3.0-only / commercial licensing remains.
-
 During coordinated development, configure with
 `-DFETCHCONTENT_SOURCE_DIR_TMECH=/path/to/tmech`. The production dependency pin
-is `b3d4adf1ec34aa3608f6aecac89604b2233d1748`, which provides these APIs. A local override does
+is `16cd75b9e0337c0158db259b9469fbb77c996c1a`, which provides these APIs. A local override does
 not validate fetching the final pinned dependency or replace public CI.
 
 Existing regression tests cover diagonal and non-diagonal values, coincident
