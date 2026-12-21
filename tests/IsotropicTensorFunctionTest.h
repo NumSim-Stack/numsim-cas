@@ -71,7 +71,7 @@ TEST(IsotropicFn, DerivativeOrderRemainsExplicitAndUnboundedSymbolically) {
   EXPECT_EQ(to_string(diff(log(A), A)), "log_derivative<1>(A)");
   EXPECT_NE(to_latex(diff(log(A), A)), to_latex(log(A)));
   EXPECT_THROW(
-      make_expression<tensor_isotropic_function>(
+      (void)make_expression<tensor_isotropic_function>(
           A, isotropic_kind::log, std::numeric_limits<std::size_t>::max()),
       invalid_expression_error);
 }
