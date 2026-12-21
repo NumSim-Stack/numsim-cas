@@ -379,30 +379,31 @@ template <std::size_t Dim> void shared_runtime_equivalence() {
       auto expression = kind == isotropic_kind::log   ? log(A)
                         : kind == isotropic_kind::exp ? exp(A)
                                                       : sqrt(A);
-      auto numerical_kind = iso_detail::numerical_kind(kind);
-      Matrix expected;
-      for (std::size_t i = 0; i < Dim; ++i)
-        expected +=
-            tmech::isotropic_scalar_derivative(numerical_kind,
-                                               direct.eigenvalues[i], 0) *
-            tmech::otimes(direct.eigenvectors[i], direct.eigenvectors[i]);
-      EXPECT_TRUE(tmech::almost_equal(as_t<Dim, 2>(*ev.apply(expression)),
-                                      expected, 1e-12));
-      // A repeated index and an unsorted index list exercise the symbolic
-      // node's eigenpair ordering without changing its stored indices.
-      std::vector<std::size_t> indices{Dim - 1, 0, 0, 1};
-      std::vector<double> points;
-      for (auto index : indices)
-        points.push_back(direct.eigenvalues[index]);
-      auto dd = make_expression<tensor_to_scalar_divided_difference>(A, kind,
-                                                                     indices);
-      EXPECT_DOUBLE_EQ(scalar_ev.apply(dd), tmech::confluent_divided_difference(
-                                                numerical_kind, points));
-      auto fifth = make_expression<tensor_to_scalar_divided_difference>(
-          A, kind, std::vector<std::size_t>(6, 0));
-      EXPECT_DOUBLE_EQ(scalar_ev.apply(fifth),
-                       tmech::confluent_derivative(numerical_kind,
-                                                   direct.eigenvalues[0], 5));
+      iso_detail::with_numerical_function(kind, [&](auto function) {
+        Matrix expected;
+        for (std::size_t i = 0; i < Dim; ++i)
+          expected +=
+              tmech::isotropic_scalar_derivative(function,
+                                                 direct.eigenvalues[i], 0) *
+              tmech::otimes(direct.eigenvectors[i], direct.eigenvectors[i]);
+        EXPECT_TRUE(tmech::almost_equal(as_t<Dim, 2>(*ev.apply(expression)),
+                                        expected, 1e-12));
+        // A repeated index and an unsorted index list exercise the symbolic
+        // node's eigenpair ordering without changing its stored indices.
+        std::vector<std::size_t> indices{Dim - 1, 0, 0, 1};
+        std::vector<double> points;
+        for (auto index : indices)
+          points.push_back(direct.eigenvalues[index]);
+        auto dd = make_expression<tensor_to_scalar_divided_difference>(A, kind,
+                                                                       indices);
+        EXPECT_DOUBLE_EQ(scalar_ev.apply(dd),
+                         tmech::confluent_divided_difference(function, points));
+        auto fifth = make_expression<tensor_to_scalar_divided_difference>(
+            A, kind, std::vector<std::size_t>(6, 0));
+        EXPECT_DOUBLE_EQ(
+            scalar_ev.apply(fifth),
+            tmech::confluent_derivative(function, direct.eigenvalues[0], 5));
+      });
     }
   }
 }
@@ -459,6 +460,32 @@ TEST(IsotropicFn, ExpAndSqrtTangentsAcrossSpectralMultiplicities) {
           << "gap=" << gap << " kind=" << static_cast<int>(kind);
     }
   }
+}
+
+// Closed-form checks independently constrain dispatch, derivative order and the
+// factorial normalization at a confluent point, including higher orders.
+TEST(IsotropicFn, ScalarFunctionDispatchMatchesClosedForms) {
+  struct Case {
+    isotropic_kind kind;
+    double value, first, second, fifth;
+  };
+  for (auto const &test :
+       {Case{isotropic_kind::log, std::log(4.0), 0.25, -0.0625, 24.0 / 1024.0},
+        Case{isotropic_kind::exp, std::exp(4.0), std::exp(4.0), std::exp(4.0),
+             std::exp(4.0)},
+        Case{isotropic_kind::sqrt, 2.0, 0.25, -1.0 / 32.0, 105.0 / 16384.0}}) {
+    EXPECT_DOUBLE_EQ(iso_detail::apply_f(test.kind, 4.0), test.value);
+    EXPECT_DOUBLE_EQ(iso_detail::apply_fderiv(test.kind, 4.0, 1), test.first);
+    EXPECT_DOUBLE_EQ(iso_detail::apply_fderiv(test.kind, 4.0, 2), test.second);
+    EXPECT_DOUBLE_EQ(iso_detail::apply_fderiv(test.kind, 4.0, 5), test.fifth);
+    EXPECT_DOUBLE_EQ(
+        iso_detail::confluent_dd(test.kind, std::vector<double>(6, 4.0)),
+        test.fifth / 120.0);
+  }
+  EXPECT_TRUE(std::isnan(iso_detail::apply_f(isotropic_kind::log, -1.0)));
+  EXPECT_TRUE(std::isnan(iso_detail::apply_f(isotropic_kind::sqrt, -1.0)));
+  EXPECT_THROW(iso_detail::apply_f(static_cast<isotropic_kind>(99), 4.0),
+               evaluation_error);
 }
 
 TEST(IsotropicFn, InvalidSharedDividedDifferenceUsesCasEvaluationError) {

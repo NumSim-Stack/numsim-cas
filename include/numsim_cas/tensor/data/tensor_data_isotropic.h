@@ -16,26 +16,32 @@ namespace numsim::cas {
 
 namespace iso_detail {
 
-// Keep the symbolic enum independent of the numerical library's API.
-inline tmech::isotropic_function_kind numerical_kind(isotropic_kind kind) {
+// Keep the symbolic enum independent of the numerical library's API. Dispatch
+// to the established scalar functors rather than duplicating their derivatives.
+template <typename Function>
+decltype(auto) with_numerical_function(isotropic_kind kind, Function &&apply) {
   switch (kind) {
   case isotropic_kind::log:
-    return tmech::isotropic_function_kind::log;
+    return std::forward<Function>(apply)(tmech::isotropic_log{});
   case isotropic_kind::exp:
-    return tmech::isotropic_function_kind::exp;
+    return std::forward<Function>(apply)(tmech::isotropic_exp{});
   case isotropic_kind::sqrt:
-    return tmech::isotropic_function_kind::sqrt;
+    return std::forward<Function>(apply)(tmech::isotropic_sqrt{});
   }
   throw evaluation_error("unknown isotropic function");
 }
 
 template <typename V> V apply_f(isotropic_kind kind, V x) {
-  return tmech::isotropic_scalar_derivative(numerical_kind(kind), x, 0);
+  return with_numerical_function(kind, [&](auto function) {
+    return tmech::isotropic_scalar_derivative(function, x, 0);
+  });
 }
 
 template <typename V>
 V apply_fderiv(isotropic_kind kind, V x, std::size_t order) {
-  return tmech::isotropic_scalar_derivative(numerical_kind(kind), x, order);
+  return with_numerical_function(kind, [&](auto function) {
+    return tmech::isotropic_scalar_derivative(function, x, order);
+  });
 }
 
 template <typename V>
@@ -43,8 +49,9 @@ V confluent_dd(isotropic_kind kind, std::vector<V> points) {
   if (points.empty())
     throw evaluation_error("a divided difference needs at least one point");
   try {
-    return tmech::confluent_divided_difference(numerical_kind(kind),
-                                               std::move(points));
+    return with_numerical_function(kind, [&](auto function) {
+      return tmech::confluent_divided_difference(function, std::move(points));
+    });
   } catch (std::invalid_argument const &error) {
     throw evaluation_error(error.what());
   }
