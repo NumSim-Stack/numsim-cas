@@ -48,8 +48,11 @@ Codegen emits native tmech isotropic calls for primal tensor functions. Symbolic
 derivatives retain their divided-difference/projector expressions and use the
 function-object numerical helpers. Native tensor `derivative()` and
 `second_derivative()` lowering is deferred: it requires explicit derivative
-semantics in the IR, and the native tensor methods use a different near-repeat
-regularization policy. No expression-graph pattern matching is used.
+semantics in the IR. Native tensor methods and the shared low-order divided
+differences use the same stable kernels near repeated eigenvalues. Built-in
+higher-order divided differences use a clustered Taylor expansion to avoid
+cancellation; coincident points retain their analytic derivative limits. No
+expression-graph pattern matching is used.
 
 The numerical routines were transferred to tmech under BSD-3-Clause with the
 explicit authorization of copyright owner Peter Lenz and attribution there.
@@ -58,7 +61,7 @@ cache: the repository's existing GPL-3.0-only / commercial licensing remains.
 
 During coordinated development, configure with
 `-DFETCHCONTENT_SOURCE_DIR_TMECH=/path/to/tmech`. The production dependency pin
-is `2db36806670d6c9554bf4714d300ec3b39b22435`, which provides these APIs. A local override does
+is `b3d4adf1ec34aa3608f6aecac89604b2233d1748`, which provides these APIs. A local override does
 not validate fetching the final pinned dependency or replace public CI.
 
 Existing regression tests cover diagonal and non-diagonal values, coincident

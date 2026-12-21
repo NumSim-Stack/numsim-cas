@@ -111,7 +111,7 @@ Without `CMAKE_BUILD_TYPE` a top-level build is `Release`.
 
 ### Consuming an installed package
 
-The build uses tmech commit `2db36806670d6c9554bf4714d300ec3b39b22435`. An installed
+The build uses tmech commit `b3d4adf1ec34aa3608f6aecac89604b2233d1748`. An installed
 `find_package(NumSim_CAS)` resolves tmech via `find_dependency(tmech)` from the
 consumer's environment. **Provide that commit or a descendant containing the
 shared spectral APIs** (`decompose_ascending`, `isotropic_scalar_derivative`, and

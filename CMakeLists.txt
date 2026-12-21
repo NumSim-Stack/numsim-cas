@@ -49,7 +49,7 @@ option(NUMSIM_CAS_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanit
 numsim_dependency(tmech
   TARGET tmech::tmech
   GIT_REPOSITORY https://github.com/petlenz/tmech.git
-  GIT_TAG 2db36806670d6c9554bf4714d300ec3b39b22435 # shared spectral runtime
+  GIT_TAG b3d4adf1ec34aa3608f6aecac89604b2233d1748 # shared spectral runtime
   NO_FIND_PACKAGE
   OPTIONS TMECH_BUILD_TESTS=OFF TMECH_BUILD_EXAMPLES=OFF TMECH_BUILD_BENCHMARK=OFF)
 
