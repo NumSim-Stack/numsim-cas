@@ -390,6 +390,8 @@ public:
   }
 
   void operator()(tensor_isotropic_function const &visitable) override {
+    if (visitable.derivative_order() != 0)
+      m_out << "D^{" << visitable.derivative_order() << "}";
     m_out << "\\" << name(visitable.kind()) << "\\left(";
     apply(visitable.expr(), Precedence::None);
     m_out << "\\right)";

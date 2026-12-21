@@ -44,19 +44,27 @@ inputs cannot share a decomposition through a hash collision. The wrappers keep
 evaluating the symmetric part, and cache replacement does not alter symbolic
 expression identity, printing or differentiation.
 
-Codegen emits native tmech isotropic calls for primal tensor functions. Symbolic
-derivatives retain their divided-difference/projector expressions and use the
-function-object numerical helpers. Native tensor `derivative()` and
-`second_derivative()` lowering is deferred: it requires explicit derivative
-semantics in the IR. Native tensor methods and the shared low-order divided
-differences use the same stable kernels near repeated eigenvalues. Built-in
-higher-order divided differences use a clustered Taylor expansion to avoid
-cancellation; coincident points retain their analytic derivative limits. No
-expression-graph pattern matching is used.
+The `tensor_isotropic_function` node stores `derivative_order()` (zero for
+values) and has rank `2 + 2 * order`. Differentiation advances the order and
+contracts its last direction pair with the operand derivative. Rebuilding,
+substitution and printing preserve that order. Symbolic differentiation has no
+fixed order limit; numerical CAS evaluation supports ranks through eight
+(derivatives through order three), matching its existing tensor-data limit.
+
+Evaluation maps the symbolic kind to tmech's existing
+`isotropic_tensor_function` and calls `derivative<N>()`. Value and all derivative
+orders reuse the cached decomposition of `sym(A)`. Explicit
+`isotropic_tangent` and divided-difference nodes remain available and retain
+their differentiation and shared scalar numerical helpers. Codegen preserves
+the derivative order in its IR and emits the same native wrapper calls.
+Native tensor methods and shared divided differences use the same stable
+kernels near repeated eigenvalues. Built-in higher-order divided differences
+use a clustered Taylor expansion to avoid cancellation; coincident points
+retain their analytic derivative limits.
 
 During coordinated development, configure with
 `-DFETCHCONTENT_SOURCE_DIR_TMECH=/path/to/tmech`. The production dependency pin
-is `16cd75b9e0337c0158db259b9469fbb77c996c1a`, which provides these APIs. A local override does
+is `ca68976020fe6d28a9f653688d277039bd50bfea`, which provides these APIs. A local override does
 not validate fetching the final pinned dependency or replace public CI.
 
 Existing regression tests cover diagonal and non-diagonal values, coincident

@@ -7,14 +7,17 @@
 #include <memory>
 
 #include <numsim_cas/core/diff.h>
+#include <numsim_cas/core/substitute.h>
 #include <numsim_cas/eigen_decomposition.h>
 #include <numsim_cas/tensor/tensor_definitions.h>
 #include <numsim_cas/tensor/tensor_diff.h>
 #include <numsim_cas/tensor/tensor_functions.h>
 #include <numsim_cas/tensor/tensor_isotropic_functions.h>
+#include <numsim_cas/tensor/tensor_latex_io.h>
 #include <numsim_cas/tensor/tensor_operators.h>
 #include <numsim_cas/tensor/tensor_std.h>
 #include <numsim_cas/tensor/visitors/tensor_evaluator.h>
+#include <numsim_cas/tensor/visitors/tensor_substitution.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_diff.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_divided_difference.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_functions.h>
@@ -41,6 +44,68 @@ auto const &as_t(tensor_data_base<double> const &d) {
 }
 
 } // namespace isofn_detail
+
+TEST(IsotropicFn, DerivativeOrderRemainsExplicitAndUnboundedSymbolically) {
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto expression = log(A);
+  for (std::size_t order = 0; order <= 5; ++order) {
+    ASSERT_TRUE(is_same<tensor_isotropic_function>(expression));
+    auto const &node = expression.get<tensor_isotropic_function>();
+    EXPECT_EQ(node.derivative_order(), order);
+    EXPECT_EQ(node.rank(), 2 + 2 * order);
+    EXPECT_EQ(node.expr(), A);
+    auto rebuilt = substitute(expression, A, B);
+    EXPECT_EQ(rebuilt.get<tensor_isotropic_function>().derivative_order(),
+              order);
+    EXPECT_EQ(rebuilt.get<tensor_isotropic_function>().expr(), B);
+    EXPECT_EQ(rebuilt.get().rank(), node.rank());
+    EXPECT_EQ(expression, make_expression<tensor_isotropic_function>(
+                              A, isotropic_kind::log, order));
+    EXPECT_NE(expression, make_expression<tensor_isotropic_function>(
+                              A, isotropic_kind::exp, order));
+    EXPECT_NE(expression, make_expression<tensor_isotropic_function>(
+                              A, isotropic_kind::log, order + 1));
+    expression = diff(expression, A);
+  }
+  EXPECT_EQ(to_string(diff(log(A), A)), "log_derivative<1>(A)");
+  EXPECT_NE(to_latex(diff(log(A), A)), to_latex(log(A)));
+  EXPECT_THROW(
+      make_expression<tensor_isotropic_function>(
+          A, isotropic_kind::log, std::numeric_limits<std::size_t>::max()),
+      invalid_expression_error);
+}
+
+TEST(IsotropicFn, ScalarChainRuleThroughSecondOrder) {
+  using namespace isofn_detail;
+  auto A = make_expression<tensor>("chain_A", 3, 2);
+  auto s = make_expression<scalar>("chain_s");
+  auto expression = log(A * s);
+  auto first = diff(expression, s);
+  auto second = diff(first, s);
+  tensor_evaluator<double> ev;
+  ev.set(A, data_from(T2{4.0, 0.3, 0.1, 0.3, 3.0, 0.0, 0.1, 0.0, 2.0}));
+  ev.set_scalar(s, 2.0);
+  auto identity = tmech::eval(tmech::eye<double, 3, 2>());
+  EXPECT_TRUE(tmech::almost_equal(as_t<3, 2>(*ev.apply(first)),
+                                  tmech::eval(identity * 0.5), 1e-11));
+  EXPECT_TRUE(tmech::almost_equal(as_t<3, 2>(*ev.apply(second)),
+                                  tmech::eval(identity * -0.25), 1e-11));
+}
+
+TEST(IsotropicFn, ExplicitDividedDifferenceTangentRemainsAvailable) {
+  using namespace isofn_detail;
+  auto A = make_expression<tensor>("explicit_A", 3, 2);
+  tensor_evaluator<double> ev;
+  ev.set(A, data_from(T2{2.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 5.0}));
+  for (auto kind :
+       {isotropic_kind::log, isotropic_kind::exp, isotropic_kind::sqrt}) {
+    auto native = make_expression<tensor_isotropic_function>(A, kind, 1);
+    EXPECT_TRUE(tmech::almost_equal(
+        as_t<3, 4>(*ev.apply(native)),
+        as_t<3, 4>(*ev.apply(isotropic_tangent(A, kind))), 1e-11));
+  }
+}
 
 // ─── Value: diagonal exact ─────────────────────────────────────────────
 TEST(IsotropicFn, DiagonalValues) {
@@ -246,12 +311,9 @@ TEST(IsotropicFn, SecondDerivativeViaTraceLog) {
 }
 
 // ─── Third-order differentiation: d³(trace log A)/dA³ ──────────────────
-// One level deeper than the second-derivative test: differentiating the
-// divided-difference tangent AGAIN pushes every [f;λ…] up to a triple-point
-// divided difference. d³g/dA³ is rank-6; contracting with H gives the
-// directional derivative of d²g/dA², checked against its central FD. That an
-// arbitrary order builds and evaluates (no not_implemented) is the payoff of
-// the symbolic-tangent / divided-difference rework.
+// The compact native third derivative also composes through trace and the
+// generic product rule. Contract with H and compare to central differences
+// of the second derivative.
 TEST(IsotropicFn, ThirdDerivativeViaTraceLog) {
   using namespace isofn_detail;
   tensor_evaluator<double> ev;
@@ -486,6 +548,19 @@ TEST(IsotropicFn, ScalarFunctionDispatchMatchesClosedForms) {
   EXPECT_TRUE(std::isnan(iso_detail::apply_f(isotropic_kind::sqrt, -1.0)));
   EXPECT_THROW(iso_detail::apply_f(static_cast<isotropic_kind>(99), 4.0),
                evaluation_error);
+}
+
+TEST(IsotropicFn, NativeNumericalErrorsUseCasEvaluationError) {
+  EXPECT_THROW(
+      iso_detail::with_numerical_function(
+          isotropic_kind::log,
+          [](auto function) {
+            tmech::eigen_decomposition_result<double, 2> pairs{};
+            pairs.eigenvalues = {std::numeric_limits<double>::infinity(), 2.};
+            auto native = tmech::isotropic_tensor_function(pairs, function);
+            return native.template derivative<3>();
+          }),
+      evaluation_error);
 }
 
 TEST(IsotropicFn, InvalidSharedDividedDifferenceUsesCasEvaluationError) {

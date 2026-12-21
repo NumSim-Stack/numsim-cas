@@ -339,18 +339,23 @@ void tensor_differentiation::operator()(
       "tensor_differentiation: d/dA of an eigenvector is not yet implemented");
 }
 
-// d(f(B))/dX = (∂f/∂B) : (dB/dX). ∂f/∂B is the SYMBOLIC Daleckii–Krein
-// tangent (divided-difference + eigenprojection nodes); chain it with dB/dX
-// over the B indices. Because the tangent is symbolic, differentiating the
-// result again gives d²f/dA² for free (generic chain rule).
+// Chain the next Frechet derivative with dB over its final direction pair.
 void tensor_differentiation::operator()(
     tensor_isotropic_function const &visitable) {
   auto dB = diff(visitable.expr(), m_arg);
   if (!dB.is_valid() || is_same<tensor_zero>(dB))
     return;
-  auto tangent = isotropic_tangent(visitable.expr(), visitable.kind());
-  m_result = inner_product(std::move(tangent), sequence{3, 4}, std::move(dB),
-                           sequence{1, 2});
+  auto tangent = make_expression<tensor_isotropic_function>(
+      visitable.expr(), visitable.kind(), visitable.derivative_order() + 1);
+  if (visitable.expr() == m_arg &&
+      (!m_arg.get().space() ||
+       classify_space(*m_arg.get().space()) == ProjKind::Sym)) {
+    m_result = std::move(tangent);
+    return;
+  }
+  const auto rank = tangent.get().rank();
+  m_result = inner_product(std::move(tangent), sequence{rank - 1, rank},
+                           std::move(dB), sequence{1, 2});
 }
 
 void tensor_differentiation::operator()(tensor_inv const &visitable) {

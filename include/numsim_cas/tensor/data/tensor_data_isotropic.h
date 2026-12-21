@@ -20,13 +20,17 @@ namespace iso_detail {
 // to the established scalar functors rather than duplicating their derivatives.
 template <typename Function>
 decltype(auto) with_numerical_function(isotropic_kind kind, Function &&apply) {
-  switch (kind) {
-  case isotropic_kind::log:
-    return std::forward<Function>(apply)(tmech::isotropic_log{});
-  case isotropic_kind::exp:
-    return std::forward<Function>(apply)(tmech::isotropic_exp{});
-  case isotropic_kind::sqrt:
-    return std::forward<Function>(apply)(tmech::isotropic_sqrt{});
+  try {
+    switch (kind) {
+    case isotropic_kind::log:
+      return std::forward<Function>(apply)(tmech::isotropic_log{});
+    case isotropic_kind::exp:
+      return std::forward<Function>(apply)(tmech::isotropic_exp{});
+    case isotropic_kind::sqrt:
+      return std::forward<Function>(apply)(tmech::isotropic_sqrt{});
+    }
+  } catch (std::invalid_argument const &error) {
+    throw evaluation_error(error.what());
   }
   throw evaluation_error("unknown isotropic function");
 }
@@ -48,19 +52,15 @@ template <typename V>
 V confluent_dd(isotropic_kind kind, std::vector<V> points) {
   if (points.empty())
     throw evaluation_error("a divided difference needs at least one point");
-  try {
-    return with_numerical_function(kind, [&](auto function) {
-      return tmech::confluent_divided_difference(function, std::move(points));
-    });
-  } catch (std::invalid_argument const &error) {
-    throw evaluation_error(error.what());
-  }
+  return with_numerical_function(kind, [&](auto function) {
+    return tmech::confluent_divided_difference(function, std::move(points));
+  });
 }
 
 } // namespace iso_detail
 
-// f(A) = Σ_i f(λ_i) E_i for a symmetric rank-2 tensor (#227). Basis-invariant,
-// so robust at coincident eigenvalues.
+// Dispatch on the output rank. Every order reads the same cached eigenpairs
+// as explicit eigenvalue, projector and divided-difference expressions.
 template <typename ValueType>
 class tensor_data_isotropic_value_wrapper final
     : public tensor_data_eval_up_unary<
@@ -72,18 +72,26 @@ public:
       : m_result(result), m_input(input), m_kind(kind) {}
 
   template <std::size_t Dim, std::size_t Rank> void evaluate_imp() {
-    if constexpr (Rank == 2 && (Dim == 2 || Dim == 3)) {
-      using Tensor = tensor_data<ValueType, Dim, Rank>;
-      auto const &in = static_cast<const Tensor &>(m_input).data();
-      auto const &d = spectral::cached_decompose<ValueType, Dim>(in);
-      tmech::tensor<ValueType, Dim, 2> out;
-      for (std::size_t i = 0; i < Dim; ++i)
-        out += iso_detail::apply_f(m_kind, d.eigenvalues[i]) *
-               tmech::otimes(d.eigenvectors[i], d.eigenvectors[i]);
-      static_cast<Tensor &>(m_result).data() = out;
+    if constexpr (Rank % 2 == 0 && (Dim == 2 || Dim == 3)) {
+      if (m_input.rank() != 2 || m_input.dim() != Dim ||
+          m_result.rank() != Rank || m_result.dim() != Dim)
+        throw evaluation_error(
+            "isotropic function: inconsistent tensor shapes");
+      using Input = tensor_data<ValueType, Dim, 2>;
+      auto const &in = static_cast<const Input &>(m_input).data();
+      auto const &pairs = spectral::cached_decompose<ValueType, Dim>(in);
+      auto &out =
+          static_cast<tensor_data<ValueType, Dim, Rank> &>(m_result).data();
+      iso_detail::with_numerical_function(m_kind, [&](auto function) {
+        auto native = tmech::isotropic_tensor_function(pairs, function);
+        if constexpr (Rank == 2)
+          out = native;
+        else
+          out = native.template derivative<Rank / 2 - 1>();
+      });
     } else {
       throw evaluation_error(
-          "tensor_data_isotropic_value_wrapper: requires rank-2 dim 2/3");
+          "isotropic function: expected even output rank and dimension 2 or 3");
     }
   }
 

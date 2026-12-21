@@ -382,10 +382,10 @@ public:
   void operator()(tensor_isotropic_function const &v) override {
     auto temp = apply(v.expr());
     const auto dim = v.dim();
-    m_result = make_tensor_data<ValueType>(dim, 2);
+    m_result = make_tensor_data<ValueType>(dim, v.rank());
     tensor_data_isotropic_value_wrapper<ValueType> op(*m_result, *temp,
                                                       v.kind());
-    op.evaluate(dim, 2);
+    op.evaluate(dim, v.rank());
   }
 
   // ─── Cross-domain ────────────────────────────────────────────
