@@ -39,6 +39,8 @@ and from v0.1.0 onward the project adheres to [Semantic Versioning](https://semv
 
 ### Changed
 
+- Spectral numerical evaluation now delegates to the shared tmech ascending eigendecomposition and confluent divided-difference APIs. CAS retains symbolic nodes, differentiation, and its bitwise-checked thread-local decomposition cache. The dependency upgrade also corrects the old 2D diagonal eigenvalue rescaling bug (`2I` now has eigenvalues `{2,2}`) and improves nearly repeated spectral reconstructions. See [the migration notes](docs/spectral-runtime.md).
+
 - Source-incompatible accessor changes (#533): the non-const `symbol_map()`, `symbol_map_values()`, `coeff()`, `data()`, `expr()`, `expr_lhs()`, `expr_rhs()`, `expr_cond()`, `expr_then()` and `expr_else()` now return `const&`, so a node cannot be edited behind its cached hash and derived facts; use the edit methods listed under Added. `tensor_expression::set_space` and `clear_space` lost `noexcept` because they now throw `invalid_assumption_error` on a symbol when a space would be withdrawn or contradicted. Copies of n-ary nodes keep their derived facts until their first mutation.
 - Symbol assumptions are monotone (#533): additions and refinements are accepted; withdrawal through the named helpers, raw manager erase/clear, tensor space clearing, or fact-losing manager assignment throws `invalid_assumption_error`. Numeric and tensor-algebra managers share an atomic fact store, older derived facts remain believed, and the epoch advances only for new symbol assertions. Determinant sign queries pick up later PD/PSD annotations. See `docs/assumptions.md` for migration and completeness limits.
 

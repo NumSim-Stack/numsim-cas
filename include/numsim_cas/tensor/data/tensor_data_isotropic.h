@@ -1,11 +1,9 @@
 #ifndef NUMSIM_CAS_TENSOR_DATA_ISOTROPIC_H
 #define NUMSIM_CAS_TENSOR_DATA_ISOTROPIC_H
 
-#include <algorithm>
-#include <array>
-#include <cmath>
 #include <cstddef>
-#include <limits>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "spectral_decomposition_cache.h"
@@ -18,71 +16,38 @@ namespace numsim::cas {
 
 namespace iso_detail {
 
-template <typename V> V apply_f(isotropic_kind k, V x) {
-  switch (k) {
+// Keep the symbolic enum independent of the numerical library's API.
+inline tmech::isotropic_function_kind numerical_kind(isotropic_kind kind) {
+  switch (kind) {
   case isotropic_kind::log:
-    return std::log(x);
+    return tmech::isotropic_function_kind::log;
   case isotropic_kind::exp:
-    return std::exp(x);
+    return tmech::isotropic_function_kind::exp;
   case isotropic_kind::sqrt:
-    return std::sqrt(x);
+    return tmech::isotropic_function_kind::sqrt;
   }
-  return V{};
+  throw evaluation_error("unknown isotropic function");
 }
 
-// The n-th derivative f^{(n)}(x). Used by the confluent divided difference
-// for a repeated point.
-template <typename V> V apply_fderiv(isotropic_kind k, V x, std::size_t n) {
-  switch (k) {
-  case isotropic_kind::exp:
-    return std::exp(x); // all orders
-  case isotropic_kind::log: {
-    if (n == 0)
-      return std::log(x);
-    // f^{(n)} = (-1)^{n-1} (n-1)! / x^n
-    V fact{1};
-    for (std::size_t j = 2; j < n; ++j)
-      fact *= static_cast<V>(j);
-    const V sign = ((n - 1) % 2 == 0) ? V{1} : V{-1};
-    return sign * fact / std::pow(x, static_cast<V>(n));
-  }
-  case isotropic_kind::sqrt: {
-    if (n == 0)
-      return std::sqrt(x);
-    // f^{(n)} = (1/2)(1/2-1)...(1/2-n+1) x^{1/2-n}
-    V coef{1};
-    for (std::size_t j = 0; j < n; ++j)
-      coef *= (V{0.5} - static_cast<V>(j));
-    return coef * std::pow(x, V{0.5} - static_cast<V>(n));
-  }
-  }
-  return V{};
+template <typename V> V apply_f(isotropic_kind kind, V x) {
+  return tmech::isotropic_scalar_derivative(numerical_kind(kind), x, 0);
 }
 
-// Confluent (Hermite) divided difference [f; p_lo, ..., p_hi] over the
-// ascending-sorted points p. A span whose endpoints are equal (within a
-// relative band — hence every point between them is too) collapses to the
-// derivative form f^{(hi-lo)}(p_lo)/(hi-lo)!, so coincident eigenvalues give
-// the analytic limit instead of 0/0.
 template <typename V>
-V dd_range(isotropic_kind k, V const *p, std::size_t lo, std::size_t hi,
-           V rel) {
-  const V span = p[hi] - p[lo];
-  const V scale = std::max(std::abs(p[lo]), std::abs(p[hi]));
-  if (span == V{0} || std::abs(span) <= rel * scale) {
-    V fact{1};
-    for (std::size_t j = 2; j <= hi - lo; ++j)
-      fact *= static_cast<V>(j);
-    return apply_fderiv(k, p[lo], hi - lo) / fact;
-  }
-  return (dd_range(k, p, lo + 1, hi, rel) - dd_range(k, p, lo, hi - 1, rel)) /
-         span;
+V apply_fderiv(isotropic_kind kind, V x, std::size_t order) {
+  return tmech::isotropic_scalar_derivative(numerical_kind(kind), x, order);
 }
 
-template <typename V> V confluent_dd(isotropic_kind k, std::vector<V> points) {
-  std::sort(points.begin(), points.end());
-  const V rel = std::sqrt(std::numeric_limits<V>::epsilon());
-  return dd_range(k, points.data(), std::size_t{0}, points.size() - 1, rel);
+template <typename V>
+V confluent_dd(isotropic_kind kind, std::vector<V> points) {
+  if (points.empty())
+    throw evaluation_error("a divided difference needs at least one point");
+  try {
+    return tmech::confluent_divided_difference(numerical_kind(kind),
+                                               std::move(points));
+  } catch (std::invalid_argument const &error) {
+    throw evaluation_error(error.what());
+  }
 }
 
 } // namespace iso_detail

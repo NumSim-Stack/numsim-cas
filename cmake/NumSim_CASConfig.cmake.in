@@ -2,11 +2,11 @@
 
 include(CMakeFindDependencyMacro)
 
-# NumSim_CAS is built against a pinned tmech (FetchContent GIT_TAG). tmech
-# declares no version, so find_dependency cannot enforce a floor here — the
-# consumer MUST provide a tmech at or newer than that pin. An older tmech
-# satisfies this dependency but silently reintroduces the rank-4 tmech::inv
-# NaN bug (#283/#248). See the project README for the required tmech.
+# NumSim_CAS is built against tmech feb9b43edec638379b198a4dec9acc139c0ba1e1.
+# Consumer-provided tmech must contain that commit's shared spectral APIs
+# (decompose_ascending, isotropic_scalar_derivative, confluent_divided_difference).
+# find_dependency cannot enforce a Git commit floor. Older versions can also
+# reintroduce the rank-4 inverse bug (#283/#248). See the project README.
 find_dependency(tmech REQUIRED)
 
 # pegtl is not a dependency of the installed package: the parser library links
