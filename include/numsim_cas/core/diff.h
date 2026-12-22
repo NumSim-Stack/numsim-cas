@@ -27,8 +27,7 @@ struct diff_fn {
       expression_holder<ExprBase> const &, expression_holder<ArgBase> const &>
 
   {
-    require_valid(expr, "diff");
-    require_valid(arg, "diff");
+    require_valid("diff", expr, arg);
     return tag_invoke(*this, std::type_identity<ExprBase>{},
                       std::type_identity<ArgBase>{}, expr, arg);
   }

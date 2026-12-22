@@ -32,6 +32,7 @@ to_string(const expression_holder<tensor_to_scalar_expression> &expr) {
 template <tensor_to_scalar_expr_holder ExprLHS,
           tensor_to_scalar_expr_holder ExprRHS>
 [[nodiscard]] auto pow(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs) {
+  require_valid("pow", expr_lhs, expr_rhs);
   // pow(1, x) --> 1
   if (is_same<tensor_to_scalar_one>(expr_lhs))
     return make_expression<tensor_to_scalar_one>();
@@ -89,6 +90,7 @@ requires detail::cas_number<ExprRHS>
 
 template <tensor_to_scalar_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
 [[nodiscard]] auto pow(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs) {
+  require_valid("pow", expr_lhs, expr_rhs);
   return pow(std::forward<ExprLHS>(expr_lhs),
              domain_traits<tensor_to_scalar_expression>::from_scalar(
                  std::forward<ExprRHS>(expr_rhs)));
@@ -96,6 +98,7 @@ template <tensor_to_scalar_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
 
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto log(Expr &&expr) {
+  require_valid("log", expr);
   if (auto r = t2s_rules::try_log_of_exp(expr))
     return *r;
   return make_expression<tensor_to_scalar_log>(std::forward<Expr>(expr));
@@ -103,6 +106,7 @@ template <tensor_to_scalar_expr_holder Expr>
 
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto exp(Expr &&expr) {
+  require_valid("exp", expr);
   if (auto r = t2s_rules::try_exp_zero(expr))
     return *r;
   if (auto r = t2s_rules::try_exp_of_log(expr))
@@ -112,6 +116,7 @@ template <tensor_to_scalar_expr_holder Expr>
 
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto sqrt(Expr &&expr) {
+  require_valid("sqrt", expr);
   if (auto r = t2s_rules::try_sqrt_zero(expr))
     return *r;
   if (auto r = t2s_rules::try_sqrt_one(expr))
@@ -216,9 +221,7 @@ template <tensor_to_scalar_expr_holder Cond, tensor_to_scalar_expr_holder Then,
           tensor_to_scalar_expr_holder Else>
 [[nodiscard]] auto if_then_else(Cond &&cond, Then &&then_expr,
                                 Else &&else_expr) {
-  assert(cond.is_valid());
-  assert(then_expr.is_valid());
-  assert(else_expr.is_valid());
+  require_valid("if_then_else", cond, then_expr, else_expr);
   if (is_same<tensor_to_scalar_zero>(cond))
     return std::forward<Else>(else_expr);
   if (is_same<tensor_to_scalar_one>(cond))

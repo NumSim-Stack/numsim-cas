@@ -10,9 +10,6 @@ namespace numsim::cas {
 expression_holder<tensor_to_scalar_expression>
 tag_invoke(detail::neg_fn, std::type_identity<tensor_to_scalar_expression>,
            expression_holder<tensor_to_scalar_expression> const &e) {
-  if (!e.is_valid())
-    return make_expression<tensor_to_scalar_zero>();
-
   if (is_same<tensor_to_scalar_zero>(e))
     return make_expression<tensor_to_scalar_zero>();
 

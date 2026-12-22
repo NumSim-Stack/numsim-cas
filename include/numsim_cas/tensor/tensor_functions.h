@@ -545,6 +545,17 @@ template <tensor_expr_holder Expr>
   // not just one layer. (Placed after the rank gate so rank > 2 inputs
   // produce the dedicated "rank not supported" error rather than
   // recursing into a deeper inv call.) Closes #71.
+  // inv(-T) = -inv(T). A negative coefficient sits outside the scalar mul,
+  // so inv(-(α·A)) = inv(A) / (-α): the sign stays with the coefficient, where
+  // the PD/PSD propagation (#256) can see it.
+  if (is_same<tensor_negative>(expr)) {
+    auto const &inner = expr.template get<tensor_negative>().expr();
+    if (is_same<tensor_scalar_mul>(inner)) {
+      auto const &sm = inner.template get<tensor_scalar_mul>();
+      return inv(sm.expr_rhs()) / (-sm.expr_lhs());
+    }
+    return -inv(inner);
+  }
   if (is_same<tensor_scalar_mul>(expr)) {
     auto const &sm = expr.template get<tensor_scalar_mul>();
     return inv(sm.expr_rhs()) / sm.expr_lhs();

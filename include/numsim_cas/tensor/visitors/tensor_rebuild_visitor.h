@@ -25,7 +25,7 @@ public:
     // Only the outermost call is an entry point; a nested one may be handed
     // an unset optional child, which passes through.
     if (m_depth.outermost())
-      require_valid(expr, "tensor_rebuild_visitor::apply");
+      require_valid("tensor_rebuild_visitor::apply", expr);
     if (expr.is_valid()) {
       auto const nested = m_depth.enter();
       m_current = expr;
