@@ -49,6 +49,7 @@
 #include "TensorToScalarPrinterTest.h"
 #include "TensorToScalarSubstitutionTest.h"
 #include "UmbrellaHeaderTest.h"
+#include "UndefinedPolicyTest.h"
 #include "ValueHashTest.h"
 #include "gtest/gtest.h"
 

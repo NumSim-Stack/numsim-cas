@@ -36,6 +36,12 @@ public:
   using data_ptr = std::unique_ptr<tensor_data_base<ValueType>>;
 
   tensor_evaluator() = default;
+  /// Evaluates piecewise nodes under `policy`, which must outlive the
+  /// evaluator (a temporary is rejected). Without one, an undefined (NaN)
+  /// operand propagates.
+  explicit tensor_evaluator(undefined_policy<ValueType> const &policy)
+      : m_kernel(policy), m_scalar_eval(policy) {}
+  explicit tensor_evaluator(undefined_policy<ValueType> const &&) = delete;
   tensor_evaluator(tensor_evaluator const &) = delete;
   tensor_evaluator(tensor_evaluator &&) = delete;
   tensor_evaluator &operator=(tensor_evaluator const &) = delete;
@@ -104,11 +110,9 @@ public:
   // lazy-eval contract as the scalar / t2s variants — the unselected
   // arm may contain expressions that would error at evaluation
   // (e.g. inv of a singular tensor).
+  // An undefined condition is decided by the kernel's policy.
   void operator()(tensor_if_then_else_scalar const &v) override {
-    if (m_scalar_eval.apply(v.expr_cond()) != ValueType{0})
-      m_result = apply(v.expr_then());
-    else
-      m_result = apply(v.expr_else());
+    select(m_scalar_eval.apply(v.expr_cond()), v);
   }
 
   // ─── if_then_else_t2s (#241) ─────────────────────────────────────
@@ -456,6 +460,19 @@ private:
         std::static_pointer_cast<expression>(h.data()));
   }
 
+  // Tensor if_then_else on an evaluated condition: only the selected arm is
+  // applied; an undefined condition gives the policy's value in every entry.
+  template <typename Node> void select(ValueType const &cond, Node const &v) {
+    m_result = m_kernel.select(
+        cond, [&] { return apply(v.expr_then()); },
+        [&] { return apply(v.expr_else()); },
+        [&](ValueType const &value) {
+          auto data = make_tensor_data<ValueType>(v.dim(), v.rank());
+          std::fill_n(data->raw_data(), compute_size(v.dim(), v.rank()), value);
+          return data;
+        });
+  }
+
   static constexpr std::size_t compute_size(std::size_t d,
                                             std::size_t r) noexcept {
     std::size_t size{1};
@@ -469,6 +486,7 @@ private:
   std::map<expression_holder<expression>,
            std::shared_ptr<tensor_data_base<ValueType>>>
       m_tensor_values;
+  piecewise_kernel<ValueType> m_kernel;
   scalar_evaluator<ValueType> m_scalar_eval;
   data_ptr m_result;
   expression_holder<expression> m_current_expr;
@@ -483,7 +501,7 @@ template <typename ValueType> class tensor_to_scalar_evaluator;
 template <typename ValueType>
 void tensor_evaluator<ValueType>::operator()(
     tensor_to_scalar_with_tensor_mul const &visitable) {
-  tensor_to_scalar_evaluator<ValueType> t2s_eval;
+  tensor_to_scalar_evaluator<ValueType> t2s_eval(m_kernel.policy());
   for (auto const &[key, val] : m_tensor_values) {
     t2s_eval.set(key, val);
   }
@@ -504,15 +522,12 @@ void tensor_evaluator<ValueType>::operator()(
 // it — same pattern as tensor_to_scalar_with_tensor_mul above.
 template <typename ValueType>
 void tensor_evaluator<ValueType>::operator()(tensor_if_then_else_t2s const &v) {
-  tensor_to_scalar_evaluator<ValueType> t2s_eval;
+  tensor_to_scalar_evaluator<ValueType> t2s_eval(m_kernel.policy());
   for (auto const &[key, val] : m_tensor_values) {
     t2s_eval.set(key, val);
   }
   m_scalar_eval.forward_values_to(t2s_eval);
-  if (t2s_eval.apply(v.expr_cond()) != ValueType{0})
-    m_result = apply(v.expr_then());
-  else
-    m_result = apply(v.expr_else());
+  select(t2s_eval.apply(v.expr_cond()), v);
 }
 
 } // namespace numsim::cas
