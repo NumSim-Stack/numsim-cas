@@ -1,6 +1,7 @@
 #ifndef TENSOREVALUATORTEST_H
 #define TENSOREVALUATORTEST_H
 
+#include "TensorDataHelpers.h"
 #include <algorithm>
 #include <cmath>
 #include <gtest/gtest.h>
@@ -16,11 +17,15 @@
 #include <numsim_cas/tensor/tensor_definitions.h>
 #include <numsim_cas/tensor/tensor_diff.h>
 #include <numsim_cas/tensor/tensor_functions.h>
+#include <numsim_cas/tensor/tensor_io.h>
 #include <numsim_cas/tensor/tensor_operators.h>
 #include <numsim_cas/tensor/tensor_std.h>
 #include <numsim_cas/tensor/visitors/tensor_evaluator.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_diff.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_functions.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_std.h>
+#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
 
 namespace numsim::cas {
 
@@ -41,27 +46,6 @@ namespace numsim::cas {
 namespace {
 
 using tensor_expr_t = expression_holder<tensor_expression>;
-
-template <std::size_t Dim, std::size_t Rank>
-auto make_test_data(std::initializer_list<double> values) {
-  auto ptr = std::make_shared<tensor_data<double, Dim, Rank>>();
-  auto *raw = ptr->raw_data();
-  std::size_t i = 0;
-  for (auto v : values)
-    raw[i++] = v;
-  return ptr;
-}
-
-template <std::size_t Dim, std::size_t Rank>
-tmech::tensor<double, Dim, Rank>
-make_tmech(std::initializer_list<double> values) {
-  tmech::tensor<double, Dim, Rank> t;
-  auto *raw = t.raw_data();
-  std::size_t i = 0;
-  for (auto v : values)
-    raw[i++] = v;
-  return t;
-}
 
 template <std::size_t Dim, std::size_t Rank>
 auto const &as_tmech(tensor_data_base<double> const &data) {

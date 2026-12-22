@@ -15,13 +15,13 @@
 // This file fills both gaps with deterministic, named tests.
 
 #include "NumericalDiffHelpers.h"
-#include "ScalarExpressionTest.h"
+#include "ScalarFixture.h"
 
 #include <gtest/gtest.h>
 
 namespace numsim::cas::numerical_diff_test {
 
-// Inherit the well-stocked fixture from ScalarExpressionTest.h:
+// Inherit the well-stocked fixture from ScalarFixture.h:
 // gives us x, y, z, a, b, c, d, _1, _2, _3 etc.
 struct NumericalDiffFixture : ScalarFixture {};
 

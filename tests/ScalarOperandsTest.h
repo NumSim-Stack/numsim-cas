@@ -12,7 +12,7 @@
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/scalar/scalar_std.h>
 
-#include "ScalarProgramTest.h"
+#include "ScalarProgramGenerator.h"
 
 namespace numsim::cas {
 
