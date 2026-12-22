@@ -2,11 +2,105 @@
 
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/operators.h>
+#include <numsim_cas/core/simplifier/rule_facts.h>
 #include <numsim_cas/core/simplifier/simplifier_numbers.h>
+#include <numsim_cas/core/simplifier/simplifier_pow.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/scalar/scalar_std.h>
 
 namespace numsim::cas::scalar_rules {
+
+namespace {
+using traits = domain_traits<scalar_expression>;
+
+template <typename Rule> std::optional<holder> apply(holder const &e) {
+  return detail::apply_rule<Rule, traits>(e);
+}
+
+// sign(e) → Value for an e of that sign; e is dropped, so it must be defined.
+template <typename Sign, int Value> struct sign_of_signed {
+  using facts = detail::needs<Sign, detail::fact_defined>;
+  static std::optional<detail::rule_match<traits>> match(holder const &e) {
+    return detail::rule_match<traits>{e, Value > 0 ? get_scalar_one()
+                                                   : -get_scalar_one()};
+  }
+};
+
+struct fact_negative {
+  static bool admits(scalar_number const &v) {
+    return numeric_less(v, scalar_number{0});
+  }
+  template <typename Traits> static bool known(holder const &e) {
+    return is_negative(e);
+  }
+};
+
+// The operand of a node of one of the types Nodes, if e is one.
+template <typename... Nodes> holder const *unary_operand(holder const &e) {
+  holder const *out = nullptr;
+  ((is_same<Nodes>(e) ? void(out = &e.template get<Nodes>().expr()) : void()),
+   ...);
+  return out;
+}
+
+template <typename... Nodes> bool binary_operands_defined(holder const &e) {
+  return ((is_same<Nodes>(e) &&
+           defined_everywhere(e.template get<Nodes>().expr_lhs()) &&
+           defined_everywhere(e.template get<Nodes>().expr_rhs())) ||
+          ...);
+}
+
+template <typename Nary> bool terms_defined(Nary const &n) {
+  for (auto const &kv : n.symbol_map())
+    if (!defined_everywhere(kv.second))
+      return false;
+  return true;
+}
+
+// x^a as evaluated: x > 0; x >= 0 with a >= 0; any x with an integer a >= 0;
+// x != 0 with an integer a.
+bool power_defined(scalar_pow const &p) {
+  auto const &b = p.expr_lhs();
+  if (is_positive(b))
+    return true;
+  auto const a = traits::try_numeric(p.expr_rhs());
+  if (!a)
+    return false;
+  bool const nonneg = !numeric_less(*a, scalar_number{0});
+  if (detail::pow_integer_exponent(*a))
+    return nonneg || traits::nonzero(b);
+  return nonneg && traits::nonnegative(b);
+}
+} // namespace
+
+bool defined_everywhere(holder const &e) {
+  if (traits::try_numeric(e) || is_same<scalar>(e))
+    return true;
+  if (is_same<scalar_add>(e))
+    return terms_defined(e.get<scalar_add>());
+  if (is_same<scalar_mul>(e))
+    return terms_defined(e.get<scalar_mul>());
+  if (auto const *x =
+          unary_operand<scalar_negative, scalar_exp, scalar_sin, scalar_cos,
+                        scalar_tan, scalar_atan, scalar_abs, scalar_sign,
+                        scalar_sinh, scalar_cosh, scalar_tanh>(e))
+    return defined_everywhere(*x);
+  if (auto const *x = unary_operand<scalar_log>(e))
+    return is_positive(*x) && defined_everywhere(*x);
+  if (auto const *x = unary_operand<scalar_sqrt>(e))
+    return traits::nonnegative(*x) && defined_everywhere(*x);
+  if (auto const *x = unary_operand<scalar_asin, scalar_acos>(e))
+    return detail::fact_holds<detail::fact_unit_interval, traits>(*x);
+  if (is_same<scalar_pow>(e)) {
+    auto const &p = e.get<scalar_pow>();
+    return power_defined(p) && defined_everywhere(p.expr_lhs()) &&
+           defined_everywhere(p.expr_rhs());
+  }
+  // Piecewise nodes and named expressions are not followed.
+  return binary_operands_defined<scalar_lt, scalar_gt, scalar_le, scalar_ge,
+                                 scalar_eq, scalar_ne, scalar_max, scalar_min>(
+      e);
+}
 
 std::optional<holder> try_value_at_zero(holder const &e, int value) {
   return detail::fold_function_at_zero<domain_traits<scalar_expression>>(e,
@@ -18,9 +112,7 @@ std::optional<holder> try_sin_zero(holder const &e) {
   return try_value_at_zero(e, 0);
 }
 std::optional<holder> try_sin_inverse(holder const &e) {
-  if (is_same<scalar_asin>(e))
-    return e.get<scalar_asin>().expr();
-  return {};
+  return apply<sin_of_asin>(e);
 }
 std::optional<holder> try_sin_odd(holder const &e) {
   if (is_same<scalar_negative>(e))
@@ -49,9 +141,7 @@ std::optional<holder> try_cos_zero(holder const &e) {
   return try_value_at_zero(e, 1);
 }
 std::optional<holder> try_cos_inverse(holder const &e) {
-  if (is_same<scalar_acos>(e))
-    return e.get<scalar_acos>().expr();
-  return {};
+  return apply<cos_of_acos>(e);
 }
 std::optional<holder> try_cos_even(holder const &e) {
   if (is_same<scalar_negative>(e))
@@ -80,9 +170,7 @@ std::optional<holder> try_tan_zero(holder const &e) {
   return try_value_at_zero(e, 0);
 }
 std::optional<holder> try_tan_inverse(holder const &e) {
-  if (is_same<scalar_atan>(e))
-    return e.get<scalar_atan>().expr();
-  return {};
+  return apply<tan_of_atan>(e);
 }
 std::optional<holder> try_tan_odd(holder const &e) {
   if (is_same<scalar_negative>(e))
@@ -126,9 +214,7 @@ std::optional<holder> try_exp_zero(holder const &e) {
   return try_value_at_zero(e, 1);
 }
 std::optional<holder> try_exp_of_log(holder const &e) {
-  if (is_same<scalar_log>(e))
-    return e.get<scalar_log>().expr();
-  return {};
+  return apply<exp_of_log>(e);
 }
 std::optional<holder> try_log_one(holder const &e) {
   if (is_constant_one(e))
@@ -136,9 +222,7 @@ std::optional<holder> try_log_one(holder const &e) {
   return {};
 }
 std::optional<holder> try_log_of_exp(holder const &e) {
-  if (is_same<scalar_exp>(e))
-    return e.get<scalar_exp>().expr();
-  return {};
+  return apply<log_of_exp>(e);
 }
 std::optional<holder> try_log_of_sqrt(holder const &e) {
   if (is_same<scalar_sqrt>(e)) {
@@ -200,14 +284,10 @@ std::optional<holder> try_sign_zero(holder const &e) {
   return try_value_at_zero(e, 0);
 }
 std::optional<holder> try_sign_positive(holder const &e) {
-  if (is_positive(e))
-    return get_scalar_one();
-  return {};
+  return apply<sign_of_signed<detail::fact_positive, 1>>(e);
 }
 std::optional<holder> try_sign_negative(holder const &e) {
-  if (is_negative(e))
-    return -get_scalar_one();
-  return {};
+  return apply<sign_of_signed<fact_negative, -1>>(e);
 }
 
 } // namespace numsim::cas::scalar_rules

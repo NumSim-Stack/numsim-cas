@@ -1,4 +1,5 @@
 #include "CoreBugFixTest.h"
+#include "DefinednessTest.h"
 #include "InvalidHolderTest.h"
 #include "IsotropicTensorFunctionTest.h"
 #include "LeviCivitaTest.h"

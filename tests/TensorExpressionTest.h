@@ -688,13 +688,21 @@ TYPED_TEST(TensorExpressionTest, TransSkewSimplification) {
 }
 
 // -----------------------------------------------------------------------------
-// inv(inv(A)) → A simplification
+// inv(inv(A)) → A simplification, for an invertible A
 // -----------------------------------------------------------------------------
 TYPED_TEST(TensorExpressionTest, InvInvSimplification) {
   auto &X = this->X;
 
-  // inv(inv(X)) → X
-  EXPECT_PRINT(numsim::cas::inv(numsim::cas::inv(X)), "X");
+  // inv(inv(X)) stays for an X that may be singular: inv(X) is undefined
+  // there, X is not
+  EXPECT_PRINT(numsim::cas::inv(numsim::cas::inv(X)), "inv(inv(X))");
+  // inv(inv(P)) → P for a positive definite P
+  auto P = numsim::cas::make_expression<numsim::cas::tensor>("P", 3, 2);
+  numsim::cas::assume_positive_definite(P);
+  EXPECT_PRINT(numsim::cas::inv(numsim::cas::inv(P)), "P");
+  // inv(X) is invertible wherever it is defined
+  EXPECT_PRINT(numsim::cas::inv(numsim::cas::inv(numsim::cas::inv(X))),
+               "inv(X)");
   // single inv still works
   EXPECT_PRINT(numsim::cas::inv(X), "inv(X)");
 }
@@ -721,11 +729,15 @@ TYPED_TEST(TensorExpressionTest, TensorPowOfInvLiftsToInvOfPow) {
   auto &X = this->X;
   EXPECT_PRINT(numsim::cas::pow(numsim::cas::inv(X), 2), "inv(pow(X,2))");
   EXPECT_PRINT(numsim::cas::pow(numsim::cas::inv(X), 3), "inv(pow(X,3))");
-  // Composes with inv(inv(A)) → A: pow(inv(inv(A)), 2) should collapse
-  // to pow(A, 2) — the inv(inv) collapses *before* this rule fires
-  // because tensor_inv short-circuit runs first inside inv().
+  // Composes with inv(inv(A)) → A for an invertible A: pow(inv(inv(A)), 2)
+  // collapses to pow(A, 2) because the tensor_inv short-circuit runs first
+  // inside inv(). An A that may be singular keeps both inverses.
   EXPECT_PRINT(numsim::cas::pow(numsim::cas::inv(numsim::cas::inv(X)), 2),
-               "pow(X,2)");
+               "inv(inv(pow(X,2)))");
+  auto P = numsim::cas::make_expression<numsim::cas::tensor>("P", 3, 2);
+  numsim::cas::assume_positive_definite(P);
+  EXPECT_PRINT(numsim::cas::pow(numsim::cas::inv(numsim::cas::inv(P)), 2),
+               "pow(P,2)");
 }
 
 // -----------------------------------------------------------------------------
@@ -791,11 +803,13 @@ TYPED_TEST(TensorExpressionTest, InvRank4WithMinorMajorAnnotation) {
 }
 
 TYPED_TEST(TensorExpressionTest, InvRank4InvInvCollapsesAtAnyRank) {
-  // inv(inv(A)) → A — the existing fold runs before the rank gate, so
-  // it works for rank-4 too.
+  // The inverse-of-inverse fold runs before the rank gate, so it works for
+  // rank-4 too: inv(inv(inv(A))) → inv(A), since inv(A) is invertible. A
+  // itself may be singular, so inv(inv(A)) stays.
   auto &A = this->A;
   auto r = numsim::cas::inv(numsim::cas::inv(A));
-  EXPECT_EQ(r, A);
+  EXPECT_NE(r, A);
+  EXPECT_EQ(numsim::cas::inv(r), numsim::cas::inv(A));
 }
 
 TYPED_TEST(TensorExpressionTest, InvRank4ScalarPullOutPreserved) {
@@ -1072,9 +1086,12 @@ TYPED_TEST(TensorExpressionTest, InvScalarMulSimplification) {
   // "(1/2)*inv(X)" rather than "inv(X)/2".
   EXPECT_PRINT(numsim::cas::inv(_2 * X), "(1/2)*inv(X)");
 
-  // Recurse: inv(x·inv(A)) → A / x  (the inner inv(inv(...)) collapses,
-  // the outer inv(x·A_inner) pulls out x).
-  EXPECT_PRINT(numsim::cas::inv(x * numsim::cas::inv(X)), "X/x");
+  // Recurse: inv(x·inv(A)) → inv(inv(A)) / x (the outer inv pulls out x;
+  // the inner inv(inv(...)) collapses for an invertible A only).
+  EXPECT_PRINT(numsim::cas::inv(x * numsim::cas::inv(X)), "inv(inv(X))/x");
+  auto P = numsim::cas::make_expression<numsim::cas::tensor>("P", 3, 2);
+  numsim::cas::assume_positive_definite(P);
+  EXPECT_PRINT(numsim::cas::inv(x * numsim::cas::inv(P)), "P/x");
 }
 
 // -----------------------------------------------------------------------------

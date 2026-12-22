@@ -12,7 +12,19 @@ namespace numsim::cas {
 bool domain_traits<tensor_to_scalar_expression>::nonnegative(
     expr_holder_t const &base) {
   auto const tags = positivity::read(base);
-  return tags.contains(cas::nonnegative{}) || tags.contains(positive{});
+  return tags.contains(cas::nonnegative{}) || tags.contains(cas::positive{});
+}
+
+bool domain_traits<tensor_to_scalar_expression>::positive(
+    expr_holder_t const &e) {
+  return positivity::read(e).contains(cas::positive{});
+}
+
+bool domain_traits<tensor_to_scalar_expression>::nonzero(
+    expr_holder_t const &e) {
+  auto const tags = positivity::read(e);
+  return tags.contains(cas::nonzero{}) || tags.contains(cas::positive{}) ||
+         tags.contains(cas::negative{});
 }
 
 namespace tensor_to_scalar_detail {

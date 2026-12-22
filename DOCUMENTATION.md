@@ -425,7 +425,7 @@ auto one  = get_scalar_one();
 // Expressions (simplify automatically)
 auto f = pow(x, _2) + _2 * x * y + pow(y, _2);
 auto g = sin(x) + cos(y);
-auto h = exp(log(x));  // simplifies to x at construction time
+auto h = log(exp(x));  // simplifies to x at construction time
 ```
 
 ### 4.3 Operations
@@ -830,10 +830,10 @@ class scalar_add_dispatch : public scalar_visitor_return_expr_t,
 | sin(0) | `-> 0` |
 | cos(0) | `-> 1` |
 | tan(0) | `-> 0` |
-| sin(asin(x)) | `-> x` |
-| cos(acos(x)) | `-> x` |
+| sin(asin(x)) | `-> x` for a number in `[-1,1]`; kept otherwise |
+| cos(acos(x)) | `-> x` for a number in `[-1,1]`; kept otherwise |
 | exp(0) | `-> 1` |
-| exp(log(x)) | `-> x` |
+| exp(log(x)) | `-> x` for a positive `x`; kept otherwise |
 | log(1) | `-> 0` |
 | log(exp(x)) | `-> x` |
 | sqrt(0) | `-> 0` |

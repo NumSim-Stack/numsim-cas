@@ -285,6 +285,14 @@ template <typename Op, scalar_expr_holder L, scalar_expr_holder R>
 [[nodiscard]] auto make_comparison(L &&lhs, R &&rhs, Op op) {
   assert(lhs.is_valid() && rhs.is_valid());
 
+  // A fold to 0 or 1 drops both operands, so they must have a value
+  // everywhere: heaviside(sqrt(x)) is undefined for x < 0, 1 is not.
+  bool const defined = scalar_rules::defined_everywhere(lhs) &&
+                       scalar_rules::defined_everywhere(rhs);
+  if (!defined)
+    return make_expression<typename Op::node_type>(std::forward<L>(lhs),
+                                                   std::forward<R>(rhs));
+
   if (lhs == rhs)
     return op.identity_holds ? get_scalar_one() : get_scalar_zero();
 

@@ -5,6 +5,7 @@
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/scalar_number.h>
+#include <numsim_cas/core/simplifier/rule_facts.h>
 #include <optional>
 #include <variant>
 
@@ -48,10 +49,41 @@ inline bool integer_power_composes(scalar_number const &a,
   return pow_integer_exponent(a) || !pow_integer_exponent(a * n);
 }
 
+// Whether a base is known nonnegative, so all its powers merge into one.
+template <typename Traits>
+bool nonnegative_power_base(typename Traits::expr_holder_t const &base) {
+  if constexpr (requires { Traits::nonnegative(base); })
+    return Traits::nonnegative(base);
+  else
+    return nonnegative_numeric_base<Traits>(base);
+}
+
+// An exponent that is a number below zero, or not known to be >= 0.
+template <typename Traits>
+bool may_be_negative(typename Traits::expr_holder_t const &e) {
+  if (auto const v = Traits::try_numeric(e))
+    return numeric_less(*v, scalar_number{0});
+  return !nonnegative_power_base<Traits>(e);
+}
+
+// (x^a)^n is undefined at x = 0 for a < 0 and n < 0 while x^(a*n) is not, so
+// two exponents that may be negative compose only over a nonzero base.
+template <typename Traits>
+bool pow_composition_keeps_zero(
+    typename Traits::expr_holder_t const &base,
+    typename Traits::expr_holder_t const &inner_exp,
+    typename Traits::expr_holder_t const &outer_exp) {
+  return !may_be_negative<Traits>(inner_exp) ||
+         !may_be_negative<Traits>(outer_exp) ||
+         compose_negative_powers::facts::hold<Traits>(base);
+}
+
 template <typename Traits>
 bool pow_exponents_compose(typename Traits::expr_holder_t const &base,
                            typename Traits::expr_holder_t const &inner_exp,
                            typename Traits::expr_holder_t const &outer_exp) {
+  if (!pow_composition_keeps_zero<Traits>(base, inner_exp, outer_exp))
+    return false;
   if constexpr (requires {
                   Traits::power_exponents_compose(base, inner_exp, outer_exp);
                 })

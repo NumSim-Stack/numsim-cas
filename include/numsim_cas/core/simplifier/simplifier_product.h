@@ -18,27 +18,11 @@ namespace numsim::cas::detail {
 template <typename Traits>
 concept has_exp_type = requires { typename Traits::exp_type; };
 
-// Whether a base is known nonnegative, so all its powers merge into one.
-template <typename Traits>
-bool nonnegative_power_base(typename Traits::expr_holder_t const &base) {
-  if constexpr (requires { Traits::nonnegative(base); })
-    return Traits::nonnegative(base);
-  else
-    return nonnegative_numeric_base<Traits>(base);
-}
-
-// Whether b^k*b^(-k) is 1 in a domain; one may keep b/b, undefined at b = 0.
-template <typename Traits> constexpr bool powers_cancel() {
-  if constexpr (requires { Traits::powers_cancel; })
-    return Traits::powers_cancel;
-  else
-    return true;
-}
-
 // The factors of one base as the sum of their numeric exponents, the sum of
-// their symbolic exponents, each kept whole, and whether a numeric exponent is
-// not an integer (real only for a base >= 0). The merged form depends only on
-// these, so not on the order in which the factors of one group arrive.
+// their symbolic exponents, each kept whole, whether a numeric exponent is not
+// an integer (real only for a base >= 0) and whether one is negative (undefined
+// at base = 0). The merged form depends only on these, so not on the order in
+// which the factors of one group arrive.
 template <typename Traits> class power_group {
 public:
   using expr_holder_t = typename Traits::expr_holder_t;
@@ -64,6 +48,14 @@ public:
     return c && !integer(*c);
   }
 
+  // base^-1, the factor a group keeps when its base may be zero.
+  static bool reciprocal(expr_holder_t const &f) {
+    if (!is_same<pow_type>(f))
+      return false;
+    auto const c = Traits::try_numeric(f.template get<pow_type>().expr_rhs());
+    return c && *c == scalar_number{-1};
+  }
+
   void add(expr_holder_t const &f) {
     m_restricted = m_restricted || restricted(f);
     if (!is_same<pow_type>(f))
@@ -71,12 +63,16 @@ public:
     auto const &p = f.template get<pow_type>();
     if (root_power(f)) {
       auto const &inner = p.expr_lhs().template get<pow_type>();
-      return add_number(*Traits::try_numeric(inner.expr_rhs()) *
-                        *Traits::try_numeric(p.expr_rhs()));
+      auto const a = *Traits::try_numeric(inner.expr_rhs());
+      auto const n = *Traits::try_numeric(p.expr_rhs());
+      m_negative = m_negative || negative(a) || negative(n);
+      return add_number(a * n);
     }
     auto const &e = p.expr_rhs();
-    if (auto const v = Traits::try_numeric(e))
+    if (auto const v = Traits::try_numeric(e)) {
+      m_negative = m_negative || negative(*v);
       return add_number(*v);
+    }
     add_symbolic(e);
   }
 
@@ -107,10 +103,13 @@ public:
     }
   }
 
-  // base^(S+k) for the symbolic sum S and numeric sum k (base/base for 0 where
-  // powers do not cancel). A non-integer number with a base of unknown sign
-  // keeps the numbers apart from base^S, so the group reads back the same:
-  // base^k, pow(pow(base,1/2),2k) for an integer k, or base^(1/2)*base^(-1/2).
+  // base^(S+k) for the symbolic sum S and numeric sum k. A group with a
+  // negative number is undefined at base = 0, where base^(S+k) may not be:
+  // without a nonzero base it keeps base^-1 next to base^(S+k+1), unless
+  // base^k itself has the pole. A non-integer number with a base of unknown
+  // sign keeps the numbers apart from base^S, so the group reads back the
+  // same: base^k, pow(pow(base,1/2),2k) for an integer k, or
+  // base^(1/2)*base^(-1/2).
   [[nodiscard]] std::vector<expr_holder_t>
   factors(expr_holder_t const &base) const {
     auto number = m_inexact ? m_exact + *m_inexact : m_exact;
@@ -121,16 +120,27 @@ public:
         symbolic = {};
       }
     }
-    if (!m_restricted || nonnegative_power_base<Traits>(base)) {
-      if (!powers_cancel<Traits>() && !symbolic.is_valid() &&
-          number == scalar_number{0})
-        return {base,
-                pow(base, Traits::make_constant(number - scalar_number{1}))};
-      return {symbolic.is_valid()
-                  ? pow(base, symbolic + Traits::make_constant(number))
-                  : pow(base, Traits::make_constant(number))};
-    }
+    bool const merged = !m_restricted || nonnegative_power_base<Traits>(base);
+    // The numbers alone already hold the pole if they stay apart from
+    // base^S and their sum is not positive, or if their sum is negative.
+    bool const numbers_hold_pole =
+        merged ? !symbolic.is_valid() && negative(number)
+               : !negative(scalar_number{0} - number);
+    bool const pole = m_negative && !numbers_hold_pole &&
+                      !merge_negative_power::facts::template hold<Traits>(base);
     std::vector<expr_holder_t> out;
+    if (pole) {
+      // base^-1 takes the kind of the sum, so a double sum stays a double.
+      auto const one = is_exact(number) ? scalar_number{1} : scalar_number{1.0};
+      number = number + one;
+      out.push_back(pow(base, Traits::make_constant(-one)));
+    }
+    if (merged) {
+      out.push_back(symbolic.is_valid()
+                        ? pow(base, symbolic + Traits::make_constant(number))
+                        : pow(base, Traits::make_constant(number)));
+      return out;
+    }
     if (symbolic.is_valid())
       out.push_back(pow(base, symbolic));
     // A double sum stays a double, so the factors read back the same sum.
@@ -151,6 +161,10 @@ public:
 private:
   static bool integer(scalar_number const &v) {
     return pow_integer_exponent(v).has_value();
+  }
+
+  static bool negative(scalar_number const &v) {
+    return numeric_less(v, scalar_number{0});
   }
 
   // pow(pow(b,a),n) with a non-integer number a and an integer n.
@@ -180,6 +194,7 @@ private:
   std::optional<scalar_number> m_inexact;
   expr_holder_t m_symbolic;
   bool m_restricted{false};
+  bool m_negative{false};
 };
 
 // A product in normal form: a number times the factors of each base, merged
@@ -205,10 +220,11 @@ public:
   }
 
   // Stores r, a power of f, if r keeps the base of f: in one normal form only
-  // a group with a non-integer exponent has more factors of a base.
+  // a group with a non-integer or a negative exponent has more factors of a
+  // base.
   bool insert_if_base_kept(expr_holder_t const &f, expr_holder_t const &r) {
     if (Traits::try_numeric(r) || numeric_power(r) || group::restricted(f) ||
-        group::base_of(r) != group::base_of(f))
+        group::reciprocal(f) || group::base_of(r) != group::base_of(f))
       return false;
     m_factors.emplace(r, r);
     return true;

@@ -3,6 +3,8 @@
 
 #include <optional>
 
+#include <numsim_cas/core/domain_traits.h>
+#include <numsim_cas/core/simplifier/rule_facts.h>
 #include <numsim_cas/scalar/scalar_expression.h>
 
 // Fold rules for the scalar unary functions; nullopt means the rule does not
@@ -11,6 +13,21 @@
 namespace numsim::cas::scalar_rules {
 
 using holder = expression_holder<scalar_expression>;
+
+// The inverse pairs, each with the facts that make its inner function
+// defined: f(g(x)) → x fires only when they hold for x.
+template <typename Inner, typename... Facts>
+using inverse_pair = detail::inverse_pair_rule<domain_traits<scalar_expression>,
+                                               Inner, Facts...>;
+using sin_of_asin = inverse_pair<scalar_asin, detail::fact_unit_interval>;
+using cos_of_acos = inverse_pair<scalar_acos, detail::fact_unit_interval>;
+using tan_of_atan = inverse_pair<scalar_atan>;
+using exp_of_log = inverse_pair<scalar_log, detail::fact_positive>;
+using log_of_exp = inverse_pair<scalar_exp>;
+
+// Whether e has a value at every point: a fold that drops e needs it, as
+// sign(e) → 1 or a comparison decided by the signs of its operands.
+bool defined_everywhere(holder const &e);
 
 // f(0) = value for a function with that value at a zero of any kind; the
 // result has the argument's number kind (a double 0 gives a double).
