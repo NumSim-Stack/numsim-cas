@@ -192,6 +192,8 @@ TEST(NumberKind, WholeDoubleExponentFoldsLikeAnIntegerExponent) {
       {c(-2), c(63.0), "-double", c(-9223372036854775808.0)},
       {c(-1), c(9223372036854774784.0), "double", c(1.0)},
       {c(rational_t{-1, 2}), c(-3.0), "-double", c(-8.0)},
+      {c(rational_t{1, 10}), c(-3.0), "double", c(1000.0)},
+      {c(rational_t{1, 10}), c(3.0), "double", c(0.001)},
       {c(2), c(-1), "rational", c(rational_t{1, 2})},
   };
   for (auto const &r : rows) {

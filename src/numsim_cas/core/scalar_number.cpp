@@ -548,19 +548,12 @@ std::optional<scalar_number> pow(scalar_number const &base,
   if (n == 0)
     return promote(scalar_number{1});
 
-  // A double result comes from std::pow, which rounds once; repeated squaring
+  // A double base goes through std::pow, which rounds once; repeated squaring
   // drifts. n must be exact as a double (it is when it came from one).
   constexpr std::int64_t exact_limit = std::int64_t{1} << 53;
-  if (double_result && (double_exp || (n > -exact_limit && n < exact_limit)))
-    if (auto const d = std::visit(
-            [](auto const &v) -> std::optional<double> {
-              if constexpr (is_cplx_v<decltype(v)>)
-                return std::nullopt;
-              else
-                return to_double(v);
-            },
-            base.raw()))
-      return scalar_number(std::pow(*d, static_cast<double>(n)));
+  if (auto const *d = std::get_if<double>(&base.raw());
+      d && (double_exp || (n > -exact_limit && n < exact_limit)))
+    return scalar_number(std::pow(*d, static_cast<double>(n)));
 
   // Compute |n| via repeated squaring
   bool negative = n < 0;
@@ -581,6 +574,15 @@ std::optional<scalar_number> pow(scalar_number const &base,
 
   if (negative)
     result = scalar_number{1} / result;
+
+  // An exact base is raised exactly and rounds once in promote; if the loop
+  // overflowed into a double, std::pow rounds once instead.
+  if (double_exp && is_exact(base) && !is_exact(result)) {
+    auto const *i = std::get_if<std::int64_t>(&base.raw());
+    double const d = i ? static_cast<double>(*i)
+                       : rat_to_double(std::get<rational_t>(base.raw()));
+    return scalar_number(std::pow(d, static_cast<double>(n)));
+  }
 
   return promote(result);
 }
