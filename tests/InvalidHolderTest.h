@@ -151,6 +151,148 @@ TEST_F(InvalidHolderFixture, WrongTypeGetThrows) {
   EXPECT_NO_THROW((void)x.get<scalar_visitable_t>());
 }
 
+// Every factory rejects a null operand instead of dereferencing it or building
+// a node around it.
+TEST_F(InvalidHolderFixture, FactoriesRejectNullHolders) {
+  auto trA = trace(A);
+  auto const rejected = [](auto &&call) {
+    try {
+      (void)call();
+    } catch (invalid_expression_error const &) {
+      return true;
+    }
+    return false;
+  };
+  EXPECT_TRUE(rejected([&] { return abs(s); }));
+  EXPECT_TRUE(rejected([&] { return sign(s); }));
+  EXPECT_TRUE(rejected([&] { return sin(s); }));
+  EXPECT_TRUE(rejected([&] { return cos(s); }));
+  EXPECT_TRUE(rejected([&] { return tan(s); }));
+  EXPECT_TRUE(rejected([&] { return asin(s); }));
+  EXPECT_TRUE(rejected([&] { return acos(s); }));
+  EXPECT_TRUE(rejected([&] { return atan(s); }));
+  EXPECT_TRUE(rejected([&] { return sinh(s); }));
+  EXPECT_TRUE(rejected([&] { return cosh(s); }));
+  EXPECT_TRUE(rejected([&] { return tanh(s); }));
+  EXPECT_TRUE(rejected([&] { return asinh(s); }));
+  EXPECT_TRUE(rejected([&] { return acosh(s); }));
+  EXPECT_TRUE(rejected([&] { return atanh(s); }));
+  EXPECT_TRUE(rejected([&] { return exp(s); }));
+  EXPECT_TRUE(rejected([&] { return log(s); }));
+  EXPECT_TRUE(rejected([&] { return log10(s); }));
+  EXPECT_TRUE(rejected([&] { return sqrt(s); }));
+  EXPECT_TRUE(rejected([&] { return make_scalar_named_expression("f", s); }));
+  EXPECT_TRUE(rejected([&] { return exp(u); }));
+  EXPECT_TRUE(rejected([&] { return log(u); }));
+  EXPECT_TRUE(rejected([&] { return sqrt(u); }));
+  EXPECT_TRUE(rejected([&] { return trace(t); }));
+  EXPECT_TRUE(rejected([&] { return norm(t); }));
+  EXPECT_TRUE(rejected([&] { return det(t); }));
+  EXPECT_TRUE(rejected([&] { return pow(A, s); }));
+  EXPECT_TRUE(rejected([&] { return s * A; }));
+  EXPECT_TRUE(rejected([&] { return A * s; }));
+  EXPECT_TRUE(rejected([&] { return x * t; }));
+  EXPECT_TRUE(rejected([&] { return t * x; }));
+  EXPECT_TRUE(rejected([&] { return u * A; }));
+  EXPECT_TRUE(rejected([&] { return A * u; }));
+  EXPECT_TRUE(rejected([&] { return trA * t; }));
+  EXPECT_TRUE(rejected([&] { return s * trA; }));
+  EXPECT_TRUE(rejected([&] { return trA * s; }));
+  EXPECT_TRUE(rejected([&] { return s / trA; }));
+  EXPECT_TRUE(rejected([&] { return trA / s; }));
+  EXPECT_TRUE(rejected([&] { return s + trA; }));
+  EXPECT_TRUE(rejected([&] { return trA + s; }));
+  EXPECT_TRUE(rejected([&] { return s - trA; }));
+  EXPECT_TRUE(rejected([&] { return trA - s; }));
+  EXPECT_TRUE(rejected([&] { return s * u; }));
+  EXPECT_TRUE(rejected([&] { return u * s; }));
+  EXPECT_TRUE(rejected([&] { return pow(trA, s); }));
+  EXPECT_TRUE(rejected([&] { return pow(u, s); }));
+  EXPECT_TRUE(rejected([&] { return pow(u, 2); }));
+  // A fold must not hide the invalid operand.
+  auto zero = make_expression<tensor_zero>(3, 2);
+  auto s_zero = get_scalar_zero();
+  auto one = get_scalar_one();
+  auto t2s_zero = make_expression<tensor_to_scalar_zero>();
+  auto t2s_one = make_expression<tensor_to_scalar_one>();
+  EXPECT_TRUE(rejected([&] { return zero * s; }));
+  EXPECT_TRUE(rejected([&] { return zero * u; }));
+  EXPECT_TRUE(rejected([&] { return zero / s; }));
+  EXPECT_TRUE(rejected([&] { return zero / u; }));
+  EXPECT_TRUE(rejected([&] { return t / one; }));
+  EXPECT_TRUE(rejected([&] { return t / t2s_one; }));
+  EXPECT_TRUE(rejected([&] { return A / u; }));
+  EXPECT_TRUE(rejected([&] { return s_zero * s; }));
+  EXPECT_TRUE(rejected([&] { return s_zero / s; }));
+  EXPECT_TRUE(rejected([&] { return s_zero + s; }));
+  EXPECT_TRUE(rejected([&] { return one * s; }));
+  EXPECT_TRUE(rejected([&] { return s / one; }));
+  EXPECT_TRUE(rejected([&] { return t2s_zero * s; }));
+  EXPECT_TRUE(rejected([&] { return t2s_zero * u; }));
+  EXPECT_TRUE(rejected([&] { return t2s_zero + u; }));
+  EXPECT_TRUE(rejected([&] { return t2s_one * s; }));
+  EXPECT_TRUE(rejected([&] { return t2s_one * u; }));
+  EXPECT_TRUE(rejected([&] { return pow(u, t2s_zero); }));
+  EXPECT_TRUE(rejected([&] { return pow(u, t2s_one); }));
+  EXPECT_TRUE(rejected([&] { return pow(t2s_one, u); }));
+  EXPECT_TRUE(rejected([&] { return pow(t2s_one, s); }));
+}
+
+// Unary minus rejects a null operand in every domain, like the binary
+// operators; it must not turn it into a zero.
+TEST_F(InvalidHolderFixture, NegationRejectsNullHolders) {
+  EXPECT_THROW((void)(-s), invalid_expression_error);
+  EXPECT_THROW((void)(-t), invalid_expression_error);
+  EXPECT_THROW((void)(-u), invalid_expression_error);
+}
+
+// det reports a null operand the way trace and norm do, under its own name.
+TEST_F(InvalidHolderFixture, DetNamesItselfLikeTraceAndNorm) {
+  auto const message = [](auto &&call) -> std::string {
+    try {
+      (void)call();
+    } catch (invalid_expression_error const &e) {
+      return e.what();
+    }
+    return "<no error>";
+  };
+  std::string const trace_message = message([&] { return trace(t); });
+  ASSERT_TRUE(trace_message.starts_with("trace: ")) << trace_message;
+  std::string const tail = trace_message.substr(5);
+  EXPECT_EQ(message([&] { return norm(t); }), "norm" + tail);
+  EXPECT_EQ(message([&] { return det(t); }), "det" + tail);
+}
+
+// The scalar factories and the checked downcast reject a null holder.
+TEST_F(InvalidHolderFixture, ScalarFactoriesRejectNullHolders) {
+  auto y = make_expression<scalar>("y");
+  ASSERT_FALSE(s.is_valid());
+  EXPECT_THROW((void)pow(s, x), invalid_expression_error);
+  EXPECT_THROW((void)pow(x, s), invalid_expression_error);
+  EXPECT_THROW((void)max(s, x), invalid_expression_error);
+  EXPECT_THROW((void)min(x, s), invalid_expression_error);
+  EXPECT_THROW((void)gt(s, x), invalid_expression_error);
+  EXPECT_THROW((void)if_then_else(s, x, y), invalid_expression_error);
+  EXPECT_THROW((void)if_then_else(x, s, y), invalid_expression_error);
+  EXPECT_THROW((void)if_then_else(x, y, s), invalid_expression_error);
+  EXPECT_FALSE(is_same_r<scalar>(s).has_value());
+}
+
+// if_then_else rejects a null condition or branch in the tensor domains too.
+TEST_F(InvalidHolderFixture, IfThenElseRejectsNullHolders) {
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto trA = trace(A);
+  auto detA = det(A);
+  EXPECT_THROW((void)if_then_else(s, A, B), invalid_expression_error);
+  EXPECT_THROW((void)if_then_else(x, t, B), invalid_expression_error);
+  EXPECT_THROW((void)if_then_else(x, A, t), invalid_expression_error);
+  EXPECT_THROW((void)if_then_else(u, A, B), invalid_expression_error);
+  EXPECT_THROW((void)if_then_else(trA, t, B), invalid_expression_error);
+  EXPECT_THROW((void)if_then_else(u, trA, detA), invalid_expression_error);
+  EXPECT_THROW((void)if_then_else(trA, u, detA), invalid_expression_error);
+  EXPECT_THROW((void)if_then_else(trA, detA, u), invalid_expression_error);
+}
+
 } // namespace numsim::cas
 
 #endif // INVALIDHOLDERTEST_H

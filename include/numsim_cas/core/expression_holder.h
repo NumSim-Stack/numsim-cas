@@ -6,6 +6,7 @@
 #include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/core/make_negative.h>
 #include <numsim_cas/core/require_symbol.h>
+#include <numsim_cas/core/require_valid.h>
 #include <numsim_cas/numsim_cas_forward.h>
 #include <numsim_cas/numsim_cas_type_traits.h>
 #include <string>
@@ -197,16 +198,6 @@ void mark_operand(expression_holder<ExprBase> const &h) noexcept {
     node->seal().close();
 }
 } // namespace detail
-
-// Entry-point guard: a public operation must reject an invalid holder
-// instead of producing a plausible result from nothing.
-template <typename ExprBaseT>
-inline void require_valid(expression_holder<ExprBaseT> const &h,
-                          char const *where) {
-  if (!h.is_valid())
-    throw invalid_expression_error(std::string(where) +
-                                   ": invalid (null) expression");
-}
 
 template <typename ExprBaseT>
 bool operator<(expression_holder<ExprBaseT> const &lhs,
