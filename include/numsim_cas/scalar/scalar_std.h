@@ -487,8 +487,8 @@ template <scalar_expr_holder E> [[nodiscard]] auto log10(E &&e) {
 
 template <scalar_expr_holder E> [[nodiscard]] auto sinh(E const &e) {
   using holder = expression_holder<scalar_expression>;
-  if (is_same<scalar_zero>(e))
-    return holder{get_scalar_zero()};
+  if (auto r = scalar_rules::try_value_at_zero(e, 0))
+    return holder{*r};
   // sinh(-x) = -sinh(x)
   if (is_same<scalar_negative>(e))
     return holder{-sinh(e.template get<scalar_negative>().expr())};
@@ -497,8 +497,8 @@ template <scalar_expr_holder E> [[nodiscard]] auto sinh(E const &e) {
 
 template <scalar_expr_holder E> [[nodiscard]] auto cosh(E const &e) {
   using holder = expression_holder<scalar_expression>;
-  if (is_same<scalar_zero>(e))
-    return holder{get_scalar_one()};
+  if (auto r = scalar_rules::try_value_at_zero(e, 1))
+    return holder{*r};
   // cosh(-x) = cosh(x)
   if (is_same<scalar_negative>(e))
     return holder{cosh(e.template get<scalar_negative>().expr())};
@@ -507,8 +507,8 @@ template <scalar_expr_holder E> [[nodiscard]] auto cosh(E const &e) {
 
 template <scalar_expr_holder E> [[nodiscard]] auto tanh(E const &e) {
   using holder = expression_holder<scalar_expression>;
-  if (is_same<scalar_zero>(e))
-    return holder{get_scalar_zero()};
+  if (auto r = scalar_rules::try_value_at_zero(e, 0))
+    return holder{*r};
   // tanh(-x) = -tanh(x)
   if (is_same<scalar_negative>(e))
     return holder{-tanh(e.template get<scalar_negative>().expr())};
@@ -516,8 +516,8 @@ template <scalar_expr_holder E> [[nodiscard]] auto tanh(E const &e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto asinh(E const &e) {
-  if (is_same<scalar_zero>(e))
-    return get_scalar_zero();
+  if (auto r = scalar_rules::try_value_at_zero(e, 0))
+    return *r;
   expression_holder<scalar_expression> one = get_scalar_one();
   return log(e + sqrt(pow(e, 2) + std::move(one)));
 }
@@ -531,8 +531,8 @@ template <scalar_expr_holder E> [[nodiscard]] auto acosh(E const &e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto atanh(E const &e) {
-  if (is_same<scalar_zero>(e))
-    return get_scalar_zero();
+  if (auto r = scalar_rules::try_value_at_zero(e, 0))
+    return *r;
   // The C++ standard does not specify evaluation order of operator/'s
   // operands. Build numerator and denominator as separate named statements
   // so the moves are unambiguously ordered before the division consumes
