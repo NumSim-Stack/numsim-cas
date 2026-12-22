@@ -76,6 +76,86 @@ bool pow_factors_compose(PowList const &pows,
   return true;
 }
 
+// An exact, non-integer rational q as floor(q) + r with 0 < r < 1.
+class rational_exponent_split {
+public:
+  // Nothing for an integer, a double or a complex number.
+  static std::optional<rational_exponent_split> of(scalar_number const &q) {
+    auto const *r = std::get_if<rational_t>(&q.raw());
+    if (!r || r->den <= 1)
+      return std::nullopt;
+    auto const floor = r->num / r->den - (r->num % r->den < 0 ? 1 : 0);
+    return rational_exponent_split{
+        scalar_number{floor}, scalar_number{r->num - floor * r->den, r->den}};
+  }
+
+  [[nodiscard]] scalar_number const &whole() const { return m_whole; }
+  [[nodiscard]] scalar_number const &remainder() const { return m_remainder; }
+
+private:
+  rational_exponent_split(scalar_number whole, scalar_number remainder)
+      : m_whole(std::move(whole)), m_remainder(std::move(remainder)) {}
+
+  scalar_number m_whole;
+  scalar_number m_remainder;
+};
+
+// pow(c, k) of two numbers with an exact value is that number.
+template <typename Traits> struct exact_power_fold {
+  static std::optional<typename Traits::expr_holder_t>
+  apply(scalar_number const &base, scalar_number const &exponent) {
+    if (auto const value = pow(base, exponent))
+      return Traits::make_constant(*value);
+    return std::nullopt;
+  }
+};
+
+// pow(c, q) of an exact c > 0 and an exact non-integer q is
+// c^floor(q) * pow(c, r) with 0 < r < 1, the form a product of powers of c
+// merges to. A negative base is not real there and keeps its form.
+template <typename Traits> struct rational_power_fold {
+  static std::optional<typename Traits::expr_holder_t>
+  apply(scalar_number const &base, scalar_number const &exponent) {
+    if (!is_exact(base) || !numeric_less(scalar_number{0}, base) ||
+        base == scalar_number{1})
+      return std::nullopt;
+    auto const split = rational_exponent_split::of(exponent);
+    if (!split || split->whole() == scalar_number{0})
+      return std::nullopt;
+    // A whole part too large for an exact number leaves the power whole.
+    auto const factor = pow(base, split->whole());
+    if (!factor || !is_exact(*factor))
+      return std::nullopt;
+    return Traits::make_constant(*factor) *
+           make_expression<typename Traits::pow_type>(
+               Traits::make_constant(base),
+               Traits::make_constant(split->remainder()));
+  }
+};
+
+// The normal form of pow(base, exponent) for two numbers: the result of the
+// first fold that applies. Another numeric form is one more fold in the list.
+template <typename Traits, template <typename> class... Folds>
+struct numeric_power_folds {
+  using expr_holder_t = typename Traits::expr_holder_t;
+
+  static std::optional<expr_holder_t> apply(expr_holder_t const &base,
+                                            expr_holder_t const &exponent) {
+    auto const b = Traits::try_numeric(base);
+    auto const e = Traits::try_numeric(exponent);
+    std::optional<expr_holder_t> folded;
+    if (b && e) {
+      [[maybe_unused]] bool const found =
+          ((folded = Folds<Traits>::apply(*b, *e)).has_value() || ...);
+    }
+    return folded;
+  }
+};
+
+template <typename Traits>
+using numeric_power_normal_form =
+    numeric_power_folds<Traits, exact_power_fold, rational_power_fold>;
+
 //==============================================================================
 // pow_dispatch<Traits, Derived> — Base algorithm for pow(A, B)
 //==============================================================================

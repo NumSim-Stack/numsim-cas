@@ -1,0 +1,217 @@
+#ifndef NUMERICRATIONALPOWERTEST_H
+#define NUMERICRATIONALPOWERTEST_H
+
+#include "numsim_cas/numsim_cas.h"
+#include "numsim_cas/scalar/visitors/scalar_evaluator.h"
+#include "gtest/gtest.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace numsim::cas {
+
+namespace rational_power_test {
+
+using holder = expression_holder<scalar_expression>;
+
+inline holder num(std::int64_t n, std::int64_t d = 1) {
+  return make_scalar_constant(scalar_number{n, d});
+}
+
+// pow(2,1/2) as a node, the remainder power every spelling must share.
+inline holder root_two() { return pow(num(2), num(1, 2)); }
+
+inline void expect_one_form(holder const &a, holder const &b) {
+  EXPECT_EQ(a, b) << to_string(a) << " vs " << to_string(b);
+  EXPECT_EQ(a.get().hash_value(), b.get().hash_value())
+      << to_string(a) << " vs " << to_string(b);
+}
+
+// Every order and both bracketings of the product of items equal expected.
+inline void expect_every_order(std::vector<holder> items,
+                               holder const &expected) {
+  std::vector<std::size_t> idx(items.size());
+  for (std::size_t i = 0; i < idx.size(); ++i)
+    idx[i] = i;
+  do {
+    auto l = items[idx.front()];
+    for (std::size_t i = 1; i < idx.size(); ++i)
+      l = l * items[idx[i]];
+    auto r = items[idx.back()];
+    for (std::size_t i = idx.size() - 1; i-- > 0;)
+      r = items[idx[i]] * r;
+    expect_one_form(l, expected);
+    expect_one_form(r, expected);
+  } while (std::ranges::next_permutation(idx).found);
+}
+
+inline double value_of(holder const &e) {
+  scalar_evaluator<double> ev;
+  return ev.apply(e);
+}
+
+} // namespace rational_power_test
+
+// floor and remainder of an exact, non-integer rational exponent.
+TEST(RationalExponentSplit, RemainderLiesBetweenZeroAndOne) {
+  using detail::rational_exponent_split;
+  auto const a = rational_exponent_split::of(scalar_number{5, 2});
+  ASSERT_TRUE(a.has_value());
+  EXPECT_EQ(a->whole(), scalar_number{2});
+  EXPECT_EQ(a->remainder(), (scalar_number{1, 2}));
+
+  auto const b = rational_exponent_split::of(scalar_number{-1, 2});
+  ASSERT_TRUE(b.has_value());
+  EXPECT_EQ(b->whole(), scalar_number{-1});
+  EXPECT_EQ(b->remainder(), (scalar_number{1, 2}));
+
+  auto const c = rational_exponent_split::of(scalar_number{-5, 3});
+  ASSERT_TRUE(c.has_value());
+  EXPECT_EQ(c->whole(), scalar_number{-2});
+  EXPECT_EQ(c->remainder(), (scalar_number{1, 3}));
+
+  auto const d = rational_exponent_split::of(scalar_number{2, 3});
+  ASSERT_TRUE(d.has_value());
+  EXPECT_EQ(d->whole(), scalar_number{0});
+  EXPECT_EQ(d->remainder(), (scalar_number{2, 3}));
+}
+
+TEST(RationalExponentSplit, OnlyExactNonIntegerRationalsSplit) {
+  using detail::rational_exponent_split;
+  EXPECT_FALSE(rational_exponent_split::of(scalar_number{2}).has_value());
+  EXPECT_FALSE(rational_exponent_split::of(scalar_number{4, 2}).has_value());
+  EXPECT_FALSE(rational_exponent_split::of(scalar_number{2.5}).has_value());
+  EXPECT_FALSE(rational_exponent_split::of(scalar_number{0.5}).has_value());
+}
+
+TEST(NumericRationalPower, WholePartLeavesThePower) {
+  using namespace rational_power_test;
+  auto const r = root_two();
+  ASSERT_TRUE(is_same<scalar_pow>(r));
+  expect_one_form(pow(num(2), num(5, 2)), num(4) * r);
+  expect_one_form(pow(num(2), num(3, 2)), num(2) * r);
+  expect_one_form(pow(num(3), num(7, 3)), num(9) * pow(num(3), num(1, 3)));
+  EXPECT_EQ(to_string(pow(num(2), num(5, 2))), to_string(num(4) * r));
+}
+
+TEST(NumericRationalPower, NegativeExponentKeepsAPositiveRemainder) {
+  using namespace rational_power_test;
+  auto const r = root_two();
+  expect_one_form(pow(num(2), num(-1, 2)), num(1, 2) * r);
+  expect_one_form(pow(num(2), num(-3, 2)), num(1, 4) * r);
+  expect_one_form(pow(num(2), num(-1, 2)), r / num(2));
+  expect_one_form(num(1) / r, num(1, 2) * r);
+}
+
+TEST(NumericRationalPower, RemainderBelowOneStaysOnePower) {
+  using namespace rational_power_test;
+  auto const r = pow(num(2), num(2, 3));
+  ASSERT_TRUE(is_same<scalar_pow>(r));
+  auto const &p = r.get<scalar_pow>();
+  EXPECT_EQ(p.expr_lhs(), num(2));
+  EXPECT_EQ(p.expr_rhs(), num(2, 3));
+}
+
+TEST(NumericRationalPower, EverySpellingOfOneValueIsOneForm) {
+  using namespace rational_power_test;
+  auto const r = root_two();
+  auto const expected = num(4) * r;
+  expect_one_form(pow(num(2), num(5, 2)), expected);
+  expect_one_form(r * pow(num(2), num(2)), expected);
+  expect_one_form(pow(num(2), num(2)) * r, expected);
+  expect_one_form(r * pow(num(2), 2), expected);
+  expect_one_form(pow(r, num(5)), expected);
+  expect_one_form(pow(num(2), num(3, 2)) * num(2), expected);
+  expect_one_form(pow(num(2), num(3, 2)) * pow(num(2), num(1)), expected);
+  expect_one_form(pow(num(2), num(7, 2)) * pow(num(2), num(-1)), expected);
+  expect_every_order({r, num(2), num(2)}, expected);
+  expect_every_order({r, r, r, num(2)}, expected);
+  expect_every_order({pow(num(2), num(1, 4)), pow(num(2), num(1, 4)), num(4)},
+                     expected);
+}
+
+TEST(NumericRationalPower, OneFormWithASymbolFactor) {
+  using namespace rational_power_test;
+  auto [x, y] = make_scalar_variable("x", "y");
+  auto const r = root_two();
+  auto const expected = num(4) * r * x;
+  expect_one_form(x * pow(num(2), num(5, 2)), expected);
+  expect_one_form(pow(num(2), num(5, 2)) * x, expected);
+  expect_every_order({x, r, pow(num(2), num(2))}, expected);
+  expect_every_order({x, r, num(4)}, expected);
+  expect_every_order({x, pow(num(2), num(3, 2)), num(2)}, expected);
+  expect_every_order({x, y, r, num(4)}, num(4) * r * x * y);
+  expect_every_order({x, y, pow(num(2), num(5, 2))}, num(4) * r * x * y);
+
+  auto const negative = num(1, 2) * r * x;
+  expect_every_order({x, pow(num(2), num(-1, 2))}, negative);
+  expect_every_order({x, r, num(1, 2)}, negative);
+  expect_every_order({x, pow(num(2), num(-3, 2)), num(2)}, negative);
+}
+
+TEST(NumericRationalPower, ProductsOfOneBaseStillMerge) {
+  using namespace rational_power_test;
+  auto [x] = make_scalar_variable("x");
+  auto const r = root_two();
+  expect_one_form(r * r, num(2));
+  expect_one_form(r * pow(num(2), num(-1, 2)), num(1));
+  expect_one_form(pow(num(2), num(-1, 2)) * r, num(1));
+  expect_one_form(pow(num(2), num(-1, 2)) * pow(num(2), num(-1, 2)), num(1, 2));
+  expect_one_form(pow(num(2), num(2, 3)) * pow(num(2), num(2, 3)),
+                  num(2) * pow(num(2), num(1, 3)));
+  expect_every_order({x, r, r}, num(2) * x);
+  expect_every_order({x, r, pow(num(2), num(-1, 2))}, x);
+}
+
+TEST(NumericRationalPower, RationalBaseIsNotNormalised) {
+  using namespace rational_power_test;
+  auto const r = pow(num(1, 2), num(1, 2));
+  ASSERT_TRUE(is_same<scalar_pow>(r));
+  EXPECT_EQ(r.get<scalar_pow>().expr_lhs(), num(1, 2));
+  expect_one_form(pow(num(1, 2), num(3, 2)), num(1, 2) * r);
+  expect_one_form(pow(num(1, 2), num(-1, 2)), num(2) * r);
+  expect_one_form(pow(num(2, 3), num(-3, 2)),
+                  num(9, 4) * pow(num(2, 3), num(1, 2)));
+}
+
+// A negative base is not real for a fractional exponent: it keeps its form.
+TEST(NumericRationalPower, NegativeBaseIsLeftAlone) {
+  using namespace rational_power_test;
+  auto const p = pow(num(-2), num(3, 2));
+  ASSERT_TRUE(is_same<scalar_pow>(p));
+  EXPECT_EQ(p.get<scalar_pow>().expr_rhs(), num(3, 2));
+  auto const q = pow(num(0), num(3, 2));
+  EXPECT_FALSE(is_same<scalar_mul>(q));
+}
+
+// A double stays a double: neither a double base nor a double exponent splits.
+TEST(NumericRationalPower, DoublesKeepTheNumberKindRule) {
+  using namespace rational_power_test;
+  expect_one_form(pow(make_scalar_constant(2.0), num(2)),
+                  make_scalar_constant(4.0));
+  EXPECT_FALSE(is_same<scalar_mul>(pow(num(2), make_scalar_constant(2.5))));
+  EXPECT_FALSE(is_same<scalar_mul>(pow(make_scalar_constant(2.0), num(5, 2))));
+}
+
+TEST(NumericRationalPower, WholePartTooLargeForAnExactNumberIsKept) {
+  using namespace rational_power_test;
+  auto const p = pow(num(10), num(81, 2));
+  ASSERT_TRUE(is_same<scalar_pow>(p));
+  EXPECT_EQ(p.get<scalar_pow>().expr_rhs(), num(81, 2));
+}
+
+TEST(NumericRationalPower, ValueIsUnchanged) {
+  using namespace rational_power_test;
+  EXPECT_NEAR(value_of(pow(num(2), num(5, 2))), std::pow(2.0, 2.5), 1e-12);
+  EXPECT_NEAR(value_of(pow(num(2), num(-3, 2))), std::pow(2.0, -1.5), 1e-12);
+  EXPECT_NEAR(value_of(pow(num(1, 2), num(3, 2))), std::pow(0.5, 1.5), 1e-12);
+  EXPECT_NEAR(value_of(pow(num(3), num(-7, 3))), std::pow(3.0, -7.0 / 3.0),
+              1e-12);
+}
+
+} // namespace numsim::cas
+
+#endif // NUMERICRATIONALPOWERTEST_H

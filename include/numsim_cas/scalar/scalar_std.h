@@ -54,19 +54,10 @@ template <scalar_expr_holder L, scalar_expr_holder R>
   assert(expr_rhs.is_valid());
   assert(expr_lhs.is_valid());
 
-  // Constant folding: pow(numeric, numeric) → numeric. It runs before the
-  // identities so that a double operand gives a double result.
-  {
-    auto lhs_val = detail::try_extract_scalar_number(expr_lhs);
-    auto rhs_val = detail::try_extract_scalar_number(expr_rhs);
-    if (lhs_val && rhs_val) {
-      auto result = pow(*lhs_val, *rhs_val);
-      if (result)
-        return detail::tag_invoke(detail::make_constant_fn{},
-                                  std::type_identity<scalar_expression>{},
-                                  *result);
-    }
-  }
+  // pow(number, number) in its normal form. It runs before the identities so
+  // that a double operand gives a double result.
+  if (auto folded = fold_scalar_numeric_pow(expr_lhs, expr_rhs))
+    return std::move(*folded);
 
   if (is_constant_one(expr_lhs)) {
     return get_scalar_one();
