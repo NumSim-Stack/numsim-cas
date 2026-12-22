@@ -23,6 +23,10 @@ bool domain_traits<scalar_expression>::power_exponents_compose(
   auto const n = try_numeric(outer);
   return a && n && detail::integer_power_composes(*a, *n);
 }
+
+bool domain_traits<scalar_expression>::nonnegative(expr_holder_t const &base) {
+  return is_nonnegative(base) || is_positive(base);
+}
 } // namespace numsim::cas
 
 namespace numsim::cas::simplifier {
@@ -78,7 +82,7 @@ mul_pow::dispatch([[maybe_unused]] scalar_negative const &rhs) {
     expr_holder_t result;
     for (const auto &expr : pows) {
       const auto &pow_expr{expr.get<scalar_pow>()};
-      mul.symbol_map().erase(expr);
+      mul.erase_term(expr);
       mul.invalidate_hash();
       auto pow_n{pow(pow_expr.expr_lhs(), pow_expr.expr_rhs() * m_rhs)};
       if (!result.is_valid()) {
@@ -112,7 +116,7 @@ mul_pow::expr_holder_t mul_pow::dispatch([[maybe_unused]] Expr const &rhs) {
     expr_holder_t result;
     for (const auto &expr : pows) {
       const auto &pow_expr{expr.get<scalar_pow>()};
-      mul.symbol_map().erase(expr);
+      mul.erase_term(expr);
       mul.invalidate_hash();
       auto pow_n{pow(pow_expr.expr_lhs(), pow_expr.expr_rhs() * m_rhs)};
       if (!result.is_valid()) {

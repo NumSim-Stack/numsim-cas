@@ -137,11 +137,9 @@ public:
   // re-check (cheap virtual call on is_symbol()).
   //
   // Exception guarantee: BASIC. The fold evaluates facts left-to-right.
-  // If apply_assumption for fact K throws (e.g. a future fact whose
-  // implication chain detects a contradiction), facts 0..K-1 are already
-  // committed and not rolled back. Today no per-fact overload throws
-  // after the holder-level require_symbol passes, so this caveat is
-  // forward-looking.
+  // If apply_assumption for fact K throws (a contradiction with the
+  // symbol's existing facts), facts 0..K-1 are already committed and
+  // not rolled back; facts are never withdrawn.
   template <typename... Facts>
   requires(assumption_fact_for<ExprBase, std::remove_cvref_t<Facts>> && ...)
   expression_holder &assumption(Facts &&...facts) {

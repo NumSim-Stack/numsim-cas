@@ -94,8 +94,8 @@ public:
     if (input_has_psd) {
       auto &out = this->tensor_algebra_assumptions();
       if (input_has_pd)
-        out.insert(positive_definite{});
-      out.insert(positive_semidefinite{}); // PD ⇒ PSD (#245 convention)
+        out.insert_derived(positive_definite{});
+      out.insert_derived(positive_semidefinite{}); // PD ⇒ PSD (#245 convention)
       detail::set_symmetric_unless_more_specific(this);
     }
   }

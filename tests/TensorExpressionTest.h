@@ -1726,9 +1726,15 @@ TYPED_TEST(TensorExpressionTest, MatrixPowerPreservesSymbolicExponentDomains) {
     EXPECT_THROW((void)ev.apply(nested), evaluation_error);
     EXPECT_THROW((void)ev.apply(pow(inner, 0)), evaluation_error);
     EXPECT_THROW((void)ev.apply(inner * inner), evaluation_error);
-    auto replaced = substitute(substitute(nested, a, make_scalar_constant(0.5)),
-                               b, make_scalar_constant(2));
-    EXPECT_THROW((void)ev.apply(replaced), evaluation_error);
+    if (integer_assumptions) {
+      EXPECT_THROW((void)substitute(nested, a, make_scalar_constant(0.5)),
+                   invalid_expression_error);
+    } else {
+      auto replaced =
+          substitute(substitute(nested, a, make_scalar_constant(0.5)), b,
+                     make_scalar_constant(2));
+      EXPECT_THROW((void)ev.apply(replaced), evaluation_error);
+    }
     ev.set_scalar(a, 2.0);
     ev.set_scalar(b, 0.5);
     EXPECT_THROW((void)ev.apply(nested), evaluation_error);

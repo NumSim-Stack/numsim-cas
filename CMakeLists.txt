@@ -39,11 +39,9 @@ option(NUMSIM_CAS_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanit
 # installs silently produce NaN through the rank-4 `tmech::inv` Voigt path)
 # by construction — no marker check needed, no FATAL_ERROR path.
 #
-# Bump GIT_TAG as a separate maintenance PR.
-# v1.1.1 (d7e27f3): includes tmech #29 "Fix inner_product returning zeros for a
-# lazy operand needing a basis change" — the prior pin (d03f2c2) silently
-# produced a zero rank-4 for a lazy operand feeding inner_product, which surfaced
-# as half-correct finite-strain tangents (∂(FᵀF)/∂F) downstream in numsim-codegen.
+# Shared numerical spectral runtime: ascending eigenpairs and confluent
+# divided differences (BSD-3-Clause numerical transfer, Peter Lenz).
+# Includes the earlier lazy-inner-product and rank-4 inverse fixes.
 # tmech's tests/examples stay off — otherwise its `examples/symdiff/
 # system_nonlinear_equations` ICEs g++-14 in general_lu_decomposition. The pin
 # reads only these TMECH_-prefixed toggles; setting the bare BUILD_TESTS /
@@ -51,7 +49,7 @@ option(NUMSIM_CAS_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanit
 numsim_dependency(tmech
   TARGET tmech::tmech
   GIT_REPOSITORY https://github.com/petlenz/tmech.git
-  GIT_TAG d7e27f30807fbd54dd7a0a0b1665a46da28d1681 # v1.1.1
+  GIT_TAG feb9b43edec638379b198a4dec9acc139c0ba1e1 # shared spectral runtime
   NO_FIND_PACKAGE
   OPTIONS TMECH_BUILD_TESTS=OFF TMECH_BUILD_EXAMPLES=OFF TMECH_BUILD_BENCHMARK=OFF)
 

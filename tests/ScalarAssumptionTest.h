@@ -50,15 +50,13 @@ TEST_F(AssumptionFixture, AssumeNegativeSetsImplied) {
   EXPECT_FALSE(numsim::cas::is_positive(x));
 }
 
-TEST_F(AssumptionFixture, RemoveAssumptionRemovesOnly) {
-  numsim::cas::assume(x, numsim::cas::positive{});
-  EXPECT_TRUE(numsim::cas::is_positive(x));
-
-  numsim::cas::remove_assumption(x, numsim::cas::positive{});
-  EXPECT_FALSE(numsim::cas::is_positive(x));
-  // implied assumptions remain
-  EXPECT_TRUE(numsim::cas::is_nonnegative(x));
-  EXPECT_TRUE(numsim::cas::is_nonzero(x));
+TEST_F(AssumptionFixture, RemoveAssumptionCannotWithdrawSymbolFacts) {
+  using namespace numsim::cas;
+  x.assumption(positive{});
+  EXPECT_THROW(remove_assumption(x, positive{}), invalid_assumption_error);
+  EXPECT_TRUE(is_positive(x));
+  EXPECT_TRUE(is_nonnegative(x));
+  EXPECT_TRUE(is_nonzero(x));
 }
 
 TEST_F(AssumptionFixture, QueryHelpers) {
@@ -167,9 +165,9 @@ TEST_F(AssumptionFixture, ComplexConstantRejectedAtConstruction) {
   // The low-level make_expression path is the same chokepoint.
   EXPECT_THROW(
       {
-        auto h = numsim::cas::make_expression<numsim::cas::scalar_constant>(
-            numsim::cas::scalar_number{std::complex<double>{1.0, 1.0}});
-        (void)h;
+        [[maybe_unused]] auto h =
+            numsim::cas::make_expression<numsim::cas::scalar_constant>(
+                numsim::cas::scalar_number{std::complex<double>{1.0, 1.0}});
       },
       numsim::cas::invalid_expression_error);
 }
@@ -568,8 +566,9 @@ TEST_F(AssumptionFixture, AssumeEvenOnCompoundThrows) {
 // these, the only coverage is indirect via abs/sign simplifications.
 
 TEST(ScalarConstantValueAssumptions, PositiveIntegerCarriesIntegerAndPositive) {
-  auto c = numsim::cas::make_expression<numsim::cas::scalar_constant>(
-      std::int64_t{5});
+  [[maybe_unused]] auto c =
+      numsim::cas::make_expression<numsim::cas::scalar_constant>(
+          std::int64_t{5});
   EXPECT_TRUE(numsim::cas::is_positive(c));
   EXPECT_TRUE(numsim::cas::is_nonnegative(c));
   EXPECT_TRUE(numsim::cas::is_nonzero(c));
@@ -580,8 +579,9 @@ TEST(ScalarConstantValueAssumptions, PositiveIntegerCarriesIntegerAndPositive) {
 
 TEST(ScalarConstantValueAssumptions, NegativeIntegerCarriesNegative) {
   // QA Q3a: no existing test exercised the negative-int branch.
-  auto c = numsim::cas::make_expression<numsim::cas::scalar_constant>(
-      std::int64_t{-5});
+  [[maybe_unused]] auto c =
+      numsim::cas::make_expression<numsim::cas::scalar_constant>(
+          std::int64_t{-5});
   EXPECT_TRUE(numsim::cas::is_negative(c));
   EXPECT_TRUE(numsim::cas::is_nonpositive(c));
   EXPECT_TRUE(numsim::cas::is_nonzero(c));
@@ -622,7 +622,8 @@ TEST(ScalarConstantValueAssumptions, NegativeDoubleCarriesNegative) {
   // with negative-int but a distinct code path. Negative assertions
   // close the NOT-side (architect/QA: pins against a regression that
   // accidentally inserts nonneg/positive for all non-positive values).
-  auto c = numsim::cas::make_expression<numsim::cas::scalar_constant>(-5.0);
+  [[maybe_unused]] auto c =
+      numsim::cas::make_expression<numsim::cas::scalar_constant>(-5.0);
   EXPECT_TRUE(numsim::cas::is_negative(c));
   EXPECT_TRUE(numsim::cas::is_nonpositive(c));
   EXPECT_TRUE(numsim::cas::is_nonzero(c));
@@ -638,7 +639,8 @@ TEST(ScalarConstantValueAssumptions, NegativeDoubleCarriesNegative) {
 TEST(ScalarConstantValueAssumptions, NonzeroDoubleDoesNotClaimInteger) {
   // Counterpart to the zero case: a non-zero double like 5.0 must NOT
   // claim integer or rational. QA: symmetric with negative-double test.
-  auto c = numsim::cas::make_expression<numsim::cas::scalar_constant>(5.0);
+  [[maybe_unused]] auto c =
+      numsim::cas::make_expression<numsim::cas::scalar_constant>(5.0);
   EXPECT_TRUE(numsim::cas::is_positive(c));
   EXPECT_TRUE(numsim::cas::is_real(c));
   EXPECT_FALSE(numsim::cas::is_integer(c))
@@ -654,8 +656,9 @@ TEST(ScalarConstantValueAssumptions, RationalDenomOneNormalizesToInteger) {
   // normalization ever regressed, integer-claiming on a rational_t with
   // unit denominator would silently fail. This test pins the invariant
   // via the constant's observable behavior.
-  auto c = numsim::cas::make_expression<numsim::cas::scalar_constant>(
-      numsim::cas::rational_t{7, 1});
+  [[maybe_unused]] auto c =
+      numsim::cas::make_expression<numsim::cas::scalar_constant>(
+          numsim::cas::rational_t{7, 1});
   EXPECT_TRUE(numsim::cas::is_integer(c))
       << "rational_t{N, 1} must normalize to int64{N} and claim integer";
   EXPECT_TRUE(numsim::cas::is_rational(c));
@@ -667,8 +670,9 @@ TEST(ScalarConstantValueAssumptions,
   // QA Q3c: rational with non-unit denominator — the only live rational_t
   // branch (scalar_number normalizes den==1 to int64). Verify the
   // negation (den != 1 → not integer but still rational + real).
-  auto c = numsim::cas::make_expression<numsim::cas::scalar_constant>(
-      numsim::cas::rational_t{1, 3});
+  [[maybe_unused]] auto c =
+      numsim::cas::make_expression<numsim::cas::scalar_constant>(
+          numsim::cas::rational_t{1, 3});
   EXPECT_TRUE(numsim::cas::is_positive(c));
   EXPECT_TRUE(numsim::cas::is_real(c));
   EXPECT_TRUE(numsim::cas::is_rational(c));
@@ -680,9 +684,9 @@ TEST(ScalarConstantValueAssumptions, ComplexValueRejectedAtConstruction) {
   // so re-admitting complex must be deliberate (#267).
   EXPECT_THROW(
       {
-        auto c = numsim::cas::make_expression<numsim::cas::scalar_constant>(
-            std::complex<double>{1.0, 1.0});
-        (void)c;
+        [[maybe_unused]] auto c =
+            numsim::cas::make_expression<numsim::cas::scalar_constant>(
+                std::complex<double>{1.0, 1.0});
       },
       numsim::cas::invalid_expression_error);
 }
@@ -989,6 +993,221 @@ TEST_F(AssumptionFixture, RelationSetKeepsDistinctOperands) {
   EXPECT_EQ(set.size(), 3u);
 }
 
+// ═══════════════════════════════════════════════════════════════════════
+//  Contradictory facts are rejected at assertion time
+// ═══════════════════════════════════════════════════════════════════════
+
+TEST_F(AssumptionFixture, ContradictoryAssumptionsAreRejected) {
+  using namespace numsim::cas;
+  x.assumption(positive{});
+  EXPECT_THROW(x.assumption(negative{}), invalid_assumption_error);
+  EXPECT_THROW(x.assumption(nonpositive{}), invalid_assumption_error);
+  // the symbol keeps only the consistent facts
+  EXPECT_TRUE(is_positive(x));
+  EXPECT_FALSE(is_negative(x));
+  EXPECT_FALSE(is_nonpositive(x));
+  EXPECT_PRINT(abs(x), "x");
+  EXPECT_TRUE(is_same<scalar_one>(sign(x)));
+
+  y.assumption(negative{});
+  EXPECT_THROW(y.assumption(positive{}), invalid_assumption_error);
+  EXPECT_THROW(y.assumption(nonnegative{}), invalid_assumption_error);
+  EXPECT_THROW(y.assumption(prime{}), invalid_assumption_error);
+
+  // nonnegative + nonpositive pins zero, so nonzero contradicts it
+  z.assumption(nonnegative{}, nonpositive{});
+  EXPECT_THROW(z.assumption(nonzero{}), invalid_assumption_error);
+  EXPECT_THROW(z.assumption(positive{}), invalid_assumption_error);
+  EXPECT_FALSE(is_nonzero(z));
+
+  auto [w, v] = make_scalar_variable("w", "v");
+  w.assumption(nonzero{}, nonpositive{});
+  EXPECT_THROW(w.assumption(nonnegative{}), invalid_assumption_error);
+  v.assumption(even{});
+  EXPECT_THROW(v.assumption(odd{}), invalid_assumption_error);
+}
+
+TEST_F(AssumptionFixture, RepeatedAndRefiningAssumptionsAreAccepted) {
+  using namespace numsim::cas;
+  x.assumption(positive{});
+  EXPECT_NO_THROW(x.assumption(positive{}));
+  EXPECT_NO_THROW(x.assumption(nonnegative{}));
+  EXPECT_NO_THROW(x.assumption(integer{}));
+  y.assumption(nonnegative{});
+  EXPECT_NO_THROW(y.assumption(positive{}));
+  EXPECT_TRUE(is_positive(y));
+  z.assumption(even{});
+  EXPECT_NO_THROW(z.assumption(prime{}));
+}
+
+TEST_F(AssumptionFixture, ContradictionRejectedAfterSymbolWasUsed) {
+  using namespace numsim::cas;
+  x.assumption(positive{});
+  auto folded = abs(x);
+  EXPECT_PRINT(folded, "x");
+  EXPECT_THROW(x.assumption(negative{}), invalid_assumption_error);
+  EXPECT_TRUE(is_positive(x));
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+//  Inferred facts follow the leaves
+// ═══════════════════════════════════════════════════════════════════════
+
+TEST_F(AssumptionFixture,
+       WithdrawalIsRejectedBeforeDependentsCanBecomeUnsound) {
+  using namespace numsim::cas;
+  z.assumption(positive{});
+  auto ez = z + 1;
+  ASSERT_TRUE(is_positive(ez));
+  auto const before = detail::current_assumption_epoch();
+  EXPECT_THROW(remove_assumption(z, positive{}), invalid_assumption_error);
+  EXPECT_THROW(z.data()->assumptions().erase(nonnegative{}),
+               invalid_assumption_error);
+  EXPECT_THROW(z.data()->assumptions().clear(), invalid_assumption_error);
+  EXPECT_EQ(detail::current_assumption_epoch(), before);
+  EXPECT_TRUE(is_positive(z));
+  EXPECT_TRUE(is_positive(ez));
+  EXPECT_TRUE(abs(ez) == ez);
+}
+
+TEST_F(AssumptionFixture, LateAssumptionReachesDependents) {
+  using namespace numsim::cas;
+  auto e = y + 1;
+  EXPECT_FALSE(is_positive(e));
+  y.assumption(positive{});
+  EXPECT_TRUE(is_positive(e));
+  EXPECT_TRUE(is_positive(y + 1));
+
+  // a mutation on an unrelated symbol changes nothing here
+  z.assumption(negative{});
+  EXPECT_TRUE(is_positive(e));
+}
+
+TEST_F(AssumptionFixture, FactsConsumedByFoldsCannotBeWithdrawn) {
+  using namespace numsim::cas;
+  z.assumption(positive{});
+  auto folded = abs(z);
+  EXPECT_PRINT(folded, "z");
+  EXPECT_THROW(remove_assumption(z, positive{}), invalid_assumption_error);
+  EXPECT_THROW(remove_assumption(z, nonnegative{}), invalid_assumption_error);
+  EXPECT_PRINT(folded, "z");
+  EXPECT_TRUE(abs(z) == folded);
+}
+
+// A copy that is then mutated must not inherit facts derived for the source.
+TEST_F(AssumptionFixture, MutatedCopyDoesNotInheritDerivedFacts) {
+  using namespace numsim::cas;
+  x.assumption(positive{});
+  y.assumption(positive{});
+  z.assumption(positive{});
+
+  auto prod = x * y;
+  ASSERT_TRUE(is_positive(prod));
+  auto neg = prod * make_expression<scalar_constant>(-1);
+  EXPECT_FALSE(is_positive(neg));
+  EXPECT_TRUE(is_negative(neg));
+  EXPECT_EQ(to_string(sign(neg)), "-1");
+
+  auto sum = x + y;
+  ASSERT_TRUE(is_positive(sum));
+  auto diff = sum - z - z - z;
+  EXPECT_FALSE(is_positive(diff));
+  EXPECT_FALSE(is_negative(diff));
+}
+
+TEST_F(AssumptionFixture, ConstructionLeavesTheEpochAlone) {
+  using namespace numsim::cas;
+  auto const before = detail::current_assumption_epoch();
+  auto [p, q] = make_scalar_variable("p", "q");
+  auto [A, B] =
+      make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"B", std::size_t{3}, std::size_t{2}});
+  [[maybe_unused]] auto constructed_1 = make_expression<scalar_zero>();
+  [[maybe_unused]] auto constructed_2 = make_expression<scalar_one>();
+  [[maybe_unused]] auto constructed_3 = make_expression<scalar_constant>(3);
+  [[maybe_unused]] auto constructed_4 = make_expression<scalar_constant>(-2.5);
+  [[maybe_unused]] auto constructed_5 =
+      make_expression<scalar_constant>(scalar_number{rational_t{1, 2}});
+  [[maybe_unused]] auto constructed_6 = make_expression<identity_tensor>(3, 2);
+  [[maybe_unused]] auto constructed_7 = make_expression<identity_tensor>(3, 4);
+  [[maybe_unused]] auto constructed_8 = make_expression<tensor_zero>(3, 2);
+  [[maybe_unused]] auto constructed_9 = make_expression<levi_civita_tensor>(3);
+  [[maybe_unused]] auto constructed_10 =
+      make_expression<tensor_to_scalar_zero>();
+  [[maybe_unused]] auto constructed_11 =
+      make_expression<tensor_to_scalar_one>();
+  [[maybe_unused]] auto constructed_12 = P_sym(3);
+  [[maybe_unused]] auto constructed_13 = P_vol(3);
+  [[maybe_unused]] auto constructed_14 = P_devi(3);
+  [[maybe_unused]] auto constructed_15 = trans(A * B);
+  [[maybe_unused]] auto constructed_16 = inv(A + B);
+  [[maybe_unused]] auto constructed_17 = sym(A) + dev(B);
+  [[maybe_unused]] auto constructed_18 = trace(A) * det(B);
+  [[maybe_unused]] auto constructed_19 = sin(p) * q + p * p;
+  [[maybe_unused]] auto constructed_20 = diff(p * p * q, p);
+  EXPECT_EQ(detail::current_assumption_epoch(), before);
+  // a user assertion still bumps it
+  p.assumption(positive{});
+  EXPECT_NE(detail::current_assumption_epoch(), before);
+  auto const mid = detail::current_assumption_epoch();
+  A.assumption(positive_definite{});
+  EXPECT_NE(detail::current_assumption_epoch(), mid);
+}
+
+TEST_F(AssumptionFixture, OddRejectedOnSymbolPinnedToZero) {
+  using namespace numsim::cas;
+  x.assumption(nonnegative{}, nonpositive{});
+  EXPECT_THROW(x.assumption(odd{}), invalid_assumption_error);
+  y.assumption(odd{});
+  y.assumption(nonnegative{});
+  EXPECT_THROW(y.assumption(nonpositive{}), invalid_assumption_error);
+}
+
+TEST_F(AssumptionFixture, OlderDerivedFactsRemainBelieved) {
+  using namespace numsim::cas;
+  x.assumption(positive{});
+  auto e = x + x * x;
+  ASSERT_TRUE(is_positive(e));
+  y.assumption(negative{});
+  EXPECT_TRUE(e.get().assumptions().contains(positive{}));
+  EXPECT_FALSE(e.get().assumptions().data().empty());
+  EXPECT_TRUE(is_positive(e));
+}
+
+TEST_F(AssumptionFixture, SymbolManagerAssignmentMustPreserveFacts) {
+  using namespace numsim::cas;
+  x.assumption(positive{});
+  auto e = x + 1;
+  ASSERT_TRUE(is_positive(e));
+  auto const before = detail::current_assumption_epoch();
+  EXPECT_THROW(x.data()->assumptions() = numeric_assumption_manager{},
+               invalid_assumption_error);
+  EXPECT_EQ(detail::current_assumption_epoch(), before);
+  EXPECT_TRUE(is_positive(x));
+  EXPECT_TRUE(is_positive(e));
+  auto facts = x.get().assumptions();
+  facts.insert(integer{});
+  x.data()->assumptions() = facts;
+  EXPECT_TRUE(is_integer(x));
+  EXPECT_TRUE(is_positive(e));
+  EXPECT_NE(detail::current_assumption_epoch(), before);
+  EXPECT_NO_THROW(x.data()->assumptions() = std::move(facts));
+  EXPECT_THROW(x.data()->assumptions() = numeric_assumption_manager{},
+               invalid_assumption_error);
+  EXPECT_TRUE(is_positive(e));
+}
+
+TEST_F(AssumptionFixture, RawInsertedSymbolFactsSurviveUnrelatedAssertions) {
+  using namespace numsim::cas;
+  x.data()->assumptions().insert(positive{});
+  ASSERT_TRUE(is_positive(x));
+  y.assumption(negative{});
+  EXPECT_TRUE(is_positive(x));
+  EXPECT_TRUE(x.get().assumptions().contains(positive{}));
+  EXPECT_TRUE(is_positive(x + 1));
+  EXPECT_THROW(x.assumption(negative{}), invalid_assumption_error);
+}
+
 // The lazy inference (is_*) must agree with the eager one on sums.
 TEST_F(AssumptionFixture, LazySumRuleMatchesEager) {
   using namespace numsim::cas;
@@ -1018,6 +1237,28 @@ TEST_F(AssumptionFixture, NegativeBaseNeedsProvablyIntegerExponent) {
   EXPECT_TRUE(is_real(pow(x, make_expression<scalar_constant>(3))));
   EXPECT_FALSE(is_real(pow(x, make_expression<scalar_constant>(1.5))));
   EXPECT_TRUE(is_real(pow(x, make_expression<scalar_constant>(2.0))));
+}
+
+TEST_F(AssumptionFixture, EagerDerivedFactsFollowTheLeaves) {
+  using namespace numsim::cas;
+  auto e = x + 1;
+  EXPECT_FALSE(propagate_assumptions(e).contains(positive{}));
+  x.assumption(positive{});
+  EXPECT_TRUE(propagate_assumptions(e).contains(positive{}));
+  y.assumption(negative{});
+  EXPECT_TRUE(e.get().assumptions().contains(positive{}));
+  EXPECT_TRUE(is_positive(e));
+}
+
+TEST_F(AssumptionFixture, MutableCoefficientDropsDerivedFacts) {
+  using namespace numsim::cas;
+  x.assumption(positive{});
+  y.assumption(positive{});
+  auto e = x * y;
+  ASSERT_TRUE(is_positive(e));
+  e.template get<scalar_mul>().set_coeff(make_expression<scalar_constant>(-1));
+  EXPECT_FALSE(is_positive(e));
+  EXPECT_TRUE(is_negative(e));
 }
 
 #endif // SCALARASSUMPTIONTEST_H

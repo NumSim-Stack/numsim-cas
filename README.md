@@ -111,14 +111,16 @@ Without `CMAKE_BUILD_TYPE` a top-level build is `Release`.
 
 ### Consuming an installed package
 
-The build always uses the pinned tmech (`GIT_TAG d03f2c2`), but an installed
+The build uses tmech commit `feb9b43edec638379b198a4dec9acc139c0ba1e1`. An installed
 `find_package(NumSim_CAS)` resolves tmech via `find_dependency(tmech)` from the
-consumer's environment. tmech carries no version, so this cannot be enforced:
-**you must provide tmech at commit `d03f2c2` or newer** -- an older tmech
-satisfies the dependency but silently reintroduces the rank-4 `tmech::inv` NaN
-bug (#283/#248). Packaging is supported for the default (parser-off) build;
-enabling `NUMSIM_CAS_BUILD_PARSER` additionally requires a findable
-`taocpp::pegtl`.
+consumer's environment. **Provide that commit or a descendant containing the
+shared spectral APIs** (`decompose_ascending`, `isotropic_scalar_derivative`, and
+`confluent_divided_difference`). An older tmech does not supply these interfaces;
+older versions can also reintroduce the rank-4 inverse bug (#283/#248). The
+installed CMake dependency cannot enforce this commit floor.
+See [the spectral runtime migration notes](docs/spectral-runtime.md).
+Packaging supports the default parser-off build; enabling
+`NUMSIM_CAS_BUILD_PARSER` additionally requires a findable `taocpp::pegtl`.
 
 ## Architecture
 

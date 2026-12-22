@@ -13,12 +13,12 @@ public:
     update_hash_value();
     this->m_value_hash = this->m_hash_value;
     auto &a = this->assumptions();
-    a.insert(integer{});
-    a.insert(rational{});
-    a.insert(real_tag{});
-    a.insert(positive{});
-    a.insert(nonnegative{});
-    a.insert(nonzero{});
+    a.insert_derived(integer{});
+    a.insert_derived(rational{});
+    a.insert_derived(real_tag{});
+    a.insert_derived(positive{});
+    a.insert_derived(nonnegative{});
+    a.insert_derived(nonzero{});
     a.set_inferred();
   }
   scalar_one(scalar_one &&data) noexcept

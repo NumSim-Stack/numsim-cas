@@ -10,6 +10,8 @@
 #include <numsim_cas/tensor/structural_propagation.h>
 #include <numsim_cas/tensor/tensor_assume.h>
 #include <numsim_cas/tensor/visitors/tensor_evaluator.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_positivity_propagation.h>
+#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_limit_visitor.h>
 
 namespace numsim::cas {
 
@@ -106,77 +108,62 @@ TEST(TensorAlgebraAssume, PsdPreservesPriorDeviatoricSubspace) {
   EXPECT_TRUE(is_deviatoric(D));
 }
 
-TEST(TensorAlgebraAssume, PdOverridesIncompatibleSpace) {
-  // Skew is incompatible with PD (PD requires symmetric). assume_pd should
-  // overwrite the skew tag.
+TEST(TensorAlgebraAssume, PdRejectsIncompatibleSkewSpace) {
+  // Skew is incompatible with PD (PD requires symmetric), so the assertion
+  // is refused rather than silently replacing the skew tag.
   auto A = std::get<0>(make_tensor_variable(std::tuple{"A", 3, 2}));
   assume_skew(A);
   EXPECT_TRUE(is_skew(A));
-  assume_positive_definite(A);
-  EXPECT_FALSE(is_skew(A));
-  EXPECT_TRUE(is_symmetric(A));
+  EXPECT_THROW(assume_positive_definite(A), invalid_assumption_error);
+  EXPECT_TRUE(is_skew(A));
+  EXPECT_FALSE(is_symmetric(A));
+  EXPECT_FALSE(is_positive_definite(A));
 }
 
-TEST(TensorAlgebraAssume,
-     IsSymmetricFollowsAlgebraAssumptionThroughClearSpace) {
-  // PD => symmetric independently of the projector-space tag. Clearing the
-  // space should NOT lose the symmetric implication while the PD
-  // assumption is still in the set.
+TEST(TensorAlgebraAssume, IsSymmetricFollowsAlgebraAssumptionWithoutSpace) {
   auto C = std::get<0>(make_tensor_variable(std::tuple{"C", 3, 2}));
-  assume_positive_definite(C);
-  EXPECT_TRUE(is_symmetric(C));
-  C.data()->clear_space();
+  C.data()->tensor_algebra_assumptions().insert(positive_definite{});
   EXPECT_FALSE(C.get().space().has_value());
-  EXPECT_TRUE(is_symmetric(C))
-      << "is_symmetric should follow PD through clear_space";
+  EXPECT_TRUE(is_symmetric(C));
 }
 
-TEST(TensorAlgebraAssume, ClearingManagerRemovesAllAlgebraAssumptions) {
+TEST(TensorAlgebraAssume, ClearingSymbolManagerIsRejected) {
   auto A = std::get<0>(make_tensor_variable(std::tuple{"A", 3, 2}));
-  assume_orthogonal(A);
-  assume_positive_definite(A);
+  A.assumption(orthogonal{}, positive_definite{});
+  EXPECT_THROW(A.data()->tensor_algebra_assumptions().clear(),
+               invalid_assumption_error);
   EXPECT_TRUE(is_orthogonal(A));
   EXPECT_TRUE(is_positive_definite(A));
-  A.data()->tensor_algebra_assumptions().clear();
-  EXPECT_FALSE(is_orthogonal(A));
-  EXPECT_FALSE(is_positive_definite(A));
-  EXPECT_FALSE(is_positive_semidefinite(A));
+  EXPECT_TRUE(is_positive_semidefinite(A));
 }
 
-TEST(TensorAlgebraAssume, EraseSingleAssumption) {
-  // erase() on the manager removes a specific tag without affecting others.
+TEST(TensorAlgebraAssume, EraseSymbolAssumptionIsRejected) {
   auto A = std::get<0>(make_tensor_variable(std::tuple{"A", 3, 2}));
-  assume_positive_definite(A);
+  A.assumption(positive_definite{});
+  EXPECT_THROW(
+      A.data()->tensor_algebra_assumptions().erase(positive_definite{}),
+      invalid_assumption_error);
   EXPECT_TRUE(is_positive_definite(A));
-  EXPECT_TRUE(is_positive_semidefinite(A));
-  // Erase just the stronger property. PSD should remain.
-  A.data()->tensor_algebra_assumptions().erase(positive_definite{});
-  EXPECT_FALSE(is_positive_definite(A));
   EXPECT_TRUE(is_positive_semidefinite(A));
 }
 
 TEST(TensorAlgebraAssume, RemoveAssumptionFreeFunction) {
-  // remove_assumption(expr, tag) matches scalar_assume.h's API shape.
   auto A = std::get<0>(make_tensor_variable(std::tuple{"A", 3, 2}));
-  assume_orthogonal(A);
+  A.assumption(orthogonal{});
+  EXPECT_THROW(remove_assumption(A, orthogonal{}), invalid_assumption_error);
   EXPECT_TRUE(is_orthogonal(A));
-  remove_assumption(A, orthogonal{});
-  EXPECT_FALSE(is_orthogonal(A));
 }
 
-TEST(TensorAlgebraAssume, RemoveDoesNotUndoCrossMechanismImplications) {
-  // assume_positive_definite sets {Symmetric, AnyTrace} on the space.
-  // Removing positive_definite{} from the manager leaves the space tag
-  // alone — the user's "A is symmetric" assertion stands independently.
+TEST(TensorAlgebraAssume, WithdrawalCannotBreakCrossMechanismImplications) {
   auto C = std::get<0>(make_tensor_variable(std::tuple{"C", 3, 2}));
-  assume_positive_definite(C);
-  EXPECT_TRUE(C.get().space().has_value());
-  EXPECT_TRUE(is_symmetric(C));
-  remove_assumption(C, positive_definite{});
-  remove_assumption(C, positive_semidefinite{});
-  EXPECT_FALSE(is_positive_definite(C));
-  EXPECT_FALSE(is_positive_semidefinite(C));
-  // Space tag persists; is_symmetric returns true via the space.
+  C.assumption(positive_definite{});
+  EXPECT_THROW(remove_assumption(C, positive_definite{}),
+               invalid_assumption_error);
+  EXPECT_THROW(remove_assumption(C, positive_semidefinite{}),
+               invalid_assumption_error);
+  EXPECT_THROW(C.data()->clear_space(), invalid_assumption_error);
+  EXPECT_TRUE(is_positive_definite(C));
+  EXPECT_TRUE(is_positive_semidefinite(C));
   EXPECT_TRUE(C.get().space().has_value());
   EXPECT_TRUE(is_symmetric(C));
 }
@@ -1047,17 +1034,13 @@ TEST(TensorAlgebraPropagation, InvUnannotatedHasNoPdAnnotation) {
   EXPECT_FALSE(is_positive_semidefinite(invA));
 }
 
-TEST(TensorAlgebraPropagation, InvPdThroughClearSpaceStillSymmetric) {
-  // Cross-mechanism: input C is annotated PD (which sets the Symmetric
-  // space tag). Even if the user clears the space, the PD assumption
-  // still implies symmetric in is_symmetric()'s logic. inv(C) then
-  // propagates the PD assumption, which RE-SETS the Symmetric space
-  // on the result (via detail::set_symmetric_unless_more_specific).
+TEST(TensorAlgebraPropagation, InvPdWithoutSpaceStillSymmetric) {
+  // Raw PD insertion exercises the algebra-driven implication without
+  // adding a space tag on the symbol. Inversion derives Sym on the result.
   auto C = std::get<0>(make_tensor_variable(std::tuple{"C", 3, 2}));
-  assume_positive_definite(C);
-  C.data()->clear_space();
+  C.data()->tensor_algebra_assumptions().insert(positive_definite{});
   ASSERT_FALSE(C.get().space().has_value());
-  // Despite cleared space on input, the inv() result has the space
+  // Despite absent space on input, the inv() result has the space
   // re-derived from the PD propagation.
   auto invC = inv(C);
   EXPECT_TRUE(is_positive_definite(invC));
@@ -1084,20 +1067,19 @@ TEST(TensorAlgebraPropagation, InvPdRank4MinorMajorPropagates) {
   EXPECT_TRUE(is_minor_major(invC));
 }
 
-TEST(TensorAlgebraPropagation, AssumePdAfterSkewResolvesAtCallSite) {
-  // Pre-condition for the ctor-defense test below: confirm that
-  // assume_positive_definite OVERWRITES a prior Skew space at the
-  // assume() call site (per #245). This means the typical path never
-  // reaches tensor_inv's ctor with the contradictory state.
+TEST(TensorAlgebraPropagation, AssumePdAfterSkewIsRefusedAtCallSite) {
+  // Pre-condition for the ctor-defense test below: the assume() call site
+  // refuses the contradiction outright, so the typical path never reaches
+  // tensor_inv's ctor with that state. Only a direct-manager caller can
+  // build it — which is what the next test exercises.
   auto W = std::get<0>(make_tensor_variable(std::tuple{"W", 3, 2}));
   assume_skew(W);
-  assume_positive_definite(W);
-  EXPECT_TRUE(is_symmetric(W));
-  EXPECT_FALSE(is_skew(W));
-  auto invW = inv(W);
-  EXPECT_TRUE(is_positive_definite(invW));
-  EXPECT_TRUE(is_symmetric(invW));
-  EXPECT_FALSE(is_skew(invW));
+  EXPECT_THROW(assume_positive_definite(W), invalid_assumption_error);
+  EXPECT_TRUE(is_skew(W));
+  EXPECT_FALSE(is_positive_definite(W));
+  // W stays skew, so inv() reaches its own singularity guard rather than
+  // the PD propagation the overwriting behaviour used to expose.
+  EXPECT_THROW({ [[maybe_unused]] auto r = inv(W); }, cas_error);
 }
 
 TEST(TensorAlgebraPropagation, InvCtorDefendsAgainstSkewSpaceWithPdAlgebra) {
@@ -1789,22 +1771,23 @@ TEST(TensorAlgebraAssumption, OrthogonalDoesNotImplySymmetric) {
   EXPECT_FALSE(is_positive_definite(Q));
 }
 
-TEST(TensorAlgebraAssumption, SkewThenPDLastWriterWinsLeftToRight) {
-  // QA: pin the documented left-to-right ordering by constructing a case
-  // where order matters. assume(Skew{}, positive_definite{}):
-  //   1. assume_skew sets space = {Skew, AnyTrace}
-  //   2. assume_positive_definite calls set_symmetric_unless_more_specific
-  //      which sees classify_space(Skew) — not in the Sym/Vol/Dev/Minor/
-  //      MinorMajor guard — and OVERWRITES with {Symmetric, AnyTrace}.
-  // Final state under left-to-right: Sym + PD (Skew lost).
-  // Right-to-left would give: PD then Skew, with Skew the final space tag.
+TEST(TensorAlgebraAssumption, LastWriterWinsLeftToRight) {
+  // Pin the documented left-to-right ordering with a pair that refines
+  // rather than contradicts: Symmetric then Volumetric leaves Vol, the
+  // narrower tag; right-to-left would have left the wider Sym.
   auto A = std::get<0>(make_tensor_variable(std::tuple{"A", 3, 2}));
-  A.assumption(Skew{}, positive_definite{});
-  EXPECT_TRUE(is_positive_definite(A));
-  EXPECT_TRUE(is_symmetric(A))
-      << "PD's set_symmetric_unless_more_specific overwrites the Skew tag";
-  EXPECT_FALSE(is_skew(A))
-      << "left-to-right contract: Skew was overwritten by PD's chain";
+  A.assumption(Symmetric{}, VolumetricTag{});
+  EXPECT_TRUE(is_volumetric(A));
+  EXPECT_TRUE(is_symmetric(A)) << "Vol is a symmetric subspace";
+
+  // Skew with definiteness is a contradiction, not an ordering question:
+  // it throws whichever way round it is written, and the first fact of
+  // the pack has already been applied when the second one throws.
+  auto B = std::get<0>(make_tensor_variable(std::tuple{"B", 3, 2}));
+  EXPECT_THROW(B.assumption(Skew{}, positive_definite{}),
+               invalid_assumption_error);
+  EXPECT_TRUE(is_skew(B));
+  EXPECT_FALSE(is_positive_definite(B));
 }
 
 TEST(TensorAlgebraAssumption, ChainableReturnsSelfByIdentity) {
@@ -1936,6 +1919,199 @@ TEST(TensorAlgebraScalarMul, UnknownSignScalarDropsPD) {
   auto [a] = make_scalar_variable("a"); // no sign assumption
   assume_positive_definite(C);
   EXPECT_FALSE(is_positive_definite(a * C));
+}
+
+// ─── Contradictory space facts are rejected ─────────────────────────
+
+TEST(TensorAlgebraAssumption, SkewContradictsSymmetricFamily) {
+  auto S = std::get<0>(make_tensor_variable(std::tuple{"S", 3, 2}));
+  S.assumption(Symmetric{});
+  EXPECT_THROW(S.assumption(Skew{}), invalid_assumption_error);
+  EXPECT_TRUE(is_symmetric(S));
+  EXPECT_FALSE(is_skew(S));
+
+  auto V = std::get<0>(make_tensor_variable(std::tuple{"V", 3, 2}));
+  V.assumption(VolumetricTag{});
+  EXPECT_THROW(V.assumption(Skew{}), invalid_assumption_error);
+  EXPECT_THROW(V.assumption(DeviatoricTag{}), invalid_assumption_error);
+  EXPECT_TRUE(is_volumetric(V));
+
+  auto D = std::get<0>(make_tensor_variable(std::tuple{"D", 3, 2}));
+  D.assumption(DeviatoricTag{});
+  EXPECT_THROW(D.assumption(VolumetricTag{}), invalid_assumption_error);
+
+  auto P = std::get<0>(make_tensor_variable(std::tuple{"P", 3, 2}));
+  P.assumption(positive_definite{});
+  EXPECT_THROW(P.assumption(Skew{}), invalid_assumption_error);
+  EXPECT_TRUE(is_symmetric(P));
+  EXPECT_FALSE(is_skew(P));
+}
+
+TEST(TensorAlgebraAssumption, SymmetricFamilyContradictsSkew) {
+  auto W = std::get<0>(make_tensor_variable(std::tuple{"W", 3, 2}));
+  W.assumption(Skew{});
+  EXPECT_THROW(W.assumption(Symmetric{}), invalid_assumption_error);
+  EXPECT_THROW(W.assumption(VolumetricTag{}), invalid_assumption_error);
+  EXPECT_THROW(W.assumption(DeviatoricTag{}), invalid_assumption_error);
+  EXPECT_TRUE(is_skew(W));
+  EXPECT_FALSE(is_symmetric(W));
+}
+
+TEST(TensorAlgebraAssumption, RefiningSpaceFactsIsAccepted) {
+  auto S = std::get<0>(make_tensor_variable(std::tuple{"S", 3, 2}));
+  S.assumption(Symmetric{});
+  EXPECT_NO_THROW(S.assumption(VolumetricTag{}));
+  EXPECT_TRUE(is_volumetric(S));
+  EXPECT_NO_THROW(S.assumption(positive_definite{}));
+  EXPECT_TRUE(is_volumetric(S));
+  auto Q = std::get<0>(make_tensor_variable(std::tuple{"Q", 3, 2}));
+  Q.assumption(Skew{});
+  EXPECT_NO_THROW(Q.assumption(orthogonal{}));
+}
+
+TEST(TensorAlgebraAssumption, DefinitenessContradictsSkewInBothOrders) {
+  auto W = std::get<0>(make_tensor_variable(std::tuple{"W", 3, 2}));
+  W.assumption(Skew{});
+  EXPECT_THROW(W.assumption(positive_definite{}), invalid_assumption_error);
+  EXPECT_THROW(W.assumption(positive_semidefinite{}), invalid_assumption_error);
+  EXPECT_TRUE(is_skew(W));
+  EXPECT_FALSE(is_positive_definite(W));
+  EXPECT_FALSE(is_positive_semidefinite(W));
+
+  auto P = std::get<0>(make_tensor_variable(std::tuple{"P", 3, 2}));
+  P.assumption(positive_semidefinite{});
+  EXPECT_THROW(P.assumption(Skew{}), invalid_assumption_error);
+}
+
+// A determinant built before annotation learns its operand's new facts.
+TEST(TensorAlgebraAssume, DerivedDeterminantFactsFollowTheTensor) {
+  auto [A, B] =
+      make_tensor_variable(std::tuple{"A", 3, 2}, std::tuple{"B", 3, 2});
+  auto d = det(A);
+  auto db = det(B);
+  EXPECT_FALSE(positivity::read(d).contains(positive{}));
+  A.assumption(positive_definite{});
+  EXPECT_TRUE(positivity::read(d).contains(positive{}));
+  EXPECT_TRUE(positivity::read(d).contains(nonzero{}));
+  EXPECT_THROW(A.data()->tensor_algebra_assumptions().clear(),
+               invalid_assumption_error);
+  B.assumption(positive_semidefinite{});
+  EXPECT_TRUE(positivity::read(db).contains(nonnegative{}));
+  EXPECT_FALSE(positivity::read(db).contains(positive{}));
+  EXPECT_TRUE(positivity::read(d).contains(positive{}));
+}
+
+// A t2s product copied and then scaled keeps none of the source's facts.
+TEST(TensorAlgebraAssume, MutatedT2sCopyDropsDerivedFacts) {
+  auto [A, B] =
+      make_tensor_variable(std::tuple{"A", 3, 2}, std::tuple{"B", 3, 2});
+  A.assumption(positive_definite{});
+  B.assumption(positive_definite{});
+  auto d = det(A) * det(B);
+  ASSERT_TRUE(positivity::read(d).contains(positive{}));
+  auto flipped = d * make_expression<tensor_to_scalar_scalar_wrapper>(
+                         make_expression<scalar_constant>(-1));
+  EXPECT_FALSE(positivity::read(flipped).contains(positive{}));
+}
+
+TEST(TensorAlgebraAssume, AnnotatedConstructionLeavesTheEpochAlone) {
+  auto [mu] = make_scalar_variable("mu");
+  mu.assumption(positive{});
+  auto [C, F, Q] = make_tensor_variable(
+      std::tuple{"C", 3, 2}, std::tuple{"F", 3, 2}, std::tuple{"Q", 3, 2});
+  C.assumption(positive_definite{});
+  Q.assumption(orthogonal{});
+  auto const before = detail::current_assumption_epoch();
+  auto const unchanged = [&] {
+    return detail::current_assumption_epoch() == before;
+  };
+
+  auto inv_c = inv(C);
+  EXPECT_TRUE(unchanged()) << "inv(C)";
+  EXPECT_TRUE(is_positive_definite(inv_c));
+  auto scaled = mu * C;
+  EXPECT_TRUE(unchanged()) << "mu*C";
+  EXPECT_TRUE(is_positive_definite(scaled));
+  auto doubled = 2 * C;
+  EXPECT_TRUE(unchanged()) << "2*C";
+  EXPECT_TRUE(is_positive_definite(doubled));
+  auto sandwich = trans(F) * C * F;
+  EXPECT_TRUE(unchanged()) << "trans(F)*C*F";
+  EXPECT_TRUE(is_positive_semidefinite(sandwich));
+  auto rotated = trans(Q) * C * Q;
+  EXPECT_TRUE(unchanged()) << "trans(Q)*C*Q";
+  EXPECT_TRUE(is_positive_definite(rotated));
+  [[maybe_unused]] auto det_derivative = diff(det(C), C);
+  EXPECT_TRUE(unchanged()) << "diff(det(C), C)";
+  auto inv_scaled = inv(mu * C);
+  EXPECT_TRUE(unchanged()) << "inv(mu*C)";
+  EXPECT_TRUE(is_positive_definite(inv_scaled));
+}
+
+TEST(TensorAlgebraAssume, DetStaysPositiveAcrossLaterConstruction) {
+  auto [C, F] =
+      make_tensor_variable(std::tuple{"C", 3, 2}, std::tuple{"F", 3, 2});
+  C.assumption(positive_definite{});
+  auto J = det(C);
+  ASSERT_TRUE(J.get().assumptions().contains(positive{}));
+  [[maybe_unused]] auto inverse = inv(C);
+  EXPECT_TRUE(J.get().assumptions().contains(positive{}));
+  tensor_to_scalar_limit_visitor v(det(F), {limit_target::point::zero_plus});
+  EXPECT_EQ(v.apply(J).dir, limit_result::direction::finite_positive);
+}
+
+TEST(TensorAlgebraAssume, SymbolTensorManagerAssignmentMustPreserveFacts) {
+  auto [A] = make_tensor_variable(std::tuple{"A", 3, 2});
+  A.assumption(positive_definite{});
+  auto d = det(A);
+  auto const before = detail::current_assumption_epoch();
+  EXPECT_THROW(A.data()->tensor_algebra_assumptions() =
+                   tensor_algebra_assumption_manager{},
+               invalid_assumption_error);
+  EXPECT_EQ(detail::current_assumption_epoch(), before);
+  EXPECT_TRUE(is_positive_definite(A));
+  EXPECT_TRUE(positivity::read(d).contains(positive{}));
+  auto asserted = A.get().tensor_algebra_assumptions();
+  asserted.insert(orthogonal{});
+  EXPECT_NO_THROW(A.data()->tensor_algebra_assumptions() = asserted);
+  EXPECT_TRUE(is_positive_definite(A));
+  EXPECT_TRUE(is_orthogonal(A));
+  EXPECT_NE(detail::current_assumption_epoch(), before);
+}
+
+TEST(TensorAlgebraAssumption, OppositeChiralitiesAreRejected) {
+  auto [P, R] =
+      make_tensor_variable(std::tuple{"P", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"R", std::size_t{3}, std::size_t{2}});
+  assume_proper_rotation(P);
+  EXPECT_THROW(assume_improper_rotation(P), invalid_assumption_error);
+  EXPECT_TRUE(is_proper_rotation(P));
+  EXPECT_FALSE(is_improper_rotation(P));
+  assume_improper_rotation(R);
+  EXPECT_THROW(assume_proper_rotation(R), invalid_assumption_error);
+  EXPECT_TRUE(is_improper_rotation(R));
+  EXPECT_FALSE(is_proper_rotation(R));
+}
+
+TEST(TensorAlgebraOperatorPropagation,
+     DerivedSignsSurvivePermittedRefinements) {
+  auto [A, B] =
+      make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"B", std::size_t{3}, std::size_t{2}});
+  A.assumption(positive_definite{});
+  B.assumption(positive_definite{});
+  auto product = det(A) * det(B);
+  auto negated = -det(A);
+  auto power = pow(det(A), 3);
+  ASSERT_TRUE(positivity::read(product).contains(positive{}));
+  ASSERT_TRUE(positivity::read(negated).contains(negative{}));
+  ASSERT_TRUE(positivity::read(power).contains(positive{}));
+  EXPECT_THROW(A.data()->tensor_algebra_assumptions().clear(),
+               invalid_assumption_error);
+  B.assumption(orthogonal{});
+  EXPECT_TRUE(positivity::read(product).contains(positive{}));
+  EXPECT_TRUE(positivity::read(negated).contains(negative{}));
+  EXPECT_TRUE(positivity::read(power).contains(positive{}));
 }
 
 } // namespace numsim::cas

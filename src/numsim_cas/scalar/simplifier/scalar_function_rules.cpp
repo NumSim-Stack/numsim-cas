@@ -2,16 +2,20 @@
 
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/operators.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/scalar/scalar_std.h>
 
 namespace numsim::cas::scalar_rules {
 
+std::optional<holder> try_value_at_zero(holder const &e, int value) {
+  return detail::fold_function_at_zero<domain_traits<scalar_expression>>(e,
+                                                                         value);
+}
+
 // ── sin ──────────────────────────────────────────────────────────────
 std::optional<holder> try_sin_zero(holder const &e) {
-  if (is_same<scalar_zero>(e))
-    return get_scalar_zero();
-  return {};
+  return try_value_at_zero(e, 0);
 }
 std::optional<holder> try_sin_inverse(holder const &e) {
   if (is_same<scalar_asin>(e))
@@ -42,9 +46,7 @@ std::optional<holder> try_sin_of_atan(holder const &e) {
 
 // ── cos ──────────────────────────────────────────────────────────────
 std::optional<holder> try_cos_zero(holder const &e) {
-  if (is_same<scalar_zero>(e))
-    return get_scalar_one();
-  return {};
+  return try_value_at_zero(e, 1);
 }
 std::optional<holder> try_cos_inverse(holder const &e) {
   if (is_same<scalar_acos>(e))
@@ -75,9 +77,7 @@ std::optional<holder> try_cos_of_atan(holder const &e) {
 
 // ── tan ──────────────────────────────────────────────────────────────
 std::optional<holder> try_tan_zero(holder const &e) {
-  if (is_same<scalar_zero>(e))
-    return get_scalar_zero();
-  return {};
+  return try_value_at_zero(e, 0);
 }
 std::optional<holder> try_tan_inverse(holder const &e) {
   if (is_same<scalar_atan>(e))
@@ -100,9 +100,7 @@ std::optional<holder> try_tan_of_asin(holder const &e) {
 
 // ── asin/acos/atan ───────────────────────────────────────────────────
 std::optional<holder> try_asin_zero(holder const &e) {
-  if (is_same<scalar_zero>(e))
-    return get_scalar_zero();
-  return {};
+  return try_value_at_zero(e, 0);
 }
 std::optional<holder> try_asin_odd(holder const &e) {
   if (is_same<scalar_negative>(e))
@@ -115,9 +113,7 @@ std::optional<holder> try_acos_one(holder const &e) {
   return {};
 }
 std::optional<holder> try_atan_zero(holder const &e) {
-  if (is_same<scalar_zero>(e))
-    return get_scalar_zero();
-  return {};
+  return try_value_at_zero(e, 0);
 }
 std::optional<holder> try_atan_odd(holder const &e) {
   if (is_same<scalar_negative>(e))
@@ -127,9 +123,7 @@ std::optional<holder> try_atan_odd(holder const &e) {
 
 // ── exp/log ──────────────────────────────────────────────────────────
 std::optional<holder> try_exp_zero(holder const &e) {
-  if (is_same<scalar_zero>(e))
-    return get_scalar_one();
-  return {};
+  return try_value_at_zero(e, 1);
 }
 std::optional<holder> try_exp_of_log(holder const &e) {
   if (is_same<scalar_log>(e))
@@ -164,9 +158,7 @@ std::optional<holder> try_log_of_pow(holder const &e) {
 
 // ── sqrt ─────────────────────────────────────────────────────────────
 std::optional<holder> try_sqrt_zero(holder const &e) {
-  if (is_same<scalar_zero>(e))
-    return get_scalar_zero();
-  return {};
+  return try_value_at_zero(e, 0);
 }
 std::optional<holder> try_sqrt_one(holder const &e) {
   if (is_constant_one(e))
@@ -205,9 +197,7 @@ std::optional<holder> try_abs_nonpos(holder const &e) {
   return {};
 }
 std::optional<holder> try_sign_zero(holder const &e) {
-  if (is_same<scalar_zero>(e))
-    return get_scalar_zero();
-  return {};
+  return try_value_at_zero(e, 0);
 }
 std::optional<holder> try_sign_positive(holder const &e) {
   if (is_positive(e))

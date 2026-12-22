@@ -1,11 +1,20 @@
 #include <cmath>
 #include <numsim_cas/core/operators.h>
+#include <numsim_cas/core/simplifier/simplifier_product.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/tensor_to_scalar/simplifier/tensor_to_scalar_simplifier_mul.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_positivity_propagation.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_scalar_wrapper.h>
 
 namespace numsim::cas {
+
+bool domain_traits<tensor_to_scalar_expression>::nonnegative(
+    expr_holder_t const &base) {
+  auto const tags = positivity::read(base);
+  return tags.contains(cas::nonnegative{}) || tags.contains(positive{});
+}
+
 namespace tensor_to_scalar_detail {
 namespace simplifier {
 
@@ -19,19 +28,59 @@ static void push_or_combine(tensor_to_scalar_mul &mul,
 static void set_numeric_coeff(tensor_to_scalar_mul &mul,
                               scalar_number const &value) {
   if (value == scalar_number{1}) {
-    mul.coeff().free();
+    mul.set_coeff({});
     return;
   }
   mul.set_coeff(t2s_traits::make_constant(value));
 }
 
-// A product without coefficient and with one child is that child.
+// A product without coefficient and with one child is that child; without
+// children it is its coefficient.
 static mul_base::expr_holder_t
 collapse_unit_product(mul_base::expr_holder_t product) {
   auto const &mul{product.template get<tensor_to_scalar_mul>()};
   if (!mul.coeff().is_valid() && mul.size() == 1)
     return mul.symbol_map().begin()->second;
+  if (mul.size() == 0)
+    return mul.coeff().is_valid() ? mul.coeff() : t2s_traits::one();
   return product;
+}
+
+using power_group = detail::power_group<t2s_traits>;
+
+// Numbers and wrapped scalars combine by their own rules.
+static bool groups_powers(mul_base::expr_holder_t const &base) {
+  return !t2s_traits::try_numeric(base) &&
+         !is_same<tensor_to_scalar_scalar_wrapper>(base);
+}
+
+// The merged factors of a group whose base mul no longer holds.
+static void push_group(tensor_to_scalar_mul &mul, power_group const &group,
+                       mul_base::expr_holder_t const &base) {
+  group.emit(
+      base, [&mul](auto const &r) { mul.push_back(r); },
+      [&mul](auto const &r) {
+        if (auto const v = t2s_traits::try_numeric(r))
+          set_numeric_coeff(mul, get_coefficient<t2s_traits>(mul, 1) * *v);
+        else
+          push_or_combine(mul, r);
+      });
+}
+
+// Merges child with the factors of its base in mul as one power_group, so
+// the result does not depend on the order; false if mul has none.
+static bool merge_same_base(tensor_to_scalar_mul &mul,
+                            mul_base::expr_holder_t const &child) {
+  auto const &base = power_group::base_of(child);
+  if (!groups_powers(base))
+    return false;
+  power_group group;
+  if (!group.collect(mul.symbol_map(), base,
+                     [&mul](auto const &key) { mul.erase_term(key); }))
+    return false;
+  group.add(child);
+  push_group(mul, group, base);
+  return true;
 }
 
 constant_mul::constant_mul(expr_holder_t lhs, expr_holder_t rhs)
@@ -109,7 +158,7 @@ static bool try_fold_numeric_pow(tensor_to_scalar_mul &mul,
           t2s_traits::make_constant(*existing_base_val * *child_base_val);
       auto combined = make_expression<tensor_to_scalar_pow>(
           std::move(combined_base), pow_node.expr_rhs());
-      mul.symbol_map().erase(it);
+      mul.erase_term(it);
       mul.push_back(std::move(combined));
       return true;
     }
@@ -120,7 +169,7 @@ static bool try_fold_numeric_pow(tensor_to_scalar_mul &mul,
 // Push child into mul, combining with existing entry if possible.
 static void push_or_combine(tensor_to_scalar_mul &mul,
                             mul_base::expr_holder_t const &child) {
-  if (try_fold_numeric_pow(mul, child))
+  if (try_fold_numeric_pow(mul, child) || merge_same_base(mul, child))
     return;
   // Loop: the combined factor can collide with yet another existing child
   // (w(x)*w(x) -> w(x^2) meeting a stored w(x^2)); a single-shot combine
@@ -131,7 +180,7 @@ static void push_or_combine(tensor_to_scalar_mul &mul,
     if (pos == mul.symbol_map().end())
       break;
     auto combined = pos->second * entry;
-    mul.symbol_map().erase(pos);
+    mul.erase_term(pos);
     entry = std::move(combined);
   }
   mul.push_back(std::move(entry));
@@ -140,6 +189,26 @@ static void push_or_combine(tensor_to_scalar_mul &mul,
 // --- mul_base ---
 mul_base::mul_base(expr_holder_t lhs, expr_holder_t rhs)
     : m_lhs(std::move(lhs)), m_rhs(std::move(rhs)) {}
+
+// factor * product, or two factors of one base, merged by power.
+std::optional<mul_base::expr_holder_t> mul_base::merge_by_base() const {
+  if (is_same<tensor_to_scalar_mul>(m_rhs)) {
+    auto product{make_expression<tensor_to_scalar_mul>(
+        m_rhs.get<tensor_to_scalar_mul>())};
+    push_or_combine(product.template get<tensor_to_scalar_mul>(), m_lhs);
+    return collapse_unit_product(std::move(product));
+  }
+  auto const &base = power_group::base_of(m_lhs);
+  if (t2s_traits::try_numeric(m_rhs) || !groups_powers(base) ||
+      power_group::base_of(m_rhs) != base)
+    return std::nullopt;
+  power_group group;
+  group.add(m_lhs);
+  group.add(m_rhs);
+  auto product{make_expression<tensor_to_scalar_mul>()};
+  push_group(product.template get<tensor_to_scalar_mul>(), group, base);
+  return collapse_unit_product(std::move(product));
+}
 
 [[nodiscard]] mul_base::expr_holder_t
 mul_base::dispatch(tensor_to_scalar_mul const &lhs) {
@@ -163,7 +232,7 @@ mul_base::dispatch(tensor_to_scalar_mul const &lhs) {
     if (rhs_mul.coeff().is_valid()) {
       if (mul.coeff().is_valid()) {
         auto new_coeff = mul.coeff() * rhs_mul.coeff();
-        mul.coeff().free();
+        mul.set_coeff({});
         if (auto const v = t2s_traits::try_numeric(new_coeff))
           set_numeric_coeff(mul, *v);
         else
@@ -181,7 +250,7 @@ mul_base::dispatch(tensor_to_scalar_mul const &lhs) {
   auto new_mul{make_expression<tensor_to_scalar_mul>(lhs)};
   auto &mul{new_mul.template get<tensor_to_scalar_mul>()};
   push_or_combine(mul, m_rhs);
-  return new_mul;
+  return collapse_unit_product(std::move(new_mul));
 }
 
 // zero * expr --> zero

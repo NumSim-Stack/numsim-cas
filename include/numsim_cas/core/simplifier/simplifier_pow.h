@@ -197,7 +197,7 @@ public:
       expr_holder_t result;
       for (const auto &expr : pows) {
         const auto &pow_expr{expr.template get<typename Traits::pow_type>()};
-        mul.symbol_map().erase(expr);
+        mul.erase_term(expr);
         mul.invalidate_hash();
         auto pow_n{pow(pow_expr.expr_lhs(), pow_expr.expr_rhs() * this->m_rhs)};
         if (!result.is_valid()) {
@@ -235,7 +235,7 @@ public:
       expr_holder_t result;
       for (const auto &expr : pows) {
         const auto &pow_expr{expr.template get<typename Traits::pow_type>()};
-        mul.symbol_map().erase(expr);
+        mul.erase_term(expr);
         mul.invalidate_hash();
         auto pow_n{pow(pow_expr.expr_lhs(), pow_expr.expr_rhs() * this->m_rhs)};
         if (!result.is_valid()) {

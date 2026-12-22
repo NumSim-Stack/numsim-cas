@@ -6,6 +6,7 @@
 #include <numsim_cas/core/n_ary_tree.h>
 #include <numsim_cas/numsim_cas_forward.h>
 #include <numsim_cas/numsim_cas_type_traits.h>
+#include <stdexcept>
 #include <vector>
 
 namespace numsim::cas {
@@ -30,6 +31,7 @@ public:
       : base_t(std::forward<Args>(args)...), m_coeff(std::move(data.m_coeff)),
         m_data(std::move(data.m_data)) {
     this->m_hash_value = data.m_hash_value;
+    carry_derived_facts(data);
   }
 
   template <typename... Args>
@@ -37,6 +39,25 @@ public:
       : base_t(std::forward<Args>(args)...), m_coeff(data.m_coeff),
         m_data(data.m_data) {
     this->m_hash_value = data.m_hash_value;
+    carry_derived_facts(data);
+  }
+
+  // A copy has the same factors and coefficient, so its facts stay valid
+  // until the first mutation resets them.
+  void carry_derived_facts(n_ary_vector const &data) {
+    this->assumptions() = data.assumptions();
+    if constexpr (requires { this->tensor_algebra_assumptions(); }) {
+      this->tensor_algebra_assumptions() = data.tensor_algebra_assumptions();
+      this->clear_space();
+    }
+  }
+
+  void reset_derived_facts() noexcept {
+    this->assumptions().reset_derived();
+    if constexpr (requires { this->tensor_algebra_assumptions(); }) {
+      this->tensor_algebra_assumptions().reset_derived();
+      this->clear_space();
+    }
   }
 
   ~n_ary_vector() override = default;
@@ -55,23 +76,24 @@ public:
 
   [[nodiscard]] inline auto const &data() const noexcept { return m_data; }
 
-  // Mutable access may change a factor or the coefficient: the value hash
-  // is dropped.
-  [[nodiscard]] inline auto &data() noexcept {
+  [[nodiscard]] inline auto const &data() noexcept { return m_data; }
+  void erase_factor(std::size_t index) {
+    if (index >= m_data.size())
+      throw std::out_of_range("n_ary_vector::erase_factor index out of range");
+    m_data.erase(m_data.begin() + static_cast<std::ptrdiff_t>(index));
+    this->m_hash_value = 0;
     this->invalidate_value_hash();
-    return m_data;
+    reset_derived_facts();
   }
 
   inline auto set_coeff(expr_holder_t const &expr) noexcept {
     this->invalidate_value_hash();
+    reset_derived_facts();
     m_coeff = expr;
   }
 
   [[nodiscard]] inline auto const &coeff() const noexcept { return m_coeff; }
-  [[nodiscard]] inline auto &coeff() noexcept {
-    this->invalidate_value_hash();
-    return m_coeff;
-  }
+  [[nodiscard]] inline auto const &coeff() noexcept { return m_coeff; }
 
   //  template <typename _Base, typename _DerivedLHS, typename _DerivedRHS>
   //  friend bool operator<(n_ary_vector<_Base, _DerivedLHS> const &lhs,
@@ -127,6 +149,7 @@ private:
   template <typename T> void insert_hash(T const &expr) {
     m_data.emplace_back(expr);
     this->invalidate_value_hash();
+    reset_derived_facts();
     update_hash_value();
   }
 };

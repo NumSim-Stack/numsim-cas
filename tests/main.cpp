@@ -3,7 +3,9 @@
 #include "IsotropicTensorFunctionTest.h"
 #include "LeviCivitaTest.h"
 #include "LimitVisitorTest.h"
+#include "MonotoneAssumptionTest.h"
 #include "NegatedLikeTermsTest.h"
+#include "NegatedSumTest.h"
 #include "NumberKindTest.h"
 #include "NumericExponentTest.h"
 #include "NumericalDiffTest.h"
@@ -43,6 +45,7 @@
 #include "TensorToScalarMulOperatorTest.h"
 #include "TensorToScalarPrinterTest.h"
 #include "TensorToScalarSubstitutionTest.h"
+#include "UmbrellaHeaderTest.h"
 #include "ValueHashTest.h"
 #include "gtest/gtest.h"
 
