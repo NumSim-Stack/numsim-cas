@@ -1983,22 +1983,20 @@ TEST(TensorAlgebraAssumption, DefinitenessContradictsSkewInBothOrders) {
   EXPECT_THROW(P.assumption(Skew{}), invalid_assumption_error);
 }
 
-// A determinant built before annotation learns its operand's new facts.
-TEST(TensorAlgebraAssume, DerivedDeterminantFactsFollowTheTensor) {
+// A determinant uses its tensor: the tensor's facts are fixed from then on.
+TEST(TensorAlgebraAssume, DeterminantSealsItsTensor) {
   auto [A, B] =
       make_tensor_variable(std::tuple{"A", 3, 2}, std::tuple{"B", 3, 2});
   auto d = det(A);
   auto db = det(B);
   EXPECT_FALSE(positivity::read(d).contains(positive{}));
-  A.assumption(positive_definite{});
-  EXPECT_TRUE(positivity::read(d).contains(positive{}));
-  EXPECT_TRUE(positivity::read(d).contains(nonzero{}));
-  EXPECT_THROW(A.data()->tensor_algebra_assumptions().clear(),
-               invalid_assumption_error);
-  B.assumption(positive_semidefinite{});
-  EXPECT_TRUE(positivity::read(db).contains(nonnegative{}));
-  EXPECT_FALSE(positivity::read(db).contains(positive{}));
-  EXPECT_TRUE(positivity::read(d).contains(positive{}));
+  EXPECT_THROW(A.assumption(positive_definite{}), invalid_assumption_error);
+  EXPECT_FALSE(is_positive_definite(A));
+  EXPECT_FALSE(is_symmetric(A));
+  EXPECT_FALSE(positivity::read(d).contains(positive{}));
+  EXPECT_FALSE(positivity::read(d).contains(nonzero{}));
+  EXPECT_THROW(B.assumption(positive_semidefinite{}), invalid_assumption_error);
+  EXPECT_FALSE(positivity::read(db).contains(nonnegative{}));
 }
 
 // A t2s product copied and then scaled keeps none of the source's facts.
@@ -2063,20 +2061,20 @@ TEST(TensorAlgebraAssume, DetStaysPositiveAcrossLaterConstruction) {
 TEST(TensorAlgebraAssume, SymbolTensorManagerAssignmentMustPreserveFacts) {
   auto [A] = make_tensor_variable(std::tuple{"A", 3, 2});
   A.assumption(positive_definite{});
-  auto d = det(A);
   auto const before = detail::current_assumption_epoch();
   EXPECT_THROW(A.data()->tensor_algebra_assumptions() =
                    tensor_algebra_assumption_manager{},
                invalid_assumption_error);
   EXPECT_EQ(detail::current_assumption_epoch(), before);
   EXPECT_TRUE(is_positive_definite(A));
-  EXPECT_TRUE(positivity::read(d).contains(positive{}));
   auto asserted = A.get().tensor_algebra_assumptions();
   asserted.insert(orthogonal{});
   EXPECT_NO_THROW(A.data()->tensor_algebra_assumptions() = asserted);
   EXPECT_TRUE(is_positive_definite(A));
   EXPECT_TRUE(is_orthogonal(A));
   EXPECT_NE(detail::current_assumption_epoch(), before);
+  auto d = det(A);
+  EXPECT_TRUE(positivity::read(d).contains(positive{}));
 }
 
 TEST(TensorAlgebraAssumption, OppositeChiralitiesAreRejected) {
@@ -2093,8 +2091,7 @@ TEST(TensorAlgebraAssumption, OppositeChiralitiesAreRejected) {
   EXPECT_FALSE(is_proper_rotation(R));
 }
 
-TEST(TensorAlgebraOperatorPropagation,
-     DerivedSignsSurvivePermittedRefinements) {
+TEST(TensorAlgebraOperatorPropagation, DerivedSignsSurviveRejectedRefinements) {
   auto [A, B] =
       make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
                            std::tuple{"B", std::size_t{3}, std::size_t{2}});
@@ -2108,7 +2105,8 @@ TEST(TensorAlgebraOperatorPropagation,
   ASSERT_TRUE(positivity::read(power).contains(positive{}));
   EXPECT_THROW(A.data()->tensor_algebra_assumptions().clear(),
                invalid_assumption_error);
-  B.assumption(orthogonal{});
+  EXPECT_THROW(B.assumption(orthogonal{}), invalid_assumption_error);
+  EXPECT_FALSE(is_orthogonal(B));
   EXPECT_TRUE(positivity::read(product).contains(positive{}));
   EXPECT_TRUE(positivity::read(negated).contains(negative{}));
   EXPECT_TRUE(positivity::read(power).contains(positive{}));

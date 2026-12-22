@@ -1672,13 +1672,11 @@ TEST(TensorIdentityContraction, InversePermutationsCancel) {
 TYPED_TEST(TensorExpressionTest, MatrixPowerPreservesSymbolicExponentDomains) {
   using namespace numsim::cas;
   auto X = this->X;
-  auto a = this->a;
-  auto b = this->b;
   for (bool integer_assumptions : {false, true}) {
-    if (integer_assumptions) {
-      assume(a, integer{});
-      assume(b, integer{});
-    }
+    // the first pass uses a and b; the second declares new ones as integers
+    auto [a, b] = integer_assumptions
+                      ? make_scalar_variable("a", "b", integer{})
+                      : std::tuple{this->a, this->b};
     auto inner = pow(X, a);
     auto nested = pow(inner, b);
     ASSERT_TRUE(is_same<tensor_pow>(nested));

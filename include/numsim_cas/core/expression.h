@@ -2,6 +2,7 @@
 #define EXPRESSION_H
 
 #include "assumptions.h"
+#include <atomic>
 #include <cstdlib>
 
 namespace numsim::cas {
@@ -102,6 +103,16 @@ public:
 
   inline auto const &assumptions() const noexcept { return m_assumption; }
 
+  // Set when this node is stored as an operand of another node. A symbol in
+  // use takes no new facts: the folds built on it read the facts it had.
+  void mark_used() const noexcept {
+    if (!m_used.load(std::memory_order_relaxed))
+      m_used.store(true, std::memory_order_relaxed);
+  }
+  [[nodiscard]] bool is_used() const noexcept {
+    return m_used.load(std::memory_order_relaxed);
+  }
+
   bool operator==(expression const &rhs) const;
 
   bool operator!=(expression const &rhs) const;
@@ -129,6 +140,8 @@ protected:
   void invalidate_value_hash() const noexcept { m_value_hash = 0; }
 
   numeric_assumption_manager m_assumption{};
+  // Not copied: a copy is a new node that nothing uses yet.
+  mutable std::atomic<bool> m_used{false};
   // NOTE: lazy hash caching (both caches) is not thread-safe. If
   // multithreading is introduced, protect both with synchronization.
   mutable hash_type m_hash_value{0};

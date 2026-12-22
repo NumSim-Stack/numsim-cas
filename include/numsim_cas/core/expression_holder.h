@@ -189,6 +189,15 @@ private:
   std::shared_ptr<node_type> m_expr;
 };
 
+namespace detail {
+// Every node that stores `h` as an operand calls this: it seals a symbol.
+template <typename ExprBase>
+inline void mark_operand(expression_holder<ExprBase> const &h) noexcept {
+  if (auto const &node = h.data())
+    node->mark_used();
+}
+} // namespace detail
+
 // Entry-point guard: a public operation must reject an invalid holder
 // instead of producing a plausible result from nothing.
 template <typename ExprBaseT>
