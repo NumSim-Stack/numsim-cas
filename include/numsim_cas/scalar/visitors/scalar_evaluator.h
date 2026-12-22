@@ -3,7 +3,6 @@
 
 #include <cmath>
 #include <complex>
-#include <functional>
 #include <numsim_cas/core/evaluator_base.h>
 #include <numsim_cas/core/piecewise_kernel.h>
 #include <numsim_cas/scalar/scalar_all.h>
@@ -25,9 +24,11 @@ public:
 
   scalar_evaluator() = default;
   /// Evaluates piecewise nodes under `policy`, which must outlive the
-  /// evaluator. Without one, an undefined (NaN) operand propagates.
+  /// evaluator (a temporary is rejected). Without one, an undefined (NaN)
+  /// operand propagates.
   explicit scalar_evaluator(undefined_policy<ValueType> const &policy)
       : m_kernel(policy) {}
+  explicit scalar_evaluator(undefined_policy<ValueType> const &&) = delete;
   scalar_evaluator(scalar_evaluator const &) = delete;
   scalar_evaluator(scalar_evaluator &&) = delete;
   scalar_evaluator &operator=(scalar_evaluator const &) = delete;
@@ -184,35 +185,19 @@ public:
 
   // An undefined (NaN) operand is decided by the kernel's policy.
 
-  void operator()(scalar_lt const &v) override {
-    compare("lt", v, std::less<>{});
-  }
-  void operator()(scalar_gt const &v) override {
-    compare("gt", v, std::greater<>{});
-  }
-  void operator()(scalar_le const &v) override {
-    compare("le", v, std::less_equal<>{});
-  }
-  void operator()(scalar_ge const &v) override {
-    compare("ge", v, std::greater_equal<>{});
-  }
-  void operator()(scalar_eq const &v) override {
-    compare("eq", v, std::equal_to<>{});
-  }
-  void operator()(scalar_ne const &v) override {
-    compare("ne", v, std::not_equal_to<>{});
-  }
+  void operator()(scalar_lt const &v) override { piecewise(v, &kernel_t::lt); }
+  void operator()(scalar_gt const &v) override { piecewise(v, &kernel_t::gt); }
+  void operator()(scalar_le const &v) override { piecewise(v, &kernel_t::le); }
+  void operator()(scalar_ge const &v) override { piecewise(v, &kernel_t::ge); }
+  void operator()(scalar_eq const &v) override { piecewise(v, &kernel_t::eq); }
+  void operator()(scalar_ne const &v) override { piecewise(v, &kernel_t::ne); }
 
   // ─── Min / max (#137) ────────────────────────────────────────────
   void operator()(scalar_max const &v) override {
-    const ValueType lhs{apply(v.expr_lhs())};
-    const ValueType rhs{apply(v.expr_rhs())};
-    m_result = m_kernel.max(lhs, rhs);
+    piecewise(v, &kernel_t::max);
   }
   void operator()(scalar_min const &v) override {
-    const ValueType lhs{apply(v.expr_lhs())};
-    const ValueType rhs{apply(v.expr_rhs())};
-    m_result = m_kernel.min(lhs, rhs);
+    piecewise(v, &kernel_t::min);
   }
 
   // ─── if_then_else (#135) ─────────────────────────────────────────
@@ -233,14 +218,19 @@ public:
   }
 
 private:
-  template <typename Node, typename Relation>
-  void compare(std::string_view node, Node const &v, Relation relation) {
+  using kernel_t = piecewise_kernel<ValueType>;
+
+  // A binary piecewise node: both operands, left first, then the kernel.
+  template <typename Node>
+  void piecewise(Node const &v,
+                 ValueType (kernel_t::*operation)(ValueType const &,
+                                                  ValueType const &) const) {
     const ValueType lhs{apply(v.expr_lhs())};
     const ValueType rhs{apply(v.expr_rhs())};
-    m_result = m_kernel.compare(node, lhs, rhs, relation);
+    m_result = (m_kernel.*operation)(lhs, rhs);
   }
 
-  piecewise_kernel<ValueType> m_kernel;
+  kernel_t m_kernel;
 };
 
 } // namespace numsim::cas

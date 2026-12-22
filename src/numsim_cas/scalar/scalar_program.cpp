@@ -4,7 +4,6 @@
 #include <bit>
 #include <cmath>
 #include <complex>
-#include <functional>
 #include <optional>
 #include <ranges>
 #include <stdexcept>
@@ -275,27 +274,27 @@ void run(scalar_program::instruction const &in, double *w, std::size_t stride,
     break;
   case op::lt:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = kernel.compare("lt", a[i], b[i], std::less<>{});
+      d[i] = kernel.lt(a[i], b[i]);
     break;
   case op::gt:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = kernel.compare("gt", a[i], b[i], std::greater<>{});
+      d[i] = kernel.gt(a[i], b[i]);
     break;
   case op::le:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = kernel.compare("le", a[i], b[i], std::less_equal<>{});
+      d[i] = kernel.le(a[i], b[i]);
     break;
   case op::ge:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = kernel.compare("ge", a[i], b[i], std::greater_equal<>{});
+      d[i] = kernel.ge(a[i], b[i]);
     break;
   case op::eq:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = kernel.compare("eq", a[i], b[i], std::equal_to<>{});
+      d[i] = kernel.eq(a[i], b[i]);
     break;
   case op::ne:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = kernel.compare("ne", a[i], b[i], std::not_equal_to<>{});
+      d[i] = kernel.ne(a[i], b[i]);
     break;
   case op::max:
     for (std::size_t i = 0; i < m; ++i)
@@ -311,6 +310,137 @@ void run(scalar_program::instruction const &in, double *w, std::size_t stride,
     break;
   }
 }
+
+// All instructions on m points of the block in `w`; false if one threw. Only
+// the policy throws in run(), and it may have been asked about an arm that no
+// point selects: the caller then evaluates the block lazily.
+bool run_eagerly(std::span<scalar_program::instruction const> code, double *w,
+                 std::size_t stride, std::size_t m,
+                 piecewise_kernel<double> const &kernel) {
+  try {
+    for (auto const &instr : code)
+      run(instr, w, stride, m, kernel);
+  } catch (...) {
+    return false;
+  }
+  return true;
+}
+
+// Number of operands an instruction reads, in the order a, b, c.
+constexpr int operand_count(scalar_program::op code) noexcept {
+  using op = scalar_program::op;
+  switch (code) {
+  case op::neg:
+  case op::sin:
+  case op::cos:
+  case op::tan:
+  case op::asin:
+  case op::acos:
+  case op::atan:
+  case op::sqrt:
+  case op::log:
+  case op::exp:
+  case op::sinh:
+  case op::cosh:
+  case op::tanh:
+  case op::sign:
+  case op::abs:
+    return 1;
+  case op::select:
+    return 3;
+  default:
+    return 2;
+  }
+}
+
+/// Evaluates a program at single points of a block the way scalar_evaluator
+/// evaluates the expressions: a select reads its condition and then only the
+/// arm the kernel selects. Used for a block whose eager pass threw, since that
+/// pass computes both arms and asks the policy about the unselected one too.
+class lazy_point_evaluator {
+public:
+  using instruction = scalar_program::instruction;
+
+  lazy_point_evaluator(std::span<instruction const> code, std::size_t slots,
+                       piecewise_kernel<double> const &kernel)
+      : m_code(code), m_kernel(kernel), m_producer(slots, none),
+        m_known(slots) {
+    for (std::size_t k = 0; k < code.size(); ++k)
+      m_producer[code[k].dst] = static_cast<std::uint32_t>(k);
+  }
+
+  /// Computes the `outputs` slots at point i of the workspace `w`, in which
+  /// slot s of point i is w[s * stride + i] and only slots that no instruction
+  /// writes (inputs, parameters, constants) are set.
+  void evaluate(std::span<std::uint32_t const> outputs, double *w,
+                std::size_t stride, std::size_t i) {
+    m_point = w + i;
+    m_stride = stride;
+    for (std::size_t s = 0; s < m_known.size(); ++s)
+      m_known[s] = m_producer[s] == none;
+    for (const auto s : outputs)
+      demand(s);
+  }
+
+private:
+  static constexpr std::uint32_t none = ~std::uint32_t{0};
+
+  // Without recursion: long chains of sums would otherwise be deep.
+  void demand(std::uint32_t slot) {
+    m_pending.assign(1, slot);
+    while (!m_pending.empty()) {
+      const auto s = m_pending.back();
+      if (m_known[s]) {
+        m_pending.pop_back();
+      } else if (const auto missing = compute(m_code[m_producer[s]])) {
+        m_pending.push_back(*missing);
+      } else {
+        m_known[s] = 1;
+        m_pending.pop_back();
+      }
+    }
+  }
+
+  // Computes the instruction's slot, or returns an operand it still needs.
+  std::optional<std::uint32_t> compute(instruction const &in) {
+    if (in.code == scalar_program::op::select)
+      return compute_select(in);
+    const std::uint32_t operands[] = {in.a, in.b, in.c};
+    for (int k = 0; k < operand_count(in.code); ++k)
+      if (!m_known[operands[k]])
+        return operands[k];
+    run(in, m_point, m_stride, 1, m_kernel);
+    return std::nullopt;
+  }
+
+  std::optional<std::uint32_t> compute_select(instruction const &in) {
+    if (!m_known[in.a])
+      return in.a;
+    std::optional<std::uint32_t> missing;
+    auto arm = [&](std::uint32_t s) {
+      if (!m_known[s])
+        missing = s;
+      return value(s);
+    };
+    const double result = m_kernel.select(
+        value(in.a), [&] { return arm(in.b); }, [&] { return arm(in.c); });
+    if (!missing)
+      m_point[in.dst * m_stride] = result;
+    return missing;
+  }
+
+  [[nodiscard]] double value(std::uint32_t s) const {
+    return m_point[s * m_stride];
+  }
+
+  std::span<instruction const> m_code;
+  piecewise_kernel<double> const &m_kernel;
+  std::vector<std::uint32_t> m_producer;
+  std::vector<char> m_known;
+  std::vector<std::uint32_t> m_pending;
+  double *m_point{nullptr};
+  std::size_t m_stride{0};
+};
 
 } // namespace
 
@@ -334,13 +464,18 @@ void scalar_program::evaluate(std::span<double const> in, std::size_t n,
     std::fill_n(w.begin() +
                     static_cast<std::ptrdiff_t>(m_parameters[k] * stride),
                 stride, parameters[k]);
+  std::optional<lazy_point_evaluator> lazy;
   for (std::size_t first = 0; first < n; first += stride) {
     const std::size_t m = std::min(stride, n - first);
     for (std::size_t k = 0; k < m_inputs; ++k)
       std::copy_n(in.begin() + static_cast<std::ptrdiff_t>(k * n + first), m,
                   w.begin() + static_cast<std::ptrdiff_t>(k * stride));
-    for (auto const &instr : m_code)
-      run(instr, w.data(), stride, m, m_kernel);
+    if (!run_eagerly(m_code, w.data(), stride, m, m_kernel)) {
+      if (!lazy)
+        lazy.emplace(m_code, m_slots, m_kernel);
+      for (std::size_t i = 0; i < m; ++i)
+        lazy->evaluate(m_outputs, w.data(), stride, i);
+    }
     for (std::size_t j = 0; j < m_outputs.size(); ++j)
       std::copy_n(w.begin() +
                       static_cast<std::ptrdiff_t>(m_outputs[j] * stride),

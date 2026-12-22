@@ -15,9 +15,10 @@ namespace numsim::cas {
 /// Scalar expressions compiled once into a flat program and evaluated at many
 /// points per call. Equal subexpressions, also across outputs, are computed
 /// once. Results equal those of scalar_evaluator<double> under the same
-/// undefined_policy point by point, except that both arms of if_then_else are
-/// computed (the selected one is returned): a policy that throws also throws
-/// for an undefined operand of a piecewise node in the unselected arm.
+/// undefined_policy point by point. Both arms of if_then_else are computed;
+/// a block in which the policy throws is evaluated again point by point with
+/// the selected arms only, so the program throws exactly where the evaluator
+/// does.
 /// Immutable after construction: evaluate() may run concurrently.
 class scalar_program {
 public:
@@ -27,12 +28,17 @@ public:
   /// value per point, a parameter one value for all points of a call.
   /// Throws evaluation_error if an output uses a symbol that is neither.
   /// Piecewise nodes are evaluated under `policy`, which must outlive the
-  /// program; the default propagates an undefined (NaN) operand.
+  /// program (a temporary is rejected); the default propagates an undefined
+  /// (NaN) operand.
   scalar_program(std::vector<expr_t> const &outputs,
                  std::vector<expr_t> const &inputs,
                  std::vector<expr_t> const &parameters = {},
                  undefined_policy<double> const &policy =
                      default_undefined_policy<double>());
+  scalar_program(std::vector<expr_t> const &outputs,
+                 std::vector<expr_t> const &inputs,
+                 std::vector<expr_t> const &parameters,
+                 undefined_policy<double> const &&policy) = delete;
 
   /// Column-major: in[k * n + i] is input k at point i, out[j * n + i] output
   /// j at point i. Throws std::invalid_argument if a span has the wrong size.

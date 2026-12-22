@@ -37,9 +37,11 @@ public:
 
   tensor_evaluator() = default;
   /// Evaluates piecewise nodes under `policy`, which must outlive the
-  /// evaluator. Without one, an undefined (NaN) operand propagates.
+  /// evaluator (a temporary is rejected). Without one, an undefined (NaN)
+  /// operand propagates.
   explicit tensor_evaluator(undefined_policy<ValueType> const &policy)
       : m_kernel(policy), m_scalar_eval(policy) {}
+  explicit tensor_evaluator(undefined_policy<ValueType> const &&) = delete;
   tensor_evaluator(tensor_evaluator const &) = delete;
   tensor_evaluator(tensor_evaluator &&) = delete;
   tensor_evaluator &operator=(tensor_evaluator const &) = delete;

@@ -2,6 +2,7 @@
 #define PIECEWISE_KERNEL_H
 
 #include <cmath>
+#include <functional>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -13,8 +14,9 @@ namespace numsim::cas {
 /// The one place that compares values during evaluation. Every operation
 /// first asks whether an operand it depends on is NaN and, if so, returns
 /// what the undefined_policy decides; all evaluation paths share it, so they
-/// agree on undefined points. Holds the policy by reference: it must outlive
-/// the kernel.
+/// agree on undefined points. The node names given to the policy are spelled
+/// here only. Holds the policy by reference: it must outlive the kernel, so a
+/// temporary policy is rejected.
 template <typename ValueType> class piecewise_kernel {
 public:
   using policy_t = undefined_policy<ValueType>;
@@ -22,6 +24,7 @@ public:
   explicit piecewise_kernel(
       policy_t const &policy = default_undefined_policy<ValueType>()) noexcept
       : m_policy(&policy) {}
+  explicit piecewise_kernel(policy_t const &&) = delete;
 
   [[nodiscard]] policy_t const &policy() const noexcept { return *m_policy; }
 
@@ -38,27 +41,40 @@ public:
     return unordered(u) ? m_policy->on_unordered("abs") : abs(u);
   }
 
-  /// Indicator of `relation(a, b)`: 1 if it holds, 0 if not. `node` names the
-  /// comparison for the policy.
-  template <typename Relation>
-  [[nodiscard]] ValueType compare(std::string_view node, ValueType const &a,
-                                  ValueType const &b,
-                                  Relation &&relation) const {
-    if (unordered(a) || unordered(b))
-      return m_policy->on_unordered(node);
-    return std::forward<Relation>(relation)(a, b) ? ValueType{1} : ValueType{0};
+  /// Indicators of the six comparisons: 1 if the relation holds, 0 if not.
+  [[nodiscard]] ValueType lt(ValueType const &a, ValueType const &b) const {
+    return compare("lt", a, b, std::less<>{});
+  }
+  [[nodiscard]] ValueType gt(ValueType const &a, ValueType const &b) const {
+    return compare("gt", a, b, std::greater<>{});
+  }
+  [[nodiscard]] ValueType le(ValueType const &a, ValueType const &b) const {
+    return compare("le", a, b, std::less_equal<>{});
+  }
+  [[nodiscard]] ValueType ge(ValueType const &a, ValueType const &b) const {
+    return compare("ge", a, b, std::greater_equal<>{});
+  }
+  [[nodiscard]] ValueType eq(ValueType const &a, ValueType const &b) const {
+    return compare("eq", a, b, std::equal_to<>{});
+  }
+  [[nodiscard]] ValueType ne(ValueType const &a, ValueType const &b) const {
+    return compare("ne", a, b, std::not_equal_to<>{});
   }
 
+  /// max and min: a tie of +0 and -0 gives +0 for max and -0 for min, so the
+  /// result does not depend on the order of the operands.
   [[nodiscard]] ValueType max(ValueType const &a, ValueType const &b) const {
     if (unordered(a) || unordered(b))
       return m_policy->on_unordered("max");
-    return a < b ? b : a;
+    using std::signbit;
+    return (a < b || (a == b && signbit(a))) ? b : a;
   }
 
   [[nodiscard]] ValueType min(ValueType const &a, ValueType const &b) const {
     if (unordered(a) || unordered(b))
       return m_policy->on_unordered("min");
-    return b < a ? b : a;
+    using std::signbit;
+    return (b < a || (a == b && signbit(b))) ? b : a;
   }
 
   /// if_then_else: calls only the arm the condition selects, so an undefined
@@ -86,6 +102,14 @@ public:
   }
 
 private:
+  template <typename Relation>
+  [[nodiscard]] ValueType compare(std::string_view node, ValueType const &a,
+                                  ValueType const &b, Relation relation) const {
+    if (unordered(a) || unordered(b))
+      return m_policy->on_unordered(node);
+    return relation(a, b) ? ValueType{1} : ValueType{0};
+  }
+
   [[nodiscard]] static bool unordered(ValueType const &u) {
     using std::isnan;
     return isnan(u);
