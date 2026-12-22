@@ -12,6 +12,10 @@ namespace numsim::cas::scalar_rules {
 
 using holder = expression_holder<scalar_expression>;
 
+// f(0) = value for a function with that value at a zero of any kind; the
+// result has the argument's number kind (a double 0 gives a double).
+std::optional<holder> try_value_at_zero(holder const &e, int value);
+
 // ── sin [trig] ───────────────────────────────────────────────────────
 std::optional<holder> try_sin_zero(holder const &e);    // sin(0) → 0
 std::optional<holder> try_sin_inverse(holder const &e); // sin(asin x) → x
