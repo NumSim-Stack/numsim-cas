@@ -377,7 +377,7 @@ public:
     m_point = w + i;
     m_stride = stride;
     for (std::size_t s = 0; s < m_known.size(); ++s)
-      m_known[s] = m_producer[s] == none;
+      m_known[s] = static_cast<char>(m_producer[s] == none);
     for (const auto s : outputs)
       demand(s);
   }
