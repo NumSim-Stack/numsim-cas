@@ -541,8 +541,8 @@ template <tensor_expr_holder Expr>
   // produce the dedicated "rank not supported" error rather than
   // recursing into a deeper inv call.) Closes #71.
   // inv(-T) = -inv(T). A negative coefficient sits outside the scalar mul,
-  // so inv(-(α·A)) = inv(A) / (-α): the sign stays with the coefficient and a
-  // positive -α still carries PD/PSD (#256).
+  // so inv(-(α·A)) = inv(A) / (-α): the sign stays with the coefficient, where
+  // the PD/PSD propagation (#256) can see it.
   if (is_same<tensor_negative>(expr)) {
     auto const &inner = expr.template get<tensor_negative>().expr();
     if (is_same<tensor_scalar_mul>(inner)) {
