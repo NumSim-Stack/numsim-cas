@@ -264,7 +264,7 @@ using namespace order_independence;
 TEST(OrderIndependence, SumsOfThree) {
   checker ck;
   check_triples(ck, '+', false);
-  ck.expect_within("scalar sums of three", 156);
+  ck.expect_within("scalar sums of three", 100);
 }
 
 TEST(OrderIndependence, ProductsOfThree) {
@@ -290,7 +290,7 @@ TEST(OrderIndependence, Subtraction) {
   check_spellings(
       ck, {"a b -", "a b neg +", "b neg a +", "a -1 b * +", "b a - neg"},
       [](double a, double b) { return a - b; });
-  ck.expect_within("subtraction spellings", 908);
+  ck.expect_within("subtraction spellings", 900);
 }
 
 TEST(OrderIndependence, Negation) {
@@ -299,7 +299,7 @@ TEST(OrderIndependence, Negation) {
                   [](double a, double b) { return -(a + b); });
   check_spellings(ck, {"a b * neg", "a neg b *", "a b neg *", "-1 a b * *"},
                   [](double a, double b) { return -(a * b); });
-  ck.expect_within("negation spellings", 1281);
+  ck.expect_within("negation spellings", 1269);
 }
 
 TEST(OrderIndependence, Division) {
