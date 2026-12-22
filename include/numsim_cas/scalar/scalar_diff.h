@@ -12,7 +12,7 @@ tag_invoke(detail::diff_fn, std::type_identity<scalar_expression>,
            std::type_identity<scalar_expression>,
            expression_holder<scalar_expression> const &expr,
            differentiation_variable<scalar_expression> const &arg) {
-  scalar_differentiation d(arg.holder());
+  scalar_differentiation d(arg);
   return d.apply(expr);
 }
 

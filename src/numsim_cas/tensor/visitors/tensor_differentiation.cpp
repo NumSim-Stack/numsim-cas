@@ -24,11 +24,6 @@ void tensor_differentiation::operator()(tensor_pow const &visitable) {
   auto const &A = visitable.expr_lhs();
   auto const &n_expr = visitable.expr_rhs();
 
-  auto dA = diff(A, m_arg);
-  if (!dA.is_valid()) {
-    return;
-  }
-
   // Extract integer exponent via try_int_constant (#284 architectural
   // rule). The bare `is_same<scalar_constant>(n_expr)` check this
   // replaced mishandled pow(A, 1) and pow(A, 0) because the parser /
@@ -38,18 +33,27 @@ void tensor_differentiation::operator()(tensor_pow const &visitable) {
   // diff(A, X)). try_int_constant correctly recognises the singletons
   // and the scalar_negative(scalar_constant) form (#284 audit).
   auto int_n = try_int_constant(n_expr);
+
+  // Negative integer exponent: the product-rule loop below never runs for
+  // n < 0; the inverse rule differentiates the same value written as
+  // inv(pow(A, -n)) and differentiates A itself, so dA is not computed here.
+  if (int_n && *int_n < 0) {
+    m_result = diff(
+        detail::negative_power_as_inverse(A, static_cast<std::int64_t>(*int_n)),
+        m_arg);
+    return;
+  }
+
+  auto dA = diff(A, m_arg);
+  if (!dA.is_valid()) {
+    return;
+  }
+
   if (!int_n) {
     throw not_implemented_error(
         "tensor_differentiation: pow with non-constant exponent");
   }
   auto n = static_cast<std::int64_t>(*int_n);
-
-  if (n < 0) {
-    // the product-rule loop below never runs for n < 0; the inverse rule
-    // differentiates the same value written as inv(pow(A, -n))
-    m_result = diff(detail::negative_power_as_inverse(A, n), m_arg);
-    return;
-  }
 
   // n == 0: pow(A, 0) = I (constant), derivative is zero. The loop
   // below would correctly leave sum invalid and apply()'s fallback

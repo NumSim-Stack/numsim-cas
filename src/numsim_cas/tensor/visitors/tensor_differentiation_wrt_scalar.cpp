@@ -31,6 +31,24 @@ void tensor_differentiation_wrt_scalar::operator()(
   auto const &A = visitable.expr_lhs();
   auto const &n_expr = visitable.expr_rhs();
 
+  // Extract integer exponent via try_int_constant (#284 architectural
+  // rule). This recognises scalar_constant, scalar_zero, scalar_one,
+  // and scalar_negative(int) singletons — the bare
+  // `is_same<scalar_constant>` check that the tensor-arg sibling uses
+  // would mis-reject pow(A, 1) (literal-1 → scalar_one singleton) as
+  // "non-constant".
+  auto int_n = try_int_constant(n_expr);
+
+  // Negative integer exponent: the inverse rule differentiates the same
+  // value written as inv(pow(A, -n)) and differentiates A itself, so dA is
+  // not computed here.
+  if (int_n && *int_n < 0) {
+    m_result = diff(
+        detail::negative_power_as_inverse(A, static_cast<std::int64_t>(*int_n)),
+        m_arg);
+    return;
+  }
+
   auto dA = diff(A, m_arg);
   // Pass-5 review: !is_valid() is dead since pass-3's t2s apply() fix
   // (and the tensor visitor's pre-existing apply() behaviour) always
@@ -42,25 +60,12 @@ void tensor_differentiation_wrt_scalar::operator()(
     return;
   }
 
-  // Extract integer exponent via try_int_constant (#284 architectural
-  // rule). This recognises scalar_constant, scalar_zero, scalar_one,
-  // and scalar_negative(int) singletons — the bare
-  // `is_same<scalar_constant>` check that the tensor-arg sibling uses
-  // would mis-reject pow(A, 1) (literal-1 → scalar_one singleton) as
-  // "non-constant".
-  auto int_n = try_int_constant(n_expr);
   if (!int_n) {
     throw not_implemented_error(
         "tensor_differentiation_wrt_scalar: pow with non-constant exponent "
         "(tracked in #287)");
   }
   auto n = static_cast<std::int64_t>(*int_n);
-
-  if (n < 0) {
-    // the inverse rule differentiates the same value as inv(pow(A, -n))
-    m_result = diff(detail::negative_power_as_inverse(A, n), m_arg);
-    return;
-  }
 
   // Build sum: sum_{r=0}^{n-1} (A^r) * (dA/ds) * (A^{n-1-r})
   // For rank-2 A, matrix multiplication is inner_product on the
@@ -441,7 +446,7 @@ tag_invoke(detail::diff_fn, std::type_identity<tensor_expression>,
            std::type_identity<scalar_expression>,
            expression_holder<tensor_expression> const &expr,
            differentiation_variable<scalar_expression> const &arg) {
-  tensor_differentiation_wrt_scalar d(arg.holder());
+  tensor_differentiation_wrt_scalar d(arg);
   return d.apply(expr);
 }
 

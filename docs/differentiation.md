@@ -100,8 +100,9 @@ diff(x * y, x * y);   // throws: diff: the variable must be a symbol ..., got 'x
 ```
 
 A derivative with respect to a compound is not defined by the library.  The
-overloads of every domain pair take the checked `differentiation_variable`,
-so a new pair cannot skip the check.
+overloads of every domain pair and the constructors of the differentiation
+visitors take the checked `differentiation_variable`, so a new `tag_invoke`
+pair cannot skip the check.
 
 ### Virtual visitor pattern
 
@@ -552,13 +553,14 @@ class tensor_differentiation final : public tensor_visitor_const_t {
 public:
     using tensor_holder_t = expression_holder<tensor_expression>;
 
-    explicit tensor_differentiation(tensor_holder_t const &arg);
+    explicit tensor_differentiation(
+        differentiation_variable<tensor_expression> const &variable);
 
     [[nodiscard]] tensor_holder_t apply(tensor_holder_t const &expr);
 };
 ```
 
-**Constructor** stores the differentiation variable and caches its dimension,
+**Constructor** takes the checked variable, stores its holder and caches its dimension,
 rank, and a rank-2 `identity_tensor` (the Kronecker delta $\boldsymbol{\delta}$).
 
 **`apply()`** resets internal state, dispatches to the appropriate
@@ -576,7 +578,8 @@ public:
     using tensor_holder_t  = expression_holder<tensor_expression>;
     using t2s_holder_t     = expression_holder<tensor_to_scalar_expression>;
 
-    explicit tensor_to_scalar_differentiation(tensor_holder_t const &arg);
+    explicit tensor_to_scalar_differentiation(
+        differentiation_variable<tensor_expression> const &variable);
 
     [[nodiscard]] tensor_holder_t apply(t2s_holder_t const &expr);
 };

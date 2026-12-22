@@ -45,8 +45,11 @@ public:
   using scalar_holder_t = expression_holder<scalar_expression>;
   using t2s_holder_t = expression_holder<tensor_to_scalar_expression>;
 
-  explicit tensor_differentiation_wrt_scalar(scalar_holder_t const &arg)
-      : m_arg(arg) {}
+  // Takes the checked variable, so a direct construction cannot skip the
+  // symbol check of diff().
+  explicit tensor_differentiation_wrt_scalar(
+      differentiation_variable<scalar_expression> const &variable)
+      : m_arg(variable.holder()) {}
 
   tensor_differentiation_wrt_scalar(tensor_differentiation_wrt_scalar const &) =
       delete;
