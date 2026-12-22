@@ -63,6 +63,9 @@ try_det_mul(tensor_holder const &e); // det(∏Aᵢ) → ∏det(Aᵢ)
 std::optional<t2s_holder>
 try_det_negative(tensor_holder const &e); // det(-A) → (-1)ᵈ·det(A)
 
+// f(0) = value at a zero of any kind, as a number of the argument's kind.
+std::optional<t2s_holder> try_value_at_zero(t2s_holder const &e, int value);
+
 // ── exp / sqrt [math] ────────────────────────────────────────────────
 // Argument is a t2s scalar, not a tensor.
 std::optional<t2s_holder> try_exp_zero(t2s_holder const &e);   // exp(0) → 1

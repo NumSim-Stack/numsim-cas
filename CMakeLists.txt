@@ -49,7 +49,7 @@ option(NUMSIM_CAS_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanit
 numsim_dependency(tmech
   TARGET tmech::tmech
   GIT_REPOSITORY https://github.com/petlenz/tmech.git
-  GIT_TAG ca68976020fe6d28a9f653688d277039bd50bfea # shared spectral runtime
+  GIT_TAG a5aef9c1b94eeb5560989a87519a4f860fc4fbe3 # v1.3.0
   NO_FIND_PACKAGE
   OPTIONS TMECH_BUILD_TESTS=OFF TMECH_BUILD_EXAMPLES=OFF TMECH_BUILD_BENCHMARK=OFF)
 
@@ -286,7 +286,7 @@ endif()
 if(NUMSIM_CAS_INSTALL_LIBRARY)
   message(STATUS
     "NumSim_CAS install rules enabled. The installed package requires a "
-    "consumer-findable tmech at or newer than the pinned GIT_TAG; see README.")
+    "consumer-findable tmech 1.3 or a newer 1.x release; see README.")
   set(NUMSIM_CAS_INSTALL_CMAKEDIR
       "${CMAKE_INSTALL_LIBDIR}/cmake/NumSim_CAS")
 

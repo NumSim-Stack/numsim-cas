@@ -1,7 +1,6 @@
 #ifndef SCALAR_STD_H
 #define SCALAR_STD_H
 
-#include <cassert>
 #include <sstream>
 #include <string>
 #include <type_traits>
@@ -51,20 +50,10 @@ to_string(expression_holder<scalar_expression> const &expr);
 
 template <scalar_expr_holder L, scalar_expr_holder R>
 [[nodiscard]] auto pow(L &&expr_lhs, R &&expr_rhs) {
-  assert(expr_rhs.is_valid());
-  assert(expr_lhs.is_valid());
+  require_valid("pow", expr_lhs, expr_rhs);
 
-  if (is_constant_one(expr_lhs)) {
-    return get_scalar_one();
-  }
-
-  if (is_constant_zero(expr_rhs))
-    return get_scalar_one();
-
-  if (is_constant_one(expr_rhs))
-    return std::forward<L>(expr_lhs);
-
-  // Constant folding: pow(numeric, numeric) → numeric
+  // Constant folding: pow(numeric, numeric) → numeric. It runs before the
+  // identities so that a double operand gives a double result.
   {
     auto lhs_val = detail::try_extract_scalar_number(expr_lhs);
     auto rhs_val = detail::try_extract_scalar_number(expr_rhs);
@@ -76,6 +65,16 @@ template <scalar_expr_holder L, scalar_expr_holder R>
                                   *result);
     }
   }
+
+  if (is_constant_one(expr_lhs)) {
+    return get_scalar_one();
+  }
+
+  if (is_constant_zero(expr_rhs))
+    return get_scalar_one();
+
+  if (is_constant_one(expr_rhs))
+    return std::forward<L>(expr_lhs);
 
   // #310 — positivity inferred lazily on query, not propagated here.
   return binary_scalar_pow_simplify(std::forward<L>(expr_lhs),
@@ -92,6 +91,7 @@ requires detail::cas_number<R>
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto sin(E &&e) {
+  require_valid("sin", e);
   if (auto r = scalar_rules::try_sin_zero(e))
     return *r;
   if (auto r = scalar_rules::try_sin_inverse(e))
@@ -102,6 +102,7 @@ template <scalar_expr_holder E> [[nodiscard]] auto sin(E &&e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto cos(E &&e) {
+  require_valid("cos", e);
   if (auto r = scalar_rules::try_cos_zero(e))
     return *r;
   if (auto r = scalar_rules::try_cos_inverse(e))
@@ -112,6 +113,7 @@ template <scalar_expr_holder E> [[nodiscard]] auto cos(E &&e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto tan(E &&e) {
+  require_valid("tan", e);
   if (auto r = scalar_rules::try_tan_zero(e))
     return *r;
   if (auto r = scalar_rules::try_tan_inverse(e))
@@ -122,6 +124,7 @@ template <scalar_expr_holder E> [[nodiscard]] auto tan(E &&e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto asin(E &&e) {
+  require_valid("asin", e);
   if (auto r = scalar_rules::try_asin_zero(e))
     return *r;
   if (auto r = scalar_rules::try_asin_odd(e))
@@ -130,12 +133,14 @@ template <scalar_expr_holder E> [[nodiscard]] auto asin(E &&e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto acos(E &&e) {
+  require_valid("acos", e);
   if (auto r = scalar_rules::try_acos_one(e))
     return *r;
   return make_expression<scalar_acos>(std::forward<E>(e));
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto atan(E &&e) {
+  require_valid("atan", e);
   if (auto r = scalar_rules::try_atan_zero(e))
     return *r;
   if (auto r = scalar_rules::try_atan_odd(e))
@@ -144,6 +149,7 @@ template <scalar_expr_holder E> [[nodiscard]] auto atan(E &&e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto exp(E &&e) {
+  require_valid("exp", e);
   if (auto r = scalar_rules::try_exp_zero(e))
     return *r;
   if (auto r = scalar_rules::try_exp_of_log(e))
@@ -152,6 +158,7 @@ template <scalar_expr_holder E> [[nodiscard]] auto exp(E &&e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto abs(E &&e) {
+  require_valid("abs", e);
   if (auto r = scalar_rules::try_abs_nonneg(e))
     return *r;
   if (auto r = scalar_rules::try_abs_nonpos(e))
@@ -160,6 +167,7 @@ template <scalar_expr_holder E> [[nodiscard]] auto abs(E &&e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto sqrt(E &&e) {
+  require_valid("sqrt", e);
   if (auto r = scalar_rules::try_sqrt_zero(e))
     return *r;
   if (auto r = scalar_rules::try_sqrt_one(e))
@@ -172,6 +180,7 @@ template <scalar_expr_holder E> [[nodiscard]] auto sqrt(E &&e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto sign(E &&e) {
+  require_valid("sign", e);
   if (auto r = scalar_rules::try_sign_zero(e))
     return *r;
   if (auto r = scalar_rules::try_sign_positive(e))
@@ -182,6 +191,7 @@ template <scalar_expr_holder E> [[nodiscard]] auto sign(E &&e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto log(E &&e) {
+  require_valid("log", e);
   if (auto r = scalar_rules::try_log_one(e))
     return *r;
   if (auto r = scalar_rules::try_log_of_exp(e))
@@ -282,7 +292,7 @@ inline comp_reduce flip_fold(comp_reduce r) {
 //   * `from_signs(lhs_cone, rhs_cone)` → comp_reduce.
 template <typename Op, scalar_expr_holder L, scalar_expr_holder R>
 [[nodiscard]] auto make_comparison(L &&lhs, R &&rhs, Op op) {
-  assert(lhs.is_valid() && rhs.is_valid());
+  require_valid("comparison", lhs, rhs);
 
   if (lhs == rhs)
     return op.identity_holds ? get_scalar_one() : get_scalar_zero();
@@ -429,8 +439,7 @@ template <scalar_expr_holder L, scalar_expr_holder R>
 
 template <scalar_expr_holder L, scalar_expr_holder R>
 [[nodiscard]] auto max(L &&lhs, R &&rhs) {
-  assert(lhs.is_valid());
-  assert(rhs.is_valid());
+  require_valid("max", lhs, rhs);
   // max(x, x) → x
   if (lhs == rhs)
     return std::forward<L>(lhs);
@@ -456,8 +465,7 @@ template <scalar_expr_holder L, scalar_expr_holder R>
 
 template <scalar_expr_holder L, scalar_expr_holder R>
 [[nodiscard]] auto min(L &&lhs, R &&rhs) {
-  assert(lhs.is_valid());
-  assert(rhs.is_valid());
+  require_valid("min", lhs, rhs);
   // min(x, x) → x
   if (lhs == rhs)
     return std::forward<L>(lhs);
@@ -486,9 +494,10 @@ template <scalar_expr_holder E> [[nodiscard]] auto log10(E &&e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto sinh(E const &e) {
+  require_valid("sinh", e);
   using holder = expression_holder<scalar_expression>;
-  if (is_same<scalar_zero>(e))
-    return holder{get_scalar_zero()};
+  if (auto r = scalar_rules::try_value_at_zero(e, 0))
+    return holder{*r};
   // sinh(-x) = -sinh(x)
   if (is_same<scalar_negative>(e))
     return holder{-sinh(e.template get<scalar_negative>().expr())};
@@ -496,9 +505,10 @@ template <scalar_expr_holder E> [[nodiscard]] auto sinh(E const &e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto cosh(E const &e) {
+  require_valid("cosh", e);
   using holder = expression_holder<scalar_expression>;
-  if (is_same<scalar_zero>(e))
-    return holder{get_scalar_one()};
+  if (auto r = scalar_rules::try_value_at_zero(e, 1))
+    return holder{*r};
   // cosh(-x) = cosh(x)
   if (is_same<scalar_negative>(e))
     return holder{cosh(e.template get<scalar_negative>().expr())};
@@ -506,9 +516,10 @@ template <scalar_expr_holder E> [[nodiscard]] auto cosh(E const &e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto tanh(E const &e) {
+  require_valid("tanh", e);
   using holder = expression_holder<scalar_expression>;
-  if (is_same<scalar_zero>(e))
-    return holder{get_scalar_zero()};
+  if (auto r = scalar_rules::try_value_at_zero(e, 0))
+    return holder{*r};
   // tanh(-x) = -tanh(x)
   if (is_same<scalar_negative>(e))
     return holder{-tanh(e.template get<scalar_negative>().expr())};
@@ -516,8 +527,8 @@ template <scalar_expr_holder E> [[nodiscard]] auto tanh(E const &e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto asinh(E const &e) {
-  if (is_same<scalar_zero>(e))
-    return get_scalar_zero();
+  if (auto r = scalar_rules::try_value_at_zero(e, 0))
+    return *r;
   expression_holder<scalar_expression> one = get_scalar_one();
   return log(e + sqrt(pow(e, 2) + std::move(one)));
 }
@@ -531,8 +542,8 @@ template <scalar_expr_holder E> [[nodiscard]] auto acosh(E const &e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto atanh(E const &e) {
-  if (is_same<scalar_zero>(e))
-    return get_scalar_zero();
+  if (auto r = scalar_rules::try_value_at_zero(e, 0))
+    return *r;
   // The C++ standard does not specify evaluation order of operator/'s
   // operands. Build numerator and denominator as separate named statements
   // so the moves are unambiguously ordered before the division consumes
@@ -559,9 +570,7 @@ template <scalar_expr_holder Cond, scalar_expr_holder Then,
           scalar_expr_holder Else>
 [[nodiscard]] auto if_then_else(Cond &&cond, Then &&then_expr,
                                 Else &&else_expr) {
-  assert(cond.is_valid());
-  assert(then_expr.is_valid());
-  assert(else_expr.is_valid());
+  require_valid("if_then_else", cond, then_expr, else_expr);
   // Constant-condition folds
   if (is_same<scalar_zero>(cond))
     return std::forward<Else>(else_expr);

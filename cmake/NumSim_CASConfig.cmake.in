@@ -2,12 +2,11 @@
 
 include(CMakeFindDependencyMacro)
 
-# NumSim_CAS is built against tmech 16cd75b9e0337c0158db259b9469fbb77c996c1a.
-# Consumer-provided tmech must contain that commit's shared spectral APIs
-# (decompose_ascending, isotropic_scalar_derivative, confluent_divided_difference).
-# find_dependency cannot enforce a Git commit floor. Older versions can also
-# reintroduce the rank-4 inverse bug (#283/#248). See the project README.
-find_dependency(tmech REQUIRED)
+# NumSim_CAS is built against tmech v1.3.0, the first release with the shared
+# spectral APIs (decompose_ascending, isotropic_scalar_derivative,
+# confluent_divided_difference). tmech's version file accepts any 1.x >= 1.3.
+# Older versions also lack the rank-4 inverse fix (#283/#248). See the README.
+find_dependency(tmech 1.3 REQUIRED)
 
 # pegtl is not a dependency of the installed package: the parser library links
 # it BUILD-only, it is header-only, and no installed header includes it.

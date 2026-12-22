@@ -32,6 +32,7 @@ to_string(const expression_holder<tensor_to_scalar_expression> &expr) {
 template <tensor_to_scalar_expr_holder ExprLHS,
           tensor_to_scalar_expr_holder ExprRHS>
 [[nodiscard]] auto pow(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs) {
+  require_valid("pow", expr_lhs, expr_rhs);
   // pow(1, x) --> 1
   if (is_same<tensor_to_scalar_one>(expr_lhs))
     return make_expression<tensor_to_scalar_one>();
@@ -89,6 +90,7 @@ requires detail::cas_number<ExprRHS>
 
 template <tensor_to_scalar_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
 [[nodiscard]] auto pow(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs) {
+  require_valid("pow", expr_lhs, expr_rhs);
   return pow(std::forward<ExprLHS>(expr_lhs),
              domain_traits<tensor_to_scalar_expression>::from_scalar(
                  std::forward<ExprRHS>(expr_rhs)));
@@ -96,11 +98,13 @@ template <tensor_to_scalar_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
 
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto log(Expr &&expr) {
+  require_valid("log", expr);
   return make_expression<tensor_to_scalar_log>(std::forward<Expr>(expr));
 }
 
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto exp(Expr &&expr) {
+  require_valid("exp", expr);
   if (auto r = t2s_rules::try_exp_zero(expr))
     return *r;
   if (auto r = t2s_rules::try_exp_of_log(expr))
@@ -110,6 +114,7 @@ template <tensor_to_scalar_expr_holder Expr>
 
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto sqrt(Expr &&expr) {
+  require_valid("sqrt", expr);
   if (auto r = t2s_rules::try_sqrt_zero(expr))
     return *r;
   if (auto r = t2s_rules::try_sqrt_one(expr))
@@ -138,16 +143,16 @@ template <tensor_to_scalar_expr_holder Expr>
 
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto sinh(Expr const &expr) {
-  if (is_same<tensor_to_scalar_zero>(expr))
-    return make_expression<tensor_to_scalar_zero>();
+  if (auto r = t2s_rules::try_value_at_zero(expr, 0))
+    return *r;
   auto two = tensor_to_scalar_detail::t2s_constant(scalar_number{2});
   return (exp(expr) - exp(-expr)) / std::move(two);
 }
 
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto cosh(Expr const &expr) {
-  if (is_same<tensor_to_scalar_zero>(expr))
-    return make_expression<tensor_to_scalar_one>();
+  if (auto r = t2s_rules::try_value_at_zero(expr, 1))
+    return *r;
   if (is_same<tensor_to_scalar_negative>(expr))
     return cosh(expr.template get<tensor_to_scalar_negative>().expr());
   auto two = tensor_to_scalar_detail::t2s_constant(scalar_number{2});
@@ -156,8 +161,8 @@ template <tensor_to_scalar_expr_holder Expr>
 
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto tanh(Expr const &expr) {
-  if (is_same<tensor_to_scalar_zero>(expr))
-    return make_expression<tensor_to_scalar_zero>();
+  if (auto r = t2s_rules::try_value_at_zero(expr, 0))
+    return *r;
   if (is_same<tensor_to_scalar_negative>(expr))
     return -tanh(expr.template get<tensor_to_scalar_negative>().expr());
   // 2 / (1 + exp(-2x)) - 1: a single exp term, so diff() never inserts a
@@ -173,8 +178,8 @@ template <tensor_to_scalar_expr_holder Expr>
 
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto asinh(Expr const &expr) {
-  if (is_same<tensor_to_scalar_zero>(expr))
-    return make_expression<tensor_to_scalar_zero>();
+  if (auto r = t2s_rules::try_value_at_zero(expr, 0))
+    return *r;
   return log(expr +
              sqrt(pow(expr, 2) + make_expression<tensor_to_scalar_one>()));
 }
@@ -192,8 +197,8 @@ template <tensor_to_scalar_expr_holder Expr>
 
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto atanh(Expr const &expr) {
-  if (is_same<tensor_to_scalar_zero>(expr))
-    return make_expression<tensor_to_scalar_zero>();
+  if (auto r = t2s_rules::try_value_at_zero(expr, 0))
+    return *r;
   // operator/'s operand evaluation order is unspecified; bind both first.
   auto num = make_expression<tensor_to_scalar_one>() + expr;
   auto den = make_expression<tensor_to_scalar_one>() - expr;
@@ -214,9 +219,7 @@ template <tensor_to_scalar_expr_holder Cond, tensor_to_scalar_expr_holder Then,
           tensor_to_scalar_expr_holder Else>
 [[nodiscard]] auto if_then_else(Cond &&cond, Then &&then_expr,
                                 Else &&else_expr) {
-  assert(cond.is_valid());
-  assert(then_expr.is_valid());
-  assert(else_expr.is_valid());
+  require_valid("if_then_else", cond, then_expr, else_expr);
   if (is_same<tensor_to_scalar_zero>(cond))
     return std::forward<Else>(else_expr);
   if (is_same<tensor_to_scalar_one>(cond))

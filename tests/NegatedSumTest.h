@@ -1,0 +1,213 @@
+#ifndef NEGATEDSUMTEST_H
+#define NEGATEDSUMTEST_H
+
+#include "numsim_cas/numsim_cas.h"
+#include "gtest/gtest.h"
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
+#include <functional>
+#include <numeric>
+#include <tuple>
+#include <vector>
+
+namespace numsim::cas {
+namespace negated_sum_test {
+
+// A sum is never stored as -(sum) inside another sum: its terms are flipped
+// and inserted, so they collect with the terms already there.
+template <typename Add, typename Neg, typename E>
+bool holds_negated_sum(E const &e) {
+  if (!is_same<Add>(e))
+    return false;
+  for (auto const &[key, child] : e.template get<Add>().symbol_map())
+    if (is_same<Neg>(child) && is_same<Add>(child.template get<Neg>().expr()))
+      return true;
+  return false;
+}
+
+// Every order of the terms, spelled as t - (rest), t + (-(rest)) and
+// -(rest) + t, must give the left fold of the list, structurally. The lead
+// term t is positive: -t - s keeps its -(t+s) form. Like terms in a list
+// are both scaled: bare x against c*x across two sums is #603.
+template <typename E>
+void expect_all_orders_equal(std::vector<std::pair<int, E>> const &terms) {
+  auto const signed_term = [](int sign, E const &t) {
+    return sign < 0 ? -t : t;
+  };
+  auto const fold = [&](auto first, auto last, int flip) {
+    E acc{signed_term(first->first * flip, first->second)};
+    for (auto it = std::next(first); it != last; ++it)
+      acc = acc + signed_term(it->first * flip, it->second);
+    return acc;
+  };
+  E const expected{fold(terms.begin(), terms.end(), 1)};
+  std::vector<std::size_t> idx(terms.size());
+  std::iota(idx.begin(), idx.end(), std::size_t{0});
+  do {
+    if (terms[idx.front()].first < 0)
+      continue;
+    std::vector<std::pair<int, E>> p;
+    for (auto i : idx)
+      p.push_back(terms[i]);
+    E const lead{p.front().second};
+    E const rest{fold(std::next(p.begin()), p.end(), -1)};
+    EXPECT_EQ(lead - rest, expected) << lead << " - (" << rest << ")";
+    EXPECT_EQ(lead + (-rest), expected) << lead << " + -(" << rest << ")";
+    EXPECT_EQ((-rest) + lead, expected) << "-(" << rest << ") + " << lead;
+  } while (std::next_permutation(idx.begin(), idx.end()));
+}
+
+} // namespace negated_sum_test
+
+TEST(NegatedSum, ScalarSubtractedSumIsDistributed) {
+  auto [x, y, z] = make_scalar_variable("x", "y", "z");
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  auto const e{x - (y + z)};
+  EXPECT_FALSE(
+      (negated_sum_test::holds_negated_sum<scalar_add, scalar_negative>(e)));
+  EXPECT_EQ(e, (x - y) - z);
+  EXPECT_EQ(x - (x - c(3.0)), c(3.0));
+  EXPECT_EQ(x - (y - c(2) * x), c(3) * x - y);
+  EXPECT_EQ(x * y - (y + z), (x * y - y) - z);
+  EXPECT_TRUE(is_same<scalar_zero>(x - (x + y) + y));
+}
+
+TEST(NegatedSum, ScalarAddedNegatedSumIsDistributed) {
+  auto [x, y, z] = make_scalar_variable("x", "y", "z");
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  EXPECT_EQ(x + (-(y + z)), x - (y + z));
+  EXPECT_EQ((-(y + z)) + x, x - (y + z));
+  EXPECT_EQ(c(2) + (-(y + z)), c(2) - (y + z));
+  EXPECT_EQ((-(y + z)) + c(2), c(2) - (y + z));
+  EXPECT_EQ(x + (-(x - y)), y);
+  EXPECT_FALSE(
+      (negated_sum_test::holds_negated_sum<scalar_add, scalar_negative>(
+          x + (-(y + z)))));
+}
+
+// A like term of the whole sum still merges with it rather than being split.
+TEST(NegatedSum, ScalarLikeTermOfTheSumStillMerges) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  EXPECT_EQ(c(2) * (x + y) - (x + y), x + y);
+}
+
+// A negated sum on its own, or a negated sum minus something, keeps its form.
+TEST(NegatedSum, StandaloneNegationIsUnchanged) {
+  auto [x, y, z] = make_scalar_variable("x", "y", "z");
+  EXPECT_TRUE(is_same<scalar_negative>(-(y + z)));
+  EXPECT_TRUE(is_same<scalar_negative>(-x - (y + z)));
+  EXPECT_EQ(-x - (y + z), -(x + y + z));
+}
+
+TEST(NegatedSum, ScalarConstructionOrders) {
+  auto [x, y, z] = make_scalar_variable("x", "y", "z");
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  using E = expression_holder<scalar_expression>;
+  negated_sum_test::expect_all_orders_equal<E>(
+      {{1, c(2) * x}, {-1, y}, {1, c(3) * x}, {1, z}});
+  negated_sum_test::expect_all_orders_equal<E>(
+      {{1, x}, {-1, x * y}, {-1, c(3)}, {1, c(2) * x * y}});
+}
+
+TEST(NegatedSum, TensorSubtractedSumIsDistributed) {
+  auto [A, B, C] =
+      make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"B", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"C", std::size_t{3}, std::size_t{2}});
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  auto const e{A - (B + C)};
+  EXPECT_FALSE(
+      (negated_sum_test::holds_negated_sum<tensor_add, tensor_negative>(e)));
+  EXPECT_EQ(e, (A - B) - C);
+  EXPECT_EQ(A - (B - c(2) * A), c(3) * A - B);
+  EXPECT_EQ(A - (A - B), B);
+  EXPECT_EQ((A + B) + (-(C + A)), B - C);
+  EXPECT_EQ((A + B) + (-(C + A)), (A + B) - (C + A));
+  EXPECT_EQ(A + (-(B + C)), A - (B + C));
+  EXPECT_EQ((-(B + C)) + A, A - (B + C));
+}
+
+// A symbolic coefficient collects once the stored like term is found; until
+// then the sum is still flat and equal to the plain sum of its terms.
+TEST(NegatedSum, TensorSymbolicCoefficientIsFlat) {
+  auto [A, B] =
+      make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"B", std::size_t{3}, std::size_t{2}});
+  auto [x] = make_scalar_variable("x");
+  auto const e{A - (B - x * A)};
+  EXPECT_FALSE(
+      (negated_sum_test::holds_negated_sum<tensor_add, tensor_negative>(e)));
+  EXPECT_EQ(e, A + (x * A - B));
+}
+
+TEST(NegatedSum, TensorConstructionOrders) {
+  auto [A, B, C] =
+      make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"B", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"C", std::size_t{3}, std::size_t{2}});
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  using E = expression_holder<tensor_expression>;
+  negated_sum_test::expect_all_orders_equal<E>(
+      {{1, A}, {-1, B}, {1, c(2) * A}, {1, C}});
+}
+
+TEST(NegatedSum, TensorToScalarSubtractedSumIsDistributed) {
+  auto [A] =
+      make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}});
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  auto const t{trace(A)};
+  auto const d{det(A)};
+  auto const n{norm(A)};
+  auto const e{t - (d + n)};
+  EXPECT_FALSE(
+      (negated_sum_test::holds_negated_sum<tensor_to_scalar_add,
+                                           tensor_to_scalar_negative>(e)));
+  EXPECT_EQ(e, (t - d) - n);
+  EXPECT_EQ(t - (d - c(2) * t), c(3) * t - d);
+  EXPECT_EQ(t - (t - d), d);
+  EXPECT_EQ(t + (-(d + n)), t - (d + n));
+  EXPECT_EQ((-(d + n)) + t, t - (d + n));
+}
+
+TEST(NegatedSum, TensorToScalarConstructionOrders) {
+  auto [A] =
+      make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}});
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  using E = expression_holder<tensor_to_scalar_expression>;
+  negated_sum_test::expect_all_orders_equal<E>(
+      {{1, c(2) * trace(A)}, {-1, det(A)}, {1, c(3) * trace(A)}, {1, norm(A)}});
+}
+
+// Distributing is linear in the size of the sum: a long sum and a deep chain
+// of nested subtractions stay flat, one child per term.
+TEST(NegatedSum, LargeSumsStayLinear) {
+  using E = expression_holder<scalar_expression>;
+  std::vector<E> v;
+  for (int i = 0; i < 400; ++i)
+    v.push_back(std::get<0>(make_scalar_variable("v" + std::to_string(i))));
+  auto [x] = make_scalar_variable("x");
+  E sum{v[0]};
+  for (std::size_t i = 1; i < v.size(); ++i)
+    sum = sum + v[i];
+  auto const start{std::chrono::steady_clock::now()};
+  auto const e{x - sum};
+  ASSERT_TRUE(is_same<scalar_add>(e));
+  EXPECT_EQ(e.get<scalar_add>().size(), v.size() + 1);
+  EXPECT_TRUE(is_same<scalar_zero>(e - x + sum));
+
+  // v0 - (v1 - (v2 - (... - v199)))
+  E chain{v[199]};
+  for (int i = 198; i >= 0; --i)
+    chain = v[i] - chain;
+  ASSERT_TRUE(is_same<scalar_add>(chain));
+  EXPECT_EQ(chain.get<scalar_add>().size(), std::size_t{200});
+  EXPECT_FALSE((
+      negated_sum_test::holds_negated_sum<scalar_add, scalar_negative>(chain)));
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds{10});
+}
+
+} // namespace numsim::cas
+
+#endif // NEGATEDSUMTEST_H

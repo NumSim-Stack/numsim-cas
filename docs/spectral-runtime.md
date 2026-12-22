@@ -64,7 +64,7 @@ retain their analytic derivative limits.
 
 During coordinated development, configure with
 `-DFETCHCONTENT_SOURCE_DIR_TMECH=/path/to/tmech`. The production dependency pin
-is `ca68976020fe6d28a9f653688d277039bd50bfea`, which provides these APIs. A local override does
+is tmech v1.3.0 (`a5aef9c1b94eeb5560989a87519a4f860fc4fbe3`), which provides these APIs. A local override does
 not validate fetching the final pinned dependency or replace public CI.
 
 Existing regression tests cover diagonal and non-diagonal values, coincident
