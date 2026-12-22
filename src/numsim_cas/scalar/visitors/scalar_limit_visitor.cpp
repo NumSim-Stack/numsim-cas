@@ -86,7 +86,7 @@ bool scalar_limit_visitor::zero_from_below(expr_holder_t const &expr) const {
 }
 
 limit_result scalar_limit_visitor::apply(expr_holder_t const &expr) {
-  require_valid(expr, "scalar_limit_visitor::apply");
+  require_valid("scalar_limit_visitor::apply", expr);
   // If this expression IS the limit variable, return target behavior
   if (expr == m_limit_var) {
     m_result = target_to_limit(m_target);

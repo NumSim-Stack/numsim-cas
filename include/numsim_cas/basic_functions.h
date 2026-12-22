@@ -5,7 +5,7 @@
 #include "numsim_cas_type_traits.h"
 #include "scalar/scalar_constant.h"
 #include <numsim_cas/core/cas_error.h>
-#include <numsim_cas/core/require_all_valid.h>
+#include <numsim_cas/core/require_valid.h>
 #include <ranges>
 #include <string>
 
@@ -117,7 +117,7 @@ auto make_scalar_constant(Args &&args) {
 
 template <typename Expr>
 auto make_scalar_named_expression(std::string &&name, Expr &&expr) {
-  detail::require_all_valid("make_scalar_named_expression", expr);
+  require_valid("make_scalar_named_expression", expr);
   return make_expression<scalar_named_expression>(std::move(name),
                                                   std::forward<Expr>(expr));
 }

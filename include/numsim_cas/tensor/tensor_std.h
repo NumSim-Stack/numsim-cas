@@ -41,7 +41,7 @@ namespace numsim::cas {
 
 template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
 [[nodiscard]] auto pow(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs) {
-  detail::require_all_valid("pow", expr_lhs, expr_rhs);
+  require_valid("pow", expr_lhs, expr_rhs);
   // Matrix powers are rank-2 only; the evaluator's repeated contraction
   // and the diff kernels are meaningless for other ranks (#350).
   if (expr_lhs.get().rank() != 2) {
@@ -147,7 +147,7 @@ template <scalar_expr_holder Cond, tensor_expr_holder Then,
           tensor_expr_holder Else>
 [[nodiscard]] auto if_then_else(Cond &&cond, Then &&then_expr,
                                 Else &&else_expr) {
-  detail::require_all_valid("if_then_else", cond, then_expr, else_expr);
+  require_valid("if_then_else", cond, then_expr, else_expr);
   // Gate before the constant-condition folds, or a fold hides the mismatch.
   detail::validate_same_shape("if_then_else", then_expr.get(), else_expr.get());
   if (is_same<scalar_zero>(cond))
@@ -172,7 +172,7 @@ template <tensor_to_scalar_expr_holder Cond, tensor_expr_holder Then,
           tensor_expr_holder Else>
 [[nodiscard]] auto if_then_else(Cond &&cond, Then &&then_expr,
                                 Else &&else_expr) {
-  detail::require_all_valid("if_then_else", cond, then_expr, else_expr);
+  require_valid("if_then_else", cond, then_expr, else_expr);
   // Gate before the constant-condition folds, or a fold hides the mismatch.
   detail::validate_same_shape("if_then_else", then_expr.get(), else_expr.get());
   if (is_same<tensor_to_scalar_zero>(cond))

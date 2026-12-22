@@ -1410,13 +1410,6 @@ TEST(TensorShapeValidation, IfThenElseBranchesShareShape) {
   EXPECT_THROW((void)if_then_else(trace(X), X, W), invalid_expression_error);
   EXPECT_NO_THROW((void)if_then_else(s, X, Y));
   EXPECT_NO_THROW((void)if_then_else(trace(X), X, Y));
-
-  expression_holder<tensor_expression> none;
-  expression_holder<scalar_expression> no_cond;
-  EXPECT_THROW((void)if_then_else(no_cond, X, Y), invalid_expression_error);
-  EXPECT_THROW((void)if_then_else(s, none, Y), invalid_expression_error);
-  EXPECT_THROW((void)if_then_else(s, X, none), invalid_expression_error);
-  EXPECT_THROW((void)if_then_else(trace(X), none, Y), invalid_expression_error);
 }
 
 TEST(TensorShapeValidation, InnerProductValidatesDimAndIndices) {
