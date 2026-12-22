@@ -54,17 +54,8 @@ template <scalar_expr_holder L, scalar_expr_holder R>
   assert(expr_rhs.is_valid());
   assert(expr_lhs.is_valid());
 
-  if (is_constant_one(expr_lhs)) {
-    return get_scalar_one();
-  }
-
-  if (is_constant_zero(expr_rhs))
-    return get_scalar_one();
-
-  if (is_constant_one(expr_rhs))
-    return std::forward<L>(expr_lhs);
-
-  // Constant folding: pow(numeric, numeric) → numeric
+  // Constant folding: pow(numeric, numeric) → numeric. It runs before the
+  // identities so that a double operand gives a double result.
   {
     auto lhs_val = detail::try_extract_scalar_number(expr_lhs);
     auto rhs_val = detail::try_extract_scalar_number(expr_rhs);
@@ -76,6 +67,16 @@ template <scalar_expr_holder L, scalar_expr_holder R>
                                   *result);
     }
   }
+
+  if (is_constant_one(expr_lhs)) {
+    return get_scalar_one();
+  }
+
+  if (is_constant_zero(expr_rhs))
+    return get_scalar_one();
+
+  if (is_constant_one(expr_rhs))
+    return std::forward<L>(expr_lhs);
 
   // #310 — positivity inferred lazily on query, not propagated here.
   return binary_scalar_pow_simplify(std::forward<L>(expr_lhs),

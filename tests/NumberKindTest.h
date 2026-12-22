@@ -3,8 +3,11 @@
 
 #include "numsim_cas/numsim_cas.h"
 #include "gtest/gtest.h"
+#include <cmath>
+#include <limits>
 #include <string>
 #include <tuple>
+#include <vector>
 
 namespace numsim::cas {
 
@@ -12,8 +15,13 @@ namespace {
 
 using scalar_holder = expression_holder<scalar_expression>;
 
-// "int", "double", "rational" for a constant; "" for anything else.
+// "int", "double", "rational" for a constant, with a leading "-" for a
+// negated one; "" for anything else.
 std::string number_kind(scalar_holder const &expr) {
+  if (is_same<scalar_negative>(expr)) {
+    auto const inner = number_kind(expr.get<scalar_negative>().expr());
+    return inner.empty() ? "" : "-" + inner;
+  }
   if (!is_same<scalar_constant>(expr))
     return "";
   switch (expr.get<scalar_constant>().value().raw().index()) {
@@ -154,6 +162,57 @@ TEST(NumberKind, PowerWithANumberFoldsLikeWithAConstant) {
   EXPECT_TRUE(is_same<scalar_one>(pow(c(1), -1)));
   EXPECT_EQ(x * pow(c(1), -1), x);
   EXPECT_EQ(pow(x, 0), get_scalar_one());
+}
+
+TEST(NumberKind, WholeDoubleExponentFoldsLikeAnIntegerExponent) {
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  struct row {
+    scalar_holder base, exp;
+    std::string kind;
+    scalar_holder value;
+  };
+  // The result is a double whenever either operand is one; a negative double
+  // is a negation.
+  std::vector<row> const rows{
+      {c(2.0), c(-1.0), "double", c(0.5)},
+      {c(2.0), c(-1), "double", c(0.5)},
+      {c(2), c(-1.0), "double", c(0.5)},
+      {c(2), c(3.0), "double", c(8.0)},
+      {c(-2), c(3.0), "-double", c(-8.0)},
+      {c(-2.0), c(2.0), "double", c(4.0)},
+      {c(rational_t{1, 2}), c(-2.0), "double", c(4.0)},
+      {c(5), c(0.0), "double", c(1.0)},
+      {c(0), c(2.0), "double", c(0.0)},
+      {c(0.0), c(0.0), "double", c(1.0)},
+      {c(0), c(0.0), "double", c(1.0)},
+      {c(2), c(1.0), "double", c(2.0)},
+      {c(1), c(3.0), "double", c(1.0)},
+      {c(1.0), c(3), "double", c(1.0)},
+      {c(2), c(1000.0), "double", c(std::ldexp(1.0, 1000))},
+      {c(-2), c(63.0), "-double", c(-9223372036854775808.0)},
+      {c(-1), c(9223372036854774784.0), "double", c(1.0)},
+      {c(rational_t{-1, 2}), c(-3.0), "-double", c(-8.0)},
+      {c(rational_t{1, 10}), c(-3.0), "double", c(1000.0)},
+      {c(rational_t{1, 10}), c(3.0), "double", c(0.001)},
+      {c(2), c(-1), "rational", c(rational_t{1, 2})},
+  };
+  for (auto const &r : rows) {
+    auto const p = pow(r.base, r.exp);
+    EXPECT_EQ(number_kind(p), r.kind);
+    EXPECT_EQ(p, r.value);
+  }
+}
+
+TEST(NumberKind, OtherDoubleExponentsAreLeftAlone) {
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  EXPECT_TRUE(is_same<scalar_pow>(pow(c(2), c(0.5))));
+  EXPECT_TRUE(is_same<scalar_pow>(pow(c(2.0), c(-1.5))));
+  EXPECT_TRUE(is_same<scalar_pow>(pow(c(0.0), c(-1.0))));
+  EXPECT_TRUE(is_same<scalar_pow>(pow(c(2), c(1e30))));
+  EXPECT_TRUE(is_same<scalar_pow>(pow(c(2), c(-9223372036854775808.0))));
+  EXPECT_TRUE(is_same<scalar_pow>(
+      pow(c(2), c(std::numeric_limits<double>::infinity()))));
+  EXPECT_EQ(exponent_kind(pow(c(2), c(0.5))), "double");
 }
 
 TEST(NumberKind, ACoefficientFoldingToOneIsDropped) {
