@@ -172,6 +172,111 @@ TEST(NumberKind, ACoefficientFoldingToOneIsDropped) {
   EXPECT_EQ((c(rational_t{1, 2}) * tr) * c(2), tr);
 }
 
+// Elementary functions at a zero of any kind give a number of the argument's
+// kind; a tiny nonzero double is not folded.
+TEST(NumberKind, ScalarFunctionsAtZeroKeepTheArgumentKind) {
+  using fn_t = scalar_holder (*)(scalar_holder const &);
+  struct entry {
+    char const *name;
+    fn_t f;
+    int value;
+  };
+  entry const table[] = {
+      {"sin", [](scalar_holder const &e) -> scalar_holder { return sin(e); },
+       0},
+      {"tan", [](scalar_holder const &e) -> scalar_holder { return tan(e); },
+       0},
+      {"asin", [](scalar_holder const &e) -> scalar_holder { return asin(e); },
+       0},
+      {"atan", [](scalar_holder const &e) -> scalar_holder { return atan(e); },
+       0},
+      {"sinh", [](scalar_holder const &e) -> scalar_holder { return sinh(e); },
+       0},
+      {"tanh", [](scalar_holder const &e) -> scalar_holder { return tanh(e); },
+       0},
+      {"asinh",
+       [](scalar_holder const &e) -> scalar_holder { return asinh(e); }, 0},
+      {"atanh",
+       [](scalar_holder const &e) -> scalar_holder { return atanh(e); }, 0},
+      {"sqrt", [](scalar_holder const &e) -> scalar_holder { return sqrt(e); },
+       0},
+      {"sign", [](scalar_holder const &e) -> scalar_holder { return sign(e); },
+       0},
+      {"cos", [](scalar_holder const &e) -> scalar_holder { return cos(e); },
+       1},
+      {"cosh", [](scalar_holder const &e) -> scalar_holder { return cosh(e); },
+       1},
+      {"exp", [](scalar_holder const &e) -> scalar_holder { return exp(e); },
+       1},
+  };
+  for (auto const &[name, f, value] : table) {
+    SCOPED_TRACE(name);
+    auto const exact = f(make_scalar_constant(0));
+    EXPECT_FALSE(is_same<scalar_constant>(exact) &&
+                 !is_exact(exact.get<scalar_constant>().value()));
+    EXPECT_EQ(domain_traits<scalar_expression>::try_numeric(exact),
+              scalar_number{value});
+    EXPECT_TRUE(value == 0 ? is_same<scalar_zero>(exact)
+                           : is_same<scalar_one>(exact));
+    auto const dbl = f(make_scalar_constant(0.0));
+    EXPECT_EQ(number_kind(dbl), "double");
+    EXPECT_EQ(dbl.get<scalar_constant>().value(), scalar_number{double(value)});
+    auto const neg = f(-make_scalar_constant(0.0));
+    ASSERT_EQ(number_kind(neg), "double");
+    EXPECT_EQ(neg.get<scalar_constant>().value(), scalar_number{double(value)});
+    // asinh and atanh expand and sign decides by sign; they evaluate anyway
+    bool const stays_unevaluated = name != std::string{"asinh"} &&
+                                   name != std::string{"atanh"} &&
+                                   name != std::string{"sign"};
+    if (stays_unevaluated) {
+      EXPECT_FALSE(domain_traits<scalar_expression>::try_numeric(
+          f(make_scalar_constant(1e-300))));
+    }
+  }
+}
+
+TEST(NumberKind, TensorToScalarFunctionsAtZeroKeepTheArgumentKind) {
+  using t2s = expression_holder<tensor_to_scalar_expression>;
+  using traits = domain_traits<tensor_to_scalar_expression>;
+  using fn_t = t2s (*)(t2s const &);
+  struct entry {
+    char const *name;
+    fn_t f;
+    int value;
+  };
+  entry const table[] = {
+      {"sinh", [](t2s const &e) -> t2s { return sinh(e); }, 0},
+      {"tanh", [](t2s const &e) -> t2s { return tanh(e); }, 0},
+      {"asinh", [](t2s const &e) -> t2s { return asinh(e); }, 0},
+      {"atanh", [](t2s const &e) -> t2s { return atanh(e); }, 0},
+      {"sqrt", [](t2s const &e) -> t2s { return sqrt(e); }, 0},
+      {"cosh", [](t2s const &e) -> t2s { return cosh(e); }, 1},
+      {"exp", [](t2s const &e) -> t2s { return exp(e); }, 1},
+  };
+  for (auto const &[name, f, value] : table) {
+    SCOPED_TRACE(name);
+    auto const folded = f(traits::make_constant(0));
+    EXPECT_TRUE(value == 0 ? is_same<tensor_to_scalar_zero>(folded)
+                           : is_same<tensor_to_scalar_one>(folded));
+    auto const exact = traits::try_numeric(f(traits::make_constant(0)));
+    ASSERT_TRUE(exact.has_value());
+    EXPECT_TRUE(is_exact(*exact));
+    EXPECT_EQ(*exact, scalar_number{value});
+    auto const dbl = traits::try_numeric(f(traits::make_constant(0.0)));
+    ASSERT_TRUE(dbl.has_value());
+    EXPECT_FALSE(is_exact(*dbl));
+    EXPECT_EQ(*dbl, scalar_number{double(value)});
+    // operator- normalizes the sign away, so build the negated node directly
+    auto const neg_zero =
+        make_expression<tensor_to_scalar_negative>(traits::make_constant(0.0));
+    auto const neg = traits::try_numeric(f(neg_zero));
+    ASSERT_TRUE(neg.has_value());
+    EXPECT_FALSE(is_exact(*neg));
+    EXPECT_EQ(*neg, scalar_number{double(value)});
+    EXPECT_FALSE(traits::try_numeric(f(traits::make_constant(1e-300))));
+  }
+}
+
 } // namespace numsim::cas
 
 #endif // NUMBERKINDTEST_H
