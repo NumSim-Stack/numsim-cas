@@ -270,8 +270,13 @@ tag_invoke(mul_fn, L &&lhs, [[maybe_unused]] R &&rhs) {
 inline void propagate_pd_psd_scalar_mul(
     bool scalar_positive, bool tensor_pd, bool tensor_psd,
     expression_holder<tensor_expression> const &result) {
-  // only a new c*T node: a folded coefficient can return a shared operand
-  if (!scalar_positive || !tensor_psd || !is_same<tensor_scalar_mul>(result))
+  // only a new c*T or -(c*T) node: a folded coefficient can return a shared
+  // operand, which must not be mutated
+  const bool fresh =
+      is_same<tensor_scalar_mul>(result) ||
+      (is_same<tensor_negative>(result) &&
+       is_same<tensor_scalar_mul>(result.get<tensor_negative>().expr()));
+  if (!scalar_positive || !tensor_psd || !fresh)
     return;
   auto &out = result.data()->tensor_algebra_assumptions();
   if (tensor_pd)
@@ -308,19 +313,22 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
        lhs.template get<scalar_constant>().value() == 1)) {
     return std::forward<R>(rhs);
   }
-  // (-c)*T -> -(c*T): a negative coefficient moves out as in scalar products,
-  // so c(-1)*A is -A and c(-3)*A is -(3*A).
-  if (is_same<scalar_negative>(lhs)) {
-    return -(lhs.template get<scalar_negative>().expr() * std::forward<R>(rhs));
-  }
-
-  auto &_rhs{rhs.template get<tensor_visitable_t>()};
   // #256 — capture positivity/PD BEFORE forwarding consumes the operands.
   const bool sp = is_positive(lhs);
   const bool t_pd =
       rhs.get().tensor_algebra_assumptions().contains(positive_definite{});
   const bool t_psd = t_pd || rhs.get().tensor_algebra_assumptions().contains(
                                  positive_semidefinite{});
+  // (-c)*T -> -(c*T): a negative coefficient moves out as in scalar products,
+  // so c(-1)*A is -A and c(-3)*A is -(3*A).
+  if (is_same<scalar_negative>(lhs)) {
+    auto result =
+        -(lhs.template get<scalar_negative>().expr() * std::forward<R>(rhs));
+    propagate_pd_psd_scalar_mul(sp, t_pd, t_psd, result);
+    return result;
+  }
+
+  auto &_rhs{rhs.template get<tensor_visitable_t>()};
   tensor_with_scalar_detail::simplifier::mul_base visitor(std::forward<L>(lhs),
                                                           std::forward<R>(rhs));
   auto result = _rhs.accept(visitor);

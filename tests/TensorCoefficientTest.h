@@ -148,21 +148,98 @@ TEST(TensorCoefficient, OneFormForEveryConstructionOrder) {
   expect_all_equal(coefficient_spellings({c(-1), c(-1), x}, A), x * A);
 }
 
-// Sums of A, B and -2*A in every order and bracketing give one result.
-TEST(TensorCoefficient, SumsWithNegativeCoefficientsInEveryOrder) {
-  auto [A, B] = coefficient_tensors();
-  auto const c = [](auto v) { return make_scalar_constant(v); };
-  std::vector<tensor_holder> terms{A, B, c(-2) * A};
+namespace {
+
+// Three terms summed in every order and bracketing give one result.
+void expect_sums_in_every_order(std::vector<tensor_holder> const &terms,
+                                tensor_holder const &expected) {
   std::vector<std::size_t> order{0, 1, 2};
-  auto const expected = B - A;
   do {
     auto const &p = terms[order[0]];
     auto const &q = terms[order[1]];
     auto const &r = terms[order[2]];
     for (auto const &s : {(p + q) + r, p + (q + r)}) {
-      EXPECT_EQ(s, expected) << ::testcas::S(s);
+      EXPECT_EQ(s, expected)
+          << ::testcas::S(s) << " vs " << ::testcas::S(expected);
     }
   } while (std::next_permutation(order.begin(), order.end()));
+}
+
+} // namespace
+
+TEST(TensorCoefficient, SumsWithNegativeCoefficientsInEveryOrder) {
+  auto [A, B] = coefficient_tensors();
+  auto [x] = make_scalar_variable("x");
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  expect_sums_in_every_order({A, B, c(-2) * A}, B - A);
+  expect_sums_in_every_order({c(-2) * A, c(-3) * A, B}, B - c(5) * A);
+  expect_sums_in_every_order({c(-2) * A, c(5) * A, B}, c(3) * A + B);
+  expect_sums_in_every_order({(-x) * A, x * A, B}, B);
+}
+
+// A positive coefficient written as the negation of a negative one keeps
+// PD/PSD (#256); a negative one drops them.
+TEST(TensorCoefficient, NegatedNegativeCoefficientKeepsDefiniteness) {
+  auto [A, Q] = coefficient_tensors();
+  auto [n] = make_scalar_variable("n");
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  n.assumption(negative{});
+  A.assumption(positive_semidefinite{});
+  Q.assumption(positive_definite{});
+  EXPECT_TRUE(is_positive_semidefinite((-n) * A));
+  EXPECT_TRUE(is_positive_semidefinite(A * (-n)));
+  EXPECT_FALSE(is_positive_definite((-n) * A));
+  EXPECT_TRUE(is_positive_definite((-n) * Q));
+  EXPECT_TRUE(is_positive_definite(Q * (-n)));
+  EXPECT_TRUE(is_positive_semidefinite(c(-3) * (-A)));
+  EXPECT_FALSE(is_positive_semidefinite(c(-3) * A));
+  EXPECT_FALSE(is_positive_semidefinite(n * A));
+  EXPECT_TRUE(is_positive_definite(inv((-n) * Q)));
+}
+
+// A coefficient that folds away returns the shared operand, whose facts must
+// stay as they were.
+TEST(TensorCoefficient, FoldedCoefficientLeavesSharedOperandUnchanged) {
+  auto [A, B] = coefficient_tensors();
+  auto [x, n] = make_scalar_variable("x", "n");
+  x.assumption(positive{});
+  n.assumption(negative{});
+  A.assumption(positive_semidefinite{});
+  auto const before = A.get().tensor_algebra_assumptions().mask();
+  auto const xA = x * A;
+  auto const nA = (-n) * A;
+  ASSERT_TRUE(is_positive_semidefinite(xA));
+  ASSERT_TRUE(is_positive_semidefinite(nA));
+  EXPECT_EQ(xA / x, A);
+  EXPECT_EQ((-pow(n, -1)) * nA, A);
+  EXPECT_EQ(A.get().tensor_algebra_assumptions().mask(), before);
+  EXPECT_FALSE(is_positive_definite(A));
+}
+
+// inv(-T) = -inv(T), so a negative coefficient still pulls out of inv.
+TEST(TensorCoefficient, NegativeCoefficientPullsOutOfInv) {
+  auto [A, B] = coefficient_tensors();
+  auto [x] = make_scalar_variable("x");
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  EXPECT_EQ(inv(-A), -inv(A));
+  EXPECT_EQ(inv(c(-2) * A), -(c(rational_t{1, 2}) * inv(A)));
+  EXPECT_EQ(inv(c(-2) * A), -inv(c(2) * A));
+  EXPECT_EQ(inv((-x) * A), -(pow(x, -1) * inv(A)));
+  EXPECT_EQ(inv(x * (-A)), inv((-x) * A));
+  EXPECT_EQ(inv(c(-1) * A), -inv(A));
+}
+
+// s*(-T) = -(s*T) for a tensor-to-scalar s, so a negative coefficient still
+// merges into the product.
+TEST(TensorCoefficient, NegativeCoefficientMergesWithTensorToScalarFactor) {
+  auto [A, B] = coefficient_tensors();
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  auto const t = trace(B);
+  EXPECT_EQ(t * (c(-3) * A), -(t * (c(3) * A)));
+  EXPECT_EQ((c(-3) * A) * t, -(t * (c(3) * A)));
+  EXPECT_EQ(t * (-A), -(t * A));
+  EXPECT_EQ(t * (c(-3) * A), -(c(3) * (t * A)));
+  EXPECT_TRUE(is_same<tensor_negative>(t * (c(-3) * A)));
 }
 
 } // namespace numsim::cas
