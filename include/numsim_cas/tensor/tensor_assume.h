@@ -163,7 +163,11 @@ inline void set_symmetric_unless_more_specific(tensor_expression *e) {
 inline void
 assume_orthogonal(expression_holder<tensor_expression> const &expr) {
   detail::require_symbol(expr.get(), "assume_orthogonal");
-  expr.data()->tensor_algebra_assumptions().insert(orthogonal{});
+  // a rotation of either chirality is orthogonal already
+  auto &a = expr.data()->tensor_algebra_assumptions();
+  if (a.contains(proper_rotation{}) || a.contains(improper_rotation{}))
+    return;
+  a.insert(orthogonal{});
 }
 
 // A proper rotation (det = +1) — orthogonal with a chirality commitment (#269).

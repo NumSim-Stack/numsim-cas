@@ -1,6 +1,7 @@
 #ifndef TENSORALGEBRAASSUMETEST_H
 #define TENSORALGEBRAASSUMETEST_H
 
+#include "SealTestHelpers.h"
 #include <cmath>
 #include <gtest/gtest.h>
 #include <memory>
@@ -1990,12 +1991,12 @@ TEST(TensorAlgebraAssume, DeterminantSealsItsTensor) {
   auto d = det(A);
   auto db = det(B);
   EXPECT_FALSE(positivity::read(d).contains(positive{}));
-  EXPECT_THROW(A.assumption(positive_definite{}), invalid_assumption_error);
+  EXPECT_SEALED(A.assumption(positive_definite{}));
   EXPECT_FALSE(is_positive_definite(A));
   EXPECT_FALSE(is_symmetric(A));
   EXPECT_FALSE(positivity::read(d).contains(positive{}));
   EXPECT_FALSE(positivity::read(d).contains(nonzero{}));
-  EXPECT_THROW(B.assumption(positive_semidefinite{}), invalid_assumption_error);
+  EXPECT_SEALED(B.assumption(positive_semidefinite{}));
   EXPECT_FALSE(positivity::read(db).contains(nonnegative{}));
 }
 
@@ -2105,7 +2106,7 @@ TEST(TensorAlgebraOperatorPropagation, DerivedSignsSurviveRejectedRefinements) {
   ASSERT_TRUE(positivity::read(power).contains(positive{}));
   EXPECT_THROW(A.data()->tensor_algebra_assumptions().clear(),
                invalid_assumption_error);
-  EXPECT_THROW(B.assumption(orthogonal{}), invalid_assumption_error);
+  EXPECT_SEALED(B.assumption(orthogonal{}));
   EXPECT_FALSE(is_orthogonal(B));
   EXPECT_TRUE(positivity::read(product).contains(positive{}));
   EXPECT_TRUE(positivity::read(negated).contains(negative{}));

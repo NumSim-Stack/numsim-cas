@@ -1,6 +1,7 @@
 #ifndef SCALARASSUMPTIONTEST_H
 #define SCALARASSUMPTIONTEST_H
 
+#include "SealTestHelpers.h"
 #include "cas_test_helpers.h"
 #include "numsim_cas/numsim_cas.h"
 #include "numsim_cas/scalar/scalar_assume.h"
@@ -803,8 +804,7 @@ TEST_F(AssumptionFixture, AssumptionOnT2sWrappedScalarSymbol) {
   auto wrapped = numsim::cas::make_expression<
       numsim::cas::tensor_to_scalar_scalar_wrapper>(x);
   EXPECT_NO_THROW(wrapped.assumption(numsim::cas::positive{}));
-  EXPECT_THROW(wrapped.assumption(numsim::cas::integer{}),
-               numsim::cas::invalid_assumption_error);
+  EXPECT_SEALED(wrapped.assumption(numsim::cas::integer{}));
   EXPECT_TRUE(numsim::cas::is_positive(x));
   EXPECT_FALSE(numsim::cas::is_integer(x));
 }
@@ -880,8 +880,7 @@ TEST_F(AssumptionFixture, Step6_AssumeOnT2sWrapperRoutesToInnerScalar) {
       numsim::cas::tensor_to_scalar_scalar_wrapper>(x);
   EXPECT_NO_THROW(
       wrapped.assumption(numsim::cas::positive{}, numsim::cas::integer{}));
-  EXPECT_THROW(wrapped.assumption(numsim::cas::even{}),
-               numsim::cas::invalid_assumption_error);
+  EXPECT_SEALED(wrapped.assumption(numsim::cas::even{}));
   EXPECT_TRUE(numsim::cas::is_positive(x));
   EXPECT_TRUE(numsim::cas::is_integer(x));
   EXPECT_FALSE(numsim::cas::is_even(x));
@@ -1080,7 +1079,7 @@ TEST_F(AssumptionFixture, LateAssumptionOnUsedSymbolThrows) {
   using namespace numsim::cas;
   auto e = y + 1;
   EXPECT_FALSE(is_positive(e));
-  EXPECT_THROW(y.assumption(positive{}), invalid_assumption_error);
+  EXPECT_SEALED(y.assumption(positive{}));
   EXPECT_FALSE(is_positive(y));
   EXPECT_FALSE(is_positive(e));
   EXPECT_FALSE(is_positive(y + 1));
@@ -1154,8 +1153,8 @@ TEST_F(AssumptionFixture, ConstructionLeavesTheEpochAlone) {
   [[maybe_unused]] auto constructed_20 = diff(p * p * q, p);
   EXPECT_EQ(detail::current_assumption_epoch(), before);
   // p and A are in use now: a late assertion throws and leaves the epoch
-  EXPECT_THROW(p.assumption(positive{}), invalid_assumption_error);
-  EXPECT_THROW(A.assumption(positive_definite{}), invalid_assumption_error);
+  EXPECT_SEALED(p.assumption(positive{}));
+  EXPECT_SEALED(A.assumption(positive_definite{}));
   EXPECT_EQ(detail::current_assumption_epoch(), before);
   // a user assertion on an unused symbol still bumps it
   auto [r] = make_scalar_variable("r");
@@ -1250,7 +1249,7 @@ TEST_F(AssumptionFixture, EagerDerivedFactsCannotMissALateLeafFact) {
   using namespace numsim::cas;
   auto e = x + 1;
   EXPECT_FALSE(propagate_assumptions(e).contains(positive{}));
-  EXPECT_THROW(x.assumption(positive{}), invalid_assumption_error);
+  EXPECT_SEALED(x.assumption(positive{}));
   EXPECT_FALSE(propagate_assumptions(e).contains(positive{}));
   y.assumption(negative{});
   EXPECT_FALSE(e.get().assumptions().contains(positive{}));

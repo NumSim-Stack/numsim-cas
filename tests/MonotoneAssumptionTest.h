@@ -1,6 +1,7 @@
 #ifndef MONOTONE_ASSUMPTION_TEST_H
 #define MONOTONE_ASSUMPTION_TEST_H
 
+#include "SealTestHelpers.h"
 #include <gtest/gtest.h>
 #include <numsim_cas/numsim_cas.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_positivity_propagation.h>
@@ -16,7 +17,7 @@ TEST(MonotoneAssumptions, NegativeAssertionAfterADomainProofThrows) {
   EXPECT_TRUE(is_nonnegative(root));
   EXPECT_TRUE(is_real(power));
   // a late fact could contradict the proofs already taken; x is in use
-  EXPECT_THROW(x.assumption(negative{}), invalid_assumption_error);
+  EXPECT_SEALED(x.assumption(negative{}));
   EXPECT_FALSE(is_negative(x));
   auto fresh_root = sqrt(x);
   EXPECT_TRUE(fresh_root == root);
@@ -285,9 +286,9 @@ TEST(MonotoneAssumptions, CrossDomainProofsSurviveAllPermittedChanges) {
   EXPECT_THROW(B.data()->clear_space(), invalid_assumption_error);
   EXPECT_EQ(detail::current_assumption_epoch(), before);
   // refinements of used symbols are rejected too; unused ones take facts
-  EXPECT_THROW(x.assumption(integer{}), invalid_assumption_error);
-  EXPECT_THROW(A.assumption(orthogonal{}), invalid_assumption_error);
-  EXPECT_THROW(B.assumption(VolumetricTag{}), invalid_assumption_error);
+  EXPECT_SEALED(x.assumption(integer{}));
+  EXPECT_SEALED(A.assumption(orthogonal{}));
+  EXPECT_SEALED(B.assumption(VolumetricTag{}));
   EXPECT_EQ(detail::current_assumption_epoch(), before);
   unrelated.assumption(integer{});
   EXPECT_TRUE(is_positive_definite(scaled));
@@ -301,7 +302,7 @@ TEST(MonotoneAssumptions, ScalarWrapperUsesItsScalar) {
   auto [x] = make_scalar_variable("x");
   auto wrapped = make_expression<tensor_to_scalar_scalar_wrapper>(x);
   EXPECT_FALSE(positivity::read(wrapped).contains(positive{}));
-  EXPECT_THROW(x.assumption(positive{}), invalid_assumption_error);
+  EXPECT_SEALED(x.assumption(positive{}));
   EXPECT_FALSE(positivity::read(wrapped).contains(positive{}));
   EXPECT_FALSE(positivity::read(wrapped).contains(nonzero{}));
 }
@@ -448,7 +449,7 @@ TEST(MonotoneAssumptions, WrapperAssertionRejectsContradiction) {
   EXPECT_THROW(wrapped.assumption(negative{}), invalid_assumption_error);
   EXPECT_TRUE(is_positive(x));
   // wrapping used x: a new fact is rejected, a held one is a no-op
-  EXPECT_THROW(wrapped.assumption(integer{}), invalid_assumption_error);
+  EXPECT_SEALED(wrapped.assumption(integer{}));
   EXPECT_FALSE(is_integer(x));
   EXPECT_NO_THROW(wrapped.assumption(positive{}));
 }

@@ -50,9 +50,9 @@ public:
 
 private:
   void protect_symbol_facts() noexcept {
-    this->assumptions().attach_to_symbol(this->m_used);
+    this->assumptions().attach_to_symbol(this->seal());
     if constexpr (requires { this->tensor_algebra_assumptions(); })
-      this->tensor_algebra_assumptions().attach_to_symbol(this->m_used);
+      this->tensor_algebra_assumptions().attach_to_symbol(this->seal());
   }
 
 protected:

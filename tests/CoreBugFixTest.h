@@ -1,6 +1,7 @@
 #ifndef COREBUGFIXTEST_H
 #define COREBUGFIXTEST_H
 
+#include "SealTestHelpers.h"
 #include "numsim_cas/numsim_cas.h"
 #include "gtest/gtest.h"
 #include <cmath>
@@ -2499,7 +2500,7 @@ TEST(SubstitutionAssumptions, T2sWrapperForwardsToTheWrappedScalar) {
   EXPECT_THROW((void)substitute(wp * trace(A), wp, wq),
                invalid_expression_error);
   // wrapping used q; a positive replacement is declared before its wrapper
-  EXPECT_THROW(q.assumption(positive{}), invalid_assumption_error);
+  EXPECT_SEALED(q.assumption(positive{}));
   EXPECT_NO_THROW((void)substitute(wp * trace(A), wp, wr));
 }
 

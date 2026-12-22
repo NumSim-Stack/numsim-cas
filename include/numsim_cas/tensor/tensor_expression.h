@@ -70,8 +70,7 @@ public:
           return;
         s = std::move(*refined);
       }
-      if (is_used())
-        throw invalid_assumption_error(detail::used_symbol_message);
+      seal().require_open(true);
       m_tensor_space = std::move(s);
       detail::advance_assumption_epoch();
       return;

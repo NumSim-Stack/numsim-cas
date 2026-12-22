@@ -1,6 +1,7 @@
 #ifndef SEAL_ON_FIRST_USE_TEST_H
 #define SEAL_ON_FIRST_USE_TEST_H
 
+#include "SealTestHelpers.h"
 #include <functional>
 #include <gtest/gtest.h>
 #include <numsim_cas/numsim_cas.h>
@@ -120,11 +121,10 @@ TEST(SealOnFirstUse, UsedTensorRejectsSpaceAndAlgebraFacts) {
   // facts A already has stay accepted
   EXPECT_NO_THROW(A.assumption(Symmetric{}));
   // refinements and new algebra facts throw, the epoch stays
-  EXPECT_THROW(A.assumption(VolumetricTag{}), invalid_assumption_error);
-  EXPECT_THROW(A.assumption(orthogonal{}), invalid_assumption_error);
-  EXPECT_THROW(A.assumption(positive_definite{}), invalid_assumption_error);
-  EXPECT_THROW(A.data()->set_space({Symmetric{}, DeviatoricTag{}}),
-               invalid_assumption_error);
+  EXPECT_SEALED(A.assumption(VolumetricTag{}));
+  EXPECT_SEALED(A.assumption(orthogonal{}));
+  EXPECT_SEALED(A.assumption(positive_definite{}));
+  EXPECT_SEALED(A.data()->set_space({Symmetric{}, DeviatoricTag{}}));
   EXPECT_EQ(detail::current_assumption_epoch(), before);
   EXPECT_FALSE(is_volumetric(A));
   EXPECT_FALSE(is_orthogonal(A));
@@ -140,12 +140,11 @@ TEST(SealOnFirstUse, UsedScalarRejectsRefinementsButKeepsHeldFacts) {
   auto const before = detail::current_assumption_epoch();
   EXPECT_NO_THROW(x.assumption(positive{}));
   EXPECT_NO_THROW(x.assumption(nonnegative{}, nonzero{}, real_tag{}));
-  EXPECT_THROW(x.assumption(integer{}), invalid_assumption_error);
-  EXPECT_THROW(x.data()->assumptions().insert(integer{}),
-               invalid_assumption_error);
+  EXPECT_SEALED(x.assumption(integer{}));
+  EXPECT_SEALED(x.data()->assumptions().insert(integer{}));
   auto facts = x.get().assumptions();
   facts.insert(integer{});
-  EXPECT_THROW(x.data()->assumptions() = facts, invalid_assumption_error);
+  EXPECT_SEALED(x.data()->assumptions() = facts);
   EXPECT_EQ(detail::current_assumption_epoch(), before);
   EXPECT_FALSE(is_integer(x));
   EXPECT_TRUE(folded == x);
@@ -157,10 +156,10 @@ TEST(SealOnFirstUse, T2sWrapperUsesItsScalar) {
   auto wx = make_expression<tensor_to_scalar_scalar_wrapper>(x);
   auto wy = make_expression<tensor_to_scalar_scalar_wrapper>(y);
   // through the scalar and through the wrapper alike
-  EXPECT_THROW(x.assumption(positive{}), invalid_assumption_error);
-  EXPECT_THROW(wx.assumption(positive{}), invalid_assumption_error);
+  EXPECT_SEALED(x.assumption(positive{}));
+  EXPECT_SEALED(wx.assumption(positive{}));
   EXPECT_NO_THROW(wy.assumption(positive{}));
-  EXPECT_THROW(wy.assumption(integer{}), invalid_assumption_error);
+  EXPECT_SEALED(wy.assumption(integer{}));
   EXPECT_FALSE(is_positive(x));
   EXPECT_FALSE(is_integer(y));
   EXPECT_FALSE(positivity::read(wx).contains(positive{}));
@@ -190,7 +189,7 @@ TEST(SealOnFirstUse, MessageNamesTheRemedy) {
 TEST(SealOnFirstUse, DeepCopyStartsUnused) {
   auto [x, y] = make_scalar_variable("x", "y", positive{});
   [[maybe_unused]] auto e = sin(x) + y;
-  ASSERT_THROW(x.assumption(integer{}), invalid_assumption_error);
+  EXPECT_SEALED(x.assumption(integer{}));
   // a copied symbol is a new symbol with the same facts
   auto cx = deep_copy(x);
   EXPECT_TRUE(cx == x);
@@ -203,7 +202,7 @@ TEST(SealOnFirstUse, DeepCopyStartsUnused) {
   auto inner = operands(ce).at(0);
   EXPECT_TRUE(inner == x);
   EXPECT_FALSE(inner.data() == x.data());
-  EXPECT_THROW(inner.assumption(integer{}), invalid_assumption_error);
+  EXPECT_SEALED(inner.assumption(integer{}));
 }
 
 TEST(SealOnFirstUse, FactoriesTakeFacts) {
@@ -235,7 +234,7 @@ TEST(SealOnFirstUse, FactoriesTakeFacts) {
 TEST(SealOnFirstUse, EqualTreesCannotDisagreeOnFacts) {
   auto [x] = make_scalar_variable("x", real_tag{});
   auto root = sqrt(x);
-  EXPECT_THROW(x.assumption(negative{}), invalid_assumption_error);
+  EXPECT_SEALED(x.assumption(negative{}));
   auto fresh = sqrt(x);
   ASSERT_TRUE(root == fresh);
   EXPECT_EQ(is_real(root), is_real(fresh));
@@ -249,13 +248,37 @@ TEST(SealOnFirstUse, EqualTreesCannotDisagreeOnFacts) {
 TEST(SealOnFirstUse, NoStaleShapeAfterAFact) {
   auto [A] = make_tensor_variable(std::tuple{"A", 3, 2});
   auto before = trans(A);
-  EXPECT_THROW(A.assumption(Symmetric{}), invalid_assumption_error);
+  EXPECT_SEALED(A.assumption(Symmetric{}));
   EXPECT_TRUE(trans(A) == before);
   auto [z] = make_scalar_variable("z");
   auto [B] = make_tensor_variable(std::tuple{"B", 3, 2});
   auto scaled = abs(z) * B;
-  EXPECT_THROW(z.assumption(positive{}), invalid_assumption_error);
+  EXPECT_SEALED(z.assumption(positive{}));
   EXPECT_TRUE(abs(z) * B == scaled);
+}
+
+// A fact implied by the facts a used symbol holds stays a no-op.
+TEST(SealOnFirstUse, ImpliedFactIsANoOpAfterUse) {
+  auto [R, Q] =
+      make_tensor_variable(std::tuple{"R", 3, 2}, std::tuple{"Q", 3, 2});
+  assume_proper_rotation(R);
+  assume_improper_rotation(Q);
+  [[maybe_unused]] auto used = trace(R) + trace(Q);
+  auto const before = detail::current_assumption_epoch();
+  EXPECT_NO_THROW(R.assumption(orthogonal{}));
+  EXPECT_NO_THROW(Q.assumption(orthogonal{}));
+  EXPECT_EQ(detail::current_assumption_epoch(), before);
+  EXPECT_TRUE(is_orthogonal(R) && is_proper_rotation(R));
+  EXPECT_SEALED(R.assumption(positive_definite{}));
+
+  auto [x] = make_scalar_variable("x", prime{});
+  auto [P] = make_tensor_variable(std::tuple{"P", 3, 2}, positive_definite{});
+  [[maybe_unused]] auto product = x * P;
+  auto const after_use = detail::current_assumption_epoch();
+  EXPECT_NO_THROW(
+      x.assumption(positive{}, integer{}, rational{}, nonnegative{}));
+  EXPECT_NO_THROW(P.assumption(positive_semidefinite{}, Symmetric{}));
+  EXPECT_EQ(detail::current_assumption_epoch(), after_use);
 }
 
 } // namespace numsim::cas

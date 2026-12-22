@@ -192,9 +192,9 @@ private:
 namespace detail {
 // Every node that stores `h` as an operand calls this: it seals a symbol.
 template <typename ExprBase>
-inline void mark_operand(expression_holder<ExprBase> const &h) noexcept {
+void mark_operand(expression_holder<ExprBase> const &h) noexcept {
   if (auto const &node = h.data())
-    node->mark_used();
+    node->seal().close();
 }
 } // namespace detail
 
