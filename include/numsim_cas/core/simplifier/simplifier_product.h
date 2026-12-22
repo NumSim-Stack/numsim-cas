@@ -35,14 +35,14 @@ template <typename Traits> constexpr bool powers_cancel() {
     return true;
 }
 
-// The factors of one base as their exponent sum and whether an exponent has a
-// non-integer number part (real only for a base >= 0). The merged form depends
-// only on these, so not on the order in which the factors arrive.
+// The factors of one base as the sum of their numeric exponents, the sum of
+// their symbolic exponents, each kept whole, and whether a numeric exponent is
+// not an integer (real only for a base >= 0). The merged form depends only on
+// these, so not on the order in which the factors of one group arrive.
 template <typename Traits> class power_group {
 public:
   using expr_holder_t = typename Traits::expr_holder_t;
   using pow_type = typename Traits::pow_type;
-  using add_type = typename Traits::add_type;
 
   // b for b and pow(b,e); also for pow(pow(b,a),n) with a non-integer number
   // a and an integer n, which is b^(a*n) for b >= 0 and not real otherwise.
@@ -53,13 +53,14 @@ public:
     return root_power(f) ? lhs.template get<pow_type>().expr_lhs() : lhs;
   }
 
-  // A factor whose exponent has a non-integer number part.
+  // A factor with a numeric exponent that is not an integer. A symbolic
+  // exponent such as y-1/2 may still be an integer, so it never counts.
   static bool restricted(expr_holder_t const &f) {
     if (!is_same<pow_type>(f))
       return false;
     if (root_power(f))
       return true;
-    auto const c = number_part(f.template get<pow_type>().expr_rhs());
+    auto const c = Traits::try_numeric(f.template get<pow_type>().expr_rhs());
     return c && !integer(*c);
   }
 
@@ -76,15 +77,40 @@ public:
     auto const &e = p.expr_rhs();
     if (auto const v = Traits::try_numeric(e))
       return add_number(*v);
-    auto const c = number_part(e);
-    add_symbolic(c ? e + Traits::make_constant(-*c) : e);
-    if (c)
-      add_number(*c);
+    add_symbolic(e);
   }
 
-  // base^T for the sum T (base/base for T = 0 where powers do not cancel);
-  // if that widens the real domain (integer number part k, sign unknown):
-  // pow(pow(base,1/2),2k)*base^S, symbolic S, or base^(S+1/2)*base^(-1/2).
+  // Adds the factors of base in a factor map and takes them out through
+  // erase(key); false if the map has none.
+  template <typename Map, typename Erase>
+  bool collect(Map const &map, expr_holder_t const &base, Erase erase) {
+    std::vector<expr_holder_t> keys;
+    for (auto const &[key, factor] : map)
+      if (base_of(factor) == base)
+        keys.push_back(key);
+    for (auto const &key : keys) {
+      add(map.find(key)->second);
+      erase(key);
+    }
+    return !keys.empty();
+  }
+
+  // Hands each merged factor to keep if it is a power of base, else (a
+  // number or a factor of another base) to absorb.
+  template <typename Keep, typename Absorb>
+  void emit(expr_holder_t const &base, Keep keep, Absorb absorb) const {
+    for (auto const &r : factors(base)) {
+      if (!Traits::try_numeric(r) && base_of(r) == base)
+        keep(r);
+      else
+        absorb(r);
+    }
+  }
+
+  // base^(S+k) for the symbolic sum S and numeric sum k (base/base for 0 where
+  // powers do not cancel). A non-integer number with a base of unknown sign
+  // keeps the numbers apart from base^S, so the group reads back the same:
+  // base^k, pow(pow(base,1/2),2k) for an integer k, or base^(1/2)*base^(-1/2).
   [[nodiscard]] std::vector<expr_holder_t>
   factors(expr_holder_t const &base) const {
     auto number = m_inexact ? m_exact + *m_inexact : m_exact;
@@ -95,28 +121,30 @@ public:
         symbolic = {};
       }
     }
-    auto const plus = [&](scalar_number const &v) {
-      return symbolic.is_valid() ? symbolic + Traits::make_constant(v)
-                                 : Traits::make_constant(v);
-    };
-    if (!m_restricted || !integer(number) ||
-        nonnegative_power_base<Traits>(base)) {
+    if (!m_restricted || nonnegative_power_base<Traits>(base)) {
       if (!powers_cancel<Traits>() && !symbolic.is_valid() &&
           number == scalar_number{0})
         return {base,
                 pow(base, Traits::make_constant(number - scalar_number{1}))};
-      return {pow(base, plus(number))};
+      return {symbolic.is_valid()
+                  ? pow(base, symbolic + Traits::make_constant(number))
+                  : pow(base, Traits::make_constant(number))};
     }
+    std::vector<expr_holder_t> out;
+    if (symbolic.is_valid())
+      out.push_back(pow(base, symbolic));
     // A double sum stays a double, so the factors read back the same sum.
     auto const half =
         is_exact(number) ? scalar_number{1, 2} : scalar_number{0.5};
-    if (number == scalar_number{0})
-      return {pow(base, plus(half)), pow(base, Traits::make_constant(-half))};
-    std::vector<expr_holder_t> out{
-        pow(pow(base, Traits::make_constant(half)),
-            Traits::make_constant(number * scalar_number{2}))};
-    if (symbolic.is_valid())
-      out.push_back(pow(base, symbolic));
+    if (!integer(number)) {
+      out.push_back(pow(base, Traits::make_constant(number)));
+    } else if (number == scalar_number{0}) {
+      out.push_back(pow(base, Traits::make_constant(half)));
+      out.push_back(pow(base, Traits::make_constant(-half)));
+    } else {
+      out.push_back(pow(pow(base, Traits::make_constant(half)),
+                        Traits::make_constant(number * scalar_number{2})));
+    }
     return out;
   }
 
@@ -134,18 +162,6 @@ private:
         Traits::try_numeric(p.expr_lhs().template get<pow_type>().expr_rhs());
     auto const n = Traits::try_numeric(p.expr_rhs());
     return a && n && !integer(*a) && integer(*n);
-  }
-
-  // The number in an exponent: the exponent itself, or the constant of a sum.
-  static std::optional<scalar_number> number_part(expr_holder_t const &e) {
-    if (auto const v = Traits::try_numeric(e))
-      return v;
-    if (!is_same<add_type>(e))
-      return std::nullopt;
-    auto const &coeff = e.template get<add_type>().coeff();
-    if (!coeff.is_valid())
-      return std::nullopt;
-    return Traits::try_numeric(coeff);
   }
 
   // Exact numbers are summed apart from doubles, so their sum stays exact.
@@ -291,27 +307,15 @@ private:
   void merge_same_base(expr_holder_t const &f) {
     auto const &base = group::base_of(f);
     group g;
-    bool shared = false;
-    for (auto it = m_factors.begin(); it != m_factors.end();) {
-      if (group::base_of(it->second) == base) {
-        g.add(it->second);
-        shared = true;
-        it = m_factors.erase(it);
-      } else {
-        ++it;
-      }
-    }
-    if (!shared) {
+    if (!g.collect(m_factors, base,
+                   [this](auto const &key) { m_factors.erase(key); })) {
       m_factors.emplace(f, f);
       return;
     }
     g.add(f);
-    for (auto const &r : g.factors(base)) {
-      if (!Traits::try_numeric(r) && group::base_of(r) == base)
-        m_factors.emplace(r, r);
-      else
-        absorb(r);
-    }
+    g.emit(
+        base, [this](auto const &r) { m_factors.emplace(r, r); },
+        [this](auto const &r) { absorb(r); });
   }
 
   scalar_number m_number{1};

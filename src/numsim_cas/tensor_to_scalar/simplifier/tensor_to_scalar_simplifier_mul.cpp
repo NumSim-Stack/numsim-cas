@@ -57,16 +57,14 @@ static bool groups_powers(mul_base::expr_holder_t const &base) {
 // The merged factors of a group whose base mul no longer holds.
 static void push_group(tensor_to_scalar_mul &mul, power_group const &group,
                        mul_base::expr_holder_t const &base) {
-  for (auto const &r : group.factors(base)) {
-    if (auto const v = t2s_traits::try_numeric(r)) {
-      set_numeric_coeff(mul, get_coefficient<t2s_traits>(mul, 1) * *v);
-      continue;
-    }
-    if (power_group::base_of(r) == base)
-      mul.push_back(r);
-    else
-      push_or_combine(mul, r);
-  }
+  group.emit(
+      base, [&mul](auto const &r) { mul.push_back(r); },
+      [&mul](auto const &r) {
+        if (auto const v = t2s_traits::try_numeric(r))
+          set_numeric_coeff(mul, get_coefficient<t2s_traits>(mul, 1) * *v);
+        else
+          push_or_combine(mul, r);
+      });
 }
 
 // Merges child with the factors of its base in mul as one power_group, so
@@ -77,16 +75,9 @@ static bool merge_same_base(tensor_to_scalar_mul &mul,
   if (!groups_powers(base))
     return false;
   power_group group;
-  std::vector<mul_base::expr_holder_t> shared;
-  for (auto const &[key, factor] : mul.symbol_map())
-    if (power_group::base_of(factor) == base)
-      shared.push_back(key);
-  if (shared.empty())
+  if (!group.collect(mul.symbol_map(), base,
+                     [&mul](auto const &key) { mul.erase_term(key); }))
     return false;
-  for (auto const &key : shared) {
-    group.add(mul.symbol_map().find(key)->second);
-    mul.erase_term(key);
-  }
   group.add(child);
   push_group(mul, group, base);
   return true;
