@@ -3,6 +3,8 @@
 
 #include <numsim_cas/core/diff.h>
 #include <numsim_cas/scalar/scalar_expression.h>
+// differentiation_variable prints a rejected variable with this to_string
+#include <numsim_cas/scalar/scalar_std.h>
 #include <numsim_cas/scalar/visitors/scalar_differentiation.h>
 
 namespace numsim::cas {

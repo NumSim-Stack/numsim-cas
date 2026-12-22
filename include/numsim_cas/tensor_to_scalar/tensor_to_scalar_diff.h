@@ -3,7 +3,11 @@
 
 #include <numsim_cas/core/diff.h>
 #include <numsim_cas/scalar/scalar_expression.h>
+// differentiation_variable prints a rejected variable with the to_string of
+// its domain, found by argument-dependent lookup.
+#include <numsim_cas/scalar/scalar_std.h>
 #include <numsim_cas/tensor/tensor_expression.h>
+#include <numsim_cas/tensor/tensor_std.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_expression.h>
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_differentiation.h>
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_differentiation_wrt_scalar.h>
