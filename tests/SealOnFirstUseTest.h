@@ -281,6 +281,27 @@ TEST(SealOnFirstUse, ImpliedFactIsANoOpAfterUse) {
   EXPECT_EQ(detail::current_assumption_epoch(), after_use);
 }
 
+// trans(trans(Y)) folds back to the used symbol Y and writes the derived
+// orthogonal fact on it; a rotation of either chirality already holds it.
+// No skew matrix has det -1, but the library takes that pair, so it is run too.
+TEST(SealOnFirstUse, DerivedOrthogonalOnUsedRotationIsANoOp) {
+  for (auto assume_rotation :
+       {&assume_proper_rotation, &assume_improper_rotation}) {
+    auto [Y] = make_tensor_variable(std::tuple{"Y", 2, 2}, Skew{});
+    assume_rotation(Y);
+    auto once = trans(Y);
+    EXPECT_TRUE(once == -Y);
+    EXPECT_TRUE(is_orthogonal(once));
+    auto const before = detail::current_assumption_epoch();
+    auto twice = seal_tensor{};
+    EXPECT_NO_THROW(twice = trans(once));
+    EXPECT_TRUE(twice == Y);
+    EXPECT_TRUE(is_orthogonal(twice));
+    EXPECT_EQ(detail::current_assumption_epoch(), before);
+    EXPECT_NO_THROW(Y.assumption(orthogonal{}));
+  }
+}
+
 } // namespace numsim::cas
 
 #endif // SEAL_ON_FIRST_USE_TEST_H

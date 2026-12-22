@@ -163,11 +163,7 @@ inline void set_symmetric_unless_more_specific(tensor_expression *e) {
 inline void
 assume_orthogonal(expression_holder<tensor_expression> const &expr) {
   detail::require_symbol(expr.get(), "assume_orthogonal");
-  // a rotation of either chirality is orthogonal already
-  auto &a = expr.data()->tensor_algebra_assumptions();
-  if (a.contains(proper_rotation{}) || a.contains(improper_rotation{}))
-    return;
-  a.insert(orthogonal{});
+  expr.data()->tensor_algebra_assumptions().insert(orthogonal{});
 }
 
 // A proper rotation (det = +1) — orthogonal with a chirality commitment (#269).
@@ -177,7 +173,11 @@ assume_proper_rotation(expression_holder<tensor_expression> const &expr) {
   if (expr.get().tensor_algebra_assumptions().contains(improper_rotation{}))
     detail::reject_space_contradiction("assume_proper_rotation",
                                        "improper_rotation");
-  expr.data()->tensor_algebra_assumptions().insert(proper_rotation{});
+  // Store the implied orthogonal bit too, as PD stores PSD: a later write of
+  // orthogonal{}, user or derived, then finds it held, even on a used symbol.
+  auto &a = expr.data()->tensor_algebra_assumptions();
+  a.insert(orthogonal{});
+  a.insert(proper_rotation{});
 }
 
 // An improper rotation / reflection (det = -1) — orthogonal with the opposite
@@ -191,7 +191,10 @@ assume_improper_rotation(expression_holder<tensor_expression> const &expr) {
   if (expr.get().tensor_algebra_assumptions().contains(proper_rotation{}))
     detail::reject_space_contradiction("assume_improper_rotation",
                                        "proper_rotation");
-  expr.data()->tensor_algebra_assumptions().insert(improper_rotation{});
+  // Implied orthogonal bit stored too; see assume_proper_rotation.
+  auto &a = expr.data()->tensor_algebra_assumptions();
+  a.insert(orthogonal{});
+  a.insert(improper_rotation{});
 }
 
 [[deprecated("use expression_holder<tensor_expression>::assumption() instead")]]
@@ -321,8 +324,8 @@ inline bool is_minor_major(expression_holder<tensor_expression> const &expr) {
 
 // --- Algebraic-property queries (#228) ---
 // Simple set-membership checks against the tensor_algebra_assumption_manager.
-// Auto-implication (PD => PSD) is already baked into the set by
-// assume_positive_definite() — no special-case logic needed here.
+// Auto-implications (PD => PSD, rotation => orthogonal) are already baked
+// into the set by the assume_*() helpers.
 
 // True for any orthogonal-family annotation: a bare `orthogonal` (chirality
 // unspecified) OR a proper/improper rotation (both satisfy RᵀR = I). This is
