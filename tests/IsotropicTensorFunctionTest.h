@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 #include <limits>
 #include <memory>
+#include <tuple>
 
 #include <numsim_cas/core/diff.h>
 #include <numsim_cas/core/substitute.h>
@@ -22,6 +23,7 @@
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_divided_difference.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_functions.h>
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
+#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_substitution.h>
 
 namespace numsim::cas {
 
@@ -71,7 +73,7 @@ TEST(IsotropicFn, DerivativeOrderRemainsExplicitAndUnboundedSymbolically) {
   EXPECT_EQ(to_string(diff(log(A), A)), "log_derivative<1>(A)");
   EXPECT_NE(to_latex(diff(log(A), A)), to_latex(log(A)));
   EXPECT_THROW(
-      (void)make_expression<tensor_isotropic_function>(
+      std::ignore = make_expression<tensor_isotropic_function>(
           A, isotropic_kind::log, std::numeric_limits<std::size_t>::max()),
       invalid_expression_error);
 }
@@ -104,6 +106,34 @@ TEST(IsotropicFn, ExplicitDividedDifferenceTangentRemainsAvailable) {
     EXPECT_TRUE(tmech::almost_equal(
         as_t<3, 4>(*ev.apply(native)),
         as_t<3, 4>(*ev.apply(isotropic_tangent(A, kind))), 1e-11));
+  }
+}
+
+// The explicit expansion of the second derivative is NaN at repeated
+// eigenvalues; the native order must stay finite and reach f'' there.
+TEST(IsotropicFn, NativeSecondDerivativeAtRepeatedEigenvalues) {
+  using namespace isofn_detail;
+  auto A = make_expression<tensor>("repeated_A", 3, 2);
+  tensor_evaluator<double> ev;
+  ev.set(A, data_from(T2{2.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 5.0}));
+  struct Case {
+    isotropic_kind kind;
+    double second_at_two;
+  };
+  for (auto const &test :
+       {Case{isotropic_kind::log, -0.25},
+        Case{isotropic_kind::exp, std::exp(2.0)},
+        Case{isotropic_kind::sqrt, -0.25 * std::pow(2.0, -1.5)}}) {
+    auto second = make_expression<tensor_isotropic_function>(A, test.kind, 2);
+    auto result = ev.apply(second);
+    auto const &value = as_t<3, 6>(*result);
+    for (std::size_t i = 0; i < 729; ++i)
+      ASSERT_TRUE(std::isfinite(value.raw_data()[i]))
+          << "kind=" << static_cast<int>(test.kind) << " component " << i;
+    EXPECT_NEAR(value(0, 0, 0, 0, 0, 0), test.second_at_two, 1e-11)
+        << "kind=" << static_cast<int>(test.kind);
+    EXPECT_NEAR(value(1, 1, 1, 1, 1, 1), test.second_at_two, 1e-11)
+        << "kind=" << static_cast<int>(test.kind);
   }
 }
 
@@ -550,17 +580,21 @@ TEST(IsotropicFn, ScalarFunctionDispatchMatchesClosedForms) {
                evaluation_error);
 }
 
+// tmech's native derivatives are noexcept and return NaN for a nonfinite
+// spectrum, so the CAS evaluator must reject it before calling them.
 TEST(IsotropicFn, NativeNumericalErrorsUseCasEvaluationError) {
-  EXPECT_THROW(
-      iso_detail::with_numerical_function(
-          isotropic_kind::log,
-          [](auto function) {
-            tmech::eigen_decomposition_result<double, 2> pairs{};
-            pairs.eigenvalues = {std::numeric_limits<double>::infinity(), 2.};
-            auto native = tmech::isotropic_tensor_function(pairs, function);
-            return native.template derivative<3>();
-          }),
-      evaluation_error);
+  auto A = make_expression<tensor>("nonfinite_A", 2, 2);
+  auto data = std::make_shared<tensor_data<double, 2, 2>>();
+  data->data() = tmech::tensor<double, 2, 2>{
+      std::numeric_limits<double>::infinity(), 0.0, 0.0, 2.0};
+  tensor_evaluator<double> ev;
+  ev.set(A, data);
+  auto expression = diff(log(A), A);
+  for (std::size_t order = 1; order <= 3; ++order) {
+    EXPECT_THROW(std::ignore = ev.apply(expression), evaluation_error)
+        << "order=" << order;
+    expression = diff(expression, A);
+  }
 }
 
 TEST(IsotropicFn, InvalidSharedDividedDifferenceUsesCasEvaluationError) {

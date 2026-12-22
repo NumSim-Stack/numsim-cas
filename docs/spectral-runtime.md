@@ -37,7 +37,9 @@ old and new eigensolvers.
 The CAS symbolic enum is mapped explicitly to tmech function objects; the
 numerical API has no function registry or numerical enum. Empty or nonfinite
 divided-difference points produce CAS `evaluation_error`; the adapter translates
-the shared runtime's invalid-argument error without clamping the input. CAS still owns the
+the shared runtime's invalid-argument error without clamping the input. Native
+derivatives of a spectrum with a nonfinite eigenvalue also produce
+`evaluation_error`: tmech's `derivative<N>()` is noexcept and would return NaN. CAS still owns the
 single-entry, thread-local decomposition cache, keyed by the original input's
 raw components. Hash matches also require bitwise component equality; different
 inputs cannot share a decomposition through a hash collision. The wrappers keep
@@ -55,8 +57,9 @@ Evaluation maps the symbolic kind to tmech's existing
 `isotropic_tensor_function` and calls `derivative<N>()`. Value and all derivative
 orders reuse the cached decomposition of `sym(A)`. Explicit
 `isotropic_tangent` and divided-difference nodes remain available and retain
-their differentiation and shared scalar numerical helpers. Codegen preserves
-the derivative order in its IR and emits the same native wrapper calls.
+their differentiation and shared scalar numerical helpers. Code generation
+for nonzero derivative orders depends on NumSim-Stack/numsim-codegen#235;
+without it, codegen must not receive this node with a nonzero order.
 Native tensor methods and shared divided differences use the same stable
 kernels near repeated eigenvalues. Built-in higher-order divided differences
 use a clustered Taylor expansion to avoid cancellation; coincident points
@@ -71,4 +74,5 @@ Existing regression tests cover diagonal and non-diagonal values, coincident
 log tangents, and second/third symbolic derivatives against finite differences.
 Additional integration tests cover 2D/3D shared-runtime equivalence, nearly
 repeated spectra, all three function dispatches, fifth-order confluent limits,
-exp/sqrt tangents against finite differences and in-place cache invalidation.
+exp/sqrt tangents against finite differences, native second derivatives at
+repeated eigenvalues and in-place cache invalidation.
