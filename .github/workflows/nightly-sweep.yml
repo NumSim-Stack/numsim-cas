@@ -1,0 +1,25 @@
+name: Nightly value sweep
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *"
+
+# The pull-request run sweeps one fixed seed; this one adds further seeds,
+# on which the properties that allow no failure are enforced.
+jobs:
+  sweep:
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@v4
+    - name: Configure CMake
+      run: >
+        cmake -B build
+        -DCMAKE_CXX_COMPILER=g++-14
+        -DCMAKE_C_COMPILER=gcc-14
+        -DCMAKE_BUILD_TYPE=Release
+        -DNUMSIM_CAS_BUILD_PARSER=ON
+        -S .
+    - name: Build
+      run: cmake --build build --target numsim_cas_sweep_test --parallel 4
+    - name: Sweep
+      run: ./build/tests/numsim_cas_sweep_test --sweep-extra-seeds=20

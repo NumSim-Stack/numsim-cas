@@ -37,11 +37,19 @@ add_numsim_cas_test(numsim_cas_fuzz_test
 
 add_numsim_cas_test(numsim_cas_library_constant_test LibraryConstantTest.cpp)
 
+# Differential value sweep; its test-side library lives in sweep/.
+file(GLOB NUMSIM_CAS_SWEEP_HEADERS CONFIGURE_DEPENDS "sweep/*.h")
+add_numsim_cas_test(numsim_cas_sweep_test
+    ValueSweepTest.cpp
+    ${NUMSIM_CAS_SWEEP_HEADERS}
+)
+
 # Lets the umbrella-header coverage test walk the shipped headers.
 target_compile_definitions(numsim_cas_test
     PRIVATE NUMSIM_CAS_INCLUDE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../include")
 
-foreach(target numsim_cas_test numsim_cas_fuzz_test numsim_cas_library_constant_test)
+foreach(target numsim_cas_test numsim_cas_fuzz_test numsim_cas_library_constant_test
+        numsim_cas_sweep_test)
     numsim_target_warnings(${target} WERROR)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         # Deprecation warnings stay visible but don't fail the build.
@@ -63,6 +71,8 @@ endforeach()
 if(NUMSIM_CAS_BUILD_PARSER)
     target_compile_definitions(numsim_cas_test PRIVATE NUMSIM_CAS_PARSER_ENABLED)
     target_link_libraries(numsim_cas_test PRIVATE NumSim_CAS::Parser)
+    target_compile_definitions(numsim_cas_sweep_test PRIVATE NUMSIM_CAS_PARSER_ENABLED)
+    target_link_libraries(numsim_cas_sweep_test PRIVATE NumSim_CAS::Parser)
 endif()
 
 # Package install smoke test (PR #84): verifies that a downstream consumer
