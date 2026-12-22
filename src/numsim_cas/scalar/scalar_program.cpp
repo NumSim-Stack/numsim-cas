@@ -4,6 +4,7 @@
 #include <bit>
 #include <cmath>
 #include <complex>
+#include <functional>
 #include <optional>
 #include <ranges>
 #include <stdexcept>
@@ -174,7 +175,9 @@ private:
 
 scalar_program::scalar_program(std::vector<expr_t> const &outputs,
                                std::vector<expr_t> const &inputs,
-                               std::vector<expr_t> const &parameters) {
+                               std::vector<expr_t> const &parameters,
+                               undefined_policy<double> const &policy)
+    : m_kernel(policy) {
   scalar_program_compiler compiler(*this);
   for (auto const &symbol : inputs)
     compiler.add_input(symbol);
@@ -189,8 +192,9 @@ namespace {
 
 constexpr std::size_t block = 256;
 
+// Piecewise instructions go through the kernel, as in scalar_evaluator.
 void run(scalar_program::instruction const &in, double *w, std::size_t stride,
-         std::size_t m) {
+         std::size_t m, piecewise_kernel<double> const &kernel) {
   using op = scalar_program::op;
   double *d = w + in.dst * stride;
   double const *a = w + in.a * stride;
@@ -263,48 +267,47 @@ void run(scalar_program::instruction const &in, double *w, std::size_t stride,
     break;
   case op::sign:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = a[i] > 0.0 ? 1.0 : (a[i] < 0.0 ? -1.0 : 0.0);
+      d[i] = kernel.sign(a[i]);
     break;
   case op::abs:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = std::abs(a[i]);
+      d[i] = kernel.abs(a[i]);
     break;
   case op::lt:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = a[i] < b[i] ? 1.0 : 0.0;
+      d[i] = kernel.compare("lt", a[i], b[i], std::less<>{});
     break;
   case op::gt:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = a[i] > b[i] ? 1.0 : 0.0;
+      d[i] = kernel.compare("gt", a[i], b[i], std::greater<>{});
     break;
   case op::le:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = a[i] <= b[i] ? 1.0 : 0.0;
+      d[i] = kernel.compare("le", a[i], b[i], std::less_equal<>{});
     break;
   case op::ge:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = a[i] >= b[i] ? 1.0 : 0.0;
+      d[i] = kernel.compare("ge", a[i], b[i], std::greater_equal<>{});
     break;
   case op::eq:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = a[i] == b[i] ? 1.0 : 0.0;
+      d[i] = kernel.compare("eq", a[i], b[i], std::equal_to<>{});
     break;
   case op::ne:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = a[i] != b[i] ? 1.0 : 0.0;
+      d[i] = kernel.compare("ne", a[i], b[i], std::not_equal_to<>{});
     break;
-  // std::max and std::min, written out so the NaN behaviour is theirs.
   case op::max:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = a[i] < b[i] ? b[i] : a[i];
+      d[i] = kernel.max(a[i], b[i]);
     break;
   case op::min:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = b[i] < a[i] ? b[i] : a[i];
+      d[i] = kernel.min(a[i], b[i]);
     break;
   case op::select:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = a[i] != 0.0 ? b[i] : c[i];
+      d[i] = kernel.select(a[i], [&] { return b[i]; }, [&] { return c[i]; });
     break;
   }
 }
@@ -337,7 +340,7 @@ void scalar_program::evaluate(std::span<double const> in, std::size_t n,
       std::copy_n(in.begin() + static_cast<std::ptrdiff_t>(k * n + first), m,
                   w.begin() + static_cast<std::ptrdiff_t>(k * stride));
     for (auto const &instr : m_code)
-      run(instr, w.data(), stride, m);
+      run(instr, w.data(), stride, m, m_kernel);
     for (std::size_t j = 0; j < m_outputs.size(); ++j)
       std::copy_n(w.begin() +
                       static_cast<std::ptrdiff_t>(m_outputs[j] * stride),

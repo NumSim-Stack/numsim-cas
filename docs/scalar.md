@@ -238,6 +238,31 @@ double r2 = ev.apply(x * x);    // 9.0
 Handles all 21 node types: delegates to `std::sin`, `std::cos`, `std::pow`,
 etc. for transcendental functions.
 
+#### Undefined operands in piecewise nodes
+
+`sign`, `abs`, the comparisons, `max`, `min` and `if_then_else` compare values.
+When an operand they depend on is undefined (NaN), an `undefined_policy`
+(`core/undefined_policy.h`) decides the value of the node:
+
+| Policy | Result |
+|--------|--------|
+| `propagate_undefined` (default) | NaN, so the undefined value reaches the result |
+| `throw_on_undefined` | throws `evaluation_error` naming the node |
+
+```cpp
+throw_on_undefined<double> strict;
+scalar_evaluator<double> ev(strict);   // the policy must outlive the evaluator
+ev.set(x, -1.0);
+ev.apply(max(sqrt(x), y));             // throws; NaN with the default policy
+```
+
+`if_then_else` stays lazy: an undefined arm that the condition does not select
+does not matter. `tensor_evaluator`, `tensor_to_scalar_evaluator` and
+`scalar_program` take the same policy; all of them compare through one
+`piecewise_kernel` (`core/piecewise_kernel.h`) and agree on undefined points.
+`scalar_program` computes both arms of `if_then_else`, so with a throwing
+policy it also throws for an undefined operand in the unselected arm.
+
 ### Differentiator (`scalar/visitors/scalar_differentiation.h`)
 
 Implements symbolic differentiation rules:

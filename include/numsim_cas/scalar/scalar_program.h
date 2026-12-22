@@ -7,14 +7,17 @@
 #include <vector>
 
 #include <numsim_cas/core/expression_holder.h>
+#include <numsim_cas/core/piecewise_kernel.h>
 #include <numsim_cas/scalar/scalar_expression.h>
 
 namespace numsim::cas {
 
 /// Scalar expressions compiled once into a flat program and evaluated at many
 /// points per call. Equal subexpressions, also across outputs, are computed
-/// once. Results equal those of scalar_evaluator<double> point by point, except
-/// that both arms of if_then_else are computed (the selected one is returned).
+/// once. Results equal those of scalar_evaluator<double> under the same
+/// undefined_policy point by point, except that both arms of if_then_else are
+/// computed (the selected one is returned): a policy that throws also throws
+/// for an undefined operand of a piecewise node in the unselected arm.
 /// Immutable after construction: evaluate() may run concurrently.
 class scalar_program {
 public:
@@ -23,9 +26,13 @@ public:
   /// `inputs` and `parameters` are distinct scalar symbols. An input has a
   /// value per point, a parameter one value for all points of a call.
   /// Throws evaluation_error if an output uses a symbol that is neither.
+  /// Piecewise nodes are evaluated under `policy`, which must outlive the
+  /// program; the default propagates an undefined (NaN) operand.
   scalar_program(std::vector<expr_t> const &outputs,
                  std::vector<expr_t> const &inputs,
-                 std::vector<expr_t> const &parameters = {});
+                 std::vector<expr_t> const &parameters = {},
+                 undefined_policy<double> const &policy =
+                     default_undefined_policy<double>());
 
   /// Column-major: in[k * n + i] is input k at point i, out[j * n + i] output
   /// j at point i. Throws std::invalid_argument if a span has the wrong size.
@@ -91,6 +98,7 @@ private:
   std::vector<std::pair<std::uint32_t, double>> m_constants;
   std::vector<instruction> m_code;
   std::vector<std::uint32_t> m_outputs;
+  piecewise_kernel<double> m_kernel;
 };
 
 } // namespace numsim::cas
