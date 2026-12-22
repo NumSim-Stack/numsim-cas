@@ -46,7 +46,7 @@ cache: the repository's existing GPL-3.0-only / commercial licensing remains.
 
 During coordinated development, configure with
 `-DFETCHCONTENT_SOURCE_DIR_TMECH=/path/to/tmech`. The production dependency pin
-is `feb9b43edec638379b198a4dec9acc139c0ba1e1`, which provides these APIs. A local override does
+is tmech v1.3.0 (`a5aef9c1b94eeb5560989a87519a4f860fc4fbe3`), which provides these APIs. A local override does
 not validate fetching the final pinned dependency or replace public CI.
 
 Existing regression tests cover diagonal and non-diagonal values, coincident

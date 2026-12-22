@@ -366,7 +366,7 @@ expression_holder<tensor_to_scalar_expression>
 tag_invoke(detail::diff_fn, std::type_identity<tensor_to_scalar_expression>,
            std::type_identity<scalar_expression>,
            expression_holder<tensor_to_scalar_expression> const &expr,
-           expression_holder<scalar_expression> const &arg) {
+           differentiation_variable<scalar_expression> const &arg) {
   tensor_to_scalar_differentiation_wrt_scalar d(arg);
   return d.apply(expr);
 }
