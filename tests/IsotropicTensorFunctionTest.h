@@ -379,30 +379,31 @@ template <std::size_t Dim> void shared_runtime_equivalence() {
       auto expression = kind == isotropic_kind::log   ? log(A)
                         : kind == isotropic_kind::exp ? exp(A)
                                                       : sqrt(A);
-      auto numerical_kind = iso_detail::numerical_kind(kind);
-      Matrix expected;
-      for (std::size_t i = 0; i < Dim; ++i)
-        expected +=
-            tmech::isotropic_scalar_derivative(numerical_kind,
-                                               direct.eigenvalues[i], 0) *
-            tmech::otimes(direct.eigenvectors[i], direct.eigenvectors[i]);
-      EXPECT_TRUE(tmech::almost_equal(as_t<Dim, 2>(*ev.apply(expression)),
-                                      expected, 1e-12));
-      // A repeated index and an unsorted index list exercise the symbolic
-      // node's eigenpair ordering without changing its stored indices.
-      std::vector<std::size_t> indices{Dim - 1, 0, 0, 1};
-      std::vector<double> points;
-      for (auto index : indices)
-        points.push_back(direct.eigenvalues[index]);
-      auto dd = make_expression<tensor_to_scalar_divided_difference>(A, kind,
-                                                                     indices);
-      EXPECT_DOUBLE_EQ(scalar_ev.apply(dd), tmech::confluent_divided_difference(
-                                                numerical_kind, points));
-      auto fifth = make_expression<tensor_to_scalar_divided_difference>(
-          A, kind, std::vector<std::size_t>(6, 0));
-      EXPECT_DOUBLE_EQ(scalar_ev.apply(fifth),
-                       tmech::confluent_derivative(numerical_kind,
-                                                   direct.eigenvalues[0], 5));
+      iso_detail::with_numerical_function(kind, [&](auto function) {
+        Matrix expected;
+        for (std::size_t i = 0; i < Dim; ++i)
+          expected +=
+              tmech::isotropic_scalar_derivative(function,
+                                                 direct.eigenvalues[i], 0) *
+              tmech::otimes(direct.eigenvectors[i], direct.eigenvectors[i]);
+        EXPECT_TRUE(tmech::almost_equal(as_t<Dim, 2>(*ev.apply(expression)),
+                                        expected, 1e-12));
+        // A repeated index and an unsorted index list exercise the symbolic
+        // node's eigenpair ordering without changing its stored indices.
+        std::vector<std::size_t> indices{Dim - 1, 0, 0, 1};
+        std::vector<double> points;
+        for (auto index : indices)
+          points.push_back(direct.eigenvalues[index]);
+        auto dd = make_expression<tensor_to_scalar_divided_difference>(A, kind,
+                                                                       indices);
+        EXPECT_DOUBLE_EQ(scalar_ev.apply(dd),
+                         tmech::confluent_divided_difference(function, points));
+        auto fifth = make_expression<tensor_to_scalar_divided_difference>(
+            A, kind, std::vector<std::size_t>(6, 0));
+        EXPECT_DOUBLE_EQ(
+            scalar_ev.apply(fifth),
+            tmech::confluent_derivative(function, direct.eigenvalues[0], 5));
+      });
     }
   }
 }

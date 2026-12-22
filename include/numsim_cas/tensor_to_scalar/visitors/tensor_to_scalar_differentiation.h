@@ -15,13 +15,13 @@ expression_holder<tensor_expression>
 tag_invoke(detail::diff_fn, std::type_identity<tensor_expression>,
            std::type_identity<tensor_expression>,
            expression_holder<tensor_expression> const &,
-           expression_holder<tensor_expression> const &);
+           differentiation_variable<tensor_expression> const &);
 
 expression_holder<tensor_expression>
 tag_invoke(detail::diff_fn, std::type_identity<tensor_to_scalar_expression>,
            std::type_identity<tensor_expression>,
            expression_holder<tensor_to_scalar_expression> const &,
-           expression_holder<tensor_expression> const &);
+           differentiation_variable<tensor_expression> const &);
 
 } // namespace numsim::cas
 
@@ -33,10 +33,13 @@ public:
   using tensor_holder_t = expression_holder<tensor_expression>;
   using t2s_holder_t = expression_holder<tensor_to_scalar_expression>;
 
-  explicit tensor_to_scalar_differentiation(tensor_holder_t const &arg)
-      : m_arg(arg) {
-    m_dim = arg.get().dim();
-    m_rank_arg = arg.get().rank();
+  // Takes the checked variable, so a direct construction cannot skip the
+  // symbol check of diff().
+  explicit tensor_to_scalar_differentiation(
+      differentiation_variable<tensor_expression> const &variable)
+      : m_arg(variable.holder()) {
+    m_dim = m_arg.get().dim();
+    m_rank_arg = m_arg.get().rank();
     m_I = make_expression<identity_tensor>(m_dim, std::size_t{2});
   }
 
