@@ -330,7 +330,7 @@ TEST(OrderIndependence, Powers) {
   check_spellings(
       ck, {"b pow:1/2 b pow:1/2 *", "b pow:1/2 pow:2", "b"},
       [](double, double b) { return b > 0 ? b : std::nan(""); }, false);
-  ck.expect_within("powers", 80);
+  ck.expect_within("powers", 49);
 }
 
 } // namespace numsim::cas

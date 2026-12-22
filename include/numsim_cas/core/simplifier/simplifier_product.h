@@ -18,9 +18,156 @@ namespace numsim::cas::detail {
 template <typename Traits>
 concept has_exp_type = requires { typename Traits::exp_type; };
 
-// A product in normal form: a number times one factor per base, a factor
-// being the base or pow(base, exponent). Operands are flattened into it,
-// factors of one base merge by adding exponents, and rebuild() makes the node.
+// Whether a base is known nonnegative, so all its powers merge into one.
+template <typename Traits>
+bool nonnegative_power_base(typename Traits::expr_holder_t const &base) {
+  if constexpr (requires { Traits::nonnegative(base); })
+    return Traits::nonnegative(base);
+  else
+    return nonnegative_numeric_base<Traits>(base);
+}
+
+// Whether b^k*b^(-k) is 1 in a domain; one may keep b/b, undefined at b = 0.
+template <typename Traits> constexpr bool powers_cancel() {
+  if constexpr (requires { Traits::powers_cancel; })
+    return Traits::powers_cancel;
+  else
+    return true;
+}
+
+// The factors of one base as their exponent sum and whether an exponent has a
+// non-integer number part (real only for a base >= 0). The merged form depends
+// only on these, so not on the order in which the factors arrive.
+template <typename Traits> class power_group {
+public:
+  using expr_holder_t = typename Traits::expr_holder_t;
+  using pow_type = typename Traits::pow_type;
+  using add_type = typename Traits::add_type;
+
+  // b for b and pow(b,e); also for pow(pow(b,a),n) with a non-integer number
+  // a and an integer n, which is b^(a*n) for b >= 0 and not real otherwise.
+  static expr_holder_t const &base_of(expr_holder_t const &f) {
+    if (!is_same<pow_type>(f))
+      return f;
+    auto const &lhs = f.template get<pow_type>().expr_lhs();
+    return root_power(f) ? lhs.template get<pow_type>().expr_lhs() : lhs;
+  }
+
+  // A factor whose exponent has a non-integer number part.
+  static bool restricted(expr_holder_t const &f) {
+    if (!is_same<pow_type>(f))
+      return false;
+    if (root_power(f))
+      return true;
+    auto const c = number_part(f.template get<pow_type>().expr_rhs());
+    return c && !integer(*c);
+  }
+
+  void add(expr_holder_t const &f) {
+    m_restricted = m_restricted || restricted(f);
+    if (!is_same<pow_type>(f))
+      return add_number(scalar_number{1});
+    auto const &p = f.template get<pow_type>();
+    if (root_power(f)) {
+      auto const &inner = p.expr_lhs().template get<pow_type>();
+      return add_number(*Traits::try_numeric(inner.expr_rhs()) *
+                        *Traits::try_numeric(p.expr_rhs()));
+    }
+    auto const &e = p.expr_rhs();
+    if (auto const v = Traits::try_numeric(e))
+      return add_number(*v);
+    auto const c = number_part(e);
+    add_symbolic(c ? e + Traits::make_constant(-*c) : e);
+    if (c)
+      add_number(*c);
+  }
+
+  // base^T for the sum T (base/base for T = 0 where powers do not cancel);
+  // if that widens the real domain (integer number part k, sign unknown):
+  // pow(pow(base,1/2),2k)*base^S, symbolic S, or base^(S+1/2)*base^(-1/2).
+  [[nodiscard]] std::vector<expr_holder_t>
+  factors(expr_holder_t const &base) const {
+    auto number = m_inexact ? m_exact + *m_inexact : m_exact;
+    auto symbolic = m_symbolic;
+    if (symbolic.is_valid()) {
+      if (auto const v = Traits::try_numeric(symbolic)) {
+        number = number + *v;
+        symbolic = {};
+      }
+    }
+    auto const plus = [&](scalar_number const &v) {
+      return symbolic.is_valid() ? symbolic + Traits::make_constant(v)
+                                 : Traits::make_constant(v);
+    };
+    if (!m_restricted || !integer(number) ||
+        nonnegative_power_base<Traits>(base)) {
+      if (!powers_cancel<Traits>() && !symbolic.is_valid() &&
+          number == scalar_number{0})
+        return {base,
+                pow(base, Traits::make_constant(number - scalar_number{1}))};
+      return {pow(base, plus(number))};
+    }
+    // A double sum stays a double, so the factors read back the same sum.
+    auto const half =
+        is_exact(number) ? scalar_number{1, 2} : scalar_number{0.5};
+    if (number == scalar_number{0})
+      return {pow(base, plus(half)), pow(base, Traits::make_constant(-half))};
+    std::vector<expr_holder_t> out{
+        pow(pow(base, Traits::make_constant(half)),
+            Traits::make_constant(number * scalar_number{2}))};
+    if (symbolic.is_valid())
+      out.push_back(pow(base, symbolic));
+    return out;
+  }
+
+private:
+  static bool integer(scalar_number const &v) {
+    return pow_integer_exponent(v).has_value();
+  }
+
+  // pow(pow(b,a),n) with a non-integer number a and an integer n.
+  static bool root_power(expr_holder_t const &f) {
+    auto const &p = f.template get<pow_type>();
+    if (!is_same<pow_type>(p.expr_lhs()))
+      return false;
+    auto const a =
+        Traits::try_numeric(p.expr_lhs().template get<pow_type>().expr_rhs());
+    auto const n = Traits::try_numeric(p.expr_rhs());
+    return a && n && !integer(*a) && integer(*n);
+  }
+
+  // The number in an exponent: the exponent itself, or the constant of a sum.
+  static std::optional<scalar_number> number_part(expr_holder_t const &e) {
+    if (auto const v = Traits::try_numeric(e))
+      return v;
+    if (!is_same<add_type>(e))
+      return std::nullopt;
+    auto const &coeff = e.template get<add_type>().coeff();
+    if (!coeff.is_valid())
+      return std::nullopt;
+    return Traits::try_numeric(coeff);
+  }
+
+  // Exact numbers are summed apart from doubles, so their sum stays exact.
+  void add_number(scalar_number const &v) {
+    if (is_exact(v))
+      m_exact = m_exact + v;
+    else
+      m_inexact = m_inexact ? *m_inexact + v : v;
+  }
+
+  void add_symbolic(expr_holder_t const &e) {
+    m_symbolic = m_symbolic.is_valid() ? m_symbolic + e : e;
+  }
+
+  scalar_number m_exact{0};
+  std::optional<scalar_number> m_inexact;
+  expr_holder_t m_symbolic;
+  bool m_restricted{false};
+};
+
+// A product in normal form: a number times the factors of each base, merged
+// as a power_group. Operands are flattened into it; rebuild() makes the node.
 template <typename Traits> class product_form {
 public:
   using expr_holder_t = typename Traits::expr_holder_t;
@@ -41,10 +188,11 @@ public:
     }
   }
 
-  // Stores r, a power of the factor f, if r keeps the base of f: no other
-  // factor has that base when the factors come from one normal form.
+  // Stores r, a power of f, if r keeps the base of f: in one normal form only
+  // a group with a non-integer exponent has more factors of a base.
   bool insert_if_base_kept(expr_holder_t const &f, expr_holder_t const &r) {
-    if (Traits::try_numeric(r) || numeric_power(r) || base_of(r) != base_of(f))
+    if (Traits::try_numeric(r) || numeric_power(r) || group::restricted(f) ||
+        group::base_of(r) != group::base_of(f))
       return false;
     m_factors.emplace(r, r);
     return true;
@@ -72,11 +220,12 @@ public:
   }
 
 private:
+  using group = power_group<Traits>;
   using factor_map = std::remove_cvref_t<
       decltype(std::declval<mul_type const &>().symbol_map())>;
 
-  // A product built here already holds one factor per base: the first one
-  // is copied whole.
+  // A product built here already holds its factors in normal form: the first
+  // one is copied whole.
   void absorb_product(mul_type const &mul) {
     if (mul.coeff().is_valid())
       absorb(mul.coeff());
@@ -93,10 +242,10 @@ private:
       m_number = m_number * *v;
       return;
     }
-    if (auto merged = merge_same_base(f))
+    if (auto merged = merge_exp(f))
       absorb(*merged);
     else
-      m_factors.emplace(f, f);
+      merge_same_base(f);
   }
 
   // pow(c, k) of numbers with an exact value, such as pow(2,-1).
@@ -118,46 +267,51 @@ private:
       return false;
   }
 
-  static expr_holder_t const &base_of(expr_holder_t const &f) {
-    return is_same<pow_type>(f) ? f.template get<pow_type>().expr_lhs() : f;
-  }
-
-  static expr_holder_t exponent_of(expr_holder_t const &f) {
-    return is_same<pow_type>(f) ? f.template get<pow_type>().expr_rhs()
-                                : Traits::one();
-  }
-
-  // Takes the factor sharing a base with f out of the map and returns the
-  // two combined: exponents add, and exponentials add their arguments.
-  std::optional<expr_holder_t> merge_same_base(expr_holder_t const &f) {
-    auto const take = [&](auto it, expr_holder_t merged) {
-      m_factors.erase(it);
-      return std::optional<expr_holder_t>{std::move(merged)};
-    };
+  // For an exponential f, takes the one in the map out and returns the two
+  // combined: the arguments add.
+  std::optional<expr_holder_t> merge_exp(expr_holder_t const &f) {
     if constexpr (has_exp_type<Traits>) {
       using exp_type = typename Traits::exp_type;
-      if (is_exp(f)) {
-        auto const it = std::ranges::find_if(
-            m_factors, [](auto const &kv) { return is_exp(kv.second); });
-        if (it == m_factors.end())
-          return std::nullopt;
-        return take(it, exp(it->second.template get<exp_type>().expr() +
-                            f.template get<exp_type>().expr()));
-      }
-    }
-    // Every factor has one base, base_of: pow(pow(x,2),k) has the base
-    // pow(x,2), not x, so the merge does not depend on the order.
-    auto const &base = base_of(f);
-    auto const exponent = exponent_of(f);
-    if (auto const it = m_factors.find(base);
-        it != m_factors.end() && !is_same<pow_type>(it->second))
-      return take(it, pow(base, Traits::one() + exponent));
-    for (auto it = m_factors.begin(); it != m_factors.end(); ++it) {
-      auto const p = is_same_r<pow_type>(it->second);
-      if (p && p->get().expr_lhs() == base)
-        return take(it, pow(base, p->get().expr_rhs() + exponent));
+      if (!is_exp(f))
+        return std::nullopt;
+      auto const it = std::ranges::find_if(
+          m_factors, [](auto const &kv) { return is_exp(kv.second); });
+      if (it == m_factors.end())
+        return std::nullopt;
+      auto merged = exp(it->second.template get<exp_type>().expr() +
+                        f.template get<exp_type>().expr());
+      m_factors.erase(it);
+      return merged;
     }
     return std::nullopt;
+  }
+
+  // f and the factors of its base merge as one power_group, so the result
+  // depends only on these factors; a factor alone is kept as it is.
+  void merge_same_base(expr_holder_t const &f) {
+    auto const &base = group::base_of(f);
+    group g;
+    bool shared = false;
+    for (auto it = m_factors.begin(); it != m_factors.end();) {
+      if (group::base_of(it->second) == base) {
+        g.add(it->second);
+        shared = true;
+        it = m_factors.erase(it);
+      } else {
+        ++it;
+      }
+    }
+    if (!shared) {
+      m_factors.emplace(f, f);
+      return;
+    }
+    g.add(f);
+    for (auto const &r : g.factors(base)) {
+      if (!Traits::try_numeric(r) && group::base_of(r) == base)
+        m_factors.emplace(r, r);
+      else
+        absorb(r);
+    }
   }
 
   scalar_number m_number{1};
@@ -204,8 +358,8 @@ distribute_pow(typename Traits::mul_type const &mul,
       if (!is_positive(f))
         return std::nullopt;
   }
-  // The factors have distinct bases; a power that keeps its base is stored
-  // without a search, the others are absorbed afterwards.
+  // A power that keeps its base is stored without a search, the others are
+  // absorbed afterwards.
   product_form<Traits> p;
   std::vector<typename Traits::expr_holder_t> rest;
   for (auto const &f : mul.symbol_map() | std::views::values)

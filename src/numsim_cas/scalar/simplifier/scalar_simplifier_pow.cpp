@@ -23,6 +23,10 @@ bool domain_traits<scalar_expression>::power_exponents_compose(
   auto const n = try_numeric(outer);
   return a && n && detail::integer_power_composes(*a, *n);
 }
+
+bool domain_traits<scalar_expression>::nonnegative(expr_holder_t const &base) {
+  return is_nonnegative(base) || is_positive(base);
+}
 } // namespace numsim::cas
 
 namespace numsim::cas::simplifier {
