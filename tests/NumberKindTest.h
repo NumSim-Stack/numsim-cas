@@ -216,9 +216,14 @@ TEST(NumberKind, ScalarFunctionsAtZeroKeepTheArgumentKind) {
                  !is_exact(exact.get<scalar_constant>().value()));
     EXPECT_EQ(domain_traits<scalar_expression>::try_numeric(exact),
               scalar_number{value});
+    EXPECT_TRUE(value == 0 ? is_same<scalar_zero>(exact)
+                           : is_same<scalar_one>(exact));
     auto const dbl = f(make_scalar_constant(0.0));
     EXPECT_EQ(number_kind(dbl), "double");
     EXPECT_EQ(dbl.get<scalar_constant>().value(), scalar_number{double(value)});
+    auto const neg = f(-make_scalar_constant(0.0));
+    ASSERT_EQ(number_kind(neg), "double");
+    EXPECT_EQ(neg.get<scalar_constant>().value(), scalar_number{double(value)});
     // asinh and atanh expand and sign decides by sign; they evaluate anyway
     bool const stays_unevaluated = name != std::string{"asinh"} &&
                                    name != std::string{"atanh"} &&
@@ -250,6 +255,9 @@ TEST(NumberKind, TensorToScalarFunctionsAtZeroKeepTheArgumentKind) {
   };
   for (auto const &[name, f, value] : table) {
     SCOPED_TRACE(name);
+    auto const folded = f(traits::make_constant(0));
+    EXPECT_TRUE(value == 0 ? is_same<tensor_to_scalar_zero>(folded)
+                           : is_same<tensor_to_scalar_one>(folded));
     auto const exact = traits::try_numeric(f(traits::make_constant(0)));
     ASSERT_TRUE(exact.has_value());
     EXPECT_TRUE(is_exact(*exact));
@@ -258,6 +266,13 @@ TEST(NumberKind, TensorToScalarFunctionsAtZeroKeepTheArgumentKind) {
     ASSERT_TRUE(dbl.has_value());
     EXPECT_FALSE(is_exact(*dbl));
     EXPECT_EQ(*dbl, scalar_number{double(value)});
+    // operator- normalizes the sign away, so build the negated node directly
+    auto const neg_zero =
+        make_expression<tensor_to_scalar_negative>(traits::make_constant(0.0));
+    auto const neg = traits::try_numeric(f(neg_zero));
+    ASSERT_TRUE(neg.has_value());
+    EXPECT_FALSE(is_exact(*neg));
+    EXPECT_EQ(*neg, scalar_number{double(value)});
     EXPECT_FALSE(traits::try_numeric(f(traits::make_constant(1e-300))));
   }
 }
