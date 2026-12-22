@@ -520,8 +520,10 @@ std::optional<scalar_number> pow(scalar_number const &base,
   auto n = *int_exp;
 
   // The result is a double whenever either operand is one.
+  bool const double_result =
+      double_exp || std::holds_alternative<double>(base.raw());
   auto promote = [&](scalar_number r) -> scalar_number {
-    if (!double_exp)
+    if (!double_result)
       return r;
     return std::visit(
         [&](auto const &v) -> scalar_number {
@@ -545,6 +547,20 @@ std::optional<scalar_number> pow(scalar_number const &base,
 
   if (n == 0)
     return promote(scalar_number{1});
+
+  // A double result comes from std::pow, which rounds once; repeated squaring
+  // drifts. n must be exact as a double (it is when it came from one).
+  constexpr std::int64_t exact_limit = std::int64_t{1} << 53;
+  if (double_result && (double_exp || (n > -exact_limit && n < exact_limit)))
+    if (auto const d = std::visit(
+            [](auto const &v) -> std::optional<double> {
+              if constexpr (is_cplx_v<decltype(v)>)
+                return std::nullopt;
+              else
+                return to_double(v);
+            },
+            base.raw()))
+      return scalar_number(std::pow(*d, static_cast<double>(n)));
 
   // Compute |n| via repeated squaring
   bool negative = n < 0;
