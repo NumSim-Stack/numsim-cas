@@ -97,7 +97,11 @@ protected:
 
   [[nodiscard]] expr_holder_t dispatch(tensor_to_scalar_scalar_wrapper const &);
 
+  [[nodiscard]] std::optional<expr_holder_t> merge_by_base() const;
+
   template <typename Type> [[nodiscard]] expr_holder_t dispatch(Type const &) {
+    if (auto merged = merge_by_base())
+      return std::move(*merged);
     auto &_rhs{m_rhs.template get<tensor_to_scalar_visitable_t>()};
     mul_default<void> visitor(std::move(m_lhs), std::move(m_rhs));
     return _rhs.accept(visitor);
