@@ -27,7 +27,7 @@ struct diff_fn {
                          differentiation_variable<ArgBase> const &>
 
   {
-    require_valid(expr, "diff");
+    require_valid("diff", expr);
     differentiation_variable<ArgBase> const variable(arg);
     return tag_invoke(*this, std::type_identity<ExprBase>{},
                       std::type_identity<ArgBase>{}, expr, variable);

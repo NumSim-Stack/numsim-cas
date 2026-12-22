@@ -3,6 +3,7 @@
 
 #include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/core/expression_holder.h>
+#include <numsim_cas/core/require_valid.h>
 #include <string>
 
 namespace numsim::cas {
@@ -16,7 +17,7 @@ public:
 
   explicit differentiation_variable(holder_t const &variable)
       : m_variable(variable) {
-    require_valid(m_variable, "diff");
+    require_valid("diff", m_variable);
     if (!m_variable.get().is_symbol())
       throw invalid_expression_error(
           "diff: the variable must be a symbol (named variable), got '" +
