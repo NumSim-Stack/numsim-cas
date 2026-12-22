@@ -492,6 +492,7 @@ std::optional<scalar_number> pow(scalar_number const &base,
                                  scalar_number const &exp) {
   // Extract integer exponent from the variant.
   std::optional<std::int64_t> int_exp;
+  bool double_exp = false;
   std::visit(
       [&](auto const &v) {
         using T = std::decay_t<decltype(v)>;
@@ -500,8 +501,16 @@ std::optional<scalar_number> pow(scalar_number const &base,
         } else if constexpr (is_rat_v<T>) {
           if (v.den == 1)
             int_exp = v.num;
+        } else if constexpr (std::is_same_v<T, double>) {
+          // A whole value strictly inside the int64 range folds like an
+          // integer exponent; the result is then a double.
+          constexpr double limit = 9223372036854775808.0; // 2^63
+          if (v == std::floor(v) && v > -limit && v < limit) {
+            int_exp = static_cast<std::int64_t>(v);
+            double_exp = true;
+          }
         }
-        // double, complex → not exact
+        // non-whole double, complex → not folded
       },
       exp.raw());
 
@@ -510,17 +519,32 @@ std::optional<scalar_number> pow(scalar_number const &base,
 
   auto n = *int_exp;
 
+  // The result is a double whenever either operand is one.
+  auto promote = [&](scalar_number r) -> scalar_number {
+    if (!double_exp)
+      return r;
+    return std::visit(
+        [&](auto const &v) -> scalar_number {
+          using T = std::decay_t<decltype(v)>;
+          if constexpr (is_cplx_v<T>)
+            return r;
+          else
+            return scalar_number(to_double(v));
+        },
+        r.raw());
+  };
+
   // base == 0 && n < 0 → division by zero
   if (base == scalar_number{0}) {
     if (n < 0)
       return std::nullopt;
     if (n == 0)
-      return scalar_number{1}; // 0^0 = 1 by convention
-    return scalar_number{0};
+      return promote(scalar_number{1}); // 0^0 = 1 by convention
+    return promote(scalar_number{0});
   }
 
   if (n == 0)
-    return scalar_number{1};
+    return promote(scalar_number{1});
 
   // Compute |n| via repeated squaring
   bool negative = n < 0;
@@ -542,7 +566,7 @@ std::optional<scalar_number> pow(scalar_number const &base,
   if (negative)
     result = scalar_number{1} / result;
 
-  return result;
+  return promote(result);
 }
 
 } // namespace numsim::cas
