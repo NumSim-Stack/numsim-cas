@@ -6,6 +6,7 @@
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
 
 #include <numsim_cas/basic_functions.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <numsim_cas/scalar/scalar_std.h>
 #include <numsim_cas/tensor/tensor_assume.h>
 #include <numsim_cas/tensor/tensor_definitions.h>
@@ -198,11 +199,14 @@ std::optional<t2s_holder> try_det_negative(tensor_holder const &e) {
   return {};
 }
 
+std::optional<t2s_holder> try_value_at_zero(t2s_holder const &e, int value) {
+  return detail::fold_function_at_zero<
+      domain_traits<tensor_to_scalar_expression>>(e, value);
+}
+
 // ── exp / sqrt ───────────────────────────────────────────────────────
 std::optional<t2s_holder> try_exp_zero(t2s_holder const &e) {
-  if (is_same<tensor_to_scalar_zero>(e))
-    return make_expression<tensor_to_scalar_one>();
-  return {};
+  return try_value_at_zero(e, 1);
 }
 std::optional<t2s_holder> try_exp_of_log(t2s_holder const &e) {
   if (is_same<tensor_to_scalar_log>(e))
@@ -210,9 +214,7 @@ std::optional<t2s_holder> try_exp_of_log(t2s_holder const &e) {
   return {};
 }
 std::optional<t2s_holder> try_sqrt_zero(t2s_holder const &e) {
-  if (is_same<tensor_to_scalar_zero>(e))
-    return make_expression<tensor_to_scalar_zero>();
-  return {};
+  return try_value_at_zero(e, 0);
 }
 std::optional<t2s_holder> try_sqrt_one(t2s_holder const &e) {
   if (is_same<tensor_to_scalar_one>(e))

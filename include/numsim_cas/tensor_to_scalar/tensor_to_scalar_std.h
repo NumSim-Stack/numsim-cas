@@ -138,16 +138,16 @@ template <tensor_to_scalar_expr_holder Expr>
 
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto sinh(Expr const &expr) {
-  if (is_same<tensor_to_scalar_zero>(expr))
-    return make_expression<tensor_to_scalar_zero>();
+  if (auto r = t2s_rules::try_value_at_zero(expr, 0))
+    return *r;
   auto two = tensor_to_scalar_detail::t2s_constant(scalar_number{2});
   return (exp(expr) - exp(-expr)) / std::move(two);
 }
 
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto cosh(Expr const &expr) {
-  if (is_same<tensor_to_scalar_zero>(expr))
-    return make_expression<tensor_to_scalar_one>();
+  if (auto r = t2s_rules::try_value_at_zero(expr, 1))
+    return *r;
   if (is_same<tensor_to_scalar_negative>(expr))
     return cosh(expr.template get<tensor_to_scalar_negative>().expr());
   auto two = tensor_to_scalar_detail::t2s_constant(scalar_number{2});
@@ -156,8 +156,8 @@ template <tensor_to_scalar_expr_holder Expr>
 
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto tanh(Expr const &expr) {
-  if (is_same<tensor_to_scalar_zero>(expr))
-    return make_expression<tensor_to_scalar_zero>();
+  if (auto r = t2s_rules::try_value_at_zero(expr, 0))
+    return *r;
   if (is_same<tensor_to_scalar_negative>(expr))
     return -tanh(expr.template get<tensor_to_scalar_negative>().expr());
   // 2 / (1 + exp(-2x)) - 1: a single exp term, so diff() never inserts a
@@ -173,8 +173,8 @@ template <tensor_to_scalar_expr_holder Expr>
 
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto asinh(Expr const &expr) {
-  if (is_same<tensor_to_scalar_zero>(expr))
-    return make_expression<tensor_to_scalar_zero>();
+  if (auto r = t2s_rules::try_value_at_zero(expr, 0))
+    return *r;
   return log(expr +
              sqrt(pow(expr, 2) + make_expression<tensor_to_scalar_one>()));
 }
@@ -192,8 +192,8 @@ template <tensor_to_scalar_expr_holder Expr>
 
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto atanh(Expr const &expr) {
-  if (is_same<tensor_to_scalar_zero>(expr))
-    return make_expression<tensor_to_scalar_zero>();
+  if (auto r = t2s_rules::try_value_at_zero(expr, 0))
+    return *r;
   // operator/'s operand evaluation order is unspecified; bind both first.
   auto num = make_expression<tensor_to_scalar_one>() + expr;
   auto den = make_expression<tensor_to_scalar_one>() - expr;
