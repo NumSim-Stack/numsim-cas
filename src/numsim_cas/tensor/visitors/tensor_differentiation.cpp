@@ -1,4 +1,5 @@
 #include <numsim_cas/tensor/visitors/tensor_differentiation.h>
+#include <numsim_cas/tensor/visitors/tensor_negative_power.h>
 
 #include <numeric>
 #include <numsim_cas/core/diff.h>
@@ -44,11 +45,10 @@ void tensor_differentiation::operator()(tensor_pow const &visitable) {
   auto n = static_cast<std::int64_t>(*int_n);
 
   if (n < 0) {
-    // the product-rule loop below never runs for n < 0 and the invalid
-    // sum silently coerced to zero (#350); rewrite via inv() instead
-    throw not_implemented_error(
-        "tensor_differentiation: negative tensor power - rewrite as "
-        "inv(pow(A, n))");
+    // the product-rule loop below never runs for n < 0; the inverse rule
+    // differentiates the same value written as inv(pow(A, -n))
+    m_result = diff(detail::negative_power_as_inverse(A, n), m_arg);
+    return;
   }
 
   // n == 0: pow(A, 0) = I (constant), derivative is zero. The loop

@@ -75,7 +75,7 @@ tag_invoke(detail::diff_fn,
            std::type_identity<tensor_expression>,
            std::type_identity<tensor_expression>,
            expression_holder<tensor_expression> const &expr,
-           expression_holder<tensor_expression> const &arg);
+           differentiation_variable<tensor_expression> const &arg);
 
 // tensor_to_scalar / tensor  (tensor_to_scalar_diff.h)
 expression_holder<tensor_expression>
@@ -83,8 +83,25 @@ tag_invoke(detail::diff_fn,
            std::type_identity<tensor_to_scalar_expression>,
            std::type_identity<tensor_expression>,
            expression_holder<tensor_to_scalar_expression> const &expr,
-           expression_holder<tensor_expression> const &arg);
+           differentiation_variable<tensor_expression> const &arg);
 ```
+
+### The variable of differentiation
+
+The second argument of `diff` must be a symbol (a named scalar or tensor
+variable).  The CPO wraps it in a `differentiation_variable<Domain>`
+(`core/differentiation_variable.h`), whose constructor throws
+`invalid_expression_error` for an invalid holder, a constant or a compound,
+and names the offending expression:
+
+```cpp
+auto [x, y] = make_scalar_variable("x", "y");
+diff(x * y, x * y);   // throws: diff: the variable must be a symbol ..., got 'x*y'
+```
+
+A derivative with respect to a compound is not defined by the library.  The
+overloads of every domain pair take the checked `differentiation_variable`,
+so a new pair cannot skip the check.
 
 ### Virtual visitor pattern
 
@@ -223,9 +240,22 @@ Instead it creates a `tensor_power_diff` node that defers the expansion:
 $$
 \frac{\partial \mathbf{A}^n}{\partial \mathbf{X}}
   = \sum_{r=0}^{n-1}
-    \bigl(\mathbf{A}^r \,\overline{\otimes}\, \mathbf{A}^{n-1-r}\bigr)
+    \bigl(\mathbf{A}^r \,\overline{\otimes}\, (\mathbf{A}^{n-1-r})^{\top}\bigr)
     : \frac{\partial \mathbf{A}}{\partial \mathbf{X}}
 $$
+
+with the convention
+$(\mathbf{P} \,\overline{\otimes}\, \mathbf{Q})_{ijkl} = P_{ik}\,Q_{jl}$, so
+that for independent entries
+$\partial (\mathbf{A}^n)_{ij} / \partial A_{kl}
+  = \sum_{r=0}^{n-1} (\mathbf{A}^r)_{ik}\,(\mathbf{A}^{n-1-r})_{lj}$.
+The transpose can be dropped only for a symmetric $\mathbf{A}$.
+
+A negative integer exponent is differentiated as the inverse of the positive
+power, $\mathbf{A}^{-n} = (\mathbf{A}^{n})^{-1}$, by the inverse rule
+($\partial (\mathbf{A}^{-1})_{ij} / \partial A_{kl}
+  = -(\mathbf{A}^{-1})_{ik}\,(\mathbf{A}^{-1})_{lj}$ for an invertible
+$\mathbf{A}$).
 
 In the current implementation, the `tensor_power_diff` handler contracts the
 entire symbolic node with $\frac{\partial \mathbf{A}}{\partial \mathbf{X}}$
@@ -469,6 +499,11 @@ $$
     \mathbf{A}^{-\!\top}
     : \frac{\partial \mathbf{A}}{\partial \mathbf{X}}
 $$
+
+Known limit: the derivative of the determinant is the cofactor matrix, which
+is finite for a singular $\mathbf{A}$.  The implemented form
+$\det(\mathbf{A})\,\mathbf{A}^{-\top}$ needs the inverse and evaluates to
+NaN there.
 
 ### Inner product to scalar
 

@@ -15,13 +15,13 @@ expression_holder<tensor_expression>
 tag_invoke(detail::diff_fn, std::type_identity<tensor_expression>,
            std::type_identity<tensor_expression>,
            expression_holder<tensor_expression> const &,
-           expression_holder<tensor_expression> const &);
+           differentiation_variable<tensor_expression> const &);
 
 expression_holder<tensor_expression>
 tag_invoke(detail::diff_fn, std::type_identity<tensor_to_scalar_expression>,
            std::type_identity<tensor_expression>,
            expression_holder<tensor_to_scalar_expression> const &,
-           expression_holder<tensor_expression> const &);
+           differentiation_variable<tensor_expression> const &);
 
 } // namespace numsim::cas
 

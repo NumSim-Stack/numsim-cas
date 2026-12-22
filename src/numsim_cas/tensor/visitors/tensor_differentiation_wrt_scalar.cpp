@@ -1,4 +1,5 @@
 #include <numsim_cas/tensor/visitors/tensor_differentiation_wrt_scalar.h>
+#include <numsim_cas/tensor/visitors/tensor_negative_power.h>
 
 #include <numeric>
 #include <numsim_cas/core/diff.h>
@@ -56,9 +57,9 @@ void tensor_differentiation_wrt_scalar::operator()(
   auto n = static_cast<std::int64_t>(*int_n);
 
   if (n < 0) {
-    throw not_implemented_error(
-        "tensor_differentiation_wrt_scalar: negative tensor power - "
-        "rewrite as inv(pow(A, n))");
+    // the inverse rule differentiates the same value as inv(pow(A, -n))
+    m_result = diff(detail::negative_power_as_inverse(A, n), m_arg);
+    return;
   }
 
   // Build sum: sum_{r=0}^{n-1} (A^r) * (dA/ds) * (A^{n-1-r})
@@ -439,8 +440,8 @@ expression_holder<tensor_expression>
 tag_invoke(detail::diff_fn, std::type_identity<tensor_expression>,
            std::type_identity<scalar_expression>,
            expression_holder<tensor_expression> const &expr,
-           expression_holder<scalar_expression> const &arg) {
-  tensor_differentiation_wrt_scalar d(arg);
+           differentiation_variable<scalar_expression> const &arg) {
+  tensor_differentiation_wrt_scalar d(arg.holder());
   return d.apply(expr);
 }
 

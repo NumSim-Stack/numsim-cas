@@ -13,7 +13,7 @@ expression_holder<scalar_expression>
 tag_invoke(detail::diff_fn, std::type_identity<scalar_expression>,
            std::type_identity<scalar_expression>,
            expression_holder<scalar_expression> const &,
-           expression_holder<scalar_expression> const &);
+           differentiation_variable<scalar_expression> const &);
 
 } // namespace numsim::cas
 
