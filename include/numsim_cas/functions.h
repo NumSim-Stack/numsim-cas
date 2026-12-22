@@ -2,6 +2,7 @@
 #define FUNCTIONS_H
 
 #include <numsim_cas/basic_functions.h>
+#include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/n_ary_tree.h>
 #include <numsim_cas/core/operators.h>
 
@@ -23,7 +24,9 @@ fold_into_term(n_ary_tree<Derived> const &,
 
 /// Insert `entry` into an add-semantics tree, combining with an existing
 /// exact match or exact negation until no collision remains; a sum is
-/// inserted term by term, its coefficient added to the tree's. `is_zero`
+/// inserted term by term, its coefficient added to the tree's, and a negated
+/// sum without a like term in the tree term by term with each sign flipped.
+/// `is_zero`
 /// filters fully-cancelled results so {t, -t} pairs never coexist
 /// (round-8 review: such a pair downstream caused a double-consume merge).
 template <typename Derived, typename IsZero>
@@ -66,6 +69,28 @@ add_insert_signed(n_ary_tree<Derived> &tree,
       }
     }
     if (pos == tree.symbol_map().end()) {
+      using negative_t =
+          typename domain_traits<typename Derived::expr_t>::negative_type;
+      if (is_same<negative_t>(entry) &&
+          is_same<n_ary_tree<Derived>>(
+              entry.template get<negative_t>().expr())) {
+        // x - (y - 2*x): flip each term of the sum, so its terms collect
+        // with the tree's like the terms of a plain sum do
+        auto const &sum{entry.template get<negative_t>()
+                            .expr()
+                            .template get<n_ary_tree<Derived>>()};
+        if (sum.coeff().is_valid()) {
+          auto coeff = tree.coeff().is_valid() ? tree.coeff() - sum.coeff()
+                                               : -sum.coeff();
+          if (is_zero(coeff))
+            tree.set_coeff({});
+          else
+            tree.set_coeff(std::move(coeff));
+        }
+        for (auto const &[key, term] : sum.symbol_map())
+          add_insert_signed(tree, -term, is_zero);
+        return;
+      }
       tree.merge_or_insert(std::move(entry));
       return;
     }
