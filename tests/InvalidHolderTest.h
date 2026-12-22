@@ -286,6 +286,7 @@ TEST_F(InvalidHolderFixture, IfThenElseRejectsNullHolders) {
   EXPECT_THROW((void)if_then_else(s, A, B), invalid_expression_error);
   EXPECT_THROW((void)if_then_else(x, t, B), invalid_expression_error);
   EXPECT_THROW((void)if_then_else(x, A, t), invalid_expression_error);
+  EXPECT_THROW((void)if_then_else(u, A, B), invalid_expression_error);
   EXPECT_THROW((void)if_then_else(trA, t, B), invalid_expression_error);
   EXPECT_THROW((void)if_then_else(u, trA, detA), invalid_expression_error);
   EXPECT_THROW((void)if_then_else(trA, u, detA), invalid_expression_error);

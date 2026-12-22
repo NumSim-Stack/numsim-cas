@@ -1407,6 +1407,10 @@ TEST(TensorShapeValidation, IfThenElseBranchesShareShape) {
   EXPECT_THROW((void)if_then_else(zero, X, W), invalid_expression_error);
   EXPECT_THROW((void)if_then_else(s, X, C), invalid_expression_error);
   EXPECT_THROW((void)if_then_else(t2s_zero, X, C), invalid_expression_error);
+  auto one = get_scalar_one();
+  auto t2s_one = make_expression<tensor_to_scalar_one>();
+  EXPECT_THROW((void)if_then_else(one, X, C), invalid_expression_error);
+  EXPECT_THROW((void)if_then_else(t2s_one, X, C), invalid_expression_error);
   EXPECT_THROW((void)if_then_else(trace(X), X, W), invalid_expression_error);
   EXPECT_NO_THROW((void)if_then_else(s, X, Y));
   EXPECT_NO_THROW((void)if_then_else(trace(X), X, Y));
