@@ -12,9 +12,6 @@ namespace numsim::cas {
 expression_holder<scalar_expression>
 tag_invoke(detail::neg_fn, std::type_identity<scalar_expression>,
            expression_holder<scalar_expression> const &e) {
-  if (!e.is_valid())
-    return get_scalar_zero();
-
   // A number negates to its canonical constant.
   if (auto const v = detail::try_extract_scalar_number(e))
     return detail::tag_invoke(detail::make_constant_fn{},

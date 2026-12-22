@@ -1,4 +1,5 @@
 #include "CoreBugFixTest.h"
+#include "DiffVariableTest.h"
 #include "InvalidHolderTest.h"
 #include "IsotropicTensorFunctionTest.h"
 #include "LeviCivitaTest.h"
@@ -27,6 +28,7 @@
 #include "SolveTest.h"
 #include "TensorAlgebraAssumeTest.h"
 #include "TensorAnnotationMatrixTest.h"
+#include "TensorCoefficientTest.h"
 #include "TensorDifferentiationTest.h"
 #include "TensorEvaluatorTest.h"
 #include "TensorExpressionTest.h"
@@ -46,6 +48,7 @@
 #include "TensorToScalarPrinterTest.h"
 #include "TensorToScalarSubstitutionTest.h"
 #include "UmbrellaHeaderTest.h"
+#include "UndefinedPolicyTest.h"
 #include "ValueHashTest.h"
 #include "gtest/gtest.h"
 

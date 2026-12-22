@@ -1,6 +1,7 @@
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/tensor/operators/scalar/tensor_scalar_mul.h>
 #include <numsim_cas/tensor/simplifier/tensor_with_tensor_to_scalar_simplifier_mul.h>
+#include <numsim_cas/tensor/tensor_negative.h>
 #include <numsim_cas/tensor/tensor_operators.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
 
@@ -35,6 +36,12 @@ mul_base::dispatch(tensor_to_scalar_with_tensor_mul const &lhs) {
 mul_base::expr_holder_tensor_t
 mul_base::dispatch(tensor_scalar_mul const &lhs) {
   return lhs.expr_lhs() * (lhs.expr_rhs() * m_rhs);
+}
+
+// (-T) × g  →  -(T × g): the sign stays outside, so a negative coefficient
+// of T still merges with g through the tensor_scalar_mul dispatch.
+mul_base::expr_holder_tensor_t mul_base::dispatch(tensor_negative const &lhs) {
+  return -(lhs.expr() * m_rhs);
 }
 
 } // namespace simplifier
