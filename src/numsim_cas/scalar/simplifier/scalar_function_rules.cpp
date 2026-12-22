@@ -11,95 +11,13 @@
 namespace numsim::cas::scalar_rules {
 
 namespace {
-using traits = domain_traits<scalar_expression>;
-
 template <typename Rule> std::optional<holder> apply(holder const &e) {
   return detail::apply_rule<Rule, traits>(e);
 }
-
-// sign(e) → Value for an e of that sign; e is dropped, so it must be defined.
-template <typename Sign, int Value> struct sign_of_signed {
-  using facts = detail::needs<Sign, detail::fact_defined>;
-  static std::optional<detail::rule_match<traits>> match(holder const &e) {
-    return detail::rule_match<traits>{e, Value > 0 ? get_scalar_one()
-                                                   : -get_scalar_one()};
-  }
-};
-
-struct fact_negative {
-  static bool admits(scalar_number const &v) {
-    return numeric_less(v, scalar_number{0});
-  }
-  template <typename Traits> static bool known(holder const &e) {
-    return is_negative(e);
-  }
-};
-
-// The operand of a node of one of the types Nodes, if e is one.
-template <typename... Nodes> holder const *unary_operand(holder const &e) {
-  holder const *out = nullptr;
-  ((is_same<Nodes>(e) ? void(out = &e.template get<Nodes>().expr()) : void()),
-   ...);
-  return out;
-}
-
-template <typename... Nodes> bool binary_operands_defined(holder const &e) {
-  return ((is_same<Nodes>(e) &&
-           defined_everywhere(e.template get<Nodes>().expr_lhs()) &&
-           defined_everywhere(e.template get<Nodes>().expr_rhs())) ||
-          ...);
-}
-
-template <typename Nary> bool terms_defined(Nary const &n) {
-  for (auto const &kv : n.symbol_map())
-    if (!defined_everywhere(kv.second))
-      return false;
-  return true;
-}
-
-// x^a as evaluated: x > 0; x >= 0 with a >= 0; any x with an integer a >= 0;
-// x != 0 with an integer a.
-bool power_defined(scalar_pow const &p) {
-  auto const &b = p.expr_lhs();
-  if (is_positive(b))
-    return true;
-  auto const a = traits::try_numeric(p.expr_rhs());
-  if (!a)
-    return false;
-  bool const nonneg = !numeric_less(*a, scalar_number{0});
-  if (detail::pow_integer_exponent(*a))
-    return nonneg || traits::nonzero(b);
-  return nonneg && traits::nonnegative(b);
-}
 } // namespace
 
-bool defined_everywhere(holder const &e) {
-  if (traits::try_numeric(e) || is_same<scalar>(e))
-    return true;
-  if (is_same<scalar_add>(e))
-    return terms_defined(e.get<scalar_add>());
-  if (is_same<scalar_mul>(e))
-    return terms_defined(e.get<scalar_mul>());
-  if (auto const *x =
-          unary_operand<scalar_negative, scalar_exp, scalar_sin, scalar_cos,
-                        scalar_tan, scalar_atan, scalar_abs, scalar_sign,
-                        scalar_sinh, scalar_cosh, scalar_tanh>(e))
-    return defined_everywhere(*x);
-  if (auto const *x = unary_operand<scalar_log>(e))
-    return is_positive(*x) && defined_everywhere(*x);
-  if (auto const *x = unary_operand<scalar_sqrt>(e))
-    return traits::nonnegative(*x) && defined_everywhere(*x);
-  if (auto const *x = unary_operand<scalar_asin, scalar_acos>(e))
-    return detail::fact_holds<detail::fact_unit_interval, traits>(*x);
-  if (is_same<scalar_pow>(e)) {
-    auto const &p = e.get<scalar_pow>();
-    return power_defined(p) && defined_everywhere(p.expr_lhs()) &&
-           defined_everywhere(p.expr_rhs());
-  }
-  // Piecewise nodes and named expressions are not followed.
-  return binary_operands_defined<scalar_lt, scalar_gt, scalar_le, scalar_ge,
-                                 scalar_eq, scalar_ne, scalar_max, scalar_min>(
-      e);
+holder signed_unit(int sign) {
+  return sign > 0 ? get_scalar_one() : -get_scalar_one();
 }
 
 std::optional<holder> try_value_at_zero(holder const &e, int value) {
@@ -284,10 +202,10 @@ std::optional<holder> try_sign_zero(holder const &e) {
   return try_value_at_zero(e, 0);
 }
 std::optional<holder> try_sign_positive(holder const &e) {
-  return apply<sign_of_signed<detail::fact_positive, 1>>(e);
+  return apply<sign_of_positive>(e);
 }
 std::optional<holder> try_sign_negative(holder const &e) {
-  return apply<sign_of_signed<fact_negative, -1>>(e);
+  return apply<sign_of_negative>(e);
 }
 
 } // namespace numsim::cas::scalar_rules

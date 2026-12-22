@@ -103,13 +103,9 @@ public:
     }
   }
 
-  // base^(S+k) for the symbolic sum S and numeric sum k. A group with a
-  // negative number is undefined at base = 0, where base^(S+k) may not be:
-  // without a nonzero base it keeps base^-1 next to base^(S+k+1), unless
-  // base^k itself has the pole. A non-integer number with a base of unknown
-  // sign keeps the numbers apart from base^S, so the group reads back the
-  // same: base^k, pow(pow(base,1/2),2k) for an integer k, or
-  // base^(1/2)*base^(-1/2).
+  // base^(S+k) for the symbolic sum S and numeric sum k, with base^-1 kept
+  // apart where merging would drop a pole, and the numbers kept apart from
+  // base^S where the base may be negative (docs/definedness.md).
   [[nodiscard]] std::vector<expr_holder_t>
   factors(expr_holder_t const &base) const {
     auto number = m_inexact ? m_exact + *m_inexact : m_exact;
@@ -126,8 +122,8 @@ public:
     bool const numbers_hold_pole =
         merged ? !symbolic.is_valid() && negative(number)
                : !negative(scalar_number{0} - number);
-    bool const pole = m_negative && !numbers_hold_pole &&
-                      !merge_negative_power::facts::template hold<Traits>(base);
+    bool const pole = !rule_permits<merge_negative_power<Traits>, Traits>(
+        base, m_negative, numbers_hold_pole);
     std::vector<expr_holder_t> out;
     if (pole) {
       // base^-1 takes the kind of the sum, so a double sum stays a double.

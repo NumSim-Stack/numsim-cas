@@ -66,23 +66,41 @@ bool may_be_negative(typename Traits::expr_holder_t const &e) {
   return !nonnegative_power_base<Traits>(e);
 }
 
-// (x^a)^n is undefined at x = 0 for a < 0 and n < 0 while x^(a*n) is not, so
-// two exponents that may be negative compose only over a nonzero base.
-template <typename Traits>
-bool pow_composition_keeps_zero(
-    typename Traits::expr_holder_t const &base,
-    typename Traits::expr_holder_t const &inner_exp,
-    typename Traits::expr_holder_t const &outer_exp) {
-  return !may_be_negative<Traits>(inner_exp) ||
-         !may_be_negative<Traits>(outer_exp) ||
-         compose_negative_powers::facts::hold<Traits>(base);
-}
+// (x^a)^n -> x^(a*n) with a and n possibly negative: the input is undefined
+// at x = 0 where the result may not be.
+template <typename Traits> struct compose_negative_powers {
+  using facts = needs<fact_nonzero>;
+  using holder = typename Traits::expr_holder_t;
+
+  static std::optional<rule_guard<Traits>>
+  match(holder const &base, holder const &inner_exp, holder const &outer_exp) {
+    if (may_be_negative<Traits>(inner_exp) &&
+        may_be_negative<Traits>(outer_exp))
+      return rule_guard<Traits>{{{base}}};
+    return std::nullopt;
+  }
+};
+
+// x^a * x^b -> x^(a+b) with an exponent < 0 whose pole at x = 0 the merged
+// numbers no longer hold. x/x -> 1 is the case a+b = 0.
+template <typename Traits> struct merge_negative_power {
+  using facts = needs<fact_nonzero>;
+
+  static std::optional<rule_guard<Traits>>
+  match(typename Traits::expr_holder_t const &base, bool negative_exponent,
+        bool numbers_hold_pole) {
+    if (negative_exponent && !numbers_hold_pole)
+      return rule_guard<Traits>{{{base}}};
+    return std::nullopt;
+  }
+};
 
 template <typename Traits>
 bool pow_exponents_compose(typename Traits::expr_holder_t const &base,
                            typename Traits::expr_holder_t const &inner_exp,
                            typename Traits::expr_holder_t const &outer_exp) {
-  if (!pow_composition_keeps_zero<Traits>(base, inner_exp, outer_exp))
+  if (!rule_permits<compose_negative_powers<Traits>, Traits>(base, inner_exp,
+                                                             outer_exp))
     return false;
   if constexpr (requires {
                   Traits::power_exponents_compose(base, inner_exp, outer_exp);

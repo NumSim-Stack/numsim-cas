@@ -285,6 +285,38 @@ inline comp_reduce flip_fold(comp_reduce r) {
   return comp_reduce::no_fold;
 }
 
+// cmp(a, b) → 0 or 1, decided by identity, by the numbers or by the signs.
+// Both operands are dropped, so both must have a value everywhere:
+// heaviside(sqrt(x)) is undefined for x < 0, 1 is not.
+template <typename Op> struct comparison_fold {
+  using traits = domain_traits<scalar_expression>;
+  using holder = expression_holder<scalar_expression>;
+  using facts = detail::needs<detail::fact_defined>;
+
+  static std::optional<detail::rule_match<traits>>
+  match(holder const &lhs, holder const &rhs, Op const &op) {
+    auto const fold = [&](bool holds) {
+      return detail::rule_match<traits>{
+          {{{lhs, rhs}}}, holds ? get_scalar_one() : get_scalar_zero()};
+    };
+    if (lhs == rhs)
+      return fold(op.identity_holds);
+    auto na = try_extract_scalar_number(lhs);
+    auto nb = try_extract_scalar_number(rhs);
+    if (na && nb)
+      return fold(op.from_numeric(*na, *nb));
+    switch (op.from_signs(make_sign_cone(lhs), make_sign_cone(rhs))) {
+    case comp_reduce::fold_one:
+      return fold(true);
+    case comp_reduce::fold_zero:
+      return fold(false);
+    case comp_reduce::no_fold:
+      break;
+    }
+    return std::nullopt;
+  }
+};
+
 // Generic comparison constructor. Op carries:
 //   * `node_type` — the node to construct on no-fold;
 //   * `identity_holds` — what `cmp(x, x)` should fold to;
@@ -294,30 +326,11 @@ template <typename Op, scalar_expr_holder L, scalar_expr_holder R>
 [[nodiscard]] auto make_comparison(L &&lhs, R &&rhs, Op op) {
   require_valid("comparison", lhs, rhs);
 
-  // A fold to 0 or 1 drops both operands, so they must have a value
-  // everywhere: heaviside(sqrt(x)) is undefined for x < 0, 1 is not.
-  bool const defined = scalar_rules::defined_everywhere(lhs) &&
-                       scalar_rules::defined_everywhere(rhs);
-  if (!defined)
-    return make_expression<typename Op::node_type>(std::forward<L>(lhs),
-                                                   std::forward<R>(rhs));
-
-  if (lhs == rhs)
-    return op.identity_holds ? get_scalar_one() : get_scalar_zero();
-
-  auto na = try_extract_scalar_number(lhs);
-  auto nb = try_extract_scalar_number(rhs);
-  if (na && nb)
-    return op.from_numeric(*na, *nb) ? get_scalar_one() : get_scalar_zero();
-
-  switch (op.from_signs(make_sign_cone(lhs), make_sign_cone(rhs))) {
-  case comp_reduce::fold_one:
-    return get_scalar_one();
-  case comp_reduce::fold_zero:
-    return get_scalar_zero();
-  case comp_reduce::no_fold:
-    break;
-  }
+  using holder = expression_holder<scalar_expression>;
+  if (auto r = detail::apply_rule<comparison_fold<Op>,
+                                  domain_traits<scalar_expression>>(
+          holder{lhs}, holder{rhs}, op))
+    return std::move(*r);
 
   return make_expression<typename Op::node_type>(std::forward<L>(lhs),
                                                  std::forward<R>(rhs));

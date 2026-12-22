@@ -3,12 +3,12 @@
 
 #include <cstdlib>
 #include <numsim_cas/core/cas_error.h>
-#include <numsim_cas/core/simplifier/rule_facts.h>
 #include <numsim_cas/tensor/data/tensor_data_make_imp.h>
 #include <numsim_cas/tensor/identity_tensor.h>
 #include <numsim_cas/tensor/projection_tensor.h>
 #include <numsim_cas/tensor/projector_algebra.h>
 #include <numsim_cas/tensor/sequence.h>
+#include <numsim_cas/tensor/simplifier/tensor_function_rules.h>
 #include <numsim_cas/tensor/skew_classification.h>
 #include <numsim_cas/tensor/tensor_assume.h>
 #include <numsim_cas/tensor/tensor_domain_traits.h>
@@ -473,11 +473,9 @@ template <tensor_expr_holder Expr>
 [[nodiscard]] constexpr inline auto inv(Expr &&expr) {
   // inv(inv(A)) → A at any rank, for an A known to be invertible: inv(A) is
   // undefined for a singular A, A is not.
-  using inv_of_inv =
-      detail::inverse_pair_rule<domain_traits<tensor_expression>, tensor_inv,
-                                detail::fact_invertible>;
-  if (auto r = detail::apply_rule<inv_of_inv, domain_traits<tensor_expression>>(
-          expr))
+  if (auto r =
+          detail::apply_rule<tensor_rules::inv_of_inv, tensor_rules::traits>(
+              expr))
     return std::move(*r);
   // identity_tensor is self-inverse at any even rank (the minor identity
   // is its own inverse under the appropriate contraction). Short-circuit

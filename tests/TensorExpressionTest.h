@@ -1615,7 +1615,11 @@ TEST(TensorPowNumericExponent, NegatedConstantPowersCollect) {
   EXPECT_PRINT(pow(C, -1) + pow(C, -make_scalar_constant(1)), "2*pow(C,-1)");
   EXPECT_PRINT(C * pow(C, -2), "pow(C,-1)");
   EXPECT_PRINT(C * pow(C, -make_scalar_constant(2)), "pow(C,-1)");
-  EXPECT_PRINT(C * pow(C, -1), "I");
+  // C*pow(C,-1) is undefined for a singular C, I is not.
+  EXPECT_PRINT(C * pow(C, -1), "C*pow(C,-1)");
+  auto P = make_expression<tensor>("P", 3, 2);
+  assume_positive_definite(P);
+  EXPECT_PRINT(P * pow(P, -1), "I");
 }
 
 // Contracting one slot of each Kronecker pair of the identity renames the

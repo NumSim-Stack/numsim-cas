@@ -2075,8 +2075,10 @@ TEST(MulDuplicateFactor, CancellingFactorLeavesTheRest) {
   auto [x, y, nz] = make_scalar_variable("x", "y", "nz");
   nz.assumption(nonzero{});
   EXPECT_EQ(nz * (y * pow(nz, -1)), y);
-  EXPECT_EQ(exp(x) * (y * pow(exp(x), -1)), y);
-  EXPECT_EQ(exp(x) * (2.5 * y * pow(exp(x), -1)), 2.5 * y);
+  // 1 + x^2 is positive, and neither a symbol nor an exponential.
+  auto const b = 1 + pow(x, 2);
+  EXPECT_EQ(b * (y * pow(b, -1)), y);
+  EXPECT_EQ(b * (2.5 * y * pow(b, -1)), 2.5 * y);
   EXPECT_EQ(to_string(x * (y * pow(x, -1))), "x*y/x");
   EXPECT_EQ(to_string(sin(x) * (y * pow(sin(x), -1))), "y*sin(x)/sin(x)");
   EXPECT_EQ(to_string(sin(x) * (2.5 * y * pow(sin(x), -1))),

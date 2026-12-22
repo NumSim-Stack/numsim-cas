@@ -20,6 +20,8 @@ scalar, the tensor-to-scalar and the tensor domain.
 | `pow(pow(x,a),n) -> pow(x,a*n)` with `a < 0` and `n < 0` | `x != 0` | kept |
 | `x^a * x^b -> x^(a+b)` with a number `a < 0` and `a+b >= 0` or symbolic (so `x/x -> 1`) | `x != 0` | `x^(a+b+1) / x` |
 | `inv(inv(A)) -> A` | `A` invertible | `inv(inv(A))` |
+| `pow(pow(A,a),n) -> pow(A,a*n)` with `a < 0` and `n < 0` | `A` invertible | kept |
+| `pow(A,a) * pow(A,b) -> pow(A,a+b)` with a negative exponent and `a+b >= 0` (so `A * pow(A,-1) -> I`) | `A` invertible | the product |
 | `sign(e) -> 1` or `-1`, a comparison decided by the signs of its operands (`heaviside(e) -> 1`) | `e` defined everywhere | kept |
 | `log(exp(x)) -> x`, `tan(atan(x)) -> x` | none | |
 
@@ -66,20 +68,35 @@ refused by the facts above.
 
 `core/simplifier/rule_facts.h` holds the pieces:
 
-- A **fact** is a type (`fact_positive`, `fact_nonzero`, `fact_unit_interval`,
-  `fact_defined`, `fact_invertible`). `admits(v)` is its meaning for a number; `known<Traits>(e)`
-  asks the domain traits (`Traits::positive`, `Traits::nonzero`,
-  `Traits::invertible`).
-- `needs<Facts...>` is the list of facts a rule requires of the operand it
+- A **fact** is a type (`fact_positive`, `fact_negative`, `fact_nonnegative`,
+  `fact_nonzero`, `fact_unit_interval`, `fact_defined`, `fact_invertible`).
+  `admits(v)` is its meaning for a number; `known<Traits>(e)` asks the domain
+  traits (`Traits::positive`, `Traits::nonzero`, `Traits::invertible`, ...).
+- `needs<Facts...>` is the list of facts a rule requires of each operand it
   guards. `needs<>` marks a rewrite that keeps the domain.
-- A **rule** has a member type `facts` and a static `match(e)` that looks at
-  structure only and returns the guarded operand and the result.
-  `apply_rule<Rule, Traits>(e)` returns the result if the rule matches and its
-  facts hold. A rule cannot be applied without declaring its facts.
-- `inverse_pair_rule<Traits, Inner, Facts...>` is `f(g(x)) -> x` for a node type
-  `g`; the scalar and tensor-to-scalar pairs and `inv(inv(A))` are instances.
-- `compose_negative_powers` and `merge_negative_power` carry the facts of the
-  two power rewrites; `pow_exponents_compose` and `power_group` ask them.
+- A **rule** is a type with a member type `facts` and a static `match(...)`
+  that looks at structure only. `match` returns the guarded operands (one or
+  two) and, for a rule that builds its own result, the result.
+- `apply_rule<Rule, Traits>(...)` returns the result if the rule matches and
+  its facts hold for every guarded operand. `rule_permits<Rule, Traits>(...)`
+  is the same question for a rule whose caller builds the result. These two
+  are the only ways a rule is applied, so none runs without its facts.
+
+Every guarded rewrite is one of these rule types:
+
+| Rule | Where |
+|---|---|
+| `inverse_pair_rule<Traits, Inner, Needs>`: `sin_of_asin`, `cos_of_acos`, `tan_of_atan`, `exp_of_log`, `log_of_exp` | `scalar_function_rules.h`, `tensor_to_scalar_function_rules.h` |
+| `sign_of_positive`, `sign_of_negative` | `scalar_function_rules.h` |
+| `comparison_fold<Op>` (guards both operands) | `scalar_std.h` |
+| `compose_negative_powers<Traits>`, `merge_negative_power<Traits>` | `core/simplifier/simplifier_pow.h` |
+| `inv_of_inv`, `compose_negative_powers`, `merge_negative_power` of `tensor_rules` | `tensor/simplifier/tensor_function_rules.h` |
+
+Where each scalar function is defined is stated once, in
+`scalar/scalar_function_domains.h`: a table of the facts the argument of each
+function node needs. The inverse pairs take their facts from it, and
+`defined_everywhere(e)`, which answers `fact_defined`, walks an expression with
+it. A function without an entry, such as `tan`, is not known to be defined.
 
 A new widening rewrite adds a rule with its facts; a new kind of precondition
 adds a fact type and one traits query.
@@ -89,7 +106,10 @@ adds a fact type and one traits query.
 - A symbolic exponent counts as nonnegative when powers of one base merge:
   `x^y * x^z -> x^(y+z)` and `x^y * x^(-y) -> 1` do not ask for a fact,
   although they add `x = 0` where `y` or `z` is negative.
-- Sums and products still drop an operand that is undefined somewhere:
-  `e - e -> 0` and `0 * e -> 0`.
+- Some folds still drop an operand that is undefined somewhere: `e - e -> 0`,
+  `0 * e -> 0`, `pow(e, 0) -> 1`, `pow(1, e) -> 1` (scalar and
+  tensor-to-scalar), `if_then_else(c, a, a) -> a`, and `exp(a) * exp(-a) -> 1`.
+- The scalar evaluator computes `pow(0, -1)` as `inf` and `pow(inf, -1)` as
+  `0`, so the kept `pow(pow(x,-1),-1)` evaluates to `0` at `x = 0`.
 - The evaluators decide what a piecewise node returns for an undefined
   operand; this page is about construction only.

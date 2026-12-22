@@ -4,6 +4,7 @@
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/scalar_number.h>
 
+#include <array>
 #include <concepts>
 #include <optional>
 #include <utility>
@@ -23,6 +24,26 @@ struct fact_positive {
   template <typename Traits>
   static bool known(typename Traits::expr_holder_t const &e) {
     return Traits::positive(e);
+  }
+};
+
+struct fact_negative {
+  static bool admits(scalar_number const &v) {
+    return numeric_less(v, scalar_number{0});
+  }
+  template <typename Traits>
+  static bool known(typename Traits::expr_holder_t const &e) {
+    return Traits::negative(e);
+  }
+};
+
+struct fact_nonnegative {
+  static bool admits(scalar_number const &v) {
+    return !numeric_less(v, scalar_number{0});
+  }
+  template <typename Traits>
+  static bool known(typename Traits::expr_holder_t const &e) {
+    return Traits::nonnegative(e);
   }
 };
 
@@ -70,7 +91,7 @@ bool fact_holds(typename Traits::expr_holder_t const &e) {
   return Fact::template known<Traits>(e);
 }
 
-// The facts a rule needs of the operand it guards; none for a rewrite that
+// The facts a rule needs of each operand it guards; none for a rewrite that
 // keeps the domain.
 template <typename... Facts> struct needs {
   static constexpr bool none = sizeof...(Facts) == 0;
@@ -86,53 +107,63 @@ template <typename... Facts> struct needs {
   }
 };
 
-// What a rule found: the operand its facts are asked of, and the result.
-template <typename Traits> struct rule_match {
-  typename Traits::expr_holder_t guarded;
+// The operands a rule asks its facts of: one or two, an invalid slot is unused.
+template <typename Traits> struct rule_guard {
+  std::array<typename Traits::expr_holder_t, 2> guarded;
+};
+
+// What a rewriting rule found: the guarded operands and the result.
+template <typename Traits> struct rule_match : rule_guard<Traits> {
   typename Traits::expr_holder_t result;
 };
 
-// A rule states its facts as a type and matches on structure alone.
-template <typename Rule, typename Traits>
-concept fact_guarded_rule = requires(typename Traits::expr_holder_t const &e) {
+// A rule states its facts as a type and matches on structure alone. match
+// gives a rule_match, or a rule_guard when the caller builds the result.
+template <typename Rule, typename Traits, typename... Args>
+concept fact_guarded_rule = requires(Args const &...args) {
   typename Rule::facts;
-  { Rule::match(e) } -> std::same_as<std::optional<rule_match<Traits>>>;
+  { *Rule::match(args...) } -> std::convertible_to<rule_guard<Traits> const &>;
 };
 
-// The result of a rule, if it matches and its facts hold.
 template <typename Rule, typename Traits>
-requires fact_guarded_rule<Rule, Traits>
-std::optional<typename Traits::expr_holder_t>
-apply_rule(typename Traits::expr_holder_t const &e) {
-  auto m = Rule::match(e);
-  if (!m || !Rule::facts::template hold<Traits>(m->guarded))
+bool facts_hold(rule_guard<Traits> const &g) {
+  for (auto const &e : g.guarded)
+    if (e.is_valid() && !Rule::facts::template hold<Traits>(e))
+      return false;
+  return true;
+}
+
+// The result of a rule, if it matches and its facts hold.
+template <typename Rule, typename Traits, typename... Args>
+requires fact_guarded_rule<Rule, Traits, Args...>
+std::optional<typename Traits::expr_holder_t> apply_rule(Args const &...args) {
+  auto m = Rule::match(args...);
+  if (!m || !facts_hold<Rule, Traits>(*m))
     return std::nullopt;
   return std::move(m->result);
 }
 
-// f(g(x)) -> x for a node g of type Inner; the facts make g(x) defined.
-template <typename Traits, typename Inner, typename... Facts>
+// False only when the rule matches and a fact is missing: the caller then
+// keeps the input.
+template <typename Rule, typename Traits, typename... Args>
+requires fact_guarded_rule<Rule, Traits, Args...>
+bool rule_permits(Args const &...args) {
+  auto const m = Rule::match(args...);
+  return !m || facts_hold<Rule, Traits>(*m);
+}
+
+// f(g(x)) -> x for a node g of type Inner; Needs makes g(x) defined.
+template <typename Traits, typename Inner, typename Needs = needs<>>
 struct inverse_pair_rule {
-  using facts = needs<Facts...>;
+  using facts = Needs;
 
   static std::optional<rule_match<Traits>>
   match(typename Traits::expr_holder_t const &e) {
     if (!is_same<Inner>(e))
       return std::nullopt;
     auto const &x = e.template get<Inner>().expr();
-    return rule_match<Traits>{x, x};
+    return rule_match<Traits>{{{{x}}}, x};
   }
-};
-
-// (x^a)^n -> x^(a*n) with a < 0 and n < 0: the input is undefined at x = 0.
-struct compose_negative_powers {
-  using facts = needs<fact_nonzero>;
-};
-
-// x^a * x^b -> x^(a+b) with an exponent < 0 and a+b >= 0: the input is
-// undefined at x = 0. x/x -> 1 is the case a+b = 0.
-struct merge_negative_power {
-  using facts = needs<fact_nonzero>;
 };
 
 } // namespace numsim::cas::detail

@@ -32,8 +32,12 @@ bool domain_traits<scalar_expression>::positive(expr_holder_t const &e) {
   return is_positive(e);
 }
 
+bool domain_traits<scalar_expression>::negative(expr_holder_t const &e) {
+  return is_negative(e);
+}
+
 bool domain_traits<scalar_expression>::defined(expr_holder_t const &e) {
-  return scalar_rules::defined_everywhere(e);
+  return defined_everywhere(e);
 }
 
 bool domain_traits<scalar_expression>::nonzero(expr_holder_t const &e) {

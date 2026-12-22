@@ -35,6 +35,7 @@ template <> struct domain_traits<scalar_expression> {
   // Sign facts of an expression, from its assumptions.
   static bool nonnegative(expr_holder_t const &base);
   static bool positive(expr_holder_t const &e);
+  static bool negative(expr_holder_t const &e);
   static bool nonzero(expr_holder_t const &e);
 
   // Whether an expression has a value at every point of its symbols.

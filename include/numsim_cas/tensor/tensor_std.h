@@ -9,6 +9,7 @@
 #include <numsim_cas/scalar/scalar_zero.h>
 #include <numsim_cas/tensor/identity_tensor.h>
 #include <numsim_cas/tensor/levi_civita_tensor.h>
+#include <numsim_cas/tensor/simplifier/tensor_function_rules.h>
 #include <numsim_cas/tensor/tensor_expression.h>
 #include <numsim_cas/tensor/tensor_if_then_else_scalar.h>
 #include <numsim_cas/tensor/tensor_if_then_else_t2s.h>
@@ -73,7 +74,11 @@ template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
   // tensor_simplifier_mul.cpp.
   if (is_same<tensor_pow>(expr_lhs) && !is_constant_one(expr_rhs)) {
     auto const &inner = expr_lhs.template get<tensor_pow>();
-    if (try_int_constant(inner.expr_rhs()) && try_int_constant(expr_rhs))
+    auto const a = try_int_constant(inner.expr_rhs());
+    auto const n = try_int_constant(expr_rhs);
+    if (a && n &&
+        detail::rule_permits<tensor_rules::compose_negative_powers,
+                             tensor_rules::traits>(inner.expr_lhs(), *a, *n))
       return pow(inner.expr_lhs(), inner.expr_rhs() * expr_rhs);
     return make_expression<tensor_pow>(std::forward<ExprLHS>(expr_lhs),
                                        std::forward<ExprRHS>(expr_rhs));

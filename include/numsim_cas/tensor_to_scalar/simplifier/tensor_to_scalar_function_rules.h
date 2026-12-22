@@ -19,7 +19,7 @@ using t2s_holder = expression_holder<tensor_to_scalar_expression>;
 template <typename Inner, typename... Facts>
 using inverse_pair =
     detail::inverse_pair_rule<domain_traits<tensor_to_scalar_expression>, Inner,
-                              Facts...>;
+                              detail::needs<Facts...>>;
 using exp_of_log = inverse_pair<tensor_to_scalar_log, detail::fact_positive>;
 using log_of_exp = inverse_pair<tensor_to_scalar_exp>;
 

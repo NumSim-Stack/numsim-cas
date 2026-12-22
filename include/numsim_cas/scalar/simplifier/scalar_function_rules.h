@@ -6,6 +6,7 @@
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/simplifier/rule_facts.h>
 #include <numsim_cas/scalar/scalar_expression.h>
+#include <numsim_cas/scalar/scalar_function_domains.h>
 
 // Fold rules for the scalar unary functions; nullopt means the rule does not
 // fire. Bodies live in the .cpp, where the operators they call resolve.
@@ -14,20 +15,32 @@ namespace numsim::cas::scalar_rules {
 
 using holder = expression_holder<scalar_expression>;
 
-// The inverse pairs, each with the facts that make its inner function
-// defined: f(g(x)) → x fires only when they hold for x.
-template <typename Inner, typename... Facts>
-using inverse_pair = detail::inverse_pair_rule<domain_traits<scalar_expression>,
-                                               Inner, Facts...>;
-using sin_of_asin = inverse_pair<scalar_asin, detail::fact_unit_interval>;
-using cos_of_acos = inverse_pair<scalar_acos, detail::fact_unit_interval>;
+using traits = domain_traits<scalar_expression>;
+
+// The inverse pairs: f(g(x)) → x fires only when x has the facts the domain
+// table states for the argument of g.
+template <typename Inner>
+using inverse_pair =
+    detail::inverse_pair_rule<traits, Inner, scalar_argument_facts<Inner>>;
+using sin_of_asin = inverse_pair<scalar_asin>;
+using cos_of_acos = inverse_pair<scalar_acos>;
 using tan_of_atan = inverse_pair<scalar_atan>;
-using exp_of_log = inverse_pair<scalar_log, detail::fact_positive>;
+using exp_of_log = inverse_pair<scalar_log>;
 using log_of_exp = inverse_pair<scalar_exp>;
 
-// Whether e has a value at every point: a fold that drops e needs it, as
-// sign(e) → 1 or a comparison decided by the signs of its operands.
-bool defined_everywhere(holder const &e);
+// 1 or -1 as sign() gives it.
+holder signed_unit(int sign);
+
+// sign(e) → Value for an e of that sign; e is dropped, so it must be defined.
+template <typename Sign, int Value> struct sign_of_signed {
+  using facts = detail::needs<Sign, detail::fact_defined>;
+
+  static std::optional<detail::rule_match<traits>> match(holder const &e) {
+    return detail::rule_match<traits>{{{{e}}}, signed_unit(Value)};
+  }
+};
+using sign_of_positive = sign_of_signed<detail::fact_positive, 1>;
+using sign_of_negative = sign_of_signed<detail::fact_negative, -1>;
 
 // f(0) = value for a function with that value at a zero of any kind; the
 // result has the argument's number kind (a double 0 gives a double).
