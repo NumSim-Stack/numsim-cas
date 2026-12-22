@@ -51,7 +51,7 @@ public:
   }
 
   ValueType apply(t2s_holder_t const &expr) {
-    require_valid(expr, "tensor_to_scalar_evaluator::apply");
+    require_valid("tensor_to_scalar_evaluator::apply", expr);
     expr.template get<tensor_to_scalar_visitable_t>().accept(*this);
     return m_result;
   }

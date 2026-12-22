@@ -38,9 +38,7 @@ struct substitute_fn {
                          expression_holder<TargetBase> const &,
                          expression_holder<TargetBase> const &>
   {
-    require_valid(expr, "substitute");
-    require_valid(old_val, "substitute");
-    require_valid(new_val, "substitute");
+    require_valid("substitute", expr, old_val, new_val);
     return tag_invoke(*this, std::type_identity<ExprBase>{},
                       std::type_identity<TargetBase>{}, expr, old_val, new_val);
   }

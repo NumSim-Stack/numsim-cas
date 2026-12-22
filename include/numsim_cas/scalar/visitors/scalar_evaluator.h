@@ -34,7 +34,7 @@ public:
   scalar_evaluator &operator=(scalar_evaluator const &) = delete;
 
   ValueType apply(expr_holder_t const &expr) {
-    require_valid(expr, "scalar_evaluator::apply");
+    require_valid("scalar_evaluator::apply", expr);
     base::m_current_expr = base::to_base_holder(expr);
     expr.template get<scalar_visitable_t>().accept(*this);
     return m_result;

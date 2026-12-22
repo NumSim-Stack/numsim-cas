@@ -58,7 +58,7 @@ public:
   }
 
   data_ptr apply(expr_holder_t const &expr) {
-    require_valid(expr, "tensor_evaluator::apply");
+    require_valid("tensor_evaluator::apply", expr);
     m_current_expr = to_base_holder(expr);
     expr.template get<tensor_visitable_t>().accept(*this);
     return std::move(m_result);
