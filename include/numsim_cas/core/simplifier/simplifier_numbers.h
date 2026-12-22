@@ -16,6 +16,18 @@ bool is_zero_number(typename Traits::expr_holder_t const &e) {
          (v && *v == scalar_number{0});
 }
 
+// The value v of a function whose argument is a zero of any kind, as a number
+// of the argument's kind (an exact 0 gives an exact v, a double 0 a double).
+template <typename Traits>
+std::optional<typename Traits::expr_holder_t>
+fold_function_at_zero(typename Traits::expr_holder_t const &e, int v) {
+  auto const a = Traits::try_numeric(e);
+  if (!a || *a != scalar_number{0})
+    return std::nullopt;
+  return Traits::make_constant(is_exact(*a) ? scalar_number{v}
+                                            : scalar_number{double(v)});
+}
+
 // Whether a number acts as the identity or annihilator n at the merge step:
 // next to a non-number a 0 or 1 of any kind does; next to a number it can fold
 // into only an exact one does, so numbers keep their kind (a double stays a

@@ -28,6 +28,12 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
   static expr_holder_t zero(expr_holder_t const &) { return zero(); }
   static expr_holder_t one() { return make_expression<tensor_to_scalar_one>(); }
 
+  // A base whose sign tags make it nonnegative.
+  static bool nonnegative(expr_holder_t const &base);
+
+  // b/b stays: it is undefined where b is zero.
+  static constexpr bool powers_cancel = false;
+
   static std::optional<scalar_number> try_numeric(expr_holder_t const &expr) {
     if (!expr.is_valid())
       return std::nullopt;

@@ -54,17 +54,8 @@ template <scalar_expr_holder L, scalar_expr_holder R>
   assert(expr_rhs.is_valid());
   assert(expr_lhs.is_valid());
 
-  if (is_constant_one(expr_lhs)) {
-    return get_scalar_one();
-  }
-
-  if (is_constant_zero(expr_rhs))
-    return get_scalar_one();
-
-  if (is_constant_one(expr_rhs))
-    return std::forward<L>(expr_lhs);
-
-  // Constant folding: pow(numeric, numeric) → numeric
+  // Constant folding: pow(numeric, numeric) → numeric. It runs before the
+  // identities so that a double operand gives a double result.
   {
     auto lhs_val = detail::try_extract_scalar_number(expr_lhs);
     auto rhs_val = detail::try_extract_scalar_number(expr_rhs);
@@ -76,6 +67,16 @@ template <scalar_expr_holder L, scalar_expr_holder R>
                                   *result);
     }
   }
+
+  if (is_constant_one(expr_lhs)) {
+    return get_scalar_one();
+  }
+
+  if (is_constant_zero(expr_rhs))
+    return get_scalar_one();
+
+  if (is_constant_one(expr_rhs))
+    return std::forward<L>(expr_lhs);
 
   // #310 — positivity inferred lazily on query, not propagated here.
   return binary_scalar_pow_simplify(std::forward<L>(expr_lhs),
@@ -487,8 +488,8 @@ template <scalar_expr_holder E> [[nodiscard]] auto log10(E &&e) {
 
 template <scalar_expr_holder E> [[nodiscard]] auto sinh(E const &e) {
   using holder = expression_holder<scalar_expression>;
-  if (is_same<scalar_zero>(e))
-    return holder{get_scalar_zero()};
+  if (auto r = scalar_rules::try_value_at_zero(e, 0))
+    return holder{*r};
   // sinh(-x) = -sinh(x)
   if (is_same<scalar_negative>(e))
     return holder{-sinh(e.template get<scalar_negative>().expr())};
@@ -497,8 +498,8 @@ template <scalar_expr_holder E> [[nodiscard]] auto sinh(E const &e) {
 
 template <scalar_expr_holder E> [[nodiscard]] auto cosh(E const &e) {
   using holder = expression_holder<scalar_expression>;
-  if (is_same<scalar_zero>(e))
-    return holder{get_scalar_one()};
+  if (auto r = scalar_rules::try_value_at_zero(e, 1))
+    return holder{*r};
   // cosh(-x) = cosh(x)
   if (is_same<scalar_negative>(e))
     return holder{cosh(e.template get<scalar_negative>().expr())};
@@ -507,8 +508,8 @@ template <scalar_expr_holder E> [[nodiscard]] auto cosh(E const &e) {
 
 template <scalar_expr_holder E> [[nodiscard]] auto tanh(E const &e) {
   using holder = expression_holder<scalar_expression>;
-  if (is_same<scalar_zero>(e))
-    return holder{get_scalar_zero()};
+  if (auto r = scalar_rules::try_value_at_zero(e, 0))
+    return holder{*r};
   // tanh(-x) = -tanh(x)
   if (is_same<scalar_negative>(e))
     return holder{-tanh(e.template get<scalar_negative>().expr())};
@@ -516,8 +517,8 @@ template <scalar_expr_holder E> [[nodiscard]] auto tanh(E const &e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto asinh(E const &e) {
-  if (is_same<scalar_zero>(e))
-    return get_scalar_zero();
+  if (auto r = scalar_rules::try_value_at_zero(e, 0))
+    return *r;
   expression_holder<scalar_expression> one = get_scalar_one();
   return log(e + sqrt(pow(e, 2) + std::move(one)));
 }
@@ -531,8 +532,8 @@ template <scalar_expr_holder E> [[nodiscard]] auto acosh(E const &e) {
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto atanh(E const &e) {
-  if (is_same<scalar_zero>(e))
-    return get_scalar_zero();
+  if (auto r = scalar_rules::try_value_at_zero(e, 0))
+    return *r;
   // The C++ standard does not specify evaluation order of operator/'s
   // operands. Build numerator and denominator as separate named statements
   // so the moves are unambiguously ordered before the division consumes
