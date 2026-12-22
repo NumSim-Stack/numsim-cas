@@ -47,6 +47,14 @@ public:
         return merged;
       }
 
+      // x + (-(y+z)) is x - (y+z), which flips the sum's terms
+      if (auto inner = negated_sum(m_rhs); inner.is_valid()) {
+        return m_lhs - inner;
+      }
+      if (auto inner = negated_sum(m_lhs); inner.is_valid()) {
+        return m_rhs - inner;
+      }
+
       // Same expression: expr + expr → 2*expr
       if (m_lhs == m_rhs) {
         auto mul_expr{make_expression<mul_type>()};
@@ -78,6 +86,18 @@ public:
 
   static bool is_numeric_expr(expr_holder_t const &expr) {
     return Traits::try_numeric(expr).has_value();
+  }
+
+  // The sum inside -(sum), else an invalid holder.
+  static expr_holder_t negated_sum(expr_holder_t const &expr) {
+    using negative_type = typename Traits::negative_type;
+    if (is_same<negative_type>(expr)) {
+      auto const &inner{expr.template get<negative_type>().expr()};
+      if (is_same<typename Traits::add_type>(inner)) {
+        return inner;
+      }
+    }
+    return expr_holder_t{};
   }
 
   // (c1*T)+(c2*T) with equal children → (c1+c2)*T; also T+(c*T) → (1+c)*T.

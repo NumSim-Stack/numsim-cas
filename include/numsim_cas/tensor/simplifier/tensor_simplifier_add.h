@@ -42,6 +42,13 @@ public:
         merged.is_valid()) {
       return merged;
     }
+    // A + (-(B+C)) is A - (B+C), which flips the sum's terms
+    if (auto inner = algo::negated_sum(algo::m_rhs); inner.is_valid()) {
+      return algo::m_lhs - inner;
+    }
+    if (auto inner = algo::negated_sum(algo::m_lhs); inner.is_valid()) {
+      return algo::m_rhs - inner;
+    }
     auto add_new{make_expression<tensor_add>(algo::m_lhs.get().dim(),
                                              algo::m_rhs.get().rank())};
     auto &add{add_new.template get<tensor_add>()};
