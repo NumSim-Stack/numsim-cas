@@ -98,6 +98,9 @@ public:
 /// scalar domain. It changes with symbol names and node hashes.
 class hash_term_order final : public print_order {
 public:
+  using print_order::sort_factors;
+  using print_order::sort_terms;
+
   [[nodiscard]] bool
   less(expression_holder<scalar_expression> const &lhs,
        expression_holder<scalar_expression> const &rhs) const override;
