@@ -1,6 +1,7 @@
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/core/simplifier/simplifier_common.h>
 #include <numsim_cas/scalar/scalar_operators.h>
+#include <numsim_cas/tensor_to_scalar/simplifier/tensor_to_scalar_simplifier_add.h>
 #include <numsim_cas/tensor_to_scalar/simplifier/tensor_to_scalar_simplifier_sub.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_scalar_wrapper.h>
@@ -152,6 +153,17 @@ sub_base::expr_holder_t sub_base::dispatch(tensor_to_scalar_mul const &) {
   auto &_rhs{m_rhs.template get<tensor_to_scalar_visitable_t>()};
   n_ary_mul_sub visitor(std::move(m_lhs), std::move(m_rhs));
   return _rhs.accept(visitor);
+}
+
+expression_holder<tensor_to_scalar_expression>
+subtract(expression_holder<tensor_to_scalar_expression> lhs,
+         expression_holder<tensor_to_scalar_expression> rhs) {
+  using traits = domain_traits<tensor_to_scalar_expression>;
+  if (auto folded = detail::fold_numbers_sub<traits>(lhs, rhs))
+    return std::move(*folded);
+  auto &_lhs{lhs.template get<tensor_to_scalar_visitable_t>()};
+  sub_base visitor(std::move(lhs), std::move(rhs));
+  return sum_normal_form(_lhs.accept(visitor));
 }
 
 } // namespace simplifier

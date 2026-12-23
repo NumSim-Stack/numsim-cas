@@ -264,7 +264,8 @@ public:
     return base::get_default();
   }
 
-  // constant + (coeff + x)
+  // constant + (coeff + x); a symbolic constant (t2s) is a term of the sum,
+  // so the sum goes left as for any other term
   expr_holder_t dispatch([[maybe_unused]]
                          typename Traits::add_type const &rhs) {
     auto lhs_val = Traits::try_numeric(base::m_lhs);
@@ -272,7 +273,7 @@ public:
       return fold_constant_into_add_coeff<Traits>(
           make_expression<typename Traits::add_type>(rhs), *lhs_val);
     }
-    return base::get_default();
+    return base::m_rhs + base::m_lhs;
   }
 
   // constant + 1

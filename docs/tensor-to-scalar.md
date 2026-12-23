@@ -187,6 +187,11 @@ coefficient (`w(2*x)*tr(A) = 2*w(x)*tr(A)`), a negative coefficient is a
 negation of the product with a positive one (`(-1)*tr(A) = -tr(A)`), and a
 product of wrapped scalars alone is one wrapped scalar.
 
+A sum has one form too, built by `+` or by `-`: its coefficient is a number,
+its wrapped scalars are one wrapped scalar term, and the number of a wrapped
+scalar sum joins the coefficient (`w(x+1) + tr(A) = 1 + w(x) + tr(A)`). A sum
+of wrapped scalars alone is one wrapped scalar (`1 + w(x) = w(1+x)`).
+
 ### Pow Simplifier
 
 | LHS Type | Key Simplification |
