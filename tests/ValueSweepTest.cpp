@@ -89,10 +89,13 @@ sweep_options &options() {
 
 // The classes of widening, read off the shadow that every domain shares.
 widening_classes const &widening() {
-  static const recipe_facts facts{make_shadow_operations(),
-                                  make_plain_operations(),
-                                  make_sample_points(),
-                                  {"asin", "atan", "sin", "tan"}};
+  static const recipe_facts facts{
+      make_shadow_operations(),
+      make_plain_operations(),
+      make_sample_points(),
+      {"asin", "atan", "sin", "tan"},
+      std::make_unique<built_identity>(make_library_leaves(),
+                                       make_library_operations())};
   static const widening_classes classes{facts};
   return classes;
 }
@@ -195,9 +198,9 @@ long symbol_count(std::string const &text) {
   return count;
 }
 
-// Reading back collected like terms that the built expression holds apart:
-// x-2*x-y is read back as -(x+y).
-bool like_terms_apart(failure const &f) {
+// Reading back collected like factors that the built expression holds apart:
+// x/y*x is read back as pow(x,2)/y.
+bool like_factors_apart(failure const &f) {
   auto const trip = round_trip::of(f);
   return trip && symbol_count(trip->read) < symbol_count(trip->built);
 }
@@ -233,40 +236,42 @@ void add_form_gaps(budget_table &t) {
     long p649, p662, p647, p661, p554, e649, e662, e647, e661, e500, e554;
     // Double bases under rational exponents (print).
     long p_power;
-    // Like terms held apart, by print and by ==.
-    long p603, e603;
+    // Like factors held apart, by print and by ==.
+    long p664, e664;
   };
-  for (auto const &c : {counts{sorts::scalar, 0, 30, 0, 0, 50, 132, 16, 0, 0,
-                               26, 42, 135, 3, 0, 4, 2},
-                        counts{sorts::t2s, 0, 58, 0, 162, 2, 9, 39, 0, 162, 1,
-                               7, 49, 70, 1, 3, 3},
-                        counts{sorts::tensor, 0, 564, 1627, 407, 0, 3, 3, 1627,
-                               407, 0, 1, 5, 3, 0, 14, 14}}) {
+  // A gap without a budget is left out.
+  auto const allow = [&](std::string const &domain, std::string const &property,
+                         known_gap gap) {
+    if (gap.allowed > 0)
+      t.allow(domain, property, std::move(gap));
+  };
+  for (auto const &c : {counts{sorts::scalar, 0, 30, 0, 0, 50, 132, 17, 0, 0,
+                               26, 42, 133, 4, 0, 0, 0},
+                        counts{sorts::t2s, 0, 41, 0, 162, 2, 9, 27, 0, 162, 1,
+                               6, 34, 51, 1, 3, 3},
+                        counts{sorts::tensor, 0, 560, 1627, 407, 0, 3, 3, 1627,
+                               407, 0, 1, 5, 3, 0, 0, 0}}) {
     // No entry where nothing is known: a failure there is not allowed on
     // any seed.
     for (auto const *form : {"order_independent", "grouping_independent"})
       t.allow(c.domain, form, {"#563", non_finite_constant, 0});
-    if (c.order > 0)
-      t.allow(c.domain, "order_independent", {"#554", any, c.order});
-    if (c.grouping > 0)
-      t.allow(c.domain, "grouping_independent",
-              {c.domain == sorts::scalar ? "#663" : "#664", any, c.grouping});
-    t.allow(c.domain, print, {"#649", parser_reads_no_tensor_product, c.p649});
-    t.allow(c.domain, print, {"#662", zero_is_not_read_back, c.p662});
-    t.allow(c.domain, print, {"#647", nested_power, c.p647});
-    t.allow(c.domain, print, {"#661", zero_base_or_divisor, c.p661});
-    t.allow(c.domain, print, {"#500", double_base_power, c.p_power});
-    // Terms of a sum (#603) or, in the t2s domain, factors of a product.
-    auto const *apart = c.domain == sorts::t2s ? "#664" : "#603";
-    t.allow(c.domain, print, {apart, like_terms_apart, c.p603});
-    t.allow(c.domain, print, {"#554", any, c.p554});
-    t.allow(c.domain, equal, {"#649", parser_reads_no_tensor_product, c.e649});
-    t.allow(c.domain, equal, {"#662", zero_is_not_read_back, c.e662});
-    t.allow(c.domain, equal, {"#500", has_double_leaf, c.e500});
-    t.allow(c.domain, equal, {"#647", nested_power, c.e647});
-    t.allow(c.domain, equal, {"#661", zero_base_or_divisor, c.e661});
-    t.allow(c.domain, equal, {apart, like_terms_apart, c.e603});
-    t.allow(c.domain, equal, {"#554", any, c.e554});
+    allow(c.domain, "order_independent", {"#554", any, c.order});
+    allow(c.domain, "grouping_independent",
+          {c.domain == sorts::scalar ? "#663" : "#664", any, c.grouping});
+    allow(c.domain, print, {"#649", parser_reads_no_tensor_product, c.p649});
+    allow(c.domain, print, {"#662", zero_is_not_read_back, c.p662});
+    allow(c.domain, print, {"#647", nested_power, c.p647});
+    allow(c.domain, print, {"#661", zero_base_or_divisor, c.p661});
+    allow(c.domain, print, {"#500", double_base_power, c.p_power});
+    allow(c.domain, print, {"#664", like_factors_apart, c.p664});
+    allow(c.domain, print, {"#554", any, c.p554});
+    allow(c.domain, equal, {"#649", parser_reads_no_tensor_product, c.e649});
+    allow(c.domain, equal, {"#662", zero_is_not_read_back, c.e662});
+    allow(c.domain, equal, {"#500", has_double_leaf, c.e500});
+    allow(c.domain, equal, {"#647", nested_power, c.e647});
+    allow(c.domain, equal, {"#661", zero_base_or_divisor, c.e661});
+    allow(c.domain, equal, {"#664", like_factors_apart, c.e664});
+    allow(c.domain, equal, {"#554", any, c.e554});
   }
 }
 
@@ -277,19 +282,6 @@ budget_table const &budgets() {
     allow_widening(t, sorts::scalar, {43, 366, 623, 0});
     allow_widening(t, sorts::t2s, {1, 16, 14, 0});
     allow_widening(t, sorts::tensor, {1, 2, 18, 0});
-    t.allow(sorts::scalar, "derivative_agrees",
-            {"#654",
-             [](failure const &f) {
-               return f.detail.find(" is not finite at point ") !=
-                          std::string::npos &&
-                      std::ranges::any_of(std::array{"log(0)", "log(0.0)",
-                                                     "pow(0,", "pow(0.0,"},
-                                          [&](char const *zero) {
-                                            return f.detail.find(zero) !=
-                                                   std::string::npos;
-                                          });
-             },
-             54});
     add_form_gaps(t);
     return t;
   }();
@@ -640,7 +632,13 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
   // drops both.
   r const one_over_zero{"neg", {r{"div", {r{"-1", {}}, real_zero}}}};
   EXPECT_TRUE(w.dropped_operand()(at_first_point(
-      {"sub", {one_over_zero, r{"pow", {zero, r{"k-1", {}}}}}}, 0)));
+      {"sub", {one_over_zero, r{"pow", {real_zero, r{"k-1", {}}}}}}, 0)));
+  // Two infinities the library does not build to one term stay two
+  // operands: a difference of them that came out as 0 is no known fold.
+  EXPECT_FALSE(w.dropped_operand()(at_first_point(
+      {"sub", {r{"div", {two, zero}}, r{"pow", {zero, r{"k-2", {}}}}}}, 0)));
+  EXPECT_FALSE(w.dropped_operand()(at_first_point(
+      {"add", {r{"div", {r{"1/2", {}}, zero}}, r{"log", {zero}}}}, 0)));
 
   r const huge{"pow", {r{"pow", {r{"3", {}}, r{"k4", {}}}}, r{"k2", {}}}};
   EXPECT_TRUE(w.overflowing_power()(at_first_point({"pow", {x, huge}}, 0)));
@@ -707,6 +705,19 @@ TEST(ValueSweep, AFoldedPoleIsInNoGap) {
   });
   EXPECT_GT(power.caused, 0);
   EXPECT_LT(4 * power.excused, power.caused);
+  // A rule that agrees with the IEEE limit at the pole, exp(log(e)) -> e
+  // with e = 0, cannot be told from evaluation: all of it lands in a gap,
+  // so only the budget of the fixed seed sees such a rule.
+  auto const inverse = widenings_caused_by([](library_operations &t) {
+    t.define<S>("exp", [](S const &a) -> S {
+      return is_same<scalar_log>(a) ? a.get<scalar_log>().expr() : exp(a);
+    });
+  });
+  EXPECT_GT(inverse.caused, 0);
+  EXPECT_EQ(inverse.excused, inverse.caused);
+  std::cout << "[ sweep    ] limit-matching rule: " << inverse.excused << " of "
+            << inverse.caused
+            << " widenings of exp(log(e)) -> e are in a known gap\n";
   std::cout << "[ sweep    ] folded pole: " << quotient.excused << " of "
             << quotient.caused << " widenings of e/0 -> 0 and " << power.excused
             << " of " << power.caused

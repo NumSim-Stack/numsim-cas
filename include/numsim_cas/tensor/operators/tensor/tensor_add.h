@@ -7,6 +7,8 @@
 
 namespace numsim::cas {
 
+template <> inline constexpr bool is_sum_node_v<tensor_add> = true;
+
 class tensor_add final : public n_ary_tree<tensor_node_base_t<tensor_add>> {
 public:
   using base = n_ary_tree<tensor_node_base_t<tensor_add>>;

@@ -83,8 +83,12 @@ TEST(PortableHash, IndexAndConstantTensorHashesArePinned) {
   auto [A, B] =
       make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
                            std::tuple{"B", std::size_t{3}, std::size_t{2}});
-  EXPECT_EQ(inner_product(A, sequence{2}, B, sequence{1}).get().hash_value(),
-            45376978691489150u);
+  // the node itself: inner_product() builds this contraction as A*B
+  EXPECT_EQ(
+      make_expression<inner_product_wrapper>(A, sequence{2}, B, sequence{1})
+          .get()
+          .hash_value(),
+      45376978691489150u);
   EXPECT_EQ(permute_indices(A, sequence{2, 1}).get().hash_value(),
             717112882549184u);
   EXPECT_EQ(P_sym(3).get().hash_value(), 46082570984818765u);
@@ -99,10 +103,12 @@ TEST(PortableHash, NodeIdsArePinned) {
   EXPECT_EQ(scalar::get_id(), 0u);
   EXPECT_EQ(scalar_sin::get_id(), 8u);
   EXPECT_EQ(scalar_tanh::get_id(), 31u);
+  EXPECT_EQ(scalar_asinh::get_id(), 32u);
   EXPECT_EQ(tensor_add::get_id(), 1u);
   EXPECT_EQ(tensor_if_then_else_t2s::get_id(), 20u);
   EXPECT_EQ(tensor_trace::get_id(), 0u);
   EXPECT_EQ(tensor_to_scalar_if_then_else::get_id(), 17u);
+  EXPECT_EQ(tensor_to_scalar_asinh::get_id(), 18u);
 }
 
 } // namespace numsim::cas

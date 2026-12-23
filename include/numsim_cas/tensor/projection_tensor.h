@@ -54,9 +54,17 @@ public:
   // UB.
   void clear_space() noexcept override {}
 
+  // Hash first, then the fields == compares. No colliding pair is known; the
+  // tie-break keeps map keys sound if one appears.
   friend bool operator<(tensor_projector const &lhs,
                         tensor_projector const &rhs) {
-    return lhs.hash_value() < rhs.hash_value();
+    if (lhs.hash_value() != rhs.hash_value())
+      return lhs.hash_value() < rhs.hash_value();
+    if (lhs.dim() != rhs.dim())
+      return lhs.dim() < rhs.dim();
+    if (lhs.r_ != rhs.r_)
+      return lhs.r_ < rhs.r_;
+    return space_less(lhs.space(), rhs.space());
   }
 
   friend bool operator>(tensor_projector const &lhs,
@@ -66,7 +74,8 @@ public:
 
   friend bool operator==(tensor_projector const &lhs,
                          tensor_projector const &rhs) {
-    return lhs.hash_value() == rhs.hash_value();
+    return lhs.dim() == rhs.dim() && lhs.r_ == rhs.r_ &&
+           lhs.space() == rhs.space();
   }
 
   friend bool operator!=(tensor_projector const &lhs,
@@ -79,29 +88,7 @@ public:
     hash_combine(base::m_hash_value, base::get_id());
     hash_combine(base::m_hash_value, this->dim());
     hash_combine(base::m_hash_value, r_);
-    auto const &sp = this->space();
-    hash_combine(base::m_hash_value, sp.perm.index());
-    hash_combine(base::m_hash_value, sp.trace.index());
-    std::visit(
-        [this](auto const &v) {
-          using T = std::decay_t<decltype(v)>;
-          if constexpr (std::is_same_v<T, Young>) {
-            for (auto const &block : v.blocks)
-              hash_combine(base::m_hash_value, block);
-          }
-        },
-        sp.perm);
-    std::visit(
-        [this](auto const &v) {
-          using T = std::decay_t<decltype(v)>;
-          if constexpr (std::is_same_v<T, PartialTraceTag>) {
-            for (auto const &[a, b] : v.pairs) {
-              hash_combine(base::m_hash_value, a);
-              hash_combine(base::m_hash_value, b);
-            }
-          }
-        },
-        sp.trace);
+    hash_space(base::m_hash_value, this->space());
   }
 
 private:

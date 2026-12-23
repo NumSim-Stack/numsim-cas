@@ -149,6 +149,10 @@ public:
     print_unary("sqrt", visitable);
   }
 
+  void operator()(tensor_to_scalar_asinh const &visitable) override {
+    print_unary("asinh", visitable);
+  }
+
   void operator()(tensor_to_scalar_add const &visitable) override {
     constexpr auto precedence{Precedence::Addition};
     const auto parent_precedence{m_parent_precedence};

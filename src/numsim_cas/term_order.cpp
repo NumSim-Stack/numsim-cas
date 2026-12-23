@@ -260,22 +260,9 @@ void append(node_view &w, Seq const &seq) {
     w.payload.push_back(static_cast<std::size_t>(i));
 }
 
-// A projector's space, as its hash reads it; blocks and pairs with their sizes.
+// A projector's space, as its hash reads it.
 void append(node_view &w, tensor_space const &sp) {
-  w.payload.push_back(sp.perm.index());
-  w.payload.push_back(sp.trace.index());
-  if (auto const *young = std::get_if<Young>(&sp.perm)) {
-    w.payload.push_back(young->blocks.size());
-    for (auto const &block : young->blocks)
-      append(w, block);
-  }
-  if (auto const *partial = std::get_if<PartialTraceTag>(&sp.trace)) {
-    w.payload.push_back(partial->pairs.size());
-    for (auto const &[a, b] : partial->pairs) {
-      w.payload.push_back(static_cast<std::size_t>(a));
-      w.payload.push_back(static_cast<std::size_t>(b));
-    }
-  }
+  walk_space(sp, [&w](std::size_t v) { w.payload.push_back(v); });
 }
 
 template <typename Node> void fill_header(node_view &w, Node const &v) {
