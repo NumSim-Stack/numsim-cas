@@ -504,7 +504,8 @@ $$
 Known limit: the derivative of the determinant is the cofactor matrix, which
 is finite for a singular $\mathbf{A}$.  The implemented form
 $\det(\mathbf{A})\,\mathbf{A}^{-\top}$ needs the inverse and evaluates to
-NaN there.
+NaN there. With `throw_on_undefined`, `tensor_evaluator` throws
+`evaluation_error` ("singular operand in inv") there.
 
 ### Inner product to scalar
 
