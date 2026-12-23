@@ -84,7 +84,14 @@ inline expression_holder<scalar_expression> tag_invoke(mul_fn, L &&lhs,
     return *split;
   // #310 — positivity is inferred lazily on query (shallow_inference_visitor
   // via is_positive/infer_assumptions), not propagated eagerly here.
-  return binary_scalar_mul_simplify(std::forward<L>(lhs), rhs);
+  // Only a non-const rvalue lhs may be consumed; mul_fn never passes one
+  // holder as an rvalue and as rhs (x *= x).
+  if constexpr (std::is_lvalue_reference_v<L> ||
+                std::is_const_v<std::remove_reference_t<L>>)
+    return binary_scalar_mul_simplify(expression_holder<scalar_expression>(lhs),
+                                      rhs);
+  else
+    return binary_scalar_mul_simplify(std::move(lhs), rhs);
 }
 
 template <class L, class R>

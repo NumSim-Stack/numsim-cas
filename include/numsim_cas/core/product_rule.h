@@ -2,6 +2,7 @@
 #define NUMSIM_CAS_CORE_PRODUCT_RULE_H
 
 #include <numsim_cas/basic_functions.h>
+#include <numsim_cas/core/simplifier/simplifier_product.h>
 
 #include <iterator>
 #include <type_traits>
@@ -10,12 +11,12 @@
 namespace numsim::cas::detail {
 
 // The product of the factors of `mul` other than the one at `skip`, without
-// the coefficient; invalid if there is none. A product in normal form stays
-// in normal form when a factor leaves it, so one copy and one erase build it.
+// the coefficient, in normal form; invalid if there is none. Its form can
+// differ from the same factors multiplied one by one where the merge of a
+// base's powers depends on their order (#683).
 template <typename Traits, typename Iterator>
 typename Traits::expr_holder_t
 product_without(typename Traits::mul_type const &mul, Iterator skip) {
-  using mul_type = typename Traits::mul_type;
   auto const &factors = mul.symbol_map();
   if (factors.size() == 1)
     return {};
@@ -23,11 +24,7 @@ product_without(typename Traits::mul_type const &mul, Iterator skip) {
     return (skip == factors.begin() ? std::next(factors.begin())
                                     : factors.begin())
         ->second;
-  auto rest = make_expression<mul_type>(mul);
-  auto &node = rest.template get<mul_type>();
-  node.erase_term(skip->first);
-  node.set_coeff({});
-  return rest;
+  return product_form<Traits>::without(mul, skip->first);
 }
 
 // sum_i d(f_i) * prod_{j != i} f_j over the factors of `mul`; the caller

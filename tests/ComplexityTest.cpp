@@ -1,7 +1,8 @@
 // Growth of building and differentiating n-ary nodes (#611), measured in heap
 // allocations rather than time so the result does not depend on the machine.
 // Doubling n doubles the work of a linear algorithm and quadruples that of a
-// quadratic one; each test allows a factor of 2.6.
+// quadratic one; each test allows a factor of 2.6. Not built against a
+// Windows DLL, whose allocations do not reach the replaced operator new.
 #include <gtest/gtest.h>
 #include <numsim_cas/numsim_cas.h>
 
@@ -13,6 +14,15 @@
 
 namespace {
 std::atomic<std::size_t> g_allocations{0};
+// When nonzero, the allocation with this number (counted from 1) fails.
+std::atomic<std::size_t> g_fail_in{0};
+
+bool fail_this_allocation() {
+  auto n = g_fail_in.load(std::memory_order_relaxed);
+  while (n != 0 && !g_fail_in.compare_exchange_weak(n, n - 1))
+    ;
+  return n == 1;
+}
 } // namespace
 
 // GCC inlines the replaced operator new into callers and then reports the
@@ -26,6 +36,8 @@ std::atomic<std::size_t> g_allocations{0};
 namespace {
 void *counted_allocation(std::size_t size) noexcept {
   g_allocations.fetch_add(1, std::memory_order_relaxed);
+  if (fail_this_allocation())
+    return nullptr;
   return std::malloc(size ? size : 1);
 }
 void *counted_allocation_or_throw(std::size_t size) {
@@ -117,7 +129,42 @@ TEST(Complexity, DerivativeOfAProductIsLinear) {
     EXPECT_EQ(d.get<scalar_mul>().size(), n - 1);
     return static_cast<double>(count);
   };
-  EXPECT_LT(cost(400) / cost(200), linear_growth);
+  auto const small = cost(200);
+  auto const large = cost(400);
+  EXPECT_LT(large / small, linear_growth);
+}
+
+// p *= f either completes or leaves p as it was, whichever allocation fails:
+// sin(z) is appended to p's node in place, pow(x, 2) goes through the
+// product form.
+TEST(AllocationFailure, ProductAppendLeavesTheProductUnchanged) {
+  auto [x, y, z] = make_scalar_variable("af_x", "af_y", "af_z");
+  for (auto const &factor : {sin(z), pow(x, 2)}) {
+    bool completed = false;
+    std::size_t failures = 0;
+    for (std::size_t k = 1; k < 10000 && !completed; ++k) {
+      holder p = make_scalar_constant(3) * x * y;
+      auto const before = p.get().hash_value();
+      auto const *node = p.data().get();
+      g_fail_in = k;
+      try {
+        p *= factor;
+        g_fail_in = 0;
+        completed = true;
+        EXPECT_EQ(p, make_scalar_constant(3) * x * y * factor);
+      } catch (std::bad_alloc const &) {
+        g_fail_in = 0;
+        ++failures;
+        ASSERT_TRUE(p.is_valid()) << "allocation " << k;
+        EXPECT_EQ(p.data().get(), node) << "allocation " << k;
+        EXPECT_EQ(p.get().hash_value(), before) << "allocation " << k;
+        EXPECT_EQ(p, make_scalar_constant(3) * x * y) << "allocation " << k;
+      }
+      g_fail_in = 0;
+    }
+    EXPECT_TRUE(completed);
+    EXPECT_GT(failures, 0u);
+  }
 }
 } // namespace numsim::cas
 

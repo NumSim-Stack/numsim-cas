@@ -114,6 +114,72 @@ TEST(NaryAppend, ProductRuleMatchesTheExpandedForm) {
   EXPECT_EQ(diff(x * y, x), y);
   EXPECT_EQ(diff(x * sin(x) * y, x), y * sin(x) + x * y * cos(x));
   EXPECT_EQ(diff(y * z, x), get_scalar_zero());
+  // Without pow(x, y), sign(x)*abs(x) merges to x: the rest is rebuilt.
+  EXPECT_EQ(diff(pow(x, y) * abs(x) * sign(x), y), pow(x, 1 + y) * log(x));
+}
+
+// One holder as both operands: the consumed left operand must not empty
+// the right one, whatever the evaluation order.
+TEST(NaryAppend, SelfAppendSquaresOrDoubles) {
+  auto [x, y] = make_scalar_variable("sa_x", "sa_y");
+  auto e = x;
+  e *= e;
+  EXPECT_EQ(e, pow(x, 2));
+  auto p = x * y;
+  p *= p;
+  EXPECT_EQ(p, pow(x, 2) * pow(y, 2));
+  auto q = x * y;
+  q = std::move(q) * q;
+  EXPECT_EQ(q, pow(x, 2) * pow(y, 2));
+  auto s = x + y;
+  s += s;
+  EXPECT_EQ(s, 2 * x + 2 * y);
+  auto t = x + y;
+  t = std::move(t) + t;
+  EXPECT_EQ(t, 2 * x + 2 * y);
+  auto d = x + y;
+  d = std::move(d) - d;
+  EXPECT_EQ(d, get_scalar_zero());
+}
+
+// The same holds in every domain: the binary operators see the alias.
+TEST(NaryAppend, SelfAppendInEveryDomain) {
+  auto [A, B] =
+      make_tensor_variable(std::tuple{"sd_A", 3, 2}, std::tuple{"sd_B", 3, 2});
+  auto t = trace(A) + det(B);
+  auto const t_twice = t + t;
+  t += t;
+  EXPECT_EQ(t, t_twice);
+  auto u = trace(A) * det(B);
+  auto const u_squared = u * u;
+  u *= u;
+  EXPECT_EQ(u, u_squared);
+  auto T = A + B;
+  auto const T_twice = T + T;
+  T += T;
+  EXPECT_EQ(T, T_twice);
+  auto D = A - B;
+  auto const D_none = D - D;
+  D = std::move(D) - D;
+  EXPECT_EQ(D, D_none);
+}
+
+// sign and abs of a base merge with it and with each other, so they never
+// take the in-place append.
+TEST(NaryAppend, SignAndAbsFactorsMerge) {
+  auto [x, y] = make_scalar_variable("sg_x", "sg_y");
+  auto p = sign(x) * y;
+  p *= abs(x);
+  EXPECT_EQ(p, x * y);
+  auto q = sign(x) * y;
+  q *= x;
+  EXPECT_EQ(q, abs(x) * y);
+  auto r = x * y;
+  r *= sign(x);
+  EXPECT_EQ(r, abs(x) * y);
+  auto u = abs(x) * y;
+  u *= abs(x);
+  EXPECT_EQ(u, pow(x, 2) * y);
 }
 
 } // namespace numsim::cas

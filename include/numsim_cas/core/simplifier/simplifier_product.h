@@ -230,6 +230,38 @@ public:
     return true;
   }
 
+  // True if absorbing f into the product mul and rebuilding would store f
+  // as a factor of its own and change nothing else. It mirrors the merge
+  // rules below (numbers, signs, products, powers, exponentials, sign and
+  // abs), so a new rule there must be excluded here too.
+  static bool appends_unmerged(mul_type const &mul, expr_holder_t const &f) {
+    if (Traits::try_numeric(f) || is_same<negative_type>(f) ||
+        is_same<mul_type>(f) || is_same<pow_type>(f) || is_exp(f) ||
+        group::base_of(f) != f)
+      return false;
+    if (mul.size() == 0 || !kept_coefficient(mul) ||
+        mul.template may_hold<pow_type>() || mul.symbol_map().contains(f))
+      return false;
+    if constexpr (rule_applies<sign_abs_product, Traits>) {
+      if (rule_of<sign_abs_product, Traits>::classify(f) ||
+          mul.template may_hold<function_node<Traits, fn_sign>>() ||
+          mul.template may_hold<function_node<Traits, fn_abs>>())
+        return false;
+    }
+    return true;
+  }
+
+  // The factors of mul other than key, without the coefficient, rebuilt:
+  // erasing a factor can leave others that now merge, such as sign(b)*|b|
+  // once a power of b leaves. One copy of the factor map.
+  [[nodiscard]] static expr_holder_t without(mul_type const &mul,
+                                             expr_holder_t const &key) {
+    product_form p;
+    p.m_factors = mul.symbol_map();
+    p.m_factors.erase(key);
+    return p.rebuild();
+  }
+
   // Zero, a number, a single factor or a product; the sign stays outside.
   [[nodiscard]] expr_holder_t rebuild() {
     normalize_signs();
@@ -327,6 +359,15 @@ private:
       return true;
     }
     return false;
+  }
+
+  // No coefficient, or one rebuild keeps on the node: a number above zero
+  // other than one (the sign of a product stays outside it).
+  static bool kept_coefficient(mul_type const &mul) {
+    if (!mul.coeff().is_valid())
+      return true;
+    auto const c = Traits::try_numeric(mul.coeff());
+    return c && numeric_less(scalar_number{0}, *c) && *c != scalar_number{1};
   }
 
   static bool add_checked(std::int64_t &sum, std::int64_t e) {
@@ -435,56 +476,29 @@ std::size_t product_size(typename Traits::expr_holder_t const &e) {
   return 0;
 }
 
-// A factor that merges with no factor other than an equal one: no number,
-// sign, product, power or exponential.
-template <typename Traits>
-bool plain_factor(typename Traits::expr_holder_t const &f) {
-  if (Traits::try_numeric(f) || is_same<typename Traits::negative_type>(f) ||
-      is_same<typename Traits::mul_type>(f) ||
-      is_same<typename Traits::pow_type>(f))
-    return false;
-  if constexpr (has_exp_type<Traits>)
-    return !is_same<typename Traits::exp_type>(f);
-  return true;
-}
-
-// No coefficient, or a number product_form keeps on the node: positive and
-// not one (the sign of a product stays outside it).
-template <typename Traits>
-bool normal_coefficient(typename Traits::mul_type const &mul) {
-  if (!mul.coeff().is_valid())
-    return true;
-  auto const c = Traits::try_numeric(mul.coeff());
-  return c && numeric_less(scalar_number{0}, *c) && *c != scalar_number{1};
-}
-
-// product * f with the product edited in place when no other handle holds
-// it: f is plain, and the product holds neither f nor any power, so f merges
-// with nothing and is stored as it is, as product_form would store it.
+// product * f, with f appended to the product node when the product form
+// stores f as it is (appends_unmerged): in place when no other handle sees
+// the node, else in a copy. lhs is moved from only on success.
 template <typename Traits>
 std::optional<typename Traits::expr_holder_t>
-append_plain_factor(typename Traits::expr_holder_t &lhs,
-                    typename Traits::expr_holder_t const &f) {
+append_unmerged(typename Traits::expr_holder_t &lhs,
+                typename Traits::expr_holder_t const &f) {
   using mul_type = typename Traits::mul_type;
-  if (!is_same<mul_type>(lhs) || !plain_factor<Traits>(f))
+  if (!is_same<mul_type>(lhs) ||
+      !product_form<Traits>::appends_unmerged(lhs.template get<mul_type>(), f))
     return std::nullopt;
-  auto const &mul = lhs.template get<mul_type>();
-  if (!normal_coefficient<Traits>(mul) ||
-      mul.template may_hold<typename Traits::pow_type>() ||
-      mul.symbol_map().contains(f))
-    return std::nullopt;
-  auto product = editable_node<mul_type>(std::move(lhs));
-  product.template get<mul_type>().push_back(f);
-  return product;
+  return edited<mul_type>(lhs, [&f](mul_type &mul) { mul.push_back(f); });
 }
 
 // lhs * rhs in normal form; the larger product is absorbed first, so it is
 // copied once instead of rebuilt factor by factor.
+// lhs is moved from only when the result is returned, so a throw leaves it
+// unchanged.
 template <typename Traits>
 typename Traits::expr_holder_t
-multiply(typename Traits::expr_holder_t lhs,
+multiply(typename Traits::expr_holder_t &&lhs,
          typename Traits::expr_holder_t const &rhs) {
-  if (auto appended = append_plain_factor<Traits>(lhs, rhs))
+  if (auto appended = append_unmerged<Traits>(lhs, rhs))
     return std::move(*appended);
   bool const rhs_first = product_size<Traits>(rhs) > product_size<Traits>(lhs);
   product_form<Traits> p;
