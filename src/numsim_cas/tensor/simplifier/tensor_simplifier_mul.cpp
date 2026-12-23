@@ -25,6 +25,12 @@ bool exponents_add(tensor_rules::holder const &base,
                               tensor_rules::traits>(base, *a, *b);
 }
 
+// A copy of the factors of mul as a product of the given rank.
+tensor_rules::holder with_rank(tensor_mul const &mul, std::size_t rank) {
+  return rank == mul.rank() ? make_expression<tensor_mul>(mul)
+                            : make_expression<tensor_mul>(mul, rank);
+}
+
 // The base of a power, or e itself.
 tensor_rules::holder const &power_base(tensor_rules::holder const &e) {
   auto const *p = detail::as<tensor_pow>(e);
@@ -108,18 +114,21 @@ n_ary_mul::n_ary_mul(expr_holder_t lhs, expr_holder_t rhs)
 // otherwise it is appended.
 template <typename Expr>
 n_ary_mul::expr_holder_t n_ary_mul::dispatch([[maybe_unused]] Expr const &rhs) {
-  auto expr_mul{make_expression<tensor_mul>(m_lhs_node)};
-  auto &mul{expr_mul.template get<tensor_mul>()};
-  if (!m_lhs_node.data().empty() &&
-      contracted_rank(m_lhs_node.data().back()) >= 2 &&
-      power_base(m_lhs_node.data().back()) == power_base(m_rhs)) {
-    auto merged{m_lhs_node.data().back() * m_rhs};
+  auto const &factors = m_lhs_node.data();
+  if (!factors.empty() && factors.back().get().rank() >= 2 &&
+      power_base(factors.back()) == power_base(m_rhs)) {
+    auto merged{factors.back() * m_rhs};
     if (!is_same<tensor_mul>(merged)) {
+      auto rest{with_rank(m_lhs_node,
+                          m_lhs_node.rank() + 2 - factors.back().get().rank())};
+      auto &mul{rest.template get<tensor_mul>()};
       mul.erase_factor(mul.data().size() - 1);
-      return std::move(expr_mul) * std::move(merged);
+      return std::move(rest) * std::move(merged);
     }
   }
-  mul.push_back(m_rhs);
+  auto expr_mul{
+      with_rank(m_lhs_node, m_lhs_node.rank() + m_rhs.get().rank() - 2)};
+  expr_mul.template get<tensor_mul>().push_back(m_rhs);
   return expr_mul;
 }
 
@@ -127,7 +136,8 @@ n_ary_mul::expr_holder_t n_ary_mul::dispatch([[maybe_unused]] Expr const &rhs) {
 // stays one factor.
 n_ary_mul::expr_holder_t
 n_ary_mul::dispatch([[maybe_unused]] tensor_mul const &rhs) {
-  auto expr_mul{make_expression<tensor_mul>(m_lhs_node)};
+  auto expr_mul{
+      with_rank(m_lhs_node, m_lhs_node.rank() + m_rhs.get().rank() - 2)};
   auto &mul{expr_mul.template get<tensor_mul>()};
   if (!regroups(rhs)) {
     mul.push_back(m_rhs);
@@ -214,25 +224,12 @@ struct product_operand {
 };
 } // namespace
 
-std::size_t contracted_rank(tensor_holder_t const &e) {
-  auto const *product = detail::as<tensor_mul>(e);
-  if (!product || product->data().empty())
-    return e.get().rank();
-  auto const &factors = product->data();
-  auto rank = contracted_rank(factors.front());
-  for (std::size_t i = 1; i < factors.size(); ++i) {
-    auto const joined = rank + contracted_rank(factors[i]);
-    rank = joined >= 2 ? joined - 2 : 0;
-  }
-  return rank;
-}
-
 bool regroups(tensor_mul const &product) {
   auto const &factors = product.data();
   return std::all_of(
       factors.begin(),
       factors.empty() ? factors.end() : std::prev(factors.end()),
-      [](tensor_holder_t const &f) { return contracted_rank(f) >= 2; });
+      [](tensor_holder_t const &f) { return f.get().rank() >= 2; });
 }
 
 std::optional<tensor_holder_t> factor_out_scalars(tensor_holder_t const &lhs,

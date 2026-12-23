@@ -43,8 +43,9 @@ protected:
     if (m_lhs == m_rhs) {
       return pow(std::move(m_lhs), 2);
     }
-    auto mul_new{
-        make_expression<tensor_mul>(m_lhs.get().dim(), m_rhs.get().rank())};
+    // One index of each operand is contracted.
+    auto mul_new{make_expression<tensor_mul>(
+        m_lhs.get().dim(), m_lhs.get().rank() + m_rhs.get().rank() - 2)};
     auto &add{mul_new.template get<tensor_mul>()};
     add.push_back(m_lhs);
     add.push_back(m_rhs);
@@ -181,10 +182,6 @@ protected:
   expr_holder_t m_lhs;
   expr_holder_t m_rhs;
 };
-
-// The rank of e, counting one contracted index pair per factor of a product.
-[[nodiscard]] std::size_t
-contracted_rank(expression_holder<tensor_expression> const &e);
 
 // Whether P*(Y1*...*Yn) is P*Y1*...*Yn. A contraction re-associates only across
 // a factor of rank >= 2, so every factor but the last needs that rank.

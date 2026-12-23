@@ -269,12 +269,19 @@ template <std::size_t Dim> void check_vector_products() {
   ev.set_scalar(y, y_value);
   ev.set_scalar(n, n_value);
   for (auto const &[name, built, expected] : cases) {
+    // A product node has the rank of its contraction, which the evaluator of
+    // a scaled product reads.
+    ASSERT_EQ(built.get().rank(), 1u) << Dim << ": " << name;
     auto const r = ev.apply(built);
     auto const &got =
         static_cast<tensor_data<double, Dim, 1> const &>(*r).data();
     for (std::size_t i = 0; i < Dim; ++i)
       EXPECT_NEAR(got(i), expected(i), 1e-12) << Dim << ": " << name;
   }
+  EXPECT_EQ((b * C).get().rank(), 1u) << Dim;
+  EXPECT_EQ((A * b).get().rank(), 1u) << Dim;
+  EXPECT_EQ(((A * b) * C).get().rank(), 1u) << Dim;
+  EXPECT_EQ((A * (b * C)).get().rank(), 1u) << Dim;
   // The scalar factors still leave a product with vectors.
   EXPECT_EQ((n * B) * b, n * (B * b)) << Dim;
   EXPECT_EQ(b * (y * C), y * (b * C)) << Dim;
