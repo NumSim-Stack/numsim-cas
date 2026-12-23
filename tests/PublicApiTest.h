@@ -5,7 +5,7 @@
 #include <gtest/gtest.h>
 #include <numsim_cas/numsim_cas.h>
 #include <stdexcept>
-#include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -27,54 +27,73 @@ template <typename Use> void expect_usable(Use use, char const *row) {
   }
 }
 
-#define NUMSIM_CAS_API_USE(KIND, NAME, DOMAIN, USE)                            \
+constexpr bool is_call_kind(std::string_view kind) {
+  return kind == "function" || kind == "query" || kind == "factory";
+}
+
+// NUMSIM_CAS_API_SETUP declares what the uses of a list see.
+#define NUMSIM_CAS_API_ROW(KIND, NAME, DOMAIN, USE)                            \
   expect_usable(                                                               \
       [] {                                                                     \
-        public_api::api_samples s;                                             \
-        [[maybe_unused]] auto const used = USE;                                \
+        NUMSIM_CAS_API_SETUP;                                                  \
+        return USE;                                                            \
       },                                                                       \
       #KIND " " #NAME " (" #DOMAIN ")");
+#define NUMSIM_CAS_API_CALL(KIND, NAME, DOMAIN, ARGS)                          \
+  static_assert(is_call_kind(#KIND), #NAME " is a USE row");                   \
+  NUMSIM_CAS_API_ROW(KIND, NAME, DOMAIN, NAME ARGS)
+#define NUMSIM_CAS_API_USE(KIND, NAME, DOMAIN, USE)                            \
+  static_assert(!is_call_kind(#KIND), #NAME " is a CALL row");                 \
+  NUMSIM_CAS_API_ROW(KIND, NAME, DOMAIN, USE)
 
-TEST(PublicApi,
-     HandKeptEntriesAreUsable){NUMSIM_CAS_HAND_KEPT_API(NUMSIM_CAS_API_USE)}
+#define NUMSIM_CAS_API_SETUP public_api::api_samples s
+TEST(PublicApi, HandKeptEntriesAreUsable) {
+  NUMSIM_CAS_HAND_KEPT_API(NUMSIM_CAS_API_CALL, NUMSIM_CAS_API_USE)
+}
+#undef NUMSIM_CAS_API_SETUP
 
 #ifdef NUMSIM_CAS_PARSER_ENABLED
+#define NUMSIM_CAS_API_SETUP                                                   \
+  using namespace parser;                                                      \
+  symbol_table t;                                                              \
+  t.get_or_declare_tensor("A", 2, 3)
 TEST(PublicApi, HandKeptParserEntriesAreUsable) {
-  NUMSIM_CAS_HAND_KEPT_PARSER_API(NUMSIM_CAS_API_USE)
+  NUMSIM_CAS_HAND_KEPT_PARSER_API(NUMSIM_CAS_API_CALL, NUMSIM_CAS_API_USE)
 }
+#undef NUMSIM_CAS_API_SETUP
 #endif
+#undef NUMSIM_CAS_API_ROW
+#undef NUMSIM_CAS_API_CALL
 #undef NUMSIM_CAS_API_USE
 
-// Each listed error derives from the listed base.
+// Each listed error derives from its listed base. The header scan
+// (PublicApi.HeadersAreListed) checks that the base is the declared one.
 #define NUMSIM_CAS_API_ERROR(NAME, BASE)                                       \
   static_assert(std::is_base_of_v<BASE, NAME>, #NAME " derives from " #BASE);
 
 TEST(PublicApi, ErrorsDeriveFromTheirListedBase) {
-  NUMSIM_CAS_ERRORS(NUMSIM_CAS_API_ERROR)
+  NUMSIM_CAS_ERROR_LIST(NUMSIM_CAS_API_ERROR)
 #ifdef NUMSIM_CAS_PARSER_ENABLED
   using namespace parser;
-  NUMSIM_CAS_PARSER_ERRORS(NUMSIM_CAS_API_ERROR)
+  NUMSIM_CAS_PARSER_ERROR_LIST(NUMSIM_CAS_API_ERROR)
 #endif
   SUCCEED();
 }
 #undef NUMSIM_CAS_API_ERROR
 
-// The manifest marks a fact assertable from the closure table; check that
-// the fluent API agrees for every alternative of the fact variant.
-template <std::size_t... I>
-constexpr bool assertable_matches_fluent_api(std::index_sequence<I...>) {
-  return (
-      (detail::assertable_scalar_fact<
-           std::variant_alternative_t<I, numeric_assumption>> ==
-       assumption_fact_for<scalar_expression, std::variant_alternative_t<
-                                                  I, numeric_assumption>>) &&
-      ...);
-}
-
-TEST(PublicApi, AssertableScalarFactsMatchTheFluentApi) {
-  static_assert(assertable_matches_fluent_api(
-      std::make_index_sequence<std::variant_size_v<numeric_assumption>>{}));
-  SUCCEED();
+// The manifest's `implies` column is closure_of(fact); asserting an
+// assertable fact on a symbol must leave all of it on the symbol.
+TEST(PublicApi, AssertingAScalarFactLeavesItsClosure) {
+  public_api::for_each_tag<numeric_assumption>([]<typename Tag>(Tag tag) {
+    if constexpr (detail::assertable_scalar_fact<Tag>) {
+      auto x = std::get<0>(make_scalar_variable("x"));
+      x.assumption(tag);
+      for (auto const &fact : detail::closure_of(tag).data())
+        EXPECT_TRUE(x.get().assumptions().contains(fact))
+            << detail::numeric_assumption_name(tag) << " -> "
+            << detail::numeric_assumption_name(fact);
+    }
+  });
 }
 } // namespace
 } // namespace numsim::cas

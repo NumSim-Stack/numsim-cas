@@ -79,12 +79,12 @@ using tensor_algebra_assumption =
                  proper_rotation, improper_rotation>;
 
 namespace detail {
-// The name of each tensor algebra fact, in variant order.
-inline constexpr std::string_view tensor_algebra_assumption_names[] = {
-    "orthogonal", "positive_definite", "positive_semidefinite",
-    "proper_rotation", "improper_rotation"};
-static_assert(std::size(tensor_algebra_assumption_names) ==
-              std::variant_size_v<tensor_algebra_assumption>);
+// Each tag's name, for messages and the API manifest.
+NUMSIM_CAS_TAG_NAME(orthogonal)
+NUMSIM_CAS_TAG_NAME(positive_definite)
+NUMSIM_CAS_TAG_NAME(positive_semidefinite)
+NUMSIM_CAS_TAG_NAME(proper_rotation)
+NUMSIM_CAS_TAG_NAME(improper_rotation)
 } // namespace detail
 
 // // A unified “assumption” sum type for tensor space

@@ -1,7 +1,7 @@
 #ifndef TENSOR_SPACE_H
 #define TENSOR_SPACE_H
 
-#include <iterator>
+#include <numsim_cas/core/core_fwd.h>
 #include <optional>
 #include <string_view>
 #include <variant>
@@ -81,16 +81,19 @@ struct tensor_space {
 };
 
 namespace detail {
-// The name of each space tag, in the order of tensor_space's variants.
-inline constexpr std::string_view tensor_space_perm_names[] = {
-    "General", "Symmetric", "Skew", "Young", "Minor", "Major", "MinorMajor"};
-inline constexpr std::string_view tensor_space_trace_names[] = {
-    "AnyTraceTag", "VolumetricTag", "DeviatoricTag", "HarmonicTag",
-    "PartialTraceTag"};
-static_assert(std::size(tensor_space_perm_names) ==
-              std::variant_size_v<decltype(tensor_space::perm)>);
-static_assert(std::size(tensor_space_trace_names) ==
-              std::variant_size_v<decltype(tensor_space::trace)>);
+// Each tag's name, for messages and the API manifest.
+NUMSIM_CAS_TAG_NAME(General)
+NUMSIM_CAS_TAG_NAME(Symmetric)
+NUMSIM_CAS_TAG_NAME(Skew)
+NUMSIM_CAS_TAG_NAME(Young)
+NUMSIM_CAS_TAG_NAME(Minor)
+NUMSIM_CAS_TAG_NAME(Major)
+NUMSIM_CAS_TAG_NAME(MinorMajor)
+NUMSIM_CAS_TAG_NAME(AnyTraceTag)
+NUMSIM_CAS_TAG_NAME(VolumetricTag)
+NUMSIM_CAS_TAG_NAME(DeviatoricTag)
+NUMSIM_CAS_TAG_NAME(HarmonicTag)
+NUMSIM_CAS_TAG_NAME(PartialTraceTag)
 } // namespace detail
 
 // Accumulate compatible constraints without forgetting an earlier assertion.

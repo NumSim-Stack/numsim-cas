@@ -90,6 +90,10 @@ endif()
 # Public API manifest (#615): the dump tool lists the API from the
 # library's own lists; the test fails when docs/public_api.json or
 # docs/public-api.md is stale. It needs the parser's function registry.
+# The header scan fails when a public entry in include/ has no row.
+add_test(NAME PublicApi.HeadersAreListed
+         COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/..
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/public_api/api_coverage.cmake)
 if(NUMSIM_CAS_BUILD_PARSER)
   add_executable(numsim_cas_public_api_dump public_api/public_api_dump.cpp)
   target_link_libraries(numsim_cas_public_api_dump PRIVATE NumSim_CAS

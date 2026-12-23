@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "nodes": {
-    "scalar": ["scalar", "scalar_zero", "scalar_one", "scalar_constant", "scalar_add", "scalar_mul", "scalar_negative", "scalar_named_expression", "scalar_sin", "scalar_cos", "scalar_tan", "scalar_asin", "scalar_acos", "scalar_atan", "scalar_pow", "scalar_sqrt", "scalar_log", "scalar_exp", "scalar_sign", "scalar_abs", "scalar_lt", "scalar_gt", "scalar_le", "scalar_ge", "scalar_eq", "scalar_ne", "scalar_max", "scalar_min", "scalar_if_then_else", "scalar_sinh", "scalar_cosh", "scalar_tanh"],
-    "tensor": ["tensor", "tensor_add", "tensor_mul", "tensor_pow", "tensor_negative", "inner_product_wrapper", "permute_indices_wrapper", "outer_product_wrapper", "simple_outer_product", "tensor_inv", "tensor_eigenprojection", "tensor_eigenvector", "tensor_isotropic_function", "tensor_zero", "tensor_projector", "identity_tensor", "levi_civita_tensor", "tensor_scalar_mul", "tensor_to_scalar_with_tensor_mul", "tensor_if_then_else_scalar", "tensor_if_then_else_t2s"],
-    "tensor_to_scalar": ["tensor_trace", "tensor_dot", "tensor_det", "tensor_norm", "tensor_to_scalar_negative", "tensor_to_scalar_add", "tensor_to_scalar_mul", "tensor_to_scalar_pow", "tensor_inner_product_to_scalar", "tensor_to_scalar_zero", "tensor_to_scalar_one", "tensor_to_scalar_log", "tensor_to_scalar_exp", "tensor_to_scalar_sqrt", "tensor_to_scalar_eigenvalue", "tensor_to_scalar_divided_difference", "tensor_to_scalar_scalar_wrapper", "tensor_to_scalar_if_then_else"]
-  },
+  "nodes": [
+    {"domain": "scalar", "nodes": ["scalar", "scalar_zero", "scalar_one", "scalar_constant", "scalar_add", "scalar_mul", "scalar_negative", "scalar_named_expression", "scalar_sin", "scalar_cos", "scalar_tan", "scalar_asin", "scalar_acos", "scalar_atan", "scalar_pow", "scalar_sqrt", "scalar_log", "scalar_exp", "scalar_sign", "scalar_abs", "scalar_lt", "scalar_gt", "scalar_le", "scalar_ge", "scalar_eq", "scalar_ne", "scalar_max", "scalar_min", "scalar_if_then_else", "scalar_sinh", "scalar_cosh", "scalar_tanh"]},
+    {"domain": "tensor", "nodes": ["tensor", "tensor_add", "tensor_mul", "tensor_pow", "tensor_negative", "inner_product_wrapper", "permute_indices_wrapper", "outer_product_wrapper", "simple_outer_product", "tensor_inv", "tensor_eigenprojection", "tensor_eigenvector", "tensor_isotropic_function", "tensor_zero", "tensor_projector", "identity_tensor", "levi_civita_tensor", "tensor_scalar_mul", "tensor_to_scalar_with_tensor_mul", "tensor_if_then_else_scalar", "tensor_if_then_else_t2s"]},
+    {"domain": "tensor_to_scalar", "nodes": ["tensor_trace", "tensor_dot", "tensor_det", "tensor_norm", "tensor_to_scalar_negative", "tensor_to_scalar_add", "tensor_to_scalar_mul", "tensor_to_scalar_pow", "tensor_inner_product_to_scalar", "tensor_to_scalar_zero", "tensor_to_scalar_one", "tensor_to_scalar_log", "tensor_to_scalar_exp", "tensor_to_scalar_sqrt", "tensor_to_scalar_eigenvalue", "tensor_to_scalar_divided_difference", "tensor_to_scalar_scalar_wrapper", "tensor_to_scalar_if_then_else"]}
+  ],
   "scalar_facts": [
     {"name": "positive", "assertable": true, "implies": ["nonzero", "nonnegative", "real"]},
     {"name": "negative", "assertable": true, "implies": ["nonzero", "nonpositive", "real"]},
@@ -21,12 +21,12 @@
     {"name": "prime", "assertable": true, "implies": ["positive", "nonzero", "nonnegative", "integer", "rational", "real"]}
   ],
   "scalar_exclusive": [
-    ["positive", "negative"],
-    ["positive", "nonpositive"],
-    ["negative", "nonnegative"],
-    ["nonnegative", "nonpositive", "nonzero"],
-    ["even", "odd"],
-    ["rational", "irrational"]
+    {"facts": ["positive", "negative"]},
+    {"facts": ["positive", "nonpositive"]},
+    {"facts": ["negative", "nonnegative"]},
+    {"facts": ["nonnegative", "nonpositive", "nonzero"]},
+    {"facts": ["even", "odd"]},
+    {"facts": ["rational", "irrational"]}
   ],
   "tensor_facts": [
     {"name": "orthogonal", "store": "algebra", "assertable": true},
@@ -120,9 +120,22 @@
     {"kind": "factory", "name": "make_scalar_variable", "domain": "scalar"},
     {"kind": "factory", "name": "make_tensor_variable", "domain": "tensor"},
     {"kind": "factory", "name": "make_scalar_constant", "domain": "scalar"},
-    {"kind": "factory", "name": "identity_tensor", "domain": "tensor"},
+    {"kind": "factory", "name": "make_scalar_named_expression", "domain": "scalar"},
+    {"kind": "factory", "name": "make_expression", "domain": "any"},
+    {"kind": "factory", "name": "make_projector", "domain": "tensor"},
+    {"kind": "factory", "name": "P_sym", "domain": "tensor"},
+    {"kind": "factory", "name": "P_skew", "domain": "tensor"},
+    {"kind": "factory", "name": "P_vol", "domain": "tensor"},
+    {"kind": "factory", "name": "P_devi", "domain": "tensor"},
+    {"kind": "factory", "name": "P_harm", "domain": "tensor"},
+    {"kind": "factory", "name": "P_minor4", "domain": "tensor"},
+    {"kind": "factory", "name": "P_major4", "domain": "tensor"},
+    {"kind": "factory", "name": "P_minor_major4", "domain": "tensor"},
     {"kind": "member", "name": "assumption", "domain": "scalar"},
     {"kind": "member", "name": "assumption", "domain": "tensor"},
+    {"kind": "function", "name": "remove_assumption", "domain": "scalar"},
+    {"kind": "function", "name": "assume_proper_rotation", "domain": "tensor"},
+    {"kind": "function", "name": "assume_improper_rotation", "domain": "tensor"},
     {"kind": "operator", "name": "arithmetic", "domain": "scalar"},
     {"kind": "operator", "name": "arithmetic", "domain": "tensor"},
     {"kind": "operator", "name": "arithmetic", "domain": "tensor_to_scalar"},
@@ -131,8 +144,13 @@
     {"kind": "function", "name": "diff", "domain": "tensor_to_scalar"},
     {"kind": "function", "name": "substitute", "domain": "scalar"},
     {"kind": "function", "name": "solve", "domain": "scalar"},
-    {"kind": "function", "name": "to_string", "domain": "any"},
-    {"kind": "function", "name": "to_latex", "domain": "any"},
+    {"kind": "function", "name": "deep_copy", "domain": "scalar"},
+    {"kind": "function", "name": "to_string", "domain": "scalar"},
+    {"kind": "function", "name": "to_string", "domain": "tensor"},
+    {"kind": "function", "name": "to_string", "domain": "tensor_to_scalar"},
+    {"kind": "function", "name": "to_latex", "domain": "scalar"},
+    {"kind": "function", "name": "to_latex", "domain": "tensor"},
+    {"kind": "function", "name": "to_latex", "domain": "tensor_to_scalar"},
     {"kind": "function", "name": "eigen_decomposition", "domain": "tensor"},
     {"kind": "type", "name": "scalar_evaluator", "domain": "scalar"},
     {"kind": "type", "name": "tensor_evaluator", "domain": "tensor"},
@@ -156,6 +174,8 @@
     {"kind": "query", "name": "is_major", "domain": "tensor"},
     {"kind": "query", "name": "is_minor_major", "domain": "tensor"},
     {"kind": "query", "name": "is_orthogonal", "domain": "tensor"},
+    {"kind": "query", "name": "is_proper_rotation", "domain": "tensor"},
+    {"kind": "query", "name": "is_improper_rotation", "domain": "tensor"},
     {"kind": "query", "name": "is_positive_definite", "domain": "tensor"},
     {"kind": "query", "name": "is_positive_semidefinite", "domain": "tensor"},
     {"kind": "type", "name": "symbol_table", "domain": "parser"},
