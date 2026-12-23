@@ -191,6 +191,19 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
   m_result = std::move(dg) * inv_2sqrt;
 }
 
+// asinh(g): d(asinh(g))/ds = dg/ds / sqrt(g^2 + 1)
+void tensor_to_scalar_differentiation_wrt_scalar::operator()(
+    tensor_to_scalar_asinh const &visitable) {
+  auto dg = diff(visitable.expr(), m_arg);
+  if (!dg.is_valid() || is_same<tensor_to_scalar_zero>(dg)) {
+    return;
+  }
+  auto root =
+      sqrt(pow(visitable.expr(), 2) + make_expression<tensor_to_scalar_one>());
+  m_result =
+      std::move(dg) * pow(std::move(root), -wrap_scalar(get_scalar_one()));
+}
+
 // trace(A): d(trace(A))/ds = trace(dA/ds)
 void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     tensor_trace const &visitable) {

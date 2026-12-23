@@ -175,6 +175,18 @@ void tensor_to_scalar_differentiation::operator()(
   m_result = std::move(dg) * inv_2sqrt;
 }
 
+// Asinh: d(asinh(g))/dX = 1/sqrt(g^2 + 1) * dg/dX
+void tensor_to_scalar_differentiation::operator()(
+    tensor_to_scalar_asinh const &visitable) {
+  auto dg = diff(visitable.expr(), m_arg);
+  if (is_same<tensor_zero>(dg)) {
+    return;
+  }
+  auto root =
+      sqrt(pow(visitable.expr(), 2) + make_expression<tensor_to_scalar_one>());
+  m_result = std::move(dg) * pow(std::move(root), -get_scalar_one());
+}
+
 // Trace: d(tr(A))/dX = I : dA/dX = inner(I, {1,2}, dA, {1,2})
 void tensor_to_scalar_differentiation::operator()(
     tensor_trace const &visitable) {
