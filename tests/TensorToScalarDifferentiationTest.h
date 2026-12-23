@@ -683,6 +683,115 @@ TEST_F(TensorToScalarDifferentiationTest,
   EXPECT_FALSE(contains_expression(d, I4));
 }
 
+// ─── Zero base: 0^h is 0 for h > 0, 1 at h = 0, undefined for h < 0 ───
+// Its derivative is 0 where h > 0 and has no value at h <= 0; folding
+// log(0) * 0 to 0 would define it there too.
+namespace zero_base_test {
+using tensor3 = tmech::tensor<double, 3, 2>;
+
+inline std::vector<expression_holder<tensor_to_scalar_expression>> zeros() {
+  return {
+      make_expression<tensor_to_scalar_zero>(),
+      make_expression<tensor_to_scalar_scalar_wrapper>(make_scalar_constant(0)),
+      make_expression<tensor_to_scalar_scalar_wrapper>(
+          make_scalar_constant(0.0))};
+}
+
+// The given diagonal with off-diagonal entries that leave the trace alone.
+inline tensor3 with_diagonal(double d0, double d1, double d2) {
+  tensor3 X_t{d0, 0.3, -0.2, 0.7, d1, 0.4, -0.6, 0.1, d2};
+  return X_t;
+}
+} // namespace zero_base_test
+
+TEST_F(TensorToScalarDifferentiationTest, PowZeroBaseGradientAtPositiveTrace) {
+  using namespace zero_base_test;
+  for (auto const &zero : zeros()) {
+    auto const f = pow(zero, trX);
+    auto const d = diff(f, X);
+    ASSERT_TRUE(d.is_valid());
+    EXPECT_FALSE(is_same<tensor_zero>(d)) << d;
+    for (auto const &X_t :
+         {with_diagonal(0.5, 0.2, 0.1), with_diagonal(1e-3, 0.0, 0.0),
+          with_diagonal(4.0, -1.0, 2.5)}) {
+      tensor_evaluator<double> ev;
+      ev.set(X, std::make_shared<tensor_data<double, 3, 2>>(X_t));
+      auto const grad = ev.apply(d);
+      auto const &g = static_cast<tensor_data<double, 3, 2> const &>(*grad);
+      double const step = 1e-5;
+      for (std::size_t i = 0; i < 3; ++i)
+        for (std::size_t j = 0; j < 3; ++j) {
+          auto at = [&](double delta) {
+            auto Xp = X_t;
+            Xp(i, j) += delta;
+            tensor_to_scalar_evaluator<double> sev;
+            sev.set(X, std::make_shared<tensor_data<double, 3, 2>>(Xp));
+            return sev.apply(f);
+          };
+          double const central = (at(step) - at(-step)) / (2.0 * step);
+          EXPECT_EQ(g.data()(i, j), 0.0) << d << " at " << i << j;
+          EXPECT_NEAR(g.data()(i, j), central, 1e-6) << d;
+        }
+    }
+  }
+}
+
+TEST_F(TensorToScalarDifferentiationTest,
+       PowZeroBaseGradientHasNoValueAtNonPositiveTrace) {
+  using namespace zero_base_test;
+  double const nan = std::numeric_limits<double>::quiet_NaN();
+  for (auto const &zero : zeros()) {
+    auto const d = diff(pow(zero, trX), X);
+    ASSERT_TRUE(d.is_valid());
+    for (auto const &X_t :
+         {with_diagonal(1.0, -0.5, -0.5), with_diagonal(-1.0, 0.2, 0.3),
+          with_diagonal(-4.0, -1.0, -2.0), with_diagonal(nan, 0.0, 0.0)}) {
+      tensor_evaluator<double> ev;
+      ev.set(X, std::make_shared<tensor_data<double, 3, 2>>(X_t));
+      auto const grad = ev.apply(d);
+      auto const &g = static_cast<tensor_data<double, 3, 2> const &>(*grad);
+      for (std::size_t i = 0; i < 3; ++i)
+        EXPECT_FALSE(std::isfinite(g.data()(i, i)))
+            << d << " at tr = " << X_t(0, 0) + X_t(1, 1) + X_t(2, 2);
+    }
+  }
+}
+
+TEST_F(T2SDiffWrtScalarTest, PowZeroBaseDerivativeFollowsTheExponentSign) {
+  using zero_base_test::with_diagonal;
+  double const nan = std::numeric_limits<double>::quiet_NaN();
+  for (auto const &zero : zero_base_test::zeros()) {
+    auto const f = pow(zero, sv * trace(eps));
+    auto const d = diff(f, sv);
+    ASSERT_TRUE(d.is_valid());
+    EXPECT_FALSE(is_same<tensor_to_scalar_zero>(d)) << d;
+    auto value = [&](auto const &e, double s,
+                     zero_base_test::tensor3 const &E) {
+      tensor_to_scalar_evaluator<double> ev;
+      ev.set(eps, std::make_shared<tensor_data<double, 3, 2>>(E));
+      ev.set_scalar(sv, s);
+      return ev.apply(e);
+    };
+    // h = s tr(eps) > 0: 0, as the central difference says
+    auto const positive = with_diagonal(0.5, 0.2, 0.1);
+    for (double const s : {1e-3, 0.7, 2.5}) {
+      double const step = 1e-5;
+      double const central =
+          (value(f, s + step, positive) - value(f, s - step, positive)) /
+          (2.0 * step);
+      EXPECT_EQ(value(d, s, positive), 0.0) << d << " at s = " << s;
+      EXPECT_NEAR(value(d, s, positive), central, 1e-6) << d;
+    }
+    // h <= 0 or NaN: no value
+    for (auto const &E :
+         {with_diagonal(1.0, -0.5, -0.5), with_diagonal(-1.0, 0.2, 0.3)})
+      EXPECT_FALSE(std::isfinite(value(d, 0.7, E))) << d;
+    for (double const s : {0.0, -0.7, nan})
+      EXPECT_FALSE(std::isfinite(value(d, s, positive)))
+          << d << " at s = " << s;
+  }
+}
+
 } // namespace numsim::cas
 
 #endif // TENSORTOSCALARDIFFERENTIATIONTEST_H

@@ -5,6 +5,7 @@
 #include <numsim_cas/core/diff.h>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/core/product_rule.h>
+#include <numsim_cas/core/zero_base_power_rule.h>
 #include <numsim_cas/eigen_decomposition.h>
 #include <numsim_cas/scalar/scalar_diff.h>
 #include <numsim_cas/scalar/scalar_operators.h>
@@ -121,6 +122,7 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
 // pow(g, h): general case d(g^h) = g^(h-1) * (h*dg + dh*log(g)*g).
 // When h is constant w.r.t. s (most common case), collapses to
 //   d(g^h) = h * g^(h-1) * dg.
+// A numeric zero base gives dh * 0^h / h, undefined at h <= 0 (no log(0)).
 void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     tensor_to_scalar_pow const &visitable) {
   auto const &g = visitable.expr_lhs();
@@ -141,6 +143,9 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     // Constant exponent: h * g^(h-1) * dg
     auto g_pow = pow(g, h - one);
     m_result = h * g_pow * std::move(dg);
+  } else if (dg_is_zero && detail::is_numeric_zero<
+                               domain_traits<tensor_to_scalar_expression>>(g)) {
+    m_result = detail::zero_base_power_derivative(g, h, std::move(dh));
   } else {
     // General: g^(h-1) * (h*dg + dh*log(g)*g)
     auto g_pow = pow(g, h - one);
