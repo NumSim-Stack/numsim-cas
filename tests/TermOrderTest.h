@@ -178,8 +178,10 @@ TEST(TermOrder, SortMatchesLess) {
 // an isotropic function) keep their order when the symbols are renamed.
 TEST(TermOrder, RenamingKeepsProjectorsAndFunctions) {
   auto [G, K, mu, kappa] = make_scalar_variable("G", "K", "mu", "kappa");
-  EXPECT_EQ(to_string(2 * G * P_devi(3) + 3 * K * P_vol(3)), "");
-  EXPECT_EQ(to_string(2 * mu * P_devi(3) + 3 * kappa * P_vol(3)), "");
+  EXPECT_EQ(to_string(2 * G * P_devi(3) + 3 * K * P_vol(3)),
+            "3*K*P_vol{4}+2*G*P_dev{4}");
+  EXPECT_EQ(to_string(2 * mu * P_devi(3) + 3 * kappa * P_vol(3)),
+            "3*kappa*P_vol{4}+2*mu*P_dev{4}");
   auto [A, Z] =
       make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
                            std::tuple{"Z", std::size_t{3}, std::size_t{2}});
