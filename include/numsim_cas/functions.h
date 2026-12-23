@@ -9,14 +9,19 @@
 namespace numsim::cas {
 
 /// `a + b` if + folds the pair into one term, else an invalid holder: a sum
-/// would nest in the tree as a child.
+/// would nest in the tree as a child, and a negated sum would be split back
+/// into the pair it came from by the insert below.
 template <typename Derived>
 [[nodiscard]] expression_holder<typename Derived::expr_t>
 fold_into_term(n_ary_tree<Derived> const &,
                expression_holder<typename Derived::expr_t> const &a,
                expression_holder<typename Derived::expr_t> const &b) {
+  using negative_t =
+      typename domain_traits<typename Derived::expr_t>::negative_type;
   auto sum = a + b;
-  if (is_same<n_ary_tree<Derived>>(sum)) {
+  if (is_same<n_ary_tree<Derived>>(sum) ||
+      (is_same<negative_t>(sum) &&
+       is_same<n_ary_tree<Derived>>(sum.template get<negative_t>().expr()))) {
     return expression_holder<typename Derived::expr_t>{};
   }
   return sum;
