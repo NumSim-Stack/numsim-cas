@@ -4,6 +4,9 @@
 // spectral decomposition facade (bridges tensor / tensor_to_scalar)
 #include <numsim_cas/eigen_decomposition.h>
 
+// result of solve, shared by the scalar and the tensor solver
+#include <numsim_cas/solve_result.h>
+
 // scalar expression
 #include <numsim_cas/scalar/scalar.h>
 #include <numsim_cas/scalar/scalar_abs.h>
