@@ -138,10 +138,10 @@ TEST(Complexity, DerivativeOfAProductIsLinear) {
 // sin(z) is appended to p's node in place, pow(x, 2) goes through the
 // product form.
 TEST(AllocationFailure, ProductAppendLeavesTheProductUnchanged) {
-#ifdef _MSC_VER
-  // MSVC's std::map allocates in its move constructor, which noexcept node
-  // moves call; a failed allocation there terminates instead of throwing.
-  GTEST_SKIP() << "std::map moves allocate on MSVC";
+#if defined(_MSC_VER) && _ITERATOR_DEBUG_LEVEL != 0
+  // MSVC's checked iterators allocate a proxy in noexcept container moves;
+  // a failed allocation there terminates instead of throwing.
+  GTEST_SKIP() << "MSVC debug iterators allocate in noexcept moves";
 #else
   auto [x, y, z] = make_scalar_variable("af_x", "af_y", "af_z");
   for (auto const &factor : {sin(z), pow(x, 2)}) {
