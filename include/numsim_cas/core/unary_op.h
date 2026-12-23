@@ -35,7 +35,9 @@ public:
 
   unary_op() = default;
   unary_op(unary_op const &) = default;
-  unary_op(unary_op &&) noexcept = default;
+  unary_op(unary_op &&data) noexcept
+      : base_t(static_cast<base_t &&>(data)),
+        m_expr(detail::take_unless_operand(data, data.m_expr)) {}
 
   unary_op &operator=(unary_op const &) = delete;
   unary_op &operator=(unary_op &&) noexcept = default;

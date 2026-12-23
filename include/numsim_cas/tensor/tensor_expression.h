@@ -35,7 +35,7 @@ public:
   tensor_expression(tensor_expression &&data) noexcept
       : expression(std::move(static_cast<expression &&>(data))),
         m_dim(data.m_dim), m_rank(data.m_rank),
-        m_tensor_space(std::move(data.m_tensor_space)),
+        m_tensor_space(detail::take_unless_operand(data, data.m_tensor_space)),
         m_tensor_algebra_assumptions(
             std::move(data.m_tensor_algebra_assumptions)) {}
   ~tensor_expression() override = default;

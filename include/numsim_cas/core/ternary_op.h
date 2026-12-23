@@ -43,8 +43,10 @@ public:
   }
 
   ternary_op(ternary_op &&data) noexcept
-      : base(std::forward<base_expr>(data)), m_cond(std::move(data.m_cond)),
-        m_then(std::move(data.m_then)), m_else(std::move(data.m_else)) {}
+      : base(std::forward<base_expr>(data)),
+        m_cond(detail::take_unless_operand(data, data.m_cond)),
+        m_then(detail::take_unless_operand(data, data.m_then)),
+        m_else(detail::take_unless_operand(data, data.m_else)) {}
 
   ternary_op(ternary_op const &data)
       : base(static_cast<base_expr const &>(data)), m_cond(data.m_cond),

@@ -138,32 +138,67 @@ TEST(NaryEditBoundary, RetainedCoefficientViewSeesEditAfterInference) {
 }
 
 TEST(NaryEditBoundary, RetainedFactorViewSeesEditAfterProof) {
-  auto [a, b, c] =
-      make_tensor_variable(std::tuple{"rf_a", 3, 2}, std::tuple{"rf_b", 3, 2},
-                           std::tuple{"rf_c", 3, 2});
+  auto [q] = make_tensor_variable(std::tuple{"rf_q", 3, 2}, orthogonal{});
+  auto [s] =
+      make_tensor_variable(std::tuple{"rf_s", 3, 2}, positive_definite{});
+  auto [c] = make_tensor_variable(std::tuple{"rf_c", 3, 2});
   auto product_of = [](auto const &...factors) {
     auto node = make_expression<tensor_mul>(3, 2);
     (node.template get<tensor_mul>().push_back(factors), ...);
     return node;
   };
-  auto prod = product_of(a, b);
+  // Q^T S Q is proved positive definite and symmetric by the product.
+  auto prod = trans(q) * s * q;
+  ASSERT_TRUE(is_same<tensor_mul>(prod));
   auto const &factors = prod.get<tensor_mul>().data();
-  prod.get().tensor_algebra_assumptions().insert_derived(orthogonal{});
+  ASSERT_EQ(factors.size(), 3u);
+  ASSERT_TRUE(is_positive_definite(prod));
+  ASSERT_TRUE(is_symmetric(prod));
+  auto const front = factors[0];
   [[maybe_unused]] auto const cached = prod.get().value_hash();
   prod.get<tensor_mul>().push_back(c);
-  EXPECT_EQ(factors.size(), 3u);
-  EXPECT_FALSE(prod.get().tensor_algebra_assumptions().contains(orthogonal{}));
-  auto const expected = product_of(a, b, c);
+  EXPECT_EQ(factors.size(), 4u);
+  EXPECT_FALSE(is_positive_definite(prod));
+  EXPECT_FALSE(is_symmetric(prod));
+  auto const expected = product_of(front, s, q, c);
   EXPECT_EQ(prod, expected);
   EXPECT_EQ(prod.get().hash_value(), expected.get().hash_value());
   EXPECT_EQ(prod.get().value_hash(), expected.get().value_hash());
 
   prod.get<tensor_mul>().erase_factor(0);
-  auto const shorter = product_of(b, c);
-  EXPECT_EQ(factors.size(), 2u);
+  auto const shorter = product_of(s, q, c);
+  EXPECT_EQ(factors.size(), 3u);
   EXPECT_EQ(prod, shorter);
   EXPECT_EQ(prod.get().hash_value(), shorter.get().hash_value());
   EXPECT_EQ(prod.get().value_hash(), shorter.get().value_hash());
+}
+
+// The unary, binary and ternary tensor shapes drop their proved algebra
+// facts and space on an edit, as the n-ary ones do.
+TEST(NaryEditBoundary, TensorOperandEditsDropFactsAndSpace) {
+  auto [s, t] = make_tensor_variable(
+      std::tuple{"ts_s", 3, 2}, std::tuple{"ts_t", 3, 2}, positive_definite{});
+  auto [g] = make_tensor_variable(std::tuple{"ts_g", 3, 2});
+  auto [x] = make_scalar_variable("ts_x");
+
+  auto unary = make_expression<tensor_inv>(s);
+  ASSERT_TRUE(is_positive_definite(unary));
+  ASSERT_TRUE(is_symmetric(unary));
+  unary.get<tensor_inv>().set_expr(g);
+  EXPECT_FALSE(is_positive_definite(unary));
+  EXPECT_FALSE(unary.get().tensor_algebra_assumptions().contains(
+      positive_semidefinite{}));
+  EXPECT_FALSE(unary.get().space().has_value());
+
+  auto binary = make_expression<tensor_scalar_mul>(x, s);
+  ASSERT_TRUE(is_symmetric(binary));
+  binary.get<tensor_scalar_mul>().set_expr_rhs(g);
+  EXPECT_FALSE(binary.get().space().has_value());
+
+  auto ternary = make_expression<tensor_if_then_else_scalar>(x, s, t);
+  ASSERT_TRUE(is_symmetric(ternary));
+  ternary.get<tensor_if_then_else_scalar>().set_expr_else(g);
+  EXPECT_FALSE(ternary.get().space().has_value());
 }
 
 TEST(NaryEditBoundary, TensorSumKeepsItsSpaceAcrossEdits) {
@@ -182,14 +217,12 @@ TEST(NaryEditBoundary, TensorSumKeepsItsSpaceAcrossEdits) {
   node.push_back(g);
   EXPECT_FALSE(is_symmetric(sum));
   node.erase_term(g);
-  EXPECT_FALSE(is_symmetric(sum));
-  node.recompute_space();
   EXPECT_TRUE(is_symmetric(sum));
   EXPECT_EQ(terms.size(), 3u);
 }
 
-// A node stored as an operand is frozen: its parents cached its hash, their
-// facts about it and its position in their maps. Edit a copy instead.
+// A node once used as an operand keeps its structure: its parents cached its
+// hash, their facts about it and its position in their maps. Edit a copy.
 TEST(NaryEditBoundary, OperandEditsAreRefused) {
   auto [x, y, z] = make_scalar_variable("op_x", "op_y", "op_z");
   auto prod = 2 * x * y;
@@ -207,6 +240,8 @@ TEST(NaryEditBoundary, OperandEditsAreRefused) {
   EXPECT_THROW(mul.erase_term(x), invalid_expression_error);
   EXPECT_THROW(mul.set_terms(mul.symbol_map()), invalid_expression_error);
   EXPECT_THROW(mul.clear_terms(), invalid_expression_error);
+  EXPECT_THROW(mul.invalidate_hash(), invalid_expression_error);
+  EXPECT_THROW(mul.reset_derived_facts(), invalid_expression_error);
 
   // A child copied out of the parent's read-only view shares the node.
   int shared_children{0};
@@ -228,6 +263,13 @@ TEST(NaryEditBoundary, OperandEditsAreRefused) {
   edited.get<scalar_mul>().set_coeff(three);
   EXPECT_EQ(edited, 3 * x * y);
   EXPECT_EQ(parent, 2 * x * y + z);
+
+  // Moving from an operand copies its operands instead of emptying it.
+  auto moved = make_expression<scalar_mul>(std::move(mul));
+  EXPECT_EQ(moved, 2 * x * y);
+  EXPECT_EQ(prod, 2 * x * y);
+  EXPECT_EQ(parent.get().hash_value(), hash);
+  EXPECT_EQ(parent.get().value_hash(), value);
 }
 
 TEST(NaryEditBoundary, OperandEditsAreRefusedForEveryNodeShape) {
@@ -238,8 +280,10 @@ TEST(NaryEditBoundary, OperandEditsAreRefusedForEveryNodeShape) {
   auto unary = make_expression<scalar_negative>(x);
   auto binary = make_expression<scalar_pow>(x, y);
   auto ternary = make_expression<scalar_if_then_else>(x, y, z);
-  for (auto const *operand : {&sum, &unary, &binary, &ternary}) [[maybe_unused]]
-    auto parent = make_expression<scalar_negative>(*operand);
+  // The parents die at once; the seal stays closed.
+  for (auto const *operand : {&sum, &unary, &binary, &ternary}) {
+    [[maybe_unused]] auto parent = make_expression<scalar_negative>(*operand);
+  }
   EXPECT_THROW(sum.get<scalar_add>().merge_or_insert(y),
                invalid_expression_error);
   EXPECT_THROW(unary.get<scalar_negative>().set_expr(y),
@@ -254,6 +298,18 @@ TEST(NaryEditBoundary, OperandEditsAreRefusedForEveryNodeShape) {
                invalid_expression_error);
   EXPECT_THROW(ternary.get<scalar_if_then_else>().set_expr_else(z),
                invalid_expression_error);
+  EXPECT_EQ(sum.get<scalar_add>().size(), 1u);
+  EXPECT_EQ(unary, make_expression<scalar_negative>(x));
+  EXPECT_EQ(binary, make_expression<scalar_pow>(x, y));
+  EXPECT_EQ(ternary, make_expression<scalar_if_then_else>(x, y, z));
+
+  auto moved = make_expression<scalar_pow>(std::move(binary.get<scalar_pow>()));
+  EXPECT_EQ(moved, make_expression<scalar_pow>(x, y));
+  EXPECT_EQ(binary, make_expression<scalar_pow>(x, y));
+  auto moved_unary =
+      make_expression<scalar_negative>(std::move(unary.get<scalar_negative>()));
+  EXPECT_EQ(moved_unary, make_expression<scalar_negative>(x));
+  EXPECT_EQ(unary, make_expression<scalar_negative>(x));
 
   auto [a, b] = make_tensor_variable(std::tuple{"shape_op_a", 3, 2},
                                      std::tuple{"shape_op_b", 3, 2});
@@ -279,6 +335,15 @@ static_assert(!noexcept(std::declval<scalar_mul &>().set_coeff(
 static_assert(!noexcept(std::declval<tensor_mul &>().set_coeff(
     std::declval<expression_holder<tensor_expression>>())));
 static_assert(!noexcept(std::declval<scalar_add &>().clear_terms()));
+static_assert(!noexcept(std::declval<scalar_add &>().invalidate_hash()));
+// Only constructors carry facts over from another node.
+namespace nary_edit_boundary_test {
+template <typename Node>
+concept carries_facts_publicly =
+    requires(Node &node) { node.carry_derived_facts(node); };
+} // namespace nary_edit_boundary_test
+static_assert(!nary_edit_boundary_test::carries_facts_publicly<scalar_add>);
+static_assert(!nary_edit_boundary_test::carries_facts_publicly<tensor_mul>);
 
 TEST(MonotoneAssumptions, OtherOperandEditsDropOldProofs) {
   auto [x, y] = make_scalar_variable("other_edit_x", "other_edit_y");

@@ -53,8 +53,9 @@ public:
   template <typename... Args>
   n_ary_tree(n_ary_tree &&data, Args &&...args) noexcept(
       std::is_nothrow_constructible_v<base_t, Args...>)
-      : base_t(std::forward<Args>(args)...), m_coeff(std::move(data.m_coeff)),
-        m_symbol_map(std::move(data.m_symbol_map)) {
+      : base_t(std::forward<Args>(args)...),
+        m_coeff(detail::take_unless_operand(data, data.m_coeff)),
+        m_symbol_map(detail::take_unless_operand(data, data.m_symbol_map)) {
     this->m_hash_value = data.m_hash_value;
     carry_derived_facts(data);
   }
@@ -67,17 +68,10 @@ public:
     carry_derived_facts(data);
   }
 
-  // A copy has the same children and coefficient, so its facts stay valid
-  // until the first mutation resets them.
-  void carry_derived_facts(n_ary_tree const &data) {
-    this->assumptions() = data.assumptions();
-    if constexpr (requires { this->tensor_algebra_assumptions(); }) {
-      this->tensor_algebra_assumptions() = data.tensor_algebra_assumptions();
-      this->clear_space();
-    }
+  void reset_derived_facts() {
+    this->begin_edit();
+    this->drop_derived_facts();
   }
-
-  void reset_derived_facts() noexcept { this->drop_derived_facts(); }
 
   ~n_ary_tree() override = default;
 
@@ -91,7 +85,10 @@ public:
 
   // Copies carry the source's cached hash; any mutation must drop it or
   // == fast-rejects on the stale value and cancellation silently fails.
-  inline void invalidate_hash() noexcept { this->end_edit(); }
+  inline void invalidate_hash() {
+    this->begin_edit();
+    this->end_edit();
+  }
 
   // Insert `entry`, combining with any colliding map entry first.
   // After combination, `+` may algebraically simplify to an expression with a
@@ -315,6 +312,16 @@ private:
   expr_ordered_map<expr_holder_t> m_symbol_map;
 
 private:
+  // A copy has the same children and coefficient, so its facts stay valid
+  // until the first mutation resets them.
+  void carry_derived_facts(n_ary_tree const &data) {
+    this->assumptions() = data.assumptions();
+    if constexpr (requires { this->tensor_algebra_assumptions(); }) {
+      this->tensor_algebra_assumptions() = data.tensor_algebra_assumptions();
+      this->clear_space();
+    }
+  }
+
   void insert_hash(expression_holder<expr_t> const &expr) {
     this->begin_edit();
     if (m_symbol_map.contains(expr)) {

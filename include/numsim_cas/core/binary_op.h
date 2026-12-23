@@ -61,8 +61,9 @@ public:
    * @param data The binary_op object to move from.
    */
   binary_op(binary_op &&data) noexcept
-      : base(std::forward<base_expr>(data)), m_lhs(std::move(data.m_lhs)),
-        m_rhs(std::move(data.m_rhs)) {}
+      : base(std::forward<base_expr>(data)),
+        m_lhs(detail::take_unless_operand(data, data.m_lhs)),
+        m_rhs(detail::take_unless_operand(data, data.m_rhs)) {}
 
   /**
    * @brief Copy constructor.
