@@ -2,9 +2,13 @@
 // and compared with an independent double evaluation of the same recipe.
 
 #include "sweep/library_tables.h"
+#include "sweep/order_properties.h"
 #include "sweep/recipe_pools.h"
 #include "sweep/shadow_tables.h"
 #include "sweep/sweep_runner.h"
+#ifdef NUMSIM_CAS_PARSER_ENABLED
+#include "sweep/reconstruction_property.h"
+#endif
 
 #include "gtest/gtest.h"
 
@@ -46,6 +50,8 @@ template <class Expression> struct domain_setup {
   value_agrees value{env};
   domain_not_widened domain{env, strict};
   hash_follows_equality hash{env};
+  order_independent order{env};
+  grouping_independent grouping{env};
 
   [[nodiscard]] std::string const &name() const {
     return sweep_domain<Expression>::sort();
@@ -74,6 +80,71 @@ sweep_options &options() {
 
 bool any(failure const &) { return true; }
 
+bool has(std::string const &text, char const *part) {
+  return text.find(part) != std::string::npos;
+}
+
+// The recipe holds a double leaf, which prints like an integer.
+bool has_double_leaf(failure const &f) {
+  auto const r = f.recipe.to_string();
+  return has(r, "2.0") || has(r, "0.5") || has(r, "0.0");
+}
+
+bool parser_reads_no_tensor_product(failure const &f) {
+  return has(f.detail, "not defined for this combination") ||
+         has(f.detail, "no overload of 'pow'");
+}
+
+bool zero_is_not_read_back(failure const &f) {
+  return has(f.detail, "did not resolve to tensor_to_scalar") ||
+         has(f.detail, "unexpected trailing input");
+}
+
+bool nested_power(failure const &f) { return has(f.detail, "pow(pow("); }
+
+bool zero_base_or_divisor(failure const &f) {
+  return has(f.detail, "pow(0,") || has(f.detail, "/0") || has(f.detail, "(0*");
+}
+
+// The gaps of the canonical form: operand order, bracketing, and reading an
+// expression back from its print. The last entry of a list takes what the
+// earlier ones leave.
+void add_form_gaps(budget_table &t) {
+  std::string const print = "reconstruction_is_fixed_point (print)";
+  std::string const equal = "reconstruction_is_fixed_point (==)";
+  struct counts {
+    std::string domain;
+    long order, grouping;
+    // tensor product, zero, nested power, zero base, rest (print); then
+    // the same and the double leaf (==).
+    long p649, p662, p647, p661, p554, e649, e662, e647, e661, e500, e554;
+  };
+  for (auto const &c :
+       {counts{sorts::scalar, 0, 30, 0, 0, 57, 243, 172, 0, 0, 26, 44, 9144, 3},
+        counts{sorts::t2s, 20, 120, 0, 163, 2, 18, 70, 0, 163, 2, 7, 388, 85},
+        counts{sorts::tensor, 0, 566, 1629, 406, 0, 5, 16, 1629, 406, 0, 2, 106,
+               13}}) {
+    // No entry where nothing is known: a failure there is not allowed on
+    // any seed.
+    if (c.order > 0)
+      t.allow(c.domain, "order_independent", {"#554", any, c.order});
+    if (c.grouping > 0)
+      t.allow(c.domain, "grouping_independent",
+              {c.domain == sorts::scalar ? "#663" : "#664", any, c.grouping});
+    t.allow(c.domain, print, {"#649", parser_reads_no_tensor_product, c.p649});
+    t.allow(c.domain, print, {"#662", zero_is_not_read_back, c.p662});
+    t.allow(c.domain, print, {"#647", nested_power, c.p647});
+    t.allow(c.domain, print, {"#661", zero_base_or_divisor, c.p661});
+    t.allow(c.domain, print, {"#554", any, c.p554});
+    t.allow(c.domain, equal, {"#649", parser_reads_no_tensor_product, c.e649});
+    t.allow(c.domain, equal, {"#662", zero_is_not_read_back, c.e662});
+    t.allow(c.domain, equal, {"#500", has_double_leaf, c.e500});
+    t.allow(c.domain, equal, {"#647", nested_power, c.e647});
+    t.allow(c.domain, equal, {"#661", zero_base_or_divisor, c.e661});
+    t.allow(c.domain, equal, {"#554", any, c.e554});
+  }
+}
+
 // The known gaps on the fixed seed. Counts are those of the full sweep.
 budget_table const &budgets() {
   static const budget_table table = [] {
@@ -94,6 +165,7 @@ budget_table const &budgets() {
                return f.detail.find("skew-symmetric") != std::string::npos;
              },
              1});
+    add_form_gaps(t);
     return t;
   }();
   return table;
@@ -191,6 +263,30 @@ TEST(ValueSweep, Tensor) {
   // Fixed seed only: (A - B) - (-B) * 3 does not terminate, #633.
   run_sweep(d, {&d.value, &d.domain, &derivative, &d.hash}, 5000, false);
 }
+
+// The canonical form: operand order and bracketing on every seed, reading
+// an expression back from its print on the fixed seed and with the parser.
+template <class Expression>
+void run_form_sweep(long count, bool further_seeds) {
+  domain_setup<Expression> d;
+  run_sweep(d, {&d.order, &d.grouping}, count, further_seeds);
+#ifdef NUMSIM_CAS_PARSER_ENABLED
+  same_print const by_print;
+  same_expression const by_equality;
+  reconstruction_is_fixed_point const reprint{d.env, by_print};
+  reconstruction_is_fixed_point const reread{d.env, by_equality};
+  run_sweep(d, {&reprint, &reread}, count, false);
+#endif
+}
+
+TEST(FormSweep, Scalar) { run_form_sweep<scalar_expression>(50000, true); }
+
+TEST(FormSweep, TensorToScalar) {
+  run_form_sweep<tensor_to_scalar_expression>(5000, true);
+}
+
+// Fixed seed only, as the value sweep: #633.
+TEST(FormSweep, Tensor) { run_form_sweep<tensor_expression>(5000, false); }
 
 // The guard guards: a rule that drops the absolute value is caught by
 // value_agrees within the fixed seed, and the failure reduces.

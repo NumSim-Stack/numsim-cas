@@ -74,6 +74,8 @@ endforeach()
 if(NUMSIM_CAS_BUILD_PARSER)
     target_compile_definitions(numsim_cas_test PRIVATE NUMSIM_CAS_PARSER_ENABLED)
     target_link_libraries(numsim_cas_test PRIVATE NumSim_CAS::Parser)
+    target_compile_definitions(numsim_cas_sweep_test PRIVATE NUMSIM_CAS_PARSER_ENABLED)
+    target_link_libraries(numsim_cas_sweep_test PRIVATE NumSim_CAS::Parser)
 endif()
 
 # Package install smoke test (PR #84): verifies that a downstream consumer
