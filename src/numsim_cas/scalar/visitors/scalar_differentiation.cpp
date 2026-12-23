@@ -87,8 +87,10 @@ void scalar_differentiation::operator()(scalar_pow const &visitable) {
              detail::is_zero_number<domain_traits<scalar_expression>>(g)) {
     m_result = detail::zero_base_power_derivative(g, h, std::move(dh));
   } else if (dg_zero) {
-    // g is constant (w.r.t. m_arg)
-    m_result = pow(g, h) * dh * log(g);
+    // g is constant (w.r.t. m_arg) and may be zero at evaluation
+    m_result = detail::constant_base_power_derivative(
+        eq(g, get_scalar_zero()), g, h, dh,
+        expr_holder_t{pow(g, h) * dh * log(g)});
   } else {
     // general case
     m_result = pow(g, h - one) * (h * dg + dh * log(g) * g);

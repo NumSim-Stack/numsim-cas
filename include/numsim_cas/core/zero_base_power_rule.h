@@ -14,6 +14,19 @@ template <typename Expr, typename Derivative>
   return std::move(dh) * (pow(g, h) / h);
 }
 
+// d(g^h) for a base g constant in the variable that may be zero only at
+// evaluation: the rule above where base_is_zero holds, the log rule elsewhere,
+// whose g^h * log(g) is 0 * -inf at g = 0.
+template <typename Cond, typename Expr, typename Derivative, typename General>
+[[nodiscard]] General
+constant_base_power_derivative(Cond const &base_is_zero, Expr const &g,
+                               Expr const &h, Derivative const &dh,
+                               General log_rule) {
+  return if_then_else(base_is_zero,
+                      General{zero_base_power_derivative(g, h, dh)},
+                      std::move(log_rule));
+}
+
 } // namespace numsim::cas::detail
 
 #endif // NUMSIM_CAS_CORE_ZERO_BASE_POWER_RULE_H

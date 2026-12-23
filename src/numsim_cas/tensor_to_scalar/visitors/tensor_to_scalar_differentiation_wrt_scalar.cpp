@@ -124,6 +124,7 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
 // When h is constant w.r.t. s (most common case), collapses to
 //   d(g^h) = h * g^(h-1) * dg.
 // A numeric zero base gives dh * 0^h / h, undefined at h <= 0 (no log(0)).
+// A wrapped scalar base takes that rule where it is zero at evaluation.
 void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     tensor_to_scalar_pow const &visitable) {
   auto const &g = visitable.expr_lhs();
@@ -155,13 +156,18 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     if (!dg_is_zero) {
       bracket = h * std::move(dg);
     }
-    auto dh_term = std::move(dh) * log(g) * g;
+    auto dh_term = dh * log(g) * g;
     if (bracket.is_valid()) {
       bracket += dh_term;
     } else {
       bracket = std::move(dh_term);
     }
     m_result = std::move(g_pow) * std::move(bracket);
+    if (dg_is_zero && is_same<tensor_to_scalar_scalar_wrapper>(g)) {
+      auto const &a = g.get<tensor_to_scalar_scalar_wrapper>().expr();
+      m_result = detail::constant_base_power_derivative(
+          wrap_scalar(eq(a, get_scalar_zero())), g, h, dh, std::move(m_result));
+    }
   }
 }
 

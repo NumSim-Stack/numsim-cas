@@ -115,7 +115,9 @@ TEST(NaryAppend, ProductRuleMatchesTheExpandedForm) {
   EXPECT_EQ(diff(x * sin(x) * y, x), y * sin(x) + x * y * cos(x));
   EXPECT_EQ(diff(y * z, x), get_scalar_zero());
   // Without pow(x, y), sign(x)*abs(x) merges to x: the rest is rebuilt.
-  EXPECT_EQ(diff(pow(x, y) * abs(x) * sign(x), y), pow(x, 1 + y) * log(x));
+  EXPECT_EQ(diff(pow(x, y) * abs(x) * sign(x), y),
+            x * if_then_else(eq(x, get_scalar_zero()), pow(x, y) / y,
+                             pow(x, y) * log(x)));
 }
 
 // One holder as both operands: the consumed left operand must not empty

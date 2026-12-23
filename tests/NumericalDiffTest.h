@@ -21,6 +21,8 @@
 
 #include <cmath>
 #include <limits>
+#include <map>
+#include <utility>
 
 namespace numsim::cas::numerical_diff_test {
 
@@ -169,6 +171,82 @@ TEST_F(NumericalDiffFixture, PowZeroBaseHasNoDerivativeAtNonPositiveExponent) {
           << to_string(shifted) << " at " << x0;
     EXPECT_EQ(eval_at(shifted, x, 2.0), 0.0) << to_string(shifted);
   }
+}
+
+// ─── Base zero only at evaluation ──────────────────────────────────
+// a^h with a = 0 bound at evaluation is flat where h > 0, as for a numeric
+// zero base; elsewhere the derivative keeps the value of a^h * log(a) * dh.
+TEST_F(NumericalDiffFixture, PowSymbolBaseIsFlatAtZeroForPositiveExponent) {
+  std::map<scalar_expr, double> const at_zero{{a, 0.0}};
+  for (auto const &h : {x, _2 * x - _1, x * x + _1, exp(x), sin(x) + _2}) {
+    auto const f = pow(a, h);
+    auto const d = diff(f, x);
+    for (double const x0 : {0.9, 1.7, 3.0}) {
+      scalar_evaluator<double> ev;
+      ev.set(a, 0.0);
+      ev.set(x, x0);
+      EXPECT_EQ(ev.apply(d), 0.0) << to_string(d) << " at x = " << x0;
+      EXPECT_DIFF_MATCHES_WITH_ENV(f, at_zero, x, x0);
+    }
+    for (double const a0 : {1e-3, 0.4, 1.0, 2.5})
+      EXPECT_DIFF_MATCHES_WITH_ENV(f, (std::map<scalar_expr, double>{{a, a0}}),
+                                   x, 0.9);
+  }
+  // Second derivative: flat at a = 0, the log rule's value elsewhere.
+  auto const d2 = diff(diff(pow(a, x), x), x);
+  for (auto const &[a0, expected] :
+       {std::pair{0.0, 0.0},
+        std::pair{2.5, std::pow(2.5, 0.7) * std::log(2.5) * std::log(2.5)}}) {
+    scalar_evaluator<double> ev;
+    ev.set(a, a0);
+    ev.set(x, 0.7);
+    EXPECT_NEAR(ev.apply(d2), expected, 1e-12) << to_string(d2);
+  }
+}
+
+TEST_F(NumericalDiffFixture, PowSymbolBaseKeepsTheLogRuleValueAwayFromZero) {
+  auto const d = diff(pow(a, x * x), x);
+  auto const log_rule = pow(a, x * x) * (_2 * x) * log(a);
+  for (double const a0 : {1e-300, 1e-3, 0.4, 1.0, 2.5, 1e30})
+    for (double const x0 : {-1.3, 0.0, 0.9, 2.0}) {
+      scalar_evaluator<double> ev;
+      ev.set(a, a0);
+      ev.set(x, x0);
+      EXPECT_DOUBLE_EQ(ev.apply(d), ev.apply(log_rule))
+          << to_string(d) << " at a = " << a0 << ", x = " << x0;
+    }
+  // A base known to be nonzero takes the log rule alone.
+  auto [p] = make_scalar_variable("p");
+  p.assumption(positive{});
+  EXPECT_EQ(to_string(diff(pow(p, x), x)), "pow(p,x)*log(p)");
+  EXPECT_EQ(to_string(diff(pow(_2, x), x)), "pow(2,x)*log(2)");
+}
+
+TEST_F(NumericalDiffFixture, PowSymbolBaseHasNoDerivativeWhereThePowerHasNone) {
+  double const inf = std::numeric_limits<double>::infinity();
+  double const nan = std::numeric_limits<double>::quiet_NaN();
+  auto const d = diff(pow(a, x), x);
+  auto const value = [&](auto const &e, double a0, double x0) {
+    scalar_evaluator<double> ev;
+    ev.set(a, a0);
+    ev.set(x, x0);
+    return ev.apply(e);
+  };
+  // a = 0: 0^x jumps at x = 0 and is infinite below
+  for (double const x0 : {0.0, -0.0, -0.5, -2.0, -inf, nan})
+    EXPECT_FALSE(std::isfinite(value(d, 0.0, x0)))
+        << to_string(d) << " at x = " << x0;
+  // a < 0: a^x has no value at non-integer x near any x
+  for (double const x0 : {0.5, 2.0, -1.0})
+    EXPECT_FALSE(std::isfinite(value(d, -2.0, x0)))
+        << to_string(d) << " at x = " << x0;
+  for (double const x0 : {0.7, 0.0})
+    EXPECT_FALSE(std::isfinite(value(d, nan, x0))) << to_string(d);
+  // 0^(b x) at b = 0 is 1 along x, while 0^(x^2) jumps at x = 0: both have
+  // h = 0 and dh = 0 there, so the value cannot tell them apart.
+  auto const zero = make_scalar_constant(0);
+  EXPECT_FALSE(std::isfinite(value(diff(pow(zero, a * x), x), 0.0, 0.7)));
+  EXPECT_FALSE(std::isfinite(value(diff(pow(zero, x * x), x), 1.0, 0.0)));
 }
 
 // ─── Compositions ──────────────────────────────────────────────────

@@ -796,6 +796,169 @@ TEST_F(T2SDiffWrtScalarTest, PowZeroBaseDerivativeFollowsTheExponentSign) {
   }
 }
 
+// ─── Wrapped scalar base zero only at evaluation ───────────────────
+// a^h with a = 0 bound at evaluation is flat where h > 0, as for a numeric
+// zero base; it has no derivative where h <= 0 or a < 0.
+namespace symbol_base_test {
+using zero_base_test::tensor3;
+using zero_base_test::with_diagonal;
+
+// d(a^tr(X))/dX at X_t with a = a0, and its central difference
+inline std::pair<tensor3, tensor3>
+gradient_and_central(expression_holder<tensor_to_scalar_expression> const &f,
+                     expression_holder<tensor_expression> const &X,
+                     expression_holder<scalar_expression> const &a, double a0,
+                     tensor3 const &X_t) {
+  tensor_evaluator<double> ev;
+  ev.set(X, std::make_shared<tensor_data<double, 3, 2>>(X_t));
+  ev.set_scalar(a, a0);
+  auto const grad = ev.apply(diff(f, X));
+  tensor3 g = static_cast<tensor_data<double, 3, 2> const &>(*grad).data();
+  tensor3 central;
+  double const step = 1e-5;
+  for (std::size_t i = 0; i < 3; ++i)
+    for (std::size_t j = 0; j < 3; ++j) {
+      auto at = [&](double delta) {
+        auto Xp = X_t;
+        Xp(i, j) += delta;
+        tensor_to_scalar_evaluator<double> sev;
+        sev.set(X, std::make_shared<tensor_data<double, 3, 2>>(Xp));
+        sev.set_scalar(a, a0);
+        return sev.apply(f);
+      };
+      central(i, j) = (at(step) - at(-step)) / (2.0 * step);
+    }
+  return {g, central};
+}
+} // namespace symbol_base_test
+
+TEST_F(TensorToScalarDifferentiationTest,
+       PowSymbolBaseGradientIsFlatAtZeroForPositiveTrace) {
+  using namespace symbol_base_test;
+  auto [a] = make_scalar_variable("a");
+  auto const aw = make_expression<tensor_to_scalar_scalar_wrapper>(a);
+  auto const f = pow(aw, trX);
+  for (auto const &X_t :
+       {with_diagonal(0.5, 0.2, 0.1), with_diagonal(1e-3, 0.0, 0.0),
+        with_diagonal(4.0, -1.0, 2.5)}) {
+    for (double const a0 : {0.0, 1e-3, 0.4, 2.5}) {
+      auto const [g, central] = gradient_and_central(f, X, a, a0, X_t);
+      for (std::size_t i = 0; i < 3; ++i)
+        for (std::size_t j = 0; j < 3; ++j) {
+          if (a0 == 0.0) {
+            EXPECT_EQ(g(i, j), 0.0) << diff(f, X) << " at " << i << j;
+          }
+          EXPECT_NEAR(g(i, j), central(i, j),
+                      1e-6 * std::max(1.0, std::abs(central(i, j))))
+              << diff(f, X) << " at a = " << a0;
+        }
+    }
+  }
+}
+
+TEST_F(TensorToScalarDifferentiationTest,
+       PowSymbolBaseGradientKeepsTheLogRuleValue) {
+  using namespace symbol_base_test;
+  auto [a] = make_scalar_variable("a");
+  auto const aw = make_expression<tensor_to_scalar_scalar_wrapper>(a);
+  auto const d = diff(pow(aw, trX), X);
+  auto const one = make_expression<tensor_to_scalar_one>();
+  auto const log_rule = I * (log(aw) * aw * pow(aw, trX - one));
+  for (double const a0 : {1e-300, 1e-3, 0.4, 2.5, 1e30})
+    for (auto const &X_t :
+         {with_diagonal(0.5, 0.2, 0.1), with_diagonal(-1.0, 0.2, 0.3)}) {
+      auto const value = [&](auto const &e) {
+        tensor_evaluator<double> ev;
+        ev.set(X, std::make_shared<tensor_data<double, 3, 2>>(X_t));
+        ev.set_scalar(a, a0);
+        auto const r = ev.apply(e);
+        return static_cast<tensor_data<double, 3, 2> const &>(*r).data();
+      };
+      auto const got = value(d);
+      auto const expected = value(log_rule);
+      // a^(tr - 1) overflows at a = 1e-300, tr < 0 in both: inf * 0 off the
+      // diagonal is NaN there.
+      for (std::size_t i = 0; i < 3; ++i)
+        for (std::size_t j = 0; j < 3; ++j)
+          if (std::isnan(expected(i, j))) {
+            EXPECT_TRUE(std::isnan(got(i, j))) << d << " at a = " << a0;
+          } else {
+            EXPECT_DOUBLE_EQ(got(i, j), expected(i, j))
+                << d << " at a = " << a0;
+          }
+    }
+}
+
+TEST_F(TensorToScalarDifferentiationTest,
+       PowSymbolBaseGradientHasNoValueWhereThePowerHasNone) {
+  using namespace symbol_base_test;
+  double const nan = std::numeric_limits<double>::quiet_NaN();
+  auto [a] = make_scalar_variable("a");
+  auto const aw = make_expression<tensor_to_scalar_scalar_wrapper>(a);
+  auto const d = diff(pow(aw, trX), X);
+  auto const diagonal_finite = [&](double a0, tensor3 const &X_t) {
+    tensor_evaluator<double> ev;
+    ev.set(X, std::make_shared<tensor_data<double, 3, 2>>(X_t));
+    ev.set_scalar(a, a0);
+    auto const r = ev.apply(d);
+    auto const &g = static_cast<tensor_data<double, 3, 2> const &>(*r).data();
+    return std::isfinite(g(0, 0)) || std::isfinite(g(1, 1)) ||
+           std::isfinite(g(2, 2));
+  };
+  // a = 0 and tr(X) <= 0, a < 0, or a NaN
+  for (auto const &X_t :
+       {with_diagonal(1.0, -0.5, -0.5), with_diagonal(-1.0, 0.2, 0.3),
+        with_diagonal(nan, 0.0, 0.0)})
+    EXPECT_FALSE(diagonal_finite(0.0, X_t)) << d;
+  EXPECT_FALSE(diagonal_finite(-2.0, with_diagonal(0.5, 0.2, 0.1))) << d;
+  EXPECT_FALSE(diagonal_finite(nan, with_diagonal(0.5, 0.2, 0.1))) << d;
+}
+
+TEST_F(T2SDiffWrtScalarTest, PowSymbolBaseDerivativeIsFlatAtZero) {
+  using zero_base_test::with_diagonal;
+  double const nan = std::numeric_limits<double>::quiet_NaN();
+  auto [a] = make_scalar_variable("a");
+  auto const aw = make_expression<tensor_to_scalar_scalar_wrapper>(a);
+  auto const f = pow(aw, sv * trace(eps));
+  auto const d = diff(f, sv);
+  auto value = [&](auto const &e, double a0, double s,
+                   zero_base_test::tensor3 const &E) {
+    tensor_to_scalar_evaluator<double> ev;
+    ev.set(eps, std::make_shared<tensor_data<double, 3, 2>>(E));
+    ev.set_scalar(sv, s);
+    ev.set_scalar(a, a0);
+    return ev.apply(e);
+  };
+  auto const positive = with_diagonal(0.5, 0.2, 0.1);
+  double const step = 1e-5;
+  for (double const a0 : {0.0, 1e-3, 0.4, 2.5})
+    for (double const s : {1e-3, 0.7, 2.5}) {
+      double const central = (value(f, a0, s + step, positive) -
+                              value(f, a0, s - step, positive)) /
+                             (2.0 * step);
+      if (a0 == 0.0) {
+        EXPECT_EQ(value(d, a0, s, positive), 0.0) << d << " at s = " << s;
+      }
+      EXPECT_NEAR(value(d, a0, s, positive), central,
+                  1e-6 * std::max(1.0, std::abs(central)))
+          << d << " at a = " << a0 << ", s = " << s;
+    }
+  // The log rule's value away from a = 0.
+  auto const one = make_expression<tensor_to_scalar_one>();
+  auto const log_rule =
+      pow(aw, sv * trace(eps) - one) * (trace(eps) * log(aw) * aw);
+  for (double const a0 : {1e-300, 0.4, 2.5, 1e30})
+    EXPECT_DOUBLE_EQ(value(d, a0, 0.7, positive),
+                     value(log_rule, a0, 0.7, positive))
+        << d;
+  // a = 0 with h = s tr(eps) <= 0, a < 0, a NaN: non-finite
+  for (double const s : {0.0, -0.7, nan})
+    EXPECT_FALSE(std::isfinite(value(d, 0.0, s, positive)))
+        << d << " at s = " << s;
+  EXPECT_FALSE(std::isfinite(value(d, -2.0, 0.7, positive))) << d;
+  EXPECT_FALSE(std::isfinite(value(d, nan, 0.7, positive))) << d;
+}
+
 } // namespace numsim::cas
 
 #endif // TENSORTOSCALARDIFFERENTIATIONTEST_H
