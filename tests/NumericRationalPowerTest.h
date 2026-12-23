@@ -245,6 +245,91 @@ TEST(NumericRationalPower, OtherProductsAreNotReadAsOnePower) {
   expect_one_form(with_symbol, num(32) * pow(x, num(2)));
 }
 
+// A split power next to other factors, or under a coefficient that is not a
+// power of its base, composes as the direct spelling does.
+TEST(NumericRationalPower, PowerOfAProductWithASplitPowerComposes) {
+  using namespace rational_power_test;
+  auto [p, x] = make_scalar_variable("p", "x");
+  p.assumption(positive{});
+  auto const half = num(1, 2);
+  auto const big = pow(num(2), num(5, 2));
+
+  auto const with_number = num(2) * pow(num(2), num(1, 4)) * pow(num(3), half);
+  expect_one_form(pow(num(3) * big, half), with_number);
+  expect_one_form(pow(num(3) * big, half),
+                  pow(num(3), half) * pow(num(2), num(5, 4)));
+  expect_one_form(pow(num(12) * root_two(), half), with_number);
+
+  auto const with_symbol = num(2) * pow(p, half) * pow(num(2), num(1, 4));
+  expect_one_form(pow(p * big, half), with_symbol);
+  expect_one_form(pow(big * p, half), with_symbol);
+  expect_one_form(pow(p * big, half), pow(p, half) * pow(num(2), num(5, 4)));
+
+  auto const two_bases =
+      num(2) * pow(num(2), num(1, 4)) * pow(num(3), num(1, 4));
+  expect_one_form(pow(big * pow(num(3), half), half), two_bases);
+  expect_one_form(pow(pow(num(3), half) * big, half), two_bases);
+  expect_one_form(pow(big * pow(num(3), half), half),
+                  pow(num(2), num(5, 4)) * pow(num(3), num(1, 4)));
+
+  // Negative whole parts and a rest on both sides of the fraction.
+  expect_one_form(pow(num(3) * pow(num(2), num(-1, 2)), half),
+                  pow(num(3), half) * pow(num(2), num(-1, 4)));
+  expect_one_form(pow(num(3, 5) * big, half),
+                  pow(num(3, 5), half) * pow(num(2), num(5, 4)));
+  // An integer outer exponent gives the same number either way.
+  expect_one_form(pow(num(3) * big * x, num(2)), num(288) * pow(x, num(2)));
+}
+
+TEST(BaseMultiplicity, CountsWholePowersOfTheBase) {
+  using detail::base_multiplicity;
+  auto const a = base_multiplicity::of(scalar_number{12}, scalar_number{2});
+  ASSERT_TRUE(a.has_value());
+  EXPECT_EQ(a->exponent(), 2);
+  EXPECT_EQ(a->rest(), scalar_number{3});
+
+  auto const b = base_multiplicity::of(scalar_number{3, 8}, scalar_number{2});
+  ASSERT_TRUE(b.has_value());
+  EXPECT_EQ(b->exponent(), -3);
+  EXPECT_EQ(b->rest(), scalar_number{3});
+
+  auto const c = base_multiplicity::of(scalar_number{2}, scalar_number{1, 2});
+  ASSERT_TRUE(c.has_value());
+  EXPECT_EQ(c->exponent(), -1);
+  EXPECT_EQ(c->rest(), scalar_number{1});
+
+  auto const d =
+      base_multiplicity::of(scalar_number{4, 3}, scalar_number{2, 3});
+  ASSERT_TRUE(d.has_value());
+  EXPECT_EQ(d->exponent(), 1);
+  EXPECT_EQ(d->rest(), scalar_number{2});
+
+  auto const e = base_multiplicity::of(scalar_number{5}, scalar_number{2});
+  ASSERT_TRUE(e.has_value());
+  EXPECT_EQ(e->exponent(), 0);
+  EXPECT_EQ(e->rest(), scalar_number{5});
+
+  EXPECT_FALSE(base_multiplicity::of(scalar_number{4}, scalar_number{1}));
+  EXPECT_FALSE(base_multiplicity::of(scalar_number{4.0}, scalar_number{2}));
+  EXPECT_FALSE(base_multiplicity::of(scalar_number{4}, scalar_number{-2}));
+}
+
+// 2 + 1/2^62 is no exact number: the factor is not read as one power, and
+// the product does not turn into the double 2.
+TEST(NumericRationalPower, ExponentLeavingTheExactRangeIsNotRejoined) {
+  using namespace rational_power_test;
+  auto const tiny = scalar_number{1, std::int64_t{1} << 62};
+  auto const product = num(4) * pow(num(2), make_scalar_constant(tiny));
+  ASSERT_TRUE(is_same<scalar_mul>(product));
+  EXPECT_FALSE(detail::rejoined_powers<domain_traits<scalar_expression>>::of(
+                   product.get<scalar_mul>())
+                   .has_value());
+  auto const root = pow(product, num(1, 2));
+  EXPECT_FALSE(domain_traits<scalar_expression>::try_numeric(root).has_value())
+      << to_string(root);
+  EXPECT_NEAR(value_of(root), 2.0, 1e-12);
+}
+
 TEST(NumericRationalPower, DivisionByASplitPower) {
   using namespace rational_power_test;
   auto [x] = make_scalar_variable("x");

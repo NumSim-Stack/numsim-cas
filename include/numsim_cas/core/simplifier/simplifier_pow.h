@@ -7,6 +7,7 @@
 #include <numsim_cas/core/scalar_number.h>
 #include <numsim_cas/core/simplifier/rule_facts.h>
 #include <optional>
+#include <ranges>
 #include <variant>
 
 namespace numsim::cas {
@@ -189,64 +190,125 @@ template <typename Traits> struct rational_power_fold {
   }
 };
 
-// c^k * pow(c, r), the product rational_power_fold builds, read back as the
-// one power c^(k+r) it stands for, so that raising it again composes.
-template <typename Traits> class split_power {
+// How often an exact c > 0, c != 1 divides an exact m > 0: m = c^k * rest
+// with an integer k. Whole-number division only, so nothing can overflow.
+class base_multiplicity {
 public:
+  // Nothing unless both numbers are exact and positive and c is not 1.
+  static std::optional<base_multiplicity> of(scalar_number const &m,
+                                             scalar_number const &c) {
+    auto rest = fraction::of(m);
+    auto const base = fraction::of(c);
+    if (!rest || !base || base->num == base->den)
+      return std::nullopt;
+    std::int64_t k = 0;
+    while (rest->take(*base))
+      ++k;
+    if (k == 0)
+      while (rest->take(fraction{base->den, base->num}))
+        --k;
+    return base_multiplicity{k, scalar_number{rest->num, rest->den}};
+  }
+
+  [[nodiscard]] std::int64_t exponent() const { return m_exponent; }
+  [[nodiscard]] scalar_number const &rest() const { return m_rest; }
+
+private:
+  struct fraction {
+    std::int64_t num;
+    std::int64_t den;
+
+    static std::optional<fraction> of(scalar_number const &v) {
+      if (!needs<fact_positive>::admit(v))
+        return std::nullopt;
+      if (auto const *i = std::get_if<std::int64_t>(&v.raw()))
+        return fraction{*i, 1};
+      if (auto const *r = std::get_if<rational_t>(&v.raw()))
+        return fraction{r->num, r->den};
+      return std::nullopt;
+    }
+
+    // Divides by d if numerator and denominator both divide.
+    bool take(fraction const &d) {
+      if (num % d.num != 0 || den % d.den != 0)
+        return false;
+      num /= d.num;
+      den /= d.den;
+      return true;
+    }
+  };
+
+  base_multiplicity(std::int64_t exponent, scalar_number rest)
+      : m_exponent(exponent), m_rest(std::move(rest)) {}
+
+  std::int64_t m_exponent;
+  scalar_number m_rest;
+};
+
+// A product as rational_power_fold leaves it holds whole powers of c in its
+// coefficient next to a factor pow(c, r). Here each such factor is read back
+// as the one power pow(c, k+r), so that raising the product composes.
+template <typename Traits> struct rejoined_powers {
   using expr_holder_t = typename Traits::expr_holder_t;
   using mul_type = typename Traits::mul_type;
   using pow_type = typename Traits::pow_type;
 
-  // Nothing unless mul is an exact coefficient c^k times one pow(c, r) of an
-  // exact c > 0 with 0 < r < 1.
-  static std::optional<split_power> of(mul_type const &mul) {
-    if (!mul.coeff().is_valid() || mul.symbol_map().size() != 1)
+  // The single power, or the product with the rest of the coefficient;
+  // nothing if no factor takes a power out of the coefficient.
+  static std::optional<expr_holder_t> of(mul_type const &mul) {
+    if (!mul.coeff().is_valid())
       return std::nullopt;
-    auto const &factor = mul.symbol_map().begin()->second;
-    if (!is_same<pow_type>(factor))
+    auto coeff = Traits::try_numeric(mul.coeff());
+    if (!coeff)
       return std::nullopt;
-    auto const &power = factor.template get<pow_type>();
-    auto const m = Traits::try_numeric(mul.coeff());
+    auto factors = mul.symbol_map();
+    bool rejoined = false;
+    for (auto const &f : mul.symbol_map() | std::views::values) {
+      auto whole = joined(f, *coeff);
+      if (!whole)
+        continue;
+      factors.erase(f);
+      factors.emplace(*whole, *whole);
+      rejoined = true;
+    }
+    if (!rejoined)
+      return std::nullopt;
+    if (*coeff == scalar_number{1} && factors.size() == 1)
+      return factors.begin()->second;
+    auto out = make_expression<mul_type>();
+    auto &product = out.template get<mul_type>();
+    if (*coeff != scalar_number{1})
+      product.set_coeff(Traits::make_constant(*coeff));
+    product.set_terms(std::move(factors));
+    return out;
+  }
+
+private:
+  // pow(c, k+r) for a factor pow(c, r) with 0 < r < 1 whose base divides the
+  // coefficient k != 0 times; the coefficient keeps the rest. An exponent
+  // k+r that is no exact number leaves the factor as it is.
+  static std::optional<expr_holder_t> joined(expr_holder_t const &f,
+                                             scalar_number &coeff) {
+    if (!is_same<pow_type>(f))
+      return std::nullopt;
+    auto const &power = f.template get<pow_type>();
     auto const c = Traits::try_numeric(power.expr_lhs());
     auto const r = Traits::try_numeric(power.expr_rhs());
-    if (!m || !c || !r || !is_exact(*m) || !is_exact(*c) ||
-        !rational_power_fold<Traits>::facts::admit(*c) ||
-        *c == scalar_number{1})
+    if (!c || !r)
       return std::nullopt;
     auto const split = rational_exponent_split::of(*r);
     if (!split || split->whole() != scalar_number{0})
       return std::nullopt;
-    auto const k = whole_exponent(*c, *m);
-    if (!k)
+    auto const taken = base_multiplicity::of(coeff, *c);
+    if (!taken || taken->exponent() == 0)
       return std::nullopt;
-    return split_power{power.expr_lhs(), scalar_number{*k} + *r};
+    auto const exponent = scalar_number{taken->exponent()} + *r;
+    if (!is_exact(exponent))
+      return std::nullopt;
+    coeff = taken->rest();
+    return make_expression<pow_type>(power.expr_lhs(),
+                                     Traits::make_constant(exponent));
   }
-
-  [[nodiscard]] expr_holder_t const &base() const { return m_base; }
-  [[nodiscard]] scalar_number const &exponent() const { return m_exponent; }
-
-private:
-  split_power(expr_holder_t base, scalar_number exponent)
-      : m_base(std::move(base)), m_exponent(std::move(exponent)) {}
-
-  // The integer k != 0 with c^k == m. An exact power of c != 1 leaves the
-  // int64 range within 64 steps, which ends the search.
-  static std::optional<std::int64_t> whole_exponent(scalar_number const &c,
-                                                    scalar_number const &m) {
-    auto const inverse = scalar_number{1} / m;
-    auto power = c;
-    for (std::int64_t k = 1; k <= 64 && is_exact(power); ++k) {
-      if (power == m)
-        return k;
-      if (power == inverse)
-        return -k;
-      power = power * c;
-    }
-    return std::nullopt;
-  }
-
-  expr_holder_t m_base;
-  scalar_number m_exponent;
 };
 
 // The normal form of pow(base, exponent) for two numbers: the result of the
