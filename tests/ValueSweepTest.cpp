@@ -126,19 +126,6 @@ budget_table const &budgets() {
     allow_widening(t, sorts::scalar, {43, 366, 623, 0});
     allow_widening(t, sorts::t2s, {1, 16, 14, 0});
     allow_widening(t, sorts::tensor, {1, 2, 18, 0});
-    t.allow(sorts::scalar, "derivative_agrees",
-            {"#654",
-             [](failure const &f) {
-               return f.detail.find(" is not finite at point ") !=
-                          std::string::npos &&
-                      std::ranges::any_of(std::array{"log(0)", "log(0.0)",
-                                                     "pow(0,", "pow(0.0,"},
-                                          [&](char const *zero) {
-                                            return f.detail.find(zero) !=
-                                                   std::string::npos;
-                                          });
-             },
-             54});
     return t;
   }();
   return table;
