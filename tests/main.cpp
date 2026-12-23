@@ -15,6 +15,7 @@
 #include "NumericalDiffTest.h"
 #include "OrderIndependenceTest.h"
 #include "ParserTest.h"
+#include "PortableHashTest.h"
 #include "PowProductInverseTest.h"
 #include "ProductNormalFormTest.h"
 #include "ProjectedProductDiffTest.h"

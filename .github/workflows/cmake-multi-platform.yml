@@ -40,6 +40,12 @@ jobs:
             c_compiler: clang-18
             cpp_compiler: clang++-18
             build_type: Release
+          # ── Ubuntu arm64: GCC-14 ───────────────────────
+          # char is unsigned here; the pinned hashes check names hash alike.
+          - os: ubuntu-24.04-arm
+            c_compiler: gcc-14
+            cpp_compiler: g++-14
+            build_type: Release
           # ── macOS: Apple Clang ─────────────────────────
           - os: macos-latest
             c_compiler: clang
