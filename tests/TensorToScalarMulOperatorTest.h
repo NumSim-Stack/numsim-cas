@@ -289,8 +289,9 @@ shared_chains(expression_holder<tensor_expression> const &seed,
   auto tensor_only = seed;
   for (std::size_t i = 0; i < depth; ++i) {
     mixed = trace(mixed) * mixed;
-    tensor_only =
-        inner_product(tensor_only, sequence{2}, tensor_only, sequence{1});
+    // the node itself: inner_product() would fold this product to a power
+    tensor_only = make_expression<inner_product_wrapper>(
+        tensor_only, sequence{2}, tensor_only, sequence{1});
   }
   return {mixed, tensor_only};
 }
