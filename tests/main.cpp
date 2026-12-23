@@ -53,6 +53,7 @@
 #include "TensorToScalarLatexPrinterTest.h"
 #include "TensorToScalarMulOperatorTest.h"
 #include "TensorToScalarPrinterTest.h"
+#include "TensorToScalarProductSignTest.h"
 #include "TensorToScalarSubstitutionTest.h"
 #include "UmbrellaHeaderTest.h"
 #include "UndefinedPolicyTest.h"

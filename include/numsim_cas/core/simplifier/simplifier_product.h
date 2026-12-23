@@ -197,6 +197,29 @@ private:
   bool m_negative{false};
 };
 
+// c times nonempty factors with the sign outside: -(|c|*f*g) for c < 0, and a
+// magnitude of 1 is no coefficient, so -1*f is -f.
+template <typename Traits, typename Map>
+typename Traits::expr_holder_t signed_product(scalar_number const &c,
+                                              Map factors) {
+  using mul_type = typename Traits::mul_type;
+  bool const negative = numeric_less(c, scalar_number{0});
+  auto const magnitude = negative ? -c : c;
+  typename Traits::expr_holder_t body;
+  if (magnitude == scalar_number{1} && factors.size() == 1) {
+    body = factors.begin()->second;
+  } else {
+    body = make_expression<mul_type>();
+    auto &mul = body.template get<mul_type>();
+    if (magnitude != scalar_number{1})
+      mul.set_coeff(Traits::make_constant(magnitude));
+    mul.set_terms(std::move(factors));
+  }
+  return negative
+             ? make_expression<typename Traits::negative_type>(std::move(body))
+             : body;
+}
+
 // A product in normal form: a number times the factors of each base, merged
 // as a power_group. Operands are flattened into it; rebuild() makes the node.
 template <typename Traits> class product_form {
@@ -237,19 +260,7 @@ public:
       return Traits::make_constant(m_number);
     if (m_number == scalar_number{0})
       return Traits::zero();
-    bool const negative = numeric_less(m_number, scalar_number{0});
-    auto const magnitude = negative ? -m_number : m_number;
-    expr_holder_t body;
-    if (magnitude == scalar_number{1} && m_factors.size() == 1) {
-      body = m_factors.begin()->second;
-    } else {
-      body = make_expression<mul_type>();
-      auto &mul = body.template get<mul_type>();
-      if (magnitude != scalar_number{1})
-        mul.set_coeff(Traits::make_constant(magnitude));
-      mul.set_terms(std::move(m_factors));
-    }
-    return negative ? make_expression<negative_type>(std::move(body)) : body;
+    return signed_product<Traits>(m_number, std::move(m_factors));
   }
 
 private:

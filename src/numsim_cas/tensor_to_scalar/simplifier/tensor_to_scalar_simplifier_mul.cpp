@@ -1,11 +1,14 @@
+#include <algorithm>
 #include <cmath>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/core/simplifier/simplifier_product.h>
+#include <numsim_cas/scalar/scalar_negative.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/tensor_to_scalar/simplifier/tensor_to_scalar_simplifier_mul.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_positivity_propagation.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_scalar_wrapper.h>
+#include <ranges>
 
 namespace numsim::cas {
 
@@ -277,18 +280,135 @@ mul_base::dispatch(tensor_to_scalar_one const &) {
   return m_rhs;
 }
 
-// (-expr) * rhs --> -(expr * rhs)
-[[nodiscard]] mul_base::expr_holder_t
-mul_base::dispatch(tensor_to_scalar_negative const &lhs) {
-  return -(lhs.expr() * m_rhs);
-}
-
 // scalar_wrapper * expr --> constant_mul visitor
 [[nodiscard]] mul_base::expr_holder_t
 mul_base::dispatch(tensor_to_scalar_scalar_wrapper const &) {
   auto &_rhs{m_rhs.template get<tensor_to_scalar_visitable_t>()};
   constant_mul visitor(std::move(m_lhs), std::move(m_rhs));
   return _rhs.accept(visitor);
+}
+
+// --- the normal form of a product ---
+using holder_t = mul_base::expr_holder_t;
+using scalar_traits = domain_traits<scalar_expression>;
+
+// -(a)*b = a*(-b) = -(a*b): the sign of a product stays outside, as in the
+// scalar product.
+struct negated_operand {
+  static std::optional<holder_t> apply(holder_t const &lhs,
+                                       holder_t const &rhs) {
+    auto const *l = negated(lhs);
+    auto const *r = negated(rhs);
+    if (!l && !r)
+      return std::nullopt;
+    auto product = (l ? *l : lhs) * (r ? *r : rhs);
+    return l && r ? product : -product;
+  }
+
+private:
+  static holder_t const *negated(holder_t const &e) {
+    auto const *n = detail::as<tensor_to_scalar_negative>(e);
+    return n && !t2s_traits::try_numeric(e) ? &n->expr() : nullptr;
+  }
+};
+
+// A wrapped scalar is a number times a symbolic rest, w(c*s) = c*w(s) and
+// w(-s) = -1*w(s), split as the scalar sign and abs rules split it.
+struct wrapped_number {
+  static std::optional<std::pair<scalar_number, holder_t>>
+  split(holder_t const &f) {
+    auto const *w = detail::as<tensor_to_scalar_scalar_wrapper>(f);
+    if (!w)
+      return std::nullopt;
+    auto rest = w->expr();
+    scalar_number c{1};
+    if (auto const *n = detail::as<scalar_negative>(rest)) {
+      c = -c;
+      rest = n->expr();
+    }
+    if (auto const s = detail::split_coefficient<scalar_traits>(rest)) {
+      c = c * s->first;
+      rest = s->second;
+    }
+    if (c == scalar_number{1})
+      return std::nullopt;
+    return std::pair{c, t2s_traits::from_scalar(std::move(rest))};
+  }
+};
+
+// A product of wrapped scalars alone is one wrapped scalar, c*w(s)*w(t) =
+// w(c*s*t), the form a product of scalars has when it enters the domain.
+struct scalar_product {
+  static std::optional<holder_t> apply(scalar_number const &c,
+                                       tensor_to_scalar_mul const &mul) {
+    if (!std::ranges::all_of(
+            mul.symbol_map() | std::views::values, [](holder_t const &f) {
+              return is_same<tensor_to_scalar_scalar_wrapper>(f);
+            }))
+      return std::nullopt;
+    auto s = scalar_traits::make_constant(c);
+    for (auto const &f : mul.symbol_map() | std::views::values)
+      s = s * f.template get<tensor_to_scalar_scalar_wrapper>().expr();
+    return t2s_traits::from_scalar(std::move(s));
+  }
+};
+
+// A factor whose number joins the coefficient: a number, or a wrapped scalar
+// that holds one.
+static bool holds_number(holder_t const &f) {
+  return t2s_traits::try_numeric(f) || wrapped_number::split(f);
+}
+
+// The one form of a product: the numbers of its wrapped scalars join the
+// coefficient, and the sign of the coefficient goes outside.
+static holder_t product_normal_form(holder_t result) {
+  auto const *mul = detail::as<tensor_to_scalar_mul>(result);
+  if (!mul ||
+      (mul->coeff().is_valid() && !t2s_traits::try_numeric(mul->coeff())))
+    return result;
+  auto c = get_coefficient<t2s_traits>(*mul, scalar_number{1});
+  if (std::ranges::none_of(mul->symbol_map() | std::views::values,
+                           holds_number)) {
+    if (auto s = scalar_product::apply(c, *mul))
+      return std::move(*s);
+    if (!numeric_less(c, scalar_number{0}))
+      return result;
+    return detail::signed_product<t2s_traits>(c, mul->symbol_map());
+  }
+  auto product{make_expression<tensor_to_scalar_mul>(*mul)};
+  auto &terms{product.template get<tensor_to_scalar_mul>()};
+  terms.set_coeff({});
+  // A combined wrapped scalar can hold a number again, so split until none
+  // does; each split takes a number out.
+  for (bool split = true; split;) {
+    split = false;
+    for (auto const &[key, f] : terms.symbol_map()) {
+      auto const v = t2s_traits::try_numeric(f);
+      auto s = v ? std::nullopt : wrapped_number::split(f);
+      if (!v && !s)
+        continue;
+      auto const k = key;
+      terms.erase_term(k);
+      c = c * (v ? *v : s->first);
+      if (s)
+        push_or_combine(terms, s->second);
+      split = true;
+      break;
+    }
+  }
+  if (terms.size() == 0)
+    return t2s_traits::make_constant(c);
+  if (auto s = scalar_product::apply(c, terms))
+    return std::move(*s);
+  return detail::signed_product<t2s_traits>(c, terms.symbol_map());
+}
+
+holder_t multiply(holder_t lhs, holder_t rhs) {
+  if (auto r = negated_operand::apply(lhs, rhs))
+    return std::move(*r);
+  auto &_lhs{lhs.template get<tensor_to_scalar_visitable_t>()};
+  mul_base visitor(std::move(lhs), std::move(rhs));
+  return product_normal_form(_lhs.accept(visitor));
 }
 
 } // namespace simplifier
