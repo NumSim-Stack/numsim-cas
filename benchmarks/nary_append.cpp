@@ -5,6 +5,7 @@
 // allocations of one run.
 //
 //   nary_append [repeats] [n...]      default: 7 repeats, n = 10 100 1000
+//   NARY_APPEND_CASE=<case> runs that case alone.
 #include <numsim_cas/numsim_cas.h>
 
 #include <algorithm>
@@ -15,6 +16,7 @@
 #include <cstdlib>
 #include <new>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -137,29 +139,26 @@ int main(int argc, char **argv) {
     auto const bare_sum = sum_of(v);
     auto const unrelated_sum = sum_of(symbols(n, "w"));
     auto const scaled_sum = sum_of(scaled);
-    auto const print = [n](char const *name, result r) {
+    char const *only = std::getenv("NARY_APPEND_CASE");
+    auto const run = [&](char const *name, auto &&once) {
+      if (only != nullptr && std::string_view{only} != name)
+        return;
+      auto const r = measure(repeats, once);
       std::printf("%-22s %6zu %12.4f %7.3f %12zu\n", name, n, r.median_ms, r.cv,
                   r.allocations);
     };
-    print("sum_append",
-          measure(repeats, [&] { g_sink = sum_append(v).is_valid(); }));
-    print("sum_append_scaled", measure(repeats, [&] {
-            g_sink = sum_append_scaled(v, c).is_valid();
-          }));
-    print("sum_append_negated",
-          measure(repeats, [&] { g_sink = sum_append_negated(v).is_valid(); }));
-    print("sum_copy_append_scaled", measure(repeats, [&] {
-            g_sink = sum_copy_append_scaled(v, c).is_valid();
-          }));
-    print("merge_unrelated", measure(repeats, [&] {
-            g_sink = (bare_sum + unrelated_sum).is_valid();
-          }));
-    print("merge_scaled_like", measure(repeats, [&] {
-            g_sink = (bare_sum + scaled_sum).is_valid();
-          }));
-    print("product_append",
-          measure(repeats, [&] { g_sink = product_append(v).is_valid(); }));
-    print("diff_product",
-          measure(repeats, [&] { g_sink = diff(product, v[0]).is_valid(); }));
+    run("sum_append", [&] { g_sink = sum_append(v).is_valid(); });
+    run("sum_append_scaled",
+        [&] { g_sink = sum_append_scaled(v, c).is_valid(); });
+    run("sum_append_negated",
+        [&] { g_sink = sum_append_negated(v).is_valid(); });
+    run("sum_copy_append_scaled",
+        [&] { g_sink = sum_copy_append_scaled(v, c).is_valid(); });
+    run("merge_unrelated",
+        [&] { g_sink = (bare_sum + unrelated_sum).is_valid(); });
+    run("merge_scaled_like",
+        [&] { g_sink = (bare_sum + scaled_sum).is_valid(); });
+    run("product_append", [&] { g_sink = product_append(v).is_valid(); });
+    run("diff_product", [&] { g_sink = diff(product, v[0]).is_valid(); });
   }
 }
