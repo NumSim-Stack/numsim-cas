@@ -26,8 +26,16 @@ using tensor_node_types = type_list<NUMSIM_CAS_TENSOR_NODE_LIST(
 #undef NUMSIM_CAS_TYPELIST_FIRST
 #undef NUMSIM_CAS_TYPELIST_NEXT
 
+// Fixed node ids, from the node list.
+NUMSIM_CAS_TENSOR_NODES(NUMSIM_CAS_NODE_TYPE_AND_ID, NUMSIM_CAS_NODE_ID,
+                        NUMSIM_CAS_NODE_ID)
+static_assert(node_ids_unique<tensor_node_types>::value,
+              "tensor node ids must be unique");
+
 template <typename T> struct get_index<T, tensor_expression> {
-  static constexpr std::uint16_t index = index_of_v<T, tensor_node_types>;
+  static_assert(type_list_contains_v<T, tensor_node_types>,
+                "not a tensor node: declare it in the tensor node list");
+  static constexpr std::uint16_t index = node_id<T>::value;
 };
 
 // Visitor typedefs

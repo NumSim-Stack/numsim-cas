@@ -20,8 +20,9 @@ public:
   using base::print_unary;
 
   explicit scalar_latex_printer(
-      StreamType &out, latex_config const &cfg = latex_config::default_config())
-      : base(out, cfg) {}
+      StreamType &out, latex_config const &cfg = latex_config::default_config(),
+      print_order const &order = default_print_order())
+      : base(out, cfg, order) {}
 
   scalar_latex_printer(scalar_latex_printer const &) = delete;
   scalar_latex_printer(scalar_latex_printer &&) = delete;

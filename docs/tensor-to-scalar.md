@@ -234,12 +234,12 @@ Converts T2S expressions to readable strings:
 - Double contraction: `A:B`
 - Fourth-order contraction: `A::B`
 - General inner product: `dot(A, {1,2}, B, {1,2})`
-- Scalar-like detection for consistent ordering in products.
+- Terms and factors in the printed term order (`docs/core.md`).
 
 ```cpp
 auto X = make_expression<tensor>("X", 3, 2);
 std::cout << trace(X);        // "tr(X)"
-std::cout << trace(X) + det(X); // "det(X)+tr(X)"
+std::cout << trace(X) + det(X); // "tr(X)+det(X)"
 ```
 
 ### Evaluator (`tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h`)
