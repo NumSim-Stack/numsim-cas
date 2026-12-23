@@ -1,0 +1,226 @@
+#ifndef FUNCTIONRULETEST_H
+#define FUNCTIONRULETEST_H
+
+#include "numsim_cas/core/simplifier/function_rules.h"
+#include "numsim_cas/numsim_cas.h"
+#include "numsim_cas/scalar/visitors/scalar_evaluator.h"
+#include "gtest/gtest.h"
+
+#include <cmath>
+#include <concepts>
+#include <functional>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace numsim::cas {
+
+namespace {
+using function_rule_holder = expression_holder<scalar_expression>;
+using function_rule_t2s = expression_holder<tensor_to_scalar_expression>;
+} // namespace
+
+// The rule types the definedness tests name are the registry's.
+static_assert(std::same_as<scalar_rules::exp_of_log,
+                           detail::rule_of<detail::inverse_of<detail::fn_log>,
+                                           domain_traits<scalar_expression>>>);
+static_assert(
+    std::same_as<t2s_rules::log_of_exp,
+                 detail::rule_of<detail::inverse_of<detail::fn_exp>,
+                                 domain_traits<tensor_to_scalar_expression>>>);
+static_assert(std::same_as<
+              scalar_rules::sign_of_positive,
+              detail::rule_of<detail::sign_of_signed<detail::fact_positive, 1>,
+                              domain_traits<scalar_expression>>>);
+
+// abs and sign see through negation and numeric scaling, and powers of abs,
+// sign and an indicator have one form.
+TEST(FunctionRules, SignRulesSeeThroughNegationAndScaling) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  EXPECT_EQ(abs(-x), abs(x));
+  EXPECT_EQ(abs(-2 * x), 2 * abs(x));
+  EXPECT_EQ(sign(-x), -sign(x));
+  EXPECT_EQ(sign(2 * x), sign(x));
+  EXPECT_EQ(abs(x) * abs(x), pow(x, 2));
+  EXPECT_EQ(sign(pow(x, 2)), sign(x) * sign(x));
+  EXPECT_EQ(heaviside(x) * heaviside(x), heaviside(x));
+
+  EXPECT_EQ(to_string(abs(-x)), "abs(x)");
+  EXPECT_EQ(to_string(abs(-2 * x)), "2*abs(x)");
+  EXPECT_EQ(to_string(sign(-x)), "-sign(x)");
+  EXPECT_EQ(to_string(sign(2 * x)), "sign(x)");
+  EXPECT_EQ(to_string(abs(x) * abs(x)), "pow(x,2)");
+  EXPECT_EQ(to_string(heaviside(x) * heaviside(x)), to_string(heaviside(x)));
+
+  // The powers of one factor.
+  EXPECT_EQ(abs(x) * abs(x) * abs(x), pow(abs(x), 3));
+  EXPECT_EQ(pow(abs(x), 3), pow(x, 2) * abs(x));
+  EXPECT_EQ(pow(abs(x), -2), pow(x, -2));
+  EXPECT_EQ(sign(x) * sign(x) * sign(x), sign(x));
+  EXPECT_EQ(pow(sign(x), 4), pow(sign(x), 2));
+  EXPECT_EQ(sign(pow(x, 3)), sign(x));
+  EXPECT_EQ(pow(heaviside(x), 3), heaviside(x));
+  EXPECT_EQ(pow(heaviside(x), make_scalar_constant(scalar_number{1, 2})),
+            heaviside(x));
+  EXPECT_EQ(abs(x / 2), abs(x) / 2);
+  EXPECT_EQ(sign(-2 * x * y), -sign(x * y));
+  EXPECT_EQ(abs(-x * y), abs(x * y));
+
+  // A number keeps its kind, and a coefficient of a double stays a double.
+  EXPECT_EQ(abs(make_scalar_constant(2.0) * x),
+            make_scalar_constant(2.0) * abs(x));
+  // An odd power of abs below 3 and a negative odd power keep their form.
+  EXPECT_EQ(to_string(pow(abs(x), -1)), "pow(abs(x),-1)");
+  EXPECT_EQ(to_string(pow(abs(x), -3)), "pow(abs(x),-3)");
+}
+
+// The new folds agree with the input wherever it is defined and are
+// undefined wherever it is not: none widens the domain.
+TEST(FunctionRules, SignRulesKeepValueAndDomain) {
+  auto [x] = make_scalar_variable("x");
+  auto const sgn = [](double v) { return double((v > 0) - (v < 0)); };
+  struct value_case {
+    std::string name;
+    function_rule_holder built;
+    std::function<double(double)> input;
+  };
+  std::vector<value_case> const cases{
+      {"abs(-x)", abs(-x), [](double v) { return std::abs(-v); }},
+      {"abs(-2x)", abs(-2 * x), [](double v) { return std::abs(-2 * v); }},
+      {"sign(-x)", sign(-x), [&](double v) { return sgn(-v); }},
+      {"sign(2x)", sign(2 * x), [&](double v) { return sgn(2 * v); }},
+      {"abs*abs", abs(x) * abs(x),
+       [](double v) { return std::abs(v) * std::abs(v); }},
+      {"sign(x^2)", sign(pow(x, 2)), [&](double v) { return sgn(v * v); }},
+      {"sign(x^3)", sign(pow(x, 3)), [&](double v) { return sgn(v * v * v); }},
+      {"H*H", heaviside(x) * heaviside(x),
+       [](double v) { return double(v >= 0) * double(v >= 0); }},
+      {"abs^3", pow(abs(x), 3),
+       [](double v) { return std::pow(std::abs(v), 3); }},
+      {"sign^3", pow(sign(x), 3),
+       [&](double v) { return std::pow(sgn(v), 3); }},
+      {"log(sqrt x)", log(sqrt(x)),
+       [](double v) { return std::log(std::sqrt(v)); }},
+      {"sqrt(exp x)", sqrt(exp(x)),
+       [](double v) { return std::sqrt(std::exp(v)); }},
+  };
+  for (auto const &c : cases) {
+    for (double const v : {-2.0, -0.5, 0.0, 0.5, 2.0}) {
+      scalar_evaluator<double> ev;
+      ev.set(x, v);
+      double const got = ev.apply(c.built);
+      double const want = c.input(v);
+      if (std::isfinite(want))
+        EXPECT_NEAR(got, want, 1e-12) << c.name << " at " << v;
+      else
+        EXPECT_FALSE(std::isfinite(got)) << c.name << " at " << v;
+    }
+  }
+}
+
+// f(1) folds at an exact 1 only: a double argument cannot give an exact
+// result.
+TEST(FunctionRules, ValueAtOneNeedsAnExactOne) {
+  using traits = domain_traits<scalar_expression>;
+  auto const one = make_scalar_constant(1);
+  auto const one_d = make_scalar_constant(1.0);
+  EXPECT_EQ(log(one), get_scalar_zero());
+  EXPECT_EQ(sqrt(one), get_scalar_one());
+  EXPECT_EQ(acos(one), get_scalar_zero());
+  EXPECT_FALSE(traits::try_numeric(log(one_d)));
+  EXPECT_FALSE(traits::try_numeric(sqrt(one_d)));
+  EXPECT_FALSE(traits::try_numeric(acos(one_d)));
+}
+
+// The tensor-to-scalar functions take the same rules as the scalar ones.
+TEST(FunctionRules, TensorToScalarFoldsMatchTheScalarOnes) {
+  using traits = domain_traits<tensor_to_scalar_expression>;
+  auto const X = make_expression<tensor>("X", 3, 2);
+  auto C = make_expression<tensor>("C", 3, 2);
+  C.assumption(positive_definite{});
+  function_rule_t2s const tr = trace(X);
+  function_rule_t2s const d = det(C);
+  auto const half = traits::make_constant(scalar_number{1, 2});
+
+  EXPECT_EQ(log(exp(tr)), tr);
+  EXPECT_EQ(exp(log(d)), d);
+  EXPECT_EQ(log(traits::one()), traits::zero());
+  EXPECT_FALSE(traits::try_numeric(log(traits::make_constant(1.0))));
+  EXPECT_FALSE(traits::try_numeric(sqrt(traits::make_constant(1.0))));
+  EXPECT_TRUE(is_same<tensor_to_scalar_one>(sqrt(traits::make_constant(1))));
+  EXPECT_EQ(log(sqrt(tr)), log(tr) * half);
+  EXPECT_EQ(log(pow(d, 3)), traits::make_constant(3) * log(d));
+  EXPECT_EQ(sqrt(pow(d, 2)), d);
+  EXPECT_EQ(sqrt(exp(tr)), exp(tr * half));
+  EXPECT_EQ(sqrt(traits::one()), traits::one());
+
+  // Without the fact the folds keep the input.
+  EXPECT_EQ(to_string(log(pow(tr, 2))), "log(pow(tr(X),2))");
+  EXPECT_EQ(to_string(sqrt(pow(tr, 2))), "sqrt(pow(tr(X),2))");
+  EXPECT_EQ(to_string(exp(log(tr))), "exp(log(tr(X)))");
+}
+
+// Every rule of every function either has a rule type in a domain that has
+// the function, or is listed here with the reason it cannot have one. The
+// table is generated from the rule lists, so a new rule shows up here.
+TEST(FunctionRules, CoverageTableListsEveryRule) {
+  using key = std::pair<std::string, std::string>;
+  // (domain, function) -> why the domain has no such function or rule.
+  std::map<key, std::string> const not_applicable{
+      {{"tensor-to-scalar", "sin"}, "no tensor-to-scalar node (#497)"},
+      {{"tensor-to-scalar", "cos"}, "no tensor-to-scalar node (#497)"},
+      {{"tensor-to-scalar", "tan"}, "no tensor-to-scalar node (#497)"},
+      {{"tensor-to-scalar", "asin"}, "no tensor-to-scalar node (#497)"},
+      {{"tensor-to-scalar", "acos"}, "no tensor-to-scalar node (#497)"},
+      {{"tensor-to-scalar", "atan"}, "no tensor-to-scalar node (#497)"},
+      {{"tensor-to-scalar", "abs"}, "no tensor-to-scalar node (#497)"},
+      {{"tensor-to-scalar", "sign"}, "no tensor-to-scalar node (#497)"},
+      {{"tensor-to-scalar", "pow"},
+       "the rules are on abs, sign and comparisons, which have no "
+       "tensor-to-scalar node (#497)"},
+  };
+  std::map<key, int> applied;
+  std::map<key, int> unused_reasons;
+  for (auto const &[k, why] : not_applicable)
+    unused_reasons[k] = 0;
+
+  auto const check = [&](std::string const &domain, auto const &rows) {
+    for (auto const &row : rows) {
+      key const k{domain, std::string(row.function)};
+      std::string const what = domain + " " + std::string(row.function) + ": " +
+                               std::string(row.rule);
+      if (row.has_function && row.applies) {
+        ++applied[k];
+        EXPECT_FALSE(not_applicable.contains(k))
+            << what << " applies, but is listed as not applicable";
+        continue;
+      }
+      EXPECT_TRUE(not_applicable.contains(k))
+          << what << " has no rule type and no listed reason";
+      if (not_applicable.contains(k))
+        ++unused_reasons[k];
+    }
+  };
+  check("scalar",
+        detail::function_rule_coverage<domain_traits<scalar_expression>>());
+  check("tensor-to-scalar", detail::function_rule_coverage<
+                                domain_traits<tensor_to_scalar_expression>>());
+  for (auto const &[k, n] : unused_reasons)
+    EXPECT_GT(n, 0) << k.first << " " << k.second
+                    << " is listed but every rule applies";
+
+  // The functions of the issue's table that exist in both domains have the
+  // same rules in both.
+  auto const count = [&](std::string const &domain, std::string const &fn) {
+    return applied[key{domain, fn}];
+  };
+  for (std::string const fn : {"exp", "log", "sqrt"})
+    EXPECT_EQ(count("scalar", fn), count("tensor-to-scalar", fn)) << fn;
+  EXPECT_EQ(count("tensor-to-scalar", "log"), 4);
+  EXPECT_EQ(count("tensor-to-scalar", "sqrt"), 4);
+}
+
+} // namespace numsim::cas
+
+#endif // FUNCTIONRULETEST_H
