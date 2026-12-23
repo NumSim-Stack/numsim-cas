@@ -172,4 +172,30 @@ TYPED_TEST(TensorLatexPrinterTest, LATEX_CustomConfig) {
 #undef EXPECT_TENSOR_LATEX
 #undef EXPECT_TENSOR_LATEX_CFG
 
+TEST(TensorLatexPrinter, TensorToScalarSumFactorIsBracketed) {
+  using namespace numsim::cas;
+  auto C = make_expression<tensor>("C", 3, 2);
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto I = make_expression<identity_tensor>(3, std::size_t{2});
+  auto x = make_expression<scalar>("x");
+  auto lambda = make_expression<scalar>("lambda");
+  EXPECT_EQ(to_latex(diff(lambda / 2 * pow(trace((C - I) / 2), 2), C)),
+            "\\frac{1}{4} \\cdot lambda \\cdot "
+            "\\left(-3+\\operatorname{tr}\\left(\\boldsymbol{C}\\right)"
+            "\\right) \\cdot \\boldsymbol{I}");
+  EXPECT_EQ(to_latex((x + trace(A)) * (A + B)),
+            "\\left(x+\\operatorname{tr}\\left(\\boldsymbol{A}\\right)"
+            "\\right) \\cdot \\left(\\boldsymbol{A}+\\boldsymbol{B}"
+            "\\right)");
+  EXPECT_EQ(to_latex(-(trace(A) + det(A)) * A),
+            "-\\left(\\operatorname{tr}\\left(\\boldsymbol{A}\\right)+"
+            "\\det\\left(\\boldsymbol{A}\\right)\\right) \\cdot "
+            "\\boldsymbol{A}");
+  EXPECT_EQ(to_latex(trace(A) * det(A) * A),
+            "\\operatorname{tr}\\left(\\boldsymbol{A}\\right) \\cdot "
+            "\\det\\left(\\boldsymbol{A}\\right) \\cdot "
+            "\\boldsymbol{A}");
+}
+
 #endif // TENSORLATEXPRINTERTEST_H

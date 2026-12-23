@@ -195,6 +195,23 @@ TEST(TensorPrinter, FunctionArgumentsAreNotParenthesisedByTheParent) {
             "C*permute_indices(B+C, {1, 2})");
 }
 
+TEST(TensorPrinter, TensorToScalarSumFactorIsBracketed) {
+  auto C = make_expression<tensor>("C", 3, 2);
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto I = make_expression<identity_tensor>(3, std::size_t{2});
+  auto x = make_expression<scalar>("x");
+  auto lambda = make_expression<scalar>("lambda");
+  EXPECT_EQ(print(diff(lambda / 2 * pow(trace((C - I) / 2), 2), C)),
+            "(1/4)*lambda*(-3+tr(C))*I");
+  EXPECT_EQ(print((x + trace(A)) * (A + B)), "(x+tr(A))*(A+B)");
+  EXPECT_EQ(print((trace(A) - 3) * (A * B)), "(-3+tr(A))*A*B");
+  EXPECT_EQ(print(-(trace(A) + det(A)) * A), "-(tr(A)+det(A))*A");
+  // a product or a negation needs no brackets
+  EXPECT_EQ(print(trace(A) * det(A) * A), "tr(A)*det(A)*A");
+  EXPECT_EQ(print(-trace(A) * A), "-tr(A)*A");
+}
+
 } // namespace numsim::cas
 
 #endif // TENSORPRINTERTEST_H
