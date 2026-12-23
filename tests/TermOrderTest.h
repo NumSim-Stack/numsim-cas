@@ -194,8 +194,18 @@ TEST(TermOrder, RenamingKeepsProjectorsAndFunctions) {
 // alike whatever the stored order of the factors.
 TEST(TermOrder, DoubleDegreesSumInAFixedOrder) {
   auto [x, y, z, w] = make_scalar_variable("x", "y", "z", "w");
-  auto const t = pow(x, 0.1) * pow(y, 0.2) * pow(z, 0.3);
-  EXPECT_EQ(to_string(t + pow(w, 0.6)), to_string(pow(w, 0.6) + t));
+  // The stored order of the factors is not ascending by exponent; summed in
+  // that order the degrees round apart from pow(w,d) and the terms swap.
+  auto const check = [&w](auto const &t, double d, std::string const &want) {
+    EXPECT_EQ(to_string(t + pow(w, d)), want);
+    EXPECT_EQ(to_string(pow(w, d) + t), want);
+  };
+  check(pow(x, 0.1) * pow(y, 0.2) / pow(z, 0.2), 0.1,
+        "pow(x,0.1)*pow(y,0.2)/pow(z,0.2)+pow(w,0.1)");
+  check(pow(x, 0.2) * pow(y, 0.5) / pow(z, 0.6), 0.1,
+        "pow(w,0.1)+pow(x,0.2)*pow(y,0.5)/pow(z,0.6)");
+  check(pow(x, 0.3) * pow(y, 0.7) / pow(z, 0.7), 0.3,
+        "pow(x,0.3)*pow(y,0.7)/pow(z,0.7)+pow(w,0.3)");
 }
 
 } // namespace numsim::cas
