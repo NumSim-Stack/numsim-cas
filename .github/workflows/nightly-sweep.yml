@@ -7,12 +7,13 @@ on:
 permissions:
   contents: read
 
-# The pull-request run sweeps one fixed seed. This one adds 20 further seeds
-# per night, a new block each run; on those only failures outside the known
-# gaps count. On the fixed seed a gap below its budget fails here, and only
-# here: this job holds the ratchet.
+# Adds 20 further seeds per night, a new block each run; on those only failures
+# outside the known gaps count. On the fixed seed a gap below its budget fails
+# here, not on pull requests: this job holds the ratchet.
 jobs:
   sweep:
+    # Not on forks, where nobody reads the result.
+    if: github.repository == 'NumSim-Stack/numsim-cas'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
