@@ -366,10 +366,13 @@ TEST(Definedness, TensorInverseOfInverseNeedsAnInvertibleOperand) {
       data->raw_data()[i] = i % 4 == 0 ? v : 0.0;
     tensor_evaluator<double> ev;
     ev.set(A, data);
-    // The evaluator has no value for the singular A (tmech asserts there),
-    // so the kept structure above is all that is checked at 0.
-    if (v == 0.0)
+    // At the singular A = 0 the kept form has no value either.
+    if (v == 0.0) {
+      auto const value = ev.apply(inv(inv(A)));
+      for (std::size_t i = 0; i < 9; ++i)
+        EXPECT_TRUE(std::isnan(value->raw_data()[i])) << "entry " << i;
       continue;
+    }
     EXPECT_NEAR(ev.apply(inv(inv(A)))->raw_data()[0], v, 1e-12) << "at " << v;
   }
 }
