@@ -331,7 +331,7 @@ private:
       std::int64_t m = 0, n = 0;
       std::int64_t lowest = std::numeric_limits<std::int64_t>::max();
       bool overflow = false;
-      std::vector<expr_holder_t> keys;
+      std::vector<expr_holder_t> keys{};
     };
     std::vector<parts> found;
     for (auto const &[key, f] : m_factors) {
