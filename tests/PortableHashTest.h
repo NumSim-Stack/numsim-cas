@@ -83,8 +83,12 @@ TEST(PortableHash, IndexAndConstantTensorHashesArePinned) {
   auto [A, B] =
       make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
                            std::tuple{"B", std::size_t{3}, std::size_t{2}});
-  EXPECT_EQ(inner_product(A, sequence{2}, B, sequence{1}).get().hash_value(),
-            45376978691489150u);
+  // the node itself: inner_product() builds this contraction as A*B
+  EXPECT_EQ(
+      make_expression<inner_product_wrapper>(A, sequence{2}, B, sequence{1})
+          .get()
+          .hash_value(),
+      45376978691489150u);
   EXPECT_EQ(permute_indices(A, sequence{2, 1}).get().hash_value(),
             717112882549184u);
   EXPECT_EQ(P_sym(3).get().hash_value(), 46082570984818765u);

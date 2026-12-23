@@ -194,7 +194,9 @@ TEST(ProjectedProductDiff, DeterminantOfASkewFactorHasZeroDerivative) {
       "");
 
   // unfolded det nodes: the derivative guard, tensor and scalar argument
-  auto ip = inner_product(sym(A), sequence{2}, skew(A), sequence{1});
+  // the node itself: inner_product() builds this contraction as a product
+  auto ip = make_expression<inner_product_wrapper>(sym(A), sequence{2}, skew(A),
+                                                   sequence{1});
   ASSERT_TRUE(is_same<inner_product_wrapper>(ip)) << to_string(ip);
   for (auto operand : {skew(A), ip}) {
     expression_holder<tensor_to_scalar_expression> raw =
@@ -229,7 +231,9 @@ TEST(ProjectedProductDiff, DeterminantOfASkewFactorFoldsToZero) {
   auto W = make_expression<tensor>("W", 3, 2);
   W.assumption(Skew{});
   auto const zero = make_expression<tensor_to_scalar_zero>();
-  auto ip = inner_product(sym(A), sequence{2}, skew(A), sequence{1});
+  // the node itself: inner_product() builds this contraction as a product
+  auto ip = make_expression<inner_product_wrapper>(sym(A), sequence{2}, skew(A),
+                                                   sequence{1});
   ASSERT_TRUE(is_same<inner_product_wrapper>(ip)) << to_string(ip);
   auto const ipW = inner_product(B, sequence{2}, W, sequence{1});
   for (auto e : {skew(A), trans(A) - A, trans(A) + (-A), skew(A) + skew(B), ip,

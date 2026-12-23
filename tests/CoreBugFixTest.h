@@ -2337,7 +2337,8 @@ TEST(HashRecompute, IsIdempotentForEveryHashOverride) {
     EXPECT_EQ(h, e.hash_value()) << name;
   };
   check("inner_product_wrapper",
-        inner_product(A, sequence{2}, B, sequence{1}).get());
+        make_expression<inner_product_wrapper>(A, sequence{2}, B, sequence{1})
+            .get());
   check("outer_product_wrapper", otimes(A, B).get());
   check("scalar symbol", make_expression<scalar>("s").get());
   check("tensor symbol", make_expression<tensor>("T", 3, 2).get());
