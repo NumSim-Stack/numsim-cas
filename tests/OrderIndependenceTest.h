@@ -57,7 +57,8 @@ inline scalar_number parse_number(std::string const &s) {
 using names = std::map<std::string, V>;
 
 // An expression in postfix: named leaves and numbers; operators + - * /,
-// neg, sin, exp, log, pow:k (exponent as a constant), powi:k (as a C++ int).
+// neg, sin, exp, log, abs, sign, pow:k (exponent as a constant), powi:k (as a
+// C++ int).
 inline V postfix(std::string const &src, names const &leaves) {
   std::vector<V> st;
   std::istringstream in(src);
@@ -66,9 +67,14 @@ inline V postfix(std::string const &src, names const &leaves) {
       st.push_back(leaves.at(t));
     } else if (t == "neg") {
       st.back() = std::visit([](auto const &e) -> V { return -e; }, st.back());
-    } else if (t == "sin" || t == "exp" || t == "log") {
+    } else if (t == "sin" || t == "exp" || t == "log" || t == "abs" ||
+               t == "sign") {
       auto const &e = std::get<S>(st.back());
-      st.back() = t == "sin" ? sin(e) : t == "exp" ? exp(e) : log(e);
+      st.back() = t == "sin"   ? sin(e)
+                  : t == "exp" ? exp(e)
+                  : t == "log" ? log(e)
+                  : t == "abs" ? abs(e)
+                               : sign(e);
     } else if (t.starts_with("pow")) {
       bool const as_int = t.starts_with("powi:");
       auto const k = t.substr(as_int ? 5 : 4);
@@ -260,6 +266,85 @@ inline void check_spellings(checker &ck, std::vector<std::string> const &family,
 } // namespace order_independence
 
 using namespace order_independence;
+
+// Products of three from abs, sign and powers of one base, every order and
+// both bracketings. Each spelling is also evaluated at a negative x and at
+// x = 0, where it must not be finite unless the input is.
+TEST(OrderIndependence, ProductsOfAbsAndSign) {
+  auto &smp = the_sample();
+  std::vector<atom> pool;
+  auto const add = [&](std::string const &name, S const &e) {
+    pool.push_back({"(" + name + ")", e, smp.eval(e)});
+  };
+  for (std::string e :
+       {"x", "x abs", "x sign", "x neg abs", "x neg sign", "x pow:2",
+        "x sign pow:2", "-2 x * abs", "x abs y *", "y", "y sign",
+        "x sign pow:-1", "x abs pow:-1", "x y * sign", "x y * abs",
+        "x sign sign", "x abs sign", "x pow:1/2"})
+    add(e, std::get<S>(postfix(e, smp.leaves)));
+  add("sign(x^y)", sign(pow(smp.x, smp.y)));
+  add("abs(x^y)", abs(pow(smp.x, smp.y)));
+  add("x^y", pow(smp.x, smp.y));
+
+  // The known gaps, each counted on its own: a factor sign(x)^-1 or
+  // abs(x)^-1 (#682), and a power of x that is not a nonnegative integer
+  // (#683). The rule leaves such a base, so the form depends on whether
+  // sign(x)*x met first.
+  auto const in = [](atom const *a, std::initializer_list<char const *> names) {
+    return std::ranges::any_of(names, [a](char const *n) {
+      return a->name == "(" + std::string(n) + ")";
+    });
+  };
+  checker pole, power, rest;
+  std::vector<std::string> spellings;
+  for (std::string p : {"abc", "acb", "bac", "bca", "cab", "cba"}) {
+    std::string const a{p[0]}, b{p[1]}, c{p[2]};
+    spellings.push_back(a + " " + b + " * " + c + " *");
+    spellings.push_back(a + " " + b + " " + c + " * *");
+  }
+  auto const value_at = [&](V const &v, double x) {
+    scalar_evaluator<double> ev;
+    ev.set(smp.x, x);
+    ev.set(smp.y, smp.y_value);
+    return ev.apply(std::get<S>(v));
+  };
+  std::vector<std::string> wrong;
+  for (std::size_t i = 0; i < pool.size(); ++i)
+    for (std::size_t j = i; j < pool.size(); ++j)
+      for (std::size_t k = j; k < pool.size(); ++k) {
+        std::vector<atom const *> const set{&pool[i], &pool[j], &pool[k]};
+        auto const has = [&](std::initializer_list<char const *> names) {
+          return std::ranges::any_of(
+              set, [&](atom const *a) { return in(a, names); });
+        };
+        auto &ck = has({"x sign pow:-1", "x abs pow:-1"}) ? pole
+                   : has({"x pow:1/2", "x^y"})            ? power
+                                                          : rest;
+        ck.check(set, spellings, pool[i].value * pool[j].value * pool[k].value);
+        names args;
+        for (std::size_t n = 0; n < 3; ++n)
+          args[std::string{char('a' + n)}] = set[n]->expr;
+        for (double const x : {-1.3, 0.0}) {
+          double const ref = value_at(set[0]->expr, x) *
+                             value_at(set[1]->expr, x) *
+                             value_at(set[2]->expr, x);
+          for (auto const &spelling : spellings) {
+            double const got = value_at(postfix(spelling, args), x);
+            bool const ok = std::isfinite(ref)
+                                ? std::abs(got - ref) <=
+                                      1e-9 * std::max({1.0, std::abs(ref)})
+                                : !std::isfinite(got);
+            if (!ok)
+              wrong.push_back(set[0]->name + set[1]->name + set[2]->name +
+                              ": " + spelling + " at x = " + std::to_string(x));
+          }
+        }
+      }
+  EXPECT_TRUE(wrong.empty()) << wrong.size() << ", first: " << wrong.front();
+  rest.expect_within("products of abs and sign", 0);
+  pole.expect_within("products of abs and sign with a pole (#682)", 64);
+  power.expect_within("products of abs and sign with a power (#683)", 62);
+}
 
 TEST(OrderIndependence, SumsOfThree) {
   checker ck;

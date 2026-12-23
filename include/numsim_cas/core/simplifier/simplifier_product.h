@@ -4,8 +4,12 @@
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/scalar_number.h>
+#include <numsim_cas/core/simplifier/function_rules.h>
 #include <numsim_cas/core/simplifier/simplifier_pow.h>
 
+#include <algorithm>
+#include <cstdint>
+#include <limits>
 #include <optional>
 #include <ranges>
 #include <type_traits>
@@ -228,6 +232,7 @@ public:
 
   // Zero, a number, a single factor or a product; the sign stays outside.
   [[nodiscard]] expr_holder_t rebuild() {
+    normalize_signs();
     if (m_factors.empty())
       return Traits::make_constant(m_number);
     if (m_number == scalar_number{0})
@@ -274,6 +279,92 @@ private:
       absorb(*merged);
     else
       merge_same_base(f);
+  }
+
+  // The factors sign(b)^m, |b|^n and b^k of each b in the one form of the
+  // product rule. A rewrite can change the parts of another base, so the
+  // parts are read again after each one; each removes a sign(b).
+  void normalize_signs() {
+    if constexpr (rule_applies<sign_abs_product, Traits>)
+      while (normalize_one_base()) {
+      }
+  }
+
+  bool normalize_one_base() {
+    using rule = rule_of<sign_abs_product, Traits>;
+    struct parts {
+      expr_holder_t base;
+      std::int64_t m = 0, n = 0;
+      std::int64_t lowest = std::numeric_limits<std::int64_t>::max();
+      bool overflow = false;
+      std::vector<expr_holder_t> keys;
+    };
+    std::vector<parts> found;
+    for (auto const &[key, f] : m_factors) {
+      auto const part = rule::classify(f);
+      if (!part)
+        continue;
+      auto it = std::ranges::find(found, part->base, &parts::base);
+      if (it == found.end())
+        it = found.insert(found.end(), parts{part->base});
+      auto &sum = part->is_sign ? it->m : it->n;
+      it->overflow = it->overflow || !add_checked(sum, part->exponent);
+      it->lowest = std::min(it->lowest, part->exponent);
+      it->keys.push_back(key);
+    }
+    for (auto &p : found) {
+      if (p.overflow || !kept_whole(p.base))
+        continue;
+      auto const k = base_exponent(p.base, p.keys);
+      if (!k)
+        continue;
+      auto r = apply_rule<rule, Traits>(p.base, p.m, p.n, *k, p.lowest);
+      if (!r)
+        continue;
+      for (auto const &key : p.keys)
+        m_factors.erase(key);
+      absorb(*r);
+      return true;
+    }
+    return false;
+  }
+
+  static bool add_checked(std::int64_t &sum, std::int64_t e) {
+    using limits = std::numeric_limits<std::int64_t>;
+    if ((e > 0 && sum > limits::max() - e) ||
+        (e < 0 && sum < limits::min() - e))
+      return false;
+    sum += e;
+    return true;
+  }
+
+  // A base that absorb stores as one factor and that is its own power base,
+  // so its power b^k is found again.
+  static bool kept_whole(expr_holder_t const &b) {
+    return !Traits::try_numeric(b) && !is_same<mul_type>(b) &&
+           !is_same<negative_type>(b) && group::base_of(b) == b;
+  }
+
+  // k of the one factor b or b^k of base b (added to keys), 0 for none; null
+  // for more than one or another exponent.
+  std::optional<std::int64_t> base_exponent(expr_holder_t const &b,
+                                            std::vector<expr_holder_t> &keys) {
+    std::optional<std::int64_t> k = 0;
+    int count = 0;
+    for (auto const &[key, f] : m_factors) {
+      if (group::base_of(f) != b)
+        continue;
+      if (++count > 1)
+        return std::nullopt;
+      if (f == b)
+        k = 1;
+      else if (auto const *p = as<pow_type>(f); p && p->expr_lhs() == b)
+        k = integer_exponent<Traits>(p->expr_rhs());
+      else
+        return std::nullopt;
+      keys.push_back(key);
+    }
+    return k;
   }
 
   // pow(c, k) of numbers with an exact value, such as pow(2,-1).
