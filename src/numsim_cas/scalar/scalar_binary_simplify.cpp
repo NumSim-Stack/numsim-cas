@@ -10,6 +10,8 @@ namespace numsim::cas {
 expression_holder<scalar_expression>
 binary_scalar_pow_simplify(expression_holder<scalar_expression> lhs,
                            expression_holder<scalar_expression> rhs) {
+  if (auto r = scalar_rules::fold_power(lhs, rhs))
+    return *r;
   auto &_lhs{lhs.template get<scalar_visitable_t>()};
   simplifier::pow_base visitor(std::move(lhs), std::move(rhs));
   return _lhs.accept(visitor);

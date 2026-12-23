@@ -47,6 +47,16 @@ struct fact_nonnegative {
   }
 };
 
+struct fact_nonpositive {
+  static bool admits(scalar_number const &v) {
+    return !numeric_less(scalar_number{0}, v);
+  }
+  template <typename Traits>
+  static bool known(typename Traits::expr_holder_t const &e) {
+    return Traits::nonpositive(e);
+  }
+};
+
 struct fact_nonzero {
   static bool admits(scalar_number const &v) { return v != scalar_number{0}; }
   template <typename Traits>
