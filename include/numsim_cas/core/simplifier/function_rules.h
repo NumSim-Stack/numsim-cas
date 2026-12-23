@@ -37,6 +37,7 @@ NUMSIM_CAS_FUNCTION_TAG(tan)
 NUMSIM_CAS_FUNCTION_TAG(asin)
 NUMSIM_CAS_FUNCTION_TAG(acos)
 NUMSIM_CAS_FUNCTION_TAG(atan)
+NUMSIM_CAS_FUNCTION_TAG(asinh)
 NUMSIM_CAS_FUNCTION_TAG(abs)
 NUMSIM_CAS_FUNCTION_TAG(sign)
 #undef NUMSIM_CAS_FUNCTION_TAG
@@ -458,7 +459,7 @@ constexpr bool listed<Fn, rule_list<Fns...>> = (std::is_same_v<Fn, Fns> || ...);
 // not compile, so the coverage table sees every rule.
 using all_functions =
     rule_list<fn_exp, fn_log, fn_sqrt, fn_sin, fn_cos, fn_tan, fn_asin, fn_acos,
-              fn_atan, fn_abs, fn_sign, fn_pow, fn_product>;
+              fn_atan, fn_asinh, fn_abs, fn_sign, fn_pow, fn_product>;
 
 template <typename Fn>
 requires listed<Fn, all_functions>
@@ -495,6 +496,9 @@ template <> struct function_rules<fn_acos> {
 };
 template <> struct function_rules<fn_atan> {
   using type = rule_list<value_at_zero<0>, parity<fn_atan, -1>>;
+};
+template <> struct function_rules<fn_asinh> {
+  using type = rule_list<value_at_zero<0>, parity<fn_asinh, -1>>;
 };
 template <> struct function_rules<fn_abs> {
   using type = rule_list<abs_of_signed<fact_nonnegative, 1>,

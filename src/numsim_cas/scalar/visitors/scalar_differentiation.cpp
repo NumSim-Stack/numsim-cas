@@ -81,6 +81,10 @@ void scalar_differentiation::operator()(scalar_pow const &visitable) {
   if (dh_zero) {
     // h is constant (w.r.t. m_arg)
     m_result = h * pow(g, h - one) * dg;
+  } else if (dg_zero && is_constant_zero(g)) {
+    // 0^h is 0 for h > 0, so is its derivative; the factor 1/h keeps it
+    // undefined at h <= 0, where 0^h has none, and log(0) out.
+    m_result = pow(g, h) * dh / h;
   } else if (dg_zero) {
     // g is constant (w.r.t. m_arg)
     m_result = pow(g, h) * dh * log(g);
@@ -148,6 +152,13 @@ void scalar_differentiation::operator()(scalar_cosh const &visitable) {
 // tanh' = 1 / cosh^2: finite where 1 - tanh^2 would lose all digits.
 void scalar_differentiation::operator()(scalar_tanh const &visitable) {
   m_result = pow(cosh(visitable.expr()), -2);
+  apply_inner_unary(visitable);
+}
+
+// asinh' = 1/sqrt(x^2 + 1); 0 above sqrt(DBL_MAX), where x^2 overflows.
+void scalar_differentiation::operator()(scalar_asinh const &visitable) {
+  auto &one{get_scalar_one()};
+  m_result = one / sqrt(pow(visitable.expr(), 2) + one);
   apply_inner_unary(visitable);
 }
 

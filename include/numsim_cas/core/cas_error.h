@@ -35,4 +35,14 @@ class internal_error : public cas_error {
 
 } // namespace numsim::cas
 
+// Every error class with its base, for bindings; the API test checks that the
+// list matches the classes.
+#define NUMSIM_CAS_ERROR_LIST(X)                                               \
+  X(cas_error, std::runtime_error)                                             \
+  X(evaluation_error, cas_error)                                               \
+  X(not_implemented_error, cas_error)                                          \
+  X(invalid_expression_error, cas_error)                                       \
+  X(invalid_assumption_error, cas_error)                                       \
+  X(internal_error, cas_error)
+
 #endif // CAS_ERROR_H

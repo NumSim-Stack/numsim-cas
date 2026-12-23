@@ -78,6 +78,7 @@ public:
     sinh,
     cosh,
     tanh,
+    asinh,
     sign,
     abs,
     lt,

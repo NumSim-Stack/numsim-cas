@@ -78,6 +78,15 @@ using tensor_algebra_assumption =
     std::variant<orthogonal, positive_definite, positive_semidefinite,
                  proper_rotation, improper_rotation>;
 
+namespace detail {
+// Each tag's name, for messages and the API manifest.
+NUMSIM_CAS_TAG_NAME(orthogonal)
+NUMSIM_CAS_TAG_NAME(positive_definite)
+NUMSIM_CAS_TAG_NAME(positive_semidefinite)
+NUMSIM_CAS_TAG_NAME(proper_rotation)
+NUMSIM_CAS_TAG_NAME(improper_rotation)
+} // namespace detail
+
 // // A unified “assumption” sum type for tensor space
 // using tensor_space =
 //     std::variant<symmetric, skewsymmetric, volumetric, deviatoric, unkown>;
