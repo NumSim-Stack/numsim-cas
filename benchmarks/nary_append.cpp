@@ -69,7 +69,7 @@ holder sum_append_scaled(std::vector<holder> const &v, holder const &c) {
 holder sum_append_negated(std::vector<holder> const &v) {
   auto s = -v[0];
   for (std::size_t i = 1; i < v.size(); ++i)
-    s -= v[i];
+    s += -v[i];
   return s;
 }
 
