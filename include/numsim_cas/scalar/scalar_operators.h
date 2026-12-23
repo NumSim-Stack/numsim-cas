@@ -91,7 +91,7 @@ inline expression_holder<scalar_expression> tag_invoke(mul_fn, L &&lhs,
     return binary_scalar_mul_simplify(expression_holder<scalar_expression>(lhs),
                                       rhs);
   else
-    return binary_scalar_mul_simplify(std::move(lhs), rhs);
+    return binary_scalar_mul_simplify(std::forward<L>(lhs), rhs);
 }
 
 template <class L, class R>

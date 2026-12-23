@@ -9,6 +9,7 @@
 #include <numsim_cas/numsim_cas_forward.h>
 #include <numsim_cas/numsim_cas_type_traits.h>
 #include <ranges>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -46,7 +47,11 @@ public:
   using const_iterator =
       typename expr_ordered_map<expr_holder_t>::const_iterator;
 
-  n_ary_tree() noexcept { this->reserve(2); }
+  // MSVC's std::map allocates its head node here, so this may throw there.
+  n_ary_tree() noexcept(std::is_nothrow_default_constructible_v<
+                        expr_ordered_map<expr_holder_t>>) {
+    this->reserve(2);
+  }
 
   template <typename... Args>
   n_ary_tree(Args &&...args) : base_t(std::forward<Args>(args)...) {}
