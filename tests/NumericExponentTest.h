@@ -229,21 +229,22 @@ std::string printed(scalar_number const &n) {
 } // namespace
 
 TEST(NumericPrinting, WholeDoublesFromTwoPow53AreShortestRoundTrip) {
-  EXPECT_EQ(printed(scalar_number{0x1p53}), "9007199254740992");
-  EXPECT_EQ(printed(scalar_number{0x1p53 + 2}), "9007199254740994");
-  EXPECT_EQ(printed(scalar_number{-0x1p53}), "-9007199254740992");
-  EXPECT_EQ(printed(scalar_number{0x1p63}), "9223372036854775808");
-  EXPECT_EQ(printed(scalar_number{0x1p64}), "18446744073709551616");
+  EXPECT_EQ(printed(scalar_number{0x1p53}), "9007199254740992.0");
+  EXPECT_EQ(printed(scalar_number{0x1p53 + 2}), "9007199254740994.0");
+  EXPECT_EQ(printed(scalar_number{-0x1p53}), "-9007199254740992.0");
+  EXPECT_EQ(printed(scalar_number{0x1p63}), "9223372036854775808.0");
+  EXPECT_EQ(printed(scalar_number{0x1p64}), "18446744073709551616.0");
   EXPECT_EQ(printed(scalar_number{DBL_MAX}), "1.7976931348623157e+308");
-  EXPECT_EQ(to_string(make_scalar_constant(LLONG_MIN)), "-9223372036854775808");
-  // below 2^53 the stream's default form is kept
-  EXPECT_EQ(printed(scalar_number{0x1p53 - 1}), "9.0072e+15");
+  EXPECT_EQ(to_string(make_scalar_constant(LLONG_MIN)),
+            "-9223372036854775808.0");
+  // below 2^53 the same shortest form holds, with every digit
+  EXPECT_EQ(printed(scalar_number{0x1p53 - 1}), "9007199254740991.0");
 }
 
 TEST(NumericPrinting, LargeDoubleConsumesStreamWidth) {
   std::ostringstream os;
   os << std::setw(30) << scalar_number{0x1p53} << "|" << scalar_number{1};
-  EXPECT_EQ(os.str(), "              9007199254740992|1");
+  EXPECT_EQ(os.str(), "            9007199254740992.0|1");
 }
 
 TEST(NumericExponentLimits, MostNegativeIntegersNegateWithoutOverflow) {

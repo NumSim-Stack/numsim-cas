@@ -318,29 +318,35 @@ scalar_number operator-(scalar_number const &a) {
 
 // ─── I/O ─────────────────────────────────────────────────────────
 
-std::ostream &operator<<(std::ostream &os, scalar_number const &a) {
+std::ostream &write_number(std::ostream &os, scalar_number const &value,
+                           number_format format) {
   std::visit(
       [&](auto const &val) {
         using T = std::decay_t<decltype(val)>;
         if constexpr (is_rat_v<T>) {
           os << val.num << "/" << val.den;
         } else if constexpr (std::is_same_v<T, double>) {
-          // only whole doubles a default stream would round are printed in
-          // shortest round-trip form
-          if (std::isfinite(val) && std::abs(val) >= 0x1p53) {
-            std::array<char, 40> buf;
-            auto const res =
-                std::to_chars(buf.data(), buf.data() + buf.size(), val);
-            os << std::string_view(buf.data(), res.ptr - buf.data());
-          } else {
-            os << val;
+          std::array<char, 32> buf{};
+          auto [end, ec] =
+              std::to_chars(buf.data(), buf.data() + buf.size() - 2, val);
+          std::string_view const digits(buf.data(), end);
+          if (format.mark_whole_double && std::isfinite(val) &&
+              digits.find_first_of(".e") == std::string_view::npos) {
+            *end++ = '.';
+            *end++ = '0';
           }
+          os << std::string_view(buf.data(), end);
         } else {
           os << val;
         }
       },
-      a.v_);
+      value.raw());
   return os;
+}
+
+// The form that parse reads back to the same number.
+std::ostream &operator<<(std::ostream &os, scalar_number const &a) {
+  return write_number(os, a, number_format{});
 }
 
 // ─── Comparison ──────────────────────────────────────────────────
