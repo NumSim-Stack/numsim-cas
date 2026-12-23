@@ -2018,6 +2018,7 @@ TEST(MulDuplicateFactor, FunctionFactorIntoProduct) {
   expression_holder<scalar_expression> e;
   EXPECT_NO_THROW(e = sin(x) * (sin(x) * y));
   EXPECT_EQ(to_string(e), to_string(pow(sin(x), 2) * y));
+  EXPECT_TRUE(e == pow(sin(x), 2) * y);
   EXPECT_NEAR(ev.apply(e), std::sin(2.0) * std::sin(2.0) * 3.0, 1e-15);
 
   expression_holder<scalar_expression> e2;

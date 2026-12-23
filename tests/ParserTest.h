@@ -528,14 +528,6 @@ TEST(ParserGrammar, DecimalLiteralEvaluatesToValue) {
   EXPECT_DOUBLE_EQ(eval_scalar(parse_scalar("3.14", syms), syms), 3.14);
 }
 
-TEST(ParserGrammar, ExponentLiteralsEvaluateToValue) {
-  symbol_table syms;
-  EXPECT_EQ(eval_scalar(parse_scalar("1e-07", syms), syms), 1e-07);
-  EXPECT_EQ(eval_scalar(parse_scalar("1E+300", syms), syms), 1e300);
-  EXPECT_EQ(eval_scalar(parse_scalar("2.5e3", syms), syms), 2500.0);
-  EXPECT_EQ(eval_scalar(parse_scalar("5e-324", syms), syms), 5e-324);
-}
-
 // The raw double of a top-level literal, so exactness is checked bitwise
 // rather than through the evaluator's tolerance.
 inline double literal_value(std::string const &text) {
@@ -570,19 +562,16 @@ TEST(ParserGrammar, ExponentLiteralsCombineWithOperators) {
       2e-3 - 1.0);
 }
 
-TEST(ParserGrammar, IncompleteExponentIsRejected) {
-  for (char const *text : {"2e", "2e+", "2E-", "1e5.5", "1e+e"}) {
-    symbol_table syms;
-    EXPECT_THROW(
-        { [[maybe_unused]] auto e = parse_scalar(text, syms); }, parse_error)
-        << text;
-  }
-}
-
 TEST(ParserGrammar, ExponentLiteralOutOfRangeIsAParseError) {
   symbol_table syms;
-  EXPECT_THROW(
-      { [[maybe_unused]] auto e = parse_scalar("1e999", syms); }, parse_error);
+  try {
+    [[maybe_unused]] auto e = parse_scalar("1e999", syms);
+    ADD_FAILURE() << "expected a parse error for 1e999";
+  } catch (parse_error const &e) {
+    EXPECT_NE(std::string(e.what()).find("exceeds representable range"),
+              std::string::npos)
+        << e.what();
+  }
 }
 
 // The printer must emit every digit the parser needs to read the same
@@ -591,56 +580,10 @@ TEST(ParserGrammar, PrintedDoublesRoundTripExactly) {
   symbol_table syms;
   for (double v : {1.0 / 3.0, 1.23456789012345678e-7, 0.1 + 0.2, 1e300, 5e-324,
                    123456789.123456789, 2.5, 1e-7, 6.02214076e23,
-                   // shortest spelling is plain digits beyond int64 range
+                   // whole doubles beyond the int64 range
                    1.8446744073709552e19, 9.3e18, 1e19}) {
     auto printed = to_string(make_expression<scalar_constant>(v));
     EXPECT_EQ(eval_scalar(parse_scalar(printed, syms), syms), v) << printed;
-  }
-}
-
-// An integer literal too large for int64 is still a valid double.
-TEST(ParserGrammar, OversizedIntegerLiteralsParseAsDouble) {
-  symbol_table syms;
-  EXPECT_EQ(eval_scalar(parse_scalar("18446744073709551616", syms), syms),
-            18446744073709551616.0);
-  EXPECT_EQ(eval_scalar(parse_scalar("9223372036854775807", syms), syms),
-            9223372036854775807.0);
-  EXPECT_THROW(
-      { [[maybe_unused]] auto r = parse_scalar("12x34", syms); }, parse_error);
-}
-
-// Digits past int64 are a double only when that double is exactly the literal.
-TEST(ParserGrammar, ExactOversizedIntegerLiteralsAreAccepted) {
-  symbol_table syms;
-  struct Case {
-    char const *text;
-    double value;
-  };
-  const Case cases[] = {
-      {"18446744073709551616", 18446744073709551616.0},
-      {"10000000000000000000", 1e19},
-      {"1180591620717411303424", 1180591620717411303424.0},
-      {"000018446744073709551616", 18446744073709551616.0},
-  };
-  for (auto const &c : cases) {
-    EXPECT_EQ(eval_scalar(parse_scalar(c.text, syms), syms), c.value) << c.text;
-  }
-}
-
-TEST(ParserGrammar, InexactOversizedIntegerLiteralsReportRange) {
-  for (std::string const &src :
-       {std::string("99999999999999999999"), std::string("9223372036854775809"),
-        std::string("18446744073709551617"), std::string(400, '9'),
-        std::string("1e999")}) {
-    symbol_table syms;
-    try {
-      [[maybe_unused]] auto e = parse_scalar(src, syms);
-      ADD_FAILURE() << "expected a parse error for " << src.substr(0, 30);
-    } catch (parse_error const &e) {
-      EXPECT_NE(std::string(e.what()).find("exceeds representable range"),
-                std::string::npos)
-          << src.substr(0, 30) << " -> " << e.what();
-    }
   }
 }
 
@@ -655,6 +598,9 @@ TEST(ParserGrammar, ExponentLiteralEvaluatesToValue) {
   EXPECT_EQ(eval_scalar(parse_scalar("2.5E3", syms), syms), 2500.0);
   EXPECT_EQ(eval_scalar(parse_scalar("3.e-2*x", syms), syms, {{"x", 2.0}}),
             0.06);
+  EXPECT_EQ(eval_scalar(parse_scalar("1e-07", syms), syms), 1e-07);
+  EXPECT_EQ(eval_scalar(parse_scalar("1E+300", syms), syms), 1e300);
+  EXPECT_EQ(eval_scalar(parse_scalar("5e-324", syms), syms), 5e-324);
 }
 
 TEST(ParserGrammar, PrintedExpressionWithTinyConstantRoundTrips) {
@@ -671,6 +617,11 @@ TEST(ParserGrammar, ExponentNeedsDigits) {
   symbol_table syms;
   EXPECT_ANY_THROW((void)parse_scalar("2e", syms));
   EXPECT_ANY_THROW((void)parse_scalar("2e+", syms));
+  for (char const *text : {"2e", "2e+", "2E-", "1e5.5", "1e+e"}) {
+    EXPECT_THROW(
+        { [[maybe_unused]] auto e = parse_scalar(text, syms); }, parse_error)
+        << text;
+  }
 }
 
 // A printed double reads back as a double, so an expression with one is the

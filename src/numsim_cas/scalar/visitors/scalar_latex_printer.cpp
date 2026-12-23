@@ -46,7 +46,8 @@ void scalar_latex_printer<Stream>::operator()(
   if (auto *r = std::get_if<rational_t>(&visitable.value().raw())) {
     m_out << "\\frac{" << r->num << "}{" << r->den << "}";
   } else {
-    m_out << visitable.value();
+    write_number(m_out, visitable.value(),
+                 number_format{.mark_whole_double = false});
   }
 }
 

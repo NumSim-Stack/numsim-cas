@@ -318,21 +318,19 @@ scalar_number operator-(scalar_number const &a) {
 
 // ─── I/O ─────────────────────────────────────────────────────────
 
-std::ostream &operator<<(std::ostream &os, scalar_number const &a) {
+std::ostream &write_number(std::ostream &os, scalar_number const &value,
+                           number_format format) {
   std::visit(
       [&](auto const &val) {
         using T = std::decay_t<decltype(val)>;
         if constexpr (is_rat_v<T>) {
           os << val.num << "/" << val.den;
         } else if constexpr (std::is_same_v<T, double>) {
-          // Shortest spelling that reads back to the same double. A whole
-          // value gets ".0", so the kind stays visible: 2.0 is not the
-          // integer 2. One insertion, so a field width pads the whole number.
           std::array<char, 32> buf{};
           auto [end, ec] =
               std::to_chars(buf.data(), buf.data() + buf.size() - 2, val);
           std::string_view const digits(buf.data(), end);
-          if (std::isfinite(val) &&
+          if (format.mark_whole_double && std::isfinite(val) &&
               digits.find_first_of(".e") == std::string_view::npos) {
             *end++ = '.';
             *end++ = '0';
@@ -342,8 +340,13 @@ std::ostream &operator<<(std::ostream &os, scalar_number const &a) {
           os << val;
         }
       },
-      a.v_);
+      value.raw());
   return os;
+}
+
+// The form that parse reads back to the same number.
+std::ostream &operator<<(std::ostream &os, scalar_number const &a) {
+  return write_number(os, a, number_format{});
 }
 
 // ─── Comparison ──────────────────────────────────────────────────

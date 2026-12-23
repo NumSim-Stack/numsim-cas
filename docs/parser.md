@@ -241,7 +241,7 @@ All ten parse against the current registry:
 
 | # | Input | Domain | Notes |
 |---|-------|--------|-------|
-| 1 | `42` | scalar | integer literal (past int64 only if exactly a double) |
+| 1 | `42` | scalar | integer literal |
 | 2 | `3.14` | scalar | decimal literal (locale-independent; exponent notation such as `1.5e3` is also supported) |
 | 3 | `sin(x)^2 + cos(x)^2` | scalar | implicit scalar `x`; differentiates to 0 |
 | 4 | `a*x^2 + b*x + c` | scalar | four implicit scalars |
