@@ -45,23 +45,23 @@ struct shadow_value {
   [[nodiscard]] bool usable() const { return defined && reliable; }
 };
 
-// Whether two recipes are the same up to the operand order of the
-// operations named in commutative.
+// Whether two recipes are the same up to the operand order of the nodes
+// that swappable accepts.
+using swappable_node = std::function<bool(expression_recipe const &)>;
+
 inline bool same_up_to_order(expression_recipe const &a,
                              expression_recipe const &b,
-                             std::vector<std::string> const &commutative) {
+                             swappable_node const &swappable) {
   if (a.op != b.op || a.args.size() != b.args.size())
     return false;
   auto const same = [&](std::size_t i, std::size_t j) {
-    return same_up_to_order(a.args[i], b.args[j], commutative);
+    return same_up_to_order(a.args[i], b.args[j], swappable);
   };
   bool straight = true;
   for (std::size_t i = 0; i < a.args.size(); ++i)
     straight = straight && same(i, i);
-  return straight ||
-         (a.args.size() == 2 &&
-          std::ranges::find(commutative, a.op) != commutative.end() &&
-          same(0, 1) && same(1, 0));
+  return straight || (a.args.size() == 2 && swappable(a) && swappable(b) &&
+                      same(0, 1) && same(1, 0));
 }
 
 // Plain double arithmetic per operation, keyed by tag and operand sizes.
@@ -78,12 +78,19 @@ public:
   void keeps_exact(std::string const &op) { m_exact.push_back(op); }
   // An operation that gives an exact zero for two equal operands.
   void cancels(std::string const &op) { m_cancelling.push_back(op); }
+  // An operation that gives an exact zero for an operand and its negation.
+  void cancels_negated(std::string const &op, std::string const &negation) {
+    m_negations[op] = negation;
+  }
   // An operation that gives an exact zero when one operand is one.
   void absorbs_zero(std::string const &op) { m_absorbing.push_back(op); }
   // An operation whose two operands may be swapped; only used to see that
-  // two recipes are equal, and a wrong claim for matrices is lost again in
-  // the matrix functions, which never keep exactness.
+  // two recipes are equal.
   void commutes(std::string const &op) { m_commutative.push_back(op); }
+  // The same, but only between scalar operands: a matrix product does not.
+  void commutes_for_scalars(std::string const &op) {
+    m_scalar_commutative.push_back(op);
+  }
 
   [[nodiscard]] bool is_exact(std::string const &op) const {
     return has(m_exact, op);
@@ -94,8 +101,16 @@ public:
   [[nodiscard]] bool is_absorbing(std::string const &op) const {
     return has(m_absorbing, op);
   }
-  [[nodiscard]] std::vector<std::string> const &commutative() const {
-    return m_commutative;
+  [[nodiscard]] bool commutes_always(std::string const &op) const {
+    return has(m_commutative, op);
+  }
+  [[nodiscard]] bool commutes_between_scalars(std::string const &op) const {
+    return has(m_scalar_commutative, op);
+  }
+  // The negation that op cancels against, if it has one.
+  [[nodiscard]] std::string const *negation_for(std::string const &op) const {
+    auto const it = m_negations.find(op);
+    return it == m_negations.end() ? nullptr : &it->second;
   }
 
   void constant(std::string const &id, double value) {
@@ -129,7 +144,9 @@ private:
 
   std::map<std::string, function> m_functions;
   std::map<std::string, components> m_constants;
-  std::vector<std::string> m_exact, m_cancelling, m_absorbing, m_commutative;
+  std::map<std::string, std::string> m_negations;
+  std::vector<std::string> m_exact, m_cancelling, m_absorbing, m_commutative,
+      m_scalar_commutative;
 };
 
 // Evaluates a recipe at one point; an undefined, unreliable or singular
@@ -170,9 +187,7 @@ public:
     out = (*f)(args);
     out.exact = (m_operations.is_exact(recipe.op) && all_exact) ||
                 (m_operations.is_absorbing(recipe.op) && exact_zero) ||
-                (m_operations.is_cancelling(recipe.op) &&
-                 same_up_to_order(recipe.args[0], recipe.args[1],
-                                  m_operations.commutative()));
+                cancels(recipe);
     for (double c : out.value)
       if (!(std::abs(c) <= magnitude_limit))
         return shadow_value::unreliable();
@@ -180,6 +195,31 @@ public:
   }
 
 private:
+  // Whether the operands of a usable node cancel to an exact zero: equal
+  // ones under a cancelling operation, or one and its negation.
+  [[nodiscard]] bool cancels(expression_recipe const &recipe) const {
+    if (recipe.args.size() != 2)
+      return false;
+    swappable_node const swappable = [this](expression_recipe const &r) {
+      return m_operations.commutes_always(r.op) ||
+             (m_operations.commutes_between_scalars(r.op) &&
+              std::ranges::all_of(r.args, [this](auto const &a) {
+                return interpret(a).value.size() == 1;
+              }));
+    };
+    auto const &a = recipe.args[0];
+    auto const &b = recipe.args[1];
+    if (m_operations.is_cancelling(recipe.op))
+      return same_up_to_order(a, b, swappable);
+    auto const *negation = m_operations.negation_for(recipe.op);
+    auto const negates = [&](expression_recipe const &n,
+                             expression_recipe const &of) {
+      return negation && n.op == *negation && n.args.size() == 1 &&
+             same_up_to_order(n.args[0], of, swappable);
+    };
+    return negates(a, b) || negates(b, a);
+  }
+
   static bool is_zero(components const &c) {
     return !c.empty() &&
            std::ranges::all_of(c, [](double v) { return v == 0; });

@@ -5,6 +5,7 @@
 #include "sweep/recipe_pools.h"
 #include "sweep/shadow_tables.h"
 #include "sweep/sweep_runner.h"
+#include "sweep/widening_classes.h"
 
 #include "gtest/gtest.h"
 
@@ -74,20 +75,55 @@ sweep_options &options() {
   return o;
 }
 
-bool any(failure const &) { return true; }
+// The classes of widening, read off the shadow that every domain shares.
+widening_classes const &widening() {
+  static const shadow_operations operations = make_shadow_operations();
+  static const std::vector<sample_point> points = make_sample_points();
+  static const recipe_facts facts{
+      operations, points, {"asin", "atan", "sin", "tan"}};
+  static const widening_classes classes{facts};
+  return classes;
+}
+
+struct widening_counts {
+  long inverse_pair_or_sign, dropped_operand, zero_to_a_symbolic_power,
+      infinite_intermediate;
+};
+
+// One known gap per class of widening; the first that matches takes the
+// failure, and a widening of no class is not allowed.
+void allow_widening(budget_table &t, std::string const &domain,
+                    widening_counts const &n) {
+  auto const &w = widening();
+  auto const allow = [&](char const *issue, recipe_pattern pattern,
+                         long count) {
+    t.allow(domain, "domain_not_widened",
+            gap_of_reduced(issue, std::move(pattern), count));
+  };
+  allow("#607", w.inverse_pair_or_sign(), n.inverse_pair_or_sign);
+  allow("#629", w.dropped_operand(), n.dropped_operand);
+  allow("#684, pow(0, symbol)", w.zero_to_a_symbolic_power(),
+        n.zero_to_a_symbolic_power);
+  allow("#684", w.infinite_intermediate(), n.infinite_intermediate);
+  // Seen on further seeds only.
+  allow("#563", w.overflowing_power(), 0);
+  allow("#628", w.merged_powers(), 0);
+}
 
 // The known gaps on the fixed seed. Counts are those of the full sweep.
 budget_table const &budgets() {
   static const budget_table table = [] {
     budget_table t;
-    t.allow(sorts::scalar, "domain_not_widened", {"#607", any, 1050});
-    t.allow(sorts::t2s, "domain_not_widened", {"#607", any, 31});
-    t.allow(sorts::tensor, "domain_not_widened", {"#607", any, 21});
+    allow_widening(t, sorts::scalar, {92, 613, 32, 313});
+    allow_widening(t, sorts::t2s, {1, 15, 1, 14});
+    allow_widening(t, sorts::tensor, {0, 18, 1, 2});
     t.allow(sorts::scalar, "derivative_agrees",
             {"#654",
              [](failure const &f) {
-               return f.detail.find("log(0)") != std::string::npos ||
-                      f.detail.find("pow(0,") != std::string::npos;
+               return f.detail.find(" is not finite at point ") !=
+                          std::string::npos &&
+                      (f.detail.find("log(0)") != std::string::npos ||
+                       f.detail.find("pow(0,") != std::string::npos);
              },
              54});
     t.allow(sorts::tensor, "derivative_agrees",
@@ -128,9 +164,12 @@ void expect_within_budgets(sweep_report const &report,
     auto const &gaps = budgets().gaps(domain, o.checked->name());
     std::vector<std::vector<failure>> explained(gaps.size());
     std::vector<failure> unexplained;
+    bool const reduce = std::ranges::any_of(gaps, &known_gap::reads_reduced);
     for (auto const &f : o.failures) {
-      auto const gap = std::ranges::find_if(
-          gaps, [&](known_gap const &g) { return g.explains(f); });
+      auto const reduced = reduce ? shrinker.shrink(f, *o.checked) : f;
+      auto const gap = std::ranges::find_if(gaps, [&](known_gap const &g) {
+        return g.explains(g.reads_reduced ? reduced : f);
+      });
       if (gap == gaps.end())
         unexplained.push_back(f);
       else
@@ -196,8 +235,7 @@ TEST(ValueSweep, TensorToScalar) {
 TEST(ValueSweep, Tensor) {
   domain_setup<tensor_expression> d;
   derivative_agrees const derivative{d.env, "A"};
-  // Fixed seed only: (A - B) - (-B) * 3 does not terminate, #633.
-  run_sweep(d, {&d.value, &d.domain, &derivative, &d.hash}, 5000, false);
+  run_sweep(d, {&d.value, &d.domain, &derivative, &d.hash}, 5000);
 }
 
 // The guard guards: a rule that drops the absolute value is caught by
@@ -282,6 +320,11 @@ TEST(ValueSweep, ShadowKnowsASymbolicZeroFromARoundedOne) {
   EXPECT_FALSE(at({"log", {x_minus_x}}).defined);
   EXPECT_FALSE(at({"div", {x, r{"sub", {y, y}}}}).defined);
   EXPECT_FALSE(at({"div", {x, commuted}}).defined);
+  // x + (-x) and (-x) + x cancel exactly too.
+  r const minus_x{"neg", {x}};
+  EXPECT_FALSE(at({"log", {r{"add", {x, minus_x}}}}).defined);
+  EXPECT_FALSE(at({"div", {y, r{"add", {minus_x, x}}}}).defined);
+  EXPECT_TRUE(at({"sign", {r{"add", {x, r{"neg", {y}}}}}}).usable());
   // Constants stay exact through + - *: 1/3 * 3 - 1 is the zero it means.
   r const constant{"sub", {r{"mul", {third, three}}, r{"neg", {r{"-1", {}}}}}};
   EXPECT_FALSE(at({"div", {x, constant}}).defined);
@@ -290,6 +333,17 @@ TEST(ValueSweep, ShadowKnowsASymbolicZeroFromARoundedOne) {
   EXPECT_FALSE(at({"div", {x, rounded}}).reliable);
   // x - y at a point where they differ is not a zero at all.
   EXPECT_TRUE(at({"sign", {r{"sub", {x, y}}}}).usable());
+  // A matrix product does not commute, so norm(A*B) - norm(B*A) is no zero.
+  domain_setup<tensor_expression> t;
+  r const a{"A", {}}, b{"B", {}};
+  auto const norm_of = [](r const &u, r const &v) {
+    return r{"norm", {r{"mul", {u, v}}}};
+  };
+  auto const &point = t.points.front();
+  EXPECT_FALSE(
+      t.env.shadow_at({"sub", {norm_of(a, b), norm_of(b, a)}}, point).exact);
+  EXPECT_TRUE(
+      t.env.shadow_at({"sub", {norm_of(a, b), norm_of(a, b)}}, point).exact);
 }
 
 // A singular inverse is told apart from a value that merely overflowed.
@@ -302,6 +356,49 @@ TEST(ValueSweep, ConstructionMayThrowOnlyWhereUndefinedOrSingular) {
   r const huge{"exp", {r{"exp", {r{"exp", {r{"3", {}}}}}}}};
   EXPECT_FALSE(d.construction.may_throw({"mul", {huge, a}}));
   EXPECT_FALSE(d.construction.may_throw({"inv", {a}}));
+  // vol(dev(A)) is the zero matrix, although it is computed as 1e-17.
+  EXPECT_TRUE(d.construction.may_throw({"inv", {r{"vol", {r{"dev", {a}}}}}}));
+}
+
+// Each class of widening takes its own causes and leaves the others.
+TEST(ValueSweep, WideningClassesTellTheCausesApart) {
+  using r = expression_recipe;
+  auto const &w = widening();
+  r const x{"x", {}}, y{"y", {}}, n{"n", {}}, zero{"0", {}}, two{"2.0", {}};
+  r const no_value{"asin", {r{"-2", {}}}}, log_x{"log", {x}};
+  r const pole{"div", {two, r{"log", {zero}}}};
+
+  EXPECT_TRUE(w.inverse_pair_or_sign()({"exp", {r{"log", {zero}}}}));
+  EXPECT_TRUE(w.inverse_pair_or_sign()({"mul", {x, r{"sign", {log_x}}}}));
+  EXPECT_FALSE(w.inverse_pair_or_sign()(pole));
+
+  auto const dropped = w.dropped_operand();
+  EXPECT_TRUE(dropped({"mul", {no_value, zero}}));
+  EXPECT_TRUE(dropped({"div", {zero, zero}}));
+  EXPECT_TRUE(dropped({"pow", {no_value, r{"sub", {y, y}}}}));
+  // e - e through a nested sum, between two spellings of one operand, and
+  // after asin(-a) became -asin(a).
+  EXPECT_TRUE(dropped({"add", {log_x, r{"sub", {r{"-2", {}}, log_x}}}}));
+  EXPECT_TRUE(dropped(
+      {"sub", {r{"pow", {y, r{"1/3", {}}}}, r{"pow", {y, r{"k1/3", {}}}}}}));
+  EXPECT_TRUE(dropped({"add", {no_value, r{"asin", {r{"2", {}}}}}}));
+  EXPECT_TRUE(
+      dropped({"sym", {r{"mul", {no_value, r{"skew", {r{"A", {}}}}}}}}));
+  EXPECT_FALSE(dropped(pole));
+  EXPECT_FALSE(dropped({"add", {no_value, x}}));
+
+  EXPECT_TRUE(w.infinite_intermediate()(pole));
+  EXPECT_TRUE(w.infinite_intermediate()({"pow", {zero, r{"k-1", {}}}}));
+  EXPECT_FALSE(w.infinite_intermediate()({"mul", {no_value, zero}}));
+  EXPECT_TRUE(w.zero_to_a_symbolic_power()({"atan", {r{"pow", {zero, y}}}}));
+  EXPECT_FALSE(w.zero_to_a_symbolic_power()({"pow", {zero, r{"k-1", {}}}}));
+
+  r const huge{"pow", {r{"pow", {r{"3", {}}, r{"k4", {}}}}, r{"k2", {}}}};
+  EXPECT_TRUE(w.overflowing_power()({"pow", {x, huge}}));
+  EXPECT_FALSE(w.overflowing_power()({"pow", {x, r{"k4", {}}}}));
+  r const power{"pow", {r{"-2", {}}, n}};
+  EXPECT_TRUE(w.merged_powers()({"div", {x, r{"mul", {power, power}}}}));
+  EXPECT_FALSE(w.merged_powers()({"mul", {power, r{"pow", {x, n}}}}));
 }
 
 TEST(ValueSweep, MirrorSwapsCommutativeOperandsOnly) {

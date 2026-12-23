@@ -35,7 +35,7 @@ public:
   tensor_expression(tensor_expression &&data) noexcept
       : expression(std::move(static_cast<expression &&>(data))),
         m_dim(data.m_dim), m_rank(data.m_rank),
-        m_tensor_space(std::move(data.m_tensor_space)),
+        m_tensor_space(detail::take_unless_operand(data, data.m_tensor_space)),
         m_tensor_algebra_assumptions(
             std::move(data.m_tensor_algebra_assumptions)) {}
   ~tensor_expression() override = default;
@@ -106,6 +106,13 @@ public:
   }
 
 protected:
+  // The space and algebra facts of a compound follow from its operands.
+  void drop_derived_facts() noexcept override {
+    expression::drop_derived_facts();
+    m_tensor_algebra_assumptions.reset_derived();
+    clear_space();
+  }
+
   std::size_t m_dim;
   std::size_t m_rank;
   std::optional<tensor_space> m_tensor_space{};

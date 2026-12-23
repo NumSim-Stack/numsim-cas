@@ -4,11 +4,13 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <iterator>
 #include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/core/core_fwd.h>
 #include <numsim_cas/numsim_cas_type_traits.h>
 #include <numsim_cas/tensor/sequence.h>
 #include <set>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -56,6 +58,20 @@ struct improper_rotation {};     // orthogonal with det = -1 (a reflection)
 using numeric_assumption =
     std::variant<positive, negative, nonzero, nonnegative, nonpositive, integer,
                  even, odd, rational, irrational, real_tag, complex_tag, prime>;
+
+namespace detail {
+// The name of each fact, in variant order, for messages and bindings.
+inline constexpr std::string_view numeric_assumption_names[] = {
+    "positive", "negative", "nonzero", "nonnegative", "nonpositive",
+    "integer",  "even",     "odd",     "rational",    "irrational",
+    "real",     "complex",  "prime"};
+static_assert(std::size(numeric_assumption_names) ==
+              std::variant_size_v<numeric_assumption>);
+constexpr std::string_view
+numeric_assumption_name(numeric_assumption const &a) {
+  return numeric_assumption_names[a.index()];
+}
+} // namespace detail
 
 // A unified “assumption” sum type for tensor algebra properties.
 using tensor_algebra_assumption =
@@ -137,9 +153,11 @@ std::uint64_t current_assumption_epoch() noexcept;
 void advance_assumption_epoch() noexcept;
 } // namespace detail
 
-// The seal of a node: closed once the node is stored as an operand of
-// another node. A symbol's fact stores ask it before adding information, so
-// the folds built on the symbol saw all its facts. Only mark_operand closes it.
+// The seal of a node: closed for good once the node is stored as an operand
+// of another node, even one since destroyed. Only mark_operand closes it.
+// A symbol's fact stores ask it before adding information, so the folds built
+// on the symbol saw all its facts; the edit methods of every node and the
+// move constructors ask it before changing or taking the node's structure.
 class symbol_seal {
 public:
   [[nodiscard]] bool closed() const noexcept {
@@ -199,11 +217,10 @@ public:
   }
   // NOLINTEND(performance-noexcept-move-constructor)
 
-  void insert(Fact a) {
-    auto const bit = bit_of(a);
-    require_unused(bit & ~mask());
-    auto const old = facts_.fetch_or(bit, std::memory_order_acq_rel);
-    assertion_added(bit & ~old);
+  void insert(Fact a) { add_bits(bit_of(a)); }
+  // Adds all of `facts` as one assertion: one seal check, one epoch step.
+  void insert_all(basic_assumption_manager const &facts) {
+    add_bits(facts.mask());
   }
   void erase(Fact const &a) {
     require_not_symbol();
@@ -236,10 +253,7 @@ public:
   void insert_derived(Fact a) { insert(a); }
   void replace_derived(basic_assumption_manager const &facts,
                        std::uint64_t epoch) {
-    auto const additions = facts.mask();
-    require_unused(additions & ~mask());
-    auto const old = facts_.fetch_or(additions, std::memory_order_acq_rel);
-    assertion_added(additions & ~old);
+    insert_all(facts);
     // Publish completion after the union. An acquire load of this stamp
     // sees all facts established by that inference, including empty results.
     inferred_epoch_.store(epoch, std::memory_order_release);
@@ -283,6 +297,11 @@ private:
   void assertion_added(std::uint64_t additions) noexcept {
     if (owned_by_symbol() && additions != 0)
       detail::advance_assumption_epoch();
+  }
+  void add_bits(std::uint64_t bits) {
+    require_unused(bits & ~mask());
+    auto const old = facts_.fetch_or(bits, std::memory_order_acq_rel);
+    assertion_added(bits & ~old);
   }
   static constexpr std::uint64_t intrinsic_epoch = ~std::uint64_t{0};
   static_assert(std::variant_size_v<Fact> <= 64);
