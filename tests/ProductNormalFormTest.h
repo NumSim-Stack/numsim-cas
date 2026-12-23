@@ -57,8 +57,14 @@ TEST(ProductNormalForm, OneFactorPerBase) {
   auto [x, y] = make_scalar_variable("x", "y");
   EXPECT_EQ(x * (sin(x) * pow(x, 2)), pow(x, 3) * sin(x));
   EXPECT_EQ((sin(x) * y) * pow(sin(x), 2), pow(sin(x), 3) * y);
-  EXPECT_EQ(pow(x, 2) * (y * pow(x, -2)), y);
-  EXPECT_EQ((x * y) * (pow(x, -1) * pow(y, -1)), get_scalar_one());
+  // A negative exponent cancels over a nonzero base; else one b/b stays.
+  auto [u, v] = make_scalar_variable("u", "v");
+  u.assumption(nonzero{});
+  v.assumption(nonzero{});
+  EXPECT_EQ(pow(u, 2) * (y * pow(u, -2)), y);
+  EXPECT_EQ((u * v) * (pow(u, -1) * pow(v, -1)), get_scalar_one());
+  EXPECT_EQ(pow(x, 2) * (y * pow(x, -2)), y * (x / x));
+  EXPECT_EQ((x * y) * (pow(x, -1) * pow(y, -1)), (x / x) * (y / y));
   EXPECT_EQ((x * pow(y, 2)) * (pow(x, 3) * y), pow(x, 4) * pow(y, 3));
   EXPECT_EQ(exp(x) * (y * exp(y)), exp(x + y) * y);
 }
@@ -83,6 +89,8 @@ TEST(ProductNormalForm, UnitCoefficientDrops) {
 // A cancelled factor leaves the rest, never an empty or one-child product.
 TEST(ProductNormalForm, CancelledFactorLeavesTheRest) {
   auto [x, y] = make_scalar_variable("x", "y");
+  x.assumption(nonzero{});
+  y.assumption(nonzero{});
   EXPECT_EQ(pow(x, -1) * (exact(2) * x), exact(2));
   EXPECT_EQ(pow(x, -1) * (x * y), y);
   EXPECT_EQ((exact(2) * x * y) / (x * y), exact(2));
@@ -104,7 +112,10 @@ TEST(ProductNormalForm, IntegerPowerOfProductExpands) {
   EXPECT_EQ((x * y) * (x * y), pow(x, 2) * pow(y, 2));
   EXPECT_EQ(pow(exact(2) * x, 3), exact(8) * pow(x, 3));
   EXPECT_EQ(pow(x * y, -1), pow(x, -1) * pow(y, -1));
-  EXPECT_EQ(x / (x * y), pow(y, -1));
+  EXPECT_EQ(x / (x * y), (x / x) * pow(y, -1));
+  auto [u] = make_scalar_variable("u");
+  u.assumption(nonzero{});
+  EXPECT_EQ(u / (u * y), pow(y, -1));
   EXPECT_EQ(pow(-(x * y), 2), pow(x, 2) * pow(y, 2));
 }
 
@@ -158,7 +169,9 @@ TEST(ProductNormalForm, RepeatedBasesInLongProducts) {
     EXPECT_NO_THROW(backward = factors[factors.size() - 1 - i] * backward);
   }
   EXPECT_EQ(forward, backward);
-  EXPECT_EQ(forward, -(exact(3) * pow(y, 3) * pow(sin(z), 3) * x * exp(x + z)));
+  // x * pow(x,-1) * x keeps the pole of x: pow(x,2)/x
+  EXPECT_EQ(forward, -(exact(3) * pow(y, 3) * pow(sin(z), 3) * pow(x, 2) *
+                       pow(x, -1) * exp(x + z)));
 }
 
 // Factors of one base merge by their exponent sums. Where a non-integer
@@ -176,8 +189,9 @@ TEST(ProductNormalForm, ExponentsOfOneBaseMergeInAnyOrder) {
       {pow(x, half), pow(x, half)},
       {pow(x, exact(1, 3)), pow(x, exact(2, 3)), pow(x, exact(-1, 3)),
        pow(x, exact(1, 3))}};
+  // The last set holds a negative exponent, so it keeps the pole at zero.
   std::vector<product_holder> const expected{root(2), root(1), root(1),
-                                             root(1)};
+                                             root(2) * pow(x, -1)};
   for (std::size_t i = 0; i < sets.size(); ++i) {
     EXPECT_EQ(product_forms<product_holder>(sets[i]), 1u) << i;
     auto product = sets[i].front();
@@ -205,7 +219,8 @@ TEST(ProductNormalForm, ExponentsAddWhereTheRealDomainIsKept) {
   EXPECT_EQ(pow(x, exact(1, 3)) * pow(x, half), pow(x, exact(5, 6)));
   EXPECT_EQ(pow(p, exact(1, 3)) * pow(p, exact(2, 3)), p);
   EXPECT_EQ(pow(p, half) * pow(p, exact(-1, 2)), get_scalar_one());
-  EXPECT_EQ(pow(x, 2) * pow(x, -1) * pow(x, -1), get_scalar_one());
+  EXPECT_EQ(pow(p, 2) * pow(p, -1) * pow(p, -1), get_scalar_one());
+  EXPECT_EQ(pow(x, 2) * pow(x, -1) * pow(x, -1), x / x);
 }
 
 // A non-integer exponent pair that cancels keeps the domain as
@@ -237,7 +252,7 @@ TEST(ProductNormalForm, TensorToScalarPowersOfOneBase) {
   t2s_holder const d = det(B);
   auto const half = exact(1, 2);
   EXPECT_EQ(product_forms<t2s_holder>({pow(d, 2), pow(d, -1), pow(d, -1)}), 1u);
-  // b/b stays in this domain: it is undefined where b is zero.
+  // b/b stays for a base that may be zero: it is undefined there.
   EXPECT_EQ(to_string(pow(d, 2) * pow(d, -1) * pow(d, -1)), "det(B)/det(B)");
   EXPECT_EQ(product_forms<t2s_holder>(
                 {pow(d, exact(1, 3)), pow(d, exact(2, 3)), d, trace(B)}),
@@ -413,7 +428,7 @@ TEST(ProductNormalForm, ExponentOrderSweep) {
   // Ratchet: a double exponent sum may round differently by order. The pool's
   // doubles are dyadic and add exactly; these sets mix them with exact
   // non-dyadic rationals (1/3, 1/6), rounded into the sum at different steps.
-  EXPECT_LE(sweep.with_double, 144) << "of " << sweep.sets << " sets";
+  EXPECT_LE(sweep.with_double, 141) << "of " << sweep.sets << " sets";
 }
 
 // Symbolic exponents such as y-1/2 may be integers, so they never decide the
@@ -441,8 +456,8 @@ TEST(ProductNormalForm, SymbolicExponentOrderSweep) {
   // Ratchets: an integer exponent joins base^S when no non-integer number is
   // present yet, so the split between S and the numbers depends on the order;
   // and the sum y-1/2+y-y is not always folded to y-1/2.
-  EXPECT_LE(sweep.dependent, 13) << "of " << sweep.sets << " sets";
-  EXPECT_LE(sweep.with_double, 37) << "of " << sweep.sets << " sets";
+  EXPECT_LE(sweep.dependent, 11) << "of " << sweep.sets << " sets";
+  EXPECT_LE(sweep.with_double, 36) << "of " << sweep.sets << " sets";
 }
 
 // A symbolic exponent keeps its number part: the products below are defined

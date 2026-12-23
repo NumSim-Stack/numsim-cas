@@ -32,8 +32,14 @@ template <> struct domain_traits<scalar_expression> {
                                       expr_holder_t const &inner,
                                       expr_holder_t const &outer);
 
-  // A base known nonnegative from its assumptions.
+  // Sign facts of an expression, from its assumptions.
   static bool nonnegative(expr_holder_t const &base);
+  static bool positive(expr_holder_t const &e);
+  static bool negative(expr_holder_t const &e);
+  static bool nonzero(expr_holder_t const &e);
+
+  // Whether an expression has a value at every point of its symbols.
+  static bool defined(expr_holder_t const &e);
 
   static std::optional<scalar_number> try_numeric(expr_holder_t const &expr) {
     return detail::try_extract_scalar_number(expr);
