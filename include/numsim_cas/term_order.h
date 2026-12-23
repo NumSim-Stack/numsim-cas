@@ -110,6 +110,15 @@ public:
   [[nodiscard]] bool
   less(expression_holder<tensor_expression> const &lhs,
        expression_holder<tensor_expression> const &rhs) const override;
+
+  void sort_terms(
+      std::vector<expression_holder<scalar_expression>> &terms) const override;
+  void sort_terms(std::vector<expression_holder<tensor_to_scalar_expression>>
+                      &terms) const override;
+  void sort_factors(std::vector<expression_holder<scalar_expression>> &factors)
+      const override;
+  void sort_factors(std::vector<expression_holder<tensor_to_scalar_expression>>
+                        &factors) const override;
 };
 
 /// The order printers use when none is given: a structural_term_order.

@@ -4,6 +4,7 @@
 #include <optional>
 #include <ranges>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -520,6 +521,27 @@ bool is_scalar_like(t2s_h const &e) {
   return false;
 }
 
+// Stable sort by (key, holder), each key computed once.
+template <typename Holder, typename KeyOf>
+void sort_by_hash_key(std::vector<Holder> &operands, KeyOf key_of) {
+  using key_t = decltype(key_of(operands.front()));
+  std::vector<std::pair<key_t, Holder>> keyed;
+  keyed.reserve(operands.size());
+  for (auto &h : operands)
+    keyed.emplace_back(key_of(h), std::move(h));
+  std::stable_sort(keyed.begin(), keyed.end());
+  for (std::size_t i = 0; i < keyed.size(); ++i)
+    operands[i] = std::move(keyed[i].second);
+}
+
+void sort_scalars(std::vector<scalar_h> &operands) {
+  sort_by_hash_key(operands, pretty_base);
+}
+
+void sort_t2s(std::vector<t2s_h> &operands) {
+  sort_by_hash_key(operands, [](t2s_h const &e) { return !is_scalar_like(e); });
+}
+
 } // namespace
 
 bool structural_term_order::less(scalar_h const &lhs,
@@ -574,6 +596,19 @@ bool hash_term_order::less(t2s_h const &lhs, t2s_h const &rhs) const {
 }
 bool hash_term_order::less(tensor_h const &lhs, tensor_h const &rhs) const {
   return lhs < rhs;
+}
+
+void hash_term_order::sort_terms(std::vector<scalar_h> &terms) const {
+  sort_scalars(terms);
+}
+void hash_term_order::sort_terms(std::vector<t2s_h> &terms) const {
+  sort_t2s(terms);
+}
+void hash_term_order::sort_factors(std::vector<scalar_h> &factors) const {
+  sort_scalars(factors);
+}
+void hash_term_order::sort_factors(std::vector<t2s_h> &factors) const {
+  sort_t2s(factors);
 }
 
 print_order const &default_print_order() noexcept {
