@@ -281,6 +281,15 @@ Dispatches via `tensor_detail::simplifier::mul_base`. Creates contracted product
 using `inner_product` on the rightmost index of the left operand and leftmost
 index of the right operand.
 
+A product has one form whatever the bracketing: the signs, scalars and
+tensor-to-scalar factors of the operands move out (`B*(n*B) = n*pow(B,2)`,
+`(-A)*(g*B) = -((A*B)*g)`), a tensor-to-scalar factor gives its sign, number
+and wrapped scalar to the scalar coefficient (`A*(2*y*tr(B)) = 2*y*(A*tr(B))`),
+the factors of a product operand join one at a time (`A*(B*C) = (A*B)*C`), and
+a factor merges with the last one when both are powers of one base
+(`(B*A)*pow(A,2) = B*pow(A,3)`). Equal operands keep their square:
+`(x*A)*(x*A)` is `pow(x*A,2)`.
+
 ### Tensor * Scalar / Scalar * Tensor
 
 Creates `tensor_scalar_mul` nodes. Division by scalar converts to multiplication

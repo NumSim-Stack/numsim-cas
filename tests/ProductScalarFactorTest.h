@@ -70,6 +70,8 @@ inline std::vector<bracketings<tensor_t>> tensor_pairs(symbols const &s) {
       {"det(B)*(y*C)", det(B) * (y * C), (det(B) * y) * C},
       {"(-1/2*tr(B))*C", (c({-1, 2}) * trace(B)) * C,
        c({-1, 2}) * (trace(B) * C)},
+      {"(B*C)*(C*C)", (B * C) * (C * C), B * (C * (C * C))},
+      {"(B*(C*C))*C", (B * (C * C)) * C, (B * C) * (C * C)},
   };
 }
 
@@ -128,7 +130,9 @@ std::vector<tmech::tensor<double, Dim, 2>> tensor_values() {
           tmech::tensor<double, Dim, 2>(BC * B),
           tmech::tensor<double, Dim, 2>(BB * C),
           tmech::det(B) * y_value * C,
-          -0.5 * tmech::trace(B) * C};
+          -0.5 * tmech::trace(B) * C,
+          tmech::tensor<double, Dim, 2>(BC * C * C),
+          tmech::tensor<double, Dim, 2>(BC * C * C)};
 }
 
 // diff(e, B) at the point against a central difference of e.

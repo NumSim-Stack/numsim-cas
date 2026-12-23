@@ -22,6 +22,12 @@ bool exponents_add(tensor_rules::holder const &base,
          detail::rule_permits<tensor_rules::merge_negative_power,
                               tensor_rules::traits>(base, *a, *b);
 }
+
+// The base of a power, or e itself.
+tensor_rules::holder const &power_base(tensor_rules::holder const &e) {
+  auto const *p = detail::as<tensor_pow>(e);
+  return p ? p->expr_lhs() : e;
+}
 } // namespace
 
 tensor_pow_mul::tensor_pow_mul(expr_holder_t lhs, expr_holder_t rhs)
@@ -95,15 +101,19 @@ n_ary_mul::n_ary_mul(expr_holder_t lhs, expr_holder_t rhs)
     : base(std::move(lhs), std::move(rhs)),
       m_lhs_node{base::m_lhs.template get<tensor_mul>()} {}
 
-// check if last element == rhs; if not just pushback element
+// rhs merges with the last factor if both are powers of one base, as
+// A*pow(A,2) is pow(A,3); otherwise it is appended.
 template <typename Expr>
 n_ary_mul::expr_holder_t n_ary_mul::dispatch([[maybe_unused]] Expr const &rhs) {
   auto expr_mul{make_expression<tensor_mul>(m_lhs_node)};
   auto &mul{expr_mul.template get<tensor_mul>()};
-  if (!m_lhs_node.data().empty() && m_lhs_node.data().back() == m_rhs) {
-    auto last_element{m_lhs_node.data().back()};
-    mul.erase_factor(mul.data().size() - 1);
-    return std::move(expr_mul) * (last_element * m_rhs);
+  if (!m_lhs_node.data().empty() &&
+      power_base(m_lhs_node.data().back()) == power_base(m_rhs)) {
+    auto merged{m_lhs_node.data().back() * m_rhs};
+    if (!is_same<tensor_mul>(merged)) {
+      mul.erase_factor(mul.data().size() - 1);
+      return std::move(expr_mul) * std::move(merged);
+    }
   }
   mul.push_back(m_rhs);
   return expr_mul;
@@ -198,11 +208,7 @@ struct product_operand {
 std::optional<tensor_holder_t> factor_out_scalars(tensor_holder_t const &lhs,
                                                   tensor_holder_t const &rhs) {
   // Powers of one base merge as they are, (s*A)*(s*A) = pow(s*A,2).
-  auto const base = [](tensor_holder_t const &e) -> tensor_holder_t const & {
-    auto const *p = detail::as<tensor_pow>(e);
-    return p ? p->expr_lhs() : e;
-  };
-  if (base(lhs) == base(rhs))
+  if (power_base(lhs) == power_base(rhs))
     return std::nullopt;
   product_operand const l{lhs};
   product_operand const r{rhs};
