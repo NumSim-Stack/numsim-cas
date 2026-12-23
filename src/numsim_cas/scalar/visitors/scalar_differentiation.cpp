@@ -1,9 +1,12 @@
 #include <numsim_cas/scalar/visitors/scalar_differentiation.h>
 
+#include <numsim_cas/core/product_rule.h>
 #include <numsim_cas/printer_base.h>
 #include <numsim_cas/scalar/scalar_diff.h>
+#include <numsim_cas/scalar/scalar_domain_traits.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/scalar/scalar_std.h>
+#include <optional>
 #include <ranges>
 
 namespace numsim::cas {
@@ -19,23 +22,20 @@ void scalar_differentiation::operator()(
 }
 
 void scalar_differentiation::operator()(scalar_mul const &visitable) {
-  // Identity-init so the first += / *= never hits an invalid holder —
-  // default-construction relied on the += safety net, which left the
-  // accumulator invalid for a mid-iteration reader (the #305 positivity
-  // read() null-deref / segfault).
-  expr_holder_t expr_result = get_scalar_zero();
-  for (auto &expr_out : visitable.symbol_map() | std::views::values) {
-    expr_holder_t expr_result_in = get_scalar_one();
-    for (auto &expr_in : visitable.symbol_map() | std::views::values) {
-      if (expr_out == expr_in) {
+  auto expr_result = detail::product_rule<domain_traits<scalar_expression>>(
+      visitable,
+      [this](expr_holder_t const &factor) -> std::optional<expr_holder_t> {
         scalar_differentiation d(m_variable);
-        expr_result_in *= d.apply(expr_in);
-      } else {
-        expr_result_in *= expr_in;
-      }
-    }
-    expr_result += expr_result_in;
-  }
+        auto derivative{d.apply(factor)};
+        if (is_same<scalar_zero>(derivative))
+          return std::nullopt;
+        return derivative;
+      },
+      [](expr_holder_t rest, expr_holder_t const &derivative) {
+        return std::move(rest) * derivative;
+      });
+  if (!expr_result.is_valid())
+    expr_result = get_scalar_zero();
 
   // NOTE: This assumes coeff() is constant w.r.t. m_arg
   if (visitable.coeff().is_valid()) {

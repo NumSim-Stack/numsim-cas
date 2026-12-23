@@ -1,24 +1,33 @@
 #ifndef TENSOR_TO_SCALAR_NODE_LIST_H
 #define TENSOR_TO_SCALAR_NODE_LIST_H
 
+#include <numsim_cas/type_list.h>
+
+// Usage: NUMSIM_CAS_TENSOR_TO_SCALAR_NODE_LIST(FIRST_MACRO, NEXT_MACRO), as for
+// scalars. Each entry carries the node's fixed id (see node_id in type_list.h).
+// The id enters the hash: never renumber or reuse one; a new node takes the
+// next free id.
+#define NUMSIM_CAS_TENSOR_TO_SCALAR_NODES(APPLY, FIRST, NEXT)                  \
+  APPLY(FIRST, tensor_trace, 0)                                                \
+  APPLY(NEXT, tensor_dot, 1)                                                   \
+  APPLY(NEXT, tensor_det, 2)                                                   \
+  APPLY(NEXT, tensor_norm, 3)                                                  \
+  APPLY(NEXT, tensor_to_scalar_negative, 4)                                    \
+  APPLY(NEXT, tensor_to_scalar_add, 5)                                         \
+  APPLY(NEXT, tensor_to_scalar_mul, 6)                                         \
+  APPLY(NEXT, tensor_to_scalar_pow, 7)                                         \
+  APPLY(NEXT, tensor_inner_product_to_scalar, 8)                               \
+  APPLY(NEXT, tensor_to_scalar_zero, 9)                                        \
+  APPLY(NEXT, tensor_to_scalar_one, 10)                                        \
+  APPLY(NEXT, tensor_to_scalar_log, 11)                                        \
+  APPLY(NEXT, tensor_to_scalar_exp, 12)                                        \
+  APPLY(NEXT, tensor_to_scalar_sqrt, 13)                                       \
+  APPLY(NEXT, tensor_to_scalar_eigenvalue, 14)                                 \
+  APPLY(NEXT, tensor_to_scalar_divided_difference, 15)                         \
+  APPLY(NEXT, tensor_to_scalar_scalar_wrapper, 16)                             \
+  APPLY(NEXT, tensor_to_scalar_if_then_else, 17)
+
 #define NUMSIM_CAS_TENSOR_TO_SCALAR_NODE_LIST(FIRST, NEXT)                     \
-  FIRST(tensor_trace)                                                          \
-  NEXT(tensor_dot)                                                             \
-  NEXT(tensor_det)                                                             \
-  NEXT(tensor_norm)                                                            \
-  NEXT(tensor_to_scalar_negative)                                              \
-  NEXT(tensor_to_scalar_add)                                                   \
-  NEXT(tensor_to_scalar_mul)                                                   \
-  NEXT(tensor_to_scalar_pow)                                                   \
-  NEXT(tensor_inner_product_to_scalar)                                         \
-  NEXT(tensor_to_scalar_zero)                                                  \
-  NEXT(tensor_to_scalar_one)                                                   \
-  NEXT(tensor_to_scalar_log)                                                   \
-  NEXT(tensor_to_scalar_exp)                                                   \
-  NEXT(tensor_to_scalar_sqrt)                                                  \
-  NEXT(tensor_to_scalar_eigenvalue)                                            \
-  NEXT(tensor_to_scalar_divided_difference)                                    \
-  NEXT(tensor_to_scalar_scalar_wrapper)                                        \
-  NEXT(tensor_to_scalar_if_then_else)
+  NUMSIM_CAS_TENSOR_TO_SCALAR_NODES(NUMSIM_CAS_NODE_TYPE, FIRST, NEXT)
 
 #endif // TENSOR_TO_SCALAR_NODE_LIST_H

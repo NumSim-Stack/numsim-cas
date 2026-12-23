@@ -63,6 +63,36 @@ template <typename T, typename... Args>
 }
 
 namespace detail {
+// True if no other handle can see an edit of the node of `holder`: no other
+// shared handle holds it and it was never an operand. A weak_ptr or a raw
+// node pointer taken earlier does see it.
+template <typename Holder> [[nodiscard]] bool sole_owner(Holder const &holder) {
+  return holder.data().use_count() == 1 && !holder.get().seal().closed();
+}
+
+// The T node of `holder`, ready for an edit: the node itself when holder is
+// its sole owner, else a copy. Value semantics hold, so n appends cost O(n).
+template <typename T, typename Holder>
+[[nodiscard]] Holder editable_node(Holder holder) {
+  if (sole_owner(holder))
+    return holder;
+  return make_expression<T>(std::as_const(holder).template get<T>());
+}
+
+// edit applied to the T node of holder when holder is its sole owner, else
+// to a copy. holder is moved from only after the edit returns, so an edit
+// that leaves the node unchanged when it throws leaves holder unchanged.
+template <typename T, typename Holder, typename Edit>
+[[nodiscard]] Holder edited(Holder &holder, Edit edit) {
+  if (sole_owner(holder)) {
+    edit(holder.template get<T>());
+    return std::move(holder);
+  }
+  auto copy = make_expression<T>(std::as_const(holder).template get<T>());
+  edit(copy.template get<T>());
+  return copy;
+}
+
 template <typename T>
 concept scalar_variable_spec =
     std::is_convertible_v<std::remove_cvref_t<T> const &, std::string>;

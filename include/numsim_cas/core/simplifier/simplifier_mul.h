@@ -176,7 +176,10 @@ bool holds_pow_of_product(typename Traits::expr_holder_t const &expr) {
     return true;
   if (!is_same<mul_type>(expr))
     return false;
-  for (auto const &[key, factor] : expr.template get<mul_type>().symbol_map())
+  auto const &product = expr.template get<mul_type>();
+  if (!product.template may_hold<pow_type>())
+    return false;
+  for (auto const &[key, factor] : product.symbol_map())
     if (pow_of_product(factor))
       return true;
   return false;
