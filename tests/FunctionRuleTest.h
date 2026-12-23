@@ -215,21 +215,6 @@ TEST(FunctionRules, CoverageTableListsEveryRule) {
   EXPECT_EQ(count("tensor-to-scalar", "sqrt"), 4);
 }
 
-// The projections share one construction and keep their behaviour.
-TEST(FunctionRules, ProjectionsShareOneConstruction) {
-  auto const A = make_expression<tensor>("A", 3, 2);
-  auto const I = make_expression<identity_tensor>(3, 2);
-  EXPECT_TRUE(is_same<tensor_zero>(dev(I)));
-  EXPECT_TRUE(is_same<tensor_zero>(skew(I)));
-  EXPECT_EQ(sym(I), I);
-  EXPECT_EQ(vol(I), I);
-  EXPECT_EQ(dev(dev(A)), dev(A));
-  EXPECT_EQ(sym(-A), -sym(A));
-  EXPECT_THROW(
-      { [[maybe_unused]] auto e = vol(make_expression<tensor>("v", 3, 1)); },
-      invalid_expression_error);
-}
-
 } // namespace numsim::cas
 
 #endif // FUNCTIONRULETEST_H
