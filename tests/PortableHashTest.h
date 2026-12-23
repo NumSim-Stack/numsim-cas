@@ -3,7 +3,10 @@
 
 #include "numsim_cas/numsim_cas.h"
 #include "gtest/gtest.h"
+#include <bit>
 #include <cstdint>
+#include <limits>
+#include <tuple>
 #include <type_traits>
 
 namespace numsim::cas {
@@ -43,6 +46,51 @@ TEST(PortableHash, TensorHashesArePinned) {
   EXPECT_EQ((A + B).get().hash_value(), 11060557148577u);
   EXPECT_EQ(trace(A).get().hash_value(), 173676444120u);
   EXPECT_EQ((trace(A) * det(B)).get().hash_value(), 22010949052846u);
+}
+
+// A NaN hashes as quiet_NaN(), whatever its sign and payload: 0/0 gives a
+// negative NaN on x86-64 and a positive one on AArch64.
+TEST(PortableHash, NaNHashesCanonically) {
+  hash_t expected = 0;
+  hash_combine(expected, std::uint64_t{0x7FF8000000000000});
+  for (double const nan : {std::numeric_limits<double>::quiet_NaN(),
+                           -std::numeric_limits<double>::quiet_NaN(),
+                           std::bit_cast<double>(0xFFF8000000000000ull),
+                           std::bit_cast<double>(0x7FF0000000000001ull)}) {
+    hash_t seed = 0;
+    hash_combine(seed, nan);
+    EXPECT_EQ(seed, expected);
+  }
+  auto const zero_by_zero = make_scalar_constant(scalar_number{0, 0});
+  auto const negated = make_scalar_constant(-scalar_number{0, 0});
+  EXPECT_EQ(zero_by_zero.get().hash_value(), 9221120412288859796u);
+  EXPECT_EQ(negated.get().hash_value(), 9221120412288859796u);
+}
+
+TEST(PortableHash, NumberAndValueHashesArePinned) {
+  auto [x] = make_scalar_variable("x");
+  EXPECT_EQ(make_scalar_constant(-3).get().hash_value(), 351097847744u);
+  EXPECT_EQ(make_scalar_constant(scalar_number{1, 3}).get().hash_value(),
+            11093822468148u);
+  EXPECT_EQ(make_scalar_constant(-0.0).get().hash_value(),
+            make_scalar_constant(0.0).get().hash_value());
+  EXPECT_EQ(make_scalar_constant(-0.0).get().hash_value(), 11093822468299u);
+  EXPECT_EQ((2 * x).get().value_hash(), 728913582622194u);
+  EXPECT_EQ((x + 1).get().value_hash(), 717272628110489u);
+}
+
+TEST(PortableHash, IndexAndConstantTensorHashesArePinned) {
+  auto [A, B] =
+      make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"B", std::size_t{3}, std::size_t{2}});
+  EXPECT_EQ(inner_product(A, sequence{2}, B, sequence{1}).get().hash_value(),
+            45376978691489150u);
+  EXPECT_EQ(permute_indices(A, sequence{2, 1}).get().hash_value(),
+            717112882549184u);
+  EXPECT_EQ(P_sym(3).get().hash_value(), 46082570984818765u);
+  EXPECT_EQ(P_devi(3).get().hash_value(), 46082570984818755u);
+  EXPECT_EQ(make_expression<identity_tensor>(3, 2).get().hash_value(),
+            11093822739410u);
 }
 
 // Node ids enter the hash; they are fixed and do not follow the position of
