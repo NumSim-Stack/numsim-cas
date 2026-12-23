@@ -27,6 +27,22 @@ bool domain_traits<scalar_expression>::power_exponents_compose(
 bool domain_traits<scalar_expression>::nonnegative(expr_holder_t const &base) {
   return is_nonnegative(base) || is_positive(base);
 }
+
+bool domain_traits<scalar_expression>::positive(expr_holder_t const &e) {
+  return is_positive(e);
+}
+
+bool domain_traits<scalar_expression>::negative(expr_holder_t const &e) {
+  return is_negative(e);
+}
+
+bool domain_traits<scalar_expression>::defined(expr_holder_t const &e) {
+  return defined_everywhere(e);
+}
+
+bool domain_traits<scalar_expression>::nonzero(expr_holder_t const &e) {
+  return is_nonzero(e) || is_positive(e) || is_negative(e);
+}
 } // namespace numsim::cas
 
 namespace numsim::cas::simplifier {

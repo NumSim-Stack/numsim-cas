@@ -2,11 +2,23 @@
 
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/operators.h>
+#include <numsim_cas/core/simplifier/rule_facts.h>
 #include <numsim_cas/core/simplifier/simplifier_numbers.h>
+#include <numsim_cas/core/simplifier/simplifier_pow.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/scalar/scalar_std.h>
 
 namespace numsim::cas::scalar_rules {
+
+namespace {
+template <typename Rule> std::optional<holder> apply(holder const &e) {
+  return detail::apply_rule<Rule, traits>(e);
+}
+} // namespace
+
+holder signed_unit(int sign) {
+  return sign > 0 ? get_scalar_one() : -get_scalar_one();
+}
 
 std::optional<holder> try_value_at_zero(holder const &e, int value) {
   return detail::fold_function_at_zero<domain_traits<scalar_expression>>(e,
@@ -18,9 +30,7 @@ std::optional<holder> try_sin_zero(holder const &e) {
   return try_value_at_zero(e, 0);
 }
 std::optional<holder> try_sin_inverse(holder const &e) {
-  if (is_same<scalar_asin>(e))
-    return e.get<scalar_asin>().expr();
-  return {};
+  return apply<sin_of_asin>(e);
 }
 std::optional<holder> try_sin_odd(holder const &e) {
   if (is_same<scalar_negative>(e))
@@ -49,9 +59,7 @@ std::optional<holder> try_cos_zero(holder const &e) {
   return try_value_at_zero(e, 1);
 }
 std::optional<holder> try_cos_inverse(holder const &e) {
-  if (is_same<scalar_acos>(e))
-    return e.get<scalar_acos>().expr();
-  return {};
+  return apply<cos_of_acos>(e);
 }
 std::optional<holder> try_cos_even(holder const &e) {
   if (is_same<scalar_negative>(e))
@@ -80,9 +88,7 @@ std::optional<holder> try_tan_zero(holder const &e) {
   return try_value_at_zero(e, 0);
 }
 std::optional<holder> try_tan_inverse(holder const &e) {
-  if (is_same<scalar_atan>(e))
-    return e.get<scalar_atan>().expr();
-  return {};
+  return apply<tan_of_atan>(e);
 }
 std::optional<holder> try_tan_odd(holder const &e) {
   if (is_same<scalar_negative>(e))
@@ -126,9 +132,7 @@ std::optional<holder> try_exp_zero(holder const &e) {
   return try_value_at_zero(e, 1);
 }
 std::optional<holder> try_exp_of_log(holder const &e) {
-  if (is_same<scalar_log>(e))
-    return e.get<scalar_log>().expr();
-  return {};
+  return apply<exp_of_log>(e);
 }
 std::optional<holder> try_log_one(holder const &e) {
   if (is_constant_one(e))
@@ -136,9 +140,7 @@ std::optional<holder> try_log_one(holder const &e) {
   return {};
 }
 std::optional<holder> try_log_of_exp(holder const &e) {
-  if (is_same<scalar_exp>(e))
-    return e.get<scalar_exp>().expr();
-  return {};
+  return apply<log_of_exp>(e);
 }
 std::optional<holder> try_log_of_sqrt(holder const &e) {
   if (is_same<scalar_sqrt>(e)) {
@@ -200,14 +202,10 @@ std::optional<holder> try_sign_zero(holder const &e) {
   return try_value_at_zero(e, 0);
 }
 std::optional<holder> try_sign_positive(holder const &e) {
-  if (is_positive(e))
-    return get_scalar_one();
-  return {};
+  return apply<sign_of_positive>(e);
 }
 std::optional<holder> try_sign_negative(holder const &e) {
-  if (is_negative(e))
-    return -get_scalar_one();
-  return {};
+  return apply<sign_of_negative>(e);
 }
 
 } // namespace numsim::cas::scalar_rules

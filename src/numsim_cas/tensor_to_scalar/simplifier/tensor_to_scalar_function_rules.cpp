@@ -209,9 +209,12 @@ std::optional<t2s_holder> try_exp_zero(t2s_holder const &e) {
   return try_value_at_zero(e, 1);
 }
 std::optional<t2s_holder> try_exp_of_log(t2s_holder const &e) {
-  if (is_same<tensor_to_scalar_log>(e))
-    return e.get<tensor_to_scalar_log>().expr();
-  return {};
+  return detail::apply_rule<exp_of_log,
+                            domain_traits<tensor_to_scalar_expression>>(e);
+}
+std::optional<t2s_holder> try_log_of_exp(t2s_holder const &e) {
+  return detail::apply_rule<log_of_exp,
+                            domain_traits<tensor_to_scalar_expression>>(e);
 }
 std::optional<t2s_holder> try_sqrt_zero(t2s_holder const &e) {
   return try_value_at_zero(e, 0);

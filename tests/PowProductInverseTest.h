@@ -35,9 +35,12 @@ number_value(expression_holder<scalar_expression> const &e) {
 
 } // namespace
 
-// An integer power of a product meets its factors in a product: x/(c*x) = 1/c.
+// An integer power of a product meets its factors in a product: x/(c*x) = 1/c
+// for a nonzero x.
 TEST(PowProductInverse, ScalarSymbolCancels) {
   auto [J, c] = make_scalar_variable("J", "c");
+  J.assumption(nonzero{});
+  c.assumption(nonzero{});
   auto const minus_one = exact_number(-1);
   EXPECT_EQ(J * pow(c * J, minus_one), pow(c, minus_one));
   EXPECT_EQ(J * pow(c * J, minus_one), get_scalar_one() / c);
@@ -51,6 +54,7 @@ TEST(PowProductInverse, ScalarSymbolCancels) {
 
 TEST(PowProductInverse, ScalarNumberCancels) {
   auto [J] = make_scalar_variable("J");
+  J.assumption(nonzero{});
   EXPECT_EQ(J * pow(exact_number(2) * J, exact_number(-1)), exact_number(1, 2));
   EXPECT_EQ(J / (exact_number(3) * J), exact_number(1, 3));
   EXPECT_EQ((exact_number(3) * J) / J, exact_number(3));
@@ -59,6 +63,7 @@ TEST(PowProductInverse, ScalarNumberCancels) {
 // A double coefficient stays a double; the symbol leaves the expression.
 TEST(PowProductInverse, ScalarDoubleCancels) {
   auto [J] = make_scalar_variable("J");
+  J.assumption(nonzero{});
   auto const c = make_scalar_constant(1.504);
   auto const q = J / (c * J);
   auto const qn = number_value(q);
@@ -74,6 +79,9 @@ TEST(PowProductInverse, ScalarDoubleCancels) {
 
 TEST(PowProductInverse, NestedProductsCancel) {
   auto [x, y, z, c] = make_scalar_variable("x", "y", "z", "c");
+  x.assumption(nonzero{});
+  y.assumption(nonzero{});
+  c.assumption(nonzero{});
   auto const minus_one = exact_number(-1);
   EXPECT_EQ((x * y) * pow(c * x * y, minus_one), pow(c, minus_one));
   EXPECT_EQ(x * pow(c * (x * y), minus_one), pow(c * y, minus_one));

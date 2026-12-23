@@ -130,8 +130,10 @@ TYPED_TEST(TensorToScalarExpressionTest,
   // EXPECT_PRINT(numsim::cas::diff(numsim::cas::dot(Y), Y), "2*Y");
 
   EXPECT_PRINT((_3 / trY), "3/tr(Y)");
-  EXPECT_SAME_PRINT((_3 / trY) / (_2 / nY), (_3 * nY) / (_2 * trY));
-  EXPECT_SAME_PRINT(norm_scalar / (_3 / trY), (nY * trY) / (_3 * _2));
+  // 1/(2/norm(Y)) and 1/(3/tr(Y)) stay: they are undefined where norm(Y) or
+  // tr(Y) is zero, norm(Y)/2 and tr(Y)/3 are not.
+  EXPECT_PRINT((_3 / trY) / (_2 / nY), "3/(tr(Y)*(2/norm(Y)))");
+  EXPECT_PRINT(norm_scalar / (_3 / trY), "norm(Y)/(2*(3/tr(Y)))");
   EXPECT_SAME_PRINT(norm_scalar / _3, nY / (_2 * _3));
   EXPECT_SAME_PRINT(scalar_norm / trY, _2 / (nY * trY));
 }
@@ -679,7 +681,14 @@ TYPED_TEST(TensorToScalarExpressionTest,
       numsim::cas::get_scalar_one());
   EXPECT_TRUE(r::try_exp_zero(t2s_zero));
   EXPECT_FALSE(r::try_exp_zero(trX));
-  EXPECT_TRUE(r::try_exp_of_log(logtr));
+  EXPECT_FALSE(r::try_exp_of_log(logtr));
+  {
+    auto P = numsim::cas::make_expression<numsim::cas::tensor>("P", 3, 2);
+    numsim::cas::assume_positive_definite(P);
+    EXPECT_TRUE(r::try_exp_of_log(numsim::cas::log(numsim::cas::det(P))));
+  }
+  EXPECT_TRUE(r::try_log_of_exp(numsim::cas::exp(trX)));
+  EXPECT_FALSE(r::try_log_of_exp(trX));
   EXPECT_FALSE(r::try_exp_of_log(trX));
   EXPECT_TRUE(r::try_sqrt_zero(t2s_zero));
   EXPECT_FALSE(r::try_sqrt_zero(trX));
@@ -750,10 +759,14 @@ TYPED_TEST(TensorToScalarExpressionTest,
   using numsim::cas::det;
   using numsim::cas::inv;
 
-  // det(inv(inv(A))) → det(A). Tests that the inner inv(inv) collapses
-  // to A before det() sees it (rather than redundantly forming
-  // pow(pow(det(A),-1),-1)).
-  EXPECT_PRINT(det(inv(inv(X))), "det(X)");
+  // det(inv(inv(A))) keeps both inverses for an A that may be singular;
+  // for an invertible A the inner inv(inv) collapses before det() sees it.
+  EXPECT_PRINT(det(inv(inv(X))), "pow(pow(det(X),-1),-1)");
+  {
+    auto P = numsim::cas::make_expression<numsim::cas::tensor>("P", 3, 2);
+    numsim::cas::assume_positive_definite(P);
+    EXPECT_PRINT(det(inv(inv(P))), "det(P)");
+  }
 
   // det(x · inv(A)) → x^dim / det(A). Exercises both rules together:
   // the scalar pulls out as x^dim (existing rule), and the inv reduces
@@ -897,8 +910,15 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_ExpSimplification) {
   // exp(0) → 1
   EXPECT_PRINT(exp(t2s_zero), "1");
 
-  // exp(log(tr(X))) → tr(X) (inverse pair)
-  EXPECT_PRINT(exp(log(trX)), "tr(X)");
+  // exp(log(e)) → e needs a positive e: tr(X) may be negative, the
+  // determinant of a positive definite tensor is not
+  EXPECT_PRINT(exp(log(trX)), "exp(log(tr(X)))");
+  {
+    auto P = numsim::cas::make_expression<numsim::cas::tensor>("P", 3, 2);
+    numsim::cas::assume_positive_definite(P);
+    EXPECT_PRINT(exp(log(numsim::cas::det(P))), "det(P)");
+  }
+  EXPECT_PRINT(log(exp(trX)), "tr(X)");
 
   // normal case unchanged
   EXPECT_PRINT(exp(trX), "exp(tr(X))");
@@ -1197,6 +1217,8 @@ TEST(T2sScalarFold, OneOperandFoldsInBothOrders) {
   using namespace t2s_fold_detail;
   auto C = make_expression<tensor>("C", 3, 2);
   auto x = make_expression<scalar>("x");
+  // x/x is 1 only for a nonzero x
+  assume(x, nonzero{});
   for (auto const &q :
        {trace(C), det(C), trace(C) + det(C), trace(C) * det(C)}) {
     for (auto const &o : ones(x)) {
@@ -1513,7 +1535,13 @@ TEST(T2sScalarParts, ConstantsStayCanonicalAcrossPaths) {
   EXPECT_TRUE(is_same<tensor_to_scalar_one>(w(x + 1) + w(-x)));
   EXPECT_TRUE(is_same<tensor_to_scalar_zero>(w(x) - w(x)));
   EXPECT_TRUE(is_same<tensor_to_scalar_one>(w(x + 1) - w(x)));
-  EXPECT_TRUE(is_same<tensor_to_scalar_one>(w(x) * w(pow(x, -1))));
+  // x/x is 1 only for a nonzero x
+  EXPECT_FALSE(is_same<tensor_to_scalar_one>(w(x) * w(pow(x, -1))));
+  {
+    auto nz = make_expression<scalar>("nz");
+    assume(nz, nonzero{});
+    EXPECT_TRUE(is_same<tensor_to_scalar_one>(w(nz) * w(pow(nz, -1))));
+  }
   EXPECT_TRUE(*(w(make_scalar_constant(2)) * w(n3)) ==
               *t2s::from_scalar(make_scalar_constant(6)));
   EXPECT_TRUE(*((tr + w(x)) + (-w(x))) == *tr);
