@@ -28,6 +28,7 @@
 #include "ScalarSubstitutionTest.h"
 #include "SealOnFirstUseTest.h"
 #include "SolveTest.h"
+#include "StructuralSubstitutionTest.h"
 #include "TensorAlgebraAssumeTest.h"
 #include "TensorAnnotationMatrixTest.h"
 #include "TensorCoefficientTest.h"

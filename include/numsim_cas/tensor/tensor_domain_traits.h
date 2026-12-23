@@ -44,4 +44,7 @@ static_assert(basic_expression_domain<tensor_expression>);
 
 } // namespace numsim::cas
 
+// Scaled tensor terms for structural matching.
+#include <numsim_cas/tensor/tensor_term_scaling.h>
+
 #endif // TENSOR_DOMAIN_TRAITS_H
