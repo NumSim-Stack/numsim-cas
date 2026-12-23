@@ -142,7 +142,19 @@ auto result = inner_product(A, sequence{1, 2}, B, sequence{1, 2});
 ```
 
 Creates an `inner_product_wrapper` node storing both operands and their index
-sequences.
+sequences. A single-index contraction of two rank-2 tensors is a matrix
+product and is built as one, with an operand transposed where its other slot
+is contracted, so every spelling of it compares equal:
+
+| Contraction | Built as |
+|---|---|
+| `inner_product(A, {2}, B, {1})` | `A*B` |
+| `inner_product(A, {1}, B, {1})` | `trans(A)*B` |
+| `inner_product(A, {2}, B, {2})` | `A*trans(B)` |
+| `inner_product(A, {1}, B, {2})` | `trans(A)*trans(B)` |
+
+The construction-time forms of a contraction (identity, reversed projector,
+matrix product) are entries of `detail_ip::contraction_rules`, tried in order.
 
 ### Outer Products
 
