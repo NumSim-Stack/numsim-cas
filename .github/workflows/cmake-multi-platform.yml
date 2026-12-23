@@ -59,6 +59,15 @@ jobs:
             build_type: Debug
             sanitizers: ON
             parser: ON
+          # ── Ubuntu: Clang-18 + ASAN/UBSAN + parser ─────
+          # clang instruments differently from gcc and builds the
+          # clang-only code paths, so it finds other undefined behaviour.
+          - os: ubuntu-24.04
+            c_compiler: clang-18
+            cpp_compiler: clang++-18
+            build_type: Debug
+            sanitizers: ON
+            parser: ON
           # ── Windows: MSVC ──────────────────────────────
           - os: windows-latest
             c_compiler: cl
@@ -89,4 +98,7 @@ jobs:
       run: cmake --build ${{ steps.strings.outputs.build-output-dir }} --config ${{ matrix.build_type }} --parallel 4
     - name: Test
       working-directory: ${{ steps.strings.outputs.build-output-dir }}
+      # A sanitizer finding stops the test and fails the job.
+      env:
+        UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
       run: ctest --build-config ${{ matrix.build_type }} --parallel 4 --output-on-failure
