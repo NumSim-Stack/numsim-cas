@@ -45,6 +45,7 @@
 #include "TensorInvDiffSymTest.h"
 #include "TensorLatexPrinterTest.h"
 #include "TensorLikeTermsTest.h"
+#include "TensorMatrixProductFormTest.h"
 #include "TensorPrinterTest.h"
 #include "TensorProjectorDifferentiationTest.h"
 #include "TensorSignedSumTest.h"

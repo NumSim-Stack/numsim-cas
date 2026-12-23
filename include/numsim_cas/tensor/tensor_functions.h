@@ -1,6 +1,7 @@
 #ifndef NUMSIM_CAS_TENSOR_FUNCTIONS_H
 #define NUMSIM_CAS_TENSOR_FUNCTIONS_H
 
+#include <array>
 #include <cstdlib>
 #include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/tensor/data/tensor_data_make_imp.h>
@@ -133,32 +134,41 @@ try_contract_identity(expression_holder<tensor_expression> const &lhs,
 
 /// If RHS is a rank-2 projector and both index sets are {1,2},
 /// normalize X:{1,2} P:{1,2} → sym/dev/vol/skew(X).
-template <tensor_expr_holder ExprLHS, tensor_expr_holder ExprRHS>
+std::optional<expression_holder<tensor_expression>>
+try_normalize_reversed_projector(
+    expression_holder<tensor_expression> const &lhs,
+    sequence const &lhs_indices,
+    expression_holder<tensor_expression> const &rhs,
+    sequence const &rhs_indices);
+
+/// A single-index contraction of two rank-2 tensors as the matrix product
+/// A*B, with an operand transposed where its other slot is contracted:
+/// inner(A,{1},B,{2}) → trans(A)*trans(B).
+std::optional<expression_holder<tensor_expression>>
+try_matrix_product(expression_holder<tensor_expression> const &lhs,
+                   sequence const &lhs_indices,
+                   expression_holder<tensor_expression> const &rhs,
+                   sequence const &rhs_indices);
+
+using contraction_form = std::optional<expression_holder<tensor_expression>> (
+        *)(expression_holder<tensor_expression> const &, sequence const &,
+           expression_holder<tensor_expression> const &, sequence const &);
+
+/// The construction-time forms of a contraction, tried in order; the first
+/// that applies is the result. A new form is one more entry.
+inline constexpr auto contraction_forms = std::to_array<contraction_form>(
+    {&try_contract_identity, &try_normalize_reversed_projector,
+     &try_matrix_product});
+
 inline std::optional<expression_holder<tensor_expression>>
-try_normalize_reversed_projector(ExprLHS &&lhs, sequence const &lhs_indices,
-                                 ExprRHS &&rhs, sequence const &rhs_indices) {
-  if (!is_same<tensor_projector>(rhs))
-    return std::nullopt;
-  if (lhs.get().rank() != 2)
-    return std::nullopt;
-  auto const &proj = rhs.template get<tensor_projector>();
-  if (proj.acts_on_rank() != 2)
-    return std::nullopt;
-  if (lhs_indices != sequence{1, 2} || rhs_indices != sequence{1, 2})
-    return std::nullopt;
-  auto kind = classify(proj);
-  switch (kind) {
-  case ProjKind::Sym:
-    return sym(std::forward<ExprLHS>(lhs));
-  case ProjKind::Skew:
-    return skew(std::forward<ExprLHS>(lhs));
-  case ProjKind::Vol:
-    return vol(std::forward<ExprLHS>(lhs));
-  case ProjKind::Dev:
-    return dev(std::forward<ExprLHS>(lhs));
-  default:
-    return std::nullopt;
-  }
+apply_contraction_forms(expression_holder<tensor_expression> const &lhs,
+                        sequence const &lhs_indices,
+                        expression_holder<tensor_expression> const &rhs,
+                        sequence const &rhs_indices) {
+  for (auto const form : contraction_forms)
+    if (auto r = form(lhs, lhs_indices, rhs, rhs_indices))
+      return r;
+  return std::nullopt;
 }
 } // namespace detail_ip
 
@@ -173,12 +183,9 @@ template <tensor_expr_holder ExprLHS, tensor_expr_holder ExprRHS>
     return make_expression<tensor_zero>(lhs.get().dim(), rank);
   }
 
-  if (auto id =
-          detail_ip::try_contract_identity(lhs, lhs_indices, rhs, rhs_indices))
-    return std::move(*id);
-  if (auto norm = detail_ip::try_normalize_reversed_projector(lhs, lhs_indices,
-                                                              rhs, rhs_indices))
-    return std::move(*norm);
+  if (auto r = detail_ip::apply_contraction_forms(lhs, lhs_indices, rhs,
+                                                  rhs_indices))
+    return std::move(*r);
   return make_expression<inner_product_wrapper>(
       std::forward<ExprLHS>(lhs), std::move(lhs_indices),
       std::forward<ExprRHS>(rhs), std::move(rhs_indices));
@@ -197,12 +204,9 @@ inner_product(ExprLHS &&lhs, sequence const &lhs_indices, ExprRHS &&rhs,
     return make_expression<tensor_zero>(lhs.get().dim(), rank);
   }
 
-  if (auto id =
-          detail_ip::try_contract_identity(lhs, lhs_indices, rhs, rhs_indices))
-    return std::move(*id);
-  if (auto norm = detail_ip::try_normalize_reversed_projector(lhs, lhs_indices,
-                                                              rhs, rhs_indices))
-    return std::move(*norm);
+  if (auto r = detail_ip::apply_contraction_forms(lhs, lhs_indices, rhs,
+                                                  rhs_indices))
+    return std::move(*r);
   return make_expression<inner_product_wrapper>(
       std::forward<ExprLHS>(lhs), lhs_indices, std::forward<ExprRHS>(rhs),
       rhs_indices);
