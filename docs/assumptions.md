@@ -88,6 +88,19 @@ time of the edit, including when a caller retained an earlier read-only view.
 `set_terms` copies incoming map entries, including from an rvalue map, so
 references to the caller's map cannot become writable aliases into the tree.
 
+Every edit method of the five node shapes (n-ary tree, factor vector, unary,
+binary, ternary) refuses the edit with `invalid_expression_error` once the node
+has been used as an operand of another node, even of one since destroyed: the
+seal never reopens. A parent caches the hash of each operand, its facts about
+it and its position in an ordered map, so an operand's structure cannot change.
+Moving from a used node copies its operands instead of taking them. Copy the
+node with `make_expression<Node>(node)` and edit the copy. The rule covers
+structure only: raw fact managers and `set_space` / `clear_space` on a compound
+are not gated by it. A successful edit drops both hashes and the derived facts,
+the tensor space and algebra facts included. A tensor sum's `push_back` keeps
+its running space join and `erase_term` rebuilds the join from the remaining
+terms; other tree edits clear the space, and `recompute_space` rebuilds it.
+
 Numeric and tensor-algebra fact sets use atomic bitmasks; inference unions facts
 before publishing its completion epoch. This supports concurrent inference on
 an unchanged tree. It does not make concurrent symbol annotation or structural
