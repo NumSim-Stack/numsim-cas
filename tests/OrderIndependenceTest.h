@@ -403,7 +403,7 @@ TEST(OrderIndependence, Subtraction) {
   check_spellings(
       ck, {"a b -", "a b neg +", "b neg a +", "a -1 b * +", "b a - neg"},
       [](double a, double b) { return a - b; });
-  ck.expect_within("subtraction spellings", 843);
+  ck.expect_within("subtraction spellings", 835);
 }
 
 TEST(OrderIndependence, Negation) {
@@ -412,7 +412,7 @@ TEST(OrderIndependence, Negation) {
                   [](double a, double b) { return -(a + b); });
   check_spellings(ck, {"a b * neg", "a neg b *", "a b neg *", "-1 a b * *"},
                   [](double a, double b) { return -(a * b); });
-  ck.expect_within("negation spellings", 621);
+  ck.expect_within("negation spellings", 618);
 }
 
 // The sign and the numbers of a product, wherever they enter: on either
