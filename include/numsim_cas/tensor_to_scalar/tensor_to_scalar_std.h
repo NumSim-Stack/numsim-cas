@@ -99,6 +99,8 @@ template <tensor_to_scalar_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto log(Expr &&expr) {
   require_valid("log", expr);
+  if (auto r = t2s_rules::try_log_of_exp(expr))
+    return *r;
   return make_expression<tensor_to_scalar_log>(std::forward<Expr>(expr));
 }
 
