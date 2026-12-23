@@ -7,6 +7,7 @@
 #include <numsim_cas/scalar/scalar_expression.h>
 #include <optional>
 #include <string_view>
+#include <type_traits>
 
 namespace numsim::cas {
 
@@ -89,138 +90,102 @@ inline void reject_contradiction(expression_holder<scalar_expression> const &e,
                                    ": contradicts the symbol's existing '" +
                                    std::string(*existing) + "' assumption");
 }
+
+// The facts a scalar assertion establishes: the tag and all it implies. A
+// tag without an entry cannot be asserted on a scalar symbol; a new tag
+// needs one specialization here and nothing else.
+template <typename Tag> struct scalar_fact_closure;
+
+template <typename... Facts> struct implied_facts {
+  static void add_to(numeric_assumption_manager &facts) {
+    (facts.insert(Facts{}), ...);
+  }
+};
+
+template <>
+struct scalar_fact_closure<positive>
+    : implied_facts<positive, nonnegative, nonzero, real_tag> {
+  static constexpr std::string_view name = "assume(positive)";
+};
+template <>
+struct scalar_fact_closure<negative>
+    : implied_facts<negative, nonpositive, nonzero, real_tag> {
+  static constexpr std::string_view name = "assume(negative)";
+};
+template <>
+struct scalar_fact_closure<nonnegative> : implied_facts<nonnegative, real_tag> {
+  static constexpr std::string_view name = "assume(nonnegative)";
+};
+template <>
+struct scalar_fact_closure<nonpositive> : implied_facts<nonpositive, real_tag> {
+  static constexpr std::string_view name = "assume(nonpositive)";
+};
+template <> struct scalar_fact_closure<nonzero> : implied_facts<nonzero> {
+  static constexpr std::string_view name = "assume(nonzero)";
+};
+template <>
+struct scalar_fact_closure<integer>
+    : implied_facts<integer, rational, real_tag> {
+  static constexpr std::string_view name = "assume(integer)";
+};
+template <>
+struct scalar_fact_closure<even>
+    : implied_facts<even, integer, rational, real_tag> {
+  static constexpr std::string_view name = "assume(even)";
+};
+template <>
+struct scalar_fact_closure<odd>
+    : implied_facts<odd, integer, rational, real_tag> {
+  static constexpr std::string_view name = "assume(odd)";
+};
+template <>
+struct scalar_fact_closure<prime>
+    : implied_facts<prime, integer, positive, nonnegative, nonzero, rational,
+                    real_tag> {
+  static constexpr std::string_view name = "assume(prime)";
+};
+template <>
+struct scalar_fact_closure<rational> : implied_facts<rational, real_tag> {
+  static constexpr std::string_view name = "assume(rational)";
+};
+template <> struct scalar_fact_closure<real_tag> : implied_facts<real_tag> {
+  static constexpr std::string_view name = "assume(real_tag)";
+};
+
+template <typename Tag>
+concept assertable_scalar_fact =
+    requires { scalar_fact_closure<std::remove_cvref_t<Tag>>::name; };
+
+// Kept for the t2s wrapper's constraint. `irrational` and `complex_tag` have
+// no closure, so the assumption() concept rejects them at compile time.
+template <typename T>
+struct is_numeric_assumption_tag
+    : std::bool_constant<assertable_scalar_fact<T>> {};
+
+// The one write path for user facts on a scalar symbol. The fact and its
+// implications are committed together: the seal is checked once and the
+// epoch advances once, only when something is new.
+template <assertable_scalar_fact Tag>
+void assert_scalar_fact(expression_holder<scalar_expression> const &expr,
+                        Tag const &fact) {
+  using closure = scalar_fact_closure<std::remove_cvref_t<Tag>>;
+  require_symbol(expr.get(), closure::name);
+  reject_contradiction(expr, closure::name, fact);
+  auto &held = expr.data()->assumptions();
+  auto grown = held;
+  closure::add_to(grown);
+  held = grown;
+}
 } // namespace detail
 
-// ── assume(): set assumption + implied assumptions on the node ──────────
-//
-// SymPy step 4: every assume(...) overload guards on is_symbol() and
-// throws invalid_assumption_error on compounds / constants. The previous
-// silent-accept behavior would let assume(x + y, positive{}) succeed but
-// the assumption never propagated meaningfully — the user wanted "x and
-// y are positive" (a fact about leaves) but wrote it on the compound.
-
-[[deprecated("use expression_holder<scalar_expression>::assumption() instead")]]
-inline void assume(expression_holder<scalar_expression> const &expr, positive) {
-  detail::require_symbol(expr.get(), "assume(positive)");
-  detail::reject_contradiction(expr, "assume(positive)", positive{});
-  auto &a = expr.data()->assumptions();
-  a.insert(positive{});
-  a.insert(nonnegative{});
-  a.insert(nonzero{});
-  a.insert(real_tag{});
-  expr.data()->assumptions().set_inferred();
-}
-
-[[deprecated("use expression_holder<scalar_expression>::assumption() instead")]]
-inline void assume(expression_holder<scalar_expression> const &expr, negative) {
-  detail::require_symbol(expr.get(), "assume(negative)");
-  detail::reject_contradiction(expr, "assume(negative)", negative{});
-  auto &a = expr.data()->assumptions();
-  a.insert(negative{});
-  a.insert(nonpositive{});
-  a.insert(nonzero{});
-  a.insert(real_tag{});
-  expr.data()->assumptions().set_inferred();
-}
-
+// ── assume(): deprecated spelling of expression_holder::assumption() ────
+// Only symbols take assertions; compounds and constants throw
+// invalid_assumption_error. Asserting a held or implied fact is a no-op.
+template <detail::assertable_scalar_fact Tag>
 [[deprecated("use expression_holder<scalar_expression>::assumption() instead")]]
 inline void assume(expression_holder<scalar_expression> const &expr,
-                   nonnegative) {
-  detail::require_symbol(expr.get(), "assume(nonnegative)");
-  detail::reject_contradiction(expr, "assume(nonnegative)", nonnegative{});
-  auto &a = expr.data()->assumptions();
-  a.insert(nonnegative{});
-  a.insert(real_tag{});
-  expr.data()->assumptions().set_inferred();
-}
-
-[[deprecated("use expression_holder<scalar_expression>::assumption() instead")]]
-inline void assume(expression_holder<scalar_expression> const &expr,
-                   nonpositive) {
-  detail::require_symbol(expr.get(), "assume(nonpositive)");
-  detail::reject_contradiction(expr, "assume(nonpositive)", nonpositive{});
-  auto &a = expr.data()->assumptions();
-  a.insert(nonpositive{});
-  a.insert(real_tag{});
-  expr.data()->assumptions().set_inferred();
-}
-
-[[deprecated("use expression_holder<scalar_expression>::assumption() instead")]]
-inline void assume(expression_holder<scalar_expression> const &expr, nonzero) {
-  detail::require_symbol(expr.get(), "assume(nonzero)");
-  detail::reject_contradiction(expr, "assume(nonzero)", nonzero{});
-  auto &a = expr.data()->assumptions();
-  a.insert(nonzero{});
-  expr.data()->assumptions().set_inferred();
-}
-
-[[deprecated("use expression_holder<scalar_expression>::assumption() instead")]]
-inline void assume(expression_holder<scalar_expression> const &expr, integer) {
-  detail::require_symbol(expr.get(), "assume(integer)");
-  detail::reject_contradiction(expr, "assume(integer)", integer{});
-  auto &a = expr.data()->assumptions();
-  a.insert(integer{});
-  a.insert(rational{});
-  a.insert(real_tag{});
-  expr.data()->assumptions().set_inferred();
-}
-
-[[deprecated("use expression_holder<scalar_expression>::assumption() instead")]]
-inline void assume(expression_holder<scalar_expression> const &expr, even) {
-  detail::require_symbol(expr.get(), "assume(even)");
-  detail::reject_contradiction(expr, "assume(even)", even{});
-  auto &a = expr.data()->assumptions();
-  a.insert(even{});
-  a.insert(integer{});
-  a.insert(rational{});
-  a.insert(real_tag{});
-  expr.data()->assumptions().set_inferred();
-}
-
-[[deprecated("use expression_holder<scalar_expression>::assumption() instead")]]
-inline void assume(expression_holder<scalar_expression> const &expr, odd) {
-  detail::require_symbol(expr.get(), "assume(odd)");
-  detail::reject_contradiction(expr, "assume(odd)", odd{});
-  auto &a = expr.data()->assumptions();
-  a.insert(odd{});
-  a.insert(integer{});
-  a.insert(rational{});
-  a.insert(real_tag{});
-  expr.data()->assumptions().set_inferred();
-}
-
-[[deprecated("use expression_holder<scalar_expression>::assumption() instead")]]
-inline void assume(expression_holder<scalar_expression> const &expr, prime) {
-  detail::require_symbol(expr.get(), "assume(prime)");
-  detail::reject_contradiction(expr, "assume(prime)", prime{});
-  auto &a = expr.data()->assumptions();
-  a.insert(prime{});
-  a.insert(integer{});
-  a.insert(positive{});
-  a.insert(nonnegative{});
-  a.insert(nonzero{});
-  a.insert(rational{});
-  a.insert(real_tag{});
-  expr.data()->assumptions().set_inferred();
-}
-
-[[deprecated("use expression_holder<scalar_expression>::assumption() instead")]]
-inline void assume(expression_holder<scalar_expression> const &expr, rational) {
-  detail::require_symbol(expr.get(), "assume(rational)");
-  detail::reject_contradiction(expr, "assume(rational)", rational{});
-  auto &a = expr.data()->assumptions();
-  a.insert(rational{});
-  a.insert(real_tag{});
-  expr.data()->assumptions().set_inferred();
-}
-
-[[deprecated("use expression_holder<scalar_expression>::assumption() instead")]]
-inline void assume(expression_holder<scalar_expression> const &expr, real_tag) {
-  detail::require_symbol(expr.get(), "assume(real_tag)");
-  detail::reject_contradiction(expr, "assume(real_tag)", real_tag{});
-  auto &a = expr.data()->assumptions();
-  a.insert(real_tag{});
-  expr.data()->assumptions().set_inferred();
+                   Tag const &fact) {
+  detail::assert_scalar_fact(expr, fact);
 }
 
 // ── remove_assumption(): remove a single assumption ─────────────────────
@@ -278,64 +243,13 @@ inline bool is_rational(expression_holder<scalar_expression> const &expr) {
 }
 
 // ── apply_assumption: dispatch for expression_holder::assumption() ──
-// Found via ADL from the holder's variadic assumption() method. Each
-// overload forwards to the corresponding scalar assume() overload —
-// which is responsible for the implication-chain insertions (positive
-// → nonzero → real, etc.). The require_symbol check was already done
-// at the holder level; the assume() calls here also re-check (cheap
-// virtual call).
-//
-// Diagnostic suppression: assume() is marked [[deprecated]] to nudge
-// users toward assumption(). Internal calls from apply_assumption are
-// intentional — the variadic API delegates through the legacy helper.
-// Suppress the deprecation warning here so the variadic path doesn't
-// emit spurious warnings at every template instantiation.
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-#elif defined(_MSC_VER)
-#pragma warning(push)
-#pragma warning(disable : 4996)
-#endif
-
-namespace detail {
-// Membership in numeric_assumption's variant alternatives that have a
-// corresponding scalar `assume(holder, tag)` overload. Constrains the
-// scalar apply_assumption template so the assumption_fact_for concept on
-// the holder correctly rejects bogus types (e.g. int).
-//
-// NOTE: `irrational` and `complex_tag` are part of the numeric_assumption
-// variant but have NO assume() overloads today — they're intentionally
-// omitted here so the concept rejects them up-front instead of admitting
-// them and failing inside the template body. cpp-pro seventh-pass F1
-// flagged this concept/dispatch mismatch. If those tags are ever needed,
-// add the assume() overloads first, then re-include them in this trait.
-template <typename T> struct is_numeric_assumption_tag : std::false_type {};
-template <> struct is_numeric_assumption_tag<positive> : std::true_type {};
-template <> struct is_numeric_assumption_tag<negative> : std::true_type {};
-template <> struct is_numeric_assumption_tag<nonzero> : std::true_type {};
-template <> struct is_numeric_assumption_tag<nonnegative> : std::true_type {};
-template <> struct is_numeric_assumption_tag<nonpositive> : std::true_type {};
-template <> struct is_numeric_assumption_tag<integer> : std::true_type {};
-template <> struct is_numeric_assumption_tag<even> : std::true_type {};
-template <> struct is_numeric_assumption_tag<odd> : std::true_type {};
-template <> struct is_numeric_assumption_tag<rational> : std::true_type {};
-template <> struct is_numeric_assumption_tag<real_tag> : std::true_type {};
-template <> struct is_numeric_assumption_tag<prime> : std::true_type {};
-} // namespace detail
-
-template <typename Tag>
-requires detail::is_numeric_assumption_tag<std::remove_cvref_t<Tag>>::value
+// Found via ADL from the holder's variadic assumption() method; it takes
+// the same write path as the deprecated assume().
+template <detail::assertable_scalar_fact Tag>
 inline void apply_assumption(expression_holder<scalar_expression> &h,
                              Tag &&tag) {
-  assume(h, std::forward<Tag>(tag));
+  detail::assert_scalar_fact(h, tag);
 }
-
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic pop
-#elif defined(_MSC_VER)
-#pragma warning(pop)
-#endif
 
 } // namespace numsim::cas
 
