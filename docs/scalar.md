@@ -375,8 +375,12 @@ The legacy `assume(holder, fact)` free-function form remains:
 assume(x, positive{});   // equivalent to x.assumption(positive{})
 ```
 
-Both routes invoke the same implication chain (`positive` → `nonnegative` +
-`nonzero` + `real_tag`).
+Both routes take the same write path, `detail::assert_scalar_fact`: it
+checks that the target is a symbol, rejects contradictions, and commits the
+fact together with its implication chain (`positive` → `nonnegative` +
+`nonzero` + `real_tag`). The epoch advances once per assertion that adds a
+fact; a held or implied fact is a no-op. A symbol's facts carry no inference
+stamp; only constants and compounds are stamped.
 
 ### Supported fact tags
 
@@ -389,14 +393,24 @@ Both routes invoke the same implication chain (`positive` → `nonnegative` +
 | `nonpositive` | `real_tag` | |
 | `integer` | `rational`, `real_tag` | |
 | `even` | `integer`, `rational`, `real_tag` | |
-| `odd` | `integer`, `rational`, `real_tag` | |
+| `odd` | `nonzero`, `integer`, `rational`, `real_tag` | |
 | `prime` | `integer`, `positive`, `nonnegative`, `nonzero`, `rational`, `real_tag` | |
 | `rational` | `real_tag` | |
 | `real_tag` | – | |
 
+The table is `detail::scalar_fact_closure`, one specialization per tag; its
+`name` member is the fact's name (`"positive"`, `"real"` for `real_tag`).
 `irrational` and `complex_tag` are part of the `numeric_assumption` variant
-but have no `assume()` overload today — the `is_numeric_assumption_tag` trait
-deliberately omits them so the concept rejects them at compile time.
+but have no entry, so the `assumption_fact_for` concept rejects them at
+compile time.
+
+An assertion contradicts a symbol when its closure, together with the
+symbol's facts, completes one of the combinations no value satisfies
+(`detail::exclusive_facts`): `positive`/`negative`, `positive`/`nonpositive`,
+`negative`/`nonnegative`, `nonnegative`/`nonpositive`/`nonzero`,
+`even`/`odd`, `rational`/`irrational`. So `prime` contradicts `nonpositive`
+through its `positive`, and `odd` contradicts a symbol known to be zero
+through its `nonzero`.
 
 ### Querying facts
 

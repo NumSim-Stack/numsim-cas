@@ -65,6 +65,28 @@ if(NUMSIM_CAS_BUILD_PARSER)
     target_link_libraries(numsim_cas_test PRIVATE NumSim_CAS::Parser)
 endif()
 
+# The deprecated scalar assume() must keep warning. The probe builds a call
+# to it with deprecation warnings as errors and must fail; the control builds
+# the same file through assumption() and must pass.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  foreach(probe deprecated_assume_probe deprecated_assume_control)
+    add_library(numsim_cas_${probe} OBJECT EXCLUDE_FROM_ALL
+                DeprecatedAssumeProbe.cpp)
+    target_link_libraries(numsim_cas_${probe} PRIVATE NumSim_CAS)
+    target_compile_options(numsim_cas_${probe}
+                           PRIVATE -Werror=deprecated-declarations)
+    add_test(NAME DeprecatedScalarAssume.${probe}
+             COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR}
+                     --target numsim_cas_${probe} --config $<CONFIG>)
+    set_tests_properties(DeprecatedScalarAssume.${probe} PROPERTIES
+                         RESOURCE_LOCK numsim_cas_build_tree)
+  endforeach()
+  target_compile_definitions(numsim_cas_deprecated_assume_control
+                             PRIVATE NUMSIM_CAS_PROBE_CONTROL)
+  set_tests_properties(DeprecatedScalarAssume.deprecated_assume_probe
+                       PROPERTIES WILL_FAIL TRUE)
+endif()
+
 # Package install smoke test (PR #84): verifies that a downstream consumer
 # can find_package(NumSim_CAS) from the install tree. Pure CMake test
 # (no C++ compilation step). Gated on NUMSIM_CAS_ENABLE_PACKAGE_SMOKE_TEST
