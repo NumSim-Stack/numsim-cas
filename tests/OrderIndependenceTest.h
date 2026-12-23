@@ -361,7 +361,7 @@ TEST(OrderIndependence, ProductsOfThree) {
 TEST(OrderIndependence, TensorToScalarSumsOfThree) {
   checker ck;
   check_triples(ck, '+', true);
-  ck.expect_within("tensor-to-scalar sums of three", 1276);
+  ck.expect_within("tensor-to-scalar sums of three", 112);
 }
 
 TEST(OrderIndependence, TensorToScalarProductsOfThree) {
@@ -406,6 +406,23 @@ TEST(OrderIndependence, SignAndCoefficientOfProducts) {
   // The sets left mix an exact number with a double, whose kind depends on
   // the order the numbers meet (#663).
   ck.expect_within("sign and coefficient of products", 35);
+}
+
+// The numbers of a sum, wherever they enter: on either operand, inside a
+// wrapped scalar sum or as a term of their own.
+TEST(OrderIndependence, NumbersOfSums) {
+  checker ck;
+  check_spellings(ck,
+                  {"a b + 1 +", "a 1 + b +", "1 a + b +", "a b 1 + +",
+                   "b 1 + a +", "a 2 + b 1 - +", "a b -1 - +", "a b neg 1 - -"},
+                  [](double a, double b) { return a + b + 1; });
+  check_spellings(ck,
+                  {"a b - 1 +", "a 1 + b -", "a b 1 - -", "1 b - a +",
+                   "a 2 + b 1 + -", "b a - neg 1 +"},
+                  [](double a, double b) { return a - b + 1; });
+  // The sets left are a negated sum against its flat form (#701) and like
+  // terms across two sums (#603).
+  ck.expect_within("numbers of sums", 235);
 }
 
 TEST(OrderIndependence, Division) {

@@ -58,6 +58,7 @@
 #include "TensorToScalarPrinterTest.h"
 #include "TensorToScalarProductSignTest.h"
 #include "TensorToScalarSubstitutionTest.h"
+#include "TensorToScalarSumFormTest.h"
 #include "TermOrderTest.h"
 #include "UmbrellaHeaderTest.h"
 #include "UndefinedPolicyTest.h"
