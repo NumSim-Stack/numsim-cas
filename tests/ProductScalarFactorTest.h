@@ -192,7 +192,102 @@ template <std::size_t Dim> void check_dim() {
   }
 }
 
+// Products with vectors: a contraction re-associates only across a factor of
+// rank >= 2, so each spelling is checked against plain index loops.
+template <std::size_t Dim> using mat = tmech::tensor<double, Dim, 2>;
+template <std::size_t Dim> using vec = tmech::tensor<double, Dim, 1>;
+
+template <std::size_t Dim> vec<Dim> mv(mat<Dim> const &m, vec<Dim> const &v) {
+  vec<Dim> r;
+  r.fill(0.0);
+  for (std::size_t i = 0; i < Dim; ++i)
+    for (std::size_t j = 0; j < Dim; ++j)
+      r(i) += m(i, j) * v(j);
+  return r;
+}
+
+template <std::size_t Dim> vec<Dim> vm(vec<Dim> const &v, mat<Dim> const &m) {
+  vec<Dim> r;
+  r.fill(0.0);
+  for (std::size_t i = 0; i < Dim; ++i)
+    for (std::size_t j = 0; j < Dim; ++j)
+      r(j) += v(i) * m(i, j);
+  return r;
+}
+
+template <std::size_t Dim> mat<Dim> mm(mat<Dim> const &a, mat<Dim> const &b) {
+  mat<Dim> r;
+  r.fill(0.0);
+  for (std::size_t i = 0; i < Dim; ++i)
+    for (std::size_t j = 0; j < Dim; ++j)
+      for (std::size_t k = 0; k < Dim; ++k)
+        r(i, k) += a(i, j) * b(j, k);
+  return r;
+}
+
+template <std::size_t Dim> void check_vector_products() {
+  symbols const s{Dim};
+  auto const &[y, p, n, B, C] = s;
+  auto const A = make_expression<tensor>("A", Dim, 2);
+  auto const D = make_expression<tensor>("D", Dim, 2);
+  auto const a = make_expression<tensor>("a", Dim, 1);
+  auto const b = make_expression<tensor>("b", Dim, 1);
+  mat<Dim> const Av = point<Dim>(), Bv = other<Dim>(),
+                 Cv = mm<Dim>(point<Dim>(), other<Dim>()),
+                 Dv = tmech::trans(point<Dim>());
+  vec<Dim> av, bv;
+  for (std::size_t i = 0; i < Dim; ++i) {
+    av(i) = 0.3 + 0.5 * double(i);
+    bv(i) = 1.1 - 0.7 * double(i);
+  }
+  struct vector_case {
+    std::string name;
+    tensor_t built;
+    vec<Dim> expected;
+  };
+  std::vector<vector_case> const cases{
+      {"A*(b*C)", A * (b * C), mv(Av, vm(bv, Cv))},
+      {"(A*B)*(b*D)", (A * B) * (b * D), mv(mm(Av, Bv), vm(bv, Dv))},
+      {"a*(B*C)", a * (B * C), vm(av, mm(Bv, Cv))},
+      {"A*(B*b)", A * (B * b), mv(Av, mv(Bv, bv))},
+      {"(A*b)*C", (A * b) * C, vm(mv(Av, bv), Cv)},
+      {"A*((b*C)*D)", A * ((b * C) * D), mv(Av, vm(vm(bv, Cv), Dv))},
+      {"A*(B*(b*D))", A * (B * (b * D)), mv(Av, mv(Bv, vm(bv, Dv)))},
+      {"(a*B)*(C*D)", (a * B) * (C * D), vm(av, mm(Bv, mm(Cv, Dv)))},
+      {"(n*A)*(b*(y*C))", (n * A) * (b * (y * C)),
+       n_value * y_value * mv(Av, vm(bv, Cv))},
+      {"(A*(n*b))*(B*C)", (A * (n * b)) * (B * C),
+       n_value * vm(mv(Av, bv), mm(Bv, Cv))},
+  };
+  tensor_evaluator<double> ev;
+  ev.set(A, std::make_shared<tensor_data<double, Dim, 2>>(Av));
+  ev.set(B, std::make_shared<tensor_data<double, Dim, 2>>(Bv));
+  ev.set(C, std::make_shared<tensor_data<double, Dim, 2>>(Cv));
+  ev.set(D, std::make_shared<tensor_data<double, Dim, 2>>(Dv));
+  ev.set(a, std::make_shared<tensor_data<double, Dim, 1>>(av));
+  ev.set(b, std::make_shared<tensor_data<double, Dim, 1>>(bv));
+  ev.set_scalar(y, y_value);
+  ev.set_scalar(n, n_value);
+  for (auto const &[name, built, expected] : cases) {
+    auto const r = ev.apply(built);
+    auto const &got =
+        static_cast<tensor_data<double, Dim, 1> const &>(*r).data();
+    for (std::size_t i = 0; i < Dim; ++i)
+      EXPECT_NEAR(got(i), expected(i), 1e-12) << Dim << ": " << name;
+  }
+  // The scalar factors still leave a product with vectors.
+  EXPECT_EQ((n * B) * b, n * (B * b)) << Dim;
+  EXPECT_EQ(b * (y * C), y * (b * C)) << Dim;
+  EXPECT_EQ((n * A) * (b * (y * C)), (n * y) * (A * (b * C))) << Dim;
+}
+
 } // namespace product_scalar_factor_test
+
+// A vector inside a product keeps its contraction, whatever the bracketing.
+TEST(ProductScalarFactor, VectorFactorsKeepTheirContraction) {
+  product_scalar_factor_test::check_vector_products<2>();
+  product_scalar_factor_test::check_vector_products<3>();
+}
 
 // The scalar factors of a product are one coefficient whatever bracketing
 // brought them in; both bracketings print alike and keep the value.
@@ -221,6 +316,11 @@ TEST(ProductScalarFactor, PinnedForms) {
   auto const scaled = (y * det(B)) * C;
   ASSERT_TRUE(is_same<tensor_scalar_mul>(scaled));
   EXPECT_EQ(scaled.get<tensor_scalar_mul>().expr_rhs(), C * det(B));
+  // A power merges with the last factor only, not across another one.
+  auto const apart = (B * C) * pow(B, 2);
+  ASSERT_TRUE(is_same<tensor_mul>(apart));
+  EXPECT_EQ(apart.get<tensor_mul>().data().size(), 3u);
+  EXPECT_EQ((C * B) * pow(B, 2), C * pow(B, 3));
 }
 
 } // namespace numsim::cas

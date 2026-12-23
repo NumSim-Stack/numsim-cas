@@ -214,8 +214,10 @@ tag_invoke(mul_fn, L &&lhs, [[maybe_unused]] R &&rhs) {
   }
   if (auto product = tensor_detail::simplifier::factor_out_scalars(lhs, rhs))
     return std::move(*product);
-  // A*(B*C) = (A*B)*C: the factors of a product join one at a time.
-  if (is_same<tensor_mul>(rhs)) {
+  // A*(B*C) = (A*B)*C: the factors of a product join one at a time, where
+  // they re-associate.
+  if (is_same<tensor_mul>(rhs) &&
+      tensor_detail::simplifier::regroups(rhs.template get<tensor_mul>())) {
     expression_holder<tensor_expression> product{std::forward<L>(lhs)};
     for (auto const &factor : rhs.template get<tensor_mul>().data())
       product = std::move(product) * factor;

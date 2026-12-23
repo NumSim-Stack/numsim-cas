@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <iterator>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/tensor/operators/scalar/tensor_scalar_mul.h>
@@ -102,12 +104,14 @@ n_ary_mul::n_ary_mul(expr_holder_t lhs, expr_holder_t rhs)
       m_lhs_node{base::m_lhs.template get<tensor_mul>()} {}
 
 // rhs merges with the last factor if both are powers of one base, as
-// A*pow(A,2) is pow(A,3); otherwise it is appended.
+// A*pow(A,2) is pow(A,3), and the last factor re-associates (rank >= 2);
+// otherwise it is appended.
 template <typename Expr>
 n_ary_mul::expr_holder_t n_ary_mul::dispatch([[maybe_unused]] Expr const &rhs) {
   auto expr_mul{make_expression<tensor_mul>(m_lhs_node)};
   auto &mul{expr_mul.template get<tensor_mul>()};
   if (!m_lhs_node.data().empty() &&
+      contracted_rank(m_lhs_node.data().back()) >= 2 &&
       power_base(m_lhs_node.data().back()) == power_base(m_rhs)) {
     auto merged{m_lhs_node.data().back() * m_rhs};
     if (!is_same<tensor_mul>(merged)) {
@@ -119,11 +123,16 @@ n_ary_mul::expr_holder_t n_ary_mul::dispatch([[maybe_unused]] Expr const &rhs) {
   return expr_mul;
 }
 
-// merge to tensor_mul objects
+// The factors of rhs join the product where they re-associate; otherwise rhs
+// stays one factor.
 n_ary_mul::expr_holder_t
 n_ary_mul::dispatch([[maybe_unused]] tensor_mul const &rhs) {
   auto expr_mul{make_expression<tensor_mul>(m_lhs_node)};
   auto &mul{expr_mul.template get<tensor_mul>()};
+  if (!regroups(rhs)) {
+    mul.push_back(m_rhs);
+    return expr_mul;
+  }
   for (const auto &expr : rhs.data()) {
     mul.push_back(expr);
   }
@@ -204,6 +213,27 @@ struct product_operand {
   tensor_holder_t bare;
 };
 } // namespace
+
+std::size_t contracted_rank(tensor_holder_t const &e) {
+  auto const *product = detail::as<tensor_mul>(e);
+  if (!product || product->data().empty())
+    return e.get().rank();
+  auto const &factors = product->data();
+  auto rank = contracted_rank(factors.front());
+  for (std::size_t i = 1; i < factors.size(); ++i) {
+    auto const joined = rank + contracted_rank(factors[i]);
+    rank = joined >= 2 ? joined - 2 : 0;
+  }
+  return rank;
+}
+
+bool regroups(tensor_mul const &product) {
+  auto const &factors = product.data();
+  return std::all_of(
+      factors.begin(),
+      factors.empty() ? factors.end() : std::prev(factors.end()),
+      [](tensor_holder_t const &f) { return contracted_rank(f) >= 2; });
+}
 
 std::optional<tensor_holder_t> factor_out_scalars(tensor_holder_t const &lhs,
                                                   tensor_holder_t const &rhs) {

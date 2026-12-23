@@ -182,6 +182,14 @@ protected:
   expr_holder_t m_rhs;
 };
 
+// The rank of e, counting one contracted index pair per factor of a product.
+[[nodiscard]] std::size_t
+contracted_rank(expression_holder<tensor_expression> const &e);
+
+// Whether P*(Y1*...*Yn) is P*Y1*...*Yn. A contraction re-associates only across
+// a factor of rank >= 2, so every factor but the last needs that rank.
+[[nodiscard]] bool regroups(tensor_mul const &product);
+
 // A*B with the signs, scalars and tensor-to-scalar factors of A and B moved
 // out, (s*A)*(B*g) = s*((A*B)*g) and (-A)*B = -(A*B), so a product has one
 // coefficient whatever the bracketing; nullopt if A and B have none.
