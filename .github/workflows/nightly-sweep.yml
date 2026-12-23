@@ -9,7 +9,8 @@ permissions:
 
 # The pull-request run sweeps one fixed seed. This one adds 20 further seeds
 # per night, a new block each run; on those only failures outside the known
-# gaps count.
+# gaps count. On the fixed seed a gap below its budget fails here, and only
+# here: this job holds the ratchet.
 jobs:
   sweep:
     runs-on: ubuntu-24.04
@@ -28,5 +29,5 @@ jobs:
     - name: Sweep
       run: |
         base=$(( 1000 + ${{ github.run_number }} * 20 ))
-        echo "seed base $base: reproduce with --sweep-extra-seeds=20 --sweep-seed-base=$base"
-        ./build/tests/numsim_cas_sweep_test --sweep-extra-seeds=20 --sweep-seed-base=$base
+        echo "seed base $base: reproduce with --sweep-extra-seeds=20 --sweep-seed-base=$base --sweep-strict-budgets"
+        ./build/tests/numsim_cas_sweep_test --sweep-extra-seeds=20 --sweep-seed-base=$base --sweep-strict-budgets
