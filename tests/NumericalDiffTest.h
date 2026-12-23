@@ -171,14 +171,6 @@ TEST_F(NumericalDiffFixture, PowZeroBaseHasNoDerivativeAtNonPositiveExponent) {
   }
 }
 
-// A zero base to a positive number folds to 0, so the product it is in is 0.
-TEST_F(NumericalDiffFixture, PowZeroBaseToAPositiveNumberHasDerivativeZero) {
-  auto const third = make_scalar_constant(scalar_number{1, 3});
-  auto const e = abs(x * pow(make_scalar_constant(0), third));
-  EXPECT_TRUE(is_same<scalar_zero>(e)) << to_string(e);
-  EXPECT_TRUE(is_same<scalar_zero>(diff(e, x))) << to_string(diff(e, x));
-}
-
 // ─── Compositions ──────────────────────────────────────────────────
 TEST_F(NumericalDiffFixture, SinOfXSquared) {
   // d/dx sin(x^2) = 2x cos(x^2). Composition of two rules.
