@@ -204,6 +204,11 @@ void scalar_latex_printer<Stream>::operator()(scalar_tanh const &visitable) {
 }
 
 template <typename Stream>
+void scalar_latex_printer<Stream>::operator()(scalar_asinh const &visitable) {
+  print_unary("\\operatorname{arsinh}", visitable);
+}
+
+template <typename Stream>
 void scalar_latex_printer<Stream>::operator()(scalar_sign const &visitable) {
   print_unary("\\operatorname{sgn}", visitable);
 }
