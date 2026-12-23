@@ -210,6 +210,27 @@ through the same operator pipeline.
 Replaces sub-expressions: `substitute(expr, old, new)`. Rebuilds the expression
 tree with all occurrences of `old` replaced by `new`.
 
+An occurrence need not be a whole node. Matching is done by strategies
+(`core/match_strategy.h`, `core/structural_match.h`), tried in order:
+
+| Strategy | Matches | Result |
+|---|---|---|
+| `exact_node_match` | the node is `old` | `new` |
+| `sub_multiset_match` on sums | the terms of `old` are among the node's terms, each with the same coefficient ratio `k` (the constant counts as a term) | `k*new + rest` |
+| `sub_multiset_match` on products | the bases of `old` are among the node's factors; `k` is the largest whole number of copies that fits | `pow(new, k) * rest` |
+| `power_match` | `pow(b, e)` against `pow(b, m)` | `pow(new, k) * pow(b, e - k*m)` |
+
+So `substitute(x*y*n, x*y, n)` gives `pow(n,2)`, `substitute(x+y+n, x+y, n)`
+gives `2*n` and `substitute(pow(x,4), pow(x,2), y)` gives `pow(y,2)`. Only exact
+numbers (integers, rationals) divide out. A power match is refused where it
+would change the domain: `pow(x,3)` against `pow(x,3/2)` needs `x` known
+nonnegative, and a negative `k` needs `m > 0`. The tensor domain has no n-ary
+product, so there a power matches only as a whole multiple.
+
+`substitute(expr, old, new, exact_match)` replaces whole nodes only.
+`substitute_counted(expr, old, new)` (and its `exact_match` form) returns a
+`substitution_result{expr, count}`; `count == 0` means `old` did not occur.
+
 ### 5. Evaluation
 
 Converts symbolic expressions to numeric values. Requires binding variables
