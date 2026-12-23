@@ -219,6 +219,7 @@ requires std::same_as<std::remove_cvref_t<L>,
 inline expression_holder<tensor_expression>
 tag_invoke(mul_fn, L &&lhs, [[maybe_unused]] R &&rhs) {
   validate_same_dim("tensor operator*", lhs.get(), rhs.get());
+  validate_single_contraction("tensor operator*", lhs.get(), rhs.get());
   if (is_same<tensor_zero>(lhs) || is_same<tensor_zero>(rhs)) {
     const auto rank{rhs.get().rank() + lhs.get().rank() - 2};
     return make_expression<tensor_zero>(lhs.get().dim(), rank);

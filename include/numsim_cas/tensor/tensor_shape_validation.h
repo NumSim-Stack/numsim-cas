@@ -42,6 +42,18 @@ inline void validate_same_dim(char const *op, tensor_expression const &lhs,
         std::to_string(lhs.dim()) + " vs " + std::to_string(rhs.dim()) + ")");
 }
 
+// operator* contracts the last index of lhs with the first of rhs; below a
+// combined rank of 3 the result would be a scalar (or a wrapped rank).
+inline void validate_single_contraction(char const *op,
+                                        tensor_expression const &lhs,
+                                        tensor_expression const &rhs) {
+  if (lhs.rank() + rhs.rank() < 3)
+    throw invalid_expression_error(
+        std::string(op) + ": the contraction of rank " +
+        std::to_string(lhs.rank()) + " and rank " + std::to_string(rhs.rank()) +
+        " is not a tensor; use dot_product(a, b) for the scalar contraction");
+}
+
 // Every index is a valid position below `bound` and appears once.
 inline void validate_distinct_indices(char const *op, char const *side,
                                       sequence const &indices,

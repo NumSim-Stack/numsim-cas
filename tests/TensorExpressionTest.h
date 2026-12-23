@@ -1812,4 +1812,40 @@ TYPED_TEST(TensorExpressionTest, MatrixPowerIntegerCompositionAndOrder) {
   EXPECT_EQ(factors[2], pow(X, this->b));
 }
 
+// operator* of two vectors would be a scalar in the tensor domain; it is
+// rejected and points to dot_product. Matrix-vector products still build.
+TYPED_TEST(TensorExpressionTest, VectorTimesVectorThrowsNamingDotProduct) {
+  using namespace numsim::cas;
+  constexpr auto Dim = TestFixture::Dim;
+  auto a = make_expression<tensor>("a", Dim, 1);
+  auto b = make_expression<tensor>("b", Dim, 1);
+  try {
+    [[maybe_unused]] auto r = a * b;
+    FAIL() << "Expected a * b of two vectors to throw";
+  } catch (invalid_expression_error const &e) {
+    EXPECT_NE(std::string(e.what()).find("dot_product"), std::string::npos)
+        << "error message should name dot_product; got: " << e.what();
+  }
+  auto zero = make_expression<tensor_zero>(Dim, 1);
+  EXPECT_THROW(
+      { [[maybe_unused]] auto r = zero * b; }, invalid_expression_error);
+  EXPECT_THROW(
+      { [[maybe_unused]] auto r = a * zero; }, invalid_expression_error);
+}
+
+TYPED_TEST(TensorExpressionTest, MatrixVectorProductStillBuilds) {
+  using namespace numsim::cas;
+  constexpr auto Dim = TestFixture::Dim;
+  auto &X = this->X;
+  auto b = make_expression<tensor>("b", Dim, 1);
+  auto Xb = X * b;
+  auto bX = b * X;
+  EXPECT_EQ(Xb.get().rank(), 1U);
+  EXPECT_EQ(bX.get().rank(), 1U);
+  EXPECT_EQ(Xb.get().dim(), Dim);
+  EXPECT_EQ(bX.get().dim(), Dim);
+  auto zero = make_expression<tensor_zero>(Dim, 2);
+  EXPECT_EQ((zero * b).get().rank(), 1U);
+}
+
 #endif // TENSOREXPRESSIONTEST_H
