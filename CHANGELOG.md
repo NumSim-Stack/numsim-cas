@@ -68,6 +68,7 @@ and from v0.1.0 onward the project adheres to [Semantic Versioning](https://semv
   - `det()`: added `det(identity_tensor) → 1`, `det(inv(A)) → 1/det(A)`, `det(trans(A)) → det(A)`, and `det(u ⊗ v) → 0` (for dim ≥ 2). Closes #70.
   - `inv()`: added `inv(α · A) → inv(A) / α` (recursive). Closes #71.
   - `trace()`: added `trace(identity_tensor) → dim` (the existing `kronecker_delta` rule didn't cover the general identity_tensor node that appears in differentiation results). Closes #72.
+- The deprecated scalar `assume(x, fact)` helpers and `x.assumption(fact)` share one write path: a fact and its implications are committed together, the epoch advances once per assertion that adds a fact, and a symbol's facts no longer carry an intrinsic inference stamp. The eleven `assume` overloads are one constrained template over `detail::scalar_fact_closure` (#589).
 
 ### Removed
 
