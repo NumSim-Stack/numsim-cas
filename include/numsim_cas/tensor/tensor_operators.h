@@ -212,6 +212,8 @@ tag_invoke(mul_fn, L &&lhs, [[maybe_unused]] R &&rhs) {
     const auto rank{rhs.get().rank() + lhs.get().rank() - 2};
     return make_expression<tensor_zero>(lhs.get().dim(), rank);
   }
+  if (auto product = tensor_detail::simplifier::factor_out_scalars(lhs, rhs))
+    return std::move(*product);
   // R · trans(R) = I and trans(R) · R = I for orthogonal R (#246 α-2c).
   // Orthogonality is a rank-2 concept (R^T R = I assumes square R) and
   // is_trans_of detects the {2,1} permutation pattern (rank-2 transpose

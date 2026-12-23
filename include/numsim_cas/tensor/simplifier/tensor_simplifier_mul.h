@@ -7,6 +7,8 @@
 #include <numsim_cas/tensor/tensor_expression.h>
 #include <numsim_cas/tensor/tensor_std.h>
 
+#include <optional>
+
 namespace numsim::cas {
 namespace tensor_detail {
 namespace simplifier {
@@ -179,6 +181,13 @@ protected:
   expr_holder_t m_lhs;
   expr_holder_t m_rhs;
 };
+
+// A*B with the signs, scalars and tensor-to-scalar factors of A and B moved
+// out, (s*A)*(B*g) = s*((A*B)*g) and (-A)*B = -(A*B), so a product has one
+// coefficient whatever the bracketing; nullopt if A and B have none.
+[[nodiscard]] std::optional<expression_holder<tensor_expression>>
+factor_out_scalars(expression_holder<tensor_expression> const &lhs,
+                   expression_holder<tensor_expression> const &rhs);
 
 } // namespace simplifier
 } // namespace tensor_detail

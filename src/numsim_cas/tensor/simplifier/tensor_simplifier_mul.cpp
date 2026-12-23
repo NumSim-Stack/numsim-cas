@@ -1,8 +1,12 @@
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/scalar/scalar_operators.h>
+#include <numsim_cas/tensor/operators/scalar/tensor_scalar_mul.h>
+#include <numsim_cas/tensor/operators/tensor_to_scalar/tensor_to_scalar_with_tensor_mul.h>
 #include <numsim_cas/tensor/simplifier/tensor_function_rules.h>
 #include <numsim_cas/tensor/simplifier/tensor_simplifier_mul.h>
+#include <numsim_cas/tensor/tensor_negative.h>
 #include <numsim_cas/tensor/tensor_operators.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
 
 namespace numsim::cas {
 namespace tensor_detail {
@@ -145,6 +149,74 @@ mul_base::expr_holder_t mul_base::dispatch(tensor_mul const &) {
   auto &_rhs{m_rhs.template get<tensor_visitable_t>()};
   n_ary_mul visitor(std::move(m_lhs), std::move(m_rhs));
   return _rhs.accept(visitor);
+}
+
+namespace {
+using tensor_holder_t = expression_holder<tensor_expression>;
+
+// An operand of a tensor product as its sign, scalar factor, tensor-to-scalar
+// factor and the tensor left; an invalid factor stands for 1.
+struct product_operand {
+  explicit product_operand(tensor_holder_t e) : bare(std::move(e)) {
+    for (;;) {
+      tensor_holder_t next;
+      if (auto const *n = detail::as<tensor_negative>(bare)) {
+        negative = !negative;
+        next = n->expr();
+      } else if (auto const *m = detail::as<tensor_scalar_mul>(bare)) {
+        scalar = times(scalar, m->expr_lhs());
+        next = m->expr_rhs();
+      } else if (auto const *g =
+                     detail::as<tensor_to_scalar_with_tensor_mul>(bare)) {
+        t2s = times(t2s, g->expr_rhs());
+        next = g->expr_lhs();
+      } else {
+        return;
+      }
+      bare = std::move(next);
+    }
+  }
+
+  [[nodiscard]] bool has_factor() const {
+    return negative || scalar.is_valid() || t2s.is_valid();
+  }
+
+  template <typename Holder>
+  static Holder times(Holder const &a, Holder const &b) {
+    if (!a.is_valid())
+      return b;
+    return b.is_valid() ? a * b : a;
+  }
+
+  bool negative{false};
+  expression_holder<scalar_expression> scalar;
+  expression_holder<tensor_to_scalar_expression> t2s;
+  tensor_holder_t bare;
+};
+} // namespace
+
+std::optional<tensor_holder_t> factor_out_scalars(tensor_holder_t const &lhs,
+                                                  tensor_holder_t const &rhs) {
+  // Powers of one base merge as they are, (s*A)*(s*A) = pow(s*A,2).
+  auto const base = [](tensor_holder_t const &e) -> tensor_holder_t const & {
+    auto const *p = detail::as<tensor_pow>(e);
+    return p ? p->expr_lhs() : e;
+  };
+  if (base(lhs) == base(rhs))
+    return std::nullopt;
+  product_operand const l{lhs};
+  product_operand const r{rhs};
+  if (!l.has_factor() && !r.has_factor())
+    return std::nullopt;
+  auto product = l.bare * r.bare;
+  // A zero product would drop factors that may be undefined somewhere.
+  if (is_same<tensor_zero>(product))
+    return std::nullopt;
+  if (auto const g = product_operand::times(l.t2s, r.t2s); g.is_valid())
+    product = std::move(product) * g;
+  if (auto const s = product_operand::times(l.scalar, r.scalar); s.is_valid())
+    product = s * std::move(product);
+  return l.negative != r.negative ? -std::move(product) : product;
 }
 
 } // namespace simplifier

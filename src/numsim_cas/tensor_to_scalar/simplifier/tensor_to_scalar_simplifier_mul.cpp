@@ -182,6 +182,20 @@ static bool try_fold_numeric_pow(tensor_to_scalar_mul &mul,
   return false;
 }
 
+// The stored factor child combines with: an equal one or, for a wrapped
+// scalar, the wrapped scalar of mul, so that a product holds one,
+// w(s)*w(t) = w(s*t), whichever bracketing brought them in.
+static auto combining_factor(tensor_to_scalar_mul const &mul,
+                             mul_base::expr_holder_t const &child) {
+  auto const &map = mul.symbol_map();
+  auto const pos = map.find(child);
+  if (pos != map.end() || !is_same<tensor_to_scalar_scalar_wrapper>(child))
+    return pos;
+  return std::ranges::find_if(map, [](auto const &factor) {
+    return is_same<tensor_to_scalar_scalar_wrapper>(factor.second);
+  });
+}
+
 // Push child into mul, combining with existing entry if possible.
 static void push_or_combine(tensor_to_scalar_mul &mul,
                             mul_base::expr_holder_t const &child) {
@@ -192,7 +206,7 @@ static void push_or_combine(tensor_to_scalar_mul &mul,
   // then threw on duplicate insertion (review on #354/#346).
   auto entry = child;
   while (true) {
-    auto pos = mul.symbol_map().find(entry);
+    auto pos = combining_factor(mul, entry);
     if (pos == mul.symbol_map().end())
       break;
     auto combined = pos->second * entry;
