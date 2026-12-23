@@ -91,6 +91,195 @@ TEST(MonotoneAssumptions, ControlledNaryEditInvalidatesCachedProof) {
   EXPECT_THROW(factors.get<tensor_mul>().erase_factor(0), std::out_of_range);
 }
 
+// Edits are reached only through the edit methods; a retained view of a
+// node's children follows them, and nothing cached describes the old form.
+TEST(NaryEditBoundary, RetainedTermViewSeesEditAfterInference) {
+  auto [x, y] = make_scalar_variable("rv_x", "rv_y", positive{});
+  auto [z] = make_scalar_variable("rv_z", negative{});
+  auto sum = x + y;
+  auto const &terms = sum.get<scalar_add>().symbol_map();
+  auto values = sum.get<scalar_add>().symbol_map_values();
+  ASSERT_TRUE(is_positive(sum));
+  [[maybe_unused]] auto const cached = sum.get().value_hash();
+  sum.get<scalar_add>().push_back(z);
+  EXPECT_EQ(terms.size(), 3u);
+  EXPECT_EQ(std::ranges::distance(values), 3);
+  EXPECT_FALSE(sum.get().assumptions().contains(positive{}));
+  EXPECT_FALSE(is_positive(sum));
+  auto const expected = x + y + z;
+  EXPECT_EQ(sum, expected);
+  EXPECT_EQ(sum.get().hash_value(), expected.get().hash_value());
+  EXPECT_EQ(sum.get().value_hash(), expected.get().value_hash());
+
+  sum.get<scalar_add>().erase_term(z);
+  EXPECT_EQ(std::ranges::distance(values), 2);
+  EXPECT_TRUE(is_positive(sum));
+  auto const restored = x + y;
+  EXPECT_EQ(sum, restored);
+  EXPECT_EQ(sum.get().hash_value(), restored.get().hash_value());
+  EXPECT_EQ(sum.get().value_hash(), restored.get().value_hash());
+}
+
+TEST(NaryEditBoundary, RetainedCoefficientViewSeesEditAfterInference) {
+  auto [x, y] = make_scalar_variable("rc_x", "rc_y", positive{});
+  auto prod = 2 * x * y;
+  auto const &coeff = prod.get<scalar_mul>().coeff();
+  ASSERT_TRUE(is_positive(prod));
+  auto const structural = prod.get().hash_value();
+  [[maybe_unused]] auto const cached = prod.get().value_hash();
+  prod.get<scalar_mul>().set_coeff(make_scalar_constant(5));
+  EXPECT_EQ(coeff, make_scalar_constant(5));
+  EXPECT_FALSE(prod.get().assumptions().contains(positive{}));
+  EXPECT_TRUE(is_positive(prod));
+  auto const expected = 5 * x * y;
+  EXPECT_EQ(prod, expected);
+  EXPECT_EQ(prod.get().hash_value(), structural);
+  EXPECT_EQ(prod.get().value_hash(), expected.get().value_hash());
+}
+
+TEST(NaryEditBoundary, RetainedFactorViewSeesEditAfterProof) {
+  auto [a, b, c] =
+      make_tensor_variable(std::tuple{"rf_a", 3, 2}, std::tuple{"rf_b", 3, 2},
+                           std::tuple{"rf_c", 3, 2});
+  auto product_of = [](auto const &...factors) {
+    auto node = make_expression<tensor_mul>(3, 2);
+    (node.template get<tensor_mul>().push_back(factors), ...);
+    return node;
+  };
+  auto prod = product_of(a, b);
+  auto const &factors = prod.get<tensor_mul>().data();
+  prod.get().tensor_algebra_assumptions().insert_derived(orthogonal{});
+  [[maybe_unused]] auto const cached = prod.get().value_hash();
+  prod.get<tensor_mul>().push_back(c);
+  EXPECT_EQ(factors.size(), 3u);
+  EXPECT_FALSE(prod.get().tensor_algebra_assumptions().contains(orthogonal{}));
+  auto const expected = product_of(a, b, c);
+  EXPECT_EQ(prod, expected);
+  EXPECT_EQ(prod.get().hash_value(), expected.get().hash_value());
+  EXPECT_EQ(prod.get().value_hash(), expected.get().value_hash());
+
+  prod.get<tensor_mul>().erase_factor(0);
+  auto const shorter = product_of(b, c);
+  EXPECT_EQ(factors.size(), 2u);
+  EXPECT_EQ(prod, shorter);
+  EXPECT_EQ(prod.get().hash_value(), shorter.get().hash_value());
+  EXPECT_EQ(prod.get().value_hash(), shorter.get().value_hash());
+}
+
+TEST(NaryEditBoundary, TensorSumKeepsItsSpaceAcrossEdits) {
+  auto [a, b, c] =
+      make_tensor_variable(std::tuple{"rs_a", 3, 2}, std::tuple{"rs_b", 3, 2},
+                           std::tuple{"rs_c", 3, 2}, Symmetric{});
+  auto [g] = make_tensor_variable(std::tuple{"rs_g", 3, 2});
+  auto sum = make_expression<tensor_add>(3, 2);
+  auto &node = sum.get<tensor_add>();
+  node.push_back(a);
+  node.push_back(b);
+  auto const &terms = node.symbol_map();
+  ASSERT_TRUE(is_symmetric(sum));
+  node.push_back(c);
+  EXPECT_TRUE(is_symmetric(sum));
+  node.push_back(g);
+  EXPECT_FALSE(is_symmetric(sum));
+  node.erase_term(g);
+  EXPECT_FALSE(is_symmetric(sum));
+  node.recompute_space();
+  EXPECT_TRUE(is_symmetric(sum));
+  EXPECT_EQ(terms.size(), 3u);
+}
+
+// A node stored as an operand is frozen: its parents cached its hash, their
+// facts about it and its position in their maps. Edit a copy instead.
+TEST(NaryEditBoundary, OperandEditsAreRefused) {
+  auto [x, y, z] = make_scalar_variable("op_x", "op_y", "op_z");
+  auto prod = 2 * x * y;
+  auto parent = prod + z;
+  ASSERT_TRUE(prod.get().seal().closed());
+  auto const hash = parent.get().hash_value();
+  auto const value = parent.get().value_hash();
+
+  auto &mul = prod.get<scalar_mul>();
+  auto const three = make_scalar_constant(3);
+  EXPECT_THROW(mul.set_coeff(three), invalid_expression_error);
+  EXPECT_THROW(mul.push_back(z), invalid_expression_error);
+  EXPECT_THROW(mul.merge_or_insert_mul(z), invalid_expression_error);
+  EXPECT_THROW(mul.emplace_term(z, z), invalid_expression_error);
+  EXPECT_THROW(mul.erase_term(x), invalid_expression_error);
+  EXPECT_THROW(mul.set_terms(mul.symbol_map()), invalid_expression_error);
+  EXPECT_THROW(mul.clear_terms(), invalid_expression_error);
+
+  // A child copied out of the parent's read-only view shares the node.
+  int shared_children{0};
+  for (auto child : parent.get<scalar_add>().symbol_map_values()) {
+    if (is_same<scalar_mul>(child)) {
+      ++shared_children;
+      EXPECT_THROW(child.get<scalar_mul>().set_coeff(three),
+                   invalid_expression_error);
+    }
+  }
+  EXPECT_EQ(shared_children, 1);
+
+  EXPECT_EQ(prod, 2 * x * y);
+  EXPECT_EQ(parent.get().hash_value(), hash);
+  EXPECT_EQ(parent.get().value_hash(), value);
+  EXPECT_EQ(parent, 2 * x * y + z);
+
+  auto edited = make_expression<scalar_mul>(mul);
+  edited.get<scalar_mul>().set_coeff(three);
+  EXPECT_EQ(edited, 3 * x * y);
+  EXPECT_EQ(parent, 2 * x * y + z);
+}
+
+TEST(NaryEditBoundary, OperandEditsAreRefusedForEveryNodeShape) {
+  auto [x, y, z] =
+      make_scalar_variable("shape_op_x", "shape_op_y", "shape_op_z");
+  auto sum = make_expression<scalar_add>();
+  sum.get<scalar_add>().push_back(x);
+  auto unary = make_expression<scalar_negative>(x);
+  auto binary = make_expression<scalar_pow>(x, y);
+  auto ternary = make_expression<scalar_if_then_else>(x, y, z);
+  for (auto const *operand : {&sum, &unary, &binary, &ternary}) [[maybe_unused]]
+    auto parent = make_expression<scalar_negative>(*operand);
+  EXPECT_THROW(sum.get<scalar_add>().merge_or_insert(y),
+               invalid_expression_error);
+  EXPECT_THROW(unary.get<scalar_negative>().set_expr(y),
+               invalid_expression_error);
+  EXPECT_THROW(binary.get<scalar_pow>().set_expr_lhs(z),
+               invalid_expression_error);
+  EXPECT_THROW(binary.get<scalar_pow>().set_expr_rhs(z),
+               invalid_expression_error);
+  EXPECT_THROW(ternary.get<scalar_if_then_else>().set_expr_cond(z),
+               invalid_expression_error);
+  EXPECT_THROW(ternary.get<scalar_if_then_else>().set_expr_then(z),
+               invalid_expression_error);
+  EXPECT_THROW(ternary.get<scalar_if_then_else>().set_expr_else(z),
+               invalid_expression_error);
+
+  auto [a, b] = make_tensor_variable(std::tuple{"shape_op_a", 3, 2},
+                                     std::tuple{"shape_op_b", 3, 2});
+  auto prod = make_expression<tensor_mul>(3, 2);
+  prod.get<tensor_mul>().push_back(a);
+  prod.get<tensor_mul>().push_back(b);
+  auto tsum = make_expression<tensor_add>(3, 2);
+  tsum.get<tensor_add>().push_back(prod);
+  auto const hash = tsum.get().hash_value();
+  EXPECT_THROW(prod.get<tensor_mul>().push_back(a), invalid_expression_error);
+  EXPECT_THROW(prod.get<tensor_mul>().erase_factor(0),
+               invalid_expression_error);
+  EXPECT_THROW(prod.get<tensor_mul>().set_coeff(a), invalid_expression_error);
+  EXPECT_EQ(prod.get<tensor_mul>().size(), 2u);
+  EXPECT_EQ(tsum.get().hash_value(), hash);
+  // The parent itself is not an operand and stays editable.
+  EXPECT_NO_THROW(tsum.get<tensor_add>().push_back(a));
+}
+
+// A refusal must reach the caller, not std::terminate.
+static_assert(!noexcept(std::declval<scalar_mul &>().set_coeff(
+    std::declval<expression_holder<scalar_expression>>())));
+static_assert(!noexcept(std::declval<tensor_mul &>().set_coeff(
+    std::declval<expression_holder<tensor_expression>>())));
+static_assert(!noexcept(std::declval<scalar_add &>().clear_terms()));
+
 TEST(MonotoneAssumptions, OtherOperandEditsDropOldProofs) {
   auto [x, y] = make_scalar_variable("other_edit_x", "other_edit_y");
   auto unary = make_expression<scalar_negative>(x);

@@ -77,13 +77,7 @@ public:
     }
   }
 
-  void reset_derived_facts() noexcept {
-    this->assumptions().reset_derived();
-    if constexpr (requires { this->tensor_algebra_assumptions(); }) {
-      this->tensor_algebra_assumptions().reset_derived();
-      this->clear_space();
-    }
-  }
+  void reset_derived_facts() noexcept { this->drop_derived_facts(); }
 
   ~n_ary_tree() override = default;
 
@@ -97,11 +91,7 @@ public:
 
   // Copies carry the source's cached hash; any mutation must drop it or
   // == fast-rejects on the stale value and cancellation silently fails.
-  inline void invalidate_hash() noexcept {
-    this->m_hash_value = 0;
-    this->invalidate_value_hash();
-    reset_derived_facts();
-  }
+  inline void invalidate_hash() noexcept { this->end_edit(); }
 
   // Insert `entry`, combining with any colliding map entry first.
   // After combination, `+` may algebraically simplify to an expression with a
@@ -115,6 +105,7 @@ public:
   // so the partial state is never observed. Do not call this from a context
   // that catches the exception and continues using the tree.
   inline void merge_or_insert(expression_holder<expr_t> entry) {
+    this->begin_edit();
     while (true) {
       auto it = find_like(entry);
       if (it == m_symbol_map.end())
@@ -130,6 +121,7 @@ public:
   // (x present twice -> pow via the exponent-addition rule). Exact keys only;
   // mul factor maps have no coefficient-bearing like terms.
   inline void merge_or_insert_mul(expression_holder<expr_t> entry) {
+    this->begin_edit();
     while (true) {
       auto it = m_symbol_map.find(entry);
       if (it == m_symbol_map.end())
@@ -214,14 +206,17 @@ public:
     return m_symbol_map | std::views::values;
   }
   template <typename Key> void erase_term(Key const &key) {
+    this->begin_edit();
     m_symbol_map.erase(key);
     invalidate_hash();
   }
-  void clear_terms() noexcept {
+  void clear_terms() {
+    this->begin_edit();
     m_symbol_map.clear();
     invalidate_hash();
   }
   template <typename Map> void set_terms(Map &&terms) {
+    this->begin_edit();
     // Copy even from rvalues: moving map nodes would transfer any retained
     // references to their values into this tree and bypass invalidation.
     m_symbol_map = terms;
@@ -231,22 +226,17 @@ public:
   }
   template <typename Key, typename Value>
   void emplace_term(Key &&key, Value &&value) {
+    this->begin_edit();
     detail::mark_operand(value);
     m_symbol_map.emplace(std::forward<Key>(key), std::forward<Value>(value));
     invalidate_hash();
   }
   // The coefficient is part of the value hash, not of hash_value().
-  inline auto set_coeff(expr_holder_t const &expr) noexcept {
-    this->invalidate_value_hash();
-    reset_derived_facts();
-    m_coeff = expr;
-    detail::mark_operand(m_coeff);
-  }
-  inline auto set_coeff(expr_holder_t &&expr) noexcept {
-    this->invalidate_value_hash();
-    reset_derived_facts();
+  inline void set_coeff(expr_holder_t expr) {
+    this->begin_edit();
     m_coeff = std::move(expr);
     detail::mark_operand(m_coeff);
+    this->end_edit(true);
   }
 
   [[nodiscard]] inline auto const &coeff() const noexcept { return m_coeff; }
@@ -326,6 +316,7 @@ private:
 
 private:
   void insert_hash(expression_holder<expr_t> const &expr) {
+    this->begin_edit();
     if (m_symbol_map.contains(expr)) {
       throw internal_error(
           "n_ary_tree::insert_hash: duplicate child insertion");
@@ -336,6 +327,7 @@ private:
   }
 
   void insert_hash(expression_holder<expr_t> &&expr) {
+    this->begin_edit();
     if (m_symbol_map.contains(expr)) {
       throw internal_error(
           "n_ary_tree::insert_hash: duplicate child insertion");

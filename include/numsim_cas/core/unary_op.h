@@ -53,6 +53,7 @@ public:
   }
 
   template <typename Operand> void set_expr(Operand &&operand) {
+    this->begin_edit();
     expr_holder_t replacement(std::forward<Operand>(operand));
     if constexpr (requires {
                     replacement.get().dim();
@@ -66,13 +67,7 @@ public:
     }
     m_expr = std::move(replacement);
     detail::mark_operand(m_expr);
-    this->m_hash_value = 0;
-    this->invalidate_value_hash();
-    this->assumptions().reset_derived();
-    if constexpr (requires { this->tensor_algebra_assumptions(); }) {
-      this->tensor_algebra_assumptions().reset_derived();
-      this->clear_space();
-    }
+    this->end_edit();
   }
 
 protected:

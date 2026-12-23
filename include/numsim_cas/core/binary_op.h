@@ -112,28 +112,18 @@ public:
   [[nodiscard]] inline const auto &expr_rhs() noexcept { return m_rhs; }
 
   template <typename Operand> void set_expr_lhs(Operand &&operand) {
+    this->begin_edit();
     m_lhs = std::forward<Operand>(operand);
     detail::mark_operand(m_lhs);
-    invalidate_after_operand_change();
+    this->end_edit();
   }
   template <typename Operand> void set_expr_rhs(Operand &&operand) {
+    this->begin_edit();
     m_rhs = std::forward<Operand>(operand);
     detail::mark_operand(m_rhs);
-    invalidate_after_operand_change();
+    this->end_edit();
   }
 
-private:
-  void invalidate_after_operand_change() {
-    this->m_hash_value = 0;
-    this->invalidate_value_hash();
-    this->assumptions().reset_derived();
-    if constexpr (requires { this->tensor_algebra_assumptions(); }) {
-      this->tensor_algebra_assumptions().reset_derived();
-      this->clear_space();
-    }
-  }
-
-public:
   template <typename B, typename L, typename R>
   friend bool operator<(binary_op<B, L, R> const &lhs,
                         binary_op<B, L, R> const &rhs);

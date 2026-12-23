@@ -106,6 +106,13 @@ public:
   }
 
 protected:
+  // The space and algebra facts of a compound follow from its operands.
+  void drop_derived_facts() noexcept override {
+    expression::drop_derived_facts();
+    m_tensor_algebra_assumptions.reset_derived();
+    clear_space();
+  }
+
   std::size_t m_dim;
   std::size_t m_rank;
   std::optional<tensor_space> m_tensor_space{};
