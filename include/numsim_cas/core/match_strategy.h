@@ -88,10 +88,6 @@ template <class Traits> match_strategy<Traits> const &exact_match_strategy() {
   return strategy;
 }
 
-// Whole nodes, sub-sums, sub-products and powers; defined with the
-// structural strategies in structural_match.h.
-template <class Traits> match_strategy<Traits> const &structural_match();
-
 // One substitution pass: the pattern, its replacement, how occurrences are
 // found, and how many were replaced.
 template <class Base> class substitution_context {

@@ -7,6 +7,7 @@
 
 #include <numsim_cas/core/expression_holder.h>
 #include <numsim_cas/core/match_strategy.h>
+#include <numsim_cas/core/structural_match.h>
 #include <numsim_cas/core/tag_invoke.h>
 #include <numsim_cas/numsim_cas_forward.h>
 
@@ -91,9 +92,23 @@ struct substitute_fn {
       -> decltype((*this)(std::type_identity<ExprBase>{},
                           std::declval<substitution_context<TargetBase> &>(),
                           expr)) {
+    return (*this)(expr, old_val, new_val,
+                   exact_match_strategy<domain_traits<TargetBase>>());
+  }
+
+  // with a strategy of the caller's
+  template <class ExprBase, class TargetBase>
+  auto operator()(
+      expression_holder<ExprBase> const &expr,
+      expression_holder<TargetBase> const &old_val,
+      expression_holder<TargetBase> const &new_val,
+      std::type_identity_t<match_strategy<domain_traits<TargetBase>>> const
+          &strategy) const
+      -> decltype((*this)(std::type_identity<ExprBase>{},
+                          std::declval<substitution_context<TargetBase> &>(),
+                          expr)) {
     validate_substitution(old_val, new_val);
-    substitution_context<TargetBase> ctx(
-        old_val, new_val, exact_match_strategy<domain_traits<TargetBase>>());
+    substitution_context<TargetBase> ctx(old_val, new_val, strategy);
     return (*this)(std::type_identity<ExprBase>{}, ctx, expr);
   }
 };
@@ -117,6 +132,16 @@ struct substitute_counted_fn {
              exact_match_t) const {
     return run(expr, old_val, new_val,
                exact_match_strategy<domain_traits<TargetBase>>());
+  }
+
+  template <class ExprBase, class TargetBase>
+  substitution_result<ExprBase> operator()(
+      expression_holder<ExprBase> const &expr,
+      expression_holder<TargetBase> const &old_val,
+      expression_holder<TargetBase> const &new_val,
+      std::type_identity_t<match_strategy<domain_traits<TargetBase>>> const
+          &strategy) const {
+    return run(expr, old_val, new_val, strategy);
   }
 
 private:

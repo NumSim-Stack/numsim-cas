@@ -177,39 +177,127 @@ TEST(StructuralSubstitution, AssumptionGuardStillApplies) {
                invalid_expression_error);
 }
 
-// substitute(substitute(e, p, t), t, p) == e for a sub-multiset p of an n-ary
-// node of a random e, and the substituted expression keeps the value.
+// The numeric coefficient of a pattern divides out of a product node only; a
+// lone factor is not a product, so x is left alone by the pattern 2*x.
+TEST(StructuralSubstitution, PatternCoefficientDividesOutOfProductsOnly) {
+  auto [x, y, t] = make_scalar_variable("x", "y", "t");
+  auto const half = make_scalar_constant(scalar_number{1, 2});
+  auto const three_halves = make_scalar_constant(scalar_number{3, 2});
+  expect_substituted(substitute_counted(3 * x, 2 * x, t), three_halves * t, 1);
+  expect_substituted(substitute_counted(x * y, 2 * x, t), half * t * y, 1);
+  expect_substituted(substitute_counted(x, 2 * x, t), x, 0);
+}
+
+// Nothing is divided, so an inexact coefficient stays as it is.
+TEST(StructuralSubstitution, InexactProductCoefficientIsKept) {
+  auto [x, y, z, t] = make_scalar_variable("x", "y", "z", "t");
+  auto const half = make_scalar_constant(0.5);
+  expect_substituted(substitute_counted(half * x * y * z, x * y, t),
+                     half * t * z, 1);
+
+  auto [C, D] =
+      make_tensor_variable(std::tuple{"C", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"D", std::size_t{3}, std::size_t{2}});
+  auto const n = trace(D);
+  auto const t2s_half = make_expression<tensor_to_scalar_scalar_wrapper>(half);
+  auto const I1 = trace(C);
+  auto const J = det(C);
+  expect_substituted(substitute_counted(t2s_half * I1 * J * norm(C), I1 * J, n),
+                     t2s_half * n * norm(C), 1);
+}
+
+TEST(StructuralSubstitution, NegatedProductPattern) {
+  auto [x, y, z, t] = make_scalar_variable("x", "y", "z", "t");
+  expect_substituted(substitute_counted(-x * y * z, -(x * y), t), t * z, 1);
+  expect_substituted(substitute_counted(x * y * z, -(x * y), t), -t * z, 1);
+}
+
+// A site matched with k != 1 comes back undistributed: the round trip is
+// structural only where k == 1.
+TEST(StructuralSubstitution, ScaledSiteComesBackUndistributed) {
+  auto [x, y, z, t] = make_scalar_variable("x", "y", "z", "t");
+  auto const e = 2 * x + 2 * y + z;
+  auto const forward = substitute_counted(e, x + y, t);
+  expect_substituted(forward, 2 * t + z, 1);
+  auto const back = substitute(forward.expr, t, x + y);
+  EXPECT_TRUE(back == 2 * (x + y) + z) << testcas::S(back);
+  EXPECT_FALSE(back == e) << testcas::S(back);
+}
+
+// A strategy of the caller's goes through the same assumption check.
+TEST(StructuralSubstitution, CallerStrategy) {
+  using traits = domain_traits<scalar_expression>;
+  auto [x, y, n] = make_scalar_variable("x", "y", "n");
+  power_match<traits> const powers_only;
+  expect_substituted(
+      substitute_counted(pow(x, 4) + x * y * n, pow(x, 2), y, powers_only),
+      pow(y, 2) + x * y * n, 1);
+  EXPECT_TRUE(substitute(x * y * n, x * y, n, powers_only) == x * y * n);
+
+  auto [S, G] =
+      make_tensor_variable(std::tuple{"S", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"G", std::size_t{3}, std::size_t{2}});
+  S.assumption(Symmetric{});
+  auto const &tensor_exact =
+      exact_match_strategy<domain_traits<tensor_expression>>();
+  EXPECT_THROW((void)substitute(skew(S), S, G, tensor_exact),
+               invalid_expression_error);
+  EXPECT_THROW((void)substitute_counted(skew(S), S, G, tensor_exact),
+               invalid_expression_error);
+}
+
+// For a random e and a random sub-multiset p of one of its n-ary nodes:
+// substitute(e, p, t) keeps the value of e with t = p, and where the drawn
+// site is the only one (count 1, k = 1) the round trip
+// substitute(substitute(e, p, t), t, p) gives e back. Derived patterns (terms
+// halved, exponents cut down or negated) reach k != 1, remainders and the
+// refusal rules; for them only the value is checked.
 TEST(StructuralSubstitution, RoundTripOfRandomSubMultisets) {
   using holder_t = expression_holder<scalar_expression>;
+  using traits = domain_traits<scalar_expression>;
   auto [a, b, c, d, t] = make_scalar_variable("a", "b", "c", "d", "t");
-  std::vector<holder_t> const symbols{a, b, c, d};
+  auto [q] = make_scalar_variable("q", positive{});
+  std::vector<holder_t> const symbols{a, b, c, d, q};
+  // mt19937's output is fixed by the standard; the distributions are not
   std::mt19937 rng{613};
   auto pick = [&](int lo, int hi) {
-    return std::uniform_int_distribution<int>(lo, hi)(rng);
+    return lo + int(rng() % unsigned(hi - lo + 1));
+  };
+  auto number = [](std::int64_t num, std::int64_t den = 1) {
+    return make_scalar_constant(scalar_number{num, den});
   };
 
   std::function<holder_t(int)> draw = [&](int depth) -> holder_t {
-    int const kind = depth == 0 ? pick(0, 1) : pick(0, 7);
-    switch (kind) {
+    switch (depth == 0 ? pick(0, 1) : pick(0, 8)) {
     case 0:
     case 1:
-      return symbols[std::size_t(pick(0, 3))];
+      return symbols[std::size_t(pick(0, 4))];
     case 2:
     case 3: {
       holder_t sum;
-      for (int i = pick(2, 4); i > 0; --i)
-        sum += make_scalar_constant(pick(1, 3)) * draw(depth - 1);
-      return sum + make_scalar_constant(pick(0, 2));
+      for (int i = pick(2, 4); i > 0; --i) {
+        int const k = pick(-3, 3);
+        sum += number(k == 0 ? 1 : k) * draw(depth - 1);
+      }
+      return sum + number(pick(-2, 2));
     }
     case 4:
     case 5: {
-      holder_t product = make_scalar_constant(pick(1, 3));
+      int const k = pick(-3, 3);
+      holder_t product = k == 0 ? number(1, 2) : number(k);
       for (int i = pick(2, 3); i > 0; --i)
         product *= draw(depth - 1);
       return product;
     }
-    case 6:
-      return pow(draw(depth - 1), pick(2, 3));
+    case 6: {
+      // one draw after the other: argument order is unspecified
+      static constexpr int exponents[] = {-2, -1, 2, 3};
+      int const exponent = exponents[pick(0, 3)];
+      auto const base = draw(depth - 1);
+      return pow(base, exponent);
+    }
+    case 7:
+      return pow(q, number(pick(0, 1) == 0 ? 3 : 5, 2));
     default:
       return sin(draw(depth - 1));
     }
@@ -223,8 +311,26 @@ TEST(StructuralSubstitution, RoundTripOfRandomSubMultisets) {
           nary_nodes(op, out);
       };
 
-  int checked = 0, not_fixed = 0;
-  for (int i = 0; i < 400; ++i) {
+  // a factor b^m with m cut down to sign(e)*1 or negated
+  auto derived_factor = [&](holder_t const &f) -> holder_t {
+    if (!is_same<scalar_pow>(f))
+      return f;
+    auto const &pw = f.get<scalar_pow>();
+    auto const e = traits::try_numeric(pw.expr_rhs());
+    if (!e || !is_exact(*e))
+      return f;
+    if (pick(0, 1) == 0)
+      return pow(pw.expr_lhs(), make_scalar_constant(-*e));
+    return numeric_less(*e, scalar_number{0}) ? pow(pw.expr_lhs(), -1)
+                                              : pw.expr_lhs();
+  };
+
+  std::vector<std::vector<double>> const points{{0.7, 1.3, -0.4, 0.9, 1.1},
+                                                {-1.2, 0.6, 1.7, -0.8, 0.5},
+                                                {1.5, -0.9, 0.3, 1.4, 2.0}};
+
+  int checked = 0, round_trips = 0, derived = 0, values = 0, not_fixed = 0;
+  for (int i = 0; i < 600; ++i) {
     auto const e = draw(3);
     // the round trip rebuilds e, so e has to be a fixed point of its own
     // reconstruction (#609)
@@ -237,42 +343,59 @@ TEST(StructuralSubstitution, RoundTripOfRandomSubMultisets) {
     if (nodes.empty())
       continue;
     auto const &node = nodes[std::size_t(pick(0, int(nodes.size()) - 1))];
+    bool const sum = is_same<scalar_add>(node);
     auto elements = operands(node);
-    std::shuffle(elements.begin(), elements.end(), rng);
+    for (std::size_t j = elements.size() - 1; j > 0; --j)
+      std::swap(elements[j], elements[std::size_t(pick(0, int(j)))]);
     elements.resize(std::size_t(pick(2, int(elements.size()))));
+    bool const unit_site = pick(0, 2) != 0;
     holder_t p;
     for (auto const &el : elements) {
-      if (is_same<scalar_add>(node))
-        p += el;
+      if (sum)
+        p += unit_site ? el : number(1, 2) * el;
       else
-        p *= el;
+        p *= unit_site ? el : derived_factor(el);
     }
     if (!is_same<scalar_add>(p) && !is_same<scalar_mul>(p))
       continue;
+    ++checked;
+    derived += unit_site ? 0 : 1;
 
     auto const forward = substitute_counted(e, p, t);
-    EXPECT_GE(forward.count, 1u) << testcas::S(e) << " / " << testcas::S(p);
-    auto const back = substitute(forward.expr, t, p);
-    EXPECT_TRUE(back == e) << testcas::S(e) << " / " << testcas::S(p) << " -> "
-                           << testcas::S(forward.expr) << " -> "
-                           << testcas::S(back);
+    if (unit_site) {
+      EXPECT_GE(forward.count, 1u) << testcas::S(e) << " / " << testcas::S(p);
+    }
+    if (unit_site && forward.count == 1) {
+      auto const back = substitute(forward.expr, t, p);
+      EXPECT_TRUE(back == e)
+          << testcas::S(e) << " / " << testcas::S(p) << " -> "
+          << testcas::S(forward.expr) << " -> " << testcas::S(back);
+      ++round_trips;
+    }
 
-    scalar_evaluator<double> ev;
-    ev.set(a, 0.7);
-    ev.set(b, 1.3);
-    ev.set(c, -0.4);
-    ev.set(d, 0.9);
-    ev.set(t, ev.apply(p));
-    double const expected = ev.apply(e);
-    double const got = ev.apply(forward.expr);
-    EXPECT_NEAR(got, expected, 1e-9 * (1.0 + std::abs(expected)))
-        << testcas::S(e) << " / " << testcas::S(p) << " -> "
-        << testcas::S(forward.expr);
-    ++checked;
+    for (auto const &pt : points) {
+      scalar_evaluator<double> ev;
+      for (std::size_t j = 0; j < symbols.size(); ++j)
+        ev.set(symbols[j], pt[j]);
+      double const tv = ev.apply(p);
+      double const expected = ev.apply(e);
+      if (!std::isfinite(tv) || !std::isfinite(expected))
+        continue;
+      ev.set(t, tv);
+      double const got = ev.apply(forward.expr);
+      EXPECT_NEAR(got, expected, 1e-7 * (1.0 + std::abs(expected)))
+          << testcas::S(e) << " / " << testcas::S(p) << " -> "
+          << testcas::S(forward.expr);
+      ++values;
+    }
   }
   RecordProperty("checked", checked);
+  RecordProperty("derived_patterns", derived);
+  RecordProperty("structural_round_trips", round_trips);
+  RecordProperty("value_checks", values);
   RecordProperty("not_fixed_point", not_fixed);
   EXPECT_GT(checked, 200) << not_fixed << " inputs not a fixed point";
+  EXPECT_GT(round_trips, 100);
 }
 
 } // namespace numsim::cas

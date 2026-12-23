@@ -227,9 +227,23 @@ would change the domain: `pow(x,3)` against `pow(x,3/2)` needs `x` known
 nonnegative, and a negative `k` needs `m > 0`. The tensor domain has no n-ary
 product, so there a power matches only as a whole multiple.
 
+A pattern's numeric coefficient divides out of a product node's coefficient:
+`substitute(3*x, 2*x, t)` is `(3/2)*t` and `substitute(x*y, 2*x, t)` is
+`(1/2)*t*y`. A lone factor is not a product, so `substitute(x, 2*x, t)` stays
+`x`. A negated product counts as coefficient `-1`: `-(x*y)` matches in
+`x*y*z`, giving `-t*z`. When nothing has to be divided, the node's coefficient
+is kept as it is, so `0.5*x*y*z` against `x*y` gives `0.5*t*z`.
+
+A site matched with `k != 1` is not distributed again on the way back:
+`substitute(substitute(2*x+2*y+z, x+y, t), t, x+y)` is `2*(x+y)+z`. It has the
+same value as the input but not the same structure.
+
 `substitute(expr, old, new, exact_match)` replaces whole nodes only.
-`substitute_counted(expr, old, new)` (and its `exact_match` form) returns a
-`substitution_result{expr, count}`; `count == 0` means `old` did not occur.
+`substitute(expr, old, new, strategy)` takes any `match_strategy` of the
+target domain. Every entry point checks the replacement against the
+assumptions of a symbol `old`. `substitute_counted(expr, old, new)`, and its
+`exact_match` and strategy forms, return a `substitution_result{expr, count}`;
+`count == 0` means `old` did not occur.
 
 ### 5. Evaluation
 

@@ -13,17 +13,10 @@
 
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/match_strategy.h>
+#include <numsim_cas/core/term_scaling.h>
 
 namespace numsim::cas {
 namespace detail {
-
-// Structural matching works on exact numbers only.
-inline std::optional<scalar_number>
-exact_number(std::optional<scalar_number> const &value) {
-  if (value && is_exact(*value))
-    return value;
-  return std::nullopt;
-}
 
 inline bool is_integer_number(scalar_number const &value) {
   return std::holds_alternative<std::int64_t>(value.raw());
@@ -41,61 +34,12 @@ inline std::int64_t floor_abs(scalar_number const &value) {
   return (r.num < 0 ? -r.num : r.num) / r.den;
 }
 
-template <class Base>
-std::optional<scalar_number> exact_value(expression_holder<Base> const &expr) {
-  return exact_number(domain_traits<Base>::try_numeric(expr));
-}
-
 } // namespace detail
 
-// Numeric coefficient of a term (2 of 2*x) and the scaling of a term by a
-// number. A domain whose scaled terms are not its n-ary product specializes
-// this.
-template <class Traits> struct term_scaling {
-  using holder_t = typename Traits::expr_holder_t;
-
-  static std::optional<scalar_number> coefficient(holder_t const &term) {
-    using mul_type = typename Traits::mul_type;
-    if constexpr (!std::is_void_v<mul_type>) {
-      if (is_same<mul_type>(term)) {
-        auto const &coeff = term.template get<mul_type>().coeff();
-        if (coeff.is_valid())
-          return detail::exact_number(Traits::try_numeric(coeff));
-      }
-    }
-    return scalar_number{std::int64_t{1}};
-  }
-
-  static holder_t scale(scalar_number const &factor, holder_t const &term) {
-    return Traits::make_constant(factor) * term;
-  }
-
-  // Equal up to the numeric coefficient: 2*x*y and x*y, 2*x and x.
-  static bool same_base(holder_t const &a, holder_t const &b) {
-    using mul_type = typename Traits::mul_type;
-    if constexpr (!std::is_void_v<mul_type>) {
-      auto const fa = factors(a);
-      auto const fb = factors(b);
-      return std::ranges::equal(
-          fa, fb, [](auto const *l, auto const *r) { return *l == *r; });
-    } else {
-      return a == b;
-    }
-  }
-
-private:
-  static std::vector<holder_t const *> factors(holder_t const &term) {
-    using mul_type = typename Traits::mul_type;
-    std::vector<holder_t const *> out;
-    if (is_same<mul_type>(term)) {
-      for (auto const &f :
-           term.template get<mul_type>().symbol_map() | std::views::values)
-        out.push_back(&f);
-    } else {
-      out.push_back(&term);
-    }
-    return out;
-  }
+// A pattern seen as an n-ary node of an algebra, times a sign.
+template <class Node> struct pattern_form {
+  Node const *node;
+  scalar_number sign;
 };
 
 // Sums as multisets of like terms weighted by their coefficients; the
@@ -150,7 +94,16 @@ template <class Traits> struct additive_terms {
     return {};
   }
 
-  static std::optional<holder_t> leftover(node_type const &, node_type const &,
+  static std::optional<pattern_form<node_type>>
+  as_pattern(holder_t const &pattern) {
+    if (!is_same<node_type>(pattern))
+      return std::nullopt;
+    return pattern_form<node_type>{&pattern.template get<node_type>(),
+                                   scalar_number{std::int64_t{1}}};
+  }
+
+  static std::optional<holder_t> leftover(node_type const &,
+                                          pattern_form<node_type> const &,
                                           scalar_number const &) {
     return holder_t{};
   }
@@ -309,16 +262,37 @@ template <class Traits> struct multiplicative_factors : factor_powers<Traits> {
     return out;
   }
 
-  // c_node / c_pattern^k
-  static std::optional<holder_t> leftover(node_type const &node,
-                                          node_type const &pattern,
-                                          scalar_number const &k) {
-    auto const cn = coefficient(node);
-    auto const cp = coefficient(pattern);
-    if (!cn || !cp)
+  // A product, or the negation of one: -(x*y) has coefficient -1.
+  static std::optional<pattern_form<node_type>>
+  as_pattern(holder_t const &pattern) {
+    using negative_type = typename Traits::negative_type;
+    if (is_same<node_type>(pattern))
+      return pattern_form<node_type>{&pattern.template get<node_type>(),
+                                     scalar_number{std::int64_t{1}}};
+    if (is_same<negative_type>(pattern)) {
+      auto const &inner = pattern.template get<negative_type>().expr();
+      if (is_same<node_type>(inner))
+        return pattern_form<node_type>{&inner.template get<node_type>(),
+                                       scalar_number{std::int64_t{-1}}};
+    }
+    return std::nullopt;
+  }
+
+  // c_node / c_pattern^k; the node's coefficient stays as it is, exact or
+  // not, when nothing is divided.
+  static std::optional<holder_t>
+  leftover(node_type const &node, pattern_form<node_type> const &pattern,
+           scalar_number const &k) {
+    auto const cp = coefficient(*pattern.node);
+    if (!cp)
       return std::nullopt;
-    auto const cpk = pow(*cp, k);
+    auto const cpk = pow(pattern.sign * *cp, k);
     if (!cpk || *cpk == scalar_number{std::int64_t{0}})
+      return std::nullopt;
+    if (*cpk == scalar_number{std::int64_t{1}})
+      return node.coeff();
+    auto const cn = coefficient(node);
+    if (!cn)
       return std::nullopt;
     auto const c = *cn / *cpk;
     if (c == scalar_number{std::int64_t{1}})
@@ -346,12 +320,14 @@ public:
   [[nodiscard]] std::optional<residual_t>
   match(holder_t const &node, holder_t const &pattern) const override {
     using node_type = typename Algebra::node_type;
-    if (!is_same<node_type>(node) || !is_same<node_type>(pattern))
+    if (!is_same<node_type>(node))
+      return std::nullopt;
+    auto const form = Algebra::as_pattern(pattern);
+    if (!form)
       return std::nullopt;
     auto const &n = node.template get<node_type>();
-    auto const &p = pattern.template get<node_type>();
     auto const node_elements = Algebra::elements(n);
-    auto const pattern_elements = Algebra::elements(p);
+    auto const pattern_elements = Algebra::elements(*form->node);
     if (pattern_elements.empty() ||
         pattern_elements.size() > node_elements.size())
       return std::nullopt;
@@ -360,10 +336,7 @@ public:
     std::vector<std::size_t> pick;
     std::vector<scalar_number> ratios;
     for (auto const &pe : pattern_elements) {
-      std::size_t i = 0;
-      while (i < node_elements.size() &&
-             (used[i] || !Algebra::same_kind(node_elements[i], pe)))
-        ++i;
+      auto const i = find(node_elements, used, pe);
       if (i == node_elements.size())
         return std::nullopt;
       auto r = Algebra::ratio(node_elements[i], pe);
@@ -377,7 +350,7 @@ public:
     auto const k = Algebra::multiplicity(ratios);
     if (!k)
       return std::nullopt;
-    auto rest = Algebra::leftover(n, p, *k);
+    auto rest = Algebra::leftover(n, *form, *k);
     if (!rest)
       return std::nullopt;
     for (std::size_t j = 0; j < pick.size(); ++j) {
@@ -391,6 +364,23 @@ public:
         Algebra::combine(*rest, node_elements[i]);
     }
     return residual_t{std::move(*rest), *k, &Algebra::rebuild};
+  }
+
+private:
+  // An unused element equal to `pe`, else the first of its kind: a product
+  // that keeps d and pow(d,-1) apart has two factors of base d.
+  static std::size_t find(std::vector<holder_t> const &elements,
+                          std::vector<bool> const &used, holder_t const &pe) {
+    auto const n = elements.size();
+    for (std::size_t i = 0; i < n; ++i) {
+      if (!used[i] && elements[i] == pe)
+        return i;
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+      if (!used[i] && Algebra::same_kind(elements[i], pe))
+        return i;
+    }
+    return n;
   }
 };
 
