@@ -36,6 +36,16 @@ bool domain_traits<scalar_expression>::negative(expr_holder_t const &e) {
   return is_negative(e);
 }
 
+bool domain_traits<scalar_expression>::nonpositive(expr_holder_t const &e) {
+  return is_nonpositive(e) || is_negative(e);
+}
+
+bool domain_traits<scalar_expression>::indicator(expr_holder_t const &e) {
+  return is_same<scalar_lt>(e) || is_same<scalar_gt>(e) ||
+         is_same<scalar_le>(e) || is_same<scalar_ge>(e) ||
+         is_same<scalar_eq>(e) || is_same<scalar_ne>(e);
+}
+
 bool domain_traits<scalar_expression>::defined(expr_holder_t const &e) {
   return defined_everywhere(e);
 }

@@ -4,6 +4,7 @@
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/scalar_number.h>
+#include <numsim_cas/core/simplifier/function_rules.h>
 #include <numsim_cas/core/simplifier/simplifier_pow.h>
 
 #include <optional>
@@ -272,8 +273,32 @@ private:
     }
     if (auto merged = merge_exp(f))
       absorb(*merged);
+    else if (auto paired = merge_pair(f))
+      absorb(*paired);
     else
       merge_same_base(f);
+  }
+
+  // f and the factor a product rule pairs it with, combined; the partner is
+  // taken out of the map.
+  std::optional<expr_holder_t> merge_pair(expr_holder_t const &f) {
+    std::optional<expr_holder_t> r;
+    auto const try_pair = [&]<typename Entry>() {
+      if constexpr (rule_applies<Entry, Traits>) {
+        using rule = rule_of<Entry, Traits>;
+        auto const key = rule::partner(f);
+        auto const it = key ? m_factors.find(*key) : m_factors.end();
+        if (it != m_factors.end())
+          if ((r = apply_rule<rule, Traits>(f, it->second)))
+            m_factors.erase(it);
+      }
+      return r.has_value();
+    };
+    [&]<typename... Entries>(rule_list<Entries...>) {
+      [[maybe_unused]] bool const paired =
+          (try_pair.template operator()<Entries>() || ...);
+    }(typename function_rules<fn_product>::type{});
+    return r;
   }
 
   // pow(c, k) of numbers with an exact value, such as pow(2,-1).

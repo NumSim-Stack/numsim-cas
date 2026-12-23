@@ -1,0 +1,501 @@
+#ifndef NUMSIM_CAS_CORE_SIMPLIFIER_FUNCTION_RULES_H
+#define NUMSIM_CAS_CORE_SIMPLIFIER_FUNCTION_RULES_H
+
+#include <numsim_cas/core/simplifier/function_domains.h>
+#include <numsim_cas/core/simplifier/rule_facts.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
+#include <numsim_cas/core/simplifier/simplifier_pow.h>
+
+#include <cstdint>
+#include <optional>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+// The folds of the unary functions, written once against domain_traits. Each
+// function has one ordered list of rules; a rule applies in every domain that
+// has the node types it names, and a factory tries the list of its function
+// before it builds the node.
+
+namespace numsim::cas::detail {
+
+// The functions, each naming its node type in a domain and building it.
+#define NUMSIM_CAS_FUNCTION_TAG(fn)                                            \
+  struct fn_##fn {                                                             \
+    static constexpr std::string_view name = #fn;                              \
+    template <typename Traits> using node = typename Traits::fn##_type;        \
+    static auto call(auto const &x) { return fn(x); }                          \
+  };
+NUMSIM_CAS_FUNCTION_TAG(exp)
+NUMSIM_CAS_FUNCTION_TAG(log)
+NUMSIM_CAS_FUNCTION_TAG(sqrt)
+NUMSIM_CAS_FUNCTION_TAG(sin)
+NUMSIM_CAS_FUNCTION_TAG(cos)
+NUMSIM_CAS_FUNCTION_TAG(tan)
+NUMSIM_CAS_FUNCTION_TAG(asin)
+NUMSIM_CAS_FUNCTION_TAG(acos)
+NUMSIM_CAS_FUNCTION_TAG(atan)
+NUMSIM_CAS_FUNCTION_TAG(abs)
+NUMSIM_CAS_FUNCTION_TAG(sign)
+#undef NUMSIM_CAS_FUNCTION_TAG
+
+// pow(f, n) of a function node f, and the product of two function nodes.
+struct fn_pow {
+  static constexpr std::string_view name = "pow";
+  template <typename Traits> using node = typename Traits::pow_type;
+};
+struct fn_product {
+  static constexpr std::string_view name = "product";
+  template <typename Traits> using node = typename Traits::mul_type;
+};
+
+template <typename Traits, typename Fn>
+concept has_function = requires { typename Fn::template node<Traits>; };
+
+template <typename Traits, typename Fn>
+using function_node = typename Fn::template node<Traits>;
+
+template <typename Holder> rule_match<Holder> folds_to(Holder result) {
+  return {{}, std::move(result)};
+}
+
+template <typename Holder>
+rule_match<Holder> folds_to(Holder guarded, Holder result) {
+  return {{{{std::move(guarded)}}}, std::move(result)};
+}
+
+// The node of type Node that e is, or null.
+template <typename Node, typename Holder> Node const *as(Holder const &e) {
+  return is_same<Node>(e) ? &e.template get<Node>() : nullptr;
+}
+
+// An integer exponent n of pow(b, n).
+template <typename Traits>
+std::optional<std::int64_t>
+integer_exponent(typename Traits::expr_holder_t const &n) {
+  auto const v = Traits::try_numeric(n);
+  return v ? pow_integer_exponent(*v) : std::nullopt;
+}
+
+// c and e/c for a product e with a number c other than 1 or -1 as its
+// coefficient; e/c is e without it, a single factor standing for itself.
+template <typename Traits>
+std::optional<std::pair<scalar_number, typename Traits::expr_holder_t>>
+split_coefficient(typename Traits::expr_holder_t const &e) {
+  using mul_type = typename Traits::mul_type;
+  auto const *mul = as<mul_type>(e);
+  if (!mul || !mul->coeff().is_valid())
+    return std::nullopt;
+  auto const c = Traits::try_numeric(mul->coeff());
+  if (!c || *c == scalar_number{1} || *c == scalar_number{-1})
+    return std::nullopt;
+  if (mul->symbol_map().size() == 1)
+    return std::pair{*c, mul->symbol_map().begin()->second};
+  auto rest = make_expression<mul_type>(*mul);
+  rest.template get<mul_type>().set_coeff(typename Traits::expr_holder_t{});
+  return std::pair{*c, std::move(rest)};
+}
+
+// ── Rules. Each has a name and, for a domain, a rule type of the contract
+// of rule_facts.h; the rule type exists only where its node types do. ──────
+
+// f(0) = Value, as a number of the argument's kind.
+template <int Value> struct value_at_zero {
+  static constexpr std::string_view name = "f(0)";
+  template <typename Traits> struct rule {
+    using facts = needs<>;
+    using holder = typename Traits::expr_holder_t;
+    static std::optional<rule_match<holder>> match(holder const &e) {
+      if (auto r = fold_function_at_zero<Traits>(e, Value))
+        return folds_to(std::move(*r));
+      return std::nullopt;
+    }
+  };
+};
+
+// f(1) = Value at an exact 1. A double 1 may be 1+e rounded, as in
+// atanh(e) = log((1+e)/(1-e))/2, so it does not fold.
+template <int Value> struct value_at_one {
+  static constexpr std::string_view name = "f(1)";
+  template <typename Traits> struct rule {
+    using facts = needs<>;
+    using holder = typename Traits::expr_holder_t;
+    static std::optional<rule_match<holder>> match(holder const &e) {
+      auto const v = Traits::try_numeric(e);
+      if (!v || !is_exact(*v) || *v != scalar_number{1})
+        return std::nullopt;
+      return folds_to(Traits::make_constant(scalar_number{Value}));
+    }
+  };
+};
+
+// f(g(x)) = x for the inverse g of f, where the domain table makes g(x)
+// defined.
+template <typename Inner> struct inverse_of {
+  static constexpr std::string_view name = "f(g(x)) = x";
+  template <typename Traits>
+  requires has_function<Traits, Inner>
+  using rule =
+      inverse_pair_rule<Traits, function_node<Traits, Inner>,
+                        argument_facts<typename Traits::function_domains,
+                                       function_node<Traits, Inner>>>;
+};
+
+// f(-x) = Sign·f(x) for an odd (-1) or even (+1) function.
+template <typename Fn, int Sign> struct parity {
+  static constexpr std::string_view name =
+      Sign < 0 ? "f(-x) = -f(x)" : "f(-x) = f(x)";
+  template <typename Traits> struct rule {
+    using facts = needs<>;
+    using holder = typename Traits::expr_holder_t;
+    static std::optional<rule_match<holder>> match(holder const &e) {
+      auto const *negated = as<typename Traits::negative_type>(e);
+      if (!negated)
+        return std::nullopt;
+      auto r = Fn::call(negated->expr());
+      return folds_to(Sign < 0 ? -std::move(r) : std::move(r));
+    }
+  };
+};
+
+// log(sqrt(x)) = log(x)/2.
+struct log_of_sqrt {
+  static constexpr std::string_view name = "log(sqrt(x)) = log(x)/2";
+  template <typename Traits>
+  requires has_function<Traits, fn_sqrt>
+  struct rule {
+    using facts = needs<>;
+    using holder = typename Traits::expr_holder_t;
+    static std::optional<rule_match<holder>> match(holder const &e) {
+      auto const *root = as<function_node<Traits, fn_sqrt>>(e);
+      if (!root)
+        return std::nullopt;
+      return folds_to(fn_log::call(root->expr()) *
+                      Traits::make_constant(scalar_number{1, 2}));
+    }
+  };
+};
+
+// log(b^n) = n·log(b) for b > 0.
+struct log_of_power {
+  static constexpr std::string_view name = "log(b^n) = n*log(b), b > 0";
+  template <typename Traits> struct rule {
+    using facts = needs<fact_positive>;
+    using holder = typename Traits::expr_holder_t;
+    static std::optional<rule_match<holder>> match(holder const &e) {
+      auto const *p = as<typename Traits::pow_type>(e);
+      if (!p)
+        return std::nullopt;
+      return folds_to(p->expr_lhs(),
+                      p->expr_rhs() * fn_log::call(p->expr_lhs()));
+    }
+  };
+};
+
+// sqrt(b^2) = b for b >= 0.
+struct sqrt_of_square {
+  static constexpr std::string_view name = "sqrt(b^2) = b, b >= 0";
+  template <typename Traits> struct rule {
+    using facts = needs<fact_nonnegative>;
+    using holder = typename Traits::expr_holder_t;
+    static std::optional<rule_match<holder>> match(holder const &e) {
+      auto const *p = as<typename Traits::pow_type>(e);
+      if (!p || Traits::try_numeric(p->expr_rhs()) != scalar_number{2})
+        return std::nullopt;
+      return folds_to(p->expr_lhs(), p->expr_lhs());
+    }
+  };
+};
+
+// sqrt(exp(x)) = exp(x/2).
+struct sqrt_of_exp {
+  static constexpr std::string_view name = "sqrt(exp(x)) = exp(x/2)";
+  template <typename Traits>
+  requires has_function<Traits, fn_exp>
+  struct rule {
+    using facts = needs<>;
+    using holder = typename Traits::expr_holder_t;
+    static std::optional<rule_match<holder>> match(holder const &e) {
+      auto const *ex = as<function_node<Traits, fn_exp>>(e);
+      if (!ex)
+        return std::nullopt;
+      return folds_to(fn_exp::call(ex->expr() *
+                                   Traits::make_constant(scalar_number{1, 2})));
+    }
+  };
+};
+
+// |x| = x for x >= 0 and |x| = -x for x <= 0.
+template <typename Fact, int Sign> struct abs_of_signed {
+  static constexpr std::string_view name =
+      Sign > 0 ? "|x| = x, x >= 0" : "|x| = -x, x <= 0";
+  template <typename Traits> struct rule {
+    using facts = needs<Fact>;
+    using holder = typename Traits::expr_holder_t;
+    static std::optional<rule_match<holder>> match(holder const &e) {
+      return folds_to(e, Sign > 0 ? e : -e);
+    }
+  };
+};
+
+// sign(x) = Sign for an x of that sign; x is dropped, so it must be defined.
+template <typename Fact, int Sign> struct sign_of_signed {
+  static constexpr std::string_view name =
+      Sign > 0 ? "sign(x) = 1, x > 0" : "sign(x) = -1, x < 0";
+  template <typename Traits> struct rule {
+    using facts = needs<Fact, fact_defined>;
+    using holder = typename Traits::expr_holder_t;
+    static std::optional<rule_match<holder>> match(holder const &e) {
+      return folds_to(e, Sign > 0 ? Traits::one() : -Traits::one());
+    }
+  };
+};
+
+// |c·x| = |c|·|x| and sign(c·x) = sign(c)·sign(x) for a number c.
+template <typename Fn> struct scaled_argument {
+  static constexpr std::string_view name = "f(c*x) = f(c)*f(x)";
+  template <typename Traits> struct rule {
+    using facts = needs<>;
+    using holder = typename Traits::expr_holder_t;
+    static std::optional<rule_match<holder>> match(holder const &e) {
+      auto split = split_coefficient<Traits>(e);
+      if (!split)
+        return std::nullopt;
+      auto const &[c, x] = *split;
+      bool const negative = numeric_less(c, scalar_number{0});
+      auto const factor = std::is_same_v<Fn, fn_abs>
+                              ? (negative ? -c : c)
+                              : scalar_number{negative ? -1 : 1};
+      return folds_to(Traits::make_constant(factor) * Fn::call(x));
+    }
+  };
+};
+
+// sign(b^n) = sign(b)^n for an integer n.
+struct sign_of_power {
+  static constexpr std::string_view name = "sign(b^n) = sign(b)^n";
+  template <typename Traits> struct rule {
+    using facts = needs<>;
+    using holder = typename Traits::expr_holder_t;
+    static std::optional<rule_match<holder>> match(holder const &e) {
+      auto const *p = as<typename Traits::pow_type>(e);
+      if (!p || !integer_exponent<Traits>(p->expr_rhs()))
+        return std::nullopt;
+      return folds_to(pow(fn_sign::call(p->expr_lhs()), p->expr_rhs()));
+    }
+  };
+};
+
+// |b|^n = b^n for an even n, and b^(n-1)·|b| for an odd n >= 3.
+struct abs_power {
+  static constexpr std::string_view name = "pow(|b|, n), integer n";
+  template <typename Traits>
+  requires has_function<Traits, fn_abs>
+  struct rule {
+    using facts = needs<>;
+    using holder = typename Traits::expr_holder_t;
+    static std::optional<rule_match<holder>> match(holder const &b,
+                                                   holder const &n) {
+      auto const *a = as<function_node<Traits, fn_abs>>(b);
+      auto const k = integer_exponent<Traits>(n);
+      if (!a || !k)
+        return std::nullopt;
+      if (*k % 2 == 0)
+        return folds_to(pow(a->expr(), n));
+      if (*k < 3)
+        return std::nullopt;
+      return folds_to(
+          pow(a->expr(), Traits::make_constant(scalar_number{*k - 1})) * b);
+    }
+  };
+};
+
+// sign(b)^n = sign(b) for an odd n >= 3, and sign(b)^2 for an even n >= 4.
+struct sign_power {
+  static constexpr std::string_view name = "pow(sign(b), n), integer n";
+  template <typename Traits>
+  requires has_function<Traits, fn_sign>
+  struct rule {
+    using facts = needs<>;
+    using holder = typename Traits::expr_holder_t;
+    static std::optional<rule_match<holder>> match(holder const &b,
+                                                   holder const &n) {
+      auto const k = integer_exponent<Traits>(n);
+      if (!is_same<function_node<Traits, fn_sign>>(b) || !k || *k < 3)
+        return std::nullopt;
+      if (*k % 2 != 0)
+        return folds_to(b);
+      return folds_to(pow(b, Traits::make_constant(scalar_number{2})));
+    }
+  };
+};
+
+// An indicator (a value of 0 or 1) to a positive number n is itself.
+struct indicator_power {
+  static constexpr std::string_view name = "pow(indicator, n), n > 0";
+  template <typename Traits>
+  requires requires(typename Traits::expr_holder_t const &e) {
+    { Traits::indicator(e) } -> std::same_as<bool>;
+  }
+  struct rule {
+    using facts = needs<>;
+    using holder = typename Traits::expr_holder_t;
+    static std::optional<rule_match<holder>> match(holder const &b,
+                                                   holder const &n) {
+      auto const v = Traits::try_numeric(n);
+      if (!v || !numeric_less(scalar_number{0}, *v) || !Traits::indicator(b))
+        return std::nullopt;
+      return folds_to(b);
+    }
+  };
+};
+
+// sign(b)·|b| = b. A product rule also names the factor that f pairs with,
+// so the product looks it up instead of scanning its factors.
+struct sign_times_abs {
+  static constexpr std::string_view name = "sign(b)*|b| = b";
+  template <typename Traits>
+  requires has_function<Traits, fn_abs> && has_function<Traits, fn_sign>
+  struct rule {
+    using facts = needs<>;
+    using holder = typename Traits::expr_holder_t;
+    using abs_type = function_node<Traits, fn_abs>;
+    using sign_type = function_node<Traits, fn_sign>;
+
+    static std::optional<holder> partner(holder const &f) {
+      if (auto const *s = as<sign_type>(f))
+        return make_expression<abs_type>(s->expr());
+      if (auto const *a = as<abs_type>(f))
+        return make_expression<sign_type>(a->expr());
+      return std::nullopt;
+    }
+    static std::optional<rule_match<holder>> match(holder const &f,
+                                                   holder const &g) {
+      auto const *s = as<sign_type>(f) ? as<sign_type>(f) : as<sign_type>(g);
+      auto const *a = as<abs_type>(f) ? as<abs_type>(f) : as<abs_type>(g);
+      if (!s || !a || s->expr() != a->expr())
+        return std::nullopt;
+      return folds_to(s->expr());
+    }
+  };
+};
+
+// ── The rule list of each function, in the order they are tried. ─────────
+
+template <typename... Entries> struct rule_list {};
+
+template <typename Fn> struct function_rules;
+
+template <> struct function_rules<fn_exp> {
+  using type = rule_list<value_at_zero<1>, inverse_of<fn_log>>;
+};
+template <> struct function_rules<fn_log> {
+  using type =
+      rule_list<value_at_one<0>, inverse_of<fn_exp>, log_of_sqrt, log_of_power>;
+};
+template <> struct function_rules<fn_sqrt> {
+  using type =
+      rule_list<value_at_zero<0>, value_at_one<1>, sqrt_of_square, sqrt_of_exp>;
+};
+template <> struct function_rules<fn_sin> {
+  using type =
+      rule_list<value_at_zero<0>, inverse_of<fn_asin>, parity<fn_sin, -1>>;
+};
+template <> struct function_rules<fn_cos> {
+  using type =
+      rule_list<value_at_zero<1>, inverse_of<fn_acos>, parity<fn_cos, 1>>;
+};
+template <> struct function_rules<fn_tan> {
+  using type =
+      rule_list<value_at_zero<0>, inverse_of<fn_atan>, parity<fn_tan, -1>>;
+};
+template <> struct function_rules<fn_asin> {
+  using type = rule_list<value_at_zero<0>, parity<fn_asin, -1>>;
+};
+template <> struct function_rules<fn_acos> {
+  using type = rule_list<value_at_one<0>>;
+};
+template <> struct function_rules<fn_atan> {
+  using type = rule_list<value_at_zero<0>, parity<fn_atan, -1>>;
+};
+template <> struct function_rules<fn_abs> {
+  using type = rule_list<abs_of_signed<fact_nonnegative, 1>,
+                         abs_of_signed<fact_nonpositive, -1>, parity<fn_abs, 1>,
+                         scaled_argument<fn_abs>>;
+};
+template <> struct function_rules<fn_sign> {
+  using type = rule_list<value_at_zero<0>, sign_of_signed<fact_positive, 1>,
+                         sign_of_signed<fact_negative, -1>, parity<fn_sign, -1>,
+                         scaled_argument<fn_sign>, sign_of_power>;
+};
+template <> struct function_rules<fn_pow> {
+  using type = rule_list<abs_power, sign_power, indicator_power>;
+};
+template <> struct function_rules<fn_product> {
+  using type = rule_list<sign_times_abs>;
+};
+
+using all_functions =
+    rule_list<fn_exp, fn_log, fn_sqrt, fn_sin, fn_cos, fn_tan, fn_asin, fn_acos,
+              fn_atan, fn_abs, fn_sign, fn_pow, fn_product>;
+
+// Whether an entry has a rule in the domain of Traits.
+template <typename Entry, typename Traits>
+concept rule_applies = requires { typename Entry::template rule<Traits>; };
+
+template <typename Entry, typename Traits>
+using rule_of = typename Entry::template rule<Traits>;
+
+// The first rule of Fn that fires on args.
+template <typename Traits, typename Fn, typename... Args>
+std::optional<typename Traits::expr_holder_t>
+apply_function_rules(Args const &...args) {
+  using holder = typename Traits::expr_holder_t;
+  auto const fire = [&]<typename Entry>() -> std::optional<holder> {
+    if constexpr (rule_applies<Entry, Traits>)
+      return apply_rule<rule_of<Entry, Traits>, Traits>(args...);
+    else
+      return std::nullopt;
+  };
+  return [&]<typename... Entries>(rule_list<Entries...>) {
+    std::optional<holder> r;
+    [[maybe_unused]] bool const fired =
+        ((r = fire.template operator()<Entries>()).has_value() || ...);
+    return r;
+  }(typename function_rules<Fn>::type{});
+}
+
+// One rule of one function in one domain, for the coverage table.
+struct rule_coverage {
+  std::string_view function;
+  std::string_view rule;
+  bool has_function;
+  bool applies;
+};
+
+template <typename Traits, typename Fn, typename... Entries>
+void add_rule_coverage(std::vector<rule_coverage> &rows,
+                       rule_list<Entries...>) {
+  (rows.push_back({Fn::name, Entries::name, has_function<Traits, Fn>,
+                   rule_applies<Entries, Traits>}),
+   ...);
+}
+
+template <typename Traits, typename... Fns>
+void add_function_coverage(std::vector<rule_coverage> &rows,
+                           rule_list<Fns...>) {
+  (add_rule_coverage<Traits, Fns>(rows, typename function_rules<Fns>::type{}),
+   ...);
+}
+
+// The table of every rule of every function in the domain of Traits.
+template <typename Traits> std::vector<rule_coverage> function_rule_coverage() {
+  std::vector<rule_coverage> rows;
+  add_function_coverage<Traits>(rows, all_functions{});
+  return rows;
+}
+
+} // namespace numsim::cas::detail
+
+#endif // NUMSIM_CAS_CORE_SIMPLIFIER_FUNCTION_RULES_H
