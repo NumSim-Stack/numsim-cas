@@ -183,6 +183,20 @@ static bool try_fold_numeric_pow(tensor_to_scalar_mul &mul,
   return false;
 }
 
+// The stored factor child combines with: an equal one or, for a wrapped
+// scalar, the wrapped scalar of mul, so that a product holds one,
+// w(s)*w(t) = w(s*t), whichever bracketing brought them in.
+static auto combining_factor(tensor_to_scalar_mul const &mul,
+                             mul_base::expr_holder_t const &child) {
+  auto const &map = mul.symbol_map();
+  auto const pos = map.find(child);
+  if (pos != map.end() || !is_same<tensor_to_scalar_scalar_wrapper>(child))
+    return pos;
+  return std::ranges::find_if(map, [](auto const &factor) {
+    return is_same<tensor_to_scalar_scalar_wrapper>(factor.second);
+  });
+}
+
 // Push child into mul, combining with existing entry if possible.
 static void push_or_combine(tensor_to_scalar_mul &mul,
                             mul_base::expr_holder_t const &child) {
@@ -193,7 +207,7 @@ static void push_or_combine(tensor_to_scalar_mul &mul,
   // then threw on duplicate insertion (review on #354/#346).
   auto entry = child;
   while (true) {
-    auto pos = mul.symbol_map().find(entry);
+    auto pos = combining_factor(mul, entry);
     if (pos == mul.symbol_map().end())
       break;
     auto combined = pos->second * entry;
@@ -374,6 +388,37 @@ holder_t multiply(holder_t lhs, holder_t rhs) {
   auto &_lhs{lhs.template get<tensor_to_scalar_visitable_t>()};
   mul_base visitor(std::move(lhs), std::move(rhs));
   return product_normal_form(_lhs.accept(visitor));
+}
+
+std::pair<expression_holder<scalar_expression>, holder_t>
+scalar_factor(holder_t const &e) {
+  if (auto const *n = detail::as<tensor_to_scalar_negative>(e);
+      n && !t2s_traits::try_numeric(e)) {
+    auto [s, rest] = scalar_factor(n->expr());
+    return {s.is_valid() ? -s : scalar_traits::make_constant(-1),
+            std::move(rest)};
+  }
+  auto const *mul = detail::as<tensor_to_scalar_mul>(e);
+  if (!mul ||
+      (mul->coeff().is_valid() && !t2s_traits::try_numeric(mul->coeff())))
+    return {{}, e};
+  auto const wrapped =
+      std::ranges::find_if(mul->symbol_map(), [](auto const &f) {
+        return is_same<tensor_to_scalar_scalar_wrapper>(f.second);
+      });
+  bool const has_wrapped = wrapped != mul->symbol_map().end();
+  if (!mul->coeff().is_valid() && !has_wrapped)
+    return {{}, e};
+  auto s = scalar_traits::make_constant(
+      get_coefficient<t2s_traits>(*mul, scalar_number{1}));
+  auto rest{make_expression<tensor_to_scalar_mul>(*mul)};
+  auto &terms{rest.template get<tensor_to_scalar_mul>()};
+  terms.set_coeff({});
+  if (has_wrapped) {
+    s = s * wrapped->second.get<tensor_to_scalar_scalar_wrapper>().expr();
+    terms.erase_term(wrapped->first);
+  }
+  return {s, collapse_unit_product(std::move(rest))};
 }
 
 } // namespace simplifier

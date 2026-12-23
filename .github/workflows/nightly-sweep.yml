@@ -1,0 +1,34 @@
+name: Nightly value sweep
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *"
+
+permissions:
+  contents: read
+
+# Adds 20 further seeds per night, a new block each run; on those only failures
+# outside the known gaps count. On the fixed seed a gap below its budget fails
+# here, not on pull requests: this job holds the ratchet.
+jobs:
+  sweep:
+    # Not on forks, where nobody reads the result.
+    if: github.repository == 'NumSim-Stack/numsim-cas'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@v4
+    - name: Configure CMake
+      run: >
+        cmake -B build
+        -DCMAKE_CXX_COMPILER=g++-14
+        -DCMAKE_C_COMPILER=gcc-14
+        -DCMAKE_BUILD_TYPE=Release
+        -S .
+    - name: Build
+      run: cmake --build build --target numsim_cas_sweep_test --parallel 4
+    - name: Sweep
+      run: |
+        base=$(( 1000 + ${{ github.run_number }} * 20 ))
+        echo "seed base $base: reproduce with --sweep-extra-seeds=20 --sweep-seed-base=$base --sweep-strict-budgets"
+        ./build/tests/numsim_cas_sweep_test --sweep-extra-seeds=20 --sweep-seed-base=$base --sweep-strict-budgets
