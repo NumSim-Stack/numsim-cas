@@ -45,7 +45,7 @@ public:
   tensor_to_scalar_divided_difference(
       tensor_to_scalar_divided_difference &&e) noexcept
       : base(std::move(static_cast<base &&>(e))), m_kind(e.m_kind),
-        m_indices(std::move(e.m_indices)) {}
+        m_indices(detail::take_unless_operand(e, e.m_indices)) {}
   tensor_to_scalar_divided_difference() = delete;
   ~tensor_to_scalar_divided_difference() override = default;
   const tensor_to_scalar_divided_difference &
