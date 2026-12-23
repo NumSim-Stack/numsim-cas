@@ -541,6 +541,11 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
   auto const at_first_point = [](r const &recipe, double observed) {
     return failure{recipe, "", 0, {observed}};
   };
+  // tan(atan(-1)) is -1, not its neighbour, and pow(-1, inf) is 1.
+  r const minus_one{"tan", {r{"atan", {r{"-1", {}}}}}};
+  EXPECT_EQ(widening_gap_of(at_first_point(
+                {"pow", {minus_one, r{"pow", {zero, r{"k-1", {}}}}}}, 1)),
+            "#684");
   // A sign read off an infinity is a crossing, not a sign rule.
   EXPECT_EQ(widening_gap_of(at_first_point(
                 {"sign", {r{"div", {r{"2", {}}, real_zero}}}}, 1)),
@@ -585,6 +590,8 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
       at_first_point({"div", {x, r{"mul", {power, power}}}}, 0)));
   EXPECT_FALSE(
       w.merged_powers()(at_first_point({"mul", {power, r{"pow", {x, n}}}}, 0)));
+  EXPECT_TRUE(w.merged_powers()(at_first_point(
+      {"mul", {r{"mul", {power, x}}, r{"mul", {two, power}}}}, 0)));
 }
 
 // How many of the widenings that an added rule causes, on the first

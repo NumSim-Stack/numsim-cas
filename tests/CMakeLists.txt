@@ -47,6 +47,19 @@ add_numsim_cas_test(numsim_cas_sweep_test
 target_compile_definitions(numsim_cas_sweep_test
     PRIVATE $<$<CONFIG:Debug>:NUMSIM_CAS_SWEEP_DIVISOR=5>)
 
+# Replaces the global operator new to count allocations, so it has its own
+# executable. A Windows DLL allocates through its own operator new, which
+# the replacement does not reach.
+if(NOT (WIN32 AND BUILD_SHARED_LIBS))
+  add_numsim_cas_test(numsim_cas_complexity_test ComplexityTest.cpp)
+  numsim_target_warnings(numsim_cas_complexity_test WERROR)
+  if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(numsim_cas_complexity_test PRIVATE -Wuninitialized -Werror=uninitialized -pedantic)
+  elseif(CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
+    target_compile_options(numsim_cas_complexity_test PRIVATE /WX /bigobj /Zc:preprocessor)
+  endif()
+endif()
+
 # Lets the umbrella-header coverage test walk the shipped headers.
 target_compile_definitions(numsim_cas_test
     PRIVATE NUMSIM_CAS_INCLUDE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../include")
@@ -98,6 +111,17 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
                              PRIVATE NUMSIM_CAS_PROBE_CONTROL)
   set_tests_properties(DeprecatedScalarAssume.deprecated_assume_probe
                        PROPERTIES WILL_FAIL TRUE)
+endif()
+
+# A sanitizer build must stop on undefined behaviour: the canary overflows a
+# signed int and has to fail with a UBSan report.
+if(NUMSIM_CAS_SANITIZERS)
+  add_executable(numsim_cas_sanitizer_canary SanitizerCanary.cpp)
+  target_link_libraries(numsim_cas_sanitizer_canary PRIVATE NumSim_CAS)
+  add_test(NAME SanitizerCanary.SignedOverflowStops
+           COMMAND ${CMAKE_COMMAND}
+                   -DCANARY=$<TARGET_FILE:numsim_cas_sanitizer_canary>
+                   -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckSanitizerCanary.cmake)
 endif()
 
 # Package install smoke test (PR #84): verifies that a downstream consumer

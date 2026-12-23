@@ -116,10 +116,8 @@ tag_invoke(mul_fn, [[maybe_unused]] L &&lhs, [[maybe_unused]] R &&rhs) {
   // #260 — snapshot sign tags before forwarding (visitor may move L/R).
   const auto lhs_tags = positivity::read(lhs);
   const auto rhs_tags = positivity::read(rhs);
-  auto &_lhs{lhs.template get<tensor_to_scalar_visitable_t>()};
-  tensor_to_scalar_detail::simplifier::mul_base visitor(std::forward<L>(lhs),
-                                                        std::forward<R>(rhs));
-  auto result = _lhs.accept(visitor);
+  auto result = tensor_to_scalar_detail::simplifier::multiply(
+      std::forward<L>(lhs), std::forward<R>(rhs));
   positivity::propagate_mul(lhs_tags, rhs_tags, result);
   return result;
 }

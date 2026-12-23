@@ -181,6 +181,12 @@ algorithm pattern as the scalar domain.
 | `tensor_to_scalar_pow` | Combine powers |
 | (other) | Default: create new mul node |
 
+Every product then has one form, as in the scalar domain: a negated operand
+is taken outside (`a*(-b) = -(a*b)`), a wrapped scalar gives its number to the
+coefficient (`w(2*x)*tr(A) = 2*w(x)*tr(A)`), a negative coefficient is a
+negation of the product with a positive one (`(-1)*tr(A) = -tr(A)`), and a
+product of wrapped scalars alone is one wrapped scalar.
+
 ### Pow Simplifier
 
 | LHS Type | Key Simplification |
@@ -228,12 +234,12 @@ Converts T2S expressions to readable strings:
 - Double contraction: `A:B`
 - Fourth-order contraction: `A::B`
 - General inner product: `dot(A, {1,2}, B, {1,2})`
-- Scalar-like detection for consistent ordering in products.
+- Terms and factors in the printed term order (`docs/core.md`).
 
 ```cpp
 auto X = make_expression<tensor>("X", 3, 2);
 std::cout << trace(X);        // "tr(X)"
-std::cout << trace(X) + det(X); // "det(X)+tr(X)"
+std::cout << trace(X) + det(X); // "tr(X)+det(X)"
 ```
 
 ### Evaluator (`tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h`)

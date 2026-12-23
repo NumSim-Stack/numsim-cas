@@ -3,6 +3,7 @@
 
 #include "shadow_evaluator.h"
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -25,6 +26,18 @@ public:
     m_functions[op] = std::move(f);
   }
 
+  // outer(inner(a)) is a wherever inner(a) is finite; rounding would give
+  // a neighbour of a, which matters next to a jump.
+  void inverts(std::string const &outer, std::string const &inner) {
+    m_inverse_pairs.emplace_back(outer, inner);
+  }
+
+  [[nodiscard]] bool is_inverse_pair(std::string const &outer,
+                                     std::string const &inner) const {
+    return std::ranges::find(m_inverse_pairs, std::pair{outer, inner}) !=
+           m_inverse_pairs.end();
+  }
+
   [[nodiscard]] function const *find(std::string const &op) const {
     auto const it = m_functions.find(op);
     return it == m_functions.end() ? nullptr : &it->second;
@@ -32,6 +45,7 @@ public:
 
 private:
   std::map<std::string, function> m_functions;
+  std::vector<std::pair<std::string, std::string>> m_inverse_pairs;
 };
 
 // A recipe in plain IEEE arithmetic, as evaluating an unsimplified
@@ -56,6 +70,9 @@ public:
       if (sizes.back() == 1)
         scalars.push_back(args.back().front());
     }
+    if (scalars.size() == 1 && std::isfinite(scalars.front()) &&
+        m_plain.is_inverse_pair(recipe.op, recipe.args[0].op))
+      return interpret(recipe.args[0].args[0]);
     if (auto const *f = m_plain.find(recipe.op);
         f && scalars.size() == args.size())
       return {(*f)(scalars)};

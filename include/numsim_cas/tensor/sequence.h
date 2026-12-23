@@ -74,7 +74,7 @@ private:
   std::vector<index_t> m_data;
 };
 
-inline void hash_combine(std::size_t &seed, const sequence &value) {
+inline void hash_combine(hash_t &seed, const sequence &value) {
   for (const auto &c : value.indices()) {
     hash_combine(seed, c);
   }

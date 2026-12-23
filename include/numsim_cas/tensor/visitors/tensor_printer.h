@@ -40,7 +40,9 @@ public:
    *
    * @param out The output stream to which expressions will be printed.
    */
-  explicit tensor_printer(StreamType &out) : base(out) {}
+  explicit tensor_printer(StreamType &out,
+                          print_order const &order = default_print_order())
+      : base(out, order) {}
 
   // Disable copy and move operations
   tensor_printer(tensor_printer const &) = delete;
@@ -126,18 +128,14 @@ public:
     const auto parent_precedence{m_parent_precedence};
 
     begin(precedence, parent_precedence);
-    const auto values{visitable.symbol_map() | std::views::values};
-    std::map<expr_t, expr_t> sorted_map;
-    std::for_each(std::begin(values), std::end(values),
-                  [&](auto &expr) { sorted_map[expr] = expr; });
-
     bool first{false};
     if (visitable.coeff().is_valid()) {
       apply(visitable.coeff(), precedence);
       first = true;
     }
 
-    for (auto &child : sorted_map | std::views::values) {
+    for (auto &child :
+         this->ordered_terms(visitable.symbol_map() | std::views::values)) {
       if (first && !is_same<tensor_negative>(child)) {
         m_out << "+";
       }
@@ -200,7 +198,7 @@ public:
   // tensor_to_scalar_with_tensor_mul above).
   void operator()(tensor_if_then_else_t2s const &v) override {
     m_out << "if_then_else(";
-    m_out << v.expr_cond();
+    print(m_out, v.expr_cond(), m_order);
     m_out << ",";
     apply(v.expr_then(), Precedence::None);
     m_out << ",";
@@ -402,7 +400,7 @@ public:
     begin(precedence, parent_precedence);
 
     using scalar_expr_t = expression_holder<scalar_expression>;
-    scalar_printer<StreamType> sp(m_out);
+    scalar_printer<StreamType> sp(m_out, m_order);
 
     // Special case: tensor * pow(base, -exp)  ->  tensor / pow(base, exp)
     if (auto pow_e = is_same_r<scalar_pow>(visitable.expr_lhs())) {
@@ -463,18 +461,17 @@ public:
 
   // The denominator of a product of negative powers only, in print order;
   // empty for anything else.
-  static std::vector<fraction_entry<expression_holder<scalar_expression>>>
-  reciprocal_factors(expression_holder<scalar_expression> const &s) {
+  std::vector<fraction_entry<expression_holder<scalar_expression>>>
+  reciprocal_factors(expression_holder<scalar_expression> const &s) const {
     auto const mul = is_same_r<scalar_mul>(s);
     if (!mul || mul->get().coeff().is_valid())
       return {};
     auto [num, denom] =
         partition_mul_fractions<domain_traits<scalar_expression>>(
-            mul->get().symbol_map());
+            this->ordered_factors(mul->get().symbol_map() |
+                                  std::views::values));
     if (!num.empty())
       return {};
-    std::ranges::sort(denom, detail::scalar_pretty_printer{},
-                      [](auto const &e) -> auto const & { return e.base; });
     return denom;
   }
 
@@ -518,7 +515,7 @@ public:
     const auto parent_precedence{m_parent_precedence};
 
     begin(precedence, parent_precedence);
-    m_out << visitable.expr_rhs();
+    print(m_out, visitable.expr_rhs(), m_order);
     m_out << "*";
     apply(visitable.expr_lhs(), precedence);
     end(precedence, parent_precedence);
@@ -575,10 +572,11 @@ public:
 private:
   auto apply(expression_holder<scalar_expression> const &expr,
              [[maybe_unused]] Precedence parent_precedence = Precedence::None) {
-    scalar_printer<StreamType> printer(m_out);
+    scalar_printer<StreamType> printer(m_out, m_order);
     printer.apply(expr, parent_precedence);
   }
 
+  using base::m_order;
   using base::m_out; ///< The output stream used for printing.
   Precedence m_parent_precedence;
 };

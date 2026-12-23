@@ -8,7 +8,7 @@ template <typename Stream>
 void tensor_to_scalar_latex_printer<Stream>::apply(
     expression_holder<tensor_expression> const &expr,
     Precedence parent_precedence) {
-  tensor_latex_printer<Stream> p(m_out, m_config);
+  tensor_latex_printer<Stream> p(m_out, m_config, m_order);
   p.apply(expr, parent_precedence);
 }
 
@@ -16,7 +16,7 @@ template <typename Stream>
 void tensor_to_scalar_latex_printer<Stream>::apply(
     expression_holder<scalar_expression> const &expr,
     Precedence parent_precedence) {
-  scalar_latex_printer<Stream> p(m_out, m_config);
+  scalar_latex_printer<Stream> p(m_out, m_config, m_order);
   p.apply(expr, parent_precedence);
 }
 
