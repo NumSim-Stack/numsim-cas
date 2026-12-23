@@ -37,6 +37,19 @@ add_numsim_cas_test(numsim_cas_fuzz_test
 
 add_numsim_cas_test(numsim_cas_library_constant_test LibraryConstantTest.cpp)
 
+# Replaces the global operator new to count allocations, so it has its own
+# executable. A Windows DLL allocates through its own operator new, which
+# the replacement does not reach.
+if(NOT (WIN32 AND BUILD_SHARED_LIBS))
+  add_numsim_cas_test(numsim_cas_complexity_test ComplexityTest.cpp)
+  numsim_target_warnings(numsim_cas_complexity_test WERROR)
+  if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(numsim_cas_complexity_test PRIVATE -Wuninitialized -Werror=uninitialized -pedantic)
+  elseif(CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
+    target_compile_options(numsim_cas_complexity_test PRIVATE /WX /bigobj /Zc:preprocessor)
+  endif()
+endif()
+
 # Lets the umbrella-header coverage test walk the shipped headers.
 target_compile_definitions(numsim_cas_test
     PRIVATE NUMSIM_CAS_INCLUDE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../include")
