@@ -67,6 +67,8 @@ public:
 template <typename Base, typename... Types> class visitable : public Base {
 public:
   using return_type = expression_holder<Base>;
+  using expr_holder_t = expression_holder<Base>;
+  using node_interface_t = visitable;
 
   using Base::Base;
   template <typename... Args>
@@ -80,6 +82,17 @@ public:
   // NOTE: visitor_return now needs ReturnT explicitly
   virtual return_type
   accept(visitor_return<return_type, Types...> &v) const = 0;
+
+  // T for a scaled term c*T, which a sum pairs with T; null for every other
+  // node.
+  [[nodiscard]] virtual expr_holder_t const *scaled_term_core() const noexcept {
+    return nullptr;
+  }
+
+  // u for a negation -(u); null for every other node.
+  [[nodiscard]] virtual expr_holder_t const *negated_term() const noexcept {
+    return nullptr;
+  }
 };
 
 template <typename Base, typename Derived, typename... Types>
@@ -87,6 +100,7 @@ class visitable_impl : public visitable<Base, Types...> {
 public:
   using return_type = typename visitable<Base, Types...>::return_type;
   using expr_holder_t = expression_holder<Base>;
+  using concrete_node_t = Derived;
 
   template <typename... Args>
   visitable_impl(Args &&...args)
