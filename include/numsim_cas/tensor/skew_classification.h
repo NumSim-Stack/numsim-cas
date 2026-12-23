@@ -113,6 +113,15 @@ contains_skew_factor(expression_holder<tensor_expression> const &e) {
   return false;
 }
 
+// A rank-2 tensor in odd dimensions with a provably skew factor is singular,
+// as det(-Aᵀ) = (-1)^n det(A). inv rejects it; the derivative of det treats
+// its determinant as identically 0 instead of building that inverse.
+[[nodiscard]] inline bool
+is_provably_singular(expression_holder<tensor_expression> const &e) {
+  return e.is_valid() && e.get().rank() == 2 && e.get().dim() % 2 != 0 &&
+         contains_skew_factor(e);
+}
+
 } // namespace numsim::cas
 
 #endif // NUMSIM_CAS_TENSOR_SKEW_CLASSIFICATION_H

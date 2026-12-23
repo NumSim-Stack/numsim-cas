@@ -1,0 +1,205 @@
+#ifndef PROJECTEDPRODUCTDIFFTEST_H
+#define PROJECTEDPRODUCTDIFFTEST_H
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <random>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <numsim_cas/core/diff.h>
+#include <numsim_cas/numsim_cas.h>
+#include <numsim_cas/tensor/visitors/tensor_evaluator.h>
+#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
+
+namespace numsim::cas {
+
+namespace projected_product_test {
+
+using tensor_t = expression_holder<tensor_expression>;
+using t2s_t = expression_holder<tensor_to_scalar_expression>;
+
+// The projections and tensor-to-scalar functions the products are built from.
+inline std::vector<std::pair<std::string, std::function<tensor_t(tensor_t)>>>
+projections() {
+  return {{"A", [](tensor_t a) { return a; }},
+          {"sym", [](tensor_t a) { return sym(a); }},
+          {"skew", [](tensor_t a) { return skew(a); }},
+          {"dev", [](tensor_t a) { return dev(a); }},
+          {"vol", [](tensor_t a) { return vol(a); }},
+          {"trans", [](tensor_t a) { return trans(a); }}};
+}
+
+inline std::vector<std::pair<std::string, std::function<t2s_t(tensor_t)>>>
+functions() {
+  return {{"det", [](tensor_t a) { return det(a); }},
+          {"trace", [](tensor_t a) { return trace(a); }},
+          {"norm", [](tensor_t a) { return norm(a); }}};
+}
+
+// A non-symmetric point with nonzero symmetric, skew, deviatoric and
+// volumetric parts, away from the kink of norm.
+template <std::size_t Dim> tmech::tensor<double, Dim, 2> point();
+template <> inline tmech::tensor<double, 2, 2> point<2>() {
+  return {1.3, 0.4, -0.7, 2.1};
+}
+template <> inline tmech::tensor<double, 3, 2> point<3>() {
+  return {1.3, 0.4, -0.7, 0.2, 2.1, 0.5, 0.9, -0.3, 1.7};
+}
+
+// diff(e, A) at the point against a central difference of e; an empty
+// string if they agree, otherwise what went wrong. For a skew variable the
+// point and the perturbations are projected onto the skew tensors.
+template <std::size_t Dim>
+std::string check_derivative(t2s_t const &e, tensor_t const &A,
+                             bool skew_variable = false) {
+  auto const project = [skew_variable](tmech::tensor<double, Dim, 2> const &x) {
+    return skew_variable ? tmech::tensor<double, Dim, 2>(tmech::skew(x)) : x;
+  };
+  auto const at = project(point<Dim>());
+  auto data = std::make_shared<tensor_data<double, Dim, 2>>(at);
+  try {
+    auto const d = diff(e, A);
+    tensor_evaluator<double> ev;
+    ev.set(A, data);
+    auto const symbolic = ev.apply(d);
+    tensor_to_scalar_evaluator<double> t2s;
+    t2s.set(A, data);
+    auto const numeric = tmech::num_diff_central(
+        [&](auto const &x) {
+          data->data() = project(x);
+          return t2s.apply(e);
+        },
+        at);
+    auto const &s =
+        static_cast<tensor_data<double, Dim, 2> const &>(*symbolic).data();
+    double err = 0;
+    for (std::size_t i = 0; i < Dim * Dim; ++i) {
+      double const scale = std::max(1.0, std::abs(numeric.raw_data()[i]));
+      err = std::max(err,
+                     std::abs(s.raw_data()[i] - numeric.raw_data()[i]) / scale);
+    }
+    if (!(err < 1e-6))
+      return "derivative differs from the central difference by " +
+             std::to_string(err);
+    return {};
+  } catch (std::exception const &ex) {
+    return std::string("throws: ") + ex.what();
+  }
+}
+
+// Random products of two or three factors f(P(A)), from a fixed seed. The
+// raw mt19937 sequence is portable; std distributions are not, hence `%`.
+template <std::size_t Dim> void check_random_products(std::size_t count) {
+  auto const A = make_expression<tensor>("A", Dim, 2);
+  auto const P = projections();
+  auto const F = functions();
+  std::mt19937 gen(634);
+  std::size_t checked = 0;
+  std::size_t singular = 0; // products with a det(skew(A)) factor
+  for (std::size_t n = 0; n < count; ++n) {
+    std::size_t const factors = 2 + gen() % 2;
+    t2s_t e;
+    std::string name;
+    for (std::size_t k = 0; k < factors; ++k) {
+      auto const &[pn, p] = P[gen() % P.size()];
+      auto const &[fn, f] = F[gen() % F.size()];
+      auto factor = f(p(A));
+      e = e.is_valid() ? e * factor : factor;
+      name += (k ? " * " : "") + fn + "(" + pn + "(A))";
+      singular += fn == "det" && pn == "skew" ? 1 : 0;
+    }
+    auto const failure = check_derivative<Dim>(e, A);
+    EXPECT_TRUE(failure.empty())
+        << "dim " << Dim << ": " << name << ": " << failure;
+    ++checked;
+  }
+  EXPECT_EQ(checked, count);
+  EXPECT_GT(singular, 0u);
+}
+
+} // namespace projected_product_test
+
+// det(skew(A)) is 0 in 3D, so the derivative of det(skew(A)) * B is 0. It
+// used to throw: the derivative of det built inv(trans(skew(A))), which the
+// inv factory rejects as singular.
+TEST(ProjectedProductDiff, DeterminantOfSkewTimesTensorHasZeroDerivative) {
+  auto const A = make_expression<tensor>("A", 3, 2);
+  auto const B = make_expression<tensor>("B", 3, 2);
+  auto const e = det(skew(A)) * B;
+  expression_holder<tensor_expression> d;
+  ASSERT_NO_THROW(d = diff(e, A));
+  ASSERT_EQ(d.get().rank(), 4u);
+
+  auto const at = projected_product_test::point<3>();
+  auto A_data = std::make_shared<tensor_data<double, 3, 2>>(at);
+  auto B_data =
+      std::make_shared<tensor_data<double, 3, 2>>(tmech::tensor<double, 3, 2>{
+          0.5, -1.2, 0.3, 2.0, 0.1, -0.4, 0.7, 0.6, 1.1});
+  tensor_evaluator<double> ev;
+  ev.set(A, A_data);
+  ev.set(B, B_data);
+  auto const symbolic = ev.apply(d);
+  auto const numeric = tmech::num_diff_central<tmech::sequence<1, 2, 3, 4>>(
+      [&](auto const &x) {
+        A_data->data() = x;
+        auto const value = ev.apply(e);
+        return tmech::tensor<double, 3, 2>(
+            static_cast<tensor_data<double, 3, 2> const &>(*value).data());
+      },
+      at);
+  auto const &s =
+      static_cast<tensor_data<double, 3, 4> const &>(*symbolic).data();
+  for (std::size_t i = 0; i < 81; ++i) {
+    EXPECT_EQ(s.raw_data()[i], 0.0) << "entry " << i;
+    EXPECT_NEAR(numeric.raw_data()[i], 0.0, 1e-8) << "entry " << i;
+  }
+}
+
+// Every det of a provably singular operand differentiates to 0, also with
+// respect to a scalar; in 2D det(skew(A)) = a^2 keeps its derivative.
+TEST(ProjectedProductDiff, DeterminantOfASkewFactorHasZeroDerivative) {
+  auto const A = make_expression<tensor>("A", 3, 2);
+  auto const B = make_expression<tensor>("B", 3, 2);
+  auto W = make_expression<tensor>("W", 3, 2);
+  W.assumption(Skew{});
+  auto const x = make_expression<scalar>("x");
+  for (auto e : {det(sym(A) * skew(A)) * norm(A), det(-skew(A)) * trace(A),
+                 det(trans(A) - A)}) {
+    SCOPED_TRACE(to_string(e));
+    EXPECT_EQ(projected_product_test::check_derivative<3>(e, A), "");
+  }
+  EXPECT_EQ(
+      projected_product_test::check_derivative<3>(det(W) * norm(W), W, true),
+      "");
+  auto const s = det(skew(A + x * B));
+  expression_holder<tensor_to_scalar_expression> ds;
+  ASSERT_NO_THROW(ds = diff(s, x));
+  auto data = std::make_shared<tensor_data<double, 3, 2>>(
+      projected_product_test::point<3>());
+  tensor_to_scalar_evaluator<double> ev;
+  ev.set(A, data);
+  ev.set(B, data);
+  ev.set_scalar(x, 0.5);
+  EXPECT_EQ(ev.apply(ds), 0.0) << to_string(ds);
+
+  auto const A2 = make_expression<tensor>("A", 2, 2);
+  EXPECT_EQ(projected_product_test::check_derivative<2>(det(skew(A2)), A2), "");
+}
+
+// Property: diff of random products of tensor-to-scalar functions of
+// projected tensors does not throw and agrees with a central difference.
+TEST(ProjectedProductDiff, RandomProductsAgreeWithCentralDifferences) {
+  projected_product_test::check_random_products<2>(60);
+  projected_product_test::check_random_products<3>(60);
+}
+
+} // namespace numsim::cas
+
+#endif // PROJECTEDPRODUCTDIFFTEST_H

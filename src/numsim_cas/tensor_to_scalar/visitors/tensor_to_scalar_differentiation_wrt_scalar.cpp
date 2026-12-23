@@ -8,6 +8,7 @@
 #include <numsim_cas/scalar/scalar_diff.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/scalar/scalar_std.h>
+#include <numsim_cas/tensor/skew_classification.h>
 #include <numsim_cas/tensor/tensor_diff.h>
 #include <numsim_cas/tensor/tensor_functions.h>
 #include <numsim_cas/tensor/tensor_operators.h>
@@ -267,6 +268,10 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
   if (!dA.is_valid() || is_same<tensor_zero>(dA)) {
     return;
   }
+  // det of a provably singular A is 0 wherever A's facts hold, so its
+  // derivative is 0; inv(trans(A)) would be rejected by the inv factory
+  if (is_provably_singular(visitable.expr()))
+    return;
   auto invAT = inv(trans(visitable.expr()));
   auto contracted = dot_product(invAT, sequence{1, 2}, dA, sequence{1, 2});
   m_result = m_expr * std::move(contracted);
