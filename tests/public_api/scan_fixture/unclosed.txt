@@ -1,0 +1,11 @@
+// A short detail block gets no closing comment from clang-format; the scan
+// must stop rather than cut through to the next block's close and hide is_b.
+namespace numsim::cas {
+namespace detail {
+inline bool is_a(int);
+}
+inline bool is_b(int);
+namespace detail {
+int z;
+} // namespace detail
+} // namespace numsim::cas

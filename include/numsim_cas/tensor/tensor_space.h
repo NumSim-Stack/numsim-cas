@@ -1,7 +1,9 @@
 #ifndef TENSOR_SPACE_H
 #define TENSOR_SPACE_H
 
+#include <numsim_cas/core/core_fwd.h>
 #include <optional>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -77,6 +79,22 @@ struct tensor_space {
                PartialTraceTag>
       trace;
 };
+
+namespace detail {
+// Each tag's name, for messages and the API manifest.
+NUMSIM_CAS_TAG_NAME(General)
+NUMSIM_CAS_TAG_NAME(Symmetric)
+NUMSIM_CAS_TAG_NAME(Skew)
+NUMSIM_CAS_TAG_NAME(Young)
+NUMSIM_CAS_TAG_NAME(Minor)
+NUMSIM_CAS_TAG_NAME(Major)
+NUMSIM_CAS_TAG_NAME(MinorMajor)
+NUMSIM_CAS_TAG_NAME(AnyTraceTag)
+NUMSIM_CAS_TAG_NAME(VolumetricTag)
+NUMSIM_CAS_TAG_NAME(DeviatoricTag)
+NUMSIM_CAS_TAG_NAME(HarmonicTag)
+NUMSIM_CAS_TAG_NAME(PartialTraceTag)
+} // namespace detail
 
 // Accumulate compatible constraints without forgetting an earlier assertion.
 // A missing result means this representation cannot express their refinement.

@@ -177,4 +177,16 @@ public:
 
 } // namespace numsim::cas::parser
 
+// The parser's error classes with their bases, as NUMSIM_CAS_ERROR_LIST.
+#define NUMSIM_CAS_PARSER_ERROR_LIST(X)                                        \
+  X(parse_error, cas_error)                                                    \
+  X(lexical_error, parse_error)                                                \
+  X(syntax_error, parse_error)                                                 \
+  X(unknown_symbol_error, parse_error)                                         \
+  X(unknown_function_error, parse_error)                                       \
+  X(arity_error, parse_error)                                                  \
+  X(type_mismatch_error, parse_error)                                          \
+  X(redeclaration_error, parse_error)                                          \
+  X(type_collision_error, parse_error)
+
 #endif // NUMSIM_CAS_PARSER_PARSE_ERROR_H

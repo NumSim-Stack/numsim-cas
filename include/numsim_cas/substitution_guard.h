@@ -46,13 +46,13 @@ template <class Expr> numeric_assumption_manager inferred_facts(Expr const &e) {
   }
 }
 
-inline char const *
+inline std::string
 tensor_algebra_assumption_name(tensor_algebra_assumption const &a) {
-  static_assert(std::variant_size_v<tensor_algebra_assumption> == 5);
-  static constexpr char const *names[] = {
-      "orthogonal", "positive_definite", "positive_semidefinite",
-      "proper_rotation", "improper_rotation"};
-  return names[a.index()];
+  return std::visit(
+      [](auto const &tag) {
+        return std::string(tag_name<std::remove_cvref_t<decltype(tag)>>::value);
+      },
+      a);
 }
 
 } // namespace detail
