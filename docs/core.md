@@ -238,30 +238,35 @@ first rule that tells them apart:
 1. **Numbers first**, and two numbers by value; an exact number before an equal
    double (`2` before `2.0`).
 2. **Degree**, smallest first. A term's sign and numeric coefficient are set
-   aside (`-3*x*y` has the degree of `x*y`); so is the scalar factor of `s*A`
-   and the tensor-to-scalar factor of `tr(B)*A`. Numbers and constant atoms have
-   degree 0: tensor-to-scalar wrappers of scalars and the constant tensors `0`,
-   `I`, `eps` and the projectors. A sum has the largest degree of its terms, a
+   aside (`-3*x*y` has the degree of `x*y`); so is the scalar factor of `s*A`,
+   the tensor-to-scalar factor of `tr(B)*A`, and the scalar parts of a
+   tensor-to-scalar product (`x*tr(A)` sorts as `tr(A)`). Numbers and constant
+   atoms have degree 0: tensor-to-scalar wrappers of scalars and the constant
+   tensors `0`, `I`, `eps` and the projectors. A sum has the largest degree of its terms, a
    product the sum of its factors', `pow(b, k)` with a number `k` the degree of
    `b` times `k`, and any other node degree 1.
 3. **Node id**, smallest first: the fixed id of the node type (see "Node ids and
    hashes"), for example `scalar` 0, `scalar_mul` 5, `scalar_sin` 8,
    `scalar_pow` 14 in the scalar domain.
-4. **Name** of a symbol or named expression, byte-wise as `unsigned char`, so
+4. **Name** of a symbol or named expression, or the function of an isotropic
+   tensor function (`exp`, `log`, `sqrt`), byte-wise as `unsigned char`, so
    `A` < `B` < `a` < `b` and a UTF-8 name such as `α` sorts after all ASCII
    names.
-5. **Payload**: the value of a constant, then dimension, rank, index and the
-   index sequences of the node.
+5. **Payload**: the value of a constant, then dimension, rank, the rank and
+   space a projector acts on, index and the index sequences of the node.
 6. **Operands**, from the first: the operands of a commutative node in this
    order, its coefficient first; other nodes in argument order. A shorter list
    of otherwise equal operands comes first.
-7. The coefficient that rule 2 set aside: none before one, then by this order.
+7. The factors that rule 2 set aside, one by one in this order; none before
+   some.
 8. The sign: positive before negative.
+9. The printed text, byte-wise, for operands that are not equal but tie on all
+   rules above. It guards against a node field the rules do not read.
 
 The factors of a product compare first by their base (`b` for `pow(b, k)`,
 else the factor itself) and then as a whole, so `pow(x,2)*y*z` and
 `x*pow(y,3)*z`; the denominator of a printed fraction keeps that order.
-Operands equal under all rules keep their stored order. The order reads no
+Equal operands keep their stored order. The order reads no
 hash, so the output is the same on every platform and for every node list, and
 renaming a symbol moves only the terms whose comparison reaches rule 4 for that
 symbol:

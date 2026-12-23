@@ -133,7 +133,7 @@ TEST(TermOrder, TensorToScalarTermsFollowTheOrder) {
   auto [x] = make_scalar_variable("x");
   EXPECT_EQ(to_string(det(B) + trace(A)), "tr(A)+det(B)");
   EXPECT_EQ(to_string(norm(A) * trace(A)), "tr(A)*norm(A)");
-  EXPECT_EQ(to_string(det(A) + x * trace(A)), "det(A)+x*tr(A)");
+  EXPECT_EQ(to_string(det(A) + x * trace(A)), "x*tr(A)+det(A)");
 }
 
 // The order reads no hash: this corpus prints the same bytes on every
@@ -172,6 +172,28 @@ TEST(TermOrder, SortMatchesLess) {
   });
   order.sort_factors(terms);
   EXPECT_EQ(terms, factors);
+}
+
+// Nodes that differ only in a field other than a name (a projector's space,
+// an isotropic function) keep their order when the symbols are renamed.
+TEST(TermOrder, RenamingKeepsProjectorsAndFunctions) {
+  auto [G, K, mu, kappa] = make_scalar_variable("G", "K", "mu", "kappa");
+  EXPECT_EQ(to_string(2 * G * P_devi(3) + 3 * K * P_vol(3)), "");
+  EXPECT_EQ(to_string(2 * mu * P_devi(3) + 3 * kappa * P_vol(3)), "");
+  auto [A, Z] =
+      make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"Z", std::size_t{3}, std::size_t{2}});
+  EXPECT_EQ(to_string(exp(A) + log(A)), "exp(A)+log(A)");
+  EXPECT_EQ(to_string(exp(Z) + log(Z)), "exp(Z)+log(Z)");
+  EXPECT_EQ(to_string(log(A) + sqrt(A) + exp(A)), "exp(A)+log(A)+sqrt(A)");
+}
+
+// Degrees of a product sum in a fixed order, so double exponents compare
+// alike whatever the stored order of the factors.
+TEST(TermOrder, DoubleDegreesSumInAFixedOrder) {
+  auto [x, y, z, w] = make_scalar_variable("x", "y", "z", "w");
+  auto const t = pow(x, 0.1) * pow(y, 0.2) * pow(z, 0.3);
+  EXPECT_EQ(to_string(t + pow(w, 0.6)), to_string(pow(w, 0.6) + t));
 }
 
 } // namespace numsim::cas

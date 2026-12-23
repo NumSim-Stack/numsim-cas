@@ -65,6 +65,9 @@ public:
 /// it is the same on every platform and for every node list.
 class structural_term_order final : public print_order {
 public:
+  using print_order::less_factor;
+  using print_order::sort_factors;
+
   [[nodiscard]] bool
   less(expression_holder<scalar_expression> const &lhs,
        expression_holder<scalar_expression> const &rhs) const override;
