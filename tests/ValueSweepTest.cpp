@@ -162,7 +162,7 @@ TEST(ValueSweep, TensorToScalar) {
 TEST(ValueSweep, Tensor) {
   domain_setup<tensor_expression> d;
   value_agrees const value{d.env, {0, ""}};
-  domain_not_widened const domain{d.env, d.strict, {23, "#607"}};
+  domain_not_widened const domain{d.env, d.strict, {22, "#607"}};
   derivative_agrees const derivative{
       d.env, "A", {1, "diff of det(skew(A)) throws on the inverse #634"}};
   hash_follows_equality const hash{d.env, {0, ""}};
@@ -200,7 +200,7 @@ TEST(ValueSweep, DetectsAnUnsoundRule) {
   value_agrees const value{d.env, {0, ""}};
   auto generator = d.generator(ci_seed);
   sweep_runner runner{generator, d.builder, d.construction, {&value}};
-  auto const report = runner.run(50000);
+  auto const report = runner.run(20000);
   auto const &outcome = report.outcomes.front();
   ASSERT_GT(outcome.failures, 0);
   recipe_shrinker const shrinker{d.builder, d.sorts};

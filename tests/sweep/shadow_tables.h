@@ -83,8 +83,10 @@ inline components product(components const &a, components const &b) {
 
 inline shadow_value inverse(components const &a) {
   double const d = det(a);
+  // Not "undefined": the library's evaluator asserts on a singular matrix,
+  // so such a point must not be evaluated at all.
   if (d == 0)
-    return shadow_value::undefined();
+    return shadow_value::unreliable();
   components const cof = {a[4] * a[8] - a[5] * a[7], a[2] * a[7] - a[1] * a[8],
                           a[1] * a[5] - a[2] * a[4], a[5] * a[6] - a[3] * a[8],
                           a[0] * a[8] - a[2] * a[6], a[2] * a[3] - a[0] * a[5],
