@@ -110,6 +110,9 @@ public:
   void operator()(scalar_sinh const &v) override { unary(op::sinh, v.expr()); }
   void operator()(scalar_cosh const &v) override { unary(op::cosh, v.expr()); }
   void operator()(scalar_tanh const &v) override { unary(op::tanh, v.expr()); }
+  void operator()(scalar_asinh const &v) override {
+    unary(op::asinh, v.expr());
+  }
   void operator()(scalar_sign const &v) override { unary(op::sign, v.expr()); }
   void operator()(scalar_abs const &v) override { unary(op::abs, v.expr()); }
 
@@ -264,6 +267,10 @@ void run(scalar_program::instruction const &in, double *w, std::size_t stride,
     for (std::size_t i = 0; i < m; ++i)
       d[i] = std::tanh(a[i]);
     break;
+  case op::asinh:
+    for (std::size_t i = 0; i < m; ++i)
+      d[i] = std::asinh(a[i]);
+    break;
   case op::sign:
     for (std::size_t i = 0; i < m; ++i)
       d[i] = kernel.sign(a[i]);
@@ -343,6 +350,7 @@ constexpr int operand_count(scalar_program::op code) noexcept {
   case op::sinh:
   case op::cosh:
   case op::tanh:
+  case op::asinh:
   case op::sign:
   case op::abs:
     return 1;

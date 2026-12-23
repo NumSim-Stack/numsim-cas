@@ -5,6 +5,8 @@
 #include <numsim_cas/core/diff.h>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/core/product_rule.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
+#include <numsim_cas/core/zero_base_power_rule.h>
 #include <numsim_cas/eigen_decomposition.h>
 #include <numsim_cas/scalar/scalar_diff.h>
 #include <numsim_cas/scalar/scalar_operators.h>
@@ -121,6 +123,7 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
 // pow(g, h): general case d(g^h) = g^(h-1) * (h*dg + dh*log(g)*g).
 // When h is constant w.r.t. s (most common case), collapses to
 //   d(g^h) = h * g^(h-1) * dg.
+// A numeric zero base gives dh * 0^h / h, undefined at h <= 0 (no log(0)).
 void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     tensor_to_scalar_pow const &visitable) {
   auto const &g = visitable.expr_lhs();
@@ -141,6 +144,10 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     // Constant exponent: h * g^(h-1) * dg
     auto g_pow = pow(g, h - one);
     m_result = h * g_pow * std::move(dg);
+  } else if (dg_is_zero &&
+             detail::is_zero_number<domain_traits<tensor_to_scalar_expression>>(
+                 g)) {
+    m_result = detail::zero_base_power_derivative(g, h, std::move(dh));
   } else {
     // General: g^(h-1) * (h*dg + dh*log(g)*g)
     auto g_pow = pow(g, h - one);
@@ -189,6 +196,20 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
   auto two = wrap_scalar(make_expression<scalar_constant>(2));
   auto inv_2sqrt = pow(two * m_expr, -wrap_scalar(get_scalar_one()));
   m_result = std::move(dg) * inv_2sqrt;
+}
+
+// asinh(g): d(asinh(g))/ds = dg/ds / sqrt(g^2 + 1); the factor is 0 above
+// sqrt(DBL_MAX), where g^2 overflows.
+void tensor_to_scalar_differentiation_wrt_scalar::operator()(
+    tensor_to_scalar_asinh const &visitable) {
+  auto dg = diff(visitable.expr(), m_arg);
+  if (!dg.is_valid() || is_same<tensor_to_scalar_zero>(dg)) {
+    return;
+  }
+  auto root =
+      sqrt(pow(visitable.expr(), 2) + make_expression<tensor_to_scalar_one>());
+  m_result =
+      std::move(dg) * pow(std::move(root), -wrap_scalar(get_scalar_one()));
 }
 
 // trace(A): d(trace(A))/ds = trace(dA/ds)

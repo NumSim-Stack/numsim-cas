@@ -9,6 +9,7 @@
 #include <numsim_cas/scalar/scalar_abs.h>
 #include <numsim_cas/scalar/scalar_acos.h>
 #include <numsim_cas/scalar/scalar_asin.h>
+#include <numsim_cas/scalar/scalar_asinh.h>
 #include <numsim_cas/scalar/scalar_assume.h>
 #include <numsim_cas/scalar/scalar_atan.h>
 #include <numsim_cas/scalar/scalar_binary_simplify_fwd.h>
@@ -483,11 +484,9 @@ template <scalar_expr_holder E> [[nodiscard]] auto tanh(E const &e) {
   return holder{make_expression<scalar_tanh>(e)};
 }
 
-template <scalar_expr_holder E> [[nodiscard]] auto asinh(E const &e) {
-  if (auto r = scalar_rules::try_value_at_zero(e, 0))
-    return *r;
-  expression_holder<scalar_expression> one = get_scalar_one();
-  return log(e + sqrt(pow(e, 2) + std::move(one)));
+// A node, not log(x + sqrt(x^2 + 1)): that sum cancels for x < 0.
+template <scalar_expr_holder E> [[nodiscard]] auto asinh(E &&e) {
+  return scalar_rules::make_function<detail::fn_asinh>(std::forward<E>(e));
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto acosh(E const &e) {

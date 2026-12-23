@@ -356,4 +356,19 @@ limit_result limit_algebra::apply_exp(limit_result a) {
   }
 }
 
+// asinh is odd and increasing; it keeps the sign and grows like log at ±inf.
+limit_result limit_algebra::apply_asinh(limit_result a) {
+  switch (a.dir) {
+  case dir::zero:
+  case dir::finite_positive:
+  case dir::finite_negative:
+    return {a.dir};
+  case dir::pos_infinity:
+  case dir::neg_infinity:
+    return {a.dir, {gtype::logarithmic, 1.0}};
+  default:
+    return a;
+  }
+}
+
 } // namespace numsim::cas

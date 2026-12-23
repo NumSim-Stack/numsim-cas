@@ -127,6 +127,8 @@ constexpr inline void
 add_insert_signed(n_ary_tree<Derived> &tree,
                   expression_holder<typename Derived::expr_t> entry,
                   IsZero &&is_zero) {
+  static_assert(n_ary_tree<Derived>::pairs_like_terms,
+                "a sum type must set is_sum_node_v");
   // a sum (x - (-(y+z)) inserts y+z) adds its coefficient and each term;
   // pushed whole it would nest
   if (is_same<n_ary_tree<Derived>>(entry)) {
@@ -204,6 +206,8 @@ template <typename Derived, typename IsZero>
 constexpr inline void merge_add(n_ary_tree<Derived> const &lhs,
                                 n_ary_tree<Derived> const &rhs,
                                 n_ary_tree<Derived> &result, IsZero &&is_zero) {
+  static_assert(n_ary_tree<Derived>::pairs_like_terms,
+                "a sum type must set is_sum_node_v");
   using expr_t = typename Derived::expr_t;
 
   if (lhs.coeff().is_valid() && rhs.coeff().is_valid()) {

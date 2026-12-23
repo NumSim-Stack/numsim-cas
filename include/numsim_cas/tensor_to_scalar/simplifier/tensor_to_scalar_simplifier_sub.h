@@ -165,6 +165,11 @@ struct sub_base final : public tensor_to_scalar_visitor_return_expr_t {
   expr_holder_t m_rhs;
 };
 
+// lhs - rhs in normal form.
+[[nodiscard]] expression_holder<tensor_to_scalar_expression>
+subtract(expression_holder<tensor_to_scalar_expression> lhs,
+         expression_holder<tensor_to_scalar_expression> rhs);
+
 } // namespace simplifier
 } // namespace tensor_to_scalar_detail
 } // namespace numsim::cas

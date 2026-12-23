@@ -39,8 +39,12 @@ inline std::set<std::string> excluded_headers() {
       "tensor/simplifier/tensor_projector_simplifier.h",
       // Shared internal product normalization used by implementation files.
       "core/simplifier/simplifier_product.h",
+      // Shared split of wrapped numbers, used by the t2s sum and product forms.
+      "core/simplifier/wrapped_number.h",
       // Product rule shared by the differentiation implementation files.
       "core/product_rule.h",
+      // Rule for d(0^h) shared by the differentiation implementation files.
+      "core/zero_base_power_rule.h",
   };
 }
 

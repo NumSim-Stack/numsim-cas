@@ -432,6 +432,10 @@ void scalar_assumption_propagator::operator()(scalar_tanh const &v) {
   m_result = odd_increasing(apply(v.expr()));
 }
 
+void scalar_assumption_propagator::operator()(scalar_asinh const &v) {
+  m_result = odd_increasing(apply(v.expr()));
+}
+
 void scalar_assumption_propagator::operator()(
     [[maybe_unused]] scalar_cosh const &v) {
   apply(v.expr());
@@ -856,6 +860,10 @@ public:
   }
 
   void operator()(scalar_tanh const &v) override {
+    m_result = odd_increasing(ensure_assumptions(v.expr()));
+  }
+
+  void operator()(scalar_asinh const &v) override {
     m_result = odd_increasing(ensure_assumptions(v.expr()));
   }
 
