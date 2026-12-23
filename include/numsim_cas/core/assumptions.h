@@ -78,6 +78,15 @@ using tensor_algebra_assumption =
     std::variant<orthogonal, positive_definite, positive_semidefinite,
                  proper_rotation, improper_rotation>;
 
+namespace detail {
+// The name of each tensor algebra fact, in variant order.
+inline constexpr std::string_view tensor_algebra_assumption_names[] = {
+    "orthogonal", "positive_definite", "positive_semidefinite",
+    "proper_rotation", "improper_rotation"};
+static_assert(std::size(tensor_algebra_assumption_names) ==
+              std::variant_size_v<tensor_algebra_assumption>);
+} // namespace detail
+
 // // A unified “assumption” sum type for tensor space
 // using tensor_space =
 //     std::variant<symmetric, skewsymmetric, volumetric, deviatoric, unkown>;

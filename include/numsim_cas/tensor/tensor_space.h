@@ -1,7 +1,9 @@
 #ifndef TENSOR_SPACE_H
 #define TENSOR_SPACE_H
 
+#include <iterator>
 #include <optional>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -77,6 +79,19 @@ struct tensor_space {
                PartialTraceTag>
       trace;
 };
+
+namespace detail {
+// The name of each space tag, in the order of tensor_space's variants.
+inline constexpr std::string_view tensor_space_perm_names[] = {
+    "General", "Symmetric", "Skew", "Young", "Minor", "Major", "MinorMajor"};
+inline constexpr std::string_view tensor_space_trace_names[] = {
+    "AnyTraceTag", "VolumetricTag", "DeviatoricTag", "HarmonicTag",
+    "PartialTraceTag"};
+static_assert(std::size(tensor_space_perm_names) ==
+              std::variant_size_v<decltype(tensor_space::perm)>);
+static_assert(std::size(tensor_space_trace_names) ==
+              std::variant_size_v<decltype(tensor_space::trace)>);
+} // namespace detail
 
 // Accumulate compatible constraints without forgetting an earlier assertion.
 // A missing result means this representation cannot express their refinement.

@@ -87,6 +87,23 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
                        PROPERTIES WILL_FAIL TRUE)
 endif()
 
+# Public API manifest (#615): the dump tool lists the API from the
+# library's own lists; the test fails when docs/public_api.json or
+# docs/public-api.md is stale. It needs the parser's function registry.
+if(NUMSIM_CAS_BUILD_PARSER)
+  add_executable(numsim_cas_public_api_dump public_api/public_api_dump.cpp)
+  target_link_libraries(numsim_cas_public_api_dump PRIVATE NumSim_CAS
+                        NumSim_CAS::Parser)
+  set(NUMSIM_CAS_PUBLIC_API_FILES ${CMAKE_CURRENT_SOURCE_DIR}/../docs/public_api.json
+                                  ${CMAKE_CURRENT_SOURCE_DIR}/../docs/public-api.md)
+  add_test(NAME PublicApi.ManifestIsCurrent
+           COMMAND numsim_cas_public_api_dump --check
+                   ${NUMSIM_CAS_PUBLIC_API_FILES})
+  add_custom_target(update_public_api
+    COMMAND numsim_cas_public_api_dump --write ${NUMSIM_CAS_PUBLIC_API_FILES}
+    COMMENT "Regenerating docs/public_api.json and docs/public-api.md")
+endif()
+
 # Package install smoke test (PR #84): verifies that a downstream consumer
 # can find_package(NumSim_CAS) from the install tree. Pure CMake test
 # (no C++ compilation step). Gated on NUMSIM_CAS_ENABLE_PACKAGE_SMOKE_TEST
