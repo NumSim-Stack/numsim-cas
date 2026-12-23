@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -145,7 +146,61 @@ bool zero_is_not_read_back(failure const &f) {
          has(f.detail, "unexpected trailing input");
 }
 
-bool nested_power(failure const &f) { return has(f.detail, "pow(pow("); }
+// The print of the built expression and of what was read back from it.
+struct round_trip {
+  std::string built, read;
+
+  static std::optional<round_trip> of(failure const &f) {
+    static const std::string between = " is read back as ";
+    auto const line = f.detail.substr(0, f.detail.find('\n'));
+    auto const at = line.find(between);
+    if (at == std::string::npos)
+      return std::nullopt;
+    return round_trip{line.substr(0, at), line.substr(at + between.size())};
+  }
+};
+
+// The same characters on both sides: only the order of terms or factors
+// differs.
+bool reordered_only(failure const &f) {
+  auto trip = round_trip::of(f);
+  if (!trip)
+    return false;
+  std::ranges::sort(trip->built);
+  std::ranges::sort(trip->read);
+  return trip->built == trip->read;
+}
+
+bool nested_power(failure const &f) {
+  return has(f.detail, "pow(pow(") && !reordered_only(f);
+}
+
+// How often a symbol stands in a print; function names and the exponent
+// letter of a number are none.
+long symbol_count(std::string const &text) {
+  auto const is_word = [](char c) {
+    return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+  };
+  long count = 0;
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    if (std::isalpha(static_cast<unsigned char>(text[i])) == 0 ||
+        (i > 0 && (is_word(text[i - 1]) || text[i - 1] == '.')))
+      continue;
+    auto end = i;
+    while (end < text.size() && is_word(text[end]))
+      ++end;
+    count += (end < text.size() && text[end] == '(') ? 0 : 1;
+    i = end;
+  }
+  return count;
+}
+
+// Reading back collected like terms that the built expression holds apart:
+// x-2*x-y is read back as -(x+y).
+bool like_terms_apart(failure const &f) {
+  auto const trip = round_trip::of(f);
+  return trip && symbol_count(trip->read) < symbol_count(trip->built);
+}
 
 // A double base under a rational exponent, which prints like an integer
 // one and is read back as such.
@@ -178,13 +233,15 @@ void add_form_gaps(budget_table &t) {
     long p649, p662, p647, p661, p554, e649, e662, e647, e661, e500, e554;
     // Double bases under rational exponents (print).
     long p_power;
+    // Like terms held apart, by print and by ==.
+    long p603, e603;
   };
-  for (auto const &c :
-       {counts{sorts::scalar, 0, 30, 0, 0, 50, 132, 19, 0, 0, 26, 42, 135, 3,
-               0},
-        counts{sorts::t2s, 20, 121, 0, 162, 2, 12, 68, 0, 162, 2, 7, 70, 85, 2},
-        counts{sorts::tensor, 0, 566, 1627, 407, 0, 3, 13, 1627, 407, 0, 1, 5,
-               13, 0}}) {
+  for (auto const &c : {counts{sorts::scalar, 0, 30, 0, 0, 50, 132, 16, 0, 0,
+                               26, 42, 135, 3, 0, 4, 2},
+                        counts{sorts::t2s, 0, 58, 0, 162, 2, 9, 39, 0, 162, 1,
+                               7, 49, 70, 1, 3, 3},
+                        counts{sorts::tensor, 0, 564, 1627, 407, 0, 3, 3, 1627,
+                               407, 0, 1, 5, 3, 0, 14, 14}}) {
     // No entry where nothing is known: a failure there is not allowed on
     // any seed.
     for (auto const *form : {"order_independent", "grouping_independent"})
@@ -199,12 +256,16 @@ void add_form_gaps(budget_table &t) {
     t.allow(c.domain, print, {"#647", nested_power, c.p647});
     t.allow(c.domain, print, {"#661", zero_base_or_divisor, c.p661});
     t.allow(c.domain, print, {"#500", double_base_power, c.p_power});
+    // Terms of a sum (#603) or, in the t2s domain, factors of a product.
+    auto const *apart = c.domain == sorts::t2s ? "#664" : "#603";
+    t.allow(c.domain, print, {apart, like_terms_apart, c.p603});
     t.allow(c.domain, print, {"#554", any, c.p554});
     t.allow(c.domain, equal, {"#649", parser_reads_no_tensor_product, c.e649});
     t.allow(c.domain, equal, {"#662", zero_is_not_read_back, c.e662});
     t.allow(c.domain, equal, {"#500", has_double_leaf, c.e500});
     t.allow(c.domain, equal, {"#647", nested_power, c.e647});
     t.allow(c.domain, equal, {"#661", zero_base_or_divisor, c.e661});
+    t.allow(c.domain, equal, {apart, like_terms_apart, c.e603});
     t.allow(c.domain, equal, {"#554", any, c.e554});
   }
 }
@@ -280,7 +341,7 @@ void expect_within_budgets(sweep_report const &report,
                   << o.checked->name() << " | "
                   << (gap == gaps.end() ? "none" : gap->issue) << " | "
                   << f.recipe.to_string() << " | " << reduced.recipe.to_string()
-                  << "\n";
+                  << " | " << f.detail.substr(0, f.detail.find('\n')) << "\n";
     }
     auto const where = domain + ": " + o.checked->name();
     auto const *shown_by = reduce ? nullptr : o.checked;
