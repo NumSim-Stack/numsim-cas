@@ -65,9 +65,11 @@ template <class Expression> struct domain_setup {
 // Set from the command line. --sweep-extra-seeds=N sweeps N further seeds
 // after --sweep-seed-base=B (the nightly run), --sweep-examples=N shows more
 // failing recipes per class, --sweep-trace prints every recipe before it is
-// built, to find the one that crashes.
+// built, to find the one that crashes, --sweep-strict-budgets makes a gap
+// below its budget a failure.
 struct sweep_options {
   bool trace = false;
+  bool strict_budgets = false;
   long extra_seeds = 0;
   std::uint64_t seed_base = ci_seed;
   std::size_t shown_examples = 3;
@@ -183,9 +185,9 @@ std::string describe(std::vector<failure> const &failures,
 }
 
 // Each failure goes to the first known gap that explains it. A gap may hold
-// at most its budget, a failure without a gap is not allowed, and on the
-// full fixed-seed sweep a gap below its budget fails too, so the budget is
-// lowered. On other seeds (fixed_seed == false) only failures without a gap
+// at most its budget and a failure without a gap is not allowed. On the
+// full fixed-seed sweep a gap below its budget is reported, so the budget
+// is lowered. On other seeds (fixed_seed == false) only failures without a gap
 // count.
 void expect_within_budgets(sweep_report const &report,
                            std::string const &domain,
@@ -216,10 +218,16 @@ void expect_within_budgets(sweep_report const &report,
       EXPECT_LE(count, gaps[g].allowed)
           << where << " (" << gaps[g].issue << "), reduced examples:\n"
           << describe(explained[g], shrinker, o.checked);
-      if (divisor == 1) {
-        EXPECT_GE(count, gaps[g].allowed) << where << " (" << gaps[g].issue
-                                          << "): lower the budget to " << count;
-      }
+      if (divisor != 1 || count >= gaps[g].allowed)
+        continue;
+      // Below the budget: the nightly holds the ratchet, a pull request
+      // only says so, so parallel fixes need not re-record each other.
+      auto const notice = where + " (" + gaps[g].issue +
+                          "): lower the budget to " + std::to_string(count);
+      if (options().strict_budgets)
+        ADD_FAILURE() << notice;
+      else
+        std::cout << "[ sweep    ] " << notice << "\n";
     }
   }
 }
@@ -414,6 +422,8 @@ int main(int argc, char *argv[]) {
     std::string const arg = argv[i];
     if (arg == "--sweep-trace")
       options.trace = true;
+    else if (arg == "--sweep-strict-budgets")
+      options.strict_budgets = true;
     else if (auto const v = value(arg, "--sweep-extra-seeds="); !v.empty())
       options.extra_seeds = std::stol(v);
     else if (auto const b = value(arg, "--sweep-seed-base="); !b.empty())
