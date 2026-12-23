@@ -23,10 +23,10 @@ using inv_of_inv =
 struct compose_negative_powers {
   using facts = detail::needs<detail::fact_invertible>;
 
-  static std::optional<detail::rule_guard<traits>>
+  static std::optional<detail::rule_guard<holder>>
   match(holder const &base, std::int64_t inner, std::int64_t outer) {
     if (inner < 0 && outer < 0)
-      return detail::rule_guard<traits>{{{base}}};
+      return detail::rule_guard<holder>{{{base}}};
     return std::nullopt;
   }
 };
@@ -36,10 +36,10 @@ struct compose_negative_powers {
 struct merge_negative_power {
   using facts = detail::needs<detail::fact_invertible>;
 
-  static std::optional<detail::rule_guard<traits>>
+  static std::optional<detail::rule_guard<holder>>
   match(holder const &base, std::int64_t lhs, std::int64_t rhs) {
     if ((lhs < 0 || rhs < 0) && lhs + rhs >= 0)
-      return detail::rule_guard<traits>{{{base}}};
+      return detail::rule_guard<holder>{{{base}}};
     return std::nullopt;
   }
 };

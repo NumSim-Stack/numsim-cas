@@ -33,7 +33,7 @@ tensor_pow_mul::dispatch([[maybe_unused]] tensor const &rhs) {
   if (m_lhs_node.expr_lhs() == m_rhs &&
       exponents_add(m_rhs, try_int_constant(m_lhs_node.expr_rhs()), 1)) {
     const auto rhs_expr{m_lhs_node.expr_rhs() + get_scalar_one()};
-    return make_expression<tensor_pow>(m_lhs_node.expr_lhs(), rhs_expr);
+    return pow(m_lhs_node.expr_lhs(), rhs_expr);
   }
   return get_default();
 }
@@ -45,7 +45,7 @@ tensor_pow_mul::dispatch([[maybe_unused]] tensor_pow const &rhs) {
       exponents_add(rhs.expr_lhs(), try_int_constant(m_lhs_node.expr_rhs()),
                     try_int_constant(rhs.expr_rhs()))) {
     const auto rhs_expr{m_lhs_node.expr_rhs() + rhs.expr_rhs()};
-    return make_expression<tensor_pow>(m_lhs_node.expr_lhs(), rhs_expr);
+    return pow(m_lhs_node.expr_lhs(), rhs_expr);
   }
   return get_default();
 }

@@ -72,11 +72,11 @@ template <typename Traits> struct compose_negative_powers {
   using facts = needs<fact_nonzero>;
   using holder = typename Traits::expr_holder_t;
 
-  static std::optional<rule_guard<Traits>>
+  static std::optional<rule_guard<holder>>
   match(holder const &base, holder const &inner_exp, holder const &outer_exp) {
     if (may_be_negative<Traits>(inner_exp) &&
         may_be_negative<Traits>(outer_exp))
-      return rule_guard<Traits>{{{base}}};
+      return rule_guard<holder>{{{base}}};
     return std::nullopt;
   }
 };
@@ -85,12 +85,12 @@ template <typename Traits> struct compose_negative_powers {
 // numbers no longer hold. x/x -> 1 is the case a+b = 0.
 template <typename Traits> struct merge_negative_power {
   using facts = needs<fact_nonzero>;
+  using holder = typename Traits::expr_holder_t;
 
-  static std::optional<rule_guard<Traits>>
-  match(typename Traits::expr_holder_t const &base, bool negative_exponent,
-        bool numbers_hold_pole) {
+  static std::optional<rule_guard<holder>>
+  match(holder const &base, bool negative_exponent, bool numbers_hold_pole) {
     if (negative_exponent && !numbers_hold_pole)
-      return rule_guard<Traits>{{{base}}};
+      return rule_guard<holder>{{{base}}};
     return std::nullopt;
   }
 };

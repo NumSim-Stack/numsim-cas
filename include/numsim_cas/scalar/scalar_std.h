@@ -289,14 +289,13 @@ inline comp_reduce flip_fold(comp_reduce r) {
 // Both operands are dropped, so both must have a value everywhere:
 // heaviside(sqrt(x)) is undefined for x < 0, 1 is not.
 template <typename Op> struct comparison_fold {
-  using traits = domain_traits<scalar_expression>;
   using holder = expression_holder<scalar_expression>;
   using facts = detail::needs<detail::fact_defined>;
 
-  static std::optional<detail::rule_match<traits>>
+  static std::optional<detail::rule_match<holder>>
   match(holder const &lhs, holder const &rhs, Op const &op) {
     auto const fold = [&](bool holds) {
-      return detail::rule_match<traits>{
+      return detail::rule_match<holder>{
           {{{lhs, rhs}}}, holds ? get_scalar_one() : get_scalar_zero()};
     };
     if (lhs == rhs)

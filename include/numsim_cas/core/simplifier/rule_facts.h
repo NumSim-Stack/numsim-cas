@@ -108,13 +108,13 @@ template <typename... Facts> struct needs {
 };
 
 // The operands a rule asks its facts of: one or two, an invalid slot is unused.
-template <typename Traits> struct rule_guard {
-  std::array<typename Traits::expr_holder_t, 2> guarded;
+template <typename Holder> struct rule_guard {
+  std::array<Holder, 2> guarded;
 };
 
 // What a rewriting rule found: the guarded operands and the result.
-template <typename Traits> struct rule_match : rule_guard<Traits> {
-  typename Traits::expr_holder_t result;
+template <typename Holder> struct rule_match : rule_guard<Holder> {
+  Holder result;
 };
 
 // A rule states its facts as a type and matches on structure alone. match
@@ -122,11 +122,13 @@ template <typename Traits> struct rule_match : rule_guard<Traits> {
 template <typename Rule, typename Traits, typename... Args>
 concept fact_guarded_rule = requires(Args const &...args) {
   typename Rule::facts;
-  { *Rule::match(args...) } -> std::convertible_to<rule_guard<Traits> const &>;
+  {
+    *Rule::match(args...)
+  } -> std::convertible_to<rule_guard<typename Traits::expr_holder_t> const &>;
 };
 
 template <typename Rule, typename Traits>
-bool facts_hold(rule_guard<Traits> const &g) {
+bool facts_hold(rule_guard<typename Traits::expr_holder_t> const &g) {
   for (auto const &e : g.guarded)
     if (e.is_valid() && !Rule::facts::template hold<Traits>(e))
       return false;
@@ -157,12 +159,13 @@ template <typename Traits, typename Inner, typename Needs = needs<>>
 struct inverse_pair_rule {
   using facts = Needs;
 
-  static std::optional<rule_match<Traits>>
-  match(typename Traits::expr_holder_t const &e) {
+  using holder = typename Traits::expr_holder_t;
+
+  static std::optional<rule_match<holder>> match(holder const &e) {
     if (!is_same<Inner>(e))
       return std::nullopt;
     auto const &x = e.template get<Inner>().expr();
-    return rule_match<Traits>{{{{x}}}, x};
+    return rule_match<holder>{{{{x}}}, x};
   }
 };
 

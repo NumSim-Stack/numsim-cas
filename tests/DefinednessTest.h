@@ -146,14 +146,13 @@ TEST(Definedness, DeclaredFactsMatchTheNumbers) {
            number_rule<detail::merge_negative_power<st>>(
                "x^2/x", [](double v) { return v * v * reciprocal(v); },
                identity, pow(x, 2) / x),
-           // sign and comparisons evaluate an undefined operand to a number.
            {"sign(exp(sqrt x))", false, root_defined, one_over_root, one,
-            sign(exp(sqrt(x))), false},
+            sign(exp(sqrt(x))), true},
            {"sign(-exp(sqrt x))", false, root_defined,
             [](double v) { return v < 0.0 ? std::nan("") : -1.0; },
-            [](double) { return -1.0; }, sign(-exp(sqrt(x))), false},
+            [](double) { return -1.0; }, sign(-exp(sqrt(x))), true},
            {"heaviside(sqrt x)", false, root_defined, one_over_root, one,
-            heaviside(sqrt(x)), false},
+            heaviside(sqrt(x)), true},
        })
     expect_facts_match(c, x);
 }

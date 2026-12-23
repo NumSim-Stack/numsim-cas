@@ -35,8 +35,8 @@ holder signed_unit(int sign);
 template <typename Sign, int Value> struct sign_of_signed {
   using facts = detail::needs<Sign, detail::fact_defined>;
 
-  static std::optional<detail::rule_match<traits>> match(holder const &e) {
-    return detail::rule_match<traits>{{{{e}}}, signed_unit(Value)};
+  static std::optional<detail::rule_match<holder>> match(holder const &e) {
+    return detail::rule_match<holder>{{{{e}}}, signed_unit(Value)};
   }
 };
 using sign_of_positive = sign_of_signed<detail::fact_positive, 1>;
