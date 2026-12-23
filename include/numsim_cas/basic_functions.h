@@ -63,6 +63,16 @@ template <typename T, typename... Args>
 }
 
 namespace detail {
+// The T node of `holder`, ready for an edit: the node itself when no other
+// handle holds it and it was never an operand, else a copy. No other handle
+// can see the edit, so value semantics hold and n appends cost O(n).
+template <typename T, typename Holder>
+[[nodiscard]] Holder editable_node(Holder holder) {
+  if (holder.data().use_count() == 1 && !holder.get().seal().closed())
+    return holder;
+  return make_expression<T>(std::as_const(holder).template get<T>());
+}
+
 template <typename T>
 concept scalar_variable_spec =
     std::is_convertible_v<std::remove_cvref_t<T> const &, std::string>;

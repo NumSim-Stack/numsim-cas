@@ -16,9 +16,10 @@ std::optional<expression_holder<scalar_expression>>
 fold_scalar_numeric_pow(expression_holder<scalar_expression> const &lhs,
                         expression_holder<scalar_expression> const &rhs);
 
-// lhs * rhs in the normal form of products.
+// lhs * rhs in the normal form of products; a product lhs that no other
+// handle holds takes a plain factor in place.
 expression_holder<scalar_expression>
-binary_scalar_mul_simplify(expression_holder<scalar_expression> const &lhs,
+binary_scalar_mul_simplify(expression_holder<scalar_expression> lhs,
                            expression_holder<scalar_expression> const &rhs);
 
 } // namespace numsim::cas

@@ -344,12 +344,57 @@ std::size_t product_size(typename Traits::expr_holder_t const &e) {
   return 0;
 }
 
+// A factor that merges with no factor other than an equal one: no number,
+// sign, product, power or exponential.
+template <typename Traits>
+bool plain_factor(typename Traits::expr_holder_t const &f) {
+  if (Traits::try_numeric(f) || is_same<typename Traits::negative_type>(f) ||
+      is_same<typename Traits::mul_type>(f) ||
+      is_same<typename Traits::pow_type>(f))
+    return false;
+  if constexpr (has_exp_type<Traits>)
+    return !is_same<typename Traits::exp_type>(f);
+  return true;
+}
+
+// No coefficient, or a number product_form keeps on the node: positive and
+// not one (the sign of a product stays outside it).
+template <typename Traits>
+bool normal_coefficient(typename Traits::mul_type const &mul) {
+  if (!mul.coeff().is_valid())
+    return true;
+  auto const c = Traits::try_numeric(mul.coeff());
+  return c && numeric_less(scalar_number{0}, *c) && *c != scalar_number{1};
+}
+
+// product * f with the product edited in place when no other handle holds
+// it: f is plain, and the product holds neither f nor any power, so f merges
+// with nothing and is stored as it is, as product_form would store it.
+template <typename Traits>
+std::optional<typename Traits::expr_holder_t>
+append_plain_factor(typename Traits::expr_holder_t &lhs,
+                    typename Traits::expr_holder_t const &f) {
+  using mul_type = typename Traits::mul_type;
+  if (!is_same<mul_type>(lhs) || !plain_factor<Traits>(f))
+    return std::nullopt;
+  auto const &mul = lhs.template get<mul_type>();
+  if (!normal_coefficient<Traits>(mul) ||
+      mul.template may_hold<typename Traits::pow_type>() ||
+      mul.symbol_map().contains(f))
+    return std::nullopt;
+  auto product = editable_node<mul_type>(std::move(lhs));
+  product.template get<mul_type>().push_back(f);
+  return product;
+}
+
 // lhs * rhs in normal form; the larger product is absorbed first, so it is
 // copied once instead of rebuilt factor by factor.
 template <typename Traits>
 typename Traits::expr_holder_t
-multiply(typename Traits::expr_holder_t const &lhs,
+multiply(typename Traits::expr_holder_t lhs,
          typename Traits::expr_holder_t const &rhs) {
+  if (auto appended = append_plain_factor<Traits>(lhs, rhs))
+    return std::move(*appended);
   bool const rhs_first = product_size<Traits>(rhs) > product_size<Traits>(lhs);
   product_form<Traits> p;
   p.absorb(rhs_first ? rhs : lhs);

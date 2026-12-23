@@ -37,11 +37,15 @@ add_numsim_cas_test(numsim_cas_fuzz_test
 
 add_numsim_cas_test(numsim_cas_library_constant_test LibraryConstantTest.cpp)
 
+# Replaces the global operator new to count allocations, so it has its own
+# executable.
+add_numsim_cas_test(numsim_cas_complexity_test ComplexityTest.cpp)
+
 # Lets the umbrella-header coverage test walk the shipped headers.
 target_compile_definitions(numsim_cas_test
     PRIVATE NUMSIM_CAS_INCLUDE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../include")
 
-foreach(target numsim_cas_test numsim_cas_fuzz_test numsim_cas_library_constant_test)
+foreach(target numsim_cas_test numsim_cas_fuzz_test numsim_cas_library_constant_test numsim_cas_complexity_test)
     numsim_target_warnings(${target} WERROR)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         # Deprecation warnings stay visible but don't fail the build.

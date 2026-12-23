@@ -90,7 +90,11 @@ Key features:
 
 - **Access** -- `operator*`, `operator->`, and `get<T>()` for downcasting.
 - **Validity** -- `is_valid()` checks for null.
-- **Compound assignment** -- `operator+=`, `operator*=` build new expressions.
+- **Compound assignment** -- `operator+=`, `operator*=` and `std::move(s) + t`
+  edit the left sum or product in place when no other handle holds it and it
+  was never an operand; otherwise they build a new expression. Other handles
+  never see the change, and a loop of n appends costs O(n) instead of O(n^2).
+  `s = s + t` keeps a second handle during the call and so copies.
 - **Ordering** -- `operator<` compares by hash first, then by type id, then by
   deep comparison, with address-based tiebreaker for total ordering.
 - **Negation** -- `operator-()` calls the domain's `neg_fn` CPO.
@@ -226,6 +230,8 @@ commutative operations (add, mul) where child order doesn't matter.
 - Separate `m_coeff` field for the coefficient.
 - `push_back()` asserts no duplicate children.
 - Hash is computed from **sorted child hashes** (excludes coefficient).
+- `may_hold<Node>()` is false only if no child is a `Node`; simplifiers use it
+  to skip searches (a product without powers needs no same-base search).
 
 ### `n_ary_vector<Base>` (`core/n_ary_vector.h`)
 
