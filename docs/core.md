@@ -148,13 +148,17 @@ Each domain defines a macro listing all its node types. The macro is used to
 generate visitor typedefs and dispatch tables:
 
 ```cpp
-// Example: scalar domain
+// Example: scalar domain; each entry is a node type and its fixed id
+#define NUMSIM_CAS_SCALAR_NODES(APPLY, FIRST, NEXT) \
+  APPLY(FIRST, scalar, 0)                           \
+  APPLY(NEXT, scalar_zero, 1)                       \
+  APPLY(NEXT, scalar_one, 2)                        \
+  /* ... */                                         \
+  APPLY(NEXT, scalar_tanh, 31)
+
+// The type-only form used by the visitor typedefs: FIRST(T), NEXT(T)
 #define NUMSIM_CAS_SCALAR_NODE_LIST(FIRST, NEXT) \
-  FIRST(scalar)       \
-  NEXT(scalar_zero)   \
-  NEXT(scalar_one)    \
-  /* ... 18 more ... */ \
-  NEXT(scalar_rational)
+  NUMSIM_CAS_SCALAR_NODES(NUMSIM_CAS_NODE_TYPE, FIRST, NEXT)
 ```
 
 Generated typedefs:
@@ -169,17 +173,19 @@ Generated typedefs:
 
 ### Node ids and hashes
 
-Every node type has a fixed id, given next to the generated typedefs with
-`NUMSIM_CAS_NODE_ID(T, id)` (`type_list.h`). The id enters the node's hash, so
-it is not the position of the type in the list: inserting a node type changes no
-other id and no hash. A new node type takes the next free id of its domain;
-existing ids are never renumbered or reused. A `static_assert` rejects two equal
-ids in one domain, and a listed type without an id does not compile.
+Every node type has a fixed id, given with the type in its domain's node list
+(`NUMSIM_CAS_*_NODES`) and declared as `node_id<T>` (`type_list.h`). The id
+enters the node's hash, so it is not the position of the type in the list:
+inserting a node type changes no other id and no hash. A new node type takes the
+next free id of its domain; existing ids are never renumbered or reused. A
+`static_assert` rejects two equal ids in one domain, and another rejects a node
+whose domain list does not contain it.
 
 Hashes are `std::uint64_t` (`hash_t`, `core/hash_functions.h`) on every
 platform, and names are hashed byte-wise as `unsigned char`, so a hash, and the
 stored order of sums and products that it keys, is the same on every target,
-also for non-ASCII names. `PortableHashTest.h` pins hash values.
+also for non-ASCII names. A NaN hashes as `quiet_NaN()`, since its sign and
+payload differ between targets. `PortableHashTest.h` pins hash values.
 
 ## Operators via tag_invoke CPO
 

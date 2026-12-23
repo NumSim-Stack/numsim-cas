@@ -10,19 +10,14 @@ namespace numsim::cas {
 
 template <class... Ts> struct type_list {};
 
-template <class T, class List> struct index_of;
+template <class T, class List> struct type_list_contains;
 
 template <class T, class... Ts>
-struct index_of<T, type_list<T, Ts...>>
-    : std::integral_constant<std::uint16_t, 0> {};
-
-template <class T, class U, class... Ts>
-struct index_of<T, type_list<U, Ts...>>
-    : std::integral_constant<std::uint16_t,
-                             1 + index_of<T, type_list<Ts...>>::value> {};
+struct type_list_contains<T, type_list<Ts...>>
+    : std::disjunction<std::is_same<T, Ts>...> {};
 
 template <class T, class List>
-inline constexpr std::uint16_t index_of_v = index_of<T, List>::value;
+inline constexpr bool type_list_contains_v = type_list_contains<T, List>::value;
 
 // Fixed id of a node kind. It enters the hash and the printed term order, so
 // an id is never renumbered or reused; a new node kind takes a new value.
@@ -30,6 +25,11 @@ template <typename T> struct node_id; // one specialization per node type
 
 #define NUMSIM_CAS_NODE_ID(T, ID)                                              \
   template <> struct node_id<T> : std::integral_constant<std::uint16_t, ID> {};
+
+// Adapters for the NUMSIM_CAS_*_NODES(APPLY, FIRST, NEXT) lists, whose entries
+// carry type and id: M(T), or M(T, ID).
+#define NUMSIM_CAS_NODE_TYPE(M, T, ID) M(T)
+#define NUMSIM_CAS_NODE_TYPE_AND_ID(M, T, ID) M(T, ID)
 
 template <class List> struct node_ids_unique;
 

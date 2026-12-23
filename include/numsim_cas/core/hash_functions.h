@@ -2,8 +2,10 @@
 #define HASH_FUNCTIONS_H
 
 #include <bit>
+#include <cmath>
 #include <complex>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -24,6 +26,9 @@ template <typename T> inline void hash_combine(hash_t &seed, const T &value) {
 inline void hash_combine(hash_t &seed, double value) {
   if (value == 0.0)
     value = 0.0; // normalize -0.0
+  // A NaN's sign and payload differ between targets (0/0 is negative on x86).
+  if (std::isnan(value))
+    value = std::numeric_limits<double>::quiet_NaN();
   hash_combine(seed, std::bit_cast<std::uint64_t>(value));
 }
 

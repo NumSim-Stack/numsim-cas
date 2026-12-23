@@ -1,7 +1,6 @@
 #ifndef TERM_ORDER_H
 #define TERM_ORDER_H
 
-#include <algorithm>
 #include <numsim_cas/core/expression_holder.h>
 #include <vector>
 
@@ -30,17 +29,15 @@ public:
   }
 
   /// Stable sorts by less() and less_factor(); an order may override them to
-  /// compute the key of each operand once.
-  virtual void sort_terms(std::vector<expr_holder_t> &terms) const {
-    std::ranges::stable_sort(
-        terms, [this](auto const &l, auto const &r) { return less(l, r); });
-  }
-  virtual void sort_factors(std::vector<expr_holder_t> &factors) const {
-    std::ranges::stable_sort(factors, [this](auto const &l, auto const &r) {
-      return less_factor(l, r);
-    });
-  }
+  /// compute the key of each operand once. Defined in term_order.cpp, where
+  /// all three domains are complete.
+  virtual void sort_terms(std::vector<expr_holder_t> &terms) const;
+  virtual void sort_factors(std::vector<expr_holder_t> &factors) const;
 };
+
+extern template class term_order<scalar_expression>;
+extern template class term_order<tensor_to_scalar_expression>;
+extern template class term_order<tensor_expression>;
 
 /// A term order for every domain, since a printer of one domain prints the
 /// operands of the others.
