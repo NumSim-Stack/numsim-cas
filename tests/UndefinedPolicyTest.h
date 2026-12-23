@@ -505,14 +505,18 @@ matrix(std::array<double, Dim * Dim> const &entries) {
   return d;
 }
 
-// Singular points (zero, and a nonzero one of rank dim-1 with determinant
-// exactly 0) and one invertible point, per dimension.
+// Singular points (zero, a nonzero one of rank dim-1 with determinant exactly
+// 0, and in 2D one whose determinant is -0.0), one invertible point, and a
+// just-invertible one (determinant 1e-300, inverse diag(1/eps)), per dimension.
 template <std::size_t Dim> struct inverse_points;
 template <> struct inverse_points<2> {
   static auto singular() {
-    return std::vector{matrix<2>({0, 0, 0, 0}), matrix<2>({1, 2, 2, 4})};
+    return std::vector{matrix<2>({0, 0, 0, 0}), matrix<2>({1, 2, 2, 4}),
+                       matrix<2>({0, 1, 0, -1})};
   }
   static auto invertible() { return matrix<2>({2, 1, -1, 3}); }
+  static constexpr double eps = 1e-150;
+  static auto just_invertible() { return matrix<2>({eps, 0, 0, eps}); }
 };
 template <> struct inverse_points<3> {
   static auto singular() {
@@ -520,6 +524,10 @@ template <> struct inverse_points<3> {
                        matrix<3>({1, 2, 3, 2, 4, 6, 0, 0, 1})};
   }
   static auto invertible() { return matrix<3>({2, 1, 0, -1, 3, 1, 0, 1, 4}); }
+  static constexpr double eps = 1e-100;
+  static auto just_invertible() {
+    return matrix<3>({eps, 0, 0, 0, eps, 0, 0, 0, eps});
+  }
 };
 
 template <std::size_t Dim> void check_singular_inverse() {
@@ -570,7 +578,21 @@ template <std::size_t Dim> void check_singular_inverse() {
   const auto value = ev.apply(inv(A));
   const auto expected = tmech::eval(tmech::inv(point->data()));
   for (std::size_t i = 0; i < Dim * Dim; ++i)
-    EXPECT_TRUE(same(value->raw_data()[i], expected.raw_data()[i]));
+    EXPECT_DOUBLE_EQ(value->raw_data()[i], expected.raw_data()[i]);
+
+  // A tiny nonzero determinant is not singular: no policy value, no throw.
+  // (pow(A,-2) is left out: det(A^2) underflows to 0 there.)
+  constexpr double big = 1 / inverse_points<Dim>::eps;
+  for (auto e : {inv(A), pow(A, -1)}) {
+    SCOPED_TRACE(to_string(e));
+    tensor_evaluator<double> strict_ev(strict);
+    strict_ev.set(A, inverse_points<Dim>::just_invertible());
+    const auto tiny = strict_ev.apply(e);
+    for (std::size_t i = 0; i < Dim * Dim; ++i)
+      EXPECT_NEAR(tiny->raw_data()[i], i % (Dim + 1) == 0 ? big : 0.0,
+                  1e-14 * big)
+          << "entry " << i;
+  }
 }
 
 } // namespace undefined_test
@@ -580,6 +602,32 @@ template <std::size_t Dim> void check_singular_inverse() {
 TEST(UndefinedPolicy, SingularInverseGivesThePolicyValue) {
   undefined_test::check_singular_inverse<2>();
   undefined_test::check_singular_inverse<3>();
+}
+
+// diff(det(A), A) is det(A) * inv(trans(A)), so at a singular A it has the
+// inverse's policy value, although the derivative (the cofactor) is finite.
+TEST(UndefinedPolicy, DeterminantDerivativeAtASingularOperandIsUndefined) {
+  auto const A = make_expression<tensor>("A", 3, 2);
+  auto const derivative = diff(det(A), A);
+  auto const zero = undefined_test::inverse_points<3>::singular().front();
+  tensor_evaluator<double> ev;
+  ev.set(A, zero);
+  const auto value = ev.apply(derivative);
+  for (std::size_t i = 0; i < 9; ++i)
+    EXPECT_TRUE(std::isnan(value->raw_data()[i])) << "entry " << i;
+
+  const throw_on_undefined<double> strict;
+  tensor_evaluator<double> strict_ev(strict);
+  strict_ev.set(A, zero);
+  EXPECT_THROW(strict_ev.apply(derivative), evaluation_error);
+
+  // At an invertible A it is the cofactor matrix.
+  auto const point = undefined_test::inverse_points<3>::invertible();
+  strict_ev.set(A, point);
+  const auto regular = strict_ev.apply(derivative);
+  const auto cofactor = tmech::eval(tmech::cof(point->data()));
+  for (std::size_t i = 0; i < 9; ++i)
+    EXPECT_NEAR(regular->raw_data()[i], cofactor.raw_data()[i], 1e-12);
 }
 
 // A policy that only decides undefined operands decides a singular inverse

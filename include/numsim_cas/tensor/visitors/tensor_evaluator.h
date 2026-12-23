@@ -427,21 +427,24 @@ private:
   }
 
   // Op of `input`. Outside the domain an Op declares (a singular inverse),
-  // tmech is not called and every entry is the policy's value.
+  // every entry is the policy's value.
   template <typename Op>
   data_ptr apply_tmech(tensor_data_base<ValueType> const &input,
                        std::size_t dim, std::size_t rank) {
+    // a dim-changing rebuild can leave the operand in another shape than the
+    // node; reading it in the node's shape would over-read
+    if (input.dim() != dim || input.rank() != rank)
+      throw evaluation_error("tensor function: operand dim/rank mismatch");
     auto result = make_tensor_data<ValueType>(dim, rank);
     if constexpr (tmech_op_with_domain<Op>) {
-      tensor_data_unary_domain<Op, ValueType> domain(input);
-      if (!domain.evaluate(input.dim(), input.rank())) {
+      tensor_data_unary_checked_wrapper<Op, ValueType> op(*result, input);
+      if (!op.evaluate(dim, rank))
         std::fill_n(result->raw_data(), compute_size(dim, rank),
-                    m_kernel.policy().on_singular(Op::name));
-        return result;
-      }
+                    Op::undefined(m_kernel));
+    } else {
+      tensor_data_unary_wrapper<Op, ValueType> op(*result, input);
+      op.evaluate(dim, rank);
     }
-    tensor_data_unary_wrapper<Op, ValueType> op(*result, input);
-    op.evaluate(dim, rank);
     return result;
   }
 

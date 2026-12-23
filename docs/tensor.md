@@ -335,7 +335,8 @@ sub-expressions (e.g., coefficients in `tensor_scalar_mul`).
 determinant). There the evaluator does not call tmech; its `undefined_policy`
 (see `docs/scalar.md`) decides every entry: NaN with the default
 `propagate_undefined`, an `evaluation_error` with `throw_on_undefined`. Debug and
-Release builds agree.
+Release builds agree. A singular rank-4 inverse does not ask the policy yet: it
+gives inf/NaN entries under every policy, also under `throw_on_undefined`.
 
 ### Differentiator (`tensor/visitors/tensor_differentiation.h`)
 
