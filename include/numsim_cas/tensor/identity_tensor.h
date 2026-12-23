@@ -171,7 +171,11 @@ private:
 };
 
 inline bool operator<(identity_tensor const &lhs, identity_tensor const &rhs) {
-  return lhs.hash_value() < rhs.hash_value();
+  if (lhs.hash_value() != rhs.hash_value())
+    return lhs.hash_value() < rhs.hash_value();
+  if (lhs.dim() != rhs.dim())
+    return lhs.dim() < rhs.dim();
+  return lhs.rank() < rhs.rank();
 }
 
 inline bool operator>(identity_tensor const &lhs, identity_tensor const &rhs) {
@@ -179,7 +183,7 @@ inline bool operator>(identity_tensor const &lhs, identity_tensor const &rhs) {
 }
 
 inline bool operator==(identity_tensor const &lhs, identity_tensor const &rhs) {
-  return lhs.hash_value() == rhs.hash_value();
+  return lhs.dim() == rhs.dim() && lhs.rank() == rhs.rank();
 }
 
 inline bool operator!=(identity_tensor const &lhs, identity_tensor const &rhs) {

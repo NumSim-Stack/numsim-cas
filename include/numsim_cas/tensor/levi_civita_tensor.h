@@ -112,7 +112,9 @@ public:
 
 inline bool operator<(levi_civita_tensor const &lhs,
                       levi_civita_tensor const &rhs) {
-  return lhs.hash_value() < rhs.hash_value();
+  if (lhs.hash_value() != rhs.hash_value())
+    return lhs.hash_value() < rhs.hash_value();
+  return lhs.dim() < rhs.dim();
 }
 
 inline bool operator>(levi_civita_tensor const &lhs,
@@ -122,7 +124,7 @@ inline bool operator>(levi_civita_tensor const &lhs,
 
 inline bool operator==(levi_civita_tensor const &lhs,
                        levi_civita_tensor const &rhs) {
-  return lhs.hash_value() == rhs.hash_value();
+  return lhs.dim() == rhs.dim();
 }
 
 inline bool operator!=(levi_civita_tensor const &lhs,
