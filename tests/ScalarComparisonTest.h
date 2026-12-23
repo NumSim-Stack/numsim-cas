@@ -238,12 +238,16 @@ TEST(ScalarComparison, AssumptionFold_AbsAgainstZero) {
 }
 
 TEST(ScalarComparison, AssumptionFold_SqrtAgainstNegative) {
-  auto [x] = make_scalar_variable("x");
-  // sqrt(x) is nonnegative, -1 is negative ⇒ sqrt(x) >= -1 is true.
+  auto [x, q] = make_scalar_variable("x", "q");
+  q.assumption(nonnegative{});
+  // sqrt(q) is nonnegative, -1 is negative ⇒ sqrt(q) >= -1 is true.
   auto neg_one = -make_scalar_constant(1);
-  EXPECT_TRUE(is_same<scalar_one>(ge(sqrt(x), neg_one)));
-  // -1 != sqrt(x) is true because their sign cones don't overlap.
-  EXPECT_TRUE(is_same<scalar_one>(ne(neg_one, sqrt(x))));
+  EXPECT_TRUE(is_same<scalar_one>(ge(sqrt(q), neg_one)));
+  // -1 != sqrt(q) is true because their sign cones don't overlap.
+  EXPECT_TRUE(is_same<scalar_one>(ne(neg_one, sqrt(q))));
+  // sqrt(x) is undefined for x < 0, so its comparisons stay.
+  EXPECT_TRUE(is_same<scalar_ge>(ge(sqrt(x), neg_one)));
+  EXPECT_TRUE(is_same<scalar_ne>(ne(neg_one, sqrt(x))));
 }
 
 TEST(ScalarComparison, AssumptionFold_ExpIsStrictlyPositive) {

@@ -1685,7 +1685,8 @@ TEST(RoundSixReview, AddSubConstantCollapseMirrors) {
   auto e4 = (x + 5.0) + neg5;
   EXPECT_TRUE(*e4 == *x);
   EXPECT_EQ(to_string(x - ((x + 5.0) - 5.0)), "0");
-  EXPECT_EQ(to_string(((x + 5.0) - 5.0) * pow(x, -1.0)), "1");
+  // one base again: x/x, which stays since x may be zero
+  EXPECT_EQ(to_string(((x + 5.0) - 5.0) * pow(x, -1.0)), "x/x");
 }
 
 // R6-2: a symbolic t2s add coefficient (wrapper(s)) was silently deleted
@@ -1944,8 +1945,11 @@ TEST(PowDivisionConfusion, NegativeExponentIsNotDivision) {
   EXPECT_NEAR(ev.apply(pow(x, -x)), std::pow(6.0, -6.0), 1e-15);
   EXPECT_NEAR(ev.apply(pow(x, -y) * y), 2.0 * std::pow(6.0, -2.0), 1e-15);
   EXPECT_NEAR(ev.apply(pow(x * y, -y)), std::pow(12.0, -2.0), 1e-15);
-  // exponent-addition cancellation still works
-  EXPECT_EQ(to_string(pow(x, -1.0) * x), "1");
+  // exponent-addition cancellation still works, over a nonzero base
+  EXPECT_EQ(to_string(pow(x, -1.0) * x), "x/x");
+  auto [nz] = make_scalar_variable("nz");
+  nz.assumption(nonzero{});
+  EXPECT_EQ(to_string(pow(nz, -1.0) * nz), "1");
 }
 
 // Review on #344: the sign pull-out must recurse through pow() so nested
@@ -2067,11 +2071,19 @@ TEST(MulDuplicateFactor, FactorMergesWithPowOfSameBase) {
 }
 
 // #514 — a factor that cancels against its pow leaves the rest of the product.
+// The factor cancels where it is known to be nonzero; otherwise b/b stays.
 TEST(MulDuplicateFactor, CancellingFactorLeavesTheRest) {
-  auto [x, y] = make_scalar_variable("x", "y");
-  EXPECT_EQ(x * (y * pow(x, -1)), y);
-  EXPECT_EQ(sin(x) * (y * pow(sin(x), -1)), y);
-  EXPECT_EQ(sin(x) * (2.5 * y * pow(sin(x), -1)), 2.5 * y);
+  auto [x, y, nz] = make_scalar_variable("x", "y", "nz");
+  nz.assumption(nonzero{});
+  EXPECT_EQ(nz * (y * pow(nz, -1)), y);
+  // 1 + x^2 is positive, and neither a symbol nor an exponential.
+  auto const b = 1 + pow(x, 2);
+  EXPECT_EQ(b * (y * pow(b, -1)), y);
+  EXPECT_EQ(b * (2.5 * y * pow(b, -1)), 2.5 * y);
+  EXPECT_EQ(to_string(x * (y * pow(x, -1))), "x*y/x");
+  EXPECT_EQ(to_string(sin(x) * (y * pow(sin(x), -1))), "y*sin(x)/sin(x)");
+  EXPECT_EQ(to_string(sin(x) * (2.5 * y * pow(sin(x), -1))),
+            "2.5*y*sin(x)/sin(x)");
 }
 
 // #345 — pow distributes/merges over products only for integer exponents.
@@ -2103,6 +2115,7 @@ TEST(RoundTwoReview, PowSplitCollapsesSingleChildMul) {
 
 TEST(RoundTwoReview, MulPowEraseProducesCanonicalRemainder) {
   auto [x, y] = make_scalar_variable("x", "y");
+  x.assumption(nonzero{});         // x/x is 1 only for a nonzero x
   auto r = (x * y) * pow(x, -1.0); // must be the bare symbol y
   EXPECT_TRUE(*r == *y);
   EXPECT_TRUE(is_same<scalar>(r));
