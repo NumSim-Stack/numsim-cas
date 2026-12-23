@@ -69,9 +69,8 @@ finish_sum(expression_holder<tensor_expression> sum) {
   if (add.size() == 1) {
     return add.symbol_map().begin()->second;
   }
-  if (count_negated_terms(add) == add.size()) {
-    return -negate_terms(add,
-                         make_expression<tensor_add>(add.dim(), add.rank()));
+  if (all_terms_negated(add)) {
+    return -negate_terms(add);
   }
   return sum;
 }

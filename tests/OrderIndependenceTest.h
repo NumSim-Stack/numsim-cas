@@ -265,31 +265,58 @@ inline void check_spellings(checker &ck, std::vector<std::string> const &family,
     }
 }
 
-// Tensor sums over A and B: every spelling of one value must give one
+// Tensor sums over A, B and C: every spelling of one value must give one
 // structure. Values are compared entry by entry at a fixed point.
 struct tensor_checker {
   using X = expression_holder<tensor_expression>;
   X A = make_expression<tensor>("A", 3, 2);
   X B = make_expression<tensor>("B", 3, 2);
+  X C = make_expression<tensor>("C", 3, 2);
+  S x = make_expression<scalar>("x");
   tensor_evaluator<double> ev;
   std::vector<std::pair<std::string, X>> pool;
   std::vector<std::string> hard;
   int sets = 0, not_independent = 0;
 
   tensor_checker() {
-    for (auto const &[t, offset] : {std::pair{A, 0.5}, std::pair{B, -1.25}}) {
+    for (auto const &[t, offset] :
+         {std::pair{A, 0.5}, std::pair{B, -1.25}, std::pair{C, 0.75}}) {
       auto data = std::make_shared<tensor_data<double, 3, 2>>();
       for (std::size_t k = 0; k < 9; ++k)
         data->raw_data()[k] = offset + 0.3 * static_cast<double>(k * k);
       ev.set(t, data);
     }
-    for (std::string e :
-         {"A", "B", "A neg", "2 A *", "-2 A *", "A B +", "A B -", "2 A * B -",
-          "A neg B -", "B 3 A * -", "A neg 2 B * +"})
+    ev.set_scalar(x, 0.7);
+    // Atoms, then sums negated, scaled and wrapped as a whole.
+    for (std::string e : {"A",
+                          "B",
+                          "A neg",
+                          "2 A *",
+                          "-2 A *",
+                          "A B +",
+                          "A B -",
+                          "2 A * B -",
+                          "A neg B -",
+                          "B 3 A * -",
+                          "A neg 2 B * +",
+                          "C",
+                          "A B - C +",
+                          "A B C + -",
+                          "A B - neg",
+                          "2 A B - *",
+                          "-2 A B - *",
+                          "A B - x",
+                          "A B - neg x",
+                          "A B - sym",
+                          "A B - neg skew",
+                          "A B - dev",
+                          "A B - trC",
+                          "A B - neg trC"})
       pool.emplace_back("(" + e + ")", parse(e, {}));
   }
 
-  // Postfix over A, B and named operands; a number scales the tensor after it.
+  // Postfix over A, B, C and named operands; a number scales the tensor after
+  // it, x and trC scale the top by x and tr(C), sym, skew and dev wrap it.
   X parse(std::string const &src, std::map<std::string, X> const &args) const {
     std::vector<X> st;
     std::vector<scalar_number> factors;
@@ -297,10 +324,18 @@ struct tensor_checker {
     for (std::string t; in >> t;) {
       if (args.contains(t)) {
         st.push_back(args.at(t));
-      } else if (t == "A" || t == "B") {
-        st.push_back(t == "A" ? A : B);
+      } else if (t == "A" || t == "B" || t == "C") {
+        st.push_back(t == "A" ? A : t == "B" ? B : C);
       } else if (t == "neg") {
         st.back() = -st.back();
+      } else if (t == "x") {
+        st.back() = x * st.back();
+      } else if (t == "trC") {
+        st.back() = st.back() * trace(C);
+      } else if (t == "sym" || t == "skew" || t == "dev") {
+        st.back() = t == "sym"    ? sym(st.back())
+                    : t == "skew" ? skew(st.back())
+                                  : dev(st.back());
       } else if (t == "*") {
         st.back() = num(factors.back()) * st.back();
         factors.pop_back();
@@ -323,11 +358,14 @@ struct tensor_checker {
     return v;
   }
 
-  // Every ordered pair (a, b) of the pool under each spelling of family.
+  // Every ordered pair (a, b) of the pool under each spelling of family, or
+  // every single operand a = b when pairs is false.
   void check(std::vector<std::string> const &family,
-             double (*value)(double, double)) {
+             double (*value)(double, double), bool pairs = true) {
     for (auto const &[na, a] : pool)
       for (auto const &[nb, b] : pool) {
+        if (!pairs && na != nb)
+          continue;
         auto const va = eval(a), vb = eval(b);
         std::string const set = na + " " + nb;
         ++sets;
@@ -518,7 +556,35 @@ TEST(OrderIndependence, TensorNegatedSums) {
            [](double a, double b) { return a - b; });
   ck.check({"a b + neg", "a neg b neg +", "a neg b -", "-1 a b + *"},
            [](double a, double b) { return -(a + b); });
+  ck.check(
+      {"2 a neg *", "-2 a *", "a 2 * neg", "a neg 2 *"},
+      [](double a, double) { return -2 * a; }, false);
   ck.expect_within("tensor negated sums", 0);
+}
+
+// An operator that moves a sign out sees a and -a as opposites: f(a) + f(-a)
+// is 0 and f(-a) is -f(a), for compound a too.
+TEST(OrderIndependence, TensorSignOutOfOperators) {
+  tensor_checker ck;
+  using X = tensor_checker::X;
+  std::vector<std::pair<std::string, std::function<X(X const &)>>> const fs{
+      {"2*", [](X const &a) { return num(2) * a; }},
+      {"-3*", [](X const &a) { return num(-3) * a; }},
+      {"x*", [&](X const &a) { return ck.x * a; }},
+      {"sym", [](X const &a) { return sym(a); }},
+      {"skew", [](X const &a) { return skew(a); }},
+      {"dev", [](X const &a) { return dev(a); }},
+      {"*tr(C)", [&](X const &a) { return a * trace(ck.C); }}};
+  std::vector<std::string> wrong;
+  for (auto const &[name, a] : ck.pool)
+    for (auto const &[fname, f] : fs) {
+      auto const pos = f(a), neg = f(-a);
+      if (!is_same<tensor_zero>(pos + neg) || !(neg == -pos))
+        wrong.push_back(fname + name);
+    }
+  EXPECT_TRUE(wrong.empty())
+      << wrong.size() << " of " << ck.pool.size() * fs.size()
+      << ", first: " << wrong.front();
 }
 
 TEST(OrderIndependence, Division) {

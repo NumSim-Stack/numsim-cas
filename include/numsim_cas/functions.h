@@ -31,29 +31,53 @@ fold_into_term(n_ary_tree<Derived> const &,
   return sum;
 }
 
-/// How many terms of the sum are negations. The sign rule of a sum: it is
-/// flat unless every term is negated, then it is -(sum of the flipped terms).
+/// Whether some term (or every term) of the sum is a negation. The sign rule
+/// of a sum: it is flat unless every term is negated, then it is -(sum of the
+/// flipped terms).
 template <typename Derived>
-[[nodiscard]] std::size_t count_negated_terms(n_ary_tree<Derived> const &sum) {
+[[nodiscard]] bool has_negated_term(n_ary_tree<Derived> const &sum) {
   using negative_t =
       typename domain_traits<typename Derived::expr_t>::negative_type;
-  return static_cast<std::size_t>(std::ranges::count_if(
+  return std::ranges::any_of(
       sum.symbol_map() | std::views::values,
-      [](auto const &t) { return is_same<negative_t>(t); }));
+      [](auto const &t) { return is_same<negative_t>(t); });
 }
 
-/// `sum` with its coefficient and every term negated, built into `empty`, a
-/// fresh tree of the same kind (a copy would carry the facts of `sum`).
+template <typename Derived>
+[[nodiscard]] bool all_terms_negated(n_ary_tree<Derived> const &sum) {
+  using negative_t =
+      typename domain_traits<typename Derived::expr_t>::negative_type;
+  return std::ranges::all_of(
+      sum.symbol_map() | std::views::values,
+      [](auto const &t) { return is_same<negative_t>(t); });
+}
+
+/// An empty tree of the kind of `tree`, with its shape but none of its facts.
 template <typename Tree>
 [[nodiscard]] expression_holder<typename Tree::expr_t>
-negate_terms(Tree const &sum, expression_holder<typename Tree::expr_t> empty) {
-  auto &tree{empty.template get<Tree>()};
+make_empty_like(Tree const &tree) {
+  if constexpr (requires {
+                  tree.dim();
+                  tree.rank();
+                })
+    return make_expression<Tree>(tree.dim(), tree.rank());
+  else
+    return make_expression<Tree>();
+}
+
+/// `sum` with its coefficient and every term negated, in a fresh tree: a copy
+/// would carry the facts of `sum`.
+template <typename Tree>
+[[nodiscard]] expression_holder<typename Tree::expr_t>
+negate_terms(Tree const &sum) {
+  auto flipped{make_empty_like(sum)};
+  auto &tree{flipped.template get<Tree>()};
   if (sum.coeff().is_valid())
     tree.set_coeff(-sum.coeff());
   for (auto const &term : sum.symbol_map() | std::views::values)
     tree.push_back(-term);
   tree.invalidate_hash();
-  return empty;
+  return flipped;
 }
 
 /// Insert `entry` into an add-semantics tree, combining with an existing

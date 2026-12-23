@@ -24,11 +24,8 @@ tag_invoke(detail::neg_fn, std::type_identity<tensor_expression>,
   // so it has the form its terms give when added
   if (is_same<tensor_add>(e)) {
     auto const &sum{e.get<tensor_add>()};
-    if (count_negated_terms(sum) > 0) {
-      auto flipped{negate_terms(
-          sum, make_expression<tensor_add>(sum.dim(), sum.rank()))};
-      flipped.get<tensor_add>().recompute_space();
-      return flipped;
+    if (has_negated_term(sum)) {
+      return negate_terms(sum);
     }
   }
 
