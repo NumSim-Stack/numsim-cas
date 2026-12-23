@@ -1,6 +1,7 @@
 #ifndef SCALARASSUMPTIONTEST_H
 #define SCALARASSUMPTIONTEST_H
 
+#include "SealTestHelpers.h"
 #include "cas_test_helpers.h"
 #include "numsim_cas/numsim_cas.h"
 #include "numsim_cas/scalar/scalar_assume.h"
@@ -796,17 +797,16 @@ TEST_F(AssumptionFixture, AssumptionZeroFactsChainable) {
 }
 
 TEST_F(AssumptionFixture, AssumptionOnT2sWrappedScalarSymbol) {
-  // Architect Q2 step-5 review gap: a holder<t2s_expression> over a
-  // wrapped scalar Symbol must accept assumption(fact). is_symbol()
-  // forwards (step 1); apply_assumption now forwards too (this commit).
-  // Without the t2s overload this call was a compile error despite the
-  // require_symbol guard claiming the holder was a Symbol.
+  // A holder<t2s_expression> over a wrapped scalar Symbol accepts
+  // assumption(fact) and forwards it to the inner scalar. Wrapping uses
+  // x, so only facts x already holds are accepted.
+  x.assumption(numsim::cas::positive{});
   auto wrapped = numsim::cas::make_expression<
       numsim::cas::tensor_to_scalar_scalar_wrapper>(x);
-  wrapped.assumption(numsim::cas::positive{});
-  // The fact lands on the inner scalar x — both holders see it via the
-  // shared underlying node.
+  EXPECT_NO_THROW(wrapped.assumption(numsim::cas::positive{}));
+  EXPECT_SEALED(wrapped.assumption(numsim::cas::integer{}));
   EXPECT_TRUE(numsim::cas::is_positive(x));
+  EXPECT_FALSE(numsim::cas::is_integer(x));
 }
 
 TEST(ScalarAssumptionConcept, RejectsBogusFactTypes) {
@@ -873,12 +873,17 @@ TEST_F(AssumptionFixture, Step6_AssumeOnT2sWrapperRoutesToInnerScalar) {
   // Cross-domain integration: the variadic API on a t2s holder over a
   // wrapped scalar Symbol must apply the fact to the inner scalar's
   // assumption set, observable via the original scalar holder.
+  // Wrapping uses x, so the facts are declared first; the wrapper then
+  // routes a held fact as a no-op and a new one to x's used-symbol check.
+  x.assumption(numsim::cas::positive{}, numsim::cas::integer{});
   auto wrapped = numsim::cas::make_expression<
       numsim::cas::tensor_to_scalar_scalar_wrapper>(x);
-  wrapped.assumption(numsim::cas::positive{}, numsim::cas::integer{});
-  // The shared underlying scalar node has both facts.
+  EXPECT_NO_THROW(
+      wrapped.assumption(numsim::cas::positive{}, numsim::cas::integer{}));
+  EXPECT_SEALED(wrapped.assumption(numsim::cas::even{}));
   EXPECT_TRUE(numsim::cas::is_positive(x));
   EXPECT_TRUE(numsim::cas::is_integer(x));
+  EXPECT_FALSE(numsim::cas::is_even(x));
 }
 
 TEST_F(AssumptionFixture, Step6_ConceptDispatchT2sParityWithScalar) {
@@ -1070,17 +1075,18 @@ TEST_F(AssumptionFixture,
   EXPECT_TRUE(abs(ez) == ez);
 }
 
-TEST_F(AssumptionFixture, LateAssumptionReachesDependents) {
+TEST_F(AssumptionFixture, LateAssumptionOnUsedSymbolThrows) {
   using namespace numsim::cas;
   auto e = y + 1;
   EXPECT_FALSE(is_positive(e));
-  y.assumption(positive{});
-  EXPECT_TRUE(is_positive(e));
-  EXPECT_TRUE(is_positive(y + 1));
+  EXPECT_SEALED(y.assumption(positive{}));
+  EXPECT_FALSE(is_positive(y));
+  EXPECT_FALSE(is_positive(e));
+  EXPECT_FALSE(is_positive(y + 1));
 
-  // a mutation on an unrelated symbol changes nothing here
+  // a fact on an unused symbol is accepted and changes nothing here
   z.assumption(negative{});
-  EXPECT_TRUE(is_positive(e));
+  EXPECT_FALSE(is_positive(e));
 }
 
 TEST_F(AssumptionFixture, FactsConsumedByFoldsCannotBeWithdrawn) {
@@ -1146,12 +1152,14 @@ TEST_F(AssumptionFixture, ConstructionLeavesTheEpochAlone) {
   [[maybe_unused]] auto constructed_19 = sin(p) * q + p * p;
   [[maybe_unused]] auto constructed_20 = diff(p * p * q, p);
   EXPECT_EQ(detail::current_assumption_epoch(), before);
-  // a user assertion still bumps it
-  p.assumption(positive{});
+  // p and A are in use now: a late assertion throws and leaves the epoch
+  EXPECT_SEALED(p.assumption(positive{}));
+  EXPECT_SEALED(A.assumption(positive_definite{}));
+  EXPECT_EQ(detail::current_assumption_epoch(), before);
+  // a user assertion on an unused symbol still bumps it
+  auto [r] = make_scalar_variable("r");
+  r.assumption(positive{});
   EXPECT_NE(detail::current_assumption_epoch(), before);
-  auto const mid = detail::current_assumption_epoch();
-  A.assumption(positive_definite{});
-  EXPECT_NE(detail::current_assumption_epoch(), mid);
 }
 
 TEST_F(AssumptionFixture, OddRejectedOnSymbolPinnedToZero) {
@@ -1177,20 +1185,18 @@ TEST_F(AssumptionFixture, OlderDerivedFactsRemainBelieved) {
 TEST_F(AssumptionFixture, SymbolManagerAssignmentMustPreserveFacts) {
   using namespace numsim::cas;
   x.assumption(positive{});
-  auto e = x + 1;
-  ASSERT_TRUE(is_positive(e));
   auto const before = detail::current_assumption_epoch();
   EXPECT_THROW(x.data()->assumptions() = numeric_assumption_manager{},
                invalid_assumption_error);
   EXPECT_EQ(detail::current_assumption_epoch(), before);
   EXPECT_TRUE(is_positive(x));
-  EXPECT_TRUE(is_positive(e));
   auto facts = x.get().assumptions();
   facts.insert(integer{});
   x.data()->assumptions() = facts;
   EXPECT_TRUE(is_integer(x));
-  EXPECT_TRUE(is_positive(e));
   EXPECT_NE(detail::current_assumption_epoch(), before);
+  auto e = x + 1;
+  ASSERT_TRUE(is_positive(e));
   EXPECT_NO_THROW(x.data()->assumptions() = std::move(facts));
   EXPECT_THROW(x.data()->assumptions() = numeric_assumption_manager{},
                invalid_assumption_error);
@@ -1239,15 +1245,15 @@ TEST_F(AssumptionFixture, NegativeBaseNeedsProvablyIntegerExponent) {
   EXPECT_TRUE(is_real(pow(x, make_expression<scalar_constant>(2.0))));
 }
 
-TEST_F(AssumptionFixture, EagerDerivedFactsFollowTheLeaves) {
+TEST_F(AssumptionFixture, EagerDerivedFactsCannotMissALateLeafFact) {
   using namespace numsim::cas;
   auto e = x + 1;
   EXPECT_FALSE(propagate_assumptions(e).contains(positive{}));
-  x.assumption(positive{});
-  EXPECT_TRUE(propagate_assumptions(e).contains(positive{}));
+  EXPECT_SEALED(x.assumption(positive{}));
+  EXPECT_FALSE(propagate_assumptions(e).contains(positive{}));
   y.assumption(negative{});
-  EXPECT_TRUE(e.get().assumptions().contains(positive{}));
-  EXPECT_TRUE(is_positive(e));
+  EXPECT_FALSE(e.get().assumptions().contains(positive{}));
+  EXPECT_FALSE(is_positive(e));
 }
 
 TEST_F(AssumptionFixture, MutableCoefficientDropsDerivedFacts) {

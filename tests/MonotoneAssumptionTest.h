@@ -1,6 +1,7 @@
 #ifndef MONOTONE_ASSUMPTION_TEST_H
 #define MONOTONE_ASSUMPTION_TEST_H
 
+#include "SealTestHelpers.h"
 #include <gtest/gtest.h>
 #include <numsim_cas/numsim_cas.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_positivity_propagation.h>
@@ -8,21 +9,20 @@
 #include <vector>
 
 namespace numsim::cas {
-TEST(MonotoneAssumptions, DomainInferenceRemainsSoundAfterNegativeAssertion) {
+TEST(MonotoneAssumptions, NegativeAssertionAfterADomainProofThrows) {
   auto [x] = make_scalar_variable("domain_x");
   x.assumption(real_tag{});
   auto root = sqrt(x);
   auto power = pow(x, 0.5);
   EXPECT_TRUE(is_nonnegative(root));
   EXPECT_TRUE(is_real(power));
-  x.assumption(negative{});
-  // earlier proofs stay believed; expressions built afterwards see the fact
-  EXPECT_TRUE(is_nonnegative(root));
+  // a late fact could contradict the proofs already taken; x is in use
+  EXPECT_SEALED(x.assumption(negative{}));
+  EXPECT_FALSE(is_negative(x));
   auto fresh_root = sqrt(x);
-  auto fresh_power = pow(x, 0.5);
-  EXPECT_FALSE(is_nonnegative(fresh_root));
-  EXPECT_FALSE(is_real(fresh_root));
-  EXPECT_FALSE(is_real(fresh_power));
+  EXPECT_TRUE(fresh_root == root);
+  EXPECT_TRUE(is_nonnegative(fresh_root));
+  EXPECT_TRUE(is_real(pow(x, 0.5)));
 }
 
 TEST(MonotoneAssumptions, NonnegativeBaseWithRealExponentIsReal) {
@@ -285,10 +285,12 @@ TEST(MonotoneAssumptions, CrossDomainProofsSurviveAllPermittedChanges) {
                invalid_assumption_error);
   EXPECT_THROW(B.data()->clear_space(), invalid_assumption_error);
   EXPECT_EQ(detail::current_assumption_epoch(), before);
+  // refinements of used symbols are rejected too; unused ones take facts
+  EXPECT_SEALED(x.assumption(integer{}));
+  EXPECT_SEALED(A.assumption(orthogonal{}));
+  EXPECT_SEALED(B.assumption(VolumetricTag{}));
+  EXPECT_EQ(detail::current_assumption_epoch(), before);
   unrelated.assumption(integer{});
-  x.assumption(integer{});
-  A.assumption(orthogonal{});
-  B.assumption(VolumetricTag{});
   EXPECT_TRUE(is_positive_definite(scaled));
   EXPECT_TRUE(is_symmetric(structural));
   EXPECT_TRUE(positivity::read(d).contains(positive{}));
@@ -296,13 +298,13 @@ TEST(MonotoneAssumptions, CrossDomainProofsSurviveAllPermittedChanges) {
   EXPECT_TRUE(abs(x) == folded);
 }
 
-TEST(MonotoneAssumptions, ScalarWrapperReadsFactsAddedAfterConstruction) {
+TEST(MonotoneAssumptions, ScalarWrapperUsesItsScalar) {
   auto [x] = make_scalar_variable("x");
   auto wrapped = make_expression<tensor_to_scalar_scalar_wrapper>(x);
   EXPECT_FALSE(positivity::read(wrapped).contains(positive{}));
-  x.assumption(positive{});
-  EXPECT_TRUE(positivity::read(wrapped).contains(positive{}));
-  EXPECT_TRUE(positivity::read(wrapped).contains(nonzero{}));
+  EXPECT_SEALED(x.assumption(positive{}));
+  EXPECT_FALSE(positivity::read(wrapped).contains(positive{}));
+  EXPECT_FALSE(positivity::read(wrapped).contains(nonzero{}));
 }
 
 TEST(MonotoneAssumptions, TransparentWrapperDoesNotOwnSymbolAssertions) {
@@ -446,8 +448,10 @@ TEST(MonotoneAssumptions, WrapperAssertionRejectsContradiction) {
   auto wrapped = make_expression<tensor_to_scalar_scalar_wrapper>(x);
   EXPECT_THROW(wrapped.assumption(negative{}), invalid_assumption_error);
   EXPECT_TRUE(is_positive(x));
-  EXPECT_NO_THROW(wrapped.assumption(integer{}));
-  EXPECT_TRUE(is_integer(x));
+  // wrapping used x: a new fact is rejected, a held one is a no-op
+  EXPECT_SEALED(wrapped.assumption(integer{}));
+  EXPECT_FALSE(is_integer(x));
+  EXPECT_NO_THROW(wrapped.assumption(positive{}));
 }
 
 TEST(MonotoneAssumptions, RawSetSpaceKeepsYoungAndPartialTraceFacts) {

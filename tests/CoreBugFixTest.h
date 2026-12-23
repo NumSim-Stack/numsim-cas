@@ -1,6 +1,7 @@
 #ifndef COREBUGFIXTEST_H
 #define COREBUGFIXTEST_H
 
+#include "SealTestHelpers.h"
 #include "numsim_cas/numsim_cas.h"
 #include "gtest/gtest.h"
 #include <cmath>
@@ -2507,15 +2508,18 @@ TEST(SubstitutionAssumptions, RealNeedsNoProof) {
 
 TEST(SubstitutionAssumptions, T2sWrapperForwardsToTheWrappedScalar) {
   auto [p, q] = make_scalar_variable("p", "q");
+  auto [r] = make_scalar_variable("r", positive{});
   p.assumption(positive{});
   auto wp = make_expression<tensor_to_scalar_scalar_wrapper>(p);
   auto wq = make_expression<tensor_to_scalar_scalar_wrapper>(q);
+  auto wr = make_expression<tensor_to_scalar_scalar_wrapper>(r);
   auto [A] =
       make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}});
   EXPECT_THROW((void)substitute(wp * trace(A), wp, wq),
                invalid_expression_error);
-  q.assumption(positive{});
-  EXPECT_NO_THROW((void)substitute(wp * trace(A), wp, wq));
+  // wrapping used q; a positive replacement is declared before its wrapper
+  EXPECT_SEALED(q.assumption(positive{}));
+  EXPECT_NO_THROW((void)substitute(wp * trace(A), wp, wr));
 }
 
 // The solver substitutes X = 0 to read off the constant term; that is an

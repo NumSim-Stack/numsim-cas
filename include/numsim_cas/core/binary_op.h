@@ -2,6 +2,7 @@
 #define BINARY_OP_H
 
 #include <numsim_cas/core/core_fwd.h>
+#include <numsim_cas/core/expression_holder.h>
 #include <numsim_cas/core/hash_functions.h>
 #include <numsim_cas/numsim_cas_type_traits.h>
 #include <numsim_cas/update_hash.h>
@@ -50,7 +51,10 @@ public:
   binary_op(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs, Args &&...args)
       : base(std::forward<Args>(args)...),
         m_lhs(std::forward<ExprLHS>(expr_lhs)),
-        m_rhs(std::forward<ExprRHS>(expr_rhs)) {}
+        m_rhs(std::forward<ExprRHS>(expr_rhs)) {
+    detail::mark_operand(m_lhs);
+    detail::mark_operand(m_rhs);
+  }
 
   /**
    * @brief Move constructor.
@@ -109,10 +113,12 @@ public:
 
   template <typename Operand> void set_expr_lhs(Operand &&operand) {
     m_lhs = std::forward<Operand>(operand);
+    detail::mark_operand(m_lhs);
     invalidate_after_operand_change();
   }
   template <typename Operand> void set_expr_rhs(Operand &&operand) {
     m_rhs = std::forward<Operand>(operand);
+    detail::mark_operand(m_rhs);
     invalidate_after_operand_change();
   }
 

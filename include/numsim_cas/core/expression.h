@@ -102,6 +102,9 @@ public:
 
   inline auto const &assumptions() const noexcept { return m_assumption; }
 
+  // Closed when this node is stored as an operand of another node.
+  [[nodiscard]] symbol_seal const &seal() const noexcept { return m_seal; }
+
   bool operator==(expression const &rhs) const;
 
   bool operator!=(expression const &rhs) const;
@@ -129,6 +132,8 @@ protected:
   void invalidate_value_hash() const noexcept { m_value_hash = 0; }
 
   numeric_assumption_manager m_assumption{};
+  // Not copied: a copy is a new node that nothing uses yet.
+  symbol_seal m_seal{};
   // NOTE: lazy hash caching (both caches) is not thread-safe. If
   // multithreading is introduced, protect both with synchronization.
   mutable hash_type m_hash_value{0};

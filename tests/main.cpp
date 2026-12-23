@@ -25,6 +25,7 @@
 #include "ScalarPrinterTest.h"
 #include "ScalarProgramTest.h"
 #include "ScalarSubstitutionTest.h"
+#include "SealOnFirstUseTest.h"
 #include "SolveTest.h"
 #include "TensorAlgebraAssumeTest.h"
 #include "TensorAnnotationMatrixTest.h"
