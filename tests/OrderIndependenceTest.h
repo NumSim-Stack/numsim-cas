@@ -497,7 +497,7 @@ TEST(OrderIndependence, TensorNegatedSums) {
            [](double a, double b) { return a - b; });
   ck.check({"a b + neg", "a neg b neg +", "a neg b -", "-1 a b + *"},
            [](double a, double b) { return -(a + b); });
-  ck.expect_within("tensor negated sums", 1000);
+  ck.expect_within("tensor negated sums", 0);
 }
 
 TEST(OrderIndependence, Division) {
