@@ -5,6 +5,7 @@
 #include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/core/expression_holder.h>
 #include <numsim_cas/core/hash_functions.h>
+#include <numsim_cas/core/like_term_index.h>
 #include <numsim_cas/numsim_cas_forward.h>
 #include <numsim_cas/numsim_cas_type_traits.h>
 #include <ranges>
@@ -44,6 +45,7 @@ public:
   using iterator = typename expr_ordered_map<expr_t>::iterator;
   using const_iterator =
       typename expr_ordered_map<expr_holder_t>::const_iterator;
+  using like_index_t = like_term_index<typename Base::node_interface_t>;
 
   n_ary_tree() noexcept { this->reserve(2); }
 
@@ -55,7 +57,8 @@ public:
       std::is_nothrow_constructible_v<base_t, Args...>)
       : base_t(std::forward<Args>(args)...),
         m_coeff(detail::take_unless_operand(data, data.m_coeff)),
-        m_symbol_map(detail::take_unless_operand(data, data.m_symbol_map)) {
+        m_symbol_map(detail::take_unless_operand(data, data.m_symbol_map)),
+        m_like_terms(detail::take_unless_operand(data, data.m_like_terms)) {
     this->m_hash_value = data.m_hash_value;
     carry_derived_facts(data);
   }
@@ -63,7 +66,7 @@ public:
   template <typename... Args>
   n_ary_tree(n_ary_tree const &data, Args &&...args)
       : base_t(std::forward<Args>(args)...), m_coeff(data.m_coeff),
-        m_symbol_map(data.m_symbol_map) {
+        m_symbol_map(data.m_symbol_map), m_like_terms(data.m_like_terms) {
     this->m_hash_value = data.m_hash_value;
     carry_derived_facts(data);
   }
@@ -131,27 +134,23 @@ public:
   }
 
   // Find an entry that combines with `entry` under + (exact or like term).
-  // Like terms share the coefficient-blind hash, so only the equal-hash run
-  // around lower_bound needs scanning.
+  // Like terms of one node type share the coefficient-blind hash, so the
+  // equal-hash run around lower_bound holds them; c*T, T, -T and -(c*T) hash
+  // apart and meet through the like-term index, in either direction.
   [[nodiscard]] auto find_like(expression_holder<expr_t> const &entry) {
     return std::as_const(*this).find_like(entry);
   }
 
   [[nodiscard]] auto find_like(expression_holder<expr_t> const &entry) const {
-    const auto h = entry.get().hash_value();
-    const auto pos = m_symbol_map.lower_bound(entry);
-    for (auto it = pos;
-         it != m_symbol_map.end() && it->second.get().hash_value() == h; ++it) {
-      if (is_like(it->second, entry))
-        return it;
+    if (auto it = find_like_by_hash(entry); it != m_symbol_map.end())
+      return it;
+    if (!m_like_terms.empty()) {
+      if (auto const *term = m_like_terms.find(like_index_t::key_of(entry)))
+        return m_symbol_map.find(*term);
     }
-    for (auto it = pos; it != m_symbol_map.begin();) {
-      --it;
-      if (it->second.get().hash_value() != h)
-        break;
-      if (is_like(it->second, entry))
-        return it;
-    }
+    // a bare T for an incoming c*T
+    if (auto const *core = like_index_t::scaled_core_of(entry))
+      return find_like_by_hash(*core);
     return m_symbol_map.end();
   }
 
@@ -204,12 +203,18 @@ public:
   }
   template <typename Key> void erase_term(Key const &key) {
     this->begin_edit();
+    if constexpr (std::is_convertible_v<Key, const_iterator>) {
+      m_like_terms.erase(key->second);
+    } else if (auto it = m_symbol_map.find(key); it != m_symbol_map.end()) {
+      m_like_terms.erase(it->second);
+    }
     m_symbol_map.erase(key);
     invalidate_hash();
   }
   void clear_terms() {
     this->begin_edit();
     m_symbol_map.clear();
+    m_like_terms.clear();
     invalidate_hash();
   }
   template <typename Map> void set_terms(Map &&terms) {
@@ -217,15 +222,21 @@ public:
     // Copy even from rvalues: moving map nodes would transfer any retained
     // references to their values into this tree and bypass invalidation.
     m_symbol_map = terms;
-    for (auto const &child : m_symbol_map | std::views::values)
+    m_like_terms.clear();
+    for (auto const &child : m_symbol_map | std::views::values) {
       detail::mark_operand(child);
+      m_like_terms.insert(child);
+    }
     invalidate_hash();
   }
   template <typename Key, typename Value>
   void emplace_term(Key &&key, Value &&value) {
     this->begin_edit();
     detail::mark_operand(value);
-    m_symbol_map.emplace(std::forward<Key>(key), std::forward<Value>(value));
+    auto [it, inserted] = m_symbol_map.emplace(std::forward<Key>(key),
+                                               std::forward<Value>(value));
+    if (inserted)
+      m_like_terms.insert(it->second);
     invalidate_hash();
   }
   // The coefficient is part of the value hash, not of hash_value().
@@ -262,6 +273,12 @@ public:
                          n_ary_tree<BaseRHS> const &rhs);
 
 protected:
+  // The lone term T of a product c*T, else null: a product node's
+  // scaled_term_core.
+  [[nodiscard]] expr_holder_t const *lone_term() const noexcept {
+    return size() == 1 ? &m_symbol_map.begin()->second : nullptr;
+  }
+
   [[nodiscard]] std::size_t compute_value_hash() const override {
     std::size_t seed = this->hash_value();
     if (m_coeff.is_valid()) {
@@ -310,8 +327,30 @@ private:
   //-> {hash_value(z), 4z}
   //-> {hash_value(x*y), 4*x*y}
   expr_ordered_map<expr_holder_t> m_symbol_map;
+  like_index_t m_like_terms;
 
 private:
+  // Exact or like term of the same node type: the equal-hash run around
+  // lower_bound.
+  [[nodiscard]] const_iterator
+  find_like_by_hash(expression_holder<expr_t> const &entry) const {
+    const auto h = entry.get().hash_value();
+    const auto pos = m_symbol_map.lower_bound(entry);
+    for (auto it = pos;
+         it != m_symbol_map.end() && it->second.get().hash_value() == h; ++it) {
+      if (is_like(it->second, entry))
+        return it;
+    }
+    for (auto it = pos; it != m_symbol_map.begin();) {
+      --it;
+      if (it->second.get().hash_value() != h)
+        break;
+      if (is_like(it->second, entry))
+        return it;
+    }
+    return m_symbol_map.end();
+  }
+
   // A copy has the same children and coefficient, so its facts stay valid
   // until the first mutation resets them.
   void carry_derived_facts(n_ary_tree const &data) {
@@ -330,7 +369,7 @@ private:
     }
     invalidate_hash();
     detail::mark_operand(expr);
-    m_symbol_map[expr] = expr;
+    m_like_terms.insert(m_symbol_map[expr] = expr);
   }
 
   void insert_hash(expression_holder<expr_t> &&expr) {
@@ -341,7 +380,9 @@ private:
     }
     invalidate_hash();
     detail::mark_operand(expr);
-    m_symbol_map[expr] = std::move(expr);
+    auto &stored{m_symbol_map[expr]};
+    stored = std::move(expr);
+    m_like_terms.insert(stored);
   }
 };
 

@@ -419,24 +419,9 @@ public:
   template <typename SymbolType = typename Traits::symbol_type>
   requires(!std::is_void_v<SymbolType>)
   expr_holder_t dispatch(SymbolType const &) {
-    using mul_type = typename Traits::mul_type;
     auto expr_add{make_expression<typename Traits::add_type>(lhs)};
     auto &add{expr_add.template get<typename Traits::add_type>()};
     auto pos{add.find_like(base::m_rhs)};
-    if (pos == add.symbol_map().end()) {
-      if (is_same<mul_type>(base::m_rhs)) {
-        // stored bare x vs incoming c*x: probe the bare child (review #339)
-        auto const &rm{base::m_rhs.template get<mul_type>()};
-        if (rm.size() == 1) {
-          pos = add.find_like(rm.symbol_map().begin()->second);
-        }
-      } else {
-        // stored c*x vs incoming bare x: retry with a bare mul{x}
-        auto probe{make_expression<mul_type>()};
-        probe.template get<mul_type>().push_back(base::m_rhs);
-        pos = add.find_like(probe);
-      }
-    }
     if (pos == add.symbol_map().end()) {
       // negation pairs share no hash: (3-x)+x needs a -x probe; a like term
       // of -x merges only if + folds the pair, else adds would nest (round-7)

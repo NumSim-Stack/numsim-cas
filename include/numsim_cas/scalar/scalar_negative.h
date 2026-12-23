@@ -20,6 +20,10 @@ public:
     return negation_like_term_of(*this, rhs);
   }
 
+  [[nodiscard]] expr_holder_t const *negated_term() const noexcept override {
+    return &this->expr();
+  }
+
   scalar_negative() = delete;
   ~scalar_negative() override = default;
   const scalar_negative &operator=(scalar_negative &&) = delete;

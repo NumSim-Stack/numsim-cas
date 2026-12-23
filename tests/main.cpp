@@ -29,6 +29,7 @@
 #include "ScalarPrinterTest.h"
 #include "ScalarProgramTest.h"
 #include "ScalarSubstitutionTest.h"
+#include "ScaledLikeTermsTest.h"
 #include "SealOnFirstUseTest.h"
 #include "SolveTest.h"
 #include "StructuralSubstitutionTest.h"

@@ -349,7 +349,35 @@ TEST(OrderIndependence, ProductsOfAbsAndSign) {
 TEST(OrderIndependence, SumsOfThree) {
   checker ck;
   check_triples(ck, '+', false);
-  ck.expect_within("scalar sums of three", 100);
+  ck.expect_within("scalar sums of three", 10);
+}
+
+// Sums of three from bare, scaled and negated terms and sums of them, every
+// order and both bracketings: a term meets its scaled form in either sum.
+// Left: a sum of negated terms is built as -(x+y) or as -x-y (#677).
+TEST(OrderIndependence, SumsOfScaledLikeTerms) {
+  auto &smp = the_sample();
+  std::vector<atom> pool;
+  for (std::string e :
+       {"x", "2 x *", "x neg", "2 x * neg", "y", "3 y *", "y neg", "x y +",
+        "2 x * y +", "x y -", "y 2 x * -", "x sin", "2 x sin *", "tr", "2 tr *",
+        "tr neg", "tr det +", "2 tr * det +"}) {
+    auto const v = postfix(e, smp.leaves);
+    pool.push_back({"(" + e + ")", v, smp.eval(v)});
+  }
+  std::vector<std::string> spellings;
+  for (std::string p : {"abc", "acb", "bac", "bca", "cab", "cba"}) {
+    std::string const a{p[0]}, b{p[1]}, c{p[2]};
+    spellings.push_back(a + " " + b + " + " + c + " +");
+    spellings.push_back(a + " " + b + " " + c + " + +");
+  }
+  checker ck;
+  for (std::size_t i = 0; i < pool.size(); ++i)
+    for (std::size_t j = i; j < pool.size(); ++j)
+      for (std::size_t k = j; k < pool.size(); ++k)
+        ck.check({&pool[i], &pool[j], &pool[k]}, spellings,
+                 pool[i].value + pool[j].value + pool[k].value);
+  ck.expect_within("sums of scaled like terms", 5);
 }
 
 TEST(OrderIndependence, ProductsOfThree) {
@@ -361,7 +389,7 @@ TEST(OrderIndependence, ProductsOfThree) {
 TEST(OrderIndependence, TensorToScalarSumsOfThree) {
   checker ck;
   check_triples(ck, '+', true);
-  ck.expect_within("tensor-to-scalar sums of three", 1276);
+  ck.expect_within("tensor-to-scalar sums of three", 1176);
 }
 
 TEST(OrderIndependence, TensorToScalarProductsOfThree) {
@@ -375,7 +403,7 @@ TEST(OrderIndependence, Subtraction) {
   check_spellings(
       ck, {"a b -", "a b neg +", "b neg a +", "a -1 b * +", "b a - neg"},
       [](double a, double b) { return a - b; });
-  ck.expect_within("subtraction spellings", 900);
+  ck.expect_within("subtraction spellings", 891);
 }
 
 TEST(OrderIndependence, Negation) {
@@ -384,7 +412,7 @@ TEST(OrderIndependence, Negation) {
                   [](double a, double b) { return -(a + b); });
   check_spellings(ck, {"a b * neg", "a neg b *", "a b neg *", "-1 a b * *"},
                   [](double a, double b) { return -(a * b); });
-  ck.expect_within("negation spellings", 1269);
+  ck.expect_within("negation spellings", 1266);
 }
 
 TEST(OrderIndependence, Division) {

@@ -28,6 +28,10 @@ public:
     return negation_like_term_of(*this, rhs);
   }
 
+  [[nodiscard]] expr_holder_t const *negated_term() const noexcept override {
+    return &this->expr();
+  }
+
   tensor_negative() = delete;
   tensor_negative(tensor_negative const &add) = delete;
   tensor_negative(tensor_negative &&) = delete;
