@@ -155,6 +155,13 @@ void scalar_differentiation::operator()(scalar_tanh const &visitable) {
   apply_inner_unary(visitable);
 }
 
+// asinh' = 1/sqrt(x^2 + 1); 0 above sqrt(DBL_MAX), where x^2 overflows.
+void scalar_differentiation::operator()(scalar_asinh const &visitable) {
+  auto &one{get_scalar_one()};
+  m_result = one / sqrt(pow(visitable.expr(), 2) + one);
+  apply_inner_unary(visitable);
+}
+
 void scalar_differentiation::operator()(scalar_abs const &visitable) {
   if (is_positive(visitable.expr()) || is_nonnegative(visitable.expr())) {
     // |u| = u when u >= 0, so d|u|/dx = u'
