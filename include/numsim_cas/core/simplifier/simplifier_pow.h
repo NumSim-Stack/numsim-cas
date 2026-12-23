@@ -84,9 +84,12 @@ public:
     auto const *r = std::get_if<rational_t>(&q.raw());
     if (!r || r->den <= 1)
       return std::nullopt;
-    auto const floor = r->num / r->den - (r->num % r->den < 0 ? 1 : 0);
+    // Remainder first: neither step can leave the int64 range.
+    auto const rest = r->num % r->den;
+    bool const below = rest < 0;
     return rational_exponent_split{
-        scalar_number{floor}, scalar_number{r->num - floor * r->den, r->den}};
+        scalar_number{r->num / r->den - (below ? 1 : 0)},
+        scalar_number{rest + (below ? r->den : 0), r->den}};
   }
 
   [[nodiscard]] scalar_number const &whole() const { return m_whole; }
@@ -100,8 +103,9 @@ private:
   scalar_number m_remainder;
 };
 
-// pow(c, k) of two numbers with an exact value is that number.
-template <typename Traits> struct exact_power_fold {
+// pow(c, k) of a number and an integer exponent, of any number kind, is the
+// number the power evaluates to.
+template <typename Traits> struct integer_exponent_fold {
   static std::optional<typename Traits::expr_holder_t>
   apply(scalar_number const &base, scalar_number const &exponent) {
     if (auto const value = pow(base, exponent))
@@ -133,6 +137,65 @@ template <typename Traits> struct rational_power_fold {
   }
 };
 
+// c^k * pow(c, r), the product rational_power_fold builds, read back as the
+// one power c^(k+r) it stands for, so that raising it again composes.
+template <typename Traits> class split_power {
+public:
+  using expr_holder_t = typename Traits::expr_holder_t;
+  using mul_type = typename Traits::mul_type;
+  using pow_type = typename Traits::pow_type;
+
+  // Nothing unless mul is an exact coefficient c^k times one pow(c, r) of an
+  // exact c > 0 with 0 < r < 1.
+  static std::optional<split_power> of(mul_type const &mul) {
+    if (!mul.coeff().is_valid() || mul.symbol_map().size() != 1)
+      return std::nullopt;
+    auto const &factor = mul.symbol_map().begin()->second;
+    if (!is_same<pow_type>(factor))
+      return std::nullopt;
+    auto const &power = factor.template get<pow_type>();
+    auto const m = Traits::try_numeric(mul.coeff());
+    auto const c = Traits::try_numeric(power.expr_lhs());
+    auto const r = Traits::try_numeric(power.expr_rhs());
+    if (!m || !c || !r || !is_exact(*m) || !is_exact(*c) ||
+        !numeric_less(scalar_number{0}, *c) || *c == scalar_number{1})
+      return std::nullopt;
+    auto const split = rational_exponent_split::of(*r);
+    if (!split || split->whole() != scalar_number{0})
+      return std::nullopt;
+    auto const k = whole_exponent(*c, *m);
+    if (!k)
+      return std::nullopt;
+    return split_power{power.expr_lhs(), scalar_number{*k} + *r};
+  }
+
+  [[nodiscard]] expr_holder_t const &base() const { return m_base; }
+  [[nodiscard]] scalar_number const &exponent() const { return m_exponent; }
+
+private:
+  split_power(expr_holder_t base, scalar_number exponent)
+      : m_base(std::move(base)), m_exponent(std::move(exponent)) {}
+
+  // The integer k != 0 with c^k == m. An exact power of c != 1 leaves the
+  // int64 range within 64 steps, which ends the search.
+  static std::optional<std::int64_t> whole_exponent(scalar_number const &c,
+                                                    scalar_number const &m) {
+    auto const inverse = scalar_number{1} / m;
+    auto power = c;
+    for (std::int64_t k = 1; k <= 64 && is_exact(power); ++k) {
+      if (power == m)
+        return k;
+      if (power == inverse)
+        return -k;
+      power = power * c;
+    }
+    return std::nullopt;
+  }
+
+  expr_holder_t m_base;
+  scalar_number m_exponent;
+};
+
 // The normal form of pow(base, exponent) for two numbers: the result of the
 // first fold that applies. Another numeric form is one more fold in the list.
 template <typename Traits, template <typename> class... Folds>
@@ -154,7 +217,7 @@ struct numeric_power_folds {
 
 template <typename Traits>
 using numeric_power_normal_form =
-    numeric_power_folds<Traits, exact_power_fold, rational_power_fold>;
+    numeric_power_folds<Traits, integer_exponent_fold, rational_power_fold>;
 
 //==============================================================================
 // pow_dispatch<Traits, Derived> — Base algorithm for pow(A, B)

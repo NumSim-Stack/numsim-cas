@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -77,6 +78,22 @@ TEST(RationalExponentSplit, RemainderLiesBetweenZeroAndOne) {
   ASSERT_TRUE(d.has_value());
   EXPECT_EQ(d->whole(), scalar_number{0});
   EXPECT_EQ(d->remainder(), (scalar_number{2, 3}));
+}
+
+// The remainder is taken first: floor * den would leave the int64 range.
+TEST(RationalExponentSplit, NumeratorNearTheInt64MinimumDoesNotOverflow) {
+  using detail::rational_exponent_split;
+  auto const lowest = std::numeric_limits<std::int64_t>::min() + 1;
+  auto const a = rational_exponent_split::of(scalar_number{lowest, 3});
+  ASSERT_TRUE(a.has_value());
+  EXPECT_EQ(a->whole(), scalar_number{lowest / 3 - 1});
+  EXPECT_EQ(a->remainder(), (scalar_number{2, 3}));
+
+  auto const highest = std::numeric_limits<std::int64_t>::max();
+  auto const b = rational_exponent_split::of(scalar_number{highest, 2});
+  ASSERT_TRUE(b.has_value());
+  EXPECT_EQ(b->whole(), scalar_number{highest / 2});
+  EXPECT_EQ(b->remainder(), (scalar_number{1, 2}));
 }
 
 TEST(RationalExponentSplit, OnlyExactNonIntegerRationalsSplit) {
@@ -183,8 +200,78 @@ TEST(NumericRationalPower, NegativeBaseIsLeftAlone) {
   auto const p = pow(num(-2), num(3, 2));
   ASSERT_TRUE(is_same<scalar_pow>(p));
   EXPECT_EQ(p.get<scalar_pow>().expr_rhs(), num(3, 2));
-  auto const q = pow(num(0), num(3, 2));
-  EXPECT_FALSE(is_same<scalar_mul>(q));
+}
+
+TEST(NumericRationalPower, ZeroBaseIsLeftAlone) {
+  using namespace rational_power_test;
+  auto const p = pow(num(0), num(3, 2));
+  ASSERT_TRUE(is_same<scalar_pow>(p));
+  EXPECT_EQ(p.get<scalar_pow>().expr_lhs(), num(0));
+  EXPECT_EQ(p.get<scalar_pow>().expr_rhs(), num(3, 2));
+}
+
+// A split power raised again composes as the single power it stands for.
+TEST(NumericRationalPower, PowerOfASplitPowerComposes) {
+  using namespace rational_power_test;
+  auto [y] = make_scalar_variable("y");
+  expect_one_form(pow(pow(num(2), num(5, 2)), num(1, 2)),
+                  num(2) * pow(num(2), num(1, 4)));
+  expect_one_form(pow(pow(num(2), num(5, 2)), num(1, 2)),
+                  pow(num(2), num(5, 4)));
+  expect_one_form(pow(pow(num(2), num(5, 2)), num(2, 5)), num(2));
+  expect_one_form(pow(pow(num(2), num(-1, 2)), num(1, 2)),
+                  pow(num(2), num(-1, 4)));
+  expect_one_form(pow(pow(num(2), num(-1, 2)), num(1, 2)),
+                  num(1, 2) * pow(num(2), num(3, 4)));
+  expect_one_form(pow(pow(num(3), num(5, 2)), num(1, 2)),
+                  num(3) * pow(num(3), num(1, 4)));
+  expect_one_form(pow(pow(num(2), num(3, 2)), num(2, 3)), num(2));
+  expect_one_form(pow(pow(num(1, 2), num(3, 2)), num(1, 2)),
+                  pow(num(1, 2), num(3, 4)));
+  // Integer and symbolic outer exponents agree with the single power.
+  expect_one_form(pow(pow(num(2), num(5, 2)), num(2)), num(32));
+  expect_one_form(pow(pow(num(2), num(5, 2)), num(-2)), num(1, 32));
+  expect_one_form(pow(num(4) * root_two(), num(1, 2)), pow(num(2), num(5, 4)));
+  expect_one_form(pow(pow(num(2), num(5, 2)), y), pow(num(2), num(5, 2) * y));
+}
+
+// Only c^k * pow(c,r) is one power of c; other products keep their path.
+TEST(NumericRationalPower, OtherProductsAreNotReadAsOnePower) {
+  using namespace rational_power_test;
+  auto [x] = make_scalar_variable("x");
+  auto const three_roots = pow(num(3) * root_two(), num(2));
+  expect_one_form(three_roots, num(18));
+  auto const with_symbol = pow(num(4) * root_two() * x, num(2));
+  expect_one_form(with_symbol, num(32) * pow(x, num(2)));
+}
+
+TEST(NumericRationalPower, DivisionByASplitPower) {
+  using namespace rational_power_test;
+  auto [x] = make_scalar_variable("x");
+  auto const r = root_two();
+  expect_one_form(x / pow(num(2), num(3, 2)), num(1, 4) * r * x);
+  expect_one_form(num(1) / (num(4) * r), num(1, 8) * r);
+  expect_one_form(pow(num(2), num(5, 2)) / r, num(4));
+  expect_one_form(pow(num(2), num(5, 2)) / pow(num(2), num(3, 2)), num(2));
+}
+
+TEST(NumericRationalPower, LikeTermsCollect) {
+  using namespace rational_power_test;
+  auto const r = root_two();
+  expect_one_form(pow(num(2), num(5, 2)) + r, num(5) * r);
+  expect_one_form(r + pow(num(2), num(5, 2)), num(5) * r);
+  expect_one_form(pow(num(2), num(5, 2)) - pow(num(2), num(3, 2)), num(2) * r);
+}
+
+TEST(NumericRationalPower, SubstitutionReachesTheSameForm) {
+  using namespace rational_power_test;
+  auto [x] = make_scalar_variable("x");
+  expect_one_form(substitute(pow(x, num(5, 2)), x, num(2)),
+                  num(4) * root_two());
+  expect_one_form(substitute(pow(num(2), x), x, num(5, 2)),
+                  num(4) * root_two());
+  expect_one_form(substitute(x * pow(x, num(1, 2)), x, num(2)),
+                  num(2) * root_two());
 }
 
 // A double stays a double: neither a double base nor a double exponent splits.

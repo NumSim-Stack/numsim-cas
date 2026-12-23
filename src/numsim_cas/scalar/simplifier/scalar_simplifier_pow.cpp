@@ -163,6 +163,10 @@ pow_base::expr_holder_t pow_base::dispatch(scalar_pow const &) {
 }
 
 pow_base::expr_holder_t pow_base::dispatch(scalar_mul const &mul) {
+  // A split numeric power is one power of its base: the exponents compose.
+  if (auto const split = detail::split_power<scalar_traits>::of(mul))
+    return pow(split->base(),
+               scalar_traits::make_constant(split->exponent()) * m_rhs);
   auto const positive = [](expr_holder_t const &e) { return is_positive(e); };
   if (auto r = detail::distribute_pow<scalar_traits>(mul, m_rhs, positive))
     return std::move(*r);
