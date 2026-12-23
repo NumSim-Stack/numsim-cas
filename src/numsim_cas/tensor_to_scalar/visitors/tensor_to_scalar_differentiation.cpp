@@ -5,6 +5,7 @@
 #include <numsim_cas/core/diff.h>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/core/product_rule.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <numsim_cas/core/zero_base_power_rule.h>
 #include <numsim_cas/eigen_decomposition.h>
 #include <numsim_cas/tensor/skew_classification.h>
@@ -117,8 +118,9 @@ void tensor_to_scalar_differentiation::operator()(
     auto g_pow = pow(g, h - one);
     // h * g^{h-1} is t2s, dg is tensor -> need t2s * tensor
     m_result = std::move(dg) * (h * g_pow);
-  } else if (dg_is_zero && detail::is_numeric_zero<
-                               domain_traits<tensor_to_scalar_expression>>(g)) {
+  } else if (dg_is_zero &&
+             detail::is_zero_number<domain_traits<tensor_to_scalar_expression>>(
+                 g)) {
     m_result = detail::zero_base_power_derivative(g, h, std::move(dh));
   } else {
     // General case: g^{h-1} * (h * dg + dh * log(g) * g)

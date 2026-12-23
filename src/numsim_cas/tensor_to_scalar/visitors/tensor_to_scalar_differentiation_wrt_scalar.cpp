@@ -5,6 +5,7 @@
 #include <numsim_cas/core/diff.h>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/core/product_rule.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <numsim_cas/core/zero_base_power_rule.h>
 #include <numsim_cas/eigen_decomposition.h>
 #include <numsim_cas/scalar/scalar_diff.h>
@@ -143,8 +144,9 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     // Constant exponent: h * g^(h-1) * dg
     auto g_pow = pow(g, h - one);
     m_result = h * g_pow * std::move(dg);
-  } else if (dg_is_zero && detail::is_numeric_zero<
-                               domain_traits<tensor_to_scalar_expression>>(g)) {
+  } else if (dg_is_zero &&
+             detail::is_zero_number<domain_traits<tensor_to_scalar_expression>>(
+                 g)) {
     m_result = detail::zero_base_power_derivative(g, h, std::move(dh));
   } else {
     // General: g^(h-1) * (h*dg + dh*log(g)*g)

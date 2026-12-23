@@ -1,6 +1,7 @@
 #include <numsim_cas/scalar/visitors/scalar_differentiation.h>
 
 #include <numsim_cas/core/product_rule.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <numsim_cas/core/zero_base_power_rule.h>
 #include <numsim_cas/printer_base.h>
 #include <numsim_cas/scalar/scalar_diff.h>
@@ -83,7 +84,7 @@ void scalar_differentiation::operator()(scalar_pow const &visitable) {
     // h is constant (w.r.t. m_arg)
     m_result = h * pow(g, h - one) * dg;
   } else if (dg_zero &&
-             detail::is_numeric_zero<domain_traits<scalar_expression>>(g)) {
+             detail::is_zero_number<domain_traits<scalar_expression>>(g)) {
     m_result = detail::zero_base_power_derivative(g, h, std::move(dh));
   } else if (dg_zero) {
     // g is constant (w.r.t. m_arg)

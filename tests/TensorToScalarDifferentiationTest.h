@@ -782,10 +782,14 @@ TEST_F(T2SDiffWrtScalarTest, PowZeroBaseDerivativeFollowsTheExponentSign) {
       EXPECT_EQ(value(d, s, positive), 0.0) << d << " at s = " << s;
       EXPECT_NEAR(value(d, s, positive), central, 1e-6) << d;
     }
-    // h <= 0 or NaN: no value
-    for (auto const &E :
-         {with_diagonal(1.0, -0.5, -0.5), with_diagonal(-1.0, 0.2, 0.3)})
-      EXPECT_FALSE(std::isfinite(value(d, 0.7, E))) << d;
+    // h < 0: non-finite
+    EXPECT_FALSE(std::isfinite(value(d, 0.7, with_diagonal(-1.0, 0.2, 0.3))))
+        << d;
+    // tr(eps) = 0 keeps h = 0 along s, where the true derivative is 0; the
+    // non-finite value shows tr(eps) / (s tr(eps)) was not cancelled to 1/s.
+    EXPECT_FALSE(std::isfinite(value(d, 0.7, with_diagonal(1.0, -0.5, -0.5))))
+        << d;
+    // h = 0, h < 0 or NaN through s: non-finite
     for (double const s : {0.0, -0.7, nan})
       EXPECT_FALSE(std::isfinite(value(d, s, positive)))
           << d << " at s = " << s;
