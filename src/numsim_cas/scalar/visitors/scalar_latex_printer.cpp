@@ -46,7 +46,8 @@ void scalar_latex_printer<Stream>::operator()(
   if (auto *r = std::get_if<rational_t>(&visitable.value().raw())) {
     m_out << "\\frac{" << r->num << "}{" << r->den << "}";
   } else {
-    m_out << visitable.value();
+    write_number(m_out, visitable.value(),
+                 number_format{.mark_whole_double = false});
   }
 }
 
@@ -67,12 +68,8 @@ void scalar_latex_printer<Stream>::operator()(scalar_mul const &visitable) {
   using traits = domain_traits<scalar_expression>;
   const auto parent_precedence{m_parent_precedence};
 
-  auto [num, denom] = partition_mul_fractions<traits>(visitable.symbol_map());
-
-  std::map<expr_t, expr_t, detail::scalar_pretty_printer> sorted_map;
-  for (auto &child : num) {
-    sorted_map[child] = child;
-  }
+  auto [num, denom] = partition_mul_fractions<traits>(
+      this->ordered_factors(visitable.symbol_map() | std::views::values));
 
   if (!denom.empty()) {
     // \frac{numerator}{denominator}
@@ -83,7 +80,7 @@ void scalar_latex_printer<Stream>::operator()(scalar_mul const &visitable) {
       apply(visitable.coeff(), Precedence::None);
       first = false;
     }
-    for (auto &child : sorted_map | std::views::values) {
+    for (auto &child : num) {
       if (!first)
         m_out << " \\cdot ";
       apply(child, Precedence::None);
@@ -123,7 +120,7 @@ void scalar_latex_printer<Stream>::operator()(scalar_mul const &visitable) {
       apply(visitable.coeff(), precedence);
       first = false;
     }
-    for (auto &child : sorted_map | std::views::values) {
+    for (auto &child : num) {
       if (!first)
         m_out << " \\cdot ";
       apply(child, precedence);
@@ -139,18 +136,13 @@ void scalar_latex_printer<Stream>::operator()(scalar_add const &visitable) {
   constexpr auto precedence{Precedence::Addition};
   const auto parent_precedence{m_parent_precedence};
   begin(precedence, parent_precedence);
-  const auto values{visitable.symbol_map_values()};
-  std::map<expr_t, expr_t, detail::scalar_pretty_printer> sorted_map;
-  std::for_each(std::begin(values), std::end(values),
-                [&](const auto &expr) { sorted_map[expr] = expr; });
-
   bool first{false};
   if (visitable.coeff().is_valid()) {
     apply(visitable.coeff(), precedence);
     first = true;
   }
 
-  for (auto &child : sorted_map | std::views::values) {
+  for (auto &child : this->ordered_terms(visitable.symbol_map_values())) {
     if (first && !is_same<scalar_negative>(child)) {
       m_out << "+";
     }

@@ -39,6 +39,8 @@ inline std::set<std::string> excluded_headers() {
       "tensor/simplifier/tensor_projector_simplifier.h",
       // Shared internal product normalization used by implementation files.
       "core/simplifier/simplifier_product.h",
+      // Product rule shared by the differentiation implementation files.
+      "core/product_rule.h",
   };
 }
 

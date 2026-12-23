@@ -191,11 +191,11 @@ TEST_F(ScalarFixture, PRINT_DivisionFormat) {
   EXPECT_PRINT(x / (-2), "-(1/2)*x");
   EXPECT_PRINT(x / y, "x/y");
   EXPECT_PRINT(a / b / c / d, "a/(b*c*d)");
-  EXPECT_PRINT(a / b + c + d, "c+d+a/b");
+  EXPECT_PRINT(a / b + c + d, "a/b+c+d");
   EXPECT_PRINT(a / (b + c + d), "a/(b+c+d)");
   // a*pow(b,-1) / (c * pow(d, -1)) --> a*pow(b,-1) * pow(c*pow(d,-1),-1);
   // 1/(1/d) stays, it is undefined at d = 0
-  EXPECT_PRINT((a / b) / (c / d), "a/(b*c*pow(d,-1))");
+  EXPECT_PRINT((a / b) / (c / d), "a/(pow(d,-1)*b*c)");
   EXPECT_PRINT((a / b) / (c / nz), "a*nz/(b*c)");
   EXPECT_PRINT((a + b) / (c + d), "(a+b)/(c+d)");
 
@@ -291,12 +291,12 @@ TEST_F(ScalarFixture, PRINT_Functions) {
   auto add = make_expression<scalar_add>();
   add.template get<scalar_add>().push_back(x);
   add.template get<scalar_add>().push_back(two);
-  EXPECT_PRINT(add, "x+2");
+  EXPECT_PRINT(add, "2+x");
 
   auto mul = make_expression<scalar_mul>();
   mul.template get<scalar_mul>().push_back(x);
   mul.template get<scalar_mul>().push_back(two);
-  EXPECT_PRINT(mul, "x*2");
+  EXPECT_PRINT(mul, "2*x");
 
   // Powers / exponentials / logs
   EXPECT_PRINT(pow(z, z) * pow(x, x) * pow(y, y), "pow(x,x)*pow(y,y)*pow(z,z)");
@@ -323,9 +323,9 @@ TEST_F(ScalarFixture, PRINT_Functions) {
               acos(x) * asin(x) * atan(x) * abs(x) * sign(x) * pow(x, x) *
               (two / x);
 
-  // the factor 1/x stays: x may be zero
-  EXPECT_PRINT(expr, "2*pow(x,1+x)*atan(x)*acos(x)*asin(x)*tan(x)*cos(x)*"
-                     "sin(x)*abs(x)*sign(x)*exp(x)*log(x)*sqrt(x)/x");
+  // the factor 1/x stays: x may be zero; abs(x)*sign(x) is x
+  EXPECT_PRINT(expr, "2*pow(x,2+x)*sin(x)*cos(x)*tan(x)*asin(x)*acos(x)*"
+                     "atan(x)*sqrt(x)*log(x)*exp(x)/x");
 }
 
 //
@@ -439,7 +439,7 @@ TEST_F(ScalarFixture, POW_Simplification) {
   EXPECT_PRINT(pow(x * pow(y, z), _2), "pow(x,2)*pow(pow(y,z),2)");
   auto pe = numsim::cas::make_expression<numsim::cas::scalar>("pe");
   numsim::cas::assume(pe, numsim::cas::nonnegative{});
-  EXPECT_PRINT(pow(x * pow(pe, z), _2), "pow(x,2)*pow(pe,2*z)");
+  EXPECT_PRINT(pow(x * pow(pe, z), _2), "pow(pe,2*z)*pow(x,2)");
 }
 
 TEST_F(ScalarFixture, ADD_CombineSameSymbol) {

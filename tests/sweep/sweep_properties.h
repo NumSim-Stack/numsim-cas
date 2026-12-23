@@ -15,12 +15,20 @@
 
 namespace numsim::cas::sweep {
 
+// point and observed: where a property that looks at one sample point
+// failed, and what the built expression gave there.
 struct verdict {
   bool holds = true;
   std::string detail;
+  std::optional<std::size_t> point = std::nullopt;
+  components observed = {};
 
   static verdict pass() { return {}; }
   static verdict fail(std::string detail) { return {false, std::move(detail)}; }
+  static verdict fail_at(std::size_t point, components observed,
+                         std::string detail) {
+    return {false, std::move(detail), point, std::move(observed)};
+  }
 };
 
 // What the properties need to look at a recipe from both sides.
@@ -137,9 +145,11 @@ public:
         continue;
       auto const got = m_env.evaluator.evaluate(built, m_env.points[i]);
       if (property_detail::all_finite(got))
-        return verdict::fail("at point " + std::to_string(i) +
-                             ": recipe is undefined, expression gives [" +
-                             property_detail::show(got) + "]");
+        return verdict::fail_at(
+            i, got,
+            "at point " + std::to_string(i) +
+                ": recipe is undefined, expression gives [" +
+                property_detail::show(got) + "]");
     }
     return verdict::pass();
   }

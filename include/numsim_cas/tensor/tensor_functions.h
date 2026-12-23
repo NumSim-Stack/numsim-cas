@@ -457,8 +457,7 @@ template <tensor_expr_holder Expr>
   // (skew odd-dim ⇒ det = 0; orthogonal ⇒ det = ±1). Honoring the
   // skew claim and throwing is safer than silently folding to trans(R)
   // via the orthogonal claim and hiding the contradiction.
-  if (expr.get().rank() == 2 && expr.get().dim() % 2 != 0 &&
-      contains_skew_factor(expr)) {
+  if (is_provably_singular(expr)) {
     throw invalid_expression_error(
         "inv: operand contains a skew-symmetric factor in odd dimensions "
         "(singular)");

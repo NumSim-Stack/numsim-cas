@@ -19,6 +19,16 @@ to_string(const expression_holder<tensor_to_scalar_expression> &expr) {
   return ss.str();
 }
 
+/// `expr` printed with the operands of sums and products in `order`.
+[[nodiscard]] inline std::string
+to_string(expression_holder<tensor_to_scalar_expression> const &expr,
+          print_order const &order) {
+  std::stringstream ss;
+  tensor_to_scalar_printer<std::stringstream> printer(ss, order);
+  printer.apply(expr);
+  return ss.str();
+}
+
 // CONTRACT NOTE: `pow(x, -1)` is deliberately NOT short-circuited to a
 // dedicated reciprocal node. The tensor ÷ tensor_to_scalar operator
 // (tensor_operators.h, see #147) implements division as
@@ -96,34 +106,31 @@ template <tensor_to_scalar_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
                  std::forward<ExprRHS>(expr_rhs)));
 }
 
+namespace t2s_rules {
+// Fn(e): the first rule of Fn that fires, otherwise the node.
+template <typename Fn, tensor_to_scalar_expr_holder Expr>
+auto make_function(Expr &&expr) {
+  require_valid(Fn::name.data(), expr);
+  if (auto r = fold<Fn>(expr))
+    return *r;
+  return make_expression<detail::function_node<traits, Fn>>(
+      std::forward<Expr>(expr));
+}
+} // namespace t2s_rules
+
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto log(Expr &&expr) {
-  require_valid("log", expr);
-  if (auto r = t2s_rules::try_log_of_exp(expr))
-    return *r;
-  return make_expression<tensor_to_scalar_log>(std::forward<Expr>(expr));
+  return t2s_rules::make_function<detail::fn_log>(std::forward<Expr>(expr));
 }
 
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto exp(Expr &&expr) {
-  require_valid("exp", expr);
-  if (auto r = t2s_rules::try_exp_zero(expr))
-    return *r;
-  if (auto r = t2s_rules::try_exp_of_log(expr))
-    return *r;
-  return make_expression<tensor_to_scalar_exp>(std::forward<Expr>(expr));
+  return t2s_rules::make_function<detail::fn_exp>(std::forward<Expr>(expr));
 }
 
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto sqrt(Expr &&expr) {
-  require_valid("sqrt", expr);
-  if (auto r = t2s_rules::try_sqrt_zero(expr))
-    return *r;
-  if (auto r = t2s_rules::try_sqrt_one(expr))
-    return *r;
-  if (auto r = t2s_rules::try_sqrt_wrapper_one(expr))
-    return *r;
-  return make_expression<tensor_to_scalar_sqrt>(std::forward<Expr>(expr));
+  return t2s_rules::make_function<detail::fn_sqrt>(std::forward<Expr>(expr));
 }
 
 namespace tensor_to_scalar_detail {
