@@ -14,9 +14,10 @@ namespace numsim::cas {
 /// The one place that compares values during evaluation. Every operation
 /// first asks whether an operand it depends on is NaN and, if so, returns
 /// what the undefined_policy decides; all evaluation paths share it, so they
-/// agree on undefined points. The node names given to the policy are spelled
-/// here only. Holds the policy by reference: it must outlive the kernel, so a
-/// temporary policy is rejected.
+/// agree on undefined points. It also gives the policy's value for a singular
+/// inverse. The node names given to the policy are spelled here only. Holds the
+/// policy by reference: it must outlive the kernel, so a temporary policy is
+/// rejected.
 template <typename ValueType> class piecewise_kernel {
 public:
   using policy_t = undefined_policy<ValueType>;
@@ -39,6 +40,11 @@ public:
   [[nodiscard]] ValueType abs(ValueType const &u) const {
     using std::abs;
     return unordered(u) ? m_policy->on_unordered("abs") : abs(u);
+  }
+
+  /// Value of each entry of an inverse whose operand is singular.
+  [[nodiscard]] ValueType singular_inverse() const {
+    return m_policy->on_singular("inv");
   }
 
   /// Indicators of the six comparisons: 1 if the relation holds, 0 if not.

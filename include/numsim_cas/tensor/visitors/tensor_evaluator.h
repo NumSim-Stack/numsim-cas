@@ -302,11 +302,7 @@ public:
     }
     if (n < 0) {
       // A^-n = inv(A^n); without this, pow(X,-1) returned X itself (#350)
-      auto inverted = make_tensor_data<ValueType>(d, r);
-      tensor_data_unary_wrapper<tmech_ops::inv, ValueType> iv(*inverted,
-                                                              *accumulated);
-      iv.evaluate(d, r);
-      accumulated = std::move(inverted);
+      accumulated = apply_tmech<tmech_ops::inv>(*accumulated, d, r);
     }
     m_result = std::move(accumulated);
   }
@@ -427,9 +423,29 @@ private:
   template <typename Op, typename Visitable>
   void eval_unary_tmech(Visitable const &visitable) {
     auto temp = apply(visitable.expr());
-    m_result = make_tensor_data<ValueType>(visitable.dim(), visitable.rank());
-    tensor_data_unary_wrapper<Op, ValueType> op(*m_result, *temp);
-    op.evaluate(visitable.dim(), visitable.rank());
+    m_result = apply_tmech<Op>(*temp, visitable.dim(), visitable.rank());
+  }
+
+  // Op of `input`. Outside the domain an Op declares (a singular inverse),
+  // every entry is the policy's value.
+  template <typename Op>
+  data_ptr apply_tmech(tensor_data_base<ValueType> const &input,
+                       std::size_t dim, std::size_t rank) {
+    // a dim-changing rebuild can leave the operand in another shape than the
+    // node; reading it in the node's shape would over-read
+    if (input.dim() != dim || input.rank() != rank)
+      throw evaluation_error("tensor function: operand dim/rank mismatch");
+    auto result = make_tensor_data<ValueType>(dim, rank);
+    if constexpr (tmech_op_with_domain<Op>) {
+      tensor_data_unary_checked_wrapper<Op, ValueType> op(*result, input);
+      if (!op.evaluate(dim, rank))
+        std::fill_n(result->raw_data(), compute_size(dim, rank),
+                    Op::undefined(m_kernel));
+    } else {
+      tensor_data_unary_wrapper<Op, ValueType> op(*result, input);
+      op.evaluate(dim, rank);
+    }
+    return result;
   }
 
   // ─── Identity dispatch via tmech::eye ───────────────────────

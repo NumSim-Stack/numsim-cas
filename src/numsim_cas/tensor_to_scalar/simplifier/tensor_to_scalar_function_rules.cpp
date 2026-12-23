@@ -4,6 +4,7 @@
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_domain_traits.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_functions.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_std.h>
 
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/simplifier/simplifier_numbers.h>
@@ -204,32 +205,36 @@ std::optional<t2s_holder> try_value_at_zero(t2s_holder const &e, int value) {
       domain_traits<tensor_to_scalar_expression>>(e, value);
 }
 
-// ── exp / sqrt ───────────────────────────────────────────────────────
-std::optional<t2s_holder> try_exp_zero(t2s_holder const &e) {
-  return try_value_at_zero(e, 1);
-}
-std::optional<t2s_holder> try_exp_of_log(t2s_holder const &e) {
-  return detail::apply_rule<exp_of_log,
-                            domain_traits<tensor_to_scalar_expression>>(e);
-}
-std::optional<t2s_holder> try_log_of_exp(t2s_holder const &e) {
-  return detail::apply_rule<log_of_exp,
-                            domain_traits<tensor_to_scalar_expression>>(e);
-}
-std::optional<t2s_holder> try_sqrt_zero(t2s_holder const &e) {
-  return try_value_at_zero(e, 0);
-}
-std::optional<t2s_holder> try_sqrt_one(t2s_holder const &e) {
-  if (is_same<tensor_to_scalar_one>(e))
-    return make_expression<tensor_to_scalar_one>();
-  return {};
-}
-std::optional<t2s_holder> try_sqrt_wrapper_one(t2s_holder const &e) {
-  using traits = domain_traits<tensor_to_scalar_expression>;
-  auto val = traits::try_numeric(e);
-  if (val && *val == scalar_number{1})
-    return make_expression<tensor_to_scalar_one>();
-  return {};
+template <typename Fn> std::optional<t2s_holder> fold(t2s_holder const &e) {
+  return detail::apply_function_rules<traits, Fn>(e);
 }
 
+template std::optional<t2s_holder> fold<detail::fn_exp>(t2s_holder const &);
+template std::optional<t2s_holder> fold<detail::fn_log>(t2s_holder const &);
+template std::optional<t2s_holder> fold<detail::fn_sqrt>(t2s_holder const &);
+
+namespace {
+template <typename Entry> std::optional<t2s_holder> apply(t2s_holder const &e) {
+  return detail::apply_rule<detail::rule_of<Entry, traits>, traits>(e);
+}
+} // namespace
+
+std::optional<t2s_holder> try_exp_zero(t2s_holder const &e) {
+  return apply<detail::value_at_zero<1>>(e);
+}
+std::optional<t2s_holder> try_exp_of_log(t2s_holder const &e) {
+  return apply<detail::inverse_of<detail::fn_log>>(e);
+}
+std::optional<t2s_holder> try_log_of_exp(t2s_holder const &e) {
+  return apply<detail::inverse_of<detail::fn_exp>>(e);
+}
+std::optional<t2s_holder> try_sqrt_zero(t2s_holder const &e) {
+  return apply<detail::value_at_zero<0>>(e);
+}
+std::optional<t2s_holder> try_sqrt_one(t2s_holder const &e) {
+  return apply<detail::value_at_one<1>>(e);
+}
+std::optional<t2s_holder> try_sqrt_wrapper_one(t2s_holder const &e) {
+  return apply<detail::value_at_one<1>>(e);
+}
 } // namespace numsim::cas::t2s_rules
