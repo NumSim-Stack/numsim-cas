@@ -64,8 +64,10 @@ own numeric manager holds derived information and does not own those assertions.
 ## Inference and the epoch
 
 The process-wide epoch advances only when a new fact is asserted on a symbol,
-including tensor-space assertions. Repeated assertions, detached snapshot
-edits, construction, and queries do not advance it.
+including tensor-space assertions. A scalar assertion commits its fact and
+the facts it implies together, so it advances the epoch once. Repeated
+assertions, detached snapshot edits, construction, and queries do not advance
+it. Symbols carry no inference stamp: their facts are asserted, not derived.
 
 An older derived fact remains true as symbol facts grow. Scalar queries retain
 previous proofs and re-run inference after the epoch advances to discover
