@@ -10,6 +10,7 @@
 #include "NegatedSumTest.h"
 #include "NumberKindTest.h"
 #include "NumericExponentTest.h"
+#include "NumericRationalPowerTest.h"
 #include "NumericalDiffTest.h"
 #include "OrderIndependenceTest.h"
 #include "ParserTest.h"
