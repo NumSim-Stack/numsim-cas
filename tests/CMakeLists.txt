@@ -100,6 +100,42 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
                        PROPERTIES WILL_FAIL TRUE)
 endif()
 
+# Public API manifest (#615): the dump tool lists the API from the
+# library's own lists; the test fails when docs/public_api.json or
+# docs/public-api.md is stale. It needs the parser's function registry.
+# The header scan fails when a public entry in include/ has no row.
+add_test(NAME PublicApi.HeadersAreListed
+         COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/..
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/public_api/api_coverage.cmake)
+# The scan run over planted shapes must report exactly the marked names.
+set(NUMSIM_CAS_SCAN_FIXTURE ${CMAKE_CURRENT_SOURCE_DIR}/public_api/scan_fixture)
+add_test(NAME PublicApi.HeaderScanFixture
+         COMMAND ${CMAKE_COMMAND} -DHEADERS=${NUMSIM_CAS_SCAN_FIXTURE}/planted.txt
+                 -DMANIFEST=${NUMSIM_CAS_SCAN_FIXTURE}/manifest.json -Dinternal=
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/public_api/api_coverage.cmake)
+set_tests_properties(PublicApi.HeaderScanFixture PROPERTIES
+  PASS_REGULAR_EXPRESSION
+  "missing: is_after_deprecated[;]is_after_short_detail[;]qux[;]quux[;]baz_error:cas_error[;]foo_error:cas_error[;]bar_error:cas_error\n")
+add_test(NAME PublicApi.HeaderScanStopsAtUnclosedDetail
+         COMMAND ${CMAKE_COMMAND} -DHEADERS=${NUMSIM_CAS_SCAN_FIXTURE}/unclosed.txt
+                 -DMANIFEST=${NUMSIM_CAS_SCAN_FIXTURE}/manifest.json -Dinternal=
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/public_api/api_coverage.cmake)
+set_tests_properties(PublicApi.HeaderScanStopsAtUnclosedDetail PROPERTIES
+                     PASS_REGULAR_EXPRESSION "has no closing comment")
+if(NUMSIM_CAS_BUILD_PARSER)
+  add_executable(numsim_cas_public_api_dump public_api/public_api_dump.cpp)
+  target_link_libraries(numsim_cas_public_api_dump PRIVATE NumSim_CAS
+                        NumSim_CAS::Parser)
+  set(NUMSIM_CAS_PUBLIC_API_FILES ${CMAKE_CURRENT_SOURCE_DIR}/../docs/public_api.json
+                                  ${CMAKE_CURRENT_SOURCE_DIR}/../docs/public-api.md)
+  add_test(NAME PublicApi.ManifestIsCurrent
+           COMMAND numsim_cas_public_api_dump --check
+                   ${NUMSIM_CAS_PUBLIC_API_FILES})
+  add_custom_target(update_public_api
+    COMMAND numsim_cas_public_api_dump --write ${NUMSIM_CAS_PUBLIC_API_FILES}
+    COMMENT "Regenerating docs/public_api.json and docs/public-api.md")
+endif()
+
 # A sanitizer build must stop on undefined behaviour: the canary overflows a
 # signed int and has to fail with a UBSan report.
 if(NUMSIM_CAS_SANITIZERS)
