@@ -387,6 +387,18 @@ TEST(TensorSignedSum, SignMovesOutOfAnOperatorOnASum) {
   EXPECT_TRUE(is_same<tensor_zero>(sym(-T) + sym(T)));
 }
 
+// A negative tensor-to-scalar factor moves out of the product, so the sign
+// rule of a sum counts the term as negated.
+TEST(TensorSignedSum, NegativeScalarFunctionFactorMovesOut) {
+  auto [A, B, C] =
+      make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"B", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"C", std::size_t{3}, std::size_t{2}});
+  EXPECT_EQ(A * (-trace(C)), -(A * trace(C)));
+  EXPECT_EQ((-trace(C)) * A, -(A * trace(C)));
+  EXPECT_EQ(B + A * (-trace(C)), B - A * trace(C));
+}
+
 // -(A - B) and B - A against the node -(A - B) built without the operators,
 // entry by entry at 0, +-inf and NaN. The sign of a zero is not kept: IEEE
 // gives -(0 - 0) = -0 but 0 - 0 = +0, and one normal form for both spellings

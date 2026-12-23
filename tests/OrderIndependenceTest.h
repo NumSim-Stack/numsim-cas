@@ -372,7 +372,7 @@ struct tensor_checker {
           continue;
         auto const va = eval(a), vb = eval(b);
         std::string const set = na + " " + nb;
-        bool const same_sum = na.find("A B -") != std::string::npos &&
+        bool const same_sum = pairs && na.find("A B -") != std::string::npos &&
                               nb.find("A B -") != std::string::npos;
         ++(same_sum ? same_sum_sets : sets);
         std::vector<X> reps;
