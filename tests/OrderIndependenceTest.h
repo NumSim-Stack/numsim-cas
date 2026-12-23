@@ -8,6 +8,7 @@
 #include "gtest/gtest.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <exception>
 #include <functional>
@@ -378,6 +379,91 @@ TEST(OrderIndependence, SumsOfScaledLikeTerms) {
         ck.check({&pool[i], &pool[j], &pool[k]}, spellings,
                  pool[i].value + pool[j].value + pool[k].value);
   ck.expect_within("sums of scaled like terms", 5);
+}
+
+// The tensor sibling: sums of three from A and B, scaled by numbers and
+// symbols and negated, every order and both bracketings.
+TEST(OrderIndependence, TensorSumsOfScaledLikeTerms) {
+  using E = expression_holder<tensor_expression>;
+  auto &smp = the_sample();
+  auto const &A = smp.A;
+  auto const &x = smp.x, &y = smp.y;
+  auto const B = make_expression<tensor>("B", 3, 2);
+  tmech::tensor<double, 3, 2> b;
+  for (std::size_t i = 0; i < 3; ++i)
+    for (std::size_t j = 0; j < 3; ++j)
+      b(i, j) = 0.3 * double(i) - 0.7 * double(j) + 0.11;
+  auto const B_value = std::make_shared<tensor_data<double, 3, 2>>(b);
+  auto const values = [&](E const &e) {
+    tensor_evaluator<double> ev;
+    ev.set(A, smp.A_value);
+    ev.set(B, B_value);
+    ev.set_scalar(x, smp.x_value);
+    ev.set_scalar(y, smp.y_value);
+    auto const data = ev.apply(e);
+    return std::vector<double>(data->raw_data(), data->raw_data() + 9);
+  };
+  auto const two = num(2);
+  std::vector<std::pair<std::string, E>> const pool{{"A", A},
+                                                    {"2*A", two * A},
+                                                    {"-A", -A},
+                                                    {"-(2*A)", -(two * A)},
+                                                    {"x*A", x * A},
+                                                    {"-(x*A)", -(x * A)},
+                                                    {"y*A", y * A},
+                                                    {"B", B},
+                                                    {"-B", -B},
+                                                    {"A+B", A + B},
+                                                    {"x*A+B", x * A + B},
+                                                    {"A-B", A - B},
+                                                    {"B-x*A", B - x * A},
+                                                    {"x*(-A)", x * (-A)},
+                                                    {"(-x)*A", (-x) * A}};
+  std::vector<std::string> hard;
+  int sets = 0, not_independent = 0;
+  for (std::size_t i = 0; i < pool.size(); ++i)
+    for (std::size_t j = i; j < pool.size(); ++j)
+      for (std::size_t k = j; k < pool.size(); ++k) {
+        std::array const set{&pool[i], &pool[j], &pool[k]};
+        std::string const name{set[0]->first + " " + set[1]->first + " " +
+                               set[2]->first};
+        auto ref = values(set[0]->second);
+        for (std::size_t n : {1u, 2u})
+          for (std::size_t e = 0; e < 9; ++e)
+            ref[e] += values(set[n]->second)[e];
+        std::vector<E> reps;
+        std::array order{0, 1, 2};
+        do {
+          auto const &a = set[order[0]]->second, &b_ = set[order[1]]->second,
+                     &c = set[order[2]]->second;
+          for (bool const left : {true, false}) {
+            E const sum = left ? (a + b_) + c : a + (b_ + c);
+            auto const got = values(sum);
+            for (std::size_t e = 0; e < 9; ++e)
+              if (std::abs(got[e] - ref[e]) >
+                  1e-9 * std::max(1.0, std::abs(ref[e]))) {
+                hard.push_back(name + ": wrong value");
+                break;
+              }
+            auto const rep = std::ranges::find(reps, sum);
+            if (rep == reps.end())
+              reps.push_back(sum);
+            else if (rep->get().hash_value() != sum.get().hash_value())
+              hard.push_back(name + ": == but hashes differ");
+          }
+        } while (std::ranges::next_permutation(order).found);
+        ++sets;
+        if (reps.size() > 1)
+          ++not_independent;
+      }
+  EXPECT_TRUE(hard.empty()) << hard.size() << ", first: " << hard.front();
+  // Ratchet, as in checker::expect_within.
+  int const budget = 19;
+  EXPECT_LE(not_independent, budget) << "of " << sets << " sets";
+  if (not_independent < budget)
+    std::cout << "[ order    ] tensor sums of scaled like terms: "
+              << not_independent << " of " << sets << " sets, budget " << budget
+              << "\n";
 }
 
 TEST(OrderIndependence, ProductsOfThree) {

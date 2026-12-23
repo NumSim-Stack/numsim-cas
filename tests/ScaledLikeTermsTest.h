@@ -1,6 +1,7 @@
 #ifndef SCALEDLIKETERMSTEST_H
 #define SCALEDLIKETERMSTEST_H
 
+#include "cas_test_helpers.h"
 #include "numsim_cas/numsim_cas.h"
 #include "gtest/gtest.h"
 
@@ -13,7 +14,7 @@
 namespace numsim::cas {
 
 // A term merges with its scaled form when two sums meet, whichever sum
-// holds which (#468, cause 1).
+// holds which.
 TEST(ScaledLikeTerms, ScalarSumsMerge) {
   auto [x, y, z] = make_scalar_variable("x", "y", "z");
   auto const c = [](auto v) { return make_scalar_constant(v); };
@@ -28,7 +29,7 @@ TEST(ScaledLikeTerms, ScalarSumsMerge) {
   EXPECT_EQ((y - c(2) * x) + (x + z), y + z - x);
 }
 
-// The cases of #603: bare x and 2*x in two different sums.
+// A bare x and 2*x in two different sums.
 TEST(ScaledLikeTerms, SumsWithBareAndScaledTerms) {
   auto [x, y, z] = make_scalar_variable("x", "y", "z");
   auto const c = [](auto v) { return make_scalar_constant(v); };
@@ -40,6 +41,23 @@ TEST(ScaledLikeTerms, SumsWithBareAndScaledTerms) {
       make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}});
   auto const t = trace(A);
   EXPECT_EQ((t + det(A)) + (c(2) * t - norm(A)), c(3) * t + det(A) - norm(A));
+}
+
+// A sum subtracted from a term or a sum, and a term added to a sum holding
+// its scaled form.
+TEST(ScaledLikeTerms, SubtractedSumsMerge) {
+  auto [x, p] = make_scalar_variable("x", "p");
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  EXPECT_PRINT((x - p) - c(2) * x, "-p-x");
+  EXPECT_PRINT(x - (p - p / c(-2)), "-(3/2)*p+x");
+  EXPECT_PRINT(x * (c(1) / c(3)) - (-x), "(4/3)*x");
+  auto [A, B] =
+      make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"B", std::size_t{3}, std::size_t{2}});
+  EXPECT_PRINT(x * A - (B + A), "(-1+x)*A-B");
+  EXPECT_PRINT(A * pow(p, -1) - (skew(A) + (A + B)),
+               "(-1+pow(p,-1))*A-B-skew(A)");
+  EXPECT_PRINT(B + (B * x + A), "A+(1+x)*B");
 }
 
 TEST(ScaledLikeTerms, TensorToScalarSumsMerge) {
@@ -65,6 +83,21 @@ TEST(ScaledLikeTerms, TensorSumsMerge) {
   EXPECT_EQ((x * A + B) + A, (x + c(1)) * A + B);
   EXPECT_EQ((x * A + B) + (y * A + C), (x + y) * A + B + C);
   EXPECT_EQ((A + B) + (c(2) * A + C), c(3) * A + B + C);
+}
+
+// Merging into a sum keeps its index in step: the term merged away is gone
+// from the index too, so the next lookup finds the merged term.
+TEST(LikeTermIndex, MergeOrInsertKeepsTheIndexInStep) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  auto sum{make_expression<scalar_add>()};
+  auto &add{sum.get<scalar_add>()};
+  add.push_back(c(2) * x);
+  add.push_back(y);
+  add.merge_or_insert(x);
+  add.merge_or_insert(x);
+  EXPECT_EQ(add.size(), 2u);
+  EXPECT_EQ(sum, c(4) * x + y);
 }
 
 // A copy of an index shares its entries; each side sees only its own
@@ -109,33 +142,44 @@ TEST(LikeTermIndex, CopiesSeeOnlyTheirOwnChanges) {
   EXPECT_TRUE(finds(a, two_x));
 }
 
-// Merging two sums looks each term up in O(log n), so the cost of a merge
-// grows like n log n; a scan of the other sum per term would grow like n^2.
+// Merging two sums looks each term up in O(log n); a scan of the other sum
+// per term would make merging like terms grow like n^2. Each merge is timed
+// against a merge of unrelated terms of the same size, so load cancels.
 TEST(ScaledLikeTerms, MergeCostGrowsLikeNLogN) {
   auto const c = make_scalar_constant(2);
-  auto const seconds_to_merge = [&](std::size_t n) {
-    auto bare{make_expression<scalar_add>()};
-    auto scaled{make_expression<scalar_add>()};
-    for (std::size_t i = 0; i < n; ++i) {
-      auto v{make_expression<scalar>("v" + std::to_string(i))};
-      scaled.get<scalar_add>().push_back(c * v);
-      bare.get<scalar_add>().push_back(std::move(v));
-    }
+  auto const sum_of = [](std::size_t n, auto &&term) {
+    auto sum{make_expression<scalar_add>()};
+    for (std::size_t i = 0; i < n; ++i)
+      sum.get<scalar_add>().push_back(term(i));
+    return sum;
+  };
+  auto const symbol = [](char const *name, std::size_t i) {
+    return make_expression<scalar>(name + std::to_string(i));
+  };
+  auto const seconds = [](auto const &lhs, auto const &rhs) {
     double best = 1e300;
     for (int rep = 0; rep < 3; ++rep) {
       auto const start{std::chrono::steady_clock::now()};
-      auto const sum{bare + scaled};
+      auto const sum{lhs + rhs};
       std::chrono::duration<double> const took{
           std::chrono::steady_clock::now() - start};
       best = std::min(best, took.count());
-      EXPECT_EQ(sum.get<scalar_add>().size(), n);
     }
     return best;
   };
-  double const small = seconds_to_merge(1000);
-  double const large = seconds_to_merge(8000);
-  EXPECT_LT(large, 24 * small)
-      << "1000 terms: " << small << " s, 8000 terms: " << large << " s";
+  auto const relative_cost = [&](std::size_t n) {
+    auto const bare = sum_of(n, [&](std::size_t i) { return symbol("v", i); });
+    auto const scaled =
+        sum_of(n, [&](std::size_t i) { return c * symbol("v", i); });
+    auto const other = sum_of(n, [&](std::size_t i) { return symbol("w", i); });
+    EXPECT_EQ((bare + scaled).get<scalar_add>().size(), n);
+    return seconds(bare, scaled) / seconds(bare, other);
+  };
+  double const small = relative_cost(1000);
+  double const large = relative_cost(16000);
+  EXPECT_LT(large, 4 * small)
+      << "like terms against unrelated ones, 1000: " << small
+      << ", 16000: " << large;
 }
 
 } // namespace numsim::cas
