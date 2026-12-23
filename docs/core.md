@@ -268,8 +268,8 @@ else the factor itself) and then as a whole, so `pow(x,2)*y*z` and
 `x*pow(y,3)*z`; the denominator of a printed fraction keeps that order.
 Equal operands keep their stored order. The order reads no
 hash, so the output is the same on every platform and for every node list, and
-renaming a symbol moves only the terms whose comparison reaches rule 4 for that
-symbol:
+renaming a symbol moves only the terms whose comparison reaches rule 4 or rule 9
+(the printed text) for that symbol:
 
 ```cpp
 auto [a, z, mu, lambda] = make_scalar_variable("a", "z", "mu", "lambda");
