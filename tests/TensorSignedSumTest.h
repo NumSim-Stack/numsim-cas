@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <random>
 #include <ranges>
@@ -248,6 +249,64 @@ TEST(TensorSignedSum, RandomSignedSumsCollectTheirLikeTerms) {
       ADD_FAILURE() << s.recipe << " gives " << ::testcas::S(s.expr);
   }
   EXPECT_EQ(failures, 0);
+}
+
+// The same sums have one normal form: each is == to the sum its integer
+// coefficients give, built term by term.
+TEST(TensorSignedSum, RandomSignedSumsHaveOneForm) {
+  auto [A, B] = signed_sum_tensors();
+  signed_sum_generator generator{677, A, B, false};
+  int failures = 0;
+  for (int i = 0; i < 2000; ++i) {
+    auto const s = generator.next();
+    auto const expected = expected_sum(s.coeff, A, B);
+    if (!(s.expr == expected) && ++failures <= 5)
+      ADD_FAILURE() << s.recipe << " gives " << ::testcas::S(s.expr)
+                    << ", expected " << ::testcas::S(expected);
+  }
+  EXPECT_EQ(failures, 0);
+}
+
+// A negated sum and its terms negated one by one are one expression.
+TEST(TensorSignedSum, NegatedSumHasOneForm) {
+  auto [A, B] = signed_sum_tensors();
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  EXPECT_EQ(-(c(2) * A - B), B - c(2) * A);
+  EXPECT_EQ(-B - c(2) * A, -(c(2) * A + B));
+  EXPECT_EQ(-(A - B), B - A);
+  EXPECT_EQ(-(B - c(2) * A), c(2) * A - B);
+  EXPECT_EQ(-(-A - B), A + B);
+  EXPECT_EQ(c(-1) * (A - B), B - A);
+  EXPECT_EQ(-(A + B), -A - B);
+  EXPECT_TRUE(is_same<tensor_negative>(-(A + B)));
+  EXPECT_EQ((A - B) - c(2) * A, -(A + B));
+}
+
+// Both forms of -(A - B) agree entry by entry at 0, +-inf and NaN.
+TEST(TensorSignedSum, NegatedSumKeepsTheValueAtSpecialEntries) {
+  auto [A, B] = signed_sum_tensors();
+  double const inf = std::numeric_limits<double>::infinity();
+  double const nan = std::numeric_limits<double>::quiet_NaN();
+  std::array<double, 9> const a{0.0, inf, -inf, nan, 0.0, inf, 1.0, -inf, nan};
+  std::array<double, 9> const b{0.0, 0.0, 0.0, 0.0, inf, inf, -inf, -inf, 2.0};
+  tensor_evaluator<double> ev;
+  for (auto const &[t, v] : {std::pair{A, a}, std::pair{B, b}}) {
+    auto data = std::make_shared<tensor_data<double, 3, 2>>();
+    for (std::size_t k = 0; k < 9; ++k)
+      data->raw_data()[k] = v[k];
+    ev.set(t, data);
+  }
+  auto const neg = ev.apply(-(A - B));
+  auto const flat = ev.apply(B - A);
+  for (std::size_t k = 0; k < 9; ++k) {
+    double const want = -(a[k] - b[k]);
+    for (double const got : {neg->raw_data()[k], flat->raw_data()[k]}) {
+      if (std::isnan(want))
+        EXPECT_TRUE(std::isnan(got)) << "entry " << k;
+      else
+        EXPECT_EQ(got, want) << "entry " << k;
+    }
+  }
 }
 
 // The same with c*(-T) nodes among the operands, which the operators never

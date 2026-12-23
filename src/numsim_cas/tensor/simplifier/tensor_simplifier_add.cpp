@@ -55,6 +55,27 @@ try_merge_like_terms(expression_holder<tensor_expression> const &a,
   return scale(factor_a + factor_b, core_a);
 }
 
+[[nodiscard]] expression_holder<tensor_expression>
+finish_sum(expression_holder<tensor_expression> sum) {
+  auto &add{sum.get<tensor_add>()};
+  add.invalidate_hash();
+  add.recompute_space();
+  if (add.size() == 0) {
+    return tensor_traits::zero(sum);
+  }
+  if (add.coeff().is_valid()) {
+    return sum;
+  }
+  if (add.size() == 1) {
+    return add.symbol_map().begin()->second;
+  }
+  if (count_negated_terms(add) == add.size()) {
+    return -negate_terms(add,
+                         make_expression<tensor_add>(add.dim(), add.rank()));
+  }
+  return sum;
+}
+
 // ------------------------------------------------------------
 // n_ary_add
 // ------------------------------------------------------------
@@ -82,30 +103,14 @@ n_ary_add::dispatch([[maybe_unused]] Expr const &rhs) {
         return is_same<tensor_zero>(e);
       });
     }
-    add.invalidate_hash();
-    add.recompute_space();
-    if (add.size() == 0) {
-      return tensor_traits::zero(m_lhs);
-    }
-    if (add.size() == 1 && !add.coeff().is_valid()) {
-      return add.symbol_map().begin()->second;
-    }
-    return expr_add;
+    return finish_sum(std::move(expr_add));
   }
   // miss path: an exact -rhs child must still cancel (round-10 review;
   // ((A+B)-C)+C kept a {C,-C} pair via raw push_back)
   add_insert_signed(add, m_rhs, [](expr_holder_t const &e) {
     return is_same<tensor_zero>(e);
   });
-  add.invalidate_hash();
-  add.recompute_space();
-  if (add.size() == 0) {
-    return tensor_traits::zero(m_lhs);
-  }
-  if (add.size() == 1 && !add.coeff().is_valid()) {
-    return add.symbol_map().begin()->second;
-  }
-  return expr_add;
+  return finish_sum(std::move(expr_add));
 }
 
 [[nodiscard]] n_ary_add::expr_holder_t
@@ -116,15 +121,7 @@ n_ary_add::dispatch(tensor_add const &rhs) {
   // ((A+B)+(C-A) left a literal 0{2} child, round-8 review)
   merge_add(m_lhs_node, rhs, add,
             [](expr_holder_t const &e) { return is_same<tensor_zero>(e); });
-  add.invalidate_hash();
-  add.recompute_space();
-  if (add.size() == 0) {
-    return tensor_traits::zero(m_lhs);
-  }
-  if (add.size() == 1 && !add.coeff().is_valid()) {
-    return add.symbol_map().begin()->second;
-  }
-  return expr;
+  return finish_sum(std::move(expr));
 }
 
 [[nodiscard]] n_ary_add::expr_holder_t
@@ -135,12 +132,7 @@ n_ary_add::dispatch(tensor_negative const &rhs) {
     auto expr{make_expression<tensor_add>(m_lhs_node)};
     auto &add{expr.template get<tensor_add>()};
     add.erase_term(expr_rhs);
-    add.invalidate_hash();
-    add.recompute_space();
-    if (add.size() == 1 && !add.coeff().is_valid()) {
-      return add.symbol_map().begin()->second;
-    }
-    return expr;
+    return finish_sum(std::move(expr));
   }
   // non-cancelling -t: insert into a copy — get_default would nest the
   // whole lhs add as a single child (round-9 review)
@@ -149,15 +141,7 @@ n_ary_add::dispatch(tensor_negative const &rhs) {
   add_insert_signed(add, m_rhs, [](expr_holder_t const &e) {
     return is_same<tensor_zero>(e);
   });
-  add.invalidate_hash();
-  add.recompute_space();
-  if (add.size() == 0) {
-    return tensor_traits::zero(m_lhs);
-  }
-  if (add.size() == 1 && !add.coeff().is_valid()) {
-    return add.symbol_map().begin()->second;
-  }
-  return expr;
+  return finish_sum(std::move(expr));
 }
 
 // ------------------------------------------------------------

@@ -6,6 +6,10 @@
 #include <numsim_cas/core/n_ary_tree.h>
 #include <numsim_cas/core/operators.h>
 
+#include <algorithm>
+#include <cstddef>
+#include <ranges>
+
 namespace numsim::cas {
 
 /// `a + b` if + folds the pair into one term, else an invalid holder: a sum
@@ -25,6 +29,31 @@ fold_into_term(n_ary_tree<Derived> const &,
     return expression_holder<typename Derived::expr_t>{};
   }
   return sum;
+}
+
+/// How many terms of the sum are negations. The sign rule of a sum: it is
+/// flat unless every term is negated, then it is -(sum of the flipped terms).
+template <typename Derived>
+[[nodiscard]] std::size_t count_negated_terms(n_ary_tree<Derived> const &sum) {
+  using negative_t =
+      typename domain_traits<typename Derived::expr_t>::negative_type;
+  return static_cast<std::size_t>(std::ranges::count_if(
+      sum.symbol_map() | std::views::values,
+      [](auto const &t) { return is_same<negative_t>(t); }));
+}
+
+/// `sum` with its coefficient and every term negated, built into `empty`, a
+/// fresh tree of the same kind (a copy would carry the facts of `sum`).
+template <typename Tree>
+[[nodiscard]] expression_holder<typename Tree::expr_t>
+negate_terms(Tree const &sum, expression_holder<typename Tree::expr_t> empty) {
+  auto &tree{empty.template get<Tree>()};
+  if (sum.coeff().is_valid())
+    tree.set_coeff(-sum.coeff());
+  for (auto const &term : sum.symbol_map() | std::views::values)
+    tree.push_back(-term);
+  tree.invalidate_hash();
+  return empty;
 }
 
 /// Insert `entry` into an add-semantics tree, combining with an existing

@@ -4,10 +4,12 @@
 #include "numsim_cas/numsim_cas.h"
 #include "numsim_cas/scalar/visitors/scalar_evaluator.h"
 #include "numsim_cas/tensor/data/tensor_data.h"
+#include "numsim_cas/tensor/visitors/tensor_evaluator.h"
 #include "numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
 #include "gtest/gtest.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <exception>
 #include <functional>
@@ -263,6 +265,107 @@ inline void check_spellings(checker &ck, std::vector<std::string> const &family,
     }
 }
 
+// Tensor sums over A and B: every spelling of one value must give one
+// structure. Values are compared entry by entry at a fixed point.
+struct tensor_checker {
+  using X = expression_holder<tensor_expression>;
+  X A = make_expression<tensor>("A", 3, 2);
+  X B = make_expression<tensor>("B", 3, 2);
+  tensor_evaluator<double> ev;
+  std::vector<std::pair<std::string, X>> pool;
+  std::vector<std::string> hard;
+  int sets = 0, not_independent = 0;
+
+  tensor_checker() {
+    for (auto const &[t, offset] : {std::pair{A, 0.5}, std::pair{B, -1.25}}) {
+      auto data = std::make_shared<tensor_data<double, 3, 2>>();
+      for (std::size_t k = 0; k < 9; ++k)
+        data->raw_data()[k] = offset + 0.3 * static_cast<double>(k * k);
+      ev.set(t, data);
+    }
+    for (std::string e :
+         {"A", "B", "A neg", "2 A *", "-2 A *", "A B +", "A B -", "2 A * B -",
+          "A neg B -", "B 3 A * -", "A neg 2 B * +"})
+      pool.emplace_back("(" + e + ")", parse(e, {}));
+  }
+
+  // Postfix over A, B and named operands; a number scales the tensor after it.
+  X parse(std::string const &src, std::map<std::string, X> const &args) const {
+    std::vector<X> st;
+    std::vector<scalar_number> factors;
+    std::istringstream in(src);
+    for (std::string t; in >> t;) {
+      if (args.contains(t)) {
+        st.push_back(args.at(t));
+      } else if (t == "A" || t == "B") {
+        st.push_back(t == "A" ? A : B);
+      } else if (t == "neg") {
+        st.back() = -st.back();
+      } else if (t == "*") {
+        st.back() = num(factors.back()) * st.back();
+        factors.pop_back();
+      } else if (t == "+" || t == "-") {
+        auto const r = st.back();
+        st.pop_back();
+        st.back() = t == "+" ? st.back() + r : st.back() - r;
+      } else {
+        factors.push_back(parse_number(t));
+      }
+    }
+    return st.back();
+  }
+
+  std::array<double, 9> eval(X const &e) {
+    auto const d = ev.apply(e);
+    std::array<double, 9> v{};
+    for (std::size_t k = 0; k < 9; ++k)
+      v[k] = d->raw_data()[k];
+    return v;
+  }
+
+  // Every ordered pair (a, b) of the pool under each spelling of family.
+  void check(std::vector<std::string> const &family,
+             double (*value)(double, double)) {
+    for (auto const &[na, a] : pool)
+      for (auto const &[nb, b] : pool) {
+        auto const va = eval(a), vb = eval(b);
+        std::string const set = na + " " + nb;
+        ++sets;
+        std::vector<X> reps;
+        for (auto const &spelling : family) {
+          auto const e = parse(spelling, {{"a", a}, {"b", b}});
+          auto const v = eval(e);
+          for (std::size_t k = 0; k < 9; ++k) {
+            double const ref = value(va[k], vb[k]);
+            if (!(std::abs(v[k] - ref) <=
+                  1e-9 * std::max(1.0, std::abs(ref)))) {
+              hard.push_back(set + ": " + spelling + " has the wrong value");
+              break;
+            }
+          }
+          auto const rep = std::ranges::find(reps, e);
+          if (rep == reps.end())
+            reps.push_back(e);
+          else if (rep->get().hash_value() != e.get().hash_value() ||
+                   rep->get().value_hash() != e.get().value_hash())
+            hard.push_back(set + ": " + spelling + " is == but hashes differ");
+        }
+        if (reps.size() > 1)
+          ++not_independent;
+      }
+  }
+
+  void expect_within(char const *what, int budget) const {
+    EXPECT_TRUE(hard.empty()) << what << ": " << hard.size()
+                              << " hard failures, first: " << hard.front();
+    EXPECT_LE(not_independent, budget) << what << ", of " << sets << " sets";
+    if (not_independent < budget)
+      std::cout << "[ order    ] " << what << ": " << not_independent << " of "
+                << sets << " sets depend on the order, budget " << budget
+                << "\n";
+  }
+};
+
 } // namespace order_independence
 
 using namespace order_independence;
@@ -385,6 +488,16 @@ TEST(OrderIndependence, Negation) {
   check_spellings(ck, {"a b * neg", "a neg b *", "a b neg *", "-1 a b * *"},
                   [](double a, double b) { return -(a * b); });
   ck.expect_within("negation spellings", 1269);
+}
+
+// A negated tensor sum against its terms negated one by one.
+TEST(OrderIndependence, TensorNegatedSums) {
+  tensor_checker ck;
+  ck.check({"a b -", "a b neg +", "b neg a +", "a -1 b * +", "b a - neg"},
+           [](double a, double b) { return a - b; });
+  ck.check({"a b + neg", "a neg b neg +", "a neg b -", "-1 a b + *"},
+           [](double a, double b) { return -(a + b); });
+  ck.expect_within("tensor negated sums", 1000);
 }
 
 TEST(OrderIndependence, Division) {

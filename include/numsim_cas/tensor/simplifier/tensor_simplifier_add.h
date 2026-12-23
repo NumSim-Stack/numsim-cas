@@ -24,6 +24,12 @@ namespace tensor_detail {
 try_merge_like_terms(expression_holder<tensor_expression> const &a,
                      expression_holder<tensor_expression> const &b);
 
+// A sum built in place, in normal form: no term gives 0, one term gives the
+// term, and a sum whose terms are all negated gives -(sum of the flipped
+// terms), the form -A - B has.
+[[nodiscard]] expression_holder<tensor_expression>
+finish_sum(expression_holder<tensor_expression> sum);
+
 // Tensor-specific add base: inherits generic add_dispatch for members/zero
 // dispatch, but overrides get_default() and other dispatches that require
 // tensor-specific handling (mul_type is void, add_type needs dim/rank).
