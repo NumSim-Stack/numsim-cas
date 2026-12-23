@@ -2,6 +2,7 @@
 #define TERNARY_OP_H
 
 #include <numsim_cas/core/core_fwd.h>
+#include <numsim_cas/core/expression_holder.h>
 #include <numsim_cas/core/hash_functions.h>
 #include <numsim_cas/numsim_cas_type_traits.h>
 #include <numsim_cas/update_hash.h>
@@ -35,7 +36,11 @@ public:
              Args &&...args)
       : base(std::forward<Args>(args)...), m_cond(std::forward<ExprC>(cond)),
         m_then(std::forward<ExprT>(then_branch)),
-        m_else(std::forward<ExprE>(else_branch)) {}
+        m_else(std::forward<ExprE>(else_branch)) {
+    detail::mark_operand(m_cond);
+    detail::mark_operand(m_then);
+    detail::mark_operand(m_else);
+  }
 
   ternary_op(ternary_op &&data) noexcept
       : base(std::forward<base_expr>(data)), m_cond(std::move(data.m_cond)),
@@ -59,14 +64,17 @@ public:
 
   template <typename Operand> void set_expr_cond(Operand &&operand) {
     m_cond = std::forward<Operand>(operand);
+    detail::mark_operand(m_cond);
     invalidate_after_operand_change();
   }
   template <typename Operand> void set_expr_then(Operand &&operand) {
     m_then = std::forward<Operand>(operand);
+    detail::mark_operand(m_then);
     invalidate_after_operand_change();
   }
   template <typename Operand> void set_expr_else(Operand &&operand) {
     m_else = std::forward<Operand>(operand);
+    detail::mark_operand(m_else);
     invalidate_after_operand_change();
   }
 

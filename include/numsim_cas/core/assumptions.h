@@ -123,12 +123,43 @@ struct tensor_algebra_assumption_less {
 
 // ---------- Managers ----------
 namespace detail {
+inline constexpr char const *used_symbol_message =
+    "symbol already used in an expression; assert facts before building with "
+    "it, or use a new symbol";
+
+template <typename ExprBase>
+void mark_operand(expression_holder<ExprBase> const &h) noexcept;
+
 // Advanced only when a new fact is asserted on a symbol. Older derived facts
 // stay valid; queries re-derive to discover additional consequences. The
 // counter lives in the library so every module shares one copy.
 std::uint64_t current_assumption_epoch() noexcept;
 void advance_assumption_epoch() noexcept;
 } // namespace detail
+
+// The seal of a node: closed once the node is stored as an operand of
+// another node. A symbol's fact stores ask it before adding information, so
+// the folds built on the symbol saw all its facts. Only mark_operand closes it.
+class symbol_seal {
+public:
+  [[nodiscard]] bool closed() const noexcept {
+    return m_closed.load(std::memory_order_relaxed);
+  }
+  void require_open(bool adds_information) const {
+    if (adds_information && closed())
+      throw invalid_assumption_error(detail::used_symbol_message);
+  }
+
+private:
+  template <typename ExprBase>
+  friend void
+  detail::mark_operand(expression_holder<ExprBase> const &) noexcept;
+  void close() const noexcept {
+    if (!closed())
+      m_closed.store(true, std::memory_order_relaxed);
+  }
+  mutable std::atomic<bool> m_closed{false};
+};
 
 // One storage and write policy for numeric and tensor algebra facts. Every
 // alternative is an empty tag, so atomic masks replace mutable sets on query
@@ -151,10 +182,11 @@ public:
       return *this;
     auto const replacement = o.load();
     auto const old = mask();
-    if (symbol_ && (replacement.facts & old) != old)
+    if (owned_by_symbol() && (replacement.facts & old) != old)
       throw invalid_assumption_error(
           "manager assignment cannot withdraw symbol assumptions; use a new "
           "symbol");
+    require_unused(replacement.facts & ~old);
     store(replacement);
     assertion_added(replacement.facts & ~old);
     return *this;
@@ -169,6 +201,7 @@ public:
 
   void insert(Fact a) {
     auto const bit = bit_of(a);
+    require_unused(bit & ~mask());
     auto const old = facts_.fetch_or(bit, std::memory_order_acq_rel);
     assertion_added(bit & ~old);
   }
@@ -204,6 +237,7 @@ public:
   void replace_derived(basic_assumption_manager const &facts,
                        std::uint64_t epoch) {
     auto const additions = facts.mask();
+    require_unused(additions & ~mask());
     auto const old = facts_.fetch_or(additions, std::memory_order_acq_rel);
     assertion_added(additions & ~old);
     // Publish completion after the union. An acquire load of this stamp
@@ -233,14 +267,21 @@ private:
   template <typename> friend class symbol_base;
   // Only actual named leaves claim ownership. Transparent scalar wrappers
   // forward assertions to their inner symbol; their own facts are derived.
-  void attach_to_symbol() noexcept { symbol_ = true; }
+  // A manager belongs to a symbol exactly when it holds the symbol's seal.
+  void attach_to_symbol(symbol_seal const &seal) noexcept { seal_ = &seal; }
+  bool owned_by_symbol() const noexcept { return seal_ != nullptr; }
   void require_not_symbol() const {
-    if (symbol_)
+    if (owned_by_symbol())
       throw invalid_assumption_error(
           "symbol assumptions cannot be withdrawn; use a new symbol");
   }
+  // A fact the symbol already holds stays a no-op after use.
+  void require_unused(std::uint64_t additions) const {
+    if (seal_)
+      seal_->require_open(additions != 0);
+  }
   void assertion_added(std::uint64_t additions) noexcept {
-    if (symbol_ && additions != 0)
+    if (owned_by_symbol() && additions != 0)
       detail::advance_assumption_epoch();
   }
   static constexpr std::uint64_t intrinsic_epoch = ~std::uint64_t{0};
@@ -273,7 +314,7 @@ private:
 
   std::atomic<std::uint64_t> facts_{0};
   std::atomic<std::uint64_t> inferred_epoch_{0};
-  bool symbol_{false};
+  symbol_seal const *seal_{nullptr};
 };
 
 using numeric_assumption_manager =

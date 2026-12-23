@@ -70,6 +70,7 @@ public:
           return;
         s = std::move(*refined);
       }
+      seal().require_open(true);
       m_tensor_space = std::move(s);
       detail::advance_assumption_epoch();
       return;
