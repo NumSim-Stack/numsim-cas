@@ -9,6 +9,7 @@
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <numsim_cas/scalar/scalar_std.h>
+#include <numsim_cas/tensor/skew_classification.h>
 #include <numsim_cas/tensor/tensor_assume.h>
 #include <numsim_cas/tensor/tensor_definitions.h>
 #include <numsim_cas/tensor/tensor_operators.h>
@@ -133,6 +134,12 @@ std::optional<t2s_holder> try_det_zero(tensor_holder const &e) {
 std::optional<t2s_holder> try_det_identity(tensor_holder const &e) {
   if (is_same<identity_tensor>(e))
     return make_expression<tensor_to_scalar_one>();
+  return {};
+}
+std::optional<t2s_holder> try_det_singular(tensor_holder const &e) {
+  // the predicate inv rejects with; reads the facts present when det is built
+  if (is_provably_singular(e))
+    return make_expression<tensor_to_scalar_zero>();
   return {};
 }
 std::optional<t2s_holder> try_det_chirality(tensor_holder const &e) {

@@ -5,6 +5,7 @@
 #include <numsim_cas/core/diff.h>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/eigen_decomposition.h>
+#include <numsim_cas/tensor/skew_classification.h>
 #include <numsim_cas/tensor/tensor_diff.h>
 #include <numsim_cas/tensor/tensor_functions.h>
 #include <numsim_cas/tensor/tensor_operators.h>
@@ -232,8 +233,13 @@ void tensor_to_scalar_differentiation::operator()(tensor_det const &visitable) {
   if (is_same<tensor_zero>(dA)) {
     return;
   }
+  // det(A) is 0 for every admissible A when the operand of the inverse is
+  // provably singular, so the derivative is 0; inv would reject that operand
+  auto AT = trans(visitable.expr());
+  if (is_provably_singular(AT))
+    return;
   // det(A) * inner(inv(trans(A)), {1,2}, dA, {1,2})
-  auto invAT = inv(trans(visitable.expr()));
+  auto invAT = inv(AT);
   auto contracted =
       inner_product(invAT, sequence{1, 2}, std::move(dA), sequence{1, 2});
   // m_expr is the det(A) node (t2s), contracted is tensor

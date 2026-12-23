@@ -66,6 +66,8 @@ std::optional<t2s_holder> try_det_zero(tensor_holder const &e); // det(0) → 0
 std::optional<t2s_holder>
 try_det_identity(tensor_holder const &e); // det(I) → 1
 std::optional<t2s_holder>
+try_det_singular(tensor_holder const &e); // det(skew factor), odd dim → 0
+std::optional<t2s_holder>
 try_det_chirality(tensor_holder const &e); // proper→1, improper→-1
 std::optional<t2s_holder>
 try_det_inv(tensor_holder const &e); // det(A⁻¹) → 1/det(A)
