@@ -233,8 +233,7 @@ template <std::size_t Dim> void check_vector_products() {
   auto const a = make_expression<tensor>("a", Dim, 1);
   auto const b = make_expression<tensor>("b", Dim, 1);
   mat<Dim> const Av = point<Dim>(), Bv = other<Dim>(),
-                 Cv = mm<Dim>(point<Dim>(), other<Dim>()),
-                 Dv = tmech::trans(point<Dim>());
+                 Cv = mm<Dim>(point<Dim>(), other<Dim>()), Dv = mm(Cv, Av);
   vec<Dim> av, bv;
   for (std::size_t i = 0; i < Dim; ++i) {
     av(i) = 0.3 + 0.5 * double(i);
@@ -258,6 +257,9 @@ template <std::size_t Dim> void check_vector_products() {
        n_value * y_value * mv(Av, vm(bv, Cv))},
       {"(A*(n*b))*(B*C)", (A * (n * b)) * (B * C),
        n_value * vm(mv(Av, bv), mm(Bv, Cv))},
+      {"A*((B*b)*C)", A * ((B * b) * C), mv(Av, vm(mv(Bv, bv), Cv))},
+      {"(A*B)*((C*b)*D)", (A * B) * ((C * b) * D),
+       mv(mm(Av, Bv), vm(mv(Cv, bv), Dv))},
   };
   tensor_evaluator<double> ev;
   ev.set(A, std::make_shared<tensor_data<double, Dim, 2>>(Av));
@@ -288,12 +290,73 @@ template <std::size_t Dim> void check_vector_products() {
   EXPECT_EQ((n * A) * (b * (y * C)), (n * y) * (A * (b * C))) << Dim;
 }
 
+// A rank-4 factor in a right product re-associates as a rank-2 one does:
+// A*(F*C) and A*((F*C)*D) are flat products, checked against index loops.
+template <std::size_t Dim> void check_rank4_products() {
+  using t4 = tmech::tensor<double, Dim, 4>;
+  auto const A = make_expression<tensor>("A", Dim, 2);
+  auto const C = make_expression<tensor>("C", Dim, 2);
+  auto const D = make_expression<tensor>("D", Dim, 2);
+  auto const F = make_expression<tensor>("F", Dim, 4);
+  mat<Dim> const Av = point<Dim>(), Cv = other<Dim>(), Dv = mm(Cv, Av);
+  t4 Fv;
+  for (std::size_t a = 0; a < Dim; ++a)
+    for (std::size_t b = 0; b < Dim; ++b)
+      for (std::size_t c = 0; c < Dim; ++c)
+        for (std::size_t d = 0; d < Dim; ++d)
+          Fv(a, b, c, d) = 0.1 * double(1 + a + 2 * b) - 0.3 * double(c * d);
+  // A_ia F_abcd M_dl for a rank-2 M.
+  auto const expected = [&](mat<Dim> const &M) {
+    t4 r;
+    r.fill(0.0);
+    for (std::size_t i = 0; i < Dim; ++i)
+      for (std::size_t a = 0; a < Dim; ++a)
+        for (std::size_t b = 0; b < Dim; ++b)
+          for (std::size_t c = 0; c < Dim; ++c)
+            for (std::size_t d = 0; d < Dim; ++d)
+              for (std::size_t l = 0; l < Dim; ++l)
+                r(i, b, c, l) += Av(i, a) * Fv(a, b, c, d) * M(d, l);
+    return r;
+  };
+  tensor_evaluator<double> ev;
+  ev.set(A, std::make_shared<tensor_data<double, Dim, 2>>(Av));
+  ev.set(C, std::make_shared<tensor_data<double, Dim, 2>>(Cv));
+  ev.set(D, std::make_shared<tensor_data<double, Dim, 2>>(Dv));
+  ev.set(F, std::make_shared<tensor_data<double, Dim, 4>>(Fv));
+  struct rank4_case {
+    std::string name;
+    tensor_t built;
+    tensor_t flat;
+    t4 expected;
+  };
+  std::vector<rank4_case> const cases{
+      {"A*(F*C)", A * (F * C), (A * F) * C, expected(Cv)},
+      {"A*((F*C)*D)", A * ((F * C) * D), ((A * F) * C) * D,
+       expected(mm(Cv, Dv))},
+  };
+  for (auto const &[name, built, flat, want] : cases) {
+    EXPECT_EQ(built, flat) << Dim << ": " << name;
+    ASSERT_EQ(built.get().rank(), 4u) << Dim << ": " << name;
+    auto const r = ev.apply(built);
+    auto const &got =
+        static_cast<tensor_data<double, Dim, 4> const &>(*r).data();
+    for (std::size_t i = 0; i < Dim * Dim * Dim * Dim; ++i)
+      EXPECT_NEAR(got.raw_data()[i], want.raw_data()[i], 1e-12)
+          << Dim << ": " << name;
+  }
+}
+
 } // namespace product_scalar_factor_test
 
 // A vector inside a product keeps its contraction, whatever the bracketing.
 TEST(ProductScalarFactor, VectorFactorsKeepTheirContraction) {
   product_scalar_factor_test::check_vector_products<2>();
   product_scalar_factor_test::check_vector_products<3>();
+}
+
+TEST(ProductScalarFactor, RankFourFactorsRegroup) {
+  product_scalar_factor_test::check_rank4_products<2>();
+  product_scalar_factor_test::check_rank4_products<3>();
 }
 
 // The scalar factors of a product are one coefficient whatever bracketing
