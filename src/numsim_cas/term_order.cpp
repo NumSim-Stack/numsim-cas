@@ -260,10 +260,11 @@ void append(node_view &w, Seq const &seq) {
     w.payload.push_back(static_cast<std::size_t>(i));
 }
 
-// A projector's space, as its hash reads it; blocks and pairs with their sizes.
+// A projector's space, as its hash reads it: fixed tags, then blocks and pairs
+// with their sizes.
 void append(node_view &w, tensor_space const &sp) {
-  w.payload.push_back(sp.perm.index());
-  w.payload.push_back(sp.trace.index());
+  w.payload.push_back(space_tag(sp.perm));
+  w.payload.push_back(space_tag(sp.trace));
   if (auto const *young = std::get_if<Young>(&sp.perm)) {
     w.payload.push_back(young->blocks.size());
     for (auto const &block : young->blocks)
