@@ -89,6 +89,8 @@ det(expression_holder<tensor_expression> const &expr) {
     return *r;
   if (auto r = t2s_rules::try_det_identity(expr))
     return *r;
+  if (auto r = t2s_rules::try_det_singular(expr))
+    return *r;
   if (auto r = t2s_rules::try_det_chirality(expr))
     return *r;
   if (auto r = t2s_rules::try_det_inv(expr))

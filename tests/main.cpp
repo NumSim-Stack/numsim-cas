@@ -18,6 +18,7 @@
 #include "ParserTest.h"
 #include "PowProductInverseTest.h"
 #include "ProductNormalFormTest.h"
+#include "ProjectedProductDiffTest.h"
 #include "ScalarAssumeHelperTest.h"
 #include "ScalarAssumptionTest.h"
 #include "ScalarComparisonTest.h"
