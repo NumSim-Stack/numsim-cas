@@ -475,7 +475,7 @@ TEST(OrderIndependence, ProductsOfThree) {
 TEST(OrderIndependence, TensorToScalarSumsOfThree) {
   checker ck;
   check_triples(ck, '+', true);
-  ck.expect_within("tensor-to-scalar sums of three", 112);
+  ck.expect_within("tensor-to-scalar sums of three", 0);
 }
 
 TEST(OrderIndependence, TensorToScalarProductsOfThree) {
@@ -534,9 +534,8 @@ TEST(OrderIndependence, NumbersOfSums) {
                   {"a b - 1 +", "a 1 + b -", "a b 1 - -", "1 b - a +",
                    "a 2 + b 1 + -", "b a - neg 1 +"},
                   [](double a, double b) { return a - b + 1; });
-  // The sets left are a negated sum against its flat form (#701) and like
-  // terms across two sums (#603).
-  ck.expect_within("numbers of sums", 235);
+  // The sets left include a negated sum against its flat form (#701).
+  ck.expect_within("numbers of sums", 208);
 }
 
 TEST(OrderIndependence, Division) {
