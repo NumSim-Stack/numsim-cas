@@ -436,7 +436,8 @@ template <typename Base> term_key key_of(expression_holder<Base> const &e) {
     k.valid = false;
     return k;
   }
-  if ((k.number = numeric(e)))
+  k.number = numeric(e);
+  if (k.number)
     return k;
   auto const *core = &e;
   while (auto const neg = is_same_r<typename traits::negative_type>(*core)) {
