@@ -62,8 +62,8 @@ protected:
   expr_holder_t2s_t m_rhs;
 };
 
-// T*g with the scalar factor of g moved out, T*(c*w(s)*f) = c*s*(T*f), so the
-// coefficient is one; nullopt if g has none.
+// T*g with the sign or the scalar factor of g moved out, T*(-f) = -(T*f) and
+// T*(c*w(s)*f) = c*s*(T*f), so the coefficient is one; nullopt if g has none.
 [[nodiscard]] std::optional<expression_holder<tensor_expression>>
 scalar_factor_out(expression_holder<tensor_expression> const &lhs,
                   expression_holder<tensor_to_scalar_expression> const &rhs);
