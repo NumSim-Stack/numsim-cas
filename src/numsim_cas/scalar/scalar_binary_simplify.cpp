@@ -17,6 +17,13 @@ binary_scalar_pow_simplify(expression_holder<scalar_expression> lhs,
   return _lhs.accept(visitor);
 }
 
+std::optional<expression_holder<scalar_expression>>
+fold_scalar_numeric_pow(expression_holder<scalar_expression> const &lhs,
+                        expression_holder<scalar_expression> const &rhs) {
+  return detail::numeric_power_normal_form<
+      domain_traits<scalar_expression>>::apply(lhs, rhs);
+}
+
 expression_holder<scalar_expression>
 binary_scalar_mul_simplify(expression_holder<scalar_expression> const &lhs,
                            expression_holder<scalar_expression> const &rhs) {

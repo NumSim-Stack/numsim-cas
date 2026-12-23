@@ -28,8 +28,9 @@ public:
   template <typename... Args>
   n_ary_vector(n_ary_vector &&data, Args &&...args) noexcept(
       std::is_nothrow_constructible_v<base_t, Args...>)
-      : base_t(std::forward<Args>(args)...), m_coeff(std::move(data.m_coeff)),
-        m_data(std::move(data.m_data)) {
+      : base_t(std::forward<Args>(args)...),
+        m_coeff(detail::take_unless_operand(data, data.m_coeff)),
+        m_data(detail::take_unless_operand(data, data.m_data)) {
     this->m_hash_value = data.m_hash_value;
     carry_derived_facts(data);
   }
@@ -42,22 +43,9 @@ public:
     carry_derived_facts(data);
   }
 
-  // A copy has the same factors and coefficient, so its facts stay valid
-  // until the first mutation resets them.
-  void carry_derived_facts(n_ary_vector const &data) {
-    this->assumptions() = data.assumptions();
-    if constexpr (requires { this->tensor_algebra_assumptions(); }) {
-      this->tensor_algebra_assumptions() = data.tensor_algebra_assumptions();
-      this->clear_space();
-    }
-  }
-
-  void reset_derived_facts() noexcept {
-    this->assumptions().reset_derived();
-    if constexpr (requires { this->tensor_algebra_assumptions(); }) {
-      this->tensor_algebra_assumptions().reset_derived();
-      this->clear_space();
-    }
+  void reset_derived_facts() {
+    this->begin_edit();
+    this->drop_derived_facts();
   }
 
   ~n_ary_vector() override = default;
@@ -66,7 +54,9 @@ public:
     insert_hash(expr);
   }
 
-  inline void push_back(expression_holder<expr_t> &&expr) { insert_hash(expr); }
+  inline void push_back(expression_holder<expr_t> &&expr) {
+    insert_hash(std::move(expr));
+  }
 
   inline void reserve([[maybe_unused]] std::size_t size) {
     m_data.reserve(size);
@@ -78,19 +68,19 @@ public:
 
   [[nodiscard]] inline auto const &data() noexcept { return m_data; }
   void erase_factor(std::size_t index) {
+    this->begin_edit();
     if (index >= m_data.size())
       throw std::out_of_range("n_ary_vector::erase_factor index out of range");
     m_data.erase(m_data.begin() + static_cast<std::ptrdiff_t>(index));
-    this->m_hash_value = 0;
-    this->invalidate_value_hash();
-    reset_derived_facts();
+    this->end_edit();
   }
 
-  inline auto set_coeff(expr_holder_t const &expr) noexcept {
-    this->invalidate_value_hash();
-    reset_derived_facts();
-    m_coeff = expr;
+  // The coefficient is part of the value hash, not of hash_value().
+  inline void set_coeff(expr_holder_t expr) {
+    this->begin_edit();
+    m_coeff = std::move(expr);
     detail::mark_operand(m_coeff);
+    this->end_edit(true);
   }
 
   [[nodiscard]] inline auto const &coeff() const noexcept { return m_coeff; }
@@ -147,12 +137,22 @@ private:
   expr_vector<expr_holder_t> m_data;
 
 private:
-  template <typename T> void insert_hash(T const &expr) {
+  // A copy has the same factors and coefficient, so its facts stay valid
+  // until the first mutation resets them.
+  void carry_derived_facts(n_ary_vector const &data) {
+    this->assumptions() = data.assumptions();
+    if constexpr (requires { this->tensor_algebra_assumptions(); }) {
+      this->tensor_algebra_assumptions() = data.tensor_algebra_assumptions();
+      this->clear_space();
+    }
+  }
+
+  // The hash is recomputed on the next query, not on every append.
+  template <typename T> void insert_hash(T &&expr) {
+    this->begin_edit();
     detail::mark_operand(expr);
-    m_data.emplace_back(expr);
-    this->invalidate_value_hash();
-    reset_derived_facts();
-    update_hash_value();
+    m_data.emplace_back(std::forward<T>(expr));
+    this->end_edit();
   }
 };
 
