@@ -41,6 +41,7 @@ and from v0.1.0 onward the project adheres to [Semantic Versioning](https://semv
 
 ### Changed
 
+- Breaking (printed output): the default print order is `structural_term_order`, a documented order that reads no hash (#610): numbers first, then by degree, node id, symbol names byte-wise and operands; factors by their base first (`docs/core.md`, "Printed Term Order"). Output no longer changes with symbol names elsewhere in an expression, the platform or the node list. Pass `hash_term_order` to keep the previous layout.
 - Printers sort the terms of sums and the factors of products through a `print_order` (`term_order.h`, part of #610); `hash_term_order`, the default, keeps the current layout. Printer constructors, `print`, `to_string` and `to_latex` take an order. `partition_mul_fractions` takes the factors in print order.
 - Hashes are `std::uint64_t` on every platform, names hash as `unsigned char` bytes, and every node type has a fixed id (`NUMSIM_CAS_NODE_ID`) instead of its position in the node list, so hashes and the stored order of terms no longer depend on the platform or on the node list (part of #610). `hash_combine` takes a `hash_t &` seed.
 - `substitute(expr, old, new)` now also replaces `old` where it is part of a sum, a product or a power (#613). Callers that rely on whole-node matching pass `exact_match`: `substitute(expr, old, new, exact_match)`.

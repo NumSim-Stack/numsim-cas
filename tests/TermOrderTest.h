@@ -6,6 +6,7 @@
 #include <sstream>
 #include <string>
 #include <tuple>
+#include <vector>
 
 namespace numsim::cas {
 
@@ -68,6 +69,109 @@ TEST(TermOrder, LatexTakesAnOrder) {
   auto [a, b, c] = make_scalar_variable("a", "b", "c");
   EXPECT_EQ(to_latex(c + a + b, latex_config::default_config(), descending),
             "c+b+a");
+}
+
+TEST(TermOrder, IssueExamplesFollowTheDocumentedOrder) {
+  auto [a, z, mu, lambda] = make_scalar_variable("a", "z", "mu", "lambda");
+  EXPECT_EQ(to_string(mu * lambda * a * z), "a*lambda*mu*z");
+  auto [x, y] = make_scalar_variable("x", "y");
+  EXPECT_EQ(to_string(x * y + pow(x, 2) + sin(x) + 3), "3+sin(x)+x*y+pow(x,2)");
+}
+
+TEST(TermOrder, NumbersFirstThenDegree) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  EXPECT_EQ(to_string(pow(y, 3) + x * y + x + 5), "5+x+x*y+pow(y,3)");
+  EXPECT_EQ(to_string(pow(x, 2) + y), "y+pow(x,2)");
+  EXPECT_EQ(to_string(x / y + y + x), "x/y+x+y");
+}
+
+TEST(TermOrder, SignAndCoefficientDoNotMoveATerm) {
+  auto [x, y, z] = make_scalar_variable("x", "y", "z");
+  EXPECT_EQ(to_string(3 * z - y + x), "x-y+3*z");
+  EXPECT_EQ(to_string(z - 2 * x * y + 7 * x), "7*x+z-2*x*y");
+}
+
+TEST(TermOrder, FactorsSortByBaseFirst) {
+  auto [x, y, z] = make_scalar_variable("x", "y", "z");
+  EXPECT_EQ(to_string(z * y * pow(x, 2)), "pow(x,2)*y*z");
+  EXPECT_EQ(to_string(2 * z * pow(y, 3) * x), "2*x*pow(y,3)*z");
+}
+
+TEST(TermOrder, RenamingASymbolMovesOnlyItsTerm) {
+  auto [a, b, c, d] = make_scalar_variable("a", "b", "c", "d");
+  EXPECT_EQ(to_string(2 * b + sin(a) + c * d), "2*b+sin(a)+c*d");
+
+  // b and c compare against the others by degree and node id before names.
+  auto [zz] = make_scalar_variable("zz");
+  EXPECT_EQ(to_string(2 * zz + sin(a) + c * d), "2*zz+sin(a)+c*d");
+  auto [aa] = make_scalar_variable("aa");
+  EXPECT_EQ(to_string(2 * b + sin(a) + aa * d), "2*b+sin(a)+aa*d");
+
+  // Among symbols only the renamed one moves, to its place by name.
+  EXPECT_EQ(to_string(a + b + c + d), "a+b+c+d");
+  auto [e] = make_scalar_variable("e");
+  EXPECT_EQ(to_string(a + e + c + d), "a+c+d+e");
+  EXPECT_EQ(to_string(aa + b + c + d), "aa+b+c+d");
+}
+
+TEST(TermOrder, NamesCompareAsUnsignedBytes) {
+  // "α" is 0xCE 0xB1: after every ASCII name on every platform.
+  auto [alpha, b, Z] = make_scalar_variable("\xCE\xB1", "b", "Z");
+  EXPECT_EQ(to_string(alpha + b + Z), "Z+b+\xCE\xB1");
+  EXPECT_EQ(to_string(alpha * b * Z), "Z*b*\xCE\xB1");
+}
+
+TEST(TermOrder, TensorSumsFollowTheOrder) {
+  auto [A, B] = tensors();
+  EXPECT_EQ(to_string(B + A), "A+B");
+  EXPECT_EQ(to_string(2 * B + A), "A+2*B");
+  EXPECT_EQ(to_string(B - A), "-A+B");
+}
+
+TEST(TermOrder, TensorToScalarTermsFollowTheOrder) {
+  auto [A, B] = tensors();
+  auto [x] = make_scalar_variable("x");
+  EXPECT_EQ(to_string(det(B) + trace(A)), "tr(A)+det(B)");
+  EXPECT_EQ(to_string(norm(A) * trace(A)), "tr(A)*norm(A)");
+  EXPECT_EQ(to_string(det(A) + x * trace(A)), "det(A)+x*tr(A)");
+}
+
+// The order reads no hash: this corpus prints the same bytes on every
+// platform, for non-ASCII names too.
+TEST(TermOrder, CorpusIsPinned) {
+  auto [x, y, sigma, eps] = make_scalar_variable("x", "y", "\xCF\x83", "eps");
+  auto [A, B] = tensors();
+  EXPECT_EQ(to_string(sigma * eps + pow(eps, 2) / 2 + exp(-x) * y - 1),
+            "-1+eps*\xCF\x83+y*exp(-x)+(1/2)*pow(eps,2)");
+  EXPECT_EQ(to_string(x * trace(A) + det(B) * sigma + pow(norm(A), 2)),
+            "x*tr(A)+\xCF\x83*det(B)+pow(norm(A),2)");
+  EXPECT_EQ(to_string(x * A + trace(B) * B + y * B), "x*A+y*B+tr(B)*B");
+}
+
+TEST(TermOrder, LatexUsesTheStructuralOrder) {
+  auto [a, b, c] = make_scalar_variable("a", "b", "c");
+  EXPECT_EQ(to_latex(c + a + b), "a+b+c");
+}
+
+// The sort that computes each key once gives the order of less().
+TEST(TermOrder, SortMatchesLess) {
+  structural_term_order const order;
+  auto [x, y, z] = make_scalar_variable("x", "y", "z");
+  std::vector<expression_holder<scalar_expression>> terms{
+      pow(x, 2), 3 * y, -x, sin(x) * y, x / y, z, y + 2, x * y * z, -2 * z};
+  auto by_less = terms;
+  std::ranges::stable_sort(by_less, [&order](auto const &l, auto const &r) {
+    return order.less(l, r);
+  });
+  auto by_key = terms;
+  order.sort_terms(by_key);
+  EXPECT_EQ(by_key, by_less);
+  auto factors = terms;
+  std::ranges::stable_sort(factors, [&order](auto const &l, auto const &r) {
+    return order.less_factor(l, r);
+  });
+  order.sort_factors(terms);
+  EXPECT_EQ(terms, factors);
 }
 
 } // namespace numsim::cas

@@ -1,10 +1,17 @@
 #include <numsim_cas/term_order.h>
 
 #include <algorithm>
+#include <optional>
 #include <ranges>
+#include <string_view>
+#include <variant>
+#include <vector>
 
+#include <numsim_cas/scalar/scalar_domain_traits.h>
 #include <numsim_cas/scalar/visitors/scalar_printer.h>
+#include <numsim_cas/tensor/tensor_domain_traits.h>
 #include <numsim_cas/tensor/visitors/tensor_printer.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_domain_traits.h>
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_printer.h>
 
 namespace numsim::cas {
@@ -13,6 +20,474 @@ namespace {
 using scalar_h = expression_holder<scalar_expression>;
 using t2s_h = expression_holder<tensor_to_scalar_expression>;
 using tensor_h = expression_holder<tensor_expression>;
+// Operands are read through pointers to the holders inside the nodes: the
+// nodes outlive a sort, and no reference count changes.
+using operand = std::variant<scalar_h const *, t2s_h const *, tensor_h const *>;
+
+template <typename T> int three_way(T const &a, T const &b) {
+  return a < b ? -1 : (b < a ? 1 : 0);
+}
+
+// Exact before double for equal values (2 before 2.0).
+int compare_numbers(scalar_number const &a, scalar_number const &b) {
+  if (int const c = three_way(a, b))
+    return c;
+  return three_way(!is_exact(a), !is_exact(b));
+}
+
+// Byte-wise as unsigned char, whatever the signedness of char.
+int compare_names(std::string_view a, std::string_view b) {
+  auto const byte = [](char c) { return static_cast<unsigned char>(c); };
+  auto const ua = a | std::views::transform(byte);
+  auto const ub = b | std::views::transform(byte);
+  if (std::ranges::lexicographical_compare(ua, ub))
+    return -1;
+  return std::ranges::lexicographical_compare(ub, ua) ? 1 : 0;
+}
+
+template <typename Base>
+int compare(expression_holder<Base> const &a, expression_holder<Base> const &b);
+
+int compare(operand const &a, operand const &b) {
+  if (a.index() != b.index())
+    return three_way(a.index(), b.index());
+  return std::visit(
+      [&b](auto const *x) {
+        return compare(*x, *std::get<std::decay_t<decltype(x)>>(b));
+      },
+      a);
+}
+
+template <typename Base>
+std::optional<scalar_number> numeric(expression_holder<Base> const &e) {
+  return domain_traits<Base>::try_numeric(e);
+}
+
+// Per-domain facts the order needs beyond domain_traits.
+template <typename Base> struct order_hooks {
+  // Degree-0 atoms that are not numbers: constant tensors, scalar parts of
+  // a tensor-to-scalar expression.
+  static bool is_constant_atom(expression_holder<Base> const &) {
+    return false;
+  }
+  // The term and its factor of another domain, for s*A and tr(B)*A.
+  static std::optional<std::pair<expression_holder<Base> const *, operand>>
+  split_scale(expression_holder<Base> const &) {
+    return std::nullopt;
+  }
+};
+
+template <> struct order_hooks<tensor_to_scalar_expression> {
+  static bool is_constant_atom(t2s_h const &e) {
+    return is_same<tensor_to_scalar_scalar_wrapper>(e);
+  }
+  static std::optional<std::pair<t2s_h const *, operand>>
+  split_scale(t2s_h const &) {
+    return std::nullopt;
+  }
+};
+
+template <> struct order_hooks<tensor_expression> {
+  static bool is_constant_atom(tensor_h const &e) {
+    return is_same<tensor_zero>(e) || is_same<identity_tensor>(e) ||
+           is_same<levi_civita_tensor>(e) || is_same<tensor_projector>(e);
+  }
+  static std::optional<std::pair<tensor_h const *, operand>>
+  split_scale(tensor_h const &e) {
+    if (auto const m = is_same_r<tensor_scalar_mul>(e))
+      return std::pair<tensor_h const *, operand>{&m->get().expr_rhs(),
+                                                  &m->get().expr_lhs()};
+    if (auto const m = is_same_r<tensor_to_scalar_with_tensor_mul>(e))
+      return std::pair<tensor_h const *, operand>{&m->get().expr_lhs(),
+                                                  &m->get().expr_rhs()};
+    return std::nullopt;
+  }
+};
+
+// Polynomial degree: numbers and constant atoms 0, any other atom 1, sums
+// their largest, products the sum, numeric powers the base times the exponent.
+template <typename Base>
+scalar_number degree(expression_holder<Base> const &e) {
+  using traits = domain_traits<Base>;
+  using hooks = order_hooks<Base>;
+  if (!e.is_valid() || numeric(e) || hooks::is_constant_atom(e))
+    return scalar_number{0};
+  if (auto const neg = is_same_r<typename traits::negative_type>(e))
+    return degree(neg->get().expr());
+  if (auto const scaled = hooks::split_scale(e))
+    return degree(*scaled->first);
+  if constexpr (!std::is_void_v<typename traits::mul_type>) {
+    if (auto const mul = is_same_r<typename traits::mul_type>(e)) {
+      scalar_number sum{0};
+      for (auto const &f : mul->get().symbol_map() | std::views::values)
+        sum = sum + degree(f);
+      return sum;
+    }
+  }
+  if (auto const add = is_same_r<typename traits::add_type>(e)) {
+    scalar_number max{0};
+    for (auto const &t : add->get().symbol_map() | std::views::values)
+      max = std::max(max, degree(t));
+    return max;
+  }
+  if (auto const pow = is_same_r<typename traits::pow_type>(e)) {
+    if (auto const k = numeric(pow->get().expr_rhs()))
+      return degree(pow->get().expr_lhs()) * *k;
+  }
+  return scalar_number{1};
+}
+
+struct term_key;
+
+// What the order reads of one node: fixed id, name, number, index payload and
+// operands. Operands of a commutative node are sorted, so the view does not
+// depend on the stored (hash) order. Their keys are built only when the rest
+// ties, and once per view.
+struct node_view {
+  type_id id{};
+  std::string_view name;
+  std::optional<scalar_number> value;
+  std::vector<std::size_t> payload;
+  operand node;
+  bool drop_coeff{false};
+  mutable std::optional<std::vector<term_key>> operands;
+};
+
+template <typename Holder>
+void push(std::vector<operand> &out, Holder const &h) {
+  if (h.is_valid())
+    out.emplace_back(&h);
+}
+
+template <typename Seq> void append(node_view &w, Seq const &seq) {
+  w.payload.push_back(static_cast<std::size_t>(std::ranges::distance(seq)));
+  for (auto const i : seq)
+    w.payload.push_back(static_cast<std::size_t>(i));
+}
+
+template <typename Base>
+void sort_terms(std::vector<expression_holder<Base> const *> &terms);
+
+template <typename Base>
+void sort_factors(std::vector<expression_holder<Base> const *> &factors);
+
+template <typename Node> void fill_header(node_view &w, Node const &v) {
+  w.id = Node::get_id();
+  if constexpr (requires { std::string_view{v.name()}; })
+    w.name = v.name();
+  if constexpr (requires { scalar_number{v.value()}; })
+    w.value = v.value();
+  if constexpr (requires { std::size_t{v.dim()}; })
+    w.payload.push_back(v.dim());
+  if constexpr (requires { std::size_t{v.rank()}; })
+    w.payload.push_back(v.rank());
+  if constexpr (requires { std::size_t{v.index()}; })
+    w.payload.push_back(v.index());
+  if constexpr (requires { append(w, v.indices()); })
+    append(w, v.indices());
+  if constexpr (requires { append(w, v.indices_lhs()); })
+    append(w, v.indices_lhs());
+  if constexpr (requires { append(w, v.indices_rhs()); })
+    append(w, v.indices_rhs());
+}
+
+template <typename Node>
+void fill_operands(std::vector<operand> &out, Node const &v, bool drop_coeff) {
+  if constexpr (requires {
+                  v.symbol_map();
+                  v.coeff();
+                }) {
+    if (!drop_coeff)
+      push(out, v.coeff());
+    using holder_t = std::remove_cvref_t<decltype(v.coeff())>;
+    std::vector<holder_t const *> children;
+    children.reserve(v.symbol_map().size());
+    for (auto const &c : v.symbol_map() | std::views::values)
+      children.push_back(&c);
+    using base_t = typename Node::expr_t;
+    if constexpr (std::is_same_v<Node,
+                                 typename domain_traits<base_t>::mul_type>)
+      sort_factors(children);
+    else
+      sort_terms(children);
+    for (auto const *c : children)
+      push(out, *c);
+  } else if constexpr (requires {
+                         v.data();
+                         v.coeff();
+                       }) {
+    if (!drop_coeff)
+      push(out, v.coeff());
+    for (auto const &c : v.data())
+      push(out, c);
+  } else if constexpr (requires { v.expr_cond(); }) {
+    push(out, v.expr_cond());
+    push(out, v.expr_then());
+    push(out, v.expr_else());
+  } else if constexpr (requires {
+                         v.expr_lhs();
+                         v.expr_rhs();
+                       }) {
+    push(out, v.expr_lhs());
+    push(out, v.expr_rhs());
+  } else if constexpr (requires { v.expr(); }) {
+    push(out, v.expr());
+  }
+}
+
+// Fills the header of `view`, or with `operands` set the operand list only.
+#define NUMSIM_CAS_VIEW_NODE(T)                                                \
+  void operator()(T const &v) override {                                       \
+    if (operands)                                                              \
+      fill_operands(*operands, v, drop_coeff);                                 \
+    else                                                                       \
+      fill_header(*view, v);                                                   \
+  }
+
+struct scalar_view_builder final : scalar_visitor_const_t {
+  node_view *view{nullptr};
+  std::vector<operand> *operands{nullptr};
+  bool drop_coeff{false};
+  NUMSIM_CAS_SCALAR_NODE_LIST(NUMSIM_CAS_VIEW_NODE, NUMSIM_CAS_VIEW_NODE)
+};
+struct t2s_view_builder final : tensor_to_scalar_visitor_const_t {
+  node_view *view{nullptr};
+  std::vector<operand> *operands{nullptr};
+  bool drop_coeff{false};
+  NUMSIM_CAS_TENSOR_TO_SCALAR_NODE_LIST(NUMSIM_CAS_VIEW_NODE,
+                                        NUMSIM_CAS_VIEW_NODE)
+};
+struct tensor_view_builder final : tensor_visitor_const_t {
+  node_view *view{nullptr};
+  std::vector<operand> *operands{nullptr};
+  bool drop_coeff{false};
+  NUMSIM_CAS_TENSOR_NODE_LIST(NUMSIM_CAS_VIEW_NODE, NUMSIM_CAS_VIEW_NODE)
+};
+#undef NUMSIM_CAS_VIEW_NODE
+
+template <typename Base> struct view_builder_of;
+template <> struct view_builder_of<scalar_expression> {
+  using type = scalar_view_builder;
+};
+template <> struct view_builder_of<tensor_to_scalar_expression> {
+  using type = t2s_view_builder;
+};
+template <> struct view_builder_of<tensor_expression> {
+  using type = tensor_view_builder;
+};
+
+template <typename Base>
+void visit_node(expression_holder<Base> const &e,
+                typename view_builder_of<Base>::type &builder) {
+  static_cast<typename domain_traits<Base>::visitable_t const &>(e.get())
+      .accept(builder);
+}
+
+template <typename Base>
+node_view view_of(expression_holder<Base> const &e, bool drop_coeff) {
+  node_view w;
+  w.node = &e;
+  w.drop_coeff = drop_coeff;
+  typename view_builder_of<Base>::type builder;
+  builder.view = &w;
+  visit_node(e, builder);
+  return w;
+}
+
+// A term as the order reads it: its number, or the degree and view of its
+// core with sign and scale set aside. Computed once per operand of a sort.
+struct term_key {
+  std::size_t domain{}; // index of the domain in `operand`
+  bool valid{true};
+  std::optional<scalar_number> number;
+  scalar_number degree{std::int64_t{0}};
+  node_view view;
+  std::optional<operand> scale;
+  bool negative{false};
+};
+
+template <typename Base> term_key key_of(expression_holder<Base> const &e) {
+  using traits = domain_traits<Base>;
+  term_key k;
+  if (!e.is_valid()) {
+    k.valid = false;
+    return k;
+  }
+  if ((k.number = numeric(e)))
+    return k;
+  auto const *core = &e;
+  while (auto const neg = is_same_r<typename traits::negative_type>(*core)) {
+    k.negative = !k.negative;
+    core = &neg->get().expr();
+  }
+  if (auto const scaled = order_hooks<Base>::split_scale(*core)) {
+    core = scaled->first;
+    k.scale = scaled->second;
+  }
+  bool drop_coeff = false;
+  if constexpr (!std::is_void_v<typename traits::mul_type>) {
+    if (auto const mul = is_same_r<typename traits::mul_type>(*core);
+        mul && mul->get().coeff().is_valid()) {
+      k.scale = operand{&mul->get().coeff()};
+      if (mul->get().symbol_map().size() == 1)
+        core = &mul->get().symbol_map().begin()->second;
+      else
+        drop_coeff = true;
+    }
+  }
+  k.degree = degree(*core);
+  k.view = view_of(*core, drop_coeff);
+  return k;
+}
+
+template <typename Base> term_key key_of(expression_holder<Base> const &e);
+
+std::vector<term_key> const &operands_of(node_view const &w) {
+  if (!w.operands) {
+    std::vector<operand> nodes;
+    std::visit(
+        [&w, &nodes](auto const *e) {
+          typename view_builder_of<
+              typename std::remove_cvref_t<decltype(*e)>::expr_type>::type
+              builder;
+          builder.operands = &nodes;
+          builder.drop_coeff = w.drop_coeff;
+          visit_node(*e, builder);
+        },
+        w.node);
+    std::vector<term_key> keys;
+    keys.reserve(nodes.size());
+    for (auto const &op : nodes) {
+      keys.push_back(std::visit([](auto const *e) { return key_of(*e); }, op));
+      keys.back().domain = op.index();
+    }
+    w.operands = std::move(keys);
+  }
+  return *w.operands;
+}
+
+int compare(term_key const &a, term_key const &b);
+
+int compare(node_view const &a, node_view const &b) {
+  if (int const c = three_way(a.id, b.id))
+    return c;
+  if (int const c = compare_names(a.name, b.name))
+    return c;
+  if (a.value.has_value() != b.value.has_value())
+    return a.value ? 1 : -1;
+  if (a.value)
+    if (int const c = compare_numbers(*a.value, *b.value))
+      return c;
+  if (int const c = three_way(a.payload, b.payload))
+    return c;
+  auto const &oa = operands_of(a);
+  auto const &ob = operands_of(b);
+  auto const n = std::min(oa.size(), ob.size());
+  for (std::size_t i = 0; i < n; ++i)
+    if (int const c = compare(oa[i], ob[i]))
+      return c;
+  return three_way(oa.size(), ob.size());
+}
+
+int compare(term_key const &a, term_key const &b) {
+  if (int const c = three_way(a.domain, b.domain))
+    return c;
+  if (a.valid != b.valid)
+    return a.valid ? 1 : -1;
+  if (!a.valid)
+    return 0;
+  if (a.number.has_value() != b.number.has_value())
+    return a.number ? -1 : 1;
+  if (a.number)
+    return compare_numbers(*a.number, *b.number);
+  if (int const c = compare_numbers(a.degree, b.degree))
+    return c;
+  if (int const c = compare(a.view, b.view))
+    return c;
+  if (a.scale.has_value() != b.scale.has_value())
+    return a.scale ? 1 : -1;
+  if (a.scale)
+    if (int const c = compare(*a.scale, *b.scale))
+      return c;
+  return three_way(a.negative, b.negative);
+}
+
+template <typename Base>
+int compare(expression_holder<Base> const &a,
+            expression_holder<Base> const &b) {
+  if (a.is_valid() && b.is_valid() && &a.get() == &b.get())
+    return 0;
+  return compare(key_of(a), key_of(b));
+}
+
+// Factors of a product compare by their base first (x, pow(x,2) before y),
+// then as a whole.
+struct factor_key {
+  term_key base;
+  std::optional<term_key> whole; // absent when the factor is its own base
+};
+
+template <typename Base>
+factor_key factor_key_of(expression_holder<Base> const &e) {
+  if (auto const pow = is_same_r<typename domain_traits<Base>::pow_type>(e))
+    return {key_of(pow->get().expr_lhs()), key_of(e)};
+  return {key_of(e), std::nullopt};
+}
+
+int compare(factor_key const &a, factor_key const &b) {
+  if (int const c = compare(a.base, b.base))
+    return c;
+  return compare(a.whole ? *a.whole : a.base, b.whole ? *b.whole : b.base);
+}
+
+template <typename Base>
+int compare_factor(expression_holder<Base> const &a,
+                   expression_holder<Base> const &b) {
+  return compare(factor_key_of(a), factor_key_of(b));
+}
+
+// Stable sort of `items` that computes each key once and moves no key.
+template <typename Item, typename KeyOf>
+void sort_by_key(std::vector<Item> &items, KeyOf key_of_item) {
+  if (items.size() < 2)
+    return;
+  using key_t = decltype(key_of_item(items.front()));
+  std::vector<key_t> keys;
+  keys.reserve(items.size());
+  for (auto const &item : items)
+    keys.push_back(key_of_item(item));
+  std::vector<std::size_t> index(items.size());
+  for (std::size_t i = 0; i < index.size(); ++i)
+    index[i] = i;
+  std::ranges::stable_sort(index, [&keys](std::size_t l, std::size_t r) {
+    return compare(keys[l], keys[r]) < 0;
+  });
+  std::vector<Item> sorted;
+  sorted.reserve(items.size());
+  for (auto const i : index)
+    sorted.push_back(std::move(items[i]));
+  items = std::move(sorted);
+}
+
+template <typename Base>
+void sort_terms(std::vector<expression_holder<Base> const *> &terms) {
+  sort_by_key(terms, [](auto const *e) { return key_of(*e); });
+}
+
+template <typename Base>
+void sort_factors(std::vector<expression_holder<Base> const *> &factors) {
+  sort_by_key(factors, [](auto const *e) { return factor_key_of(*e); });
+}
+
+template <typename Base>
+void sort_terms(std::vector<expression_holder<Base>> &terms) {
+  sort_by_key(terms, [](auto const &e) { return key_of(e); });
+}
+
+template <typename Base>
+void sort_factors(std::vector<expression_holder<Base>> &factors) {
+  sort_by_key(factors, [](auto const &e) { return factor_key_of(e); });
+}
 
 // Hash order of scalars: a power, or a sum or product of one operand, sorts
 // by its base, so x comes before pow(x,2); the full order breaks ties.
@@ -47,6 +522,41 @@ bool is_scalar_like(t2s_h const &e) {
 
 } // namespace
 
+bool structural_term_order::less(scalar_h const &lhs,
+                                 scalar_h const &rhs) const {
+  return compare(lhs, rhs) < 0;
+}
+bool structural_term_order::less(t2s_h const &lhs, t2s_h const &rhs) const {
+  return compare(lhs, rhs) < 0;
+}
+bool structural_term_order::less(tensor_h const &lhs,
+                                 tensor_h const &rhs) const {
+  return compare(lhs, rhs) < 0;
+}
+bool structural_term_order::less_factor(scalar_h const &lhs,
+                                        scalar_h const &rhs) const {
+  return compare_factor(lhs, rhs) < 0;
+}
+bool structural_term_order::less_factor(t2s_h const &lhs,
+                                        t2s_h const &rhs) const {
+  return compare_factor(lhs, rhs) < 0;
+}
+void structural_term_order::sort_terms(std::vector<scalar_h> &terms) const {
+  numsim::cas::sort_terms(terms);
+}
+void structural_term_order::sort_terms(std::vector<t2s_h> &terms) const {
+  numsim::cas::sort_terms(terms);
+}
+void structural_term_order::sort_terms(std::vector<tensor_h> &terms) const {
+  numsim::cas::sort_terms(terms);
+}
+void structural_term_order::sort_factors(std::vector<scalar_h> &factors) const {
+  numsim::cas::sort_factors(factors);
+}
+void structural_term_order::sort_factors(std::vector<t2s_h> &factors) const {
+  numsim::cas::sort_factors(factors);
+}
+
 bool hash_term_order::less(scalar_h const &lhs, scalar_h const &rhs) const {
   auto const l = pretty_base(lhs);
   auto const r = pretty_base(rhs);
@@ -67,7 +577,7 @@ bool hash_term_order::less(tensor_h const &lhs, tensor_h const &rhs) const {
 }
 
 print_order const &default_print_order() noexcept {
-  static hash_term_order const order;
+  static structural_term_order const order;
   return order;
 }
 

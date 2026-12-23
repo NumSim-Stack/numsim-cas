@@ -62,9 +62,43 @@ public:
   using term_order<tensor_expression>::sort_factors;
 };
 
-/// The stored hash order, with powers next to their base for scalars and
-/// scalar parts first in the tensor-to-scalar domain. It changes with symbol
-/// names and node hashes.
+/// The documented order (docs/core.md, "Printed Term Order"): numbers first,
+/// then by degree, then by node id, then symbols by name byte-wise, then by
+/// operands; factors of a product by their base first. It reads no hash, so
+/// it is the same on every platform and for every node list.
+class structural_term_order final : public print_order {
+public:
+  [[nodiscard]] bool
+  less(expression_holder<scalar_expression> const &lhs,
+       expression_holder<scalar_expression> const &rhs) const override;
+  [[nodiscard]] bool less(
+      expression_holder<tensor_to_scalar_expression> const &lhs,
+      expression_holder<tensor_to_scalar_expression> const &rhs) const override;
+  [[nodiscard]] bool
+  less(expression_holder<tensor_expression> const &lhs,
+       expression_holder<tensor_expression> const &rhs) const override;
+  [[nodiscard]] bool
+  less_factor(expression_holder<scalar_expression> const &lhs,
+              expression_holder<scalar_expression> const &rhs) const override;
+  [[nodiscard]] bool less_factor(
+      expression_holder<tensor_to_scalar_expression> const &lhs,
+      expression_holder<tensor_to_scalar_expression> const &rhs) const override;
+
+  void sort_terms(
+      std::vector<expression_holder<scalar_expression>> &terms) const override;
+  void sort_terms(std::vector<expression_holder<tensor_to_scalar_expression>>
+                      &terms) const override;
+  void sort_terms(
+      std::vector<expression_holder<tensor_expression>> &terms) const override;
+  void sort_factors(std::vector<expression_holder<scalar_expression>> &factors)
+      const override;
+  void sort_factors(std::vector<expression_holder<tensor_to_scalar_expression>>
+                        &factors) const override;
+};
+
+/// The layout before the structural order: the stored hash order, with powers
+/// next to their base for scalars and scalar parts first in the tensor-to-
+/// scalar domain. It changes with symbol names and node hashes.
 class hash_term_order final : public print_order {
 public:
   [[nodiscard]] bool
@@ -78,7 +112,7 @@ public:
        expression_holder<tensor_expression> const &rhs) const override;
 };
 
-/// The order printers use when none is given: a hash_term_order.
+/// The order printers use when none is given: a structural_term_order.
 [[nodiscard]] print_order const &default_print_order() noexcept;
 
 } // namespace numsim::cas
