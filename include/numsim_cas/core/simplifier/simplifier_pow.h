@@ -147,8 +147,9 @@ public:
   [[nodiscard]] scalar_number const &remainder() const { return m_remainder; }
 
 private:
-  rational_exponent_split(scalar_number whole, scalar_number remainder)
-      : m_whole(std::move(whole)), m_remainder(std::move(remainder)) {}
+  rational_exponent_split(scalar_number const &whole,
+                          scalar_number const &remainder)
+      : m_whole(whole), m_remainder(remainder) {}
 
   scalar_number m_whole;
   scalar_number m_remainder;
@@ -238,8 +239,8 @@ private:
     }
   };
 
-  base_multiplicity(std::int64_t exponent, scalar_number rest)
-      : m_exponent(exponent), m_rest(std::move(rest)) {}
+  base_multiplicity(std::int64_t exponent, scalar_number const &rest)
+      : m_exponent(exponent), m_rest(rest) {}
 
   std::int64_t m_exponent;
   scalar_number m_rest;
