@@ -191,7 +191,8 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
   m_result = std::move(dg) * inv_2sqrt;
 }
 
-// asinh(g): d(asinh(g))/ds = dg/ds / sqrt(g^2 + 1)
+// asinh(g): d(asinh(g))/ds = dg/ds / sqrt(g^2 + 1); the factor is 0 above
+// sqrt(DBL_MAX), where g^2 overflows.
 void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     tensor_to_scalar_asinh const &visitable) {
   auto dg = diff(visitable.expr(), m_arg);

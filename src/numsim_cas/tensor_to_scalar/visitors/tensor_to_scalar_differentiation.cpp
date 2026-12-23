@@ -175,7 +175,8 @@ void tensor_to_scalar_differentiation::operator()(
   m_result = std::move(dg) * inv_2sqrt;
 }
 
-// Asinh: d(asinh(g))/dX = 1/sqrt(g^2 + 1) * dg/dX
+// Asinh: d(asinh(g))/dX = 1/sqrt(g^2 + 1) * dg/dX; the factor is 0 above
+// sqrt(DBL_MAX), where g^2 overflows.
 void tensor_to_scalar_differentiation::operator()(
     tensor_to_scalar_asinh const &visitable) {
   auto dg = diff(visitable.expr(), m_arg);

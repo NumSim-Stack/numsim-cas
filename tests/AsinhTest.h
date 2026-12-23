@@ -73,9 +73,16 @@ TEST(ScalarAsinh, IsANode) {
             std::string::npos);
   EXPECT_EQ(asinh(-x), -asinh(x));
   EXPECT_TRUE(is_same<scalar_zero>(asinh(get_scalar_zero())));
+  auto const dbl = asinh(make_scalar_constant(0.0));
+  ASSERT_TRUE(is_same<scalar_constant>(dbl));
+  EXPECT_FALSE(is_exact(dbl.get<scalar_constant>().value()));
+  EXPECT_EQ(dbl.get<scalar_constant>().value(), scalar_number{0.0});
+  auto y = make_expression<scalar>("y");
+  EXPECT_EQ(substitute(asinh(x) + x, x, y), asinh(y) + y);
 }
 
-// log(x + sqrt(x^2 + 1)) cancels for x < 0: -inf from x = -1e8 on.
+// log(x + sqrt(x^2 + 1)) cancels for x < 0: -inf from x = -1e8 on. The grid
+// stops at 1e154: above sqrt(DBL_MAX) x^2 overflows and the derivative is 0.
 TEST(ScalarAsinh, ValueAndDerivativeOnTheWholeLine) {
   using namespace asinh_test;
   auto x = make_expression<scalar>("x");
@@ -171,6 +178,19 @@ TEST(TensorToScalarAsinh, FoldsAndPrinting) {
 TEST(ScalarAsinh, ParsedFunctionIsANode) {
   parser::symbol_table st;
   EXPECT_TRUE(is_same<scalar_asinh>(parser::parse_scalar("asinh(x)", st)));
+}
+
+// The printed form reads back in both domains.
+TEST(ScalarAsinh, PrintedFormRoundTrips) {
+  parser::symbol_table st;
+  auto x = st.get_or_declare_scalar("x");
+  auto const f = asinh(x);
+  EXPECT_TRUE(*parser::parse_scalar(to_string(f), st) == *f);
+  auto C = st.get_or_declare_tensor("C", 2, 3);
+  auto const g = asinh(trace(C));
+  auto const parsed = parser::parse_t2s(to_string(g), st);
+  EXPECT_TRUE(is_same<tensor_to_scalar_asinh>(parsed));
+  EXPECT_TRUE(*parsed == *g);
 }
 #endif
 
