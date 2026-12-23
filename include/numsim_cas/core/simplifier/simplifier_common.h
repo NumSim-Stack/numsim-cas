@@ -74,10 +74,16 @@ fold_constant_into_add_coeff(
     add.set_coeff(sym + Traits::make_constant(delta));
     return finalize_add<Traits>(std::move(expr));
   }
-  const auto value{get_coefficient<Traits>(add, 0) + delta};
+  auto const coeff = get_coefficient<Traits>(add, 0);
+  auto const value = folded(coeff + delta, coeff, delta);
+  if (!value) {
+    // kept as a term of its own
+    insert_signed<Traits>(add, Traits::make_constant(delta));
+    return finalize_add<Traits>(std::move(expr));
+  }
   add.set_coeff({});
-  if (value != 0) {
-    add.set_coeff(Traits::make_constant(value));
+  if (*value != 0) {
+    add.set_coeff(Traits::make_constant(*value));
   }
   return finalize_add<Traits>(std::move(expr));
 }

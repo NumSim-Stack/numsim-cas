@@ -40,13 +40,16 @@ inline expression_holder<scalar_expression> tag_invoke(add_fn, L &&lhs,
   if (auto folded =
           fold_numbers_add<domain_traits<scalar_expression>>(lhs, rhs))
     return *folded;
+  using traits = domain_traits<scalar_expression>;
   if (is_same<scalar_negative>(rhs) &&
-      lhs == rhs.template get<scalar_negative>().expr()) {
+      lhs == rhs.template get<scalar_negative>().expr() &&
+      !holds_nonfinite<traits>(lhs)) {
     return get_scalar_zero();
   }
 
   if (is_same<scalar_negative>(lhs) &&
-      rhs == lhs.template get<scalar_negative>().expr()) {
+      rhs == lhs.template get<scalar_negative>().expr() &&
+      !holds_nonfinite<traits>(rhs)) {
     return get_scalar_zero();
   }
 
@@ -101,15 +104,16 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<scalar_expression>>
 inline expression_holder<scalar_expression> tag_invoke(div_fn, L &&lhs,
                                                        R &&rhs) {
-  if (is_same<scalar_zero>(lhs)) {
+  using traits = domain_traits<scalar_expression>;
+  if (is_same<scalar_zero>(lhs) && !holds_nonfinite<traits>(rhs)) {
     return lhs;
   }
   // constant / constant → exact rational constant
-  using traits = domain_traits<scalar_expression>;
   auto lhs_val = traits::try_numeric(lhs);
   auto rhs_val = traits::try_numeric(rhs);
   if (lhs_val && rhs_val && !(*rhs_val == scalar_number{0}))
-    return traits::make_constant(*lhs_val / *rhs_val);
+    if (auto const v = folded(*lhs_val / *rhs_val, *lhs_val, *rhs_val))
+      return traits::make_constant(*v);
   // x / 1 → x
   if (rhs_val && *rhs_val == scalar_number{1}) {
     return std::forward<L>(lhs);

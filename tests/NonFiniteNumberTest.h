@@ -1,0 +1,204 @@
+#ifndef NONFINITENUMBERTEST_H
+#define NONFINITENUMBERTEST_H
+
+#include "numsim_cas/numsim_cas.h"
+#include "numsim_cas/scalar/visitors/scalar_evaluator.h"
+#include "numsim_cas/tensor/visitors/tensor_evaluator.h"
+#include "numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
+#include "gtest/gtest.h"
+
+#include <cmath>
+#include <cstdint>
+#include <functional>
+#include <limits>
+#include <memory>
+#include <string>
+#include <tuple>
+#include <vector>
+
+namespace numsim::cas {
+
+namespace nonfinite_test {
+
+using scalar_holder = expression_holder<scalar_expression>;
+using t2s_holder = expression_holder<tensor_to_scalar_expression>;
+using tensor_holder = expression_holder<tensor_expression>;
+
+constexpr double inf = std::numeric_limits<double>::infinity();
+constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+
+inline auto c(auto v) { return make_scalar_constant(v); }
+
+// The kept form has the value of the direct double evaluation: NaN where it
+// is NaN, else the same value.
+inline void expect_ieee(double got, double want, std::string const &where) {
+  if (std::isnan(want))
+    EXPECT_TRUE(std::isnan(got)) << where << " gave " << got;
+  else
+    EXPECT_EQ(got, want) << where;
+}
+
+inline bool is_number(scalar_holder const &e) {
+  return domain_traits<scalar_expression>::try_numeric(e).has_value();
+}
+
+inline double eval(scalar_holder const &e, scalar_holder const &x = {},
+                   double xv = 0.0) {
+  scalar_evaluator<double> ev;
+  if (x.is_valid())
+    ev.set(x, xv);
+  return ev.apply(e);
+}
+
+// A = I in three dimensions, so tr(A) = 3.
+inline auto identity_data() {
+  auto data = std::make_shared<tensor_data<double, 3, 2>>();
+  for (std::size_t i = 0; i < 9; ++i)
+    data->raw_data()[i] = i % 4 == 0 ? 1.0 : 0.0;
+  return data;
+}
+
+inline double eval(t2s_holder const &e, tensor_holder const &A) {
+  tensor_to_scalar_evaluator<double> ev;
+  ev.set(A, identity_data());
+  return ev.apply(e);
+}
+
+// Each entry of e at A = I against f of the entry of A.
+inline void expect_ieee(tensor_holder const &e, tensor_holder const &A,
+                        std::function<double(double)> const &f,
+                        std::string const &where) {
+  tensor_evaluator<double> ev;
+  ev.set(A, identity_data());
+  auto const value = ev.apply(e);
+  ASSERT_NE(value, nullptr) << where;
+  for (std::size_t i = 0; i < 9; ++i)
+    expect_ieee(value->raw_data()[i], f(i % 4 == 0 ? 1.0 : 0.0),
+                where + " entry " + std::to_string(i));
+}
+
+// The printed form; to_string of a tensor takes a mutable holder.
+inline std::string str(auto e) { return to_string(e); }
+
+inline bool shows_nonfinite(auto const &e) {
+  auto const s = str(e);
+  return s.find("inf") != std::string::npos ||
+         s.find("nan") != std::string::npos;
+}
+
+} // namespace nonfinite_test
+
+// A fold whose result is not finite is not done; the kept operation has the
+// IEEE value of the expression.
+TEST(NonFiniteNumber, OverflowingFoldsStaySymbolic) {
+  using namespace nonfinite_test;
+  auto const power = pow(c(10), c(400));
+  auto const square = c(1e300) * c(1e300);
+  auto const cancelled = c(1e300) * c(1e300) - c(1e300) * c(1e300);
+  auto const quotient = c(1e300) / c(1e-300);
+  auto const sum = c(1e308) + c(1e308);
+  for (auto const &[name, e, want] :
+       std::vector<std::tuple<std::string, scalar_holder, double>>{
+           {"pow(10,400)", power, std::pow(10.0, 400.0)},
+           {"1e300*1e300", square, 1e300 * 1e300},
+           {"1e300*1e300-1e300*1e300", cancelled,
+            1e300 * 1e300 - 1e300 * 1e300},
+           {"1e300/1e-300", quotient, 1e300 / 1e-300},
+           {"1e308+1e308", sum, 1e308 + 1e308}}) {
+    EXPECT_FALSE(is_number(e)) << name << " gave " << str(e);
+    EXPECT_FALSE(shows_nonfinite(e)) << name;
+    expect_ieee(eval(e), want, name);
+  }
+}
+
+// An exact value that a double cannot hold is not folded to 0 or inf.
+TEST(NonFiniteNumber, ExactValuesAreNotLostToADouble) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  EXPECT_TRUE(is_same<scalar_one>(pow(c(10), c(400)) * pow(c(10), c(-400))));
+  auto const small = pow(c(10), c(-400)) * x;
+  EXPECT_TRUE(contains_expression(small, x)) << str(small);
+  EXPECT_FALSE(is_same<scalar_zero>(small));
+  std::int64_t const big = std::int64_t{1} << 62;
+  auto const difference = c(rational_t{1, big}) - c(rational_t{1, big + 1});
+  EXPECT_FALSE(is_number(difference)) << str(difference);
+}
+
+// (1e300*1e300)*T keeps its factors in the scalar, the tensor-to-scalar and
+// the tensor domain.
+TEST(NonFiniteNumber, OverflowingCoefficientsStaySymbolic) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const k = c(1e300) * c(1e300);
+  double const kv = 1e300 * 1e300;
+
+  auto const s = k * x;
+  EXPECT_FALSE(shows_nonfinite(s)) << str(s);
+  expect_ieee(eval(s, x, 2.0), kv * 2.0, "k*x");
+  auto const s2 = c(1e200) * (c(1e200) * x);
+  EXPECT_FALSE(shows_nonfinite(s2)) << str(s2);
+
+  auto const t = k * trace(A);
+  EXPECT_FALSE(shows_nonfinite(t)) << str(t);
+  expect_ieee(eval(t, A), kv * 3.0, "k*tr(A)");
+  auto const t2 = (c(1e200) * trace(A)) * c(1e200);
+  EXPECT_FALSE(shows_nonfinite(t2)) << str(t2);
+  expect_ieee(eval(t2, A), 1e200 * 3.0 * 1e200, "(1e200*tr(A))*1e200");
+
+  auto const T = k * A;
+  EXPECT_FALSE(shows_nonfinite(T)) << str(T);
+  expect_ieee(T, A, [&](double a) { return kv * a; }, "k*A");
+
+  // The kept factor is not cancelled either.
+  expect_ieee(eval(s - s, x, 2.0), kv * 2.0 - kv * 2.0, "k*x-k*x");
+  expect_ieee(eval(t - t, A), kv * 3.0 - kv * 3.0, "k*tr(A)-k*tr(A)");
+  expect_ieee(T - T, A, [&](double a) { return kv * a - kv * a; }, "k*A-k*A");
+}
+
+// An inf or NaN constant is kept: 0*c, c-c and c/c do not turn it into a
+// finite value, in any domain.
+TEST(NonFiniteNumber, InfAndNaNConstantsAreNotDroppedOrCancelled) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  for (double const v : {inf, -inf, nan}) {
+    auto const k = c(v);
+    std::string const at = " at c = " + std::to_string(v);
+    std::vector<std::tuple<std::string, scalar_holder, double>> const scalars{
+        {"0*c", c(0) * k, 0.0 * v},
+        {"c*0", k * c(0), v * 0.0},
+        {"0.0*c", c(0.0) * k, 0.0 * v},
+        {"c-c", k - k, v - v},
+        {"c+(-c)", k + (-k), v + (-v)},
+        {"c/c", k / k, v / v},
+        {"0/c", c(0) / k, 0.0 / v},
+        {"(x+c)-c", (x + k) - k, (2.0 + v) - v},
+        {"c*x-c*x", k * x - k * x, v * 2.0 - v * 2.0},
+        {"(c*x)*0", (k * x) * c(0), (v * 2.0) * 0.0},
+        {"(c*x)/c", (k * x) / k, (v * 2.0) / v}};
+    for (auto const &[name, e, want] : scalars)
+      expect_ieee(eval(e, x, 2.0), want, name + at + ": " + str(e));
+
+    auto const t = trace(A);
+    std::vector<std::tuple<std::string, t2s_holder, double>> const t2s{
+        {"c*tr(A)-c*tr(A)", k * t - k * t, v * 3.0 - v * 3.0},
+        {"(c*tr(A))*0", (k * t) * c(0), (v * 3.0) * 0.0},
+        {"(tr(A)+c)-c", (t + k) - k, (3.0 + v) - v},
+        {"(c*tr(A))/c", (k * t) / k, (v * 3.0) / v}};
+    for (auto const &[name, e, want] : t2s)
+      expect_ieee(eval(e, A), want, name + at + ": " + str(e));
+
+    expect_ieee(
+        k * A - k * A, A, [&](double a) { return v * a - v * a; },
+        "c*A-c*A" + at);
+    expect_ieee((k * A) * c(0), A, [&](double a) { return (v * a) * 0.0; },
+                "(c*A)*0" + at);
+    expect_ieee((k * A) / k, A, [&](double a) { return (v * a) / v; },
+                "(c*A)/c" + at);
+  }
+}
+
+} // namespace numsim::cas
+
+#endif // NONFINITENUMBERTEST_H

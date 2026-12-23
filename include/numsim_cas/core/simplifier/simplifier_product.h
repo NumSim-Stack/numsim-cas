@@ -231,7 +231,15 @@ public:
 
   void absorb(expr_holder_t const &e) {
     if (auto const v = Traits::try_numeric(e)) {
-      m_number = m_number * *v;
+      if (auto const n = folded(m_number * *v, m_number, *v)) {
+        m_number = *n;
+      } else if (numeric_less(*v, scalar_number{0})) {
+        m_number = -m_number;
+        absorb(Traits::make_constant(-*v));
+      } else if (!m_factors.contains(e))
+        m_factors.emplace(e, e); // a factor of its own
+      else
+        merge_same_base(e);
     } else if (is_same<negative_type>(e)) {
       m_number = -m_number;
       absorb(e.template get<negative_type>().expr());
@@ -292,7 +300,9 @@ public:
     normalize_signs();
     if (m_factors.empty())
       return Traits::make_constant(m_number);
-    if (m_number == scalar_number{0})
+    if (m_number == scalar_number{0} &&
+        std::ranges::none_of(m_factors | std::views::values,
+                             holds_nonfinite<Traits>))
       return Traits::zero();
     return signed_product<Traits>(m_number, std::move(m_factors));
   }
@@ -317,8 +327,10 @@ private:
 
   void absorb_factor(expr_holder_t const &f) {
     if (auto const v = numeric_power(f)) {
-      m_number = m_number * *v;
-      return;
+      if (auto const n = folded(m_number * *v, m_number, *v)) {
+        m_number = *n;
+        return;
+      }
     }
     if (auto merged = merge_exp(f))
       absorb(*merged);
@@ -430,7 +442,8 @@ private:
     auto const e = Traits::try_numeric(p.expr_rhs());
     if (!b || !e)
       return std::nullopt;
-    return pow(*b, *e);
+    auto const v = pow(*b, *e);
+    return v ? folded(*v, *b, *e) : std::nullopt;
   }
 
   static bool is_exp(expr_holder_t const &f) {

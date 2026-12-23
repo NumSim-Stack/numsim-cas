@@ -123,13 +123,15 @@ public:
       if (a_mul && b_mul) {
         auto const &am{a.template get<mul_type>()};
         auto const &bm{b.template get<mul_type>()};
-        if (!am.like_term_of(bm))
+        if (!am.like_term_of(bm) || holds_nonfinite<Traits>(a) ||
+            holds_nonfinite<Traits>(b))
           return expr_holder_t{};
         return scaled_copy(am, coeff_or_one(am) + coeff_or_one(bm));
       }
       auto const &m{(a_mul ? a : b).template get<mul_type>()};
       auto const &other{a_mul ? b : a};
-      if (!(m.size() == 1 && m.symbol_map().begin()->second == other))
+      if (!(m.size() == 1 && m.symbol_map().begin()->second == other) ||
+          holds_nonfinite<Traits>(a) || holds_nonfinite<Traits>(b))
         return expr_holder_t{};
       return scaled_copy(m, coeff_or_one(m) +
                                 Traits::make_constant(scalar_number{1}));
@@ -167,7 +169,8 @@ public:
                                   expr_holder_t const &b) {
     auto [factor_a, core_a] = split_factor(a);
     auto [factor_b, core_b] = split_factor(b);
-    if (core_a != core_b) {
+    if (core_a != core_b || holds_nonfinite<Traits>(a) ||
+        holds_nonfinite<Traits>(b)) {
       return expr_holder_t{};
     }
     auto factor{factor_a + factor_b};
@@ -215,7 +218,7 @@ public:
 
   // expr + (-expr) --> 0
   expr_holder_t dispatch(typename Traits::negative_type const &neg_node) {
-    if (m_lhs == neg_node.expr()) {
+    if (m_lhs == neg_node.expr() && !holds_nonfinite<Traits>(m_lhs)) {
       return Traits::zero(m_lhs);
     }
     return get_default();
@@ -529,7 +532,8 @@ public:
   requires(!std::is_void_v<SymbolType>)
   expr_holder_t dispatch(SymbolType const &) {
     // deep single-child check: a map find would alias child x+2 against x
-    if (lhs.size() == 1 && lhs.symbol_map().begin()->second == base::m_rhs) {
+    if (lhs.size() == 1 && lhs.symbol_map().begin()->second == base::m_rhs &&
+        !holds_nonfinite<Traits>(base::m_lhs)) {
       return base::scaled_copy(
           lhs, Traits::make_constant(get_coefficient<Traits>(lhs, 1) + 1));
     }
@@ -584,7 +588,8 @@ public:
   // x + c*x --> (c+1)*x
   expr_holder_t dispatch(typename Traits::mul_type const &rhs) {
     // deep single-child check: a map find would alias child x+2 against x
-    if (rhs.size() == 1 && rhs.symbol_map().begin()->second == base::m_lhs) {
+    if (rhs.size() == 1 && rhs.symbol_map().begin()->second == base::m_lhs &&
+        !holds_nonfinite<Traits>(base::m_rhs)) {
       return base::scaled_copy(
           rhs, Traits::make_constant(get_coefficient<Traits>(rhs, 1) + 1));
     }
@@ -652,7 +657,7 @@ public:
 
   // -expr + expr --> 0 (generic fallback)
   template <typename Expr> expr_holder_t dispatch(Expr const &) {
-    if (lhs.expr() == base::m_rhs) {
+    if (lhs.expr() == base::m_rhs && !holds_nonfinite<Traits>(base::m_rhs)) {
       return Traits::zero();
     }
     return base::get_default();

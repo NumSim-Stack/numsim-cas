@@ -67,11 +67,6 @@ rule_match<Holder> folds_to(Holder guarded, Holder result) {
   return {{{{std::move(guarded)}}}, std::move(result)};
 }
 
-// The node of type Node that e is, or null.
-template <typename Node, typename Holder> Node const *as(Holder const &e) {
-  return is_same<Node>(e) ? &e.template get<Node>() : nullptr;
-}
-
 // An integer exponent n of pow(b, n).
 template <typename Traits>
 std::optional<std::int64_t>

@@ -24,6 +24,12 @@ namespace tensor_detail {
 try_merge_like_terms(expression_holder<tensor_expression> const &a,
                      expression_holder<tensor_expression> const &b);
 
+// Whether a tensor holds an inf or NaN scalar factor, as detail::
+// holds_nonfinite says of a scalar: a rewrite that drops or cancels it does not
+// fire.
+[[nodiscard]] bool
+tensor_holds_nonfinite(expression_holder<tensor_expression> const &e);
+
 // Tensor-specific add base: inherits generic add_dispatch for members/zero
 // dispatch, but overrides get_default() and other dispatches that require
 // tensor-specific handling (mul_type is void, add_type needs dim/rank).
@@ -58,7 +64,7 @@ public:
   }
 
   [[nodiscard]] expr_holder_t dispatch(tensor_negative const &expr) {
-    if (algo::m_lhs == expr.expr()) {
+    if (algo::m_lhs == expr.expr() && !tensor_holds_nonfinite(algo::m_lhs)) {
       return tensor_traits::zero(algo::m_lhs);
     }
     return get_default();

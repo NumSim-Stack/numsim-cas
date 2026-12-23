@@ -51,6 +51,17 @@ static void set_numeric_coeff(tensor_to_scalar_mul &mul,
   mul.set_coeff(t2s_traits::make_constant(value));
 }
 
+// Joins the number v of the factor f into the coefficient; f stays a factor
+// when the product does not fold.
+static void join_coeff(tensor_to_scalar_mul &mul, scalar_number const &v,
+                       mul_base::expr_holder_t const &f) {
+  auto const c = get_coefficient<t2s_traits>(mul, 1);
+  if (auto const joined = detail::folded(c * v, c, v))
+    set_numeric_coeff(mul, *joined);
+  else
+    push_or_combine(mul, f);
+}
+
 // A product without coefficient and with one child is that child; without
 // children it is its coefficient.
 static mul_base::expr_holder_t
@@ -78,7 +89,7 @@ static void push_group(tensor_to_scalar_mul &mul, power_group const &group,
       base, [&mul](auto const &r) { mul.push_back(r); },
       [&mul](auto const &r) {
         if (auto const v = t2s_traits::try_numeric(r))
-          set_numeric_coeff(mul, get_coefficient<t2s_traits>(mul, 1) * *v);
+          join_coeff(mul, *v, r);
         else
           push_or_combine(mul, r);
       });
@@ -107,9 +118,9 @@ constant_mul::constant_mul(expr_holder_t lhs, expr_holder_t rhs)
 constant_mul::expr_holder_t
 constant_mul::dispatch(tensor_to_scalar_scalar_wrapper const &) {
   auto rhs_val = t2s_traits::try_numeric(base::m_rhs);
-  if (lhs_val && rhs_val) {
-    return t2s_traits::make_constant(*lhs_val * *rhs_val);
-  }
+  if (lhs_val && rhs_val)
+    if (auto const v = detail::folded(*lhs_val * *rhs_val, *lhs_val, *rhs_val))
+      return t2s_traits::make_constant(*v);
   // Non-numeric: unwrap both, multiply in scalar domain, re-wrap
   auto &lhs_w = base::m_lhs.template get<tensor_to_scalar_scalar_wrapper>();
   auto &rhs_w = base::m_rhs.template get<tensor_to_scalar_scalar_wrapper>();
@@ -119,7 +130,8 @@ constant_mul::dispatch(tensor_to_scalar_scalar_wrapper const &) {
 
 constant_mul::expr_holder_t
 constant_mul::dispatch(tensor_to_scalar_mul const &rhs) {
-  if (lhs_val && *lhs_val == scalar_number{0}) {
+  if (lhs_val && *lhs_val == scalar_number{0} &&
+      !detail::holds_nonfinite<t2s_traits>(m_rhs)) {
     return t2s_traits::zero();
   }
   if (lhs_val && *lhs_val == scalar_number{1}) {
@@ -134,7 +146,10 @@ constant_mul::dispatch(tensor_to_scalar_mul const &rhs) {
     return mul_expr;
   }
   auto coeff{get_coefficient<t2s_traits>(mul, 1)};
-  set_numeric_coeff(mul, coeff * *lhs_val);
+  if (auto const v = detail::folded(coeff * *lhs_val, coeff, *lhs_val))
+    set_numeric_coeff(mul, *v);
+  else
+    push_or_combine(mul, base::m_lhs);
   return collapse_unit_product(std::move(mul_expr));
 }
 
@@ -171,8 +186,11 @@ static bool try_fold_numeric_pow(tensor_to_scalar_mul &mul,
         *existing_exp_val == *child_exp_val &&
         (is_int(*child_exp_val) ||
          (nonneg(*child_base_val) && nonneg(*existing_base_val)))) {
-      auto combined_base =
-          t2s_traits::make_constant(*existing_base_val * *child_base_val);
+      auto const product = detail::folded(*existing_base_val * *child_base_val,
+                                          *existing_base_val, *child_base_val);
+      if (!product)
+        return false;
+      auto combined_base = t2s_traits::make_constant(*product);
       auto combined = make_expression<tensor_to_scalar_pow>(
           std::move(combined_base), pow_node.expr_rhs());
       mul.erase_term(it);
@@ -232,13 +250,13 @@ mul_base::dispatch(tensor_to_scalar_mul const &lhs) {
   // mul * number: 0 absorbs, 1 is the identity, anything else joins the
   // coefficient
   if (auto const v = t2s_traits::try_numeric(m_rhs)) {
-    if (*v == scalar_number{0})
+    if (*v == scalar_number{0} && !detail::holds_nonfinite<t2s_traits>(m_lhs))
       return t2s_traits::zero();
     if (*v == scalar_number{1})
       return m_lhs;
     auto mul_expr{make_expression<tensor_to_scalar_mul>(lhs)};
     auto &mul{mul_expr.template get<tensor_to_scalar_mul>()};
-    set_numeric_coeff(mul, get_coefficient<t2s_traits>(mul, 1) * *v);
+    join_coeff(mul, *v, m_rhs);
     return collapse_unit_product(std::move(mul_expr));
   }
   // mul * mul → merge (flatten)

@@ -5,6 +5,8 @@
 #include <numsim_cas/tensor/tensor_functions.h>
 #include <numsim_cas/tensor/tensor_operators.h>
 
+#include <algorithm>
+#include <ranges>
 #include <utility>
 
 namespace numsim::cas {
@@ -43,6 +45,19 @@ tensor_holder_t scale(scalar_holder_t const &factor,
 }
 
 } // namespace
+
+bool tensor_holds_nonfinite(expression_holder<tensor_expression> const &e) {
+  if (auto const *m = detail::as<tensor_scalar_mul>(e))
+    return detail::holds_nonfinite<domain_traits<scalar_expression>>(
+               m->expr_lhs()) ||
+           tensor_holds_nonfinite(m->expr_rhs());
+  if (auto const *n = detail::as<tensor_negative>(e))
+    return tensor_holds_nonfinite(n->expr());
+  if (auto const *a = detail::as<tensor_add>(e))
+    return std::ranges::any_of(a->symbol_map() | std::views::values,
+                               tensor_holds_nonfinite);
+  return false;
+}
 
 [[nodiscard]] expression_holder<tensor_expression>
 try_merge_like_terms(expression_holder<tensor_expression> const &a,

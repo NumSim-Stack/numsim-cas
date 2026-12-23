@@ -2,11 +2,147 @@
 #define NUMSIM_CAS_CORE_SIMPLIFIER_NUMBERS_H
 
 #include <numsim_cas/basic_functions.h>
+#include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/scalar_number.h>
 
+#include <cmath>
+#include <complex>
+#include <functional>
 #include <optional>
+#include <ranges>
+#include <type_traits>
+#include <variant>
 
 namespace numsim::cas::detail {
+
+// The node of type Node that e is, or null.
+template <typename Node, typename Holder> Node const *as(Holder const &e) {
+  return is_same<Node>(e) ? &e.template get<Node>() : nullptr;
+}
+
+// Numbers fold as reals: an inf or NaN constant is kept as built, and a fold
+// to inf, NaN, or a double 0 from a non-zero exact value is not done; the
+// operation stays as written, as 1/0 does (docs/definedness.md).
+[[nodiscard]] inline bool is_finite(scalar_number const &v) {
+  return std::visit(
+      [](auto const &x) {
+        using T = std::decay_t<decltype(x)>;
+        if constexpr (std::is_same_v<T, double>)
+          return std::isfinite(x);
+        else if constexpr (std::is_same_v<T, std::complex<double>>)
+          return std::isfinite(x.real()) && std::isfinite(x.imag());
+        else
+          return true;
+      },
+      v.raw());
+}
+
+// The result of a fold of numbers, or nothing when the fold is not done.
+template <typename... Operands>
+[[nodiscard]] std::optional<scalar_number> folded(scalar_number const &result,
+                                                  Operands const &...operands) {
+  if (!is_finite(result) || !(is_finite(operands) && ...))
+    return std::nullopt;
+  if ((is_exact(operands) && ...) && !is_exact(result) &&
+      result == scalar_number{0})
+    return std::nullopt;
+  return result;
+}
+
+// a op b kept as written: the n-ary node of op with the number a and the
+// term b.
+template <typename Nary, typename Holder>
+[[nodiscard]] Holder kept_operation(Holder const &a, Holder const &b) {
+  auto e = make_expression<Nary>();
+  auto &n = e.template get<Nary>();
+  n.set_coeff(a);
+  n.push_back(b);
+  return e;
+}
+
+namespace nonfinite {
+inline double as_double(scalar_number const &v) {
+  return std::visit(
+      [](auto const &x) -> double {
+        using T = std::decay_t<decltype(x)>;
+        if constexpr (std::is_same_v<T, rational_t>)
+          return static_cast<double>(x.num) / static_cast<double>(x.den);
+        else if constexpr (std::is_same_v<T, std::complex<double>>)
+          return x.real();
+        else
+          return static_cast<double>(x);
+      },
+      v.raw());
+}
+
+// The double value of e if it is built of numbers alone; sets found when e,
+// or a part of it, is a number or a kept fold that is not finite. A power
+// of 0 is a pole, not a kept fold.
+template <typename Traits>
+std::optional<double> walk(typename Traits::expr_holder_t const &e,
+                           bool &found) {
+  using holder = typename Traits::expr_holder_t;
+  auto const flag = [&](std::optional<double> v) {
+    if (v && !std::isfinite(*v))
+      found = true;
+    return v;
+  };
+  if (auto const v = Traits::try_numeric(e))
+    return flag(as_double(*v));
+  if (auto const *n = as<typename Traits::negative_type>(e)) {
+    auto const v = walk<Traits>(n->expr(), found);
+    return v ? std::optional{-*v} : std::nullopt;
+  }
+  // The parts built of numbers alone combine as the kept fold of the node.
+  auto const nary = [&]<typename Nary>(Nary const &n, double unit, auto op) {
+    double part{unit};
+    bool numbers_only = true;
+    auto const take = [&](holder const &t) {
+      if (auto const w = walk<Traits>(t, found))
+        part = op(part, *w);
+      else
+        numbers_only = false;
+    };
+    if (n.coeff().is_valid())
+      take(n.coeff());
+    for (auto const &t : n.symbol_map() | std::views::values)
+      take(t);
+    flag(part);
+    return numbers_only ? std::optional{part} : std::nullopt;
+  };
+  if constexpr (!std::is_void_v<typename Traits::mul_type>) {
+    using wrapper = typename Traits::constant_type;
+    if constexpr (requires(wrapper const &w) { w.expr(); }) {
+      if (auto const *w = as<wrapper>(e)) {
+        using inner = std::remove_cvref_t<decltype(w->expr())>;
+        return walk<domain_traits<typename inner::expr_type>>(w->expr(), found);
+      }
+    }
+    if (auto const *p = as<typename Traits::pow_type>(e)) {
+      auto const b = walk<Traits>(p->expr_lhs(), found);
+      auto const x = walk<Traits>(p->expr_rhs(), found);
+      if (!b || !x || *b == 0.0)
+        return std::nullopt;
+      return flag(std::pow(*b, *x));
+    }
+    if (auto const *m = as<typename Traits::mul_type>(e))
+      return nary(*m, 1.0, std::multiplies<>{});
+    if (auto const *a = as<typename Traits::add_type>(e))
+      return nary(*a, 0.0, std::plus<>{});
+  }
+  return std::nullopt;
+}
+} // namespace nonfinite
+
+// Whether e holds an inf or NaN number, or a kept fold of numbers whose value
+// is not finite: a rewrite that drops or cancels e then does not fire. The
+// arguments of functions are not looked into.
+template <typename Traits>
+[[nodiscard]] bool holds_nonfinite(typename Traits::expr_holder_t const &e) {
+  bool found = false;
+  nonfinite::walk<Traits>(e, found);
+  return found;
+}
 
 // Zero by value, of any kind: a cancelled coefficient or term is dropped.
 template <typename Traits>
@@ -59,8 +195,11 @@ fold_numbers_add(typename Traits::expr_holder_t const &lhs,
     return rhs;
   if (acts_as(b, 0, holds_number<Traits, add_type>(a, lhs)))
     return lhs;
-  if (a && b)
-    return Traits::make_constant(*a + *b);
+  if (a && b) {
+    if (auto const v = folded(*a + *b, *a, *b))
+      return Traits::make_constant(*v);
+    return kept_operation<add_type>(lhs, rhs);
+  }
   return std::nullopt;
 }
 
@@ -75,8 +214,11 @@ fold_numbers_sub(typename Traits::expr_holder_t const &lhs,
     return lhs;
   if (acts_as(a, 0, holds_number<Traits, add_type>(b, rhs)))
     return -rhs;
-  if (a && b)
-    return Traits::make_constant(*a - *b);
+  if (a && b) {
+    if (auto const v = folded(*a - *b, *a, *b))
+      return Traits::make_constant(*v);
+    return kept_operation<add_type>(lhs, Traits::make_constant(-*b));
+  }
   return std::nullopt;
 }
 
@@ -87,14 +229,21 @@ fold_numbers_mul(typename Traits::expr_holder_t const &lhs,
   using mul_type = typename Traits::mul_type;
   auto const a = Traits::try_numeric(lhs);
   auto const b = Traits::try_numeric(rhs);
-  if (acts_as(a, 0, b.has_value()) || acts_as(b, 0, a.has_value()))
-    return Traits::zero();
+  if (acts_as(a, 0, b.has_value()))
+    return holds_nonfinite<Traits>(rhs) ? kept_operation<mul_type>(lhs, rhs)
+                                        : Traits::zero();
+  if (acts_as(b, 0, a.has_value()))
+    return holds_nonfinite<Traits>(lhs) ? kept_operation<mul_type>(rhs, lhs)
+                                        : Traits::zero();
   if (acts_as(a, 1, holds_number<Traits, mul_type>(b, rhs)))
     return rhs;
   if (acts_as(b, 1, holds_number<Traits, mul_type>(a, lhs)))
     return lhs;
-  if (a && b)
-    return Traits::make_constant(*a * *b);
+  if (a && b) {
+    if (auto const v = folded(*a * *b, *a, *b))
+      return Traits::make_constant(*v);
+    return kept_operation<mul_type>(lhs, rhs);
+  }
   return std::nullopt;
 }
 
