@@ -6,6 +6,7 @@
 #include "numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
 #include "gtest/gtest.h"
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -130,6 +131,70 @@ TEST(TensorToScalarProductSign, RewritesKeepValueAndDomain) {
         else
           EXPECT_NEAR(got, want, 1e-12) << cs.name << " at " << xv << ", " << a;
       }
+}
+
+// The rules that leave the tensor factors, checked as above: the collapse to
+// one wrapped scalar, a coefficient that underflows to 0 (it stays, so the
+// product is still NaN at x = inf), and a wrapped scalar that holds a number
+// again after two combine, w(sqrt(2)*x)^2 = 2*w(x^2).
+TEST(TensorToScalarProductSign, CollapseAndCoefficientKeepValueAndDomain) {
+  using product_sign_test::c;
+  using product_sign_test::T;
+  auto [x, y] = make_scalar_variable("x", "y");
+  auto P = make_expression<tensor>("P", 3, 2);
+  P.assumption(positive_definite{});
+  auto const d = det(P);
+  auto const root2x = pow(c(2), make_scalar_constant(scalar_number{1, 2})) * x;
+  auto const underflow = (c(1e-200) * x * d) * (c(1e-200) * y * pow(d, -1));
+  EXPECT_FALSE(is_same<tensor_to_scalar_zero>(underflow));
+  EXPECT_EQ((root2x * d) * root2x, c(2) * pow(x, 2) * d);
+  struct value_case {
+    std::string name;
+    T built;
+    std::function<double(double, double, double)> input;
+  };
+  std::vector<value_case> const cases{
+      {"(2x*det)/det", (c(2) * x * d) * pow(d, -1),
+       [](double xv, double, double dv) { return 2 * xv * (dv / dv); }},
+      {"underflow", underflow,
+       [](double xv, double yv, double dv) {
+         return (1e-200 * 1e-200) * xv * yv * (dv / dv);
+       }},
+      {"w(sqrt(2)x)^2*det", (root2x * d) * root2x,
+       [](double xv, double, double dv) {
+         return std::sqrt(2.0) * xv * dv * std::sqrt(2.0) * xv;
+       }},
+  };
+  double const inf = std::numeric_limits<double>::infinity();
+  double const nan = std::numeric_limits<double>::quiet_NaN();
+  for (auto const &cs : cases)
+    for (double const xv : {-2.0, 0.0, 0.5, inf, -inf, nan})
+      for (double const yv : {-2.0, 0.0, inf, nan})
+        for (double const a : {0.5, 1.5}) {
+          tmech::tensor<double, 3, 2> m;
+          m(0, 0) = a;
+          m(1, 1) = 1;
+          m(2, 2) = 1;
+          auto const data = std::make_shared<tensor_data<double, 3, 2>>(m);
+          auto const eval = [&](T const &e) {
+            tensor_to_scalar_evaluator<double> ev;
+            ev.set(P, data);
+            ev.set_scalar(x, xv);
+            ev.set_scalar(y, yv);
+            return ev.apply(e);
+          };
+          double const want = cs.input(xv, yv, eval(d));
+          double const got = eval(cs.built);
+          auto const where = cs.name + " at " + std::to_string(xv) + ", " +
+                             std::to_string(yv) + ", " + std::to_string(a);
+          if (std::isnan(want))
+            EXPECT_TRUE(std::isnan(got)) << where;
+          else if (std::isinf(want))
+            EXPECT_EQ(got, want) << where;
+          else
+            EXPECT_NEAR(got, want, 1e-12 * std::max(1.0, std::abs(want)))
+                << where;
+        }
 }
 
 } // namespace numsim::cas

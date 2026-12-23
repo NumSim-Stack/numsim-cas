@@ -2,6 +2,7 @@
 #include <cmath>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/core/simplifier/simplifier_product.h>
+#include <numsim_cas/scalar/scalar_mul.h>
 #include <numsim_cas/scalar/scalar_negative.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/tensor_to_scalar/simplifier/tensor_to_scalar_simplifier_mul.h>
@@ -315,12 +316,23 @@ private:
 // A wrapped scalar is a number times a symbolic rest, w(c*s) = c*w(s) and
 // w(-s) = -1*w(s), split as the scalar sign and abs rules split it.
 struct wrapped_number {
-  static std::optional<std::pair<scalar_number, holder_t>>
-  split(holder_t const &f) {
+  // Whether f is such a wrapped scalar; builds nothing.
+  static bool holds(holder_t const &f) {
     auto const *w = detail::as<tensor_to_scalar_scalar_wrapper>(f);
     if (!w)
-      return std::nullopt;
-    auto rest = w->expr();
+      return false;
+    if (is_same<scalar_negative>(w->expr()))
+      return true;
+    auto const *mul = detail::as<scalar_mul>(w->expr());
+    if (!mul || !mul->coeff().is_valid())
+      return false;
+    auto const c = scalar_traits::try_numeric(mul->coeff());
+    return c && *c != scalar_number{1} && *c != scalar_number{-1};
+  }
+
+  // The number and the wrapped rest of a factor that holds() a number.
+  static std::pair<scalar_number, holder_t> split(holder_t const &f) {
+    auto rest = f.template get<tensor_to_scalar_scalar_wrapper>().expr();
     scalar_number c{1};
     if (auto const *n = detail::as<scalar_negative>(rest)) {
       c = -c;
@@ -330,9 +342,7 @@ struct wrapped_number {
       c = c * s->first;
       rest = s->second;
     }
-    if (c == scalar_number{1})
-      return std::nullopt;
-    return std::pair{c, t2s_traits::from_scalar(std::move(rest))};
+    return {c, t2s_traits::from_scalar(std::move(rest))};
   }
 };
 
@@ -341,6 +351,10 @@ struct wrapped_number {
 struct scalar_product {
   static std::optional<holder_t> apply(scalar_number const &c,
                                        tensor_to_scalar_mul const &mul) {
+    // A zero coefficient stays on the product: 0*w(s) would fold to 0 and
+    // drop s, which may be undefined.
+    if (c == scalar_number{0})
+      return std::nullopt;
     if (!std::ranges::all_of(
             mul.symbol_map() | std::views::values, [](holder_t const &f) {
               return is_same<tensor_to_scalar_scalar_wrapper>(f);
@@ -356,7 +370,7 @@ struct scalar_product {
 // A factor whose number joins the coefficient: a number, or a wrapped scalar
 // that holds one.
 static bool holds_number(holder_t const &f) {
-  return t2s_traits::try_numeric(f) || wrapped_number::split(f);
+  return t2s_traits::try_numeric(f) || wrapped_number::holds(f);
 }
 
 // The one form of a product: the numbers of its wrapped scalars join the
@@ -383,10 +397,10 @@ static holder_t product_normal_form(holder_t result) {
   for (bool split = true; split;) {
     split = false;
     for (auto const &[key, f] : terms.symbol_map()) {
-      auto const v = t2s_traits::try_numeric(f);
-      auto s = v ? std::nullopt : wrapped_number::split(f);
-      if (!v && !s)
+      if (!holds_number(f))
         continue;
+      auto const v = t2s_traits::try_numeric(f);
+      auto const s = v ? std::nullopt : std::optional{wrapped_number::split(f)};
       auto const k = key;
       terms.erase_term(k);
       c = c * (v ? *v : s->first);
