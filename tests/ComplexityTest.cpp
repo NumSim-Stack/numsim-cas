@@ -15,6 +15,12 @@ namespace {
 std::atomic<std::size_t> g_allocations{0};
 } // namespace
 
+// GCC inlines the replaced operator new into callers and then reports the
+// matching std::free as a mismatch; malloc and free do pair up here.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic ignored "-Wmismatched-new-delete"
+#endif
+
 void *operator new(std::size_t size) {
   g_allocations.fetch_add(1, std::memory_order_relaxed);
   if (void *p = std::malloc(size ? size : 1))
