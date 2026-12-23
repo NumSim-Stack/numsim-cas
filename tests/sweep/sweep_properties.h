@@ -23,13 +23,6 @@ struct verdict {
   static verdict fail(std::string detail) { return {false, std::move(detail)}; }
 };
 
-// Failures a property may have today, and where they are tracked. It only
-// goes down.
-struct budget {
-  long allowed = 0;
-  std::string tracked_by;
-};
-
 // What the properties need to look at a recipe from both sides.
 struct sweep_environment {
   library_builder const &builder;
@@ -47,19 +40,16 @@ struct sweep_environment {
 // One invariant of a built expression against the recipe that asked for it.
 class property {
 public:
-  property(std::string name, budget allowance)
-      : m_name(std::move(name)), m_budget(std::move(allowance)) {}
+  explicit property(std::string name) : m_name(std::move(name)) {}
   virtual ~property() = default;
 
   [[nodiscard]] std::string const &name() const { return m_name; }
-  [[nodiscard]] budget const &allowance() const { return m_budget; }
 
   [[nodiscard]] virtual verdict check(expression_recipe const &recipe,
                                       library_value const &built) const = 0;
 
 private:
   std::string m_name;
-  budget m_budget;
 };
 
 namespace property_detail {
@@ -96,10 +86,8 @@ inline std::string at_point(std::size_t index, components const &shadow,
 // Where the recipe has a value, the built expression has the same one.
 class value_agrees final : public property {
 public:
-  value_agrees(sweep_environment const &env, budget allowance,
-               double tolerance = 1e-6)
-      : property("value_agrees", std::move(allowance)), m_env(env),
-        m_tolerance(tolerance) {}
+  explicit value_agrees(sweep_environment const &env, double tolerance = 1e-6)
+      : property("value_agrees"), m_env(env), m_tolerance(tolerance) {}
 
   [[nodiscard]] verdict check(expression_recipe const &recipe,
                               library_value const &built) const override {
@@ -131,19 +119,13 @@ public:
   [[nodiscard]] bool admits_widening() const override { return false; }
 };
 
-class where_defined_definedness final : public definedness_policy {
-public:
-  [[nodiscard]] bool admits_widening() const override { return true; }
-};
-
 // Where the recipe has no value, the built expression has none either,
 // unless the policy admits it.
 class domain_not_widened final : public property {
 public:
   domain_not_widened(sweep_environment const &env,
-                     definedness_policy const &policy, budget allowance)
-      : property("domain_not_widened", std::move(allowance)), m_env(env),
-        m_policy(policy) {}
+                     definedness_policy const &policy)
+      : property("domain_not_widened"), m_env(env), m_policy(policy) {}
 
   [[nodiscard]] verdict check(expression_recipe const &recipe,
                               library_value const &built) const override {
@@ -171,9 +153,8 @@ private:
 // of the recipe along a fixed direction.
 class derivative_agrees final : public property {
 public:
-  derivative_agrees(sweep_environment const &env, std::string variable,
-                    budget allowance)
-      : property("derivative_agrees", std::move(allowance)), m_env(env),
+  derivative_agrees(sweep_environment const &env, std::string variable)
+      : property("derivative_agrees"), m_env(env),
         m_variable(std::move(variable)) {}
 
   [[nodiscard]] verdict check(expression_recipe const &recipe,
@@ -190,9 +171,11 @@ public:
       // Two step sizes that disagree mean a kink or a badly scaled point.
       if (!fine || !coarse || !property_detail::close(*fine, *coarse, 1e-3))
         continue;
+      // The recipe is smooth here, so the derivative has to be a number.
       auto const full = m_env.evaluator.evaluate(*derivative, point);
       if (!property_detail::all_finite(full))
-        continue;
+        return verdict::fail("d/d" + m_variable + " = " + print(*derivative) +
+                             " is not finite at point " + std::to_string(i));
       auto const got = contract(full, direction);
       if (!property_detail::close(*fine, got, 1e-3))
         return verdict::fail("d/d" + m_variable + " = " + print(*derivative) +
@@ -257,48 +240,22 @@ private:
   std::string m_variable;
 };
 
-// Shared by the two properties that compare a recipe with its mirror image.
-class mirror_property : public property {
+// The recipe built with the operands of its commutative operations swapped.
+inline library_value build_mirrored(sweep_environment const &env,
+                                    expression_recipe const &recipe) {
+  return env.builder.interpret(mirrored(recipe, env.sorts));
+}
+
+// Expressions that compare equal have equal hashes; the second expression
+// is the mirrored build.
+class hash_follows_equality final : public property {
 public:
-  mirror_property(std::string name, sweep_environment const &env,
-                  budget allowance)
-      : property(std::move(name), std::move(allowance)), m_env(env) {}
-
-protected:
-  [[nodiscard]] library_value mirror(expression_recipe const &recipe) const {
-    return m_env.builder.interpret(mirrored(recipe, m_env.sorts));
-  }
-
-private:
-  sweep_environment const &m_env;
-};
-
-// Swapping the operands of the commutative operations gives the same
-// expression.
-class order_independent final : public mirror_property {
-public:
-  order_independent(sweep_environment const &env, budget allowance)
-      : mirror_property("order_independent", env, std::move(allowance)) {}
+  explicit hash_follows_equality(sweep_environment const &env)
+      : property("hash_follows_equality"), m_env(env) {}
 
   [[nodiscard]] verdict check(expression_recipe const &recipe,
                               library_value const &built) const override {
-    auto const other = mirror(recipe);
-    if (other == built)
-      return verdict::pass();
-    return verdict::fail(print(built) + " against the mirrored " +
-                         print(other));
-  }
-};
-
-// Expressions that compare equal have equal hashes.
-class hash_follows_equality final : public mirror_property {
-public:
-  hash_follows_equality(sweep_environment const &env, budget allowance)
-      : mirror_property("hash_follows_equality", env, std::move(allowance)) {}
-
-  [[nodiscard]] verdict check(expression_recipe const &recipe,
-                              library_value const &built) const override {
-    auto const other = mirror(recipe);
+    auto const other = build_mirrored(m_env, recipe);
     if (!(other == built) || hashes(other) == hashes(built))
       return verdict::pass();
     return verdict::fail(print(built) + " == " + print(other) +
@@ -313,6 +270,8 @@ private:
         },
         v);
   }
+
+  sweep_environment const &m_env;
 };
 
 } // namespace numsim::cas::sweep

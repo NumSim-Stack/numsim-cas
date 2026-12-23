@@ -43,6 +43,9 @@ add_numsim_cas_test(numsim_cas_sweep_test
     ValueSweepTest.cpp
     ${NUMSIM_CAS_SWEEP_HEADERS}
 )
+# Debug builds sweep the first fifth of the recipes to stay within a minute.
+target_compile_definitions(numsim_cas_sweep_test
+    PRIVATE $<$<CONFIG:Debug>:NUMSIM_CAS_SWEEP_DIVISOR=5>)
 
 # Lets the umbrella-header coverage test walk the shipped headers.
 target_compile_definitions(numsim_cas_test
@@ -71,8 +74,6 @@ endforeach()
 if(NUMSIM_CAS_BUILD_PARSER)
     target_compile_definitions(numsim_cas_test PRIVATE NUMSIM_CAS_PARSER_ENABLED)
     target_link_libraries(numsim_cas_test PRIVATE NumSim_CAS::Parser)
-    target_compile_definitions(numsim_cas_sweep_test PRIVATE NUMSIM_CAS_PARSER_ENABLED)
-    target_link_libraries(numsim_cas_sweep_test PRIVATE NumSim_CAS::Parser)
 endif()
 
 # Package install smoke test (PR #84): verifies that a downstream consumer

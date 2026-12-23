@@ -24,21 +24,45 @@ struct sample_point {
 
 // defined: the recipe has a value here. reliable: plain double arithmetic
 // can be trusted for it (no overflow, not next to a domain boundary).
-// exact: the value comes from constants through operations that keep small
-// rationals exact, so landing on a boundary is not a rounding accident.
+// exact: the value is what the recipe means, not a rounding of it, so landing
+// on a boundary is no accident. singular: an operand was inverted at a
+// singular matrix, where the library's evaluator may not be called.
 struct shadow_value {
   components value;
   bool defined = true;
   bool reliable = true;
   bool exact = false;
+  bool singular = false;
 
-  static shadow_value undefined() { return {{}, false, true, false}; }
-  static shadow_value unreliable() { return {{}, true, false, false}; }
+  static shadow_value undefined() { return {{}, false, true, false, false}; }
+  static shadow_value unreliable() { return {{}, true, false, false, false}; }
+  static shadow_value at_singular_matrix() {
+    return {{}, true, false, false, true};
+  }
   static shadow_value of(components value) {
-    return {std::move(value), true, true, false};
+    return {std::move(value), true, true, false, false};
   }
   [[nodiscard]] bool usable() const { return defined && reliable; }
 };
+
+// Whether two recipes are the same up to the operand order of the
+// operations named in commutative.
+inline bool same_up_to_order(expression_recipe const &a,
+                             expression_recipe const &b,
+                             std::vector<std::string> const &commutative) {
+  if (a.op != b.op || a.args.size() != b.args.size())
+    return false;
+  auto const same = [&](std::size_t i, std::size_t j) {
+    return same_up_to_order(a.args[i], b.args[j], commutative);
+  };
+  bool straight = true;
+  for (std::size_t i = 0; i < a.args.size(); ++i)
+    straight = straight && same(i, i);
+  return straight ||
+         (a.args.size() == 2 &&
+          std::ranges::find(commutative, a.op) != commutative.end() &&
+          same(0, 1) && same(1, 0));
+}
 
 // Plain double arithmetic per operation, keyed by tag and operand sizes.
 class shadow_operations {
@@ -50,11 +74,28 @@ public:
     m_functions[key(op, sizes)] = std::move(f);
   }
 
-  // Marks an operation whose result is exact when its operands are.
+  // An operation whose result is exact when its operands are.
   void keeps_exact(std::string const &op) { m_exact.push_back(op); }
+  // An operation that gives an exact zero for two equal operands.
+  void cancels(std::string const &op) { m_cancelling.push_back(op); }
+  // An operation that gives an exact zero when one operand is one.
+  void absorbs_zero(std::string const &op) { m_absorbing.push_back(op); }
+  // An operation whose two operands may be swapped; only used to see that
+  // two recipes are equal, and a wrong claim for matrices is lost again in
+  // the matrix functions, which never keep exactness.
+  void commutes(std::string const &op) { m_commutative.push_back(op); }
 
   [[nodiscard]] bool is_exact(std::string const &op) const {
-    return std::ranges::find(m_exact, op) != m_exact.end();
+    return has(m_exact, op);
+  }
+  [[nodiscard]] bool is_cancelling(std::string const &op) const {
+    return has(m_cancelling, op);
+  }
+  [[nodiscard]] bool is_absorbing(std::string const &op) const {
+    return has(m_absorbing, op);
+  }
+  [[nodiscard]] std::vector<std::string> const &commutative() const {
+    return m_commutative;
   }
 
   void constant(std::string const &id, double value) {
@@ -73,6 +114,11 @@ public:
   }
 
 private:
+  static bool has(std::vector<std::string> const &names,
+                  std::string const &op) {
+    return std::ranges::find(names, op) != names.end();
+  }
+
   static std::string key(std::string const &op,
                          std::vector<std::size_t> const &sizes) {
     std::string k = op;
@@ -83,11 +129,11 @@ private:
 
   std::map<std::string, function> m_functions;
   std::map<std::string, components> m_constants;
-  std::vector<std::string> m_exact;
+  std::vector<std::string> m_exact, m_cancelling, m_absorbing, m_commutative;
 };
 
-// Evaluates a recipe at one point; an undefined or unreliable operand makes
-// the result undefined or unreliable.
+// Evaluates a recipe at one point; an undefined, unreliable or singular
+// operand makes the result so.
 class shadow_evaluator final : public recipe_interpreter<shadow_value> {
 public:
   // Larger intermediate values are not compared: their rounding error is.
@@ -103,26 +149,30 @@ public:
       return leaf(recipe.op);
     std::vector<shadow_value> args;
     std::vector<std::size_t> sizes;
-    bool defined = true, reliable = true;
-    bool exact = m_operations.is_exact(recipe.op);
+    shadow_value out;
+    bool all_exact = true, exact_zero = false;
     for (auto const &a : recipe.args) {
       args.push_back(interpret(a));
-      defined = defined && args.back().defined;
-      reliable = reliable && args.back().reliable;
-      exact = exact && args.back().exact;
-      sizes.push_back(args.back().value.size());
+      auto const &v = args.back();
+      out.defined = out.defined && v.defined;
+      out.reliable = out.reliable && v.reliable;
+      out.singular = out.singular || v.singular;
+      all_exact = all_exact && v.exact;
+      exact_zero = exact_zero || (v.exact && is_zero(v.value));
+      sizes.push_back(v.value.size());
     }
-    // Unreliable first: an operand that cannot be trusted decides nothing.
-    if (!reliable)
-      return shadow_value::unreliable();
-    if (!defined)
-      return shadow_value::undefined();
+    if (!out.usable())
+      return out;
     auto const *f = m_operations.find(recipe.op, sizes);
     if (!f)
       throw std::invalid_argument("shadow: no operation for " +
                                   recipe.to_string());
-    auto out = (*f)(args);
-    out.exact = exact;
+    out = (*f)(args);
+    out.exact = (m_operations.is_exact(recipe.op) && all_exact) ||
+                (m_operations.is_absorbing(recipe.op) && exact_zero) ||
+                (m_operations.is_cancelling(recipe.op) &&
+                 same_up_to_order(recipe.args[0], recipe.args[1],
+                                  m_operations.commutative()));
     for (double c : out.value)
       if (!(std::abs(c) <= magnitude_limit))
         return shadow_value::unreliable();
@@ -130,11 +180,16 @@ public:
   }
 
 private:
+  static bool is_zero(components const &c) {
+    return !c.empty() &&
+           std::ranges::all_of(c, [](double v) { return v == 0; });
+  }
+
   [[nodiscard]] shadow_value leaf(std::string const &id) const {
     if (auto const it = m_point.symbols.find(id); it != m_point.symbols.end())
-      return {it->second, true, true, false};
+      return shadow_value::of(it->second);
     if (auto const *c = m_operations.find_constant(id))
-      return {*c, true, true, true};
+      return {*c, true, true, true, false};
     throw std::invalid_argument("shadow: unknown leaf " + id);
   }
 

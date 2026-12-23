@@ -3,6 +3,7 @@
 
 #include "shadow_evaluator.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace numsim::cas::sweep {
@@ -83,10 +84,12 @@ inline components product(components const &a, components const &b) {
 
 inline shadow_value inverse(components const &a) {
   double const d = det(a);
-  // Not "undefined": the library's evaluator asserts on a singular matrix,
-  // so such a point must not be evaluated at all.
-  if (d == 0)
-    return shadow_value::unreliable();
+  // Singular up to rounding: skew(A) has determinant 0, computed as 1e-17.
+  double scale = 0;
+  for (double c : a)
+    scale = std::max(scale, std::abs(c));
+  if (std::abs(d) <= 1e-12 * scale * scale * scale)
+    return shadow_value::at_singular_matrix();
   components const cof = {a[4] * a[8] - a[5] * a[7], a[2] * a[7] - a[1] * a[8],
                           a[1] * a[5] - a[2] * a[4], a[5] * a[6] - a[3] * a[8],
                           a[0] * a[8] - a[2] * a[6], a[2] * a[3] - a[0] * a[5],
@@ -130,10 +133,14 @@ inline shadow_operations make_shadow_operations() {
   unary("cos", [](double a) { return std::cos(a); });
   unary("tan", [](double a) { return std::tan(a); });
   unary("atan", [](double a) { return std::atan(a); });
-  unary("abs", [](double a) { return std::abs(a); });
   partial("exp", [](shadow_value const &, double a) {
     double const r = std::exp(a);
     return r == 0 ? shadow_value::unreliable() : number(r);
+  });
+  // abs has a kink at 0: a value there by rounding has no derivative to
+  // compare.
+  partial("abs", [](shadow_value const &o, double a) {
+    return guarded(o, true, a, std::abs(a));
   });
   // sign jumps at 0, so 0 is an edge although every side is defined.
   partial("sign", [](shadow_value const &o, double a) {
@@ -153,6 +160,10 @@ inline shadow_operations make_shadow_operations() {
   });
   for (auto const *op : {"add", "sub", "mul", "neg"})
     t.keeps_exact(op);
+  t.cancels("sub");
+  t.absorbs_zero("mul");
+  t.commutes("add");
+  t.commutes("mul");
 
   t.define("trace", {9}, [](args a) { return number(trace(a[0].value)); });
   t.define("det", {9}, [](args a) { return number(det(a[0].value)); });
