@@ -91,7 +91,22 @@ Key features:
 
 - **Access** -- `operator*`, `operator->`, and `get<T>()` for downcasting.
 - **Validity** -- `is_valid()` checks for null.
-- **Compound assignment** -- `operator+=`, `operator*=` build new expressions.
+- **Compound assignment** -- `operator+=`, `operator*=` and `std::move(s) + t`
+  edit the left node in place only when no other handle holds it, it was
+  never an operand, and the append is one of these:
+  - a term other than a sum or a negation into a scalar sum;
+  - a number into a scalar or tensor-to-scalar sum;
+  - a factor into a scalar product, when the factor merges with nothing (it is
+    not a number, negation, product, power, exponential, `sign` or `abs`, and
+    not already a factor) and the product holds no power, `sign` or `abs`.
+
+  Every other append builds a new node, so a loop of them stays quadratic:
+  negated terms, factors into products that hold a power, tensor-to-scalar
+  products, tensor sums and tensor products. `s = s + t` keeps a second
+  handle during the call and so copies too. Other handles never see an
+  in-place edit, but a `weak_ptr` or raw node pointer taken before it does.
+  If the multiplication throws, a scalar `*=` leaves its left operand
+  unchanged; `+=` and the other domains' `*=` may leave it empty.
 - **Ordering** -- `operator<` compares by hash first, then by type id, then by
   deep comparison, with address-based tiebreaker for total ordering. It keys
   the stored order of sums and products; printing uses the order of "Printed
@@ -325,6 +340,8 @@ commutative operations (add, mul) where child order doesn't matter.
 - Separate `m_coeff` field for the coefficient.
 - `push_back()` asserts no duplicate children.
 - Hash is computed from **sorted child hashes** (excludes coefficient).
+- `may_hold<Node>()` is false only if no child is a `Node`; simplifiers use it
+  to skip searches (a product without powers needs no same-base search).
 
 ### `n_ary_vector<Base>` (`core/n_ary_vector.h`)
 
