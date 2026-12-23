@@ -109,6 +109,14 @@ domain.
 | `det(A)` | `tensor_det` | Determinant (rank 2) |
 | `inner_product_to_scalar(A, seqA, B, seqB)` | `tensor_inner_product_to_scalar` | Full contraction to scalar |
 
+`det(A)` is 0 when `A` is a rank-2 tensor in odd dimensions with a provably
+skew factor (`is_provably_singular`, `tensor/skew_classification.h`), for
+example `skew(B)`, `trans(B) - B`, a single-index inner product with a skew
+factor, or a symbol assumed `Skew`. The fold reads the facts present when
+`det` is built. A symbol takes no new fact once it is an operand, so a `det`
+built earlier never misses a later assumption. `inv` rejects the same
+operands, and the derivative of `det` gives 0 for them.
+
 ### Additional Functions
 
 | Function | Creates | Description |
