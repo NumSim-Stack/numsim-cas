@@ -249,6 +249,10 @@ inline plain_operations make_plain_operations() {
   unary("asin", [](double a) { return std::asin(a); });
   unary("acos", [](double a) { return std::acos(a); });
   unary("abs", [](double a) { return std::abs(a); });
+  for (auto const &[outer, inner] :
+       {std::pair{"tan", "atan"}, std::pair{"sin", "asin"},
+        std::pair{"cos", "acos"}, std::pair{"exp", "log"}})
+    t.inverts(outer, inner);
   // NaN has no sign; an infinity has one.
   unary("sign", [](double a) {
     return std::isnan(a) ? a : static_cast<double>((a > 0) - (a < 0));

@@ -338,12 +338,17 @@ public:
   }
 
   // Two powers of one base merged in a product or quotient, which loses
-  // the points where the single powers have no value: pow(a,e)*pow(a,e).
+  // the points where the single powers have no value: pow(a,e)*pow(a,e),
+  // also with other factors between them.
   [[nodiscard]] failure_pattern merged_powers() const {
     return [](failure const &f) {
       return anywhere(f.recipe, 0, [](auto const &r, std::size_t) {
-        return (r.op == "mul" || r.op == "div") && r.args[0].op == "pow" &&
-               r.args[1].op == "pow" && r.args[0].args[0] == r.args[1].args[0];
+        std::vector<expression_recipe> bases;
+        collect_power_bases(r, bases);
+        for (std::size_t i = 0; i < bases.size(); ++i)
+          if (std::ranges::count(bases, bases[i]) > 1)
+            return true;
+        return false;
       });
     };
   }
@@ -360,6 +365,16 @@ private:
     return std::ranges::all_of(plain,
                                [](double x) { return std::isfinite(x); }) &&
            recipe_facts::close(plain, f.observed);
+  }
+
+  // The bases of the powers among the factors of a product or quotient.
+  static void collect_power_bases(expression_recipe const &r,
+                                  std::vector<expression_recipe> &out) {
+    if (r.op == "pow")
+      out.push_back(r.args[0]);
+    if (r.op == "mul" || r.op == "div")
+      for (auto const &a : r.args)
+        collect_power_bases(a, out);
   }
 
   [[nodiscard]] bool is_pole_of_a_power(expression_recipe const &r,
