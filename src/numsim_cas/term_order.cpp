@@ -70,6 +70,24 @@ void sort_t2s(std::vector<t2s_h> &operands) {
 
 } // namespace
 
+template <typename ExprBase>
+void term_order<ExprBase>::sort_terms(std::vector<expr_holder_t> &terms) const {
+  std::ranges::stable_sort(
+      terms, [this](auto const &l, auto const &r) { return less(l, r); });
+}
+
+template <typename ExprBase>
+void term_order<ExprBase>::sort_factors(
+    std::vector<expr_holder_t> &factors) const {
+  std::ranges::stable_sort(factors, [this](auto const &l, auto const &r) {
+    return less_factor(l, r);
+  });
+}
+
+template class term_order<scalar_expression>;
+template class term_order<tensor_to_scalar_expression>;
+template class term_order<tensor_expression>;
+
 bool hash_term_order::less(scalar_h const &lhs, scalar_h const &rhs) const {
   auto const l = pretty_base(lhs);
   auto const r = pretty_base(rhs);

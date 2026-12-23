@@ -26,32 +26,15 @@ using tensor_node_types = type_list<NUMSIM_CAS_TENSOR_NODE_LIST(
 #undef NUMSIM_CAS_TYPELIST_FIRST
 #undef NUMSIM_CAS_TYPELIST_NEXT
 
-// Fixed node ids (see node_id): never renumber; a new node takes the next.
-NUMSIM_CAS_NODE_ID(tensor, 0)
-NUMSIM_CAS_NODE_ID(tensor_add, 1)
-NUMSIM_CAS_NODE_ID(tensor_mul, 2)
-NUMSIM_CAS_NODE_ID(tensor_pow, 3)
-NUMSIM_CAS_NODE_ID(tensor_negative, 4)
-NUMSIM_CAS_NODE_ID(inner_product_wrapper, 5)
-NUMSIM_CAS_NODE_ID(permute_indices_wrapper, 6)
-NUMSIM_CAS_NODE_ID(outer_product_wrapper, 7)
-NUMSIM_CAS_NODE_ID(simple_outer_product, 8)
-NUMSIM_CAS_NODE_ID(tensor_inv, 9)
-NUMSIM_CAS_NODE_ID(tensor_eigenprojection, 10)
-NUMSIM_CAS_NODE_ID(tensor_eigenvector, 11)
-NUMSIM_CAS_NODE_ID(tensor_isotropic_function, 12)
-NUMSIM_CAS_NODE_ID(tensor_zero, 13)
-NUMSIM_CAS_NODE_ID(tensor_projector, 14)
-NUMSIM_CAS_NODE_ID(identity_tensor, 15)
-NUMSIM_CAS_NODE_ID(levi_civita_tensor, 16)
-NUMSIM_CAS_NODE_ID(tensor_scalar_mul, 17)
-NUMSIM_CAS_NODE_ID(tensor_to_scalar_with_tensor_mul, 18)
-NUMSIM_CAS_NODE_ID(tensor_if_then_else_scalar, 19)
-NUMSIM_CAS_NODE_ID(tensor_if_then_else_t2s, 20)
+// Fixed node ids, from the node list.
+NUMSIM_CAS_TENSOR_NODES(NUMSIM_CAS_NODE_TYPE_AND_ID, NUMSIM_CAS_NODE_ID,
+                        NUMSIM_CAS_NODE_ID)
 static_assert(node_ids_unique<tensor_node_types>::value,
               "tensor node ids must be unique");
 
 template <typename T> struct get_index<T, tensor_expression> {
+  static_assert(type_list_contains_v<T, tensor_node_types>,
+                "not a tensor node: declare it in the tensor node list");
   static constexpr std::uint16_t index = node_id<T>::value;
 };
 
