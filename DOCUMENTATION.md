@@ -850,8 +850,8 @@ class scalar_add_dispatch : public scalar_visitor_return_expr_t,
 | sign(pow(x,n)) | `-> pow(sign(x),n)` for an integer `n` |
 | abs(x)*abs(x), pow(abs(x),3) | `-> pow(x,2)`, `-> pow(x,2)*abs(x)` |
 | pow(sign(x),3), heaviside(x)^2 | `-> sign(x)`, `-> heaviside(x)` |
-| sign(x)^m*abs(x)^n*x^k | `-> pow(x,n+k)` for an even m+n, `-> abs(x)*pow(x,n+k-1)` for an odd one (integers m >= 1, n, k >= 0, n+k >= 1; x not a product; no `sign(x)^-1` or `abs(x)^-1` in the product) |
-| sign(sign(x)), abs(sign(x)) | `-> sign(x)`, `-> pow(sign(x),2)` |
+| sign(x)^m*abs(x)^n*x^k | `-> pow(x,n+k)` for an even m+n, `-> abs(x)*pow(x,n+k-1)` for an odd one (integers m >= 1, n, k >= 0, n+k >= 1; every `sign` and `abs` factor with an exponent >= 1; x not a product, a power or a number). Otherwise left as is, and the form can depend on the order (#682, #683) |
+| sign(sign(x)), abs(sign(x)), sign(abs(x)) | `-> sign(x)`, `-> pow(sign(x),2)`, `-> pow(sign(x),2)` |
 
 Each function has one ordered rule list in `core/simplifier/function_rules.h`,
 written against `domain_traits`; a rule applies in every domain that has the

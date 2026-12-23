@@ -138,8 +138,9 @@ TEST(FunctionRules, SignAbsProductsKeepTheirPoles) {
   }
 }
 
-// A product base is not one factor of the product, so the rule leaves it;
-// sign(sign(b)) and |sign(b)| fold first, so a nested base does not occur.
+// A product or power base is not one factor of the product, so the rule
+// leaves it; sign(sign(b)), |sign(b)| and sign(|b|) fold first, so a nested
+// base does not occur.
 TEST(FunctionRules, SignAbsProductsOfProductAndNestedBases) {
   auto [x, y] = make_scalar_variable("x", "y");
   function_rule_holder const s = sign(x * y), a = abs(x * y);
@@ -149,7 +150,20 @@ TEST(FunctionRules, SignAbsProductsOfProductAndNestedBases) {
   EXPECT_EQ((s * a) * a, (a * a) * s);
   EXPECT_EQ((a * s) * a, (a * a) * s);
 
+  function_rule_holder const ps = sign(pow(x, y)), pa = abs(pow(x, y)),
+                             p = pow(x, y);
+  EXPECT_EQ((ps * ps) * pa, ps * (ps * pa));
+  EXPECT_EQ((ps * pa) * ps, ps * (ps * pa));
+  EXPECT_EQ((ps * pa) * pa, (pa * pa) * ps);
+  EXPECT_EQ((ps * p) * ps, ps * (p * ps));
+
   function_rule_holder const sx = sign(x), ax = abs(x);
+  EXPECT_EQ(sign(ax), pow(sx, 2));
+  function_rule_holder const sa = sign(ax);
+  EXPECT_EQ((sa * ax) * sx, x);
+  EXPECT_EQ(sa * (ax * sx), x);
+  EXPECT_EQ((sa * ax) * ax, pow(x, 2));
+  EXPECT_EQ(sa * (ax * ax), pow(x, 2));
   EXPECT_EQ(sign(sx), sx);
   EXPECT_EQ(abs(sx), pow(sx, 2));
   function_rule_holder const ss = sign(sx);
@@ -182,6 +196,16 @@ TEST(FunctionRules, SignRulesKeepValueAndDomain) {
        [](double v) { return std::abs(v) * std::abs(v); }},
       {"sign*abs", sign(x) * abs(x),
        [&](double v) { return sgn(v) * std::abs(v); }},
+      {"sign*x", sign(x) * x, [&](double v) { return sgn(v) * v; }},
+      {"abs*abs*sign", abs(x) * abs(x) * sign(x),
+       [&](double v) { return std::abs(v) * std::abs(v) * sgn(v); }},
+      {"sign*abs*x", sign(x) * abs(x) * x,
+       [&](double v) { return sgn(v) * std::abs(v) * v; }},
+      {"sign^2*abs*x^3", pow(sign(x), 2) * abs(x) * pow(x, 3),
+       [&](double v) { return sgn(v) * sgn(v) * std::abs(v) * v * v * v; }},
+      {"sign(sign x)", sign(sign(x)), [&](double v) { return sgn(sgn(v)); }},
+      {"abs(sign x)", abs(sign(x)), [&](double v) { return std::abs(sgn(v)); }},
+      {"sign(abs x)", sign(abs(x)), [&](double v) { return sgn(std::abs(v)); }},
       {"sign(x^2)", sign(pow(x, 2)), [&](double v) { return sgn(v * v); }},
       {"sign(x^3)", sign(pow(x, 3)), [&](double v) { return sgn(v * v * v); }},
       {"H*H", heaviside(x) * heaviside(x),

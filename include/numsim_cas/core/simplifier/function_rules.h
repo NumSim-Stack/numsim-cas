@@ -7,6 +7,7 @@
 #include <numsim_cas/core/simplifier/simplifier_pow.h>
 
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string_view>
 #include <type_traits>
@@ -277,6 +278,24 @@ template <typename Fn> struct scaled_argument {
 };
 
 // sign(b^n) = sign(b)^n for an integer n.
+// sign(|b|) = sign(b)^2: |b| is 0 exactly where b is.
+struct sign_of_abs {
+  static constexpr std::string_view name = "sign(|b|) = sign(b)^2";
+  template <typename Traits>
+  requires has_function<Traits, fn_abs>
+  struct rule {
+    using facts = needs<>;
+    using holder = typename Traits::expr_holder_t;
+    static std::optional<rule_match<holder>> match(holder const &e) {
+      auto const *a = as<function_node<Traits, fn_abs>>(e);
+      if (!a)
+        return std::nullopt;
+      return folds_to(pow(fn_sign::call(a->expr()),
+                          Traits::make_constant(scalar_number{2})));
+    }
+  };
+};
+
 // sign(sign(b)) = sign(b) and |sign(b)| = sign(b)^2: sign(b) is -1, 0 or 1.
 template <typename Fn> struct of_sign {
   static constexpr std::string_view name = std::is_same_v<Fn, fn_sign>
@@ -378,8 +397,8 @@ struct indicator_power {
 
 // sign(b)^m·|b|^n·b^k with m >= 1 and n+k >= 1 for nonnegative integers:
 // |b| = sign(b)·b, so it is sign(b)^(m+n)·b^(n+k), which is b^(n+k) for an
-// even m+n and |b|·b^(n+k-1) for an odd one. The product applies it when it
-// is rebuilt, so the form does not depend on the order of the factors.
+// even m+n and |b|·b^(n+k-1) for an odd one. lowest is the smallest exponent
+// of one sign or abs factor; below 1 it is a pole at b = 0 that a sum hides.
 struct sign_abs_product {
   static constexpr std::string_view name = "sign(b)^m*|b|^n*b^k";
   template <typename Traits>
@@ -409,13 +428,15 @@ struct sign_abs_product {
     }
 
     static std::optional<rule_match<holder>>
-    match(holder const &b, std::int64_t m, std::int64_t n, std::int64_t k) {
-      if (m < 1 || n < 0 || k < 0 || n + k < 1)
+    match(holder const &b, std::int64_t m, std::int64_t n, std::int64_t k,
+          std::int64_t lowest) {
+      if (lowest < 1 || m < 1 || n < 0 || k < 0 ||
+          k > std::numeric_limits<std::int64_t>::max() - n || n + k < 1)
         return std::nullopt;
       auto const power = [&b](std::int64_t j) {
         return pow(b, Traits::make_constant(scalar_number{j}));
       };
-      if ((m + n) % 2 == 0)
+      if ((m % 2 + n % 2) % 2 == 0)
         return folds_to(power(n + k));
       auto magnitude = fn_abs::call(b);
       if (n + k == 1)
@@ -481,10 +502,10 @@ template <> struct function_rules<fn_abs> {
                          scaled_argument<fn_abs>, of_sign<fn_abs>>;
 };
 template <> struct function_rules<fn_sign> {
-  using type =
-      rule_list<value_at_zero<0>, sign_of_signed<fact_positive, 1>,
-                sign_of_signed<fact_negative, -1>, parity<fn_sign, -1>,
-                scaled_argument<fn_sign>, sign_of_power, of_sign<fn_sign>>;
+  using type = rule_list<value_at_zero<0>, sign_of_signed<fact_positive, 1>,
+                         sign_of_signed<fact_negative, -1>, parity<fn_sign, -1>,
+                         scaled_argument<fn_sign>, sign_of_power,
+                         of_sign<fn_sign>, sign_of_abs>;
 };
 template <> struct function_rules<fn_pow> {
   using type = rule_list<abs_power, sign_power, indicator_power>;

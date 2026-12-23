@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <ranges>
 #include <type_traits>
@@ -294,7 +295,8 @@ private:
     struct parts {
       expr_holder_t base;
       std::int64_t m = 0, n = 0;
-      bool below_one = false;
+      std::int64_t lowest = std::numeric_limits<std::int64_t>::max();
+      bool overflow = false;
       std::vector<expr_holder_t> keys;
     };
     std::vector<parts> found;
@@ -304,19 +306,19 @@ private:
         continue;
       auto it = std::ranges::find(found, part->base, &parts::base);
       if (it == found.end())
-        it = found.insert(found.end(), parts{part->base, 0, 0, false, {}});
-      (part->is_sign ? it->m : it->n) += part->exponent;
-      // sign(b)^-1 or |b|^-1 keeps the pole at b = 0; a sum would hide it.
-      it->below_one = it->below_one || part->exponent < 1;
+        it = found.insert(found.end(), parts{part->base});
+      auto &sum = part->is_sign ? it->m : it->n;
+      it->overflow = it->overflow || !add_checked(sum, part->exponent);
+      it->lowest = std::min(it->lowest, part->exponent);
       it->keys.push_back(key);
     }
     for (auto &p : found) {
-      if (p.below_one || !kept_whole(p.base))
+      if (p.overflow || !kept_whole(p.base))
         continue;
       auto const k = base_exponent(p.base, p.keys);
       if (!k)
         continue;
-      auto r = apply_rule<rule, Traits>(p.base, p.m, p.n, *k);
+      auto r = apply_rule<rule, Traits>(p.base, p.m, p.n, *k, p.lowest);
       if (!r)
         continue;
       for (auto const &key : p.keys)
@@ -327,10 +329,20 @@ private:
     return false;
   }
 
-  // A base that absorb stores as one factor, so its power b^k is found again.
+  static bool add_checked(std::int64_t &sum, std::int64_t e) {
+    using limits = std::numeric_limits<std::int64_t>;
+    if ((e > 0 && sum > limits::max() - e) ||
+        (e < 0 && sum < limits::min() - e))
+      return false;
+    sum += e;
+    return true;
+  }
+
+  // A base that absorb stores as one factor and that is its own power base,
+  // so its power b^k is found again.
   static bool kept_whole(expr_holder_t const &b) {
     return !Traits::try_numeric(b) && !is_same<mul_type>(b) &&
-           !is_same<negative_type>(b);
+           !is_same<negative_type>(b) && group::base_of(b) == b;
   }
 
   // k of the one factor b or b^k of base b (added to keys), 0 for none; null
