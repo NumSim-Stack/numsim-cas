@@ -481,7 +481,7 @@ TEST(OrderIndependence, TensorToScalarSumsOfThree) {
 TEST(OrderIndependence, TensorToScalarProductsOfThree) {
   checker ck;
   check_triples(ck, '*', true);
-  ck.expect_within("tensor-to-scalar products of three", 1032);
+  ck.expect_within("tensor-to-scalar products of three", 12);
 }
 
 TEST(OrderIndependence, Subtraction) {
