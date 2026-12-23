@@ -395,7 +395,7 @@ TEST(OrderIndependence, TensorToScalarSumsOfThree) {
 TEST(OrderIndependence, TensorToScalarProductsOfThree) {
   checker ck;
   check_triples(ck, '*', true);
-  ck.expect_within("tensor-to-scalar products of three", 2435);
+  ck.expect_within("tensor-to-scalar products of three", 1032);
 }
 
 TEST(OrderIndependence, Subtraction) {
@@ -403,7 +403,7 @@ TEST(OrderIndependence, Subtraction) {
   check_spellings(
       ck, {"a b -", "a b neg +", "b neg a +", "a -1 b * +", "b a - neg"},
       [](double a, double b) { return a - b; });
-  ck.expect_within("subtraction spellings", 891);
+  ck.expect_within("subtraction spellings", 843);
 }
 
 TEST(OrderIndependence, Negation) {
@@ -412,7 +412,28 @@ TEST(OrderIndependence, Negation) {
                   [](double a, double b) { return -(a + b); });
   check_spellings(ck, {"a b * neg", "a neg b *", "a b neg *", "-1 a b * *"},
                   [](double a, double b) { return -(a * b); });
-  ck.expect_within("negation spellings", 1266);
+  ck.expect_within("negation spellings", 621);
+}
+
+// The sign and the numbers of a product, wherever they enter: on either
+// operand, inside a wrapped scalar or as a factor of -1.
+TEST(OrderIndependence, SignAndCoefficientOfProducts) {
+  checker ck;
+  check_spellings(ck,
+                  {"a b * neg", "a neg b *", "a b neg *", "a neg b neg * neg",
+                   "-1 a * b *", "a b * -1 *", "a b -1 * *"},
+                  [](double a, double b) { return -(a * b); });
+  check_spellings(ck,
+                  {"2 a * b *", "a 2 * b *", "a b * 2 *", "a b 2 * *",
+                   "2 a b * *", "a neg b * -2 *"},
+                  [](double a, double b) { return 2 * a * b; });
+  check_spellings(ck,
+                  {"-0.5 a * b *", "a b * -0.5 *", "a -0.5 b * *",
+                   "a b * 0.5 * neg", "a 0.5 * b neg *"},
+                  [](double a, double b) { return -0.5 * a * b; });
+  // The sets left mix an exact number with a double, whose kind depends on
+  // the order the numbers meet (#663).
+  ck.expect_within("sign and coefficient of products", 35);
 }
 
 TEST(OrderIndependence, Division) {
@@ -421,7 +442,7 @@ TEST(OrderIndependence, Division) {
       ck,
       {"a b /", "a b pow:-1 *", "a b powi:-1 *", "b pow:-1 a *", "a 1 b / *"},
       [](double a, double b) { return a / b; });
-  ck.expect_within("division spellings", 263);
+  ck.expect_within("division spellings", 240);
 }
 
 TEST(OrderIndependence, Powers) {
@@ -444,7 +465,7 @@ TEST(OrderIndependence, Powers) {
   check_spellings(
       ck, {"b pow:1/2 b pow:1/2 *", "b pow:1/2 pow:2", "b"},
       [](double, double b) { return b > 0 ? b : std::nan(""); }, false);
-  ck.expect_within("powers", 36);
+  ck.expect_within("powers", 31);
 }
 
 } // namespace numsim::cas
