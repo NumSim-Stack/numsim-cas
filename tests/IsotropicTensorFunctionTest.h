@@ -581,7 +581,7 @@ TEST(IsotropicFn, ScalarFunctionDispatchMatchesClosedForms) {
 }
 
 // tmech's native derivatives are noexcept and return NaN for a nonfinite
-// spectrum, so the CAS evaluator must reject it before calling them.
+// input, so the CAS evaluator must reject it before calling them.
 TEST(IsotropicFn, NativeNumericalErrorsUseCasEvaluationError) {
   auto A = make_expression<tensor>("nonfinite_A", 2, 2);
   auto data = std::make_shared<tensor_data<double, 2, 2>>();
@@ -589,6 +589,22 @@ TEST(IsotropicFn, NativeNumericalErrorsUseCasEvaluationError) {
       std::numeric_limits<double>::infinity(), 0.0, 0.0, 2.0};
   tensor_evaluator<double> ev;
   ev.set(A, data);
+  auto expression = diff(log(A), A);
+  for (std::size_t order = 1; order <= 3; ++order) {
+    EXPECT_THROW(std::ignore = ev.apply(expression), evaluation_error)
+        << "order=" << order;
+    expression = diff(expression, A);
+  }
+}
+
+// The 3D eigensolver drops a NaN off-diagonal and returns the finite spectrum
+// {1, 2, 3}, so the evaluator must check the input, not the eigenvalues.
+TEST(IsotropicFn, NativeDerivativeRejectsNanOffDiagonal3D) {
+  using namespace isofn_detail;
+  double const nan = std::numeric_limits<double>::quiet_NaN();
+  auto A = make_expression<tensor>("nan_offdiag_A", 3, 2);
+  tensor_evaluator<double> ev;
+  ev.set(A, data_from(T2{1.0, nan, 0.0, nan, 2.0, 0.0, 0.0, 0.0, 3.0}));
   auto expression = diff(log(A), A);
   for (std::size_t order = 1; order <= 3; ++order) {
     EXPECT_THROW(std::ignore = ev.apply(expression), evaluation_error)

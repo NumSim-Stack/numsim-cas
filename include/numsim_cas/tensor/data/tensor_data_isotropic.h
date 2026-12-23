@@ -80,14 +80,14 @@ public:
             "isotropic function: inconsistent tensor shapes");
       using Input = tensor_data<ValueType, Dim, 2>;
       auto const &in = static_cast<const Input &>(m_input).data();
-      auto const &pairs = spectral::cached_decompose<ValueType, Dim>(in);
-      // tmech's derivative<N>() is noexcept and returns NaN for a nonfinite
-      // spectrum, so reject it here as the divided-difference path does.
+      // tmech's derivative<N>() is noexcept and its eigensolver can drop a NaN
+      // off-diagonal, so reject nonfinite input before decomposing it.
       if constexpr (Rank > 2)
-        for (auto const &lambda : pairs.eigenvalues)
-          if (!std::isfinite(lambda))
+        for (std::size_t i = 0; i < Dim * Dim; ++i)
+          if (!std::isfinite(in.raw_data()[i]))
             throw evaluation_error(
-                "isotropic function derivative: nonfinite eigenvalue");
+                "isotropic function derivative: nonfinite input component");
+      auto const &pairs = spectral::cached_decompose<ValueType, Dim>(in);
       auto &out =
           static_cast<tensor_data<ValueType, Dim, Rank> &>(m_result).data();
       iso_detail::with_numerical_function(m_kind, [&](auto function) {

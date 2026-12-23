@@ -38,8 +38,9 @@ The CAS symbolic enum is mapped explicitly to tmech function objects; the
 numerical API has no function registry or numerical enum. Empty or nonfinite
 divided-difference points produce CAS `evaluation_error`; the adapter translates
 the shared runtime's invalid-argument error without clamping the input. Native
-derivatives of a spectrum with a nonfinite eigenvalue also produce
-`evaluation_error`: tmech's `derivative<N>()` is noexcept and would return NaN. CAS still owns the
+derivatives of an input with a nonfinite component also produce
+`evaluation_error`. tmech's `derivative<N>()` is noexcept, and its 3D
+eigensolver can drop a NaN off-diagonal, so CAS checks the input components. CAS still owns the
 single-entry, thread-local decomposition cache, keyed by the original input's
 raw components. Hash matches also require bitwise component equality; different
 inputs cannot share a decomposition through a hash collision. The wrappers keep
