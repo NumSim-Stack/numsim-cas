@@ -196,8 +196,7 @@ TEST(ValueSweep, TensorToScalar) {
 TEST(ValueSweep, Tensor) {
   domain_setup<tensor_expression> d;
   derivative_agrees const derivative{d.env, "A"};
-  // Fixed seed only: (A - B) - (-B) * 3 does not terminate, #633.
-  run_sweep(d, {&d.value, &d.domain, &derivative, &d.hash}, 5000, false);
+  run_sweep(d, {&d.value, &d.domain, &derivative, &d.hash}, 5000);
 }
 
 // The guard guards: a rule that drops the absolute value is caught by
@@ -302,6 +301,8 @@ TEST(ValueSweep, ConstructionMayThrowOnlyWhereUndefinedOrSingular) {
   r const huge{"exp", {r{"exp", {r{"exp", {r{"3", {}}}}}}}};
   EXPECT_FALSE(d.construction.may_throw({"mul", {huge, a}}));
   EXPECT_FALSE(d.construction.may_throw({"inv", {a}}));
+  // vol(dev(A)) is the zero matrix, although it is computed as 1e-17.
+  EXPECT_TRUE(d.construction.may_throw({"inv", {r{"vol", {r{"dev", {a}}}}}}));
 }
 
 TEST(ValueSweep, MirrorSwapsCommutativeOperandsOnly) {

@@ -84,11 +84,12 @@ inline components product(components const &a, components const &b) {
 
 inline shadow_value inverse(components const &a) {
   double const d = det(a);
-  // Singular up to rounding: skew(A) has determinant 0, computed as 1e-17.
+  // Singular up to rounding: skew(A) has determinant 0, computed as 1e-17,
+  // and vol(dev(A)) is the zero matrix, computed with entries of 1e-17.
   double scale = 0;
   for (double c : a)
     scale = std::max(scale, std::abs(c));
-  if (std::abs(d) <= 1e-12 * scale * scale * scale)
+  if (scale < 1e-9 || std::abs(d) <= 1e-12 * scale * scale * scale)
     return shadow_value::at_singular_matrix();
   components const cof = {a[4] * a[8] - a[5] * a[7], a[2] * a[7] - a[1] * a[8],
                           a[1] * a[5] - a[2] * a[4], a[5] * a[6] - a[3] * a[8],
