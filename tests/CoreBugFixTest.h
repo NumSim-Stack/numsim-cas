@@ -2568,12 +2568,13 @@ TEST(TensorPowContract, NegativeExponentEvaluatesInverse) {
   EXPECT_NEAR(r2->raw_data()[0], 0.25, 1e-12);
 }
 
-TEST(TensorPowContract, DiffOfNegativePowerThrows) {
+TEST(TensorPowContract, DiffOfNegativePowerIsDiffOfInverse) {
   auto [X] =
       make_tensor_variable(std::tuple{"X", std::size_t{3}, std::size_t{2}});
-  // was a silent 0{4} (#350); inv(pow(X, 2)) is the supported spelling
-  EXPECT_THROW((void)diff(pow(X, -2), X), not_implemented_error);
-  EXPECT_NO_THROW((void)diff(inv(pow(X, 2)), X));
+  // never a silent 0{4}: the same derivative as the inv(pow(X, 2)) spelling
+  auto d = diff(pow(X, -2), X);
+  EXPECT_FALSE(is_same<tensor_zero>(d));
+  EXPECT_EQ(d, diff(inv(pow(X, 2)), X));
 }
 
 // Review on #350: the rank gate must also hold at evaluation (rebuilt

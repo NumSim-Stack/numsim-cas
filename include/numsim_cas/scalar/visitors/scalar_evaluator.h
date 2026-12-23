@@ -4,6 +4,7 @@
 #include <cmath>
 #include <complex>
 #include <numsim_cas/core/evaluator_base.h>
+#include <numsim_cas/core/piecewise_kernel.h>
 #include <numsim_cas/scalar/scalar_all.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/scalar/scalar_std.h>
@@ -22,6 +23,12 @@ public:
   using expr_holder_t = expression_holder<scalar_expression>;
 
   scalar_evaluator() = default;
+  /// Evaluates piecewise nodes under `policy`, which must outlive the
+  /// evaluator (a temporary is rejected). Without one, an undefined (NaN)
+  /// operand propagates.
+  explicit scalar_evaluator(undefined_policy<ValueType> const &policy)
+      : m_kernel(policy) {}
+  explicit scalar_evaluator(undefined_policy<ValueType> const &&) = delete;
   scalar_evaluator(scalar_evaluator const &) = delete;
   scalar_evaluator(scalar_evaluator &&) = delete;
   scalar_evaluator &operator=(scalar_evaluator const &) = delete;
@@ -159,17 +166,11 @@ public:
   }
 
   void operator()(scalar_sign const &visitable) override {
-    const ValueType u{apply(visitable.expr())};
-    if (u > ValueType{0})
-      m_result = ValueType{1};
-    else if (u < ValueType{0})
-      m_result = ValueType{-1};
-    else
-      m_result = ValueType{0};
+    m_result = m_kernel.sign(apply(visitable.expr()));
   }
 
   void operator()(scalar_abs const &visitable) override {
-    m_result = std::abs(apply(visitable.expr()));
+    m_result = m_kernel.abs(apply(visitable.expr()));
   }
 
   void operator()(scalar_named_expression const &visitable) override {
@@ -182,37 +183,21 @@ public:
   // `(a < b) * x` work directly as a damage-activation pattern and
   // gives if_then_else a uniform Real-typed condition.
 
-  void operator()(scalar_lt const &v) override {
-    m_result =
-        apply(v.expr_lhs()) < apply(v.expr_rhs()) ? ValueType{1} : ValueType{0};
-  }
-  void operator()(scalar_gt const &v) override {
-    m_result =
-        apply(v.expr_lhs()) > apply(v.expr_rhs()) ? ValueType{1} : ValueType{0};
-  }
-  void operator()(scalar_le const &v) override {
-    m_result = apply(v.expr_lhs()) <= apply(v.expr_rhs()) ? ValueType{1}
-                                                          : ValueType{0};
-  }
-  void operator()(scalar_ge const &v) override {
-    m_result = apply(v.expr_lhs()) >= apply(v.expr_rhs()) ? ValueType{1}
-                                                          : ValueType{0};
-  }
-  void operator()(scalar_eq const &v) override {
-    m_result = apply(v.expr_lhs()) == apply(v.expr_rhs()) ? ValueType{1}
-                                                          : ValueType{0};
-  }
-  void operator()(scalar_ne const &v) override {
-    m_result = apply(v.expr_lhs()) != apply(v.expr_rhs()) ? ValueType{1}
-                                                          : ValueType{0};
-  }
+  // An undefined (NaN) operand is decided by the kernel's policy.
+
+  void operator()(scalar_lt const &v) override { piecewise(v, &kernel_t::lt); }
+  void operator()(scalar_gt const &v) override { piecewise(v, &kernel_t::gt); }
+  void operator()(scalar_le const &v) override { piecewise(v, &kernel_t::le); }
+  void operator()(scalar_ge const &v) override { piecewise(v, &kernel_t::ge); }
+  void operator()(scalar_eq const &v) override { piecewise(v, &kernel_t::eq); }
+  void operator()(scalar_ne const &v) override { piecewise(v, &kernel_t::ne); }
 
   // ─── Min / max (#137) ────────────────────────────────────────────
   void operator()(scalar_max const &v) override {
-    m_result = std::max(apply(v.expr_lhs()), apply(v.expr_rhs()));
+    piecewise(v, &kernel_t::max);
   }
   void operator()(scalar_min const &v) override {
-    m_result = std::min(apply(v.expr_lhs()), apply(v.expr_rhs()));
+    piecewise(v, &kernel_t::min);
   }
 
   // ─── if_then_else (#135) ─────────────────────────────────────────
@@ -220,17 +205,32 @@ public:
   // Lazy evaluation: only apply the selected branch to avoid
   // triggering symbolic errors in the non-taken arm (e.g. evaluating
   // log(x) when x ≤ 0 in the wrong branch).
+  // An undefined condition is decided by the kernel's policy.
   void operator()(scalar_if_then_else const &v) override {
-    if (apply(v.expr_cond()) != ValueType{0})
-      m_result = apply(v.expr_then());
-    else
-      m_result = apply(v.expr_else());
+    m_result = m_kernel.select(
+        apply(v.expr_cond()), [&] { return apply(v.expr_then()); },
+        [&] { return apply(v.expr_else()); });
   }
 
   template <class T> void operator()([[maybe_unused]] T const &) noexcept {
     static_assert(sizeof(T) == 0,
                   "scalar_evaluator: missing overload for this node type");
   }
+
+private:
+  using kernel_t = piecewise_kernel<ValueType>;
+
+  // A binary piecewise node: both operands, left first, then the kernel.
+  template <typename Node>
+  void piecewise(Node const &v,
+                 ValueType (kernel_t::*operation)(ValueType const &,
+                                                  ValueType const &) const) {
+    const ValueType lhs{apply(v.expr_lhs())};
+    const ValueType rhs{apply(v.expr_rhs())};
+    m_result = (m_kernel.*operation)(lhs, rhs);
+  }
+
+  kernel_t m_kernel;
 };
 
 } // namespace numsim::cas
