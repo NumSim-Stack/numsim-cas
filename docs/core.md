@@ -104,8 +104,8 @@ Key features:
   products, tensor sums and tensor products. `s = s + t` keeps a second
   handle during the call and so copies too. Other handles never see an
   in-place edit, but a `weak_ptr` or raw node pointer taken before it does.
-  If the multiplication throws, `*=` leaves its left operand unchanged; `+=`
-  may leave it empty.
+  If the multiplication throws, a scalar `*=` leaves its left operand
+  unchanged; `+=` and the other domains' `*=` may leave it empty.
 - **Ordering** -- `operator<` compares by hash first, then by type id, then by
   deep comparison, with address-based tiebreaker for total ordering.
 - **Negation** -- `operator-()` calls the domain's `neg_fn` CPO.

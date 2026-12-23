@@ -235,9 +235,11 @@ public:
   // rules below (numbers, signs, products, powers, exponentials, sign and
   // abs), so a new rule there must be excluded here too.
   static bool appends_unmerged(mul_type const &mul, expr_holder_t const &f) {
+    static_assert(std::is_same_v<function_rules<fn_product>::type,
+                                 rule_list<sign_abs_product>>,
+                  "a new product rule must be excluded in appends_unmerged");
     if (Traits::try_numeric(f) || is_same<negative_type>(f) ||
-        is_same<mul_type>(f) || is_same<pow_type>(f) || is_exp(f) ||
-        group::base_of(f) != f)
+        is_same<mul_type>(f) || is_same<pow_type>(f) || is_exp(f))
       return false;
     if (mul.size() == 0 || !kept_coefficient(mul) ||
         mul.template may_hold<pow_type>() || mul.symbol_map().contains(f))
