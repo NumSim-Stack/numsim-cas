@@ -37,6 +37,16 @@ add_numsim_cas_test(numsim_cas_fuzz_test
 
 add_numsim_cas_test(numsim_cas_library_constant_test LibraryConstantTest.cpp)
 
+# Differential value sweep; its test-side library lives in sweep/.
+file(GLOB NUMSIM_CAS_SWEEP_HEADERS CONFIGURE_DEPENDS "sweep/*.h")
+add_numsim_cas_test(numsim_cas_sweep_test
+    ValueSweepTest.cpp
+    ${NUMSIM_CAS_SWEEP_HEADERS}
+)
+# Debug builds sweep the first fifth of the recipes to stay within a minute.
+target_compile_definitions(numsim_cas_sweep_test
+    PRIVATE $<$<CONFIG:Debug>:NUMSIM_CAS_SWEEP_DIVISOR=5>)
+
 # Replaces the global operator new to count allocations, so it has its own
 # executable. A Windows DLL allocates through its own operator new, which
 # the replacement does not reach.
@@ -54,7 +64,8 @@ endif()
 target_compile_definitions(numsim_cas_test
     PRIVATE NUMSIM_CAS_INCLUDE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../include")
 
-foreach(target numsim_cas_test numsim_cas_fuzz_test numsim_cas_library_constant_test)
+foreach(target numsim_cas_test numsim_cas_fuzz_test numsim_cas_library_constant_test
+        numsim_cas_sweep_test)
     numsim_target_warnings(${target} WERROR)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         # Deprecation warnings stay visible but don't fail the build.
