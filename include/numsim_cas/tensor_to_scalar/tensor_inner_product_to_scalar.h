@@ -31,8 +31,8 @@ public:
 
   tensor_inner_product_to_scalar(tensor_inner_product_to_scalar &&data) noexcept
       : base(std::move(static_cast<base &&>(data))),
-        m_lhs_indices(std::move(data.m_lhs_indices)),
-        m_rhs_indices(std::move(data.m_rhs_indices)) {}
+        m_lhs_indices(detail::take_unless_operand(data, data.m_lhs_indices)),
+        m_rhs_indices(detail::take_unless_operand(data, data.m_rhs_indices)) {}
 
   [[nodiscard]] const auto &indices_lhs() const noexcept {
     return m_lhs_indices;
