@@ -848,7 +848,7 @@ class scalar_add_dispatch : public scalar_visitor_return_expr_t,
 | abs(-x), abs(c*x) | `-> abs(x)`, `-> abs(c)*abs(x)` for a number `c` |
 | sign(-x), sign(c*x) | `-> -sign(x)`, `-> sign(c)*sign(x)` |
 | sign(pow(x,n)) | `-> pow(sign(x),n)` for an integer `n` |
-| sign(x)^m*abs(x)^n*x^k | `-> pow(x,n+k)` for an even m+n, `-> abs(x)*pow(x,n+k-1)` for an odd one (m, n, k >= 0 integers, m >= 1, n+k >= 1), in any order |
+| abs(x)*abs(x), pow(abs(x),3) | `-> pow(x,2)`, `-> pow(x,2)*abs(x)` |
 | pow(sign(x),3), heaviside(x)^2 | `-> sign(x)`, `-> heaviside(x)` |
 
 Each function has one ordered rule list in `core/simplifier/function_rules.h`,

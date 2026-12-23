@@ -4,11 +4,8 @@
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/scalar_number.h>
-#include <numsim_cas/core/simplifier/function_rules.h>
 #include <numsim_cas/core/simplifier/simplifier_pow.h>
 
-#include <algorithm>
-#include <cstdint>
 #include <optional>
 #include <ranges>
 #include <type_traits>
@@ -231,7 +228,6 @@ public:
 
   // Zero, a number, a single factor or a product; the sign stays outside.
   [[nodiscard]] expr_holder_t rebuild() {
-    normalize_signs();
     if (m_factors.empty())
       return Traits::make_constant(m_number);
     if (m_number == scalar_number{0})
@@ -278,63 +274,6 @@ private:
       absorb(*merged);
     else
       merge_same_base(f);
-  }
-
-  // The factors sign(b)^m, |b|^n and b^k of each b in the one form of the
-  // product rule, with k from a single factor of base b.
-  void normalize_signs() {
-    if constexpr (rule_applies<sign_abs_product, Traits>) {
-      using rule = rule_of<sign_abs_product, Traits>;
-      struct parts {
-        expr_holder_t base;
-        std::int64_t m = 0, n = 0;
-        std::vector<expr_holder_t> keys;
-      };
-      std::vector<parts> found;
-      for (auto const &[key, f] : m_factors) {
-        auto const part = rule::classify(f);
-        if (!part)
-          continue;
-        auto it = std::ranges::find(found, part->base, &parts::base);
-        if (it == found.end())
-          it = found.insert(found.end(), parts{part->base, 0, 0, {}});
-        (part->is_sign ? it->m : it->n) += part->exponent;
-        it->keys.push_back(key);
-      }
-      for (auto &p : found) {
-        auto const k = base_exponent(p.base, p.keys);
-        if (!k)
-          continue;
-        auto r = apply_rule<rule, Traits>(p.base, p.m, p.n, *k);
-        if (!r)
-          continue;
-        for (auto const &key : p.keys)
-          m_factors.erase(key);
-        absorb(*r);
-      }
-    }
-  }
-
-  // k of the one factor b or b^k of base b (added to keys), 0 for none; null
-  // for more than one or another exponent.
-  std::optional<std::int64_t> base_exponent(expr_holder_t const &b,
-                                            std::vector<expr_holder_t> &keys) {
-    std::optional<std::int64_t> k = 0;
-    int count = 0;
-    for (auto const &[key, f] : m_factors) {
-      if (group::base_of(f) != b)
-        continue;
-      if (++count > 1)
-        return std::nullopt;
-      if (f == b)
-        k = 1;
-      else if (auto const *p = as<pow_type>(f); p && p->expr_lhs() == b)
-        k = integer_exponent<Traits>(p->expr_rhs());
-      else
-        return std::nullopt;
-      keys.push_back(key);
-    }
-    return k;
   }
 
   // pow(c, k) of numbers with an exact value, such as pow(2,-1).
