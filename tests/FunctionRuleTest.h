@@ -34,8 +34,8 @@ static_assert(std::same_as<
               detail::rule_of<detail::sign_of_signed<detail::fact_positive, 1>,
                               domain_traits<scalar_expression>>>);
 
-// abs and sign see through negation and numeric scaling, and powers of abs,
-// sign and an indicator have one form.
+// abs and sign see through negation and numeric scaling, and products of
+// abs, sign and an indicator have one form.
 TEST(FunctionRules, SignRulesSeeThroughNegationAndScaling) {
   auto [x, y] = make_scalar_variable("x", "y");
   EXPECT_EQ(abs(-x), abs(x));
@@ -43,6 +43,7 @@ TEST(FunctionRules, SignRulesSeeThroughNegationAndScaling) {
   EXPECT_EQ(sign(-x), -sign(x));
   EXPECT_EQ(sign(2 * x), sign(x));
   EXPECT_EQ(abs(x) * abs(x), pow(x, 2));
+  EXPECT_EQ(sign(x) * abs(x), x);
   EXPECT_EQ(sign(pow(x, 2)), sign(x) * sign(x));
   EXPECT_EQ(heaviside(x) * heaviside(x), heaviside(x));
 
@@ -51,9 +52,13 @@ TEST(FunctionRules, SignRulesSeeThroughNegationAndScaling) {
   EXPECT_EQ(to_string(sign(-x)), "-sign(x)");
   EXPECT_EQ(to_string(sign(2 * x)), "sign(x)");
   EXPECT_EQ(to_string(abs(x) * abs(x)), "pow(x,2)");
+  EXPECT_EQ(to_string(sign(x) * abs(x)), "x");
   EXPECT_EQ(to_string(heaviside(x) * heaviside(x)), to_string(heaviside(x)));
 
-  // The powers of one factor.
+  // Either order, inside a larger product, and the powers of one factor.
+  EXPECT_EQ(abs(x) * sign(x), x);
+  EXPECT_EQ(y * sign(x) * abs(x), x * y);
+  EXPECT_EQ(sign(x) * y * abs(x), x * y);
   EXPECT_EQ(abs(x) * abs(x) * abs(x), pow(abs(x), 3));
   EXPECT_EQ(pow(abs(x), 3), pow(x, 2) * abs(x));
   EXPECT_EQ(pow(abs(x), -2), pow(x, -2));
@@ -75,6 +80,89 @@ TEST(FunctionRules, SignRulesSeeThroughNegationAndScaling) {
   EXPECT_EQ(to_string(pow(abs(x), -3)), "pow(abs(x),-3)");
 }
 
+// sign(b)^m*|b|^n*b^k has one form for every order and bracketing.
+TEST(FunctionRules, SignAbsProductsHaveOneForm) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  function_rule_holder const s = sign(x), a = abs(x);
+  EXPECT_EQ((s * s) * a, a);
+  EXPECT_EQ(s * (s * a), a);
+  EXPECT_EQ((s * a) * s, a);
+  EXPECT_EQ((a * a) * s, x * a);
+  EXPECT_EQ((a * s) * a, x * a);
+  EXPECT_EQ(a * (a * s), x * a);
+  EXPECT_EQ(s * x, a);
+  EXPECT_EQ(s * s * x, x);
+  EXPECT_EQ(s * pow(x, 2), x * a);
+  EXPECT_EQ(s * a * x, pow(x, 2));
+  EXPECT_EQ(to_string(s * x), "abs(x)");
+  EXPECT_EQ(to_string((a * a) * s), to_string(x * a));
+  // Every order and bracketing of three factors gives one form.
+  std::vector<function_rule_holder> const pool{s,         a,         x, y,
+                                               pow(s, 2), pow(x, 2), -x};
+  for (auto const &p : pool)
+    for (auto const &q : pool)
+      for (auto const &r : pool) {
+        auto const ref = (p * q) * r;
+        for (auto const &e : {p * (q * r), (q * p) * r, q * (r * p),
+                              (r * q) * p, r * (p * q), (p * r) * q})
+          EXPECT_EQ(e, ref) << to_string(e) << " vs " << to_string(ref);
+      }
+  // A negative or non-integer power of x keeps the factors apart.
+  EXPECT_EQ(to_string(s / x), "sign(x)/x");
+}
+
+// sign(b)^-1 and |b|^-1 keep their pole at b = 0: the rule leaves the base.
+TEST(FunctionRules, SignAbsProductsKeepTheirPoles) {
+  auto [x] = make_scalar_variable("x");
+  function_rule_holder const s = sign(x), a = abs(x);
+  struct pole_case {
+    std::string name;
+    function_rule_holder e;
+    double at_minus_two;
+  };
+  std::vector<pole_case> const cases{
+      {"pow(s,2)*pow(s,-1)*a", pow(s, 2) * pow(s, -1) * a, -2.0},
+      {"s*s/s*a", s * s / s * a, -2.0},
+      {"a/a*s*x", a / a * s * x, 2.0},
+      {"(a/a)*(s*x)", (a / a) * (s * x), 2.0},
+  };
+  for (auto const &c : cases) {
+    EXPECT_NE(c.e, x) << c.name << ": " << to_string(c.e);
+    EXPECT_NE(c.e, a) << c.name << ": " << to_string(c.e);
+    scalar_evaluator<double> ev;
+    ev.set(x, 0.0);
+    EXPECT_FALSE(std::isfinite(ev.apply(c.e)))
+        << c.name << ": " << to_string(c.e);
+    ev.set(x, -2.0);
+    EXPECT_NEAR(ev.apply(c.e), c.at_minus_two, 1e-12) << c.name;
+  }
+}
+
+// A product base is not one factor of the product, so the rule leaves it;
+// sign(sign(b)) and |sign(b)| fold first, so a nested base does not occur.
+TEST(FunctionRules, SignAbsProductsOfProductAndNestedBases) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  function_rule_holder const s = sign(x * y), a = abs(x * y);
+  auto const ref = (s * s) * a;
+  EXPECT_EQ(s * (s * a), ref);
+  EXPECT_EQ((s * a) * s, ref);
+  EXPECT_EQ((s * a) * a, (a * a) * s);
+  EXPECT_EQ((a * s) * a, (a * a) * s);
+
+  function_rule_holder const sx = sign(x), ax = abs(x);
+  EXPECT_EQ(sign(sx), sx);
+  EXPECT_EQ(abs(sx), pow(sx, 2));
+  function_rule_holder const ss = sign(sx);
+  EXPECT_EQ((sx * ss) * ax, ax);
+  EXPECT_EQ((ax * ss) * sx, ax);
+  EXPECT_EQ((sx * ax) * ss, ax);
+  // sign(sign(x)) is both a part of base sign(x) and, as sign(x), of base x.
+  EXPECT_EQ(ss * sx * ax, ax);
+  scalar_evaluator<double> ev;
+  ev.set(x, -2.0);
+  EXPECT_NEAR(ev.apply(ss * sx * ax), 2.0, 1e-12);
+}
+
 // The new folds agree with the input wherever it is defined and are
 // undefined wherever it is not: none widens the domain.
 TEST(FunctionRules, SignRulesKeepValueAndDomain) {
@@ -92,6 +180,8 @@ TEST(FunctionRules, SignRulesKeepValueAndDomain) {
       {"sign(2x)", sign(2 * x), [&](double v) { return sgn(2 * v); }},
       {"abs*abs", abs(x) * abs(x),
        [](double v) { return std::abs(v) * std::abs(v); }},
+      {"sign*abs", sign(x) * abs(x),
+       [&](double v) { return sgn(v) * std::abs(v); }},
       {"sign(x^2)", sign(pow(x, 2)), [&](double v) { return sgn(v * v); }},
       {"sign(x^3)", sign(pow(x, 3)), [&](double v) { return sgn(v * v * v); }},
       {"H*H", heaviside(x) * heaviside(x),
@@ -179,6 +269,9 @@ TEST(FunctionRules, CoverageTableListsEveryRule) {
       {{"tensor-to-scalar", "pow"},
        "the rules are on abs, sign and comparisons, which have no "
        "tensor-to-scalar node (#497)"},
+      {{"tensor-to-scalar", "product"},
+       "the rule is on abs and sign, which have no tensor-to-scalar "
+       "node (#497)"},
   };
   std::map<key, int> applied;
   std::map<key, int> unused_reasons;

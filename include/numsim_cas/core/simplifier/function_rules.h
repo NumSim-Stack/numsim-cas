@@ -40,10 +40,14 @@ NUMSIM_CAS_FUNCTION_TAG(abs)
 NUMSIM_CAS_FUNCTION_TAG(sign)
 #undef NUMSIM_CAS_FUNCTION_TAG
 
-// pow(f, n) of a function node f.
+// pow(f, n) of a function node f, and the product of two function nodes.
 struct fn_pow {
   static constexpr std::string_view name = "pow";
   template <typename Traits> using node = typename Traits::pow_type;
+};
+struct fn_product {
+  static constexpr std::string_view name = "product";
+  template <typename Traits> using node = typename Traits::mul_type;
 };
 
 template <typename Traits, typename Fn>
@@ -273,6 +277,27 @@ template <typename Fn> struct scaled_argument {
 };
 
 // sign(b^n) = sign(b)^n for an integer n.
+// sign(sign(b)) = sign(b) and |sign(b)| = sign(b)^2: sign(b) is -1, 0 or 1.
+template <typename Fn> struct of_sign {
+  static constexpr std::string_view name = std::is_same_v<Fn, fn_sign>
+                                               ? "sign(sign(b)) = sign(b)"
+                                               : "|sign(b)| = sign(b)^2";
+  template <typename Traits>
+  requires has_function<Traits, fn_sign>
+  struct rule {
+    using facts = needs<>;
+    using holder = typename Traits::expr_holder_t;
+    static std::optional<rule_match<holder>> match(holder const &e) {
+      if (!as<function_node<Traits, fn_sign>>(e))
+        return std::nullopt;
+      if constexpr (std::is_same_v<Fn, fn_sign>)
+        return folds_to(e);
+      else
+        return folds_to(pow(e, Traits::make_constant(scalar_number{2})));
+    }
+  };
+};
+
 struct sign_of_power {
   static constexpr std::string_view name = "sign(b^n) = sign(b)^n";
   template <typename Traits> struct rule {
@@ -351,6 +376,55 @@ struct indicator_power {
   };
 };
 
+// sign(b)^m·|b|^n·b^k with m >= 1 and n+k >= 1 for nonnegative integers:
+// |b| = sign(b)·b, so it is sign(b)^(m+n)·b^(n+k), which is b^(n+k) for an
+// even m+n and |b|·b^(n+k-1) for an odd one. The product applies it when it
+// is rebuilt, so the form does not depend on the order of the factors.
+struct sign_abs_product {
+  static constexpr std::string_view name = "sign(b)^m*|b|^n*b^k";
+  template <typename Traits>
+  requires has_function<Traits, fn_abs> && has_function<Traits, fn_sign>
+  struct rule {
+    using facts = needs<>;
+    using holder = typename Traits::expr_holder_t;
+
+    // f as sign(b)^m (is_sign) or |b|^n, with b and the exponent.
+    struct part {
+      holder base;
+      bool is_sign;
+      std::int64_t exponent;
+    };
+    static std::optional<part> classify(holder const &f) {
+      auto const *p = as<typename Traits::pow_type>(f);
+      auto const &g = p ? p->expr_lhs() : f;
+      auto const k = p ? integer_exponent<Traits>(p->expr_rhs())
+                       : std::optional<std::int64_t>{1};
+      if (!k)
+        return std::nullopt;
+      if (auto const *s = as<function_node<Traits, fn_sign>>(g))
+        return part{s->expr(), true, *k};
+      if (auto const *a = as<function_node<Traits, fn_abs>>(g))
+        return part{a->expr(), false, *k};
+      return std::nullopt;
+    }
+
+    static std::optional<rule_match<holder>>
+    match(holder const &b, std::int64_t m, std::int64_t n, std::int64_t k) {
+      if (m < 1 || n < 0 || k < 0 || n + k < 1)
+        return std::nullopt;
+      auto const power = [&b](std::int64_t j) {
+        return pow(b, Traits::make_constant(scalar_number{j}));
+      };
+      if ((m + n) % 2 == 0)
+        return folds_to(power(n + k));
+      auto magnitude = fn_abs::call(b);
+      if (n + k == 1)
+        return folds_to(std::move(magnitude));
+      return folds_to(std::move(magnitude) * power(n + k - 1));
+    }
+  };
+};
+
 // ── The rule list of each function, in the order they are tried. ─────────
 
 template <typename... Entries> struct rule_list {};
@@ -363,7 +437,7 @@ constexpr bool listed<Fn, rule_list<Fns...>> = (std::is_same_v<Fn, Fns> || ...);
 // not compile, so the coverage table sees every rule.
 using all_functions =
     rule_list<fn_exp, fn_log, fn_sqrt, fn_sin, fn_cos, fn_tan, fn_asin, fn_acos,
-              fn_atan, fn_abs, fn_sign, fn_pow>;
+              fn_atan, fn_abs, fn_sign, fn_pow, fn_product>;
 
 template <typename Fn>
 requires listed<Fn, all_functions>
@@ -404,15 +478,19 @@ template <> struct function_rules<fn_atan> {
 template <> struct function_rules<fn_abs> {
   using type = rule_list<abs_of_signed<fact_nonnegative, 1>,
                          abs_of_signed<fact_nonpositive, -1>, parity<fn_abs, 1>,
-                         scaled_argument<fn_abs>>;
+                         scaled_argument<fn_abs>, of_sign<fn_abs>>;
 };
 template <> struct function_rules<fn_sign> {
-  using type = rule_list<value_at_zero<0>, sign_of_signed<fact_positive, 1>,
-                         sign_of_signed<fact_negative, -1>, parity<fn_sign, -1>,
-                         scaled_argument<fn_sign>, sign_of_power>;
+  using type =
+      rule_list<value_at_zero<0>, sign_of_signed<fact_positive, 1>,
+                sign_of_signed<fact_negative, -1>, parity<fn_sign, -1>,
+                scaled_argument<fn_sign>, sign_of_power, of_sign<fn_sign>>;
 };
 template <> struct function_rules<fn_pow> {
   using type = rule_list<abs_power, sign_power, indicator_power>;
+};
+template <> struct function_rules<fn_product> {
+  using type = rule_list<sign_abs_product>;
 };
 
 // Whether an entry has a rule in the domain of Traits.
