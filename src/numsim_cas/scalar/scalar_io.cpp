@@ -5,8 +5,13 @@
 namespace numsim::cas {
 std::ostream &operator<<(std::ostream &os,
                          expression_holder<scalar_expression> const &expr) {
-  scalar_printer<std::ostream> p(os);
-  p.apply(expr);
+  print(os, expr, default_print_order());
   return os;
+}
+
+void print(std::ostream &os, expression_holder<scalar_expression> const &expr,
+           print_order const &order) {
+  scalar_printer<std::ostream> p(os, order);
+  p.apply(expr);
 }
 } // namespace numsim::cas

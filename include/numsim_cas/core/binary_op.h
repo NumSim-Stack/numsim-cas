@@ -144,8 +144,8 @@ protected:
         update_hash<binary_op<ThisBase, BaseLHS, BaseRHS>>()(*this);
   }
 
-  [[nodiscard]] std::size_t compute_value_hash() const override {
-    std::size_t seed = this->hash_value();
+  [[nodiscard]] hash_t compute_value_hash() const override {
+    hash_t seed = this->hash_value();
     hash_combine(seed, m_lhs.get().value_hash());
     hash_combine(seed, m_rhs.get().value_hash());
     return seed;
@@ -197,8 +197,8 @@ bool operator!=(binary_op<BaseT, BaseLHS, BaseRHS> const &lhs,
 
 template <typename... Args>
 struct update_hash<numsim::cas::binary_op<Args...>> {
-  std::size_t operator()(const numsim::cas::binary_op<Args...> &expr) const {
-    std::size_t seed{0};
+  hash_t operator()(const numsim::cas::binary_op<Args...> &expr) const {
+    hash_t seed{0};
     numsim::cas::hash_combine(seed, numsim::cas::binary_op<Args...>::get_id());
     numsim::cas::hash_combine(seed, expr.expr_lhs().get().hash_value());
     numsim::cas::hash_combine(seed, expr.expr_rhs().get().hash_value());
