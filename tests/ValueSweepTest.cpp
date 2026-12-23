@@ -81,10 +81,13 @@ sweep_options &options() {
 
 // The classes of widening, read off the shadow that every domain shares.
 widening_classes const &widening() {
-  static const recipe_facts facts{make_shadow_operations(),
-                                  make_plain_operations(),
-                                  make_sample_points(),
-                                  {"asin", "atan", "sin", "tan"}};
+  static const recipe_facts facts{
+      make_shadow_operations(),
+      make_plain_operations(),
+      make_sample_points(),
+      {"asin", "atan", "sin", "tan"},
+      std::make_unique<built_identity>(make_library_leaves(),
+                                       make_library_operations())};
   static const widening_classes classes{facts};
   return classes;
 }
@@ -461,7 +464,13 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
   // drops both.
   r const one_over_zero{"neg", {r{"div", {r{"-1", {}}, real_zero}}}};
   EXPECT_TRUE(w.dropped_operand()(at_first_point(
-      {"sub", {one_over_zero, r{"pow", {zero, r{"k-1", {}}}}}}, 0)));
+      {"sub", {one_over_zero, r{"pow", {real_zero, r{"k-1", {}}}}}}, 0)));
+  // Two infinities the library does not build to one term stay two
+  // operands: a difference of them that came out as 0 is no known fold.
+  EXPECT_FALSE(w.dropped_operand()(at_first_point(
+      {"sub", {r{"div", {two, zero}}, r{"pow", {zero, r{"k-2", {}}}}}}, 0)));
+  EXPECT_FALSE(w.dropped_operand()(at_first_point(
+      {"add", {r{"div", {r{"1/2", {}}, zero}}, r{"log", {zero}}}}, 0)));
 
   r const huge{"pow", {r{"pow", {r{"3", {}}, r{"k4", {}}}}, r{"k2", {}}}};
   EXPECT_TRUE(w.overflowing_power()(at_first_point({"pow", {x, huge}}, 0)));
@@ -528,6 +537,19 @@ TEST(ValueSweep, AFoldedPoleIsInNoGap) {
   });
   EXPECT_GT(power.caused, 0);
   EXPECT_LT(4 * power.excused, power.caused);
+  // A rule that agrees with the IEEE limit at the pole, exp(log(e)) -> e
+  // with e = 0, cannot be told from evaluation: all of it lands in a gap,
+  // so only the budget of the fixed seed sees such a rule.
+  auto const inverse = widenings_caused_by([](library_operations &t) {
+    t.define<S>("exp", [](S const &a) -> S {
+      return is_same<scalar_log>(a) ? a.get<scalar_log>().expr() : exp(a);
+    });
+  });
+  EXPECT_GT(inverse.caused, 0);
+  EXPECT_EQ(inverse.excused, inverse.caused);
+  std::cout << "[ sweep    ] limit-matching rule: " << inverse.excused << " of "
+            << inverse.caused
+            << " widenings of exp(log(e)) -> e are in a known gap\n";
   std::cout << "[ sweep    ] folded pole: " << quotient.excused << " of "
             << quotient.caused << " widenings of e/0 -> 0 and " << power.excused
             << " of " << power.caused

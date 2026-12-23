@@ -7,13 +7,57 @@
 
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <string>
+#include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace numsim::cas::sweep {
+
+// Whether two recipes are one operand to the library.
+class operand_identity {
+public:
+  virtual ~operand_identity() = default;
+
+  // 1 when both are built to the same expression, -1 when one is built to
+  // the negation of the other, 0 otherwise.
+  [[nodiscard]] virtual int relation(expression_recipe const &a,
+                                     expression_recipe const &b) const = 0;
+};
+
+// Asks the library: builds both and compares the expressions.
+class built_identity final : public operand_identity {
+public:
+  built_identity(library_leaves leaves, library_operations operations)
+      : m_leaves(std::move(leaves)), m_operations(std::move(operations)) {}
+
+  [[nodiscard]] int relation(expression_recipe const &a,
+                             expression_recipe const &b) const override {
+    try {
+      library_builder const builder{m_leaves, m_operations};
+      return std::visit(
+          [](auto const &u, auto const &v) {
+            if constexpr (std::is_same_v<decltype(u), decltype(v)>)
+              return u == v ? 1 : (u == -v ? -1 : 0);
+            else
+              return 0;
+          },
+          builder.interpret(a), builder.interpret(b));
+    } catch (std::exception const &) {
+      // A recipe that does not build is no operand of the library's.
+      return 0;
+    }
+  }
+
+private:
+  library_leaves m_leaves;
+  library_operations m_operations;
+};
 
 // What the shadow and plain arithmetic say about a recipe at one sample
 // point, given by its index.
@@ -22,9 +66,11 @@ public:
   // odd_functions: those with f(-a) = -f(a), which the library uses.
   recipe_facts(shadow_operations operations, plain_operations plain,
                std::vector<sample_point> points,
-               std::vector<std::string> odd_functions)
+               std::vector<std::string> odd_functions,
+               std::unique_ptr<operand_identity const> identity)
       : m_operations(std::move(operations)), m_plain(std::move(plain)),
-        m_points(std::move(points)), m_odd(std::move(odd_functions)) {}
+        m_points(std::move(points)), m_odd(std::move(odd_functions)),
+        m_identity(std::move(identity)) {}
 
   [[nodiscard]] bool lacks_value(expression_recipe const &r,
                                  std::size_t point) const {
@@ -166,20 +212,17 @@ private:
     return true;
   }
 
-  // 1 or -1 when both are scalars that plain arithmetic makes the same or
-  // opposite infinities, as 1/0 and pow(0,-1), which the library takes as
-  // one term; 0 otherwise.
-  [[nodiscard]] double same_infinity(expression_recipe const &a,
-                                     expression_recipe const &b,
-                                     sample_point const &point) const {
-    auto const plain = [&](expression_recipe const &r) {
+  // 1 or -1 when both are infinite in plain arithmetic and the library
+  // builds them to one expression or to an expression and its negation,
+  // as 1/0 and pow(0,-1); 0 otherwise.
+  [[nodiscard]] int same_infinity(expression_recipe const &a,
+                                  expression_recipe const &b,
+                                  sample_point const &point) const {
+    auto const is_infinite = [&](expression_recipe const &r) {
       auto const v = plain_evaluator{m_operations, m_plain, point}.interpret(r);
-      return v.size() == 1 && std::isinf(v.front()) ? v.front() : 0.0;
+      return v.size() == 1 && std::isinf(v.front());
     };
-    double const u = plain(a), v = plain(b);
-    if (u == 0 || v == 0)
-      return 0;
-    return u == v ? 1 : -1;
+    return is_infinite(a) && is_infinite(b) ? m_identity->relation(a, b) : 0;
   }
 
   // r with a fill leaf in place of every node that has the value of
@@ -203,7 +246,7 @@ private:
                                               bool &used) const {
     if (r.is_leaf())
       return r;
-    double const infinity =
+    int const infinity =
         is_scalar_function(r, point) ? same_infinity(r, operand, point) : 0;
     if (r == operand || same_function_of(r, operand, point, 1) ||
         infinity > 0) {
@@ -226,6 +269,7 @@ private:
   plain_operations m_plain;
   std::vector<sample_point> m_points;
   std::vector<std::string> m_odd;
+  std::unique_ptr<operand_identity const> m_identity;
 };
 
 using failure_pattern = std::function<bool(failure const &)>;
@@ -247,9 +291,9 @@ class widening_classes {
 public:
   explicit widening_classes(recipe_facts const &facts) : m_facts(facts) {}
 
-  // An infinite value that evaluation turns finite again, with no rule
-  // involved: plain arithmetic on the recipe gives what the expression
-  // gives. 2/log(0), atan(pow(0,-2)), sign(2/0), exp(log(0)).
+  // An infinite value that comes back finite: plain IEEE arithmetic on the
+  // recipe gives the expression's value, by evaluation or by a rule that
+  // agrees with it. 2/log(0), atan(pow(0,-2)), sign(2/0), exp(log(0)).
   [[nodiscard]] failure_pattern infinite_intermediate() const {
     return [this](failure const &f) {
       return crosses_a_pole(f, [this](auto const &r, std::size_t point) {
@@ -355,8 +399,9 @@ public:
 
 private:
   // Whether the recipe holds such a pole and plain arithmetic carries it
-  // to the finite value the expression has. A pole that a rule folded
-  // away gives another value, or none.
+  // to the finite value the expression has. A rule that folds the pole to
+  // another value does not match; one that agrees with the IEEE limit, as
+  // an unguarded exp(log(e)) -> e at e = 0, cannot be told from evaluation.
   [[nodiscard]] bool crosses_a_pole(failure const &f,
                                     node_pattern const &pole) const {
     if (!f.point || !anywhere(f.recipe, *f.point, pole))
