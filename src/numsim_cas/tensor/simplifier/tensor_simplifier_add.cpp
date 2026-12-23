@@ -16,7 +16,8 @@ namespace {
 using tensor_holder_t = expression_holder<tensor_expression>;
 using scalar_holder_t = expression_holder<scalar_expression>;
 
-// A term as factor * core: c*T -> (c, T), -(u) -> (-c_u, T_u), T -> (1, T).
+// A term as factor * core: c*u -> (c*c_u, T_u), -(u) -> (-c_u, T_u),
+// T -> (1, T). The core of c*(-T) is T, so it meets -T and T as a like term.
 std::pair<scalar_holder_t, tensor_holder_t>
 split_factor(tensor_holder_t const &term) {
   if (is_same<tensor_negative>(term)) {
@@ -25,7 +26,8 @@ split_factor(tensor_holder_t const &term) {
   }
   if (is_same<tensor_scalar_mul>(term)) {
     auto const &m{term.get<tensor_scalar_mul>()};
-    return {m.expr_lhs(), m.expr_rhs()};
+    auto [factor, core] = split_factor(m.expr_rhs());
+    return {m.expr_lhs() * factor, core};
   }
   return {get_scalar_one(), term};
 }
