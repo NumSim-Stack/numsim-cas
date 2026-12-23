@@ -114,8 +114,9 @@ template <int Value> struct value_at_zero {
   };
 };
 
-// f(1) = Value at an exact 1. A double 1 may be 1+e rounded, as in
-// atanh(e) = log((1+e)/(1-e))/2, so it does not fold.
+// f(1) = Value at an exact 1. A double 1 would have to give a double Value,
+// and in tensor-to-scalar log((1+e)/(1-e)) of atanh(e) rounds to log(1.0) and
+// would fold to a number; one rule for both domains leaves an exact 1 only.
 template <int Value> struct value_at_one {
   static constexpr std::string_view name = "f(1)";
   template <typename Traits> struct rule {
@@ -185,7 +186,7 @@ struct log_of_power {
     using holder = typename Traits::expr_holder_t;
     static std::optional<rule_match<holder>> match(holder const &e) {
       auto const *p = as<typename Traits::pow_type>(e);
-      if (!p)
+      if (!p || !facts::template hold<Traits>(p->expr_lhs()))
         return std::nullopt;
       return folds_to(p->expr_lhs(),
                       p->expr_rhs() * fn_log::call(p->expr_lhs()));
@@ -233,7 +234,10 @@ template <typename Fact, int Sign> struct abs_of_signed {
   template <typename Traits> struct rule {
     using facts = needs<Fact>;
     using holder = typename Traits::expr_holder_t;
+    // The fact is cheap and -e is not, so it is checked first.
     static std::optional<rule_match<holder>> match(holder const &e) {
+      if (!facts::template hold<Traits>(e))
+        return std::nullopt;
       return folds_to(e, Sign > 0 ? e : -e);
     }
   };
@@ -351,32 +355,51 @@ struct indicator_power {
   };
 };
 
-// sign(b)·|b| = b. A product rule also names the factor that f pairs with,
-// so the product looks it up instead of scanning its factors.
-struct sign_times_abs {
-  static constexpr std::string_view name = "sign(b)*|b| = b";
+// sign(b)^m·|b|^n·b^k with m >= 1 and n+k >= 1 for nonnegative integers:
+// |b| = sign(b)·b, so it is sign(b)^(m+n)·b^(n+k), which is b^(n+k) for an
+// even m+n and |b|·b^(n+k-1) for an odd one. The product applies it when it
+// is rebuilt, so the form does not depend on the order of the factors.
+struct sign_abs_product {
+  static constexpr std::string_view name = "sign(b)^m*|b|^n*b^k";
   template <typename Traits>
   requires has_function<Traits, fn_abs> && has_function<Traits, fn_sign>
   struct rule {
     using facts = needs<>;
     using holder = typename Traits::expr_holder_t;
-    using abs_type = function_node<Traits, fn_abs>;
-    using sign_type = function_node<Traits, fn_sign>;
 
-    static std::optional<holder> partner(holder const &f) {
-      if (auto const *s = as<sign_type>(f))
-        return make_expression<abs_type>(s->expr());
-      if (auto const *a = as<abs_type>(f))
-        return make_expression<sign_type>(a->expr());
+    // f as sign(b)^m (is_sign) or |b|^n, with b and the exponent.
+    struct part {
+      holder base;
+      bool is_sign;
+      std::int64_t exponent;
+    };
+    static std::optional<part> classify(holder const &f) {
+      auto const *p = as<typename Traits::pow_type>(f);
+      auto const &g = p ? p->expr_lhs() : f;
+      auto const k = p ? integer_exponent<Traits>(p->expr_rhs())
+                       : std::optional<std::int64_t>{1};
+      if (!k)
+        return std::nullopt;
+      if (auto const *s = as<function_node<Traits, fn_sign>>(g))
+        return part{s->expr(), true, *k};
+      if (auto const *a = as<function_node<Traits, fn_abs>>(g))
+        return part{a->expr(), false, *k};
       return std::nullopt;
     }
-    static std::optional<rule_match<holder>> match(holder const &f,
-                                                   holder const &g) {
-      auto const *s = as<sign_type>(f) ? as<sign_type>(f) : as<sign_type>(g);
-      auto const *a = as<abs_type>(f) ? as<abs_type>(f) : as<abs_type>(g);
-      if (!s || !a || s->expr() != a->expr())
+
+    static std::optional<rule_match<holder>>
+    match(holder const &b, std::int64_t m, std::int64_t n, std::int64_t k) {
+      if (m < 1 || n < 0 || k < 0 || n + k < 1)
         return std::nullopt;
-      return folds_to(s->expr());
+      auto const power = [&b](std::int64_t j) {
+        return pow(b, Traits::make_constant(scalar_number{j}));
+      };
+      if ((m + n) % 2 == 0)
+        return folds_to(power(n + k));
+      auto magnitude = fn_abs::call(b);
+      if (n + k == 1)
+        return folds_to(std::move(magnitude));
+      return folds_to(std::move(magnitude) * power(n + k - 1));
     }
   };
 };
@@ -385,7 +408,19 @@ struct sign_times_abs {
 
 template <typename... Entries> struct rule_list {};
 
-template <typename Fn> struct function_rules;
+template <typename Fn, typename List> constexpr bool listed = false;
+template <typename Fn, typename... Fns>
+constexpr bool listed<Fn, rule_list<Fns...>> = (std::is_same_v<Fn, Fns> || ...);
+
+// Every function with a rule list. A list for a function missing here does
+// not compile, so the coverage table sees every rule.
+using all_functions =
+    rule_list<fn_exp, fn_log, fn_sqrt, fn_sin, fn_cos, fn_tan, fn_asin, fn_acos,
+              fn_atan, fn_abs, fn_sign, fn_pow, fn_product>;
+
+template <typename Fn>
+requires listed<Fn, all_functions>
+struct function_rules;
 
 template <> struct function_rules<fn_exp> {
   using type = rule_list<value_at_zero<1>, inverse_of<fn_log>>;
@@ -433,12 +468,8 @@ template <> struct function_rules<fn_pow> {
   using type = rule_list<abs_power, sign_power, indicator_power>;
 };
 template <> struct function_rules<fn_product> {
-  using type = rule_list<sign_times_abs>;
+  using type = rule_list<sign_abs_product>;
 };
-
-using all_functions =
-    rule_list<fn_exp, fn_log, fn_sqrt, fn_sin, fn_cos, fn_tan, fn_asin, fn_acos,
-              fn_atan, fn_abs, fn_sign, fn_pow, fn_product>;
 
 // Whether an entry has a rule in the domain of Traits.
 template <typename Entry, typename Traits>

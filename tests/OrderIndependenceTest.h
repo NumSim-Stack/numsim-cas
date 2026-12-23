@@ -57,7 +57,8 @@ inline scalar_number parse_number(std::string const &s) {
 using names = std::map<std::string, V>;
 
 // An expression in postfix: named leaves and numbers; operators + - * /,
-// neg, sin, exp, log, pow:k (exponent as a constant), powi:k (as a C++ int).
+// neg, sin, exp, log, abs, sign, pow:k (exponent as a constant), powi:k (as a
+// C++ int).
 inline V postfix(std::string const &src, names const &leaves) {
   std::vector<V> st;
   std::istringstream in(src);
@@ -66,9 +67,14 @@ inline V postfix(std::string const &src, names const &leaves) {
       st.push_back(leaves.at(t));
     } else if (t == "neg") {
       st.back() = std::visit([](auto const &e) -> V { return -e; }, st.back());
-    } else if (t == "sin" || t == "exp" || t == "log") {
+    } else if (t == "sin" || t == "exp" || t == "log" || t == "abs" ||
+               t == "sign") {
       auto const &e = std::get<S>(st.back());
-      st.back() = t == "sin" ? sin(e) : t == "exp" ? exp(e) : log(e);
+      st.back() = t == "sin"   ? sin(e)
+                  : t == "exp" ? exp(e)
+                  : t == "log" ? log(e)
+                  : t == "abs" ? abs(e)
+                               : sign(e);
     } else if (t.starts_with("pow")) {
       bool const as_int = t.starts_with("powi:");
       auto const k = t.substr(as_int ? 5 : 4);
@@ -260,6 +266,31 @@ inline void check_spellings(checker &ck, std::vector<std::string> const &family,
 } // namespace order_independence
 
 using namespace order_independence;
+
+// Products of three from abs, sign and powers of one base, every order and
+// both bracketings.
+TEST(OrderIndependence, ProductsOfAbsAndSign) {
+  checker ck;
+  std::vector<atom> pool;
+  for (std::string e :
+       {"x", "x abs", "x sign", "x neg abs", "x neg sign", "x pow:2",
+        "x sign pow:2", "-2 x * abs", "x abs y *", "y", "y sign"}) {
+    auto const v = postfix(e, ck.s.leaves);
+    pool.push_back({"(" + e + ")", v, ck.s.eval(v)});
+  }
+  std::vector<std::string> spellings;
+  for (std::string p : {"abc", "acb", "bac", "bca", "cab", "cba"}) {
+    std::string const a{p[0]}, b{p[1]}, c{p[2]};
+    spellings.push_back(a + " " + b + " * " + c + " *");
+    spellings.push_back(a + " " + b + " " + c + " * *");
+  }
+  for (std::size_t i = 0; i < pool.size(); ++i)
+    for (std::size_t j = i; j < pool.size(); ++j)
+      for (std::size_t k = j; k < pool.size(); ++k)
+        ck.check({&pool[i], &pool[j], &pool[k]}, spellings,
+                 pool[i].value * pool[j].value * pool[k].value);
+  ck.expect_within("products of abs and sign", 0);
+}
 
 TEST(OrderIndependence, SumsOfThree) {
   checker ck;

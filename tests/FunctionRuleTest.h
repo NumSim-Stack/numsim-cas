@@ -80,6 +80,37 @@ TEST(FunctionRules, SignRulesSeeThroughNegationAndScaling) {
   EXPECT_EQ(to_string(pow(abs(x), -3)), "pow(abs(x),-3)");
 }
 
+// sign(b)^m*|b|^n*b^k has one form for every order and bracketing.
+TEST(FunctionRules, SignAbsProductsHaveOneForm) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  function_rule_holder const s = sign(x), a = abs(x);
+  EXPECT_EQ((s * s) * a, a);
+  EXPECT_EQ(s * (s * a), a);
+  EXPECT_EQ((s * a) * s, a);
+  EXPECT_EQ((a * a) * s, x * a);
+  EXPECT_EQ((a * s) * a, x * a);
+  EXPECT_EQ(a * (a * s), x * a);
+  EXPECT_EQ(s * x, a);
+  EXPECT_EQ(s * s * x, x);
+  EXPECT_EQ(s * pow(x, 2), x * a);
+  EXPECT_EQ(s * a * x, pow(x, 2));
+  EXPECT_EQ(to_string(s * x), "abs(x)");
+  EXPECT_EQ(to_string((a * a) * s), to_string(x * a));
+  // Every order and bracketing of three factors gives one form.
+  std::vector<function_rule_holder> const pool{s,         a,         x, y,
+                                               pow(s, 2), pow(x, 2), -x};
+  for (auto const &p : pool)
+    for (auto const &q : pool)
+      for (auto const &r : pool) {
+        auto const ref = (p * q) * r;
+        for (auto const &e : {p * (q * r), (q * p) * r, q * (r * p),
+                              (r * q) * p, r * (p * q), (p * r) * q})
+          EXPECT_EQ(e, ref) << to_string(e) << " vs " << to_string(ref);
+      }
+  // A negative or non-integer power of x keeps the factors apart.
+  EXPECT_EQ(to_string(s / x), "sign(x)/x");
+}
+
 // The new folds agree with the input wherever it is defined and are
 // undefined wherever it is not: none widens the domain.
 TEST(FunctionRules, SignRulesKeepValueAndDomain) {
@@ -126,6 +157,20 @@ TEST(FunctionRules, SignRulesKeepValueAndDomain) {
   }
 }
 
+// f(1) folds at an exact 1 only: a double argument cannot give an exact
+// result.
+TEST(FunctionRules, ValueAtOneNeedsAnExactOne) {
+  using traits = domain_traits<scalar_expression>;
+  auto const one = make_scalar_constant(1);
+  auto const one_d = make_scalar_constant(1.0);
+  EXPECT_EQ(log(one), get_scalar_zero());
+  EXPECT_EQ(sqrt(one), get_scalar_one());
+  EXPECT_EQ(acos(one), get_scalar_zero());
+  EXPECT_FALSE(traits::try_numeric(log(one_d)));
+  EXPECT_FALSE(traits::try_numeric(sqrt(one_d)));
+  EXPECT_FALSE(traits::try_numeric(acos(one_d)));
+}
+
 // The tensor-to-scalar functions take the same rules as the scalar ones.
 TEST(FunctionRules, TensorToScalarFoldsMatchTheScalarOnes) {
   using traits = domain_traits<tensor_to_scalar_expression>;
@@ -140,6 +185,8 @@ TEST(FunctionRules, TensorToScalarFoldsMatchTheScalarOnes) {
   EXPECT_EQ(exp(log(d)), d);
   EXPECT_EQ(log(traits::one()), traits::zero());
   EXPECT_FALSE(traits::try_numeric(log(traits::make_constant(1.0))));
+  EXPECT_FALSE(traits::try_numeric(sqrt(traits::make_constant(1.0))));
+  EXPECT_TRUE(is_same<tensor_to_scalar_one>(sqrt(traits::make_constant(1))));
   EXPECT_EQ(log(sqrt(tr)), log(tr) * half);
   EXPECT_EQ(log(pow(d, 3)), traits::make_constant(3) * log(d));
   EXPECT_EQ(sqrt(pow(d, 2)), d);
@@ -171,7 +218,7 @@ TEST(FunctionRules, CoverageTableListsEveryRule) {
        "the rules are on abs, sign and comparisons, which have no "
        "tensor-to-scalar node (#497)"},
       {{"tensor-to-scalar", "product"},
-       "the rules are on abs and sign, which have no tensor-to-scalar "
+       "the rule is on abs and sign, which have no tensor-to-scalar "
        "node (#497)"},
   };
   std::map<key, int> applied;
