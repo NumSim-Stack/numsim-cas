@@ -70,6 +70,60 @@ TEST(TensorToScalarSumForm, WrappedScalarsAreOneTerm) {
   EXPECT_EQ(sum->size(), 3u);
 }
 
+// The derivative handlers of a sum skip its coefficient, which is sound only
+// while the coefficient is a number: the merged and sub-built spellings keep
+// it one, and d/ds agrees with a central difference.
+TEST(TensorToScalarSumForm, CoefficientIsANumberAndDerivativesAgree) {
+  using sum_form_test::c;
+  using sum_form_test::T;
+  using sum_form_test::w;
+  auto [s, y] = make_scalar_variable("s", "y");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  auto const d = det(A);
+  auto const X = w(s) - (t + d);
+  struct derivative_case {
+    std::string name;
+    T built;
+  };
+  std::vector<derivative_case> const cases{
+      {"w(s)-(tr+det)", X},
+      {"(w(7)-X)+w(3)", (w(c(7)) - X) + w(c(3))},
+      {"(s*w(s)+tr)-(y+det)", (s * w(s) + t) - (y + d)},
+      {"(s+tr)+(y+det)", (s + t) + (y + d)},
+      {"(s+1+tr)-(det-s*y)", (s + c(1) + t) - (d - s * y)},
+  };
+  tmech::tensor<double, 3, 2> m;
+  m(0, 0) = 1.5;
+  m(0, 1) = 0.25;
+  m(1, 1) = 2;
+  m(2, 2) = 0.5;
+  auto const data = std::make_shared<tensor_data<double, 3, 2>>(m);
+  auto const eval = [&](T const &e, double sv) {
+    tensor_to_scalar_evaluator<double> ev;
+    ev.set(A, data);
+    ev.set_scalar(s, sv);
+    ev.set_scalar(y, 0.7);
+    return ev.apply(e);
+  };
+  for (auto const &cs : cases) {
+    if (auto const *sum = detail::as<tensor_to_scalar_add>(cs.built)) {
+      EXPECT_TRUE(
+          !sum->coeff().is_valid() ||
+          domain_traits<tensor_to_scalar_expression>::try_numeric(sum->coeff()))
+          << cs.name;
+    }
+    auto const ds = diff(cs.built, s);
+    for (double const sv : {-1.5, 0.3, 2.0}) {
+      double const h = 1e-6;
+      double const fd =
+          (eval(cs.built, sv + h) - eval(cs.built, sv - h)) / (2 * h);
+      EXPECT_NEAR(eval(ds, sv), fd, 1e-6 * std::max(1.0, std::abs(fd)))
+          << cs.name << " at s = " << sv;
+    }
+  }
+}
+
 // A sum left with wrapped scalars alone is one wrapped scalar, the form a sum
 // of scalars has when it enters the domain.
 TEST(TensorToScalarSumForm, ScalarTermsAloneAreOneScalar) {
@@ -170,6 +224,54 @@ TEST(TensorToScalarSumForm, RewritesKeepValueAndDomain) {
             EXPECT_NEAR(got, want, 1e-12 * std::max(1.0, std::abs(want)))
                 << where;
         }
+}
+
+// Two sums merge their wrapped scalars, so 1/x cancels in
+// (1/x + tr) + (y - 1/x + det), as it does when the scalars meet one at a time
+// in ((1/x + tr) + (y - 1/x)) + det. It agrees wherever 1/x is a number; at
+// x = 0 and x = NaN it is the class of e - e (#629).
+TEST(TensorToScalarSumForm, MergedSumsCancelAsTheScalarSumDoes) {
+  using sum_form_test::T;
+  auto [x, y] = make_scalar_variable("x", "y");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  auto const d = det(A);
+  auto const inv_x = pow(x, -1);
+  auto const merged = (inv_x + t) + (y - inv_x + d);
+  EXPECT_EQ(merged, ((inv_x + t) + (y - inv_x)) + d);
+  EXPECT_EQ(merged, y + t + d);
+  double const inf = std::numeric_limits<double>::infinity();
+  double const nan = std::numeric_limits<double>::quiet_NaN();
+  for (double const xv : {-2.0, 0.5, inf, -inf, 0.0, nan})
+    for (double const yv : {0.0, 2.0, inf, nan})
+      for (double const a : {-2.0, 1.5, inf, nan}) {
+        tmech::tensor<double, 3, 2> m;
+        m(0, 0) = a;
+        m(1, 1) = 1;
+        m(2, 2) = 1;
+        auto const data = std::make_shared<tensor_data<double, 3, 2>>(m);
+        auto const eval = [&](T const &e) {
+          tensor_to_scalar_evaluator<double> ev;
+          ev.set(A, data);
+          ev.set_scalar(x, xv);
+          ev.set_scalar(y, yv);
+          return ev.apply(e);
+        };
+        double const tv = eval(t), dv = eval(d);
+        bool const pole = xv == 0.0 || std::isnan(xv);
+        double const want =
+            pole ? yv + tv + dv : (1 / xv + tv) + (yv - 1 / xv + dv);
+        double const got = eval(merged);
+        auto const where = std::to_string(xv) + ", " + std::to_string(yv) +
+                           ", " + std::to_string(a);
+        if (std::isnan(want))
+          EXPECT_TRUE(std::isnan(got)) << where;
+        else if (std::isinf(want))
+          EXPECT_EQ(got, want) << where;
+        else
+          EXPECT_NEAR(got, want, 1e-12 * std::max(1.0, std::abs(want)))
+              << where;
+      }
 }
 
 // Q - (Q + c) is Q - Q + c: it cancels Q as Q - Q does, so it agrees where Q

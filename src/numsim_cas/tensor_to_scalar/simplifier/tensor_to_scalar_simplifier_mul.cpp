@@ -2,6 +2,7 @@
 #include <cmath>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/core/simplifier/simplifier_product.h>
+#include <numsim_cas/core/simplifier/wrapped_number.h>
 #include <numsim_cas/scalar/scalar_mul.h>
 #include <numsim_cas/scalar/scalar_negative.h>
 #include <numsim_cas/scalar/scalar_operators.h>

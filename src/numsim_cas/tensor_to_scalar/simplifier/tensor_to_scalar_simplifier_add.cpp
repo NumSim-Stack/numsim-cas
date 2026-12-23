@@ -1,6 +1,6 @@
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/core/simplifier/simplifier_common.h>
-#include <numsim_cas/core/simplifier/simplifier_product.h>
+#include <numsim_cas/core/simplifier/wrapped_number.h>
 #include <numsim_cas/functions.h>
 #include <numsim_cas/scalar/scalar_add.h>
 #include <numsim_cas/scalar/scalar_negative.h>
