@@ -173,8 +173,9 @@ TEST(UndefinedPolicy, UndefinedOperandReachesTheResult) {
       sign(sqrt(x)), max(sqrt(x), y), min(sqrt(x), y), macauley_plus(sqrt(x)),
       lt(sqrt(x), y), ne(sqrt(x), y),
       if_then_else(lt(sqrt(x), y), y, make_scalar_constant(7)),
-      // heaviside(sqrt(x)) and abs(sqrt(x)) as nodes: the factories fold them
-      // to 1 and sqrt(x) from the sign of sqrt before any evaluation.
+      heaviside(sqrt(x)),
+      // abs(sqrt(x)) as a node: the factory folds it to sqrt(x) from the sign
+      // of sqrt before any evaluation.
       make_expression<scalar_ge>(sqrt(x), get_scalar_zero()),
       make_expression<scalar_abs>(sqrt(x))};
   const paths at{{x, y}, {-1.0, 2.0}};

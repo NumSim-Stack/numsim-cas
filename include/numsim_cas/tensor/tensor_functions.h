@@ -8,8 +8,10 @@
 #include <numsim_cas/tensor/projection_tensor.h>
 #include <numsim_cas/tensor/projector_algebra.h>
 #include <numsim_cas/tensor/sequence.h>
+#include <numsim_cas/tensor/simplifier/tensor_function_rules.h>
 #include <numsim_cas/tensor/skew_classification.h>
 #include <numsim_cas/tensor/tensor_assume.h>
+#include <numsim_cas/tensor/tensor_domain_traits.h>
 #include <numsim_cas/tensor/tensor_expression.h>
 #include <numsim_cas/tensor/tensor_shape_validation.h>
 #include <numsim_cas/tensor/tensor_zero.h>
@@ -469,11 +471,12 @@ template <tensor_expr_holder Expr>
 
 template <tensor_expr_holder Expr>
 [[nodiscard]] constexpr inline auto inv(Expr &&expr) {
-  // inv(inv(A)) → A — collapse at any rank. By the time we see a
-  // tensor_inv the inner is already valid (would have been rejected at
-  // its own construction by the guards below if not).
-  if (is_same<tensor_inv>(expr))
-    return expr.template get<tensor_inv>().expr();
+  // inv(inv(A)) → A at any rank, for an A known to be invertible: inv(A) is
+  // undefined for a singular A, A is not.
+  if (auto r =
+          detail::apply_rule<tensor_rules::inv_of_inv, tensor_rules::traits>(
+              expr))
+    return std::move(*r);
   // identity_tensor is self-inverse at any even rank (the minor identity
   // is its own inverse under the appropriate contraction). Short-circuit
   // *before* the rank check below so the rank-4 minor identity stays

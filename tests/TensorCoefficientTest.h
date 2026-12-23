@@ -62,10 +62,13 @@ void expect_all_equal(std::vector<tensor_holder> const &spellings,
 TEST(TensorCoefficient, UnitCoefficientIsDropped) {
   auto [A, B] = coefficient_tensors();
   auto [x] = make_scalar_variable("x");
+  x.assumption(nonzero{}); // x/x is 1 only for a nonzero x
   auto const c = [](auto v) { return make_scalar_constant(v); };
   EXPECT_EQ((x * A) / x, A);
   EXPECT_EQ(x * (pow(x, -1) * A), A);
   EXPECT_EQ((x * A) * pow(x, -1), A);
+  auto [u] = make_scalar_variable("u"); // may be zero: u/u stays
+  EXPECT_EQ(to_string((u * A) / u), "u/u*A");
   EXPECT_EQ(c(2.0) * (c(0.5) * A), A);
   EXPECT_EQ(c(2) * (c(rational_t{1, 2}) * A), A);
   EXPECT_EQ((c(2) * A) / c(2), A);
@@ -87,6 +90,7 @@ TEST(TensorCoefficient, ZeroCoefficientGivesTheZeroTensor) {
 TEST(TensorCoefficient, NegativeCoefficientMovesOut) {
   auto [A, B] = coefficient_tensors();
   auto [x] = make_scalar_variable("x");
+  x.assumption(nonzero{}); // x/x is 1 only for a nonzero x
   auto const c = [](auto v) { return make_scalar_constant(v); };
   EXPECT_EQ(c(-1) * A, -A);
   EXPECT_EQ(A * c(-1), -A);
@@ -95,6 +99,8 @@ TEST(TensorCoefficient, NegativeCoefficientMovesOut) {
   EXPECT_EQ(A * c(-3), -(c(3) * A));
   EXPECT_EQ(c(-2) * ((c(rational_t{1, 2})) * A), -A);
   EXPECT_EQ((-x) * (pow(x, -1) * A), -A);
+  auto [u] = make_scalar_variable("u"); // may be zero: u/u stays
+  EXPECT_EQ(to_string((-u) * (pow(u, -1) * A)), "-u/u*A");
   EXPECT_EQ((-x) * A, -(x * A));
   EXPECT_EQ(x * (-A), -(x * A));
   EXPECT_EQ(c(3) * (-A), -(c(3) * A));
@@ -134,8 +140,11 @@ TEST(TensorCoefficient, NegativeCoefficientsCollectInAnyOrder) {
 TEST(TensorCoefficient, OneFormForEveryConstructionOrder) {
   auto [A, B] = coefficient_tensors();
   auto [x, y] = make_scalar_variable("x", "y");
+  x.assumption(nonzero{}); // x/x is 1 only for a nonzero x
   auto const c = [](auto v) { return make_scalar_constant(v); };
   expect_all_equal(coefficient_spellings({x, pow(x, -1)}, A), A);
+  auto [u] = make_scalar_variable("u"); // may be zero: u/u stays
+  expect_all_equal(coefficient_spellings({u, pow(u, -1)}, A), (u / u) * A);
   expect_all_equal(coefficient_spellings({c(2), c(rational_t{1, 2})}, A), A);
   expect_all_equal(coefficient_spellings({c(2.0), c(0.5)}, A), A);
   expect_all_equal(coefficient_spellings({c(-1), x, pow(x, -1)}, A), -A);
