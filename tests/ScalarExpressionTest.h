@@ -440,8 +440,8 @@ TEST_F(ScalarFixture, AbsSimplification) {
 
   // abs(-positive) → positive
   auto py = make_expression<scalar>("py");
-  auto neg_py = -py;
   assume(py, positive{});
+  auto neg_py = -py;
   EXPECT_PRINT(abs(neg_py), "py");
 
   // abs(positive constant) → constant. scalar_constant now self-annotates

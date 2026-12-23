@@ -66,10 +66,11 @@ int main() {
     std::cout << to_string(vol(A) + dev(A)) << "\n";    // sym(A)
     std::cout << to_string(sym(A) + skew(A)) << "\n";   // A
 
-    // Tensor space assumptions
-    assume_symmetric(A);
-    std::cout << to_string(sym(A)) << "\n";  // A (simplified)
-    std::cout << to_string(skew(A)) << "\n"; // 0
+    // Tensor space assumptions: declare them when creating the symbol,
+    // before it is used in an expression
+    auto [S] = make_tensor_variable(std::tuple{"S", 3, 2}, Symmetric{});
+    std::cout << to_string(sym(S)) << "\n";  // S (simplified)
+    std::cout << to_string(skew(S)) << "\n"; // 0
 
     // Inner products and contractions
     using seq = sequence;

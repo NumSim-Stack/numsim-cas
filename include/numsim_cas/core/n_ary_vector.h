@@ -90,6 +90,7 @@ public:
     this->invalidate_value_hash();
     reset_derived_facts();
     m_coeff = expr;
+    detail::mark_operand(m_coeff);
   }
 
   [[nodiscard]] inline auto const &coeff() const noexcept { return m_coeff; }
@@ -147,6 +148,7 @@ private:
 
 private:
   template <typename T> void insert_hash(T const &expr) {
+    detail::mark_operand(expr);
     m_data.emplace_back(expr);
     this->invalidate_value_hash();
     reset_derived_facts();

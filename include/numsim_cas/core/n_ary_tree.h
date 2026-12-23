@@ -225,10 +225,13 @@ public:
     // Copy even from rvalues: moving map nodes would transfer any retained
     // references to their values into this tree and bypass invalidation.
     m_symbol_map = terms;
+    for (auto const &child : m_symbol_map | std::views::values)
+      detail::mark_operand(child);
     invalidate_hash();
   }
   template <typename Key, typename Value>
   void emplace_term(Key &&key, Value &&value) {
+    detail::mark_operand(value);
     m_symbol_map.emplace(std::forward<Key>(key), std::forward<Value>(value));
     invalidate_hash();
   }
@@ -237,11 +240,13 @@ public:
     this->invalidate_value_hash();
     reset_derived_facts();
     m_coeff = expr;
+    detail::mark_operand(m_coeff);
   }
   inline auto set_coeff(expr_holder_t &&expr) noexcept {
     this->invalidate_value_hash();
     reset_derived_facts();
     m_coeff = std::move(expr);
+    detail::mark_operand(m_coeff);
   }
 
   [[nodiscard]] inline auto const &coeff() const noexcept { return m_coeff; }
@@ -326,6 +331,7 @@ private:
           "n_ary_tree::insert_hash: duplicate child insertion");
     }
     invalidate_hash();
+    detail::mark_operand(expr);
     m_symbol_map[expr] = expr;
   }
 
@@ -335,6 +341,7 @@ private:
           "n_ary_tree::insert_hash: duplicate child insertion");
     }
     invalidate_hash();
+    detail::mark_operand(expr);
     m_symbol_map[expr] = std::move(expr);
   }
 };
