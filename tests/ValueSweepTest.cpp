@@ -15,6 +15,7 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <regex>
 
 // Debug builds sweep a prefix of the recipe stream; a prefix fails at most
 // as often as the whole, so the budgets stay upper bounds.
@@ -104,6 +105,12 @@ bool zero_is_not_read_back(failure const &f) {
 
 bool nested_power(failure const &f) { return has(f.detail, "pow(pow("); }
 
+// A numeric base under a rational exponent in the printed expression.
+bool numeric_rational_power(failure const &f) {
+  static const std::regex power{R"(pow\((\d+|\d+/\d+),-?\d+/\d+\))"};
+  return std::regex_search(f.detail, power);
+}
+
 bool zero_base_or_divisor(failure const &f) {
   return has(f.detail, "pow(0,") || has(f.detail, "/0") || has(f.detail, "(0*");
 }
@@ -120,12 +127,15 @@ void add_form_gaps(budget_table &t) {
     // tensor product, zero, nested power, zero base, rest (print); then
     // the same and the double leaf (==).
     long p649, p662, p647, p661, p554, e649, e662, e647, e661, e500, e554;
+    // Numeric rational powers, by print and by ==.
+    long p_power, e_power;
   };
-  for (auto const &c :
-       {counts{sorts::scalar, 0, 30, 0, 0, 57, 243, 172, 0, 0, 26, 44, 9144, 3},
-        counts{sorts::t2s, 20, 120, 0, 163, 2, 18, 70, 0, 163, 2, 7, 388, 85},
-        counts{sorts::tensor, 0, 566, 1629, 406, 0, 5, 16, 1629, 406, 0, 2, 106,
-               13}}) {
+  for (auto const &c : {counts{sorts::scalar, 0, 30, 0, 0, 63, 246, 144, 0, 0,
+                               26, 42, 9143, 3, 167, 0},
+                        counts{sorts::t2s, 20, 121, 0, 163, 2, 17, 66, 0, 163,
+                               2, 7, 388, 81, 10, 4},
+                        counts{sorts::tensor, 0, 566, 1629, 406, 0, 4, 16, 1629,
+                               406, 0, 1, 106, 13, 2, 0}}) {
     // No entry where nothing is known: a failure there is not allowed on
     // any seed.
     if (c.order > 0)
@@ -137,12 +147,14 @@ void add_form_gaps(budget_table &t) {
     t.allow(c.domain, print, {"#662", zero_is_not_read_back, c.p662});
     t.allow(c.domain, print, {"#647", nested_power, c.p647});
     t.allow(c.domain, print, {"#661", zero_base_or_divisor, c.p661});
+    t.allow(c.domain, print, {"#668", numeric_rational_power, c.p_power});
     t.allow(c.domain, print, {"#554", any, c.p554});
     t.allow(c.domain, equal, {"#649", parser_reads_no_tensor_product, c.e649});
     t.allow(c.domain, equal, {"#662", zero_is_not_read_back, c.e662});
     t.allow(c.domain, equal, {"#500", has_double_leaf, c.e500});
     t.allow(c.domain, equal, {"#647", nested_power, c.e647});
     t.allow(c.domain, equal, {"#661", zero_base_or_divisor, c.e661});
+    t.allow(c.domain, equal, {"#668", numeric_rational_power, c.e_power});
     t.allow(c.domain, equal, {"#554", any, c.e554});
   }
 }
