@@ -168,6 +168,9 @@ public:
    *   g(a)^{h(a)-1}\left(h'(a)\log(g(a))\,g(a)+h(a)g'(a)\right).
    * \f]
    *
+   * A numeric zero base gives \f$0^{h}\,h'/h\f$: zero where \f$h>0\f$,
+   * undefined where \f$0^{h}\f$ has no derivative (\f$h\le 0\f$).
+   *
    * @param visitable Power node.
    */
   void operator()(scalar_pow const &visitable) override;

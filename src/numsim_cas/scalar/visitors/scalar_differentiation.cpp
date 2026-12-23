@@ -81,6 +81,10 @@ void scalar_differentiation::operator()(scalar_pow const &visitable) {
   if (dh_zero) {
     // h is constant (w.r.t. m_arg)
     m_result = h * pow(g, h - one) * dg;
+  } else if (dg_zero && is_constant_zero(g)) {
+    // 0^h is 0 for h > 0, so is its derivative; the factor 1/h keeps it
+    // undefined at h <= 0, where 0^h has none, and log(0) out.
+    m_result = pow(g, h) * dh / h;
   } else if (dg_zero) {
     // g is constant (w.r.t. m_arg)
     m_result = pow(g, h) * dh * log(g);

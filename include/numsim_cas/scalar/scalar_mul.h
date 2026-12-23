@@ -18,6 +18,11 @@ public:
   ~scalar_mul() override = default;
 
   const scalar_mul &operator=(scalar_mul &&) = delete;
+
+  [[nodiscard]] expr_holder_t const *
+  scaled_term_core() const noexcept override {
+    return lone_term();
+  }
 };
 
 } // namespace numsim::cas
