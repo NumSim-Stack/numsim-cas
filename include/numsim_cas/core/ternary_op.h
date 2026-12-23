@@ -43,8 +43,10 @@ public:
   }
 
   ternary_op(ternary_op &&data) noexcept
-      : base(std::forward<base_expr>(data)), m_cond(std::move(data.m_cond)),
-        m_then(std::move(data.m_then)), m_else(std::move(data.m_else)) {}
+      : base(std::forward<base_expr>(data)),
+        m_cond(detail::take_unless_operand(data, data.m_cond)),
+        m_then(detail::take_unless_operand(data, data.m_then)),
+        m_else(detail::take_unless_operand(data, data.m_else)) {}
 
   ternary_op(ternary_op const &data)
       : base(static_cast<base_expr const &>(data)), m_cond(data.m_cond),
@@ -63,33 +65,24 @@ public:
   [[nodiscard]] inline auto const &expr_else() noexcept { return m_else; }
 
   template <typename Operand> void set_expr_cond(Operand &&operand) {
+    this->begin_edit();
     m_cond = std::forward<Operand>(operand);
     detail::mark_operand(m_cond);
-    invalidate_after_operand_change();
+    this->end_edit();
   }
   template <typename Operand> void set_expr_then(Operand &&operand) {
+    this->begin_edit();
     m_then = std::forward<Operand>(operand);
     detail::mark_operand(m_then);
-    invalidate_after_operand_change();
+    this->end_edit();
   }
   template <typename Operand> void set_expr_else(Operand &&operand) {
+    this->begin_edit();
     m_else = std::forward<Operand>(operand);
     detail::mark_operand(m_else);
-    invalidate_after_operand_change();
+    this->end_edit();
   }
 
-private:
-  void invalidate_after_operand_change() {
-    this->m_hash_value = 0;
-    this->invalidate_value_hash();
-    this->assumptions().reset_derived();
-    if constexpr (requires { this->tensor_algebra_assumptions(); }) {
-      this->tensor_algebra_assumptions().reset_derived();
-      this->clear_space();
-    }
-  }
-
-public:
   // Without these the derived-type comparison in visitable_impl resolves back
   // to expression::operator==/< and recurses until the stack overflows.
   template <typename B, typename C, typename T, typename E>
