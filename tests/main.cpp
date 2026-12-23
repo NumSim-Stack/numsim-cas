@@ -41,6 +41,7 @@
 #include "TensorLikeTermsTest.h"
 #include "TensorPrinterTest.h"
 #include "TensorProjectorDifferentiationTest.h"
+#include "TensorSignedSumTest.h"
 #include "TensorSpacePropagationTest.h"
 #include "TensorSubstitutionTest.h"
 #include "TensorToScalarDifferentiationTest.h"
