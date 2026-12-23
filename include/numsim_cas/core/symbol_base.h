@@ -1,6 +1,7 @@
 #ifndef SYMBOL_BASE_H
 #define SYMBOL_BASE_H
 
+#include <numsim_cas/core/expression_holder.h>
 #include <numsim_cas/core/hash_functions.h>
 
 namespace numsim::cas {
@@ -15,7 +16,7 @@ public:
   symbol_base(symbol_base const &) noexcept = delete;
   symbol_base(symbol_base &&data) noexcept
       : base_t(std::move(static_cast<base_t &&>(data))),
-        m_name(std::move(data.m_name)) {
+        m_name(detail::take_unless_operand(data, data.m_name)) {
     protect_symbol_facts();
   }
 
