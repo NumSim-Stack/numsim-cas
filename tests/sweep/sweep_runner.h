@@ -15,6 +15,12 @@ namespace numsim::cas::sweep {
 struct failure {
   expression_recipe recipe;
   std::string detail;
+  std::optional<std::size_t> point = std::nullopt;
+  components observed = {};
+
+  static failure of(expression_recipe recipe, verdict const &v) {
+    return {std::move(recipe), v.detail, v.point, v.observed};
+  }
 };
 
 struct property_outcome {
@@ -131,7 +137,7 @@ public:
       for (auto &outcome : report.outcomes) {
         auto const v = checked(*outcome.checked, recipe, built);
         if (!v.holds)
-          outcome.failures.push_back({recipe, v.detail});
+          outcome.failures.push_back(failure::of(recipe, v));
       }
     }
     return report;
@@ -153,14 +159,33 @@ public:
                   recipe_interpreter<std::string> const &sorts)
       : m_builder(builder), m_sorts(sorts) {}
 
+  // The smallest recipe found that still fails the property in any way.
   [[nodiscard]] failure shrink(failure current, property const &p) const {
+    return reduce(std::move(current), p,
+                  [](failure const &, verdict const &) { return true; });
+  }
+
+  // The smallest that fails in the same way, at the same point and with
+  // the same value: it shows the cause of this failure, not of another.
+  [[nodiscard]] failure shrink_same_failure(failure current,
+                                            property const &p) const {
+    return reduce(std::move(current), p,
+                  [](failure const &from, verdict const &to) {
+                    return to.detail == from.detail;
+                  });
+  }
+
+private:
+  template <class Accept>
+  [[nodiscard]] failure reduce(failure current, property const &p,
+                               Accept accept) const {
     for (bool smaller = true; smaller;) {
       smaller = false;
       std::vector<expression_recipe> candidates;
       collect(current.recipe, candidates);
       for (auto const &c : candidates)
-        if (auto const v = fails(c, p); !v.holds) {
-          current = {c, v.detail};
+        if (auto const v = fails(c, p); !v.holds && accept(current, v)) {
+          current = failure::of(c, v);
           smaller = true;
           break;
         }
@@ -168,7 +193,6 @@ public:
     return current;
   }
 
-private:
   void collect(expression_recipe const &r,
                std::vector<expression_recipe> &out) const {
     auto const sort = m_sorts.interpret(r);

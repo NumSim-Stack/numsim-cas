@@ -4,9 +4,11 @@
 #include "spectral_decomposition_cache.h"
 #include "tensor_data.h"
 #include <numsim_cas/core/cas_error.h>
+#include <numsim_cas/core/piecewise_kernel.h>
 
 #include <algorithm>
 #include <array>
+#include <concepts>
 
 namespace numsim::cas {
 
@@ -42,6 +44,56 @@ public:
     if (rank > this->MaxRank_ || rank == 0)
       throw evaluation_error(
           "tensor_data_unary_wrapper: rank > MaxRank || rank == 0");
+  }
+
+private:
+  tensor_data_base<ValueType> &m_result;
+  tensor_data_base<ValueType> const &m_input;
+};
+
+// ─── Unary tmech Op with a domain ───────────────────────────────────────────
+//
+// An Op that has no value at some inputs (where tmech may assert) provides
+//   static bool try_apply<Dim, Rank>(tmech_tensor const&, tmech_tensor&)
+//     — writes the value and returns true, or returns false outside the domain;
+//   static ValueType undefined(piecewise_kernel const&)
+//     — the policy's value for an entry outside the domain.
+template <typename Op>
+concept tmech_op_with_domain =
+    requires(tmech::tensor<double, 2, 2> const &in,
+             tmech::tensor<double, 2, 2> &out,
+             piecewise_kernel<double> const &kernel) {
+      { Op::template try_apply<2, 2>(in, out) } -> std::same_as<bool>;
+      { Op::undefined(kernel) } -> std::same_as<double>;
+    };
+
+// evaluate(dim, rank) writes Op of the input and returns true, or returns
+// false where Op has no value and leaves the result as it is.
+template <tmech_op_with_domain Op, typename ValueType>
+class tensor_data_unary_checked_wrapper final
+    : public tensor_data_eval_up_unary<
+          tensor_data_unary_checked_wrapper<Op, ValueType>, ValueType> {
+public:
+  tensor_data_unary_checked_wrapper(tensor_data_base<ValueType> &result,
+                                    tensor_data_base<ValueType> const &input)
+      : m_result(result), m_input(input) {}
+
+  template <std::size_t Dim, std::size_t Rank> bool evaluate_imp() {
+    if constexpr (Op::template is_valid<Dim, Rank>()) {
+      using Tensor = tensor_data<ValueType, Dim, Rank>;
+      return Op::template try_apply<Dim, Rank>(
+          static_cast<const Tensor &>(m_input).data(),
+          static_cast<Tensor &>(m_result).data());
+    } else {
+      throw evaluation_error(
+          "tensor_data_unary_checked_wrapper: invalid dim/rank");
+    }
+  }
+
+  bool mismatch([[maybe_unused]] std::size_t dim,
+                [[maybe_unused]] std::size_t rank) {
+    throw evaluation_error(
+        "tensor_data_unary_checked_wrapper: dim or rank out of range");
   }
 
 private:
@@ -342,8 +394,25 @@ struct inv {
   static constexpr bool is_valid() {
     return (Rank == 2 || Rank == 4) && (Dim == 2 || Dim == 3);
   }
-  template <typename T> static constexpr auto apply(T const &t) {
-    return tmech::inv(t);
+  // Rank 2 is adj / det from the determinant that was checked, so tmech's
+  // inverse (which asserts det != 0) is not called. Rank 4 factors by LU.
+  template <std::size_t, std::size_t Rank, typename T>
+  static bool try_apply(T const &t, T &out) {
+    if constexpr (Rank == 2) {
+      const auto det = tmech::det(t);
+      if (det == 0)
+        return false;
+      out = tmech::adj(t);
+      const auto inv_det = decltype(det){1} / det;
+      for (std::size_t i = 0; i < T::size(); ++i)
+        out.raw_data()[i] *= inv_det;
+    } else {
+      out = tmech::inv(t);
+    }
+    return true;
+  }
+  template <typename Kernel> static auto undefined(Kernel const &kernel) {
+    return kernel.singular_inverse();
   }
 };
 
