@@ -31,8 +31,8 @@ void scalar_differentiation::operator()(scalar_mul const &visitable) {
           return std::nullopt;
         return derivative;
       },
-      [](expr_holder_t rest, expr_holder_t derivative) {
-        return std::move(rest) * std::move(derivative);
+      [](expr_holder_t rest, expr_holder_t const &derivative) {
+        return std::move(rest) * derivative;
       });
   if (!expr_result.is_valid())
     expr_result = get_scalar_zero();

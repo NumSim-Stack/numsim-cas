@@ -21,14 +21,40 @@ std::atomic<std::size_t> g_allocations{0};
 #pragma GCC diagnostic ignored "-Wmismatched-new-delete"
 #endif
 
-void *operator new(std::size_t size) {
+// Every unaligned form is replaced, so each allocation is counted and freed
+// by the matching function (a sanitizer would otherwise own some of them).
+namespace {
+void *counted_allocation(std::size_t size) noexcept {
   g_allocations.fetch_add(1, std::memory_order_relaxed);
-  if (void *p = std::malloc(size ? size : 1))
+  return std::malloc(size ? size : 1);
+}
+void *counted_allocation_or_throw(std::size_t size) {
+  if (void *p = counted_allocation(size))
     return p;
   throw std::bad_alloc{};
 }
+} // namespace
+
+void *operator new(std::size_t size) {
+  return counted_allocation_or_throw(size);
+}
+void *operator new[](std::size_t size) {
+  return counted_allocation_or_throw(size);
+}
+void *operator new(std::size_t size, std::nothrow_t const &) noexcept {
+  return counted_allocation(size);
+}
+void *operator new[](std::size_t size, std::nothrow_t const &) noexcept {
+  return counted_allocation(size);
+}
 void operator delete(void *p) noexcept { std::free(p); }
+void operator delete[](void *p) noexcept { std::free(p); }
 void operator delete(void *p, std::size_t) noexcept { std::free(p); }
+void operator delete[](void *p, std::size_t) noexcept { std::free(p); }
+void operator delete(void *p, std::nothrow_t const &) noexcept { std::free(p); }
+void operator delete[](void *p, std::nothrow_t const &) noexcept {
+  std::free(p);
+}
 
 namespace numsim::cas {
 namespace {
