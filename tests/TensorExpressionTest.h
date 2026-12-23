@@ -207,7 +207,7 @@ TYPED_TEST(TensorExpressionTest, TensorInnerproductPrint) {
   // auto &B = this->B;
   // auto &x = this->x;
 
-  EXPECT_PRINT(inner_product(X, seq{2}, X, seq{1}), "X*X");
+  EXPECT_PRINT(inner_product(X, seq{2}, X, seq{1}), "pow(X,2)");
   EXPECT_PRINT(inner_product(A, seq{3, 4}, X, seq{1, 2}), "A:X");
   // EXPECT_PRINT(dot_product(A, seq{1, 2, 3, 4}, B, seq{1, 2, 3, 4}),
   //           "A::B");
