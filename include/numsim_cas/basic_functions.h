@@ -4,7 +4,12 @@
 #include "numsim_cas_forward.h"
 #include "numsim_cas_type_traits.h"
 #include "scalar/scalar_constant.h"
+#include <numsim_cas/core/cas_error.h>
+#include <numsim_cas/core/require_valid.h>
 #include <ranges>
+#include <string>
+#include <tuple>
+#include <utility>
 
 namespace numsim::cas {
 
@@ -18,7 +23,8 @@ template <typename Type, typename Expr>
 template <typename Type, typename Expr>
 [[nodiscard]] inline std::optional<std::reference_wrapper<const Type>>
 is_same_r(Expr const &expr) noexcept {
-  assert(expr.is_valid());
+  if (!expr.is_valid())
+    return {};
   if (Type::get_id() == expr.get().id()) {
     return std::cref(expr.template get<Type>());
   } else {
@@ -56,8 +62,49 @@ template <typename T, typename... Args>
       std::make_shared<T>(std::forward<Args>(args)...));
 }
 
+namespace detail {
+template <typename T>
+concept scalar_variable_spec =
+    std::is_convertible_v<std::remove_cvref_t<T> const &, std::string>;
+template <typename T>
+concept tensor_variable_spec =
+    requires { std::tuple_size<std::remove_cvref_t<T>>::value; };
+
+// Variable factories take the specs first and then the facts; the number of
+// leading specs, or ~0 if a spec follows a fact.
+template <bool... IsSpec> consteval std::size_t leading_specs() {
+  constexpr bool is_spec[] = {IsSpec..., false};
+  std::size_t n = 0;
+  while (is_spec[n])
+    ++n;
+  return n == (std::size_t{IsSpec} + ... + 0) ? n : ~std::size_t{0};
+}
+
+// One variable per spec, each declared with all the facts before any use.
+template <std::size_t N, typename Make, typename Args, std::size_t... I,
+          std::size_t... F>
+auto make_variables(Make make, Args const &args, std::index_sequence<I...>,
+                    std::index_sequence<F...>) {
+  auto vars = std::make_tuple(make(std::get<I>(args))...);
+  if constexpr (sizeof...(F) > 0)
+    std::apply(
+        [&](auto &...v) { (v.assumption(std::get<N + F>(args)...), ...); },
+        vars);
+  return vars;
+}
+} // namespace detail
+
+// make_scalar_variable("x", "y") gives a tuple of new symbols. Facts after the
+// names hold for each of them: make_scalar_variable("x", positive{}).
 template <typename... Args> auto make_scalar_variable(Args &&...args) {
-  return std::make_tuple(make_expression<scalar>(std::forward<Args>(args))...);
+  constexpr auto names =
+      detail::leading_specs<detail::scalar_variable_spec<Args>...>();
+  static_assert(names != ~std::size_t{0},
+                "make_scalar_variable: give all names first, then the facts");
+  return detail::make_variables<names>(
+      [](auto const &name) { return make_expression<scalar>(name); },
+      std::forward_as_tuple(args...), std::make_index_sequence<names>{},
+      std::make_index_sequence<sizeof...(Args) - names>{});
 }
 
 } // namespace numsim::cas
@@ -73,25 +120,31 @@ template <typename... Args> auto make_scalar_variable(Args &&...args) {
 namespace numsim::cas {
 
 namespace detail {
+// Anything but an arithmetic type that cas_number refuses (bool, >64-bit ints).
+template <class T>
+concept constant_operand =
+    !std::is_arithmetic_v<std::remove_cvref_t<T>> || cas_number<T>;
+
 // Single-value factory shared by the 1-arg and N-arg `make_scalar_constant`
-// overloads. Arithmetic types route through the canonicalisation in
-// `scalar_make_constant.h`'s `tag_invoke(make_constant_fn, …)` — same path
-// used by `int * holder` operators — so `make_scalar_constant(int)` and
-// `int * holder`-style construction produce structurally identical nodes
-// (#184). Non-arithmetic types (e.g. `scalar_number`) fall through to
-// direct `scalar_constant` construction unchanged.
-template <typename T> auto make_one_scalar_constant(T &&v) {
-  if constexpr (std::is_arithmetic_v<std::remove_cvref_t<T>>) {
+// overloads: numbers of every type go through the canonical constant factory.
+template <typename T>
+requires(detail::constant_operand<T>)
+auto make_one_scalar_constant(T &&v) {
+  if constexpr (detail::cas_number<T>) {
     return tag_invoke(make_constant_fn{},
                       std::type_identity<scalar_expression>{},
                       std::forward<T>(v));
   } else {
-    return make_expression<scalar_constant>(std::forward<T>(v));
+    return tag_invoke(make_constant_fn{},
+                      std::type_identity<scalar_expression>{},
+                      scalar_number{std::forward<T>(v)});
   }
 }
 } // namespace detail
 
 template <typename A, typename B, typename... Rest>
+requires(detail::constant_operand<A> && detail::constant_operand<B> &&
+         (detail::constant_operand<Rest> && ...))
 auto make_scalar_constant(A &&a, B &&b, Rest &&...rest) {
   return std::make_tuple(
       detail::make_one_scalar_constant(std::forward<A>(a)),
@@ -99,21 +152,34 @@ auto make_scalar_constant(A &&a, B &&b, Rest &&...rest) {
       detail::make_one_scalar_constant(std::forward<Rest>(rest))...);
 }
 
-template <typename Args> auto make_scalar_constant(Args &&args) {
+template <typename Args>
+requires(detail::constant_operand<Args>)
+auto make_scalar_constant(Args &&args) {
   return detail::make_one_scalar_constant(std::forward<Args>(args));
 }
 
 template <typename Expr>
 auto make_scalar_named_expression(std::string &&name, Expr &&expr) {
+  require_valid("make_scalar_named_expression", expr);
   return make_expression<scalar_named_expression>(std::move(name),
                                                   std::forward<Expr>(expr));
 }
 
+// make_tensor_variable(std::tuple{"A", 3, 2}, ...) gives a tuple of new
+// tensor symbols (name, dim, rank). Facts after the tuples hold for each of
+// them: make_tensor_variable(std::tuple{"A", 3, 2}, Symmetric{}).
 template <typename... Args> auto make_tensor_variable(Args &&...args) {
-  return std::make_tuple(
-      make_expression<tensor>(std::get<0>(std::forward<Args>(args)),
-                              std::get<1>(std::forward<Args>(args)),
-                              std::get<2>(std::forward<Args>(args)))...);
+  constexpr auto specs =
+      detail::leading_specs<detail::tensor_variable_spec<Args>...>();
+  static_assert(specs != ~std::size_t{0},
+                "make_tensor_variable: give all tuples first, then the facts");
+  return detail::make_variables<specs>(
+      [](auto const &spec) {
+        return make_expression<tensor>(std::get<0>(spec), std::get<1>(spec),
+                                       std::get<2>(spec));
+      },
+      std::forward_as_tuple(args...), std::make_index_sequence<specs>{},
+      std::make_index_sequence<sizeof...(Args) - specs>{});
 }
 
 } // namespace numsim::cas

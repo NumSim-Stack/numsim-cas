@@ -22,10 +22,8 @@ bool nary_coeff_equal(Holder const &lhs, Holder const &rhs) {
   return !lhs.is_valid() || lhs == rhs;
 }
 
-// Invalid orders before valid; both valid compare as expressions.
-// Equality short-circuits first: expression < is promotion-rank-sensitive
-// (int 2 orders before double 2.0) while == is value-based, and the two
-// must agree on equivalence for map lookups.
+// Invalid orders before valid; both valid compare as expressions, with
+// equality first so that < and == agree on equivalence for map lookups.
 template <typename Holder>
 bool nary_coeff_less(Holder const &lhs, Holder const &rhs) {
   if (lhs.is_valid() != rhs.is_valid())
@@ -55,9 +53,11 @@ public:
   template <typename... Args>
   n_ary_tree(n_ary_tree &&data, Args &&...args) noexcept(
       std::is_nothrow_constructible_v<base_t, Args...>)
-      : base_t(std::forward<Args>(args)...), m_coeff(std::move(data.m_coeff)),
-        m_symbol_map(std::move(data.m_symbol_map)) {
+      : base_t(std::forward<Args>(args)...),
+        m_coeff(detail::take_unless_operand(data, data.m_coeff)),
+        m_symbol_map(detail::take_unless_operand(data, data.m_symbol_map)) {
     this->m_hash_value = data.m_hash_value;
+    carry_derived_facts(data);
   }
 
   template <typename... Args>
@@ -65,6 +65,12 @@ public:
       : base_t(std::forward<Args>(args)...), m_coeff(data.m_coeff),
         m_symbol_map(data.m_symbol_map) {
     this->m_hash_value = data.m_hash_value;
+    carry_derived_facts(data);
+  }
+
+  void reset_derived_facts() {
+    this->begin_edit();
+    this->drop_derived_facts();
   }
 
   ~n_ary_tree() override = default;
@@ -79,7 +85,10 @@ public:
 
   // Copies carry the source's cached hash; any mutation must drop it or
   // == fast-rejects on the stale value and cancellation silently fails.
-  inline void invalidate_hash() noexcept { this->m_hash_value = 0; }
+  inline void invalidate_hash() {
+    this->begin_edit();
+    this->end_edit();
+  }
 
   // Insert `entry`, combining with any colliding map entry first.
   // After combination, `+` may algebraically simplify to an expression with a
@@ -93,6 +102,7 @@ public:
   // so the partial state is never observed. Do not call this from a context
   // that catches the exception and continues using the tree.
   inline void merge_or_insert(expression_holder<expr_t> entry) {
+    this->begin_edit();
     while (true) {
       auto it = find_like(entry);
       if (it == m_symbol_map.end())
@@ -108,6 +118,7 @@ public:
   // (x present twice -> pow via the exponent-addition rule). Exact keys only;
   // mul factor maps have no coefficient-bearing like terms.
   inline void merge_or_insert_mul(expression_holder<expr_t> entry) {
+    this->begin_edit();
     while (true) {
       auto it = m_symbol_map.find(entry);
       if (it == m_symbol_map.end())
@@ -123,8 +134,7 @@ public:
   // Like terms share the coefficient-blind hash, so only the equal-hash run
   // around lower_bound needs scanning.
   [[nodiscard]] auto find_like(expression_holder<expr_t> const &entry) {
-    auto cit = std::as_const(*this).find_like(entry);
-    return m_symbol_map.erase(cit, cit); // no-op const_iterator -> iterator
+    return std::as_const(*this).find_like(entry);
   }
 
   [[nodiscard]] auto find_like(expression_holder<expr_t> const &entry) const {
@@ -183,21 +193,51 @@ public:
     return m_symbol_map;
   }
 
-  [[nodiscard]] inline auto &symbol_map() noexcept { return m_symbol_map; }
+  [[nodiscard]] inline auto const &symbol_map() noexcept {
+    return m_symbol_map;
+  }
   [[nodiscard]] inline auto symbol_map_values() noexcept {
-    return m_symbol_map | std::views::values;
+    return std::as_const(m_symbol_map) | std::views::values;
   }
   [[nodiscard]] inline auto symbol_map_values() const noexcept {
     return m_symbol_map | std::views::values;
   }
-
-  inline auto set_coeff(expr_holder_t const &expr) noexcept { m_coeff = expr; }
-  inline auto set_coeff(expr_holder_t &&expr) noexcept {
+  template <typename Key> void erase_term(Key const &key) {
+    this->begin_edit();
+    m_symbol_map.erase(key);
+    invalidate_hash();
+  }
+  void clear_terms() {
+    this->begin_edit();
+    m_symbol_map.clear();
+    invalidate_hash();
+  }
+  template <typename Map> void set_terms(Map &&terms) {
+    this->begin_edit();
+    // Copy even from rvalues: moving map nodes would transfer any retained
+    // references to their values into this tree and bypass invalidation.
+    m_symbol_map = terms;
+    for (auto const &child : m_symbol_map | std::views::values)
+      detail::mark_operand(child);
+    invalidate_hash();
+  }
+  template <typename Key, typename Value>
+  void emplace_term(Key &&key, Value &&value) {
+    this->begin_edit();
+    detail::mark_operand(value);
+    m_symbol_map.emplace(std::forward<Key>(key), std::forward<Value>(value));
+    invalidate_hash();
+  }
+  // The coefficient is part of the value hash, not of hash_value().
+  inline void set_coeff(expr_holder_t expr) {
+    this->begin_edit();
     m_coeff = std::move(expr);
+    detail::mark_operand(m_coeff);
+    this->end_edit(true);
   }
 
   [[nodiscard]] inline auto const &coeff() const noexcept { return m_coeff; }
-  [[nodiscard]] inline auto &coeff() noexcept { return m_coeff; }
+  [[nodiscard]] inline auto const &coeff() noexcept { return m_coeff; }
 
   //  template <typename _Base, typename _DerivedLHS, typename _DerivedRHS>
   //  friend bool operator<(n_ary_tree<_Base, _DerivedLHS> const &lhs,
@@ -222,6 +262,23 @@ public:
                          n_ary_tree<BaseRHS> const &rhs);
 
 protected:
+  [[nodiscard]] std::size_t compute_value_hash() const override {
+    std::size_t seed = this->hash_value();
+    if (m_coeff.is_valid()) {
+      hash_combine(seed, m_coeff.get().value_hash());
+    }
+    std::vector<std::size_t> hashes;
+    hashes.reserve(m_symbol_map.size());
+    for (const auto &child : m_symbol_map | std::views::values) {
+      hashes.push_back(child.get().value_hash());
+    }
+    std::ranges::sort(hashes);
+    for (const auto h : hashes) {
+      hash_combine(seed, h);
+    }
+    return seed;
+  }
+
   void update_hash_value() const override {
     this->m_hash_value = 0;
 
@@ -255,21 +312,35 @@ private:
   expr_ordered_map<expr_holder_t> m_symbol_map;
 
 private:
+  // A copy has the same children and coefficient, so its facts stay valid
+  // until the first mutation resets them.
+  void carry_derived_facts(n_ary_tree const &data) {
+    this->assumptions() = data.assumptions();
+    if constexpr (requires { this->tensor_algebra_assumptions(); }) {
+      this->tensor_algebra_assumptions() = data.tensor_algebra_assumptions();
+      this->clear_space();
+    }
+  }
+
   void insert_hash(expression_holder<expr_t> const &expr) {
+    this->begin_edit();
     if (m_symbol_map.contains(expr)) {
       throw internal_error(
           "n_ary_tree::insert_hash: duplicate child insertion");
     }
     invalidate_hash();
+    detail::mark_operand(expr);
     m_symbol_map[expr] = expr;
   }
 
   void insert_hash(expression_holder<expr_t> &&expr) {
+    this->begin_edit();
     if (m_symbol_map.contains(expr)) {
       throw internal_error(
           "n_ary_tree::insert_hash: duplicate child insertion");
     }
     invalidate_hash();
+    detail::mark_operand(expr);
     m_symbol_map[expr] = std::move(expr);
   }
 };

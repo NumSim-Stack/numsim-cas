@@ -64,6 +64,10 @@ annotate_congruence_space(expression_holder<tensor_expression> const &result) {
   auto const &back = factors[2];
   if (!(is_trans_of(front, back) || is_trans_of(back, front)))
     return;
+  // is_trans_of only pins the outer factors to rank 2; a higher-rank kernel
+  // is not a matrix congruence and its tags do not describe the product.
+  if (mid.get().rank() != 2)
+    return;
 
   auto &out_asm = result.data()->tensor_algebra_assumptions();
   auto const &mid_asm = mid.get().tensor_algebra_assumptions();
@@ -75,9 +79,9 @@ annotate_congruence_space(expression_holder<tensor_expression> const &result) {
     if (auto const &sp = mid.get().space())
       result.data()->set_space(*sp);
     if (mid_pd)
-      out_asm.insert(positive_definite{});
+      out_asm.insert_derived(positive_definite{});
     if (mid_psd)
-      out_asm.insert(positive_semidefinite{});
+      out_asm.insert_derived(positive_semidefinite{});
     return;
   }
 
@@ -86,7 +90,7 @@ annotate_congruence_space(expression_holder<tensor_expression> const &result) {
   if (is_symmetric(mid)) {
     result.data()->set_space({Symmetric{}, AnyTraceTag{}});
     if (mid_psd)
-      out_asm.insert(positive_semidefinite{});
+      out_asm.insert_derived(positive_semidefinite{});
   }
 }
 
@@ -244,7 +248,7 @@ tag_invoke(mul_fn, L &&lhs, [[maybe_unused]] R &&rhs) {
       auto result = _lhs.accept(visitor);
       if (result.is_valid()) {
         result.data()->set_space({Symmetric{}, AnyTraceTag{}});
-        result.data()->tensor_algebra_assumptions().insert(
+        result.data()->tensor_algebra_assumptions().insert_derived(
             positive_semidefinite{});
       }
       return result;
@@ -266,12 +270,18 @@ tag_invoke(mul_fn, L &&lhs, [[maybe_unused]] R &&rhs) {
 inline void propagate_pd_psd_scalar_mul(
     bool scalar_positive, bool tensor_pd, bool tensor_psd,
     expression_holder<tensor_expression> const &result) {
-  if (!scalar_positive || !tensor_psd)
+  // only a new c*T or -(c*T) node: a folded coefficient can return a shared
+  // operand, which must not be mutated
+  const bool fresh =
+      is_same<tensor_scalar_mul>(result) ||
+      (is_same<tensor_negative>(result) &&
+       is_same<tensor_scalar_mul>(result.get<tensor_negative>().expr()));
+  if (!scalar_positive || !tensor_psd || !fresh)
     return;
   auto &out = result.data()->tensor_algebra_assumptions();
   if (tensor_pd)
-    out.insert(positive_definite{});
-  out.insert(positive_semidefinite{}); // PD ⇒ PSD (#245 convention)
+    out.insert_derived(positive_definite{});
+  out.insert_derived(positive_semidefinite{}); // PD ⇒ PSD (#245 convention)
 }
 
 template <class L, class R>
@@ -281,30 +291,8 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<scalar_expression>>
 inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
                                                        R &&rhs) {
-  if (is_same<tensor_zero>(lhs) ||
-      (is_same<scalar_zero>(rhs) ||
-       (is_same<scalar_constant>(rhs) &&
-        rhs.template get<scalar_constant>().value() == 0))) {
-    return make_expression<tensor_zero>(lhs.get().dim(), lhs.get().rank());
-  }
-  if (is_same<scalar_one>(rhs) ||
-      (is_same<scalar_constant>(rhs) &&
-       rhs.template get<scalar_constant>().value() == 1)) {
-    return std::forward<L>(lhs);
-  }
-
-  auto &_lhs{lhs.template get<tensor_visitable_t>()};
-  // #256 — capture positivity/PD BEFORE forwarding consumes the operands.
-  const bool sp = is_positive(rhs);
-  const bool t_pd =
-      lhs.get().tensor_algebra_assumptions().contains(positive_definite{});
-  const bool t_psd = t_pd || lhs.get().tensor_algebra_assumptions().contains(
-                                 positive_semidefinite{});
-  tensor_with_scalar_detail::simplifier::mul_base visitor(std::forward<R>(rhs),
-                                                          std::forward<L>(lhs));
-  auto result = _lhs.accept(visitor);
-  propagate_pd_psd_scalar_mul(sp, t_pd, t_psd, result);
-  return result;
+  // T*c is c*T: one canonical form for both operand orders.
+  return std::forward<R>(rhs) * std::forward<L>(lhs);
 }
 
 template <class L, class R>
@@ -325,14 +313,22 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
        lhs.template get<scalar_constant>().value() == 1)) {
     return std::forward<R>(rhs);
   }
-
-  auto &_rhs{rhs.template get<tensor_visitable_t>()};
   // #256 — capture positivity/PD BEFORE forwarding consumes the operands.
   const bool sp = is_positive(lhs);
   const bool t_pd =
       rhs.get().tensor_algebra_assumptions().contains(positive_definite{});
   const bool t_psd = t_pd || rhs.get().tensor_algebra_assumptions().contains(
                                  positive_semidefinite{});
+  // (-c)*T -> -(c*T): a negative coefficient moves out as in scalar products,
+  // so c(-1)*A is -A and c(-3)*A is -(3*A).
+  if (is_same<scalar_negative>(lhs)) {
+    auto result =
+        -(lhs.template get<scalar_negative>().expr() * std::forward<R>(rhs));
+    propagate_pd_psd_scalar_mul(sp, t_pd, t_psd, result);
+    return result;
+  }
+
+  auto &_rhs{rhs.template get<tensor_visitable_t>()};
   tensor_with_scalar_detail::simplifier::mul_base visitor(std::forward<L>(lhs),
                                                           std::forward<R>(rhs));
   auto result = _rhs.accept(visitor);
@@ -452,7 +448,7 @@ inline expression_holder<tensor_expression> tag_invoke(div_fn, L &&lhs,
 }
 
 template <class T>
-requires std::is_arithmetic_v<std::remove_cvref_t<T>>
+requires cas_number<T>
 expression_holder<scalar_expression>
 tag_invoke(make_constant_fn, std::type_identity<tensor_expression>, T &&v) {
   return tag_invoke(make_constant_fn{}, std::type_identity<scalar_expression>{},

@@ -472,6 +472,24 @@ private:
                    return TensorExprInfo{expr, 2, sub.used_vars};
                  });
 
+    // Negative integer powers, on leaves only: like inv they need the
+    // diagonal boost of the leaf fill to stay well-conditioned.
+    this->add_op("negative_pow", 3,
+                 [](FuzzyTensorMachine &m,
+                    std::size_t depth) -> std::optional<TensorExprInfo> {
+                   auto sub = m.generate(depth - 1);
+                   if (sub.rank != 2 || !is_same<tensor>(sub.expr))
+                     return std::nullopt;
+                   std::uniform_int_distribution<int> exp_dist(-3, -1);
+                   int exponent = exp_dist(m.rng());
+                   try {
+                     auto expr = pow(sub.expr, exponent);
+                     return TensorExprInfo{expr, 2, sub.used_vars};
+                   } catch (invalid_expression_error const &) {
+                     return std::nullopt;
+                   }
+                 });
+
     this->add_op("inv", 5,
                  [](FuzzyTensorMachine &m,
                     std::size_t depth) -> std::optional<TensorExprInfo> {

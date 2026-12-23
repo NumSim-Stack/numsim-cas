@@ -9,8 +9,8 @@
 #include <numsim_cas/tensor/tensor_assume.h>
 #include <numsim_cas/tensor/tensor_definitions.h>
 #include <numsim_cas/tensor/tensor_operators.h>
+#include <numsim_cas/tensor/tensor_shape_validation.h>
 
-#include <cassert>
 #include <ranges>
 
 namespace numsim::cas {
@@ -31,9 +31,7 @@ expression_holder<tensor_to_scalar_expression> dot_product(
 expression_holder<tensor_to_scalar_expression>
 dot(expression_holder<tensor_expression> const &expr) {
   // The self-contraction evaluator (dcontract_self_op) supports rank 2 only.
-  if (expr.get().rank() != 2)
-    throw invalid_expression_error("dot: operand must be rank 2 (got rank " +
-                                   std::to_string(expr.get().rank()) + ")");
+  detail::validate_rank("dot", expr.get(), 2);
   if (auto r = t2s_rules::try_dot_zero(expr))
     return *r;
   if (auto r = t2s_rules::try_dot_negative(expr))
@@ -44,7 +42,8 @@ dot(expression_holder<tensor_expression> const &expr) {
 
 expression_holder<tensor_to_scalar_expression>
 trace(expression_holder<tensor_expression> const &expr) {
-  assert(expr.get().rank() == 2);
+  require_valid("trace", expr);
+  detail::validate_rank("trace", expr.get(), 2);
 
   if (auto r = t2s_rules::try_trace_zero(expr))
     return *r;
@@ -66,7 +65,8 @@ trace(expression_holder<tensor_expression> const &expr) {
 
 expression_holder<tensor_to_scalar_expression>
 norm(expression_holder<tensor_expression> const &expr) {
-  assert(expr.get().rank() == 2);
+  require_valid("norm", expr);
+  detail::validate_rank("norm", expr.get(), 2);
 
   if (auto r = t2s_rules::try_norm_zero(expr))
     return *r;
@@ -82,7 +82,8 @@ norm(expression_holder<tensor_expression> const &expr) {
 
 expression_holder<tensor_to_scalar_expression>
 det(expression_holder<tensor_expression> const &expr) {
-  assert(expr.get().rank() == 2);
+  require_valid("det", expr);
+  detail::validate_rank("det", expr.get(), 2);
 
   if (auto r = t2s_rules::try_det_zero(expr))
     return *r;
@@ -125,18 +126,17 @@ det(expression_holder<tensor_expression> const &expr) {
   // from the manager itself).
   auto &a = result.data()->assumptions();
   if (is_positive_definite(expr)) {
-    a.insert(positive{});
-    a.insert(nonnegative{});
-    a.insert(nonzero{});
-    a.insert(real_tag{});
-    a.set_inferred(); // forward-compat: a future t2s assumption
-                      // propagator should treat these as already-known
-                      // facts, not as candidates for re-derivation.
+    a.insert_derived(positive{});
+    a.insert_derived(nonnegative{});
+    a.insert_derived(nonzero{});
+    a.insert_derived(real_tag{});
+    // Derived from the operand; older proofs stay valid as its facts grow.
+    a.set_inferred_at(detail::current_assumption_epoch());
   }
   if (is_positive_semidefinite(expr)) {
-    a.insert(nonnegative{});
-    a.insert(real_tag{});
-    a.set_inferred();
+    a.insert_derived(nonnegative{});
+    a.insert_derived(real_tag{});
+    a.set_inferred_at(detail::current_assumption_epoch());
   }
   return result;
 }
@@ -159,7 +159,7 @@ second_invariant(expression_holder<tensor_expression> const &expr) {
   auto tr_A = trace(expr);
   auto tr_AA = trace(expr * expr);
   // (tr_A * tr_A - tr_AA) / 2. Use a scalar_constant(2) wrapped as t2s.
-  auto two = make_expression<tensor_to_scalar_scalar_wrapper>(
+  auto two = domain_traits<tensor_to_scalar_expression>::from_scalar(
       make_expression<scalar_constant>(2));
   return (tr_A * tr_A - tr_AA) / two;
 }

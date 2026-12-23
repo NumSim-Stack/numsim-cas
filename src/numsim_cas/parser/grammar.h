@@ -51,22 +51,18 @@ struct ws : pegtl::star<pegtl::space> {};
 
 // ─── Numeric literals ─────────────────────────────────────────────
 // integer:  one or more digits
-// decimal:  digits '.' digits? exponent?   OR   digits exponent
-//           (e.g. "2.", "1e-07", "2.5E+3")
-// number:   decimal | integer  (decimal first so the parser doesn't
-//           greedily consume the leading digits as an integer)
+// decimal:  digits '.' digits   OR   digits '.'   (e.g. "2.")
+// exponent: [eE] [+-]? digits; a number with one is a double ("1e5")
+// number:   (decimal | integer) exponent?  (decimal first so the parser
+//           doesn't greedily consume the leading digits as an integer)
 struct integer_literal : pegtl::plus<pegtl::digit> {};
+struct decimal_literal : pegtl::seq<pegtl::plus<pegtl::digit>, pegtl::one<'.'>,
+                                    pegtl::star<pegtl::digit>> {};
 struct exponent_part
     : pegtl::seq<pegtl::one<'e', 'E'>, pegtl::opt<pegtl::one<'+', '-'>>,
                  pegtl::plus<pegtl::digit>> {};
-// digits '.' digits? exponent?   OR   digits exponent   (both are doubles)
-struct decimal_literal
-    : pegtl::seq<
-          pegtl::plus<pegtl::digit>,
-          pegtl::sor<pegtl::seq<pegtl::one<'.'>, pegtl::star<pegtl::digit>,
-                                pegtl::opt<exponent_part>>,
-                     exponent_part>> {};
-struct number_literal : pegtl::sor<decimal_literal, integer_literal> {};
+struct number_literal : pegtl::seq<pegtl::sor<decimal_literal, integer_literal>,
+                                   pegtl::opt<exponent_part>> {};
 
 // ─── Identifiers ──────────────────────────────────────────────────
 // `[a-zA-Z_][a-zA-Z0-9_]*`. The parser treats every bare identifier
@@ -135,11 +131,13 @@ struct function_call_close : pegtl::one<')'> {};
 // legitimate alternative in `arg_item`.
 struct index_list_open : pegtl::one<'['> {};
 struct index_list_close : pegtl::one<']'> {};
+// Named so it can carry a user-facing error message (error_messages.h).
+struct index_list_items
+    : pegtl::list<integer_literal, pegtl::pad<pegtl::one<','>, pegtl::space>> {
+};
 struct index_list_literal
-    : pegtl::if_must<index_list_open, ws,
-                     pegtl::list<integer_literal,
-                                 pegtl::pad<pegtl::one<','>, pegtl::space>>,
-                     ws, index_list_close> {};
+    : pegtl::if_must<index_list_open, ws, index_list_items, ws,
+                     index_list_close> {};
 
 // An arg in a function call is either an index_list literal or a
 // full expression. Order matters: index_list must come first so the
@@ -186,12 +184,12 @@ struct paren_expression
 struct primary : pegtl::sor<number_literal, function_call, tensor_decl,
                             identifier, paren_expression> {};
 
-// ─── Power level (highest precedence): primary ('^' power)? ──────
-// Right-recursive: the `^`'s right operand is `power` itself, NOT
-// `primary`. That makes `2 ^ 3 ^ 2` parse as `2 ^ (3 ^ 2) = 512`.
-// (PEGTL's `list<X, Y>` is left-associative; the right-recursion
-// here is the canonical workaround.)
-struct power_tail : pegtl::seq<ws, caret_op, ws, power> {};
+// ─── Power level (highest precedence): primary ('^' unary)? ──────
+// Right-recursive through `unary`, which reaches `power` again: that
+// keeps `2 ^ 3 ^ 2` as `2 ^ (3 ^ 2) = 512` while also admitting a
+// signed exponent (`x^-1`). Left operands stay at `primary`, so
+// `-x^2` is still decided at the `unary` level as `-(x^2)`.
+struct power_tail : pegtl::seq<ws, caret_op, ws, unary> {};
 struct power : pegtl::seq<primary, pegtl::opt<power_tail>> {};
 
 // ─── Unary minus: '-' unary | power ──────────────────────────────

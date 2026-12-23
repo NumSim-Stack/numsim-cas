@@ -407,28 +407,31 @@ bool rat_less(rational_t a, rational_t b) {
 }
 } // namespace
 
+// Same promotion rules as operator==, so equal values are incomparable and
+// unequal values are ordered. Ordering by variant alternative instead would
+// separate values that compare equal (int 2 before double 2.0).
+// NaN sorts after every number so the order stays a strict weak ordering;
+// numeric_less keeps IEEE semantics, where every NaN comparison is false.
 bool operator<(scalar_number const &a, scalar_number const &b) {
-  int ra = promotion_rank(a.v_.index());
-  int rb = promotion_rank(b.v_.index());
-
-  if (ra != rb)
-    return ra < rb;
-
-  return std::visit(
-      [&](auto const &x) {
-        using X = std::decay_t<decltype(x)>;
-        auto const &y = std::get<X>(b.v_);
-        if constexpr (is_cplx_v<X>) {
-          if (x.real() != y.real())
-            return x.real() < y.real();
-          return x.imag() < y.imag();
-        } else if constexpr (is_rat_v<X>) {
-          return rat_less(x, y);
-        } else {
-          return x < y;
-        }
-      },
-      a.v_);
+  auto is_nan = [](scalar_number const &n) {
+    return std::visit(
+        [](auto const &x) {
+          using X = std::decay_t<decltype(x)>;
+          if constexpr (is_cplx_v<X>) {
+            return std::isnan(x.real()) || std::isnan(x.imag());
+          } else if constexpr (std::is_same_v<X, double>) {
+            return std::isnan(x) != 0;
+          } else {
+            return false;
+          }
+        },
+        n.raw());
+  };
+  const bool a_nan = is_nan(a);
+  const bool b_nan = is_nan(b);
+  if (a_nan || b_nan)
+    return !a_nan && b_nan;
+  return numeric_less(a, b);
 }
 
 bool numeric_less(scalar_number const &a, scalar_number const &b) {
@@ -484,6 +487,7 @@ std::optional<scalar_number> pow(scalar_number const &base,
                                  scalar_number const &exp) {
   // Extract integer exponent from the variant.
   std::optional<std::int64_t> int_exp;
+  bool double_exp = false;
   std::visit(
       [&](auto const &v) {
         using T = std::decay_t<decltype(v)>;
@@ -492,8 +496,16 @@ std::optional<scalar_number> pow(scalar_number const &base,
         } else if constexpr (is_rat_v<T>) {
           if (v.den == 1)
             int_exp = v.num;
+        } else if constexpr (std::is_same_v<T, double>) {
+          // A whole value strictly inside the int64 range folds like an
+          // integer exponent; the result is then a double.
+          constexpr double limit = 9223372036854775808.0; // 2^63
+          if (v == std::floor(v) && v > -limit && v < limit) {
+            int_exp = static_cast<std::int64_t>(v);
+            double_exp = true;
+          }
         }
-        // double, complex → not exact
+        // non-whole double, complex → not folded
       },
       exp.raw());
 
@@ -502,17 +514,41 @@ std::optional<scalar_number> pow(scalar_number const &base,
 
   auto n = *int_exp;
 
+  // The result is a double whenever either operand is one.
+  bool const double_result =
+      double_exp || std::holds_alternative<double>(base.raw());
+  auto promote = [&](scalar_number r) -> scalar_number {
+    if (!double_result)
+      return r;
+    return std::visit(
+        [&](auto const &v) -> scalar_number {
+          using T = std::decay_t<decltype(v)>;
+          if constexpr (is_cplx_v<T>)
+            return r;
+          else
+            return scalar_number(to_double(v));
+        },
+        r.raw());
+  };
+
   // base == 0 && n < 0 → division by zero
   if (base == scalar_number{0}) {
     if (n < 0)
       return std::nullopt;
     if (n == 0)
-      return scalar_number{1}; // 0^0 = 1 by convention
-    return scalar_number{0};
+      return promote(scalar_number{1}); // 0^0 = 1 by convention
+    return promote(scalar_number{0});
   }
 
   if (n == 0)
-    return scalar_number{1};
+    return promote(scalar_number{1});
+
+  // A double base goes through std::pow, which rounds once; repeated squaring
+  // drifts. n must be exact as a double (it is when it came from one).
+  constexpr std::int64_t exact_limit = std::int64_t{1} << 53;
+  if (auto const *d = std::get_if<double>(&base.raw());
+      d && (double_exp || (n > -exact_limit && n < exact_limit)))
+    return scalar_number(std::pow(*d, static_cast<double>(n)));
 
   // Compute |n| via repeated squaring
   bool negative = n < 0;
@@ -534,7 +570,16 @@ std::optional<scalar_number> pow(scalar_number const &base,
   if (negative)
     result = scalar_number{1} / result;
 
-  return result;
+  // An exact base is raised exactly and rounds once in promote; if the loop
+  // overflowed into a double, std::pow rounds once instead.
+  if (double_exp && is_exact(base) && !is_exact(result)) {
+    auto const *i = std::get_if<std::int64_t>(&base.raw());
+    double const d = i ? static_cast<double>(*i)
+                       : rat_to_double(std::get<rational_t>(base.raw()));
+    return scalar_number(std::pow(d, static_cast<double>(n)));
+  }
+
+  return promote(result);
 }
 
 } // namespace numsim::cas

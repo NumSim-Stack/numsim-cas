@@ -154,31 +154,49 @@ TEST_F(ScalarFixture, PRINT_DivisionFormat) {
        &d = this->d;
   auto &_1 = this->_1, &_2 = this->_2;
 
-  EXPECT_PRINT(z * pow(x * y, -_2), "z/pow(x*y,2)");
+  EXPECT_PRINT(z * pow(x * y, -_2), "z/(pow(x,2)*pow(y,2))");
   EXPECT_PRINT(z * pow(x, -_1) * pow(y, -_1), "z/(x*y)");
   EXPECT_PRINT(z * pow(x, -1) * pow(y, -1), "z/(x*y)");
   EXPECT_PRINT(_1 / _2, "1/2");
   EXPECT_PRINT(pow(y, -_zero), "1");
-  EXPECT_PRINT(pow(pow(y, -_1), -_1), "y");
-  EXPECT_PRINT(pow(pow(y, -_2), -_2), "pow(y,4)");
+  // two negative exponents compose only over a base known to be nonzero:
+  // pow(pow(y,-1),-1) is undefined at y = 0, y is not
+  EXPECT_PRINT(pow(pow(y, -_1), -_1), "pow(pow(y,-1),-1)");
+  EXPECT_PRINT(pow(pow(y, -_2), -_2), "pow(pow(y,-2),-2)");
+  auto nz = numsim::cas::make_expression<numsim::cas::scalar>("nz");
+  numsim::cas::assume(nz, numsim::cas::nonzero{});
+  EXPECT_PRINT(pow(pow(nz, -_1), -_1), "nz");
+  EXPECT_PRINT(pow(pow(nz, -_2), -_2), "pow(nz,4)");
   EXPECT_PRINT(pow(pow(y, -_2), _2), "pow(y,-4)");
   EXPECT_PRINT(x * pow(y, -_2), "x/pow(y,2)");
-  EXPECT_PRINT(pow(x, -_1) * pow(y, -_1), "pow(x*y,-1)");
+  EXPECT_PRINT(pow(x, -_1) * pow(y, -_1), "1/(x*y)");
   EXPECT_PRINT(pow(pow(cos(x), -1), 2), "pow(cos(x),-2)");
-  // pow(pow(x, a), -y) --> pow(x, -a*y)
-  EXPECT_PRINT(pow(pow(x, _2), -y), "pow(x,-2*y)");
-  EXPECT_PRINT(pow(pow(x, _3), -y), "pow(x,-3*y)");
-  EXPECT_PRINT(pow(pow(x, _2), -x), "pow(x,-2*x)");
-  EXPECT_PRINT(pow(pow(x, y), -z), "pow(x,-y*z)");
-  EXPECT_PRINT(pow(pow(x, y), -x), "pow(x,-x*y)");
+  // pow(pow(x, a), -y) composes exponents only where (x^a)^b = x^(a*b) holds:
+  // a symbolic exponent may be fractional, so an unknown-sign base stays put.
+  EXPECT_PRINT(pow(pow(x, _2), -y), "pow(pow(x,2),-y)");
+  EXPECT_PRINT(pow(pow(x, _3), -y), "pow(pow(x,3),-y)");
+  EXPECT_PRINT(pow(pow(x, _2), -x), "pow(pow(x,2),-x)");
+  EXPECT_PRINT(pow(pow(x, y), -z), "pow(pow(x,y),-z)");
+  EXPECT_PRINT(pow(pow(x, y), -x), "pow(pow(x,y),-x)");
+  // a nonnegative base composes unless both exponents may be negative (the
+  // base may be zero); a positive base composes for any exponents
+  auto pd = numsim::cas::make_expression<numsim::cas::scalar>("pd");
+  numsim::cas::assume(pd, numsim::cas::nonnegative{});
+  EXPECT_PRINT(pow(pow(pd, _2), -y), "pow(pd,-2*y)");
+  EXPECT_PRINT(pow(pow(pd, y), -z), "pow(pow(pd,y),-z)");
+  auto pp = numsim::cas::make_expression<numsim::cas::scalar>("pp");
+  numsim::cas::assume(pp, numsim::cas::positive{});
+  EXPECT_PRINT(pow(pow(pp, y), -z), "pow(pp,-y*z)");
   EXPECT_PRINT(x / 1, "x");
-  EXPECT_PRINT(x / (-2), "-x/2");
+  EXPECT_PRINT(x / (-2), "-(1/2)*x");
   EXPECT_PRINT(x / y, "x/y");
   EXPECT_PRINT(a / b / c / d, "a/(b*c*d)");
   EXPECT_PRINT(a / b + c + d, "c+d+a/b");
   EXPECT_PRINT(a / (b + c + d), "a/(b+c+d)");
-  // a*pow(b,-1) / (c * pow(d, -1)) --> a*pow(b,-1) * pow(c*pow(d,-1),-1)
-  EXPECT_PRINT((a / b) / (c / d), "a*d/(b*c)");
+  // a*pow(b,-1) / (c * pow(d, -1)) --> a*pow(b,-1) * pow(c*pow(d,-1),-1);
+  // 1/(1/d) stays, it is undefined at d = 0
+  EXPECT_PRINT((a / b) / (c / d), "a/(b*c*pow(d,-1))");
+  EXPECT_PRINT((a / b) / (c / nz), "a*nz/(b*c)");
   EXPECT_PRINT((a + b) / (c + d), "(a+b)/(c+d)");
 
   // 0/x → 0
@@ -305,9 +323,9 @@ TEST_F(ScalarFixture, PRINT_Functions) {
               acos(x) * asin(x) * atan(x) * abs(x) * sign(x) * pow(x, x) *
               (two / x);
 
-  EXPECT_PRINT(expr,
-               "2*pow(x,x)*atan(x)*acos(x)*asin(x)*tan(x)*cos(x)*sin(x)*abs(x)*"
-               "sign(x)*exp(x)*log(x)*sqrt(x)");
+  // the factor 1/x stays: x may be zero
+  EXPECT_PRINT(expr, "2*pow(x,1+x)*atan(x)*acos(x)*asin(x)*tan(x)*cos(x)*"
+                     "sin(x)*abs(x)*sign(x)*exp(x)*log(x)*sqrt(x)/x");
 }
 
 //
@@ -326,20 +344,31 @@ TEST_F(ScalarFixture, PRINT_CanonicalOrdering) {
 //
 TEST_F(ScalarFixture, PRINT_Division_NoCancel) {
   auto &x = this->x, &y = this->y, &a = this->a, &b = this->b;
-  EXPECT_PRINT(x / x, "1");
-  EXPECT_PRINT(y * x / x, "y");
-  EXPECT_PRINT(pow(x, numsim::cas::get_scalar_one()) / x, "1");
+  // x may be zero, so a product keeps its pole as one factor 1/x
+  EXPECT_PRINT(x / x, "x/x");
+  EXPECT_PRINT(y * x / x, "x*y/x");
+  EXPECT_PRINT(pow(x, numsim::cas::get_scalar_one()) / x, "x/x");
   EXPECT_PRINT(pow(x, numsim::cas::get_scalar_zero()) / x, "pow(x,-1)");
-  EXPECT_PRINT(pow(x, this->_1) / x, "1");
-  EXPECT_PRINT(pow(x, this->_3) / x, "pow(x,2)");
+  EXPECT_PRINT(pow(x, this->_1) / x, "x/x");
+  EXPECT_PRINT(pow(x, this->_3) / x, "pow(x,3)/x");
+  auto nz = numsim::cas::make_expression<numsim::cas::scalar>("nz");
+  numsim::cas::assume(nz, numsim::cas::nonzero{});
+  EXPECT_PRINT(nz / nz, "1");
+  EXPECT_PRINT(y * nz / nz, "y");
+  EXPECT_PRINT(pow(nz, this->_3) / nz, "pow(nz,2)");
+  EXPECT_PRINT((nz * b) / nz, "b");
+  EXPECT_PRINT((x / nz) * nz, "x");
   EXPECT_PRINT(x * pow(x, x), "pow(x,1+x)");
-  EXPECT_PRINT(pow(x, x) / x, "pow(x,-1+x)");
-  EXPECT_PRINT(pow(x, x) * (2 / x), "2*pow(x,-1+x)");
-  EXPECT_PRINT(x * pow(x, x) * (2 / x), "2*pow(x,x)");
+  EXPECT_PRINT(pow(x, x) / x, "pow(x,x)/x");
+  EXPECT_PRINT(pow(x, x) * (2 / x), "2*pow(x,x)/x");
+  EXPECT_PRINT(x * pow(x, x) * (2 / x), "2*pow(x,1+x)/x");
+  EXPECT_PRINT(pow(nz, nz) / nz, "pow(nz,-1+nz)");
+  EXPECT_PRINT(nz * pow(nz, nz) * (2 / nz), "2*pow(nz,nz)");
   EXPECT_PRINT(pow(x, _1) * (x * y * z), "pow(x,2)*y*z");
-  EXPECT_PRINT(pow(x, _1 + x) / x, "pow(x,x)");
-  EXPECT_PRINT((a * b) / a, "b");
-  EXPECT_PRINT((x / y) * y, "x");
+  EXPECT_PRINT(pow(x, _1 + x) / x, "pow(x,1+x)/x");
+  EXPECT_PRINT(pow(nz, _1 + nz) / nz, "pow(nz,nz)");
+  EXPECT_PRINT((a * b) / a, "a*b/a");
+  EXPECT_PRINT((x / y) * y, "x*y/y");
 }
 
 //
@@ -361,16 +390,37 @@ TEST_F(ScalarFixture, POW_Simplification) {
   EXPECT_PRINT(pow(one, x), "1");
   EXPECT_PRINT(pow(one, _3), "1");
 
-  // --- pow of pow: pow(pow(x,a),b) → pow(x,a*b) ---
+  // --- pow of pow: pow(pow(x,a),b) → pow(x,a*b) for integer a and b ---
   EXPECT_PRINT(pow(pow(x, _2), _3), "pow(x,6)");
   EXPECT_PRINT(pow(pow(x, _3), _2), "pow(x,6)");
-  EXPECT_PRINT(pow(pow(x, y), z), "pow(x,y*z)");
-  EXPECT_PRINT(pow(pow(x, y), _2), "pow(x,2*y)");
-  EXPECT_PRINT(pow(pow(x, _2), y), "pow(x,2*y)");
+  // a symbolic exponent may be fractional — (x^2)^(1/2) is |x|, not x — so an
+  // unknown-sign base keeps the nesting
+  EXPECT_PRINT(pow(pow(x, y), z), "pow(pow(x,y),z)");
+  EXPECT_PRINT(pow(pow(x, y), _2), "pow(pow(x,y),2)");
+  EXPECT_PRINT(pow(pow(x, _2), y), "pow(pow(x,2),y)");
+  // positive base, or exponents assumed integer over a nonzero base, compose;
+  // two exponents that may be negative do not compose over a base that may
+  // be zero
+  auto pb = numsim::cas::make_expression<numsim::cas::scalar>("pb");
+  numsim::cas::assume(pb, numsim::cas::nonnegative{});
+  EXPECT_PRINT(pow(pow(pb, y), z), "pow(pow(pb,y),z)");
+  auto pq = numsim::cas::make_expression<numsim::cas::scalar>("pq");
+  numsim::cas::assume(pq, numsim::cas::positive{});
+  EXPECT_PRINT(pow(pow(pq, y), z), "pow(pq,y*z)");
+  auto m = numsim::cas::make_expression<numsim::cas::scalar>("m");
+  auto n = numsim::cas::make_expression<numsim::cas::scalar>("n");
+  numsim::cas::assume(m, numsim::cas::integer{});
+  numsim::cas::assume(n, numsim::cas::integer{});
+  EXPECT_PRINT(pow(pow(x, m), n), "pow(pow(x,m),n)");
+  auto nzb = numsim::cas::make_expression<numsim::cas::scalar>("nzb");
+  numsim::cas::assume(nzb, numsim::cas::nonzero{});
+  EXPECT_PRINT(pow(pow(nzb, m), n), "pow(nzb,m*n)");
 
   // --- pow of pow with negation ---
-  EXPECT_PRINT(pow(pow(x, -_1), -_1), "x");
-  EXPECT_PRINT(pow(pow(x, -_2), -_2), "pow(x,4)");
+  EXPECT_PRINT(pow(pow(x, -_1), -_1), "pow(pow(x,-1),-1)");
+  EXPECT_PRINT(pow(pow(x, -_2), -_2), "pow(pow(x,-2),-2)");
+  EXPECT_PRINT(pow(pow(nzb, -_1), -_1), "nzb");
+  EXPECT_PRINT(pow(pow(nzb, -_2), -_2), "pow(nzb,4)");
   EXPECT_PRINT(pow(pow(x, -_2), _2), "pow(x,-4)");
 
   // --- Negative base: sign pull-out only for integer exponents (#344).
@@ -384,8 +434,12 @@ TEST_F(ScalarFixture, POW_Simplification) {
   EXPECT_PRINT(pow(x * y, -y), "pow(x*y,-y)");
 
   // --- Mul-pow extraction: pow(x*pow(y,a), b) → pow(x,b)*pow(y,a*b) ---
+  // Extraction composes a with b, so it needs the same condition.
   EXPECT_PRINT(pow(x * pow(y, _2), _3), "pow(x,3)*pow(y,6)");
-  EXPECT_PRINT(pow(x * pow(y, z), _2), "pow(x,2)*pow(y,2*z)");
+  EXPECT_PRINT(pow(x * pow(y, z), _2), "pow(x,2)*pow(pow(y,z),2)");
+  auto pe = numsim::cas::make_expression<numsim::cas::scalar>("pe");
+  numsim::cas::assume(pe, numsim::cas::nonnegative{});
+  EXPECT_PRINT(pow(x * pow(pe, z), _2), "pow(x,2)*pow(pe,2*z)");
 }
 
 TEST_F(ScalarFixture, ADD_CombineSameSymbol) {
@@ -456,8 +510,8 @@ TEST_F(ScalarFixture, AbsSimplification) {
 
   // abs(-positive) → positive
   auto py = make_expression<scalar>("py");
-  auto neg_py = -py;
   assume(py, positive{});
+  auto neg_py = -py;
   EXPECT_PRINT(abs(neg_py), "py");
 
   // abs(positive constant) → constant. scalar_constant now self-annotates
@@ -502,10 +556,12 @@ TEST_F(ScalarFixture, TrigFunctionSimplification) {
   // tan(0) → 0
   EXPECT_PRINT(tan(zero), "0");
 
-  // sin(asin(x)) → x
-  EXPECT_PRINT(sin(asin(x)), "x");
-  // cos(acos(x)) → x
-  EXPECT_PRINT(cos(acos(x)), "x");
+  // sin(asin(x)) and cos(acos(x)) are x on [-1,1] only: kept for a symbol,
+  // folded for a number in that interval
+  EXPECT_PRINT(sin(asin(x)), "sin(asin(x))");
+  EXPECT_PRINT(cos(acos(x)), "cos(acos(x))");
+  EXPECT_PRINT(sin(asin(_1 / _2)), "1/2");
+  EXPECT_PRINT(cos(acos(_1 / _2)), "1/2");
   // tan(atan(x)) → x
   EXPECT_PRINT(tan(atan(x)), "x");
 }
@@ -528,8 +584,13 @@ TEST_F(ScalarFixture, ExpLogSimplification) {
   // log(1) → 0 (scalar_constant(1))
   EXPECT_PRINT(log(_1), "0");
 
-  // exp(log(x)) → x
-  EXPECT_PRINT(exp(log(x)), "x");
+  // exp(log(x)) → x for a positive x; log(x) is undefined otherwise
+  EXPECT_PRINT(exp(log(x)), "exp(log(x))");
+  {
+    auto pe = numsim::cas::make_expression<numsim::cas::scalar>("pe");
+    numsim::cas::assume(pe, numsim::cas::positive{});
+    EXPECT_PRINT(exp(log(pe)), "pe");
+  }
   // log(exp(x)) → x
   EXPECT_PRINT(log(exp(x)), "x");
 }
@@ -664,13 +725,15 @@ TEST_F(ScalarFixture, FunctionRulesUnitCoverage) {
   // sin / cos / tan
   EXPECT_TRUE(r::try_sin_zero(_zero));
   EXPECT_FALSE(r::try_sin_zero(x));
-  EXPECT_TRUE(r::try_sin_inverse(asinx));
+  EXPECT_FALSE(r::try_sin_inverse(asinx));
+  EXPECT_TRUE(r::try_sin_inverse(asin(_1 / _2)));
   EXPECT_FALSE(r::try_sin_inverse(x));
   EXPECT_TRUE(r::try_sin_odd(-x));
   EXPECT_FALSE(r::try_sin_odd(x));
   EXPECT_TRUE(r::try_cos_zero(_zero));
   EXPECT_FALSE(r::try_cos_zero(x));
-  EXPECT_TRUE(r::try_cos_inverse(acosx));
+  EXPECT_FALSE(r::try_cos_inverse(acosx));
+  EXPECT_TRUE(r::try_cos_inverse(acos(_1 / _2)));
   EXPECT_FALSE(r::try_cos_inverse(x));
   EXPECT_TRUE(r::try_cos_even(-x));
   EXPECT_FALSE(r::try_cos_even(x));
@@ -696,7 +759,8 @@ TEST_F(ScalarFixture, FunctionRulesUnitCoverage) {
   // exp / log
   EXPECT_TRUE(r::try_exp_zero(_zero));
   EXPECT_FALSE(r::try_exp_zero(x));
-  EXPECT_TRUE(r::try_exp_of_log(log(x)));
+  EXPECT_FALSE(r::try_exp_of_log(log(x)));
+  EXPECT_TRUE(r::try_exp_of_log(log(px)));
   EXPECT_FALSE(r::try_exp_of_log(x));
   EXPECT_TRUE(r::try_log_one(_one));
   EXPECT_FALSE(r::try_log_one(x));
@@ -749,7 +813,8 @@ TEST_F(ScalarFixture, FunctionRuleConstructionLockIn) {
   using namespace numsim::cas;
   EXPECT_PRINT(sin(_zero), "0");
   EXPECT_PRINT(tan(-x), "-tan(x)");
-  EXPECT_PRINT(sin(asin(x)), "x");
+  EXPECT_PRINT(tan(atan(x)), "x");
+  EXPECT_PRINT(sin(asin(x)), "sin(asin(x))");
 }
 
 //
@@ -801,10 +866,17 @@ TEST_F(ScalarFixture, Scalar_LogPowSimplification) {
 // POW-SQRT composition — pow(sqrt(x), n) → pow(x, n/2)
 //
 TEST_F(ScalarFixture, Scalar_PowSqrtSimplification) {
-  // pow(sqrt(x), 2) → x (via pow(x, 2/2) = pow(x, 1) = x)
-  EXPECT_PRINT(pow(sqrt(x), _2), "x");
-  // pow(sqrt(x), 3) → pow(x, 3/2)
-  EXPECT_PRINT(pow(sqrt(x), _3), "pow(x,3/2)");
+  using namespace numsim::cas;
+  // sqrt(x) is real only for x >= 0, so an unknown-sign radicand keeps the
+  // nesting: pow(sqrt(x), 2) would otherwise give x where sqrt(x) is NaN.
+  EXPECT_PRINT(pow(sqrt(x), _2), "pow(sqrt(x),2)");
+  EXPECT_PRINT(pow(sqrt(x), _3), "pow(sqrt(x),3)");
+
+  // pow(sqrt(p), n) → pow(p, n/2) once p >= 0 is known
+  auto p = make_expression<scalar>("p");
+  assume(p, nonnegative{});
+  EXPECT_PRINT(pow(sqrt(p), _2), "p");
+  EXPECT_PRINT(pow(sqrt(p), _3), "pow(p,3/2)");
 }
 
 // Operator early-exit coverage: zero/one identity & annihilator for +, -, *, /

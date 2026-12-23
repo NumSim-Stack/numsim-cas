@@ -4,6 +4,7 @@
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/expression_holder.h>
 #include <numsim_cas/core/scalar_number.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <numsim_cas/functions.h>
 
 namespace numsim::cas::detail {
@@ -53,7 +54,7 @@ inline void insert_signed(typename Traits::add_type &add,
                           typename Traits::expr_holder_t entry) {
   add_insert_signed(add, std::move(entry),
                     [](typename Traits::expr_holder_t const &e) {
-                      return is_same<typename Traits::zero_type>(e);
+                      return is_zero_number<Traits>(e);
                     });
 }
 
@@ -69,12 +70,12 @@ fold_constant_into_add_coeff(
   auto &add = expr.template get<typename Traits::add_type>();
   if (add.coeff().is_valid() && !Traits::try_numeric(add.coeff())) {
     auto sym = add.coeff();
-    add.coeff().free();
+    add.set_coeff({});
     add.set_coeff(sym + Traits::make_constant(delta));
     return finalize_add<Traits>(std::move(expr));
   }
   const auto value{get_coefficient<Traits>(add, 0) + delta};
-  add.coeff().free();
+  add.set_coeff({});
   if (value != 0) {
     add.set_coeff(Traits::make_constant(value));
   }

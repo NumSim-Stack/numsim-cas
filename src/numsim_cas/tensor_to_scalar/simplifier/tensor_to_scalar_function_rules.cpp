@@ -6,6 +6,7 @@
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
 
 #include <numsim_cas/basic_functions.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <numsim_cas/scalar/scalar_std.h>
 #include <numsim_cas/tensor/tensor_assume.h>
 #include <numsim_cas/tensor/tensor_definitions.h>
@@ -43,8 +44,8 @@ std::optional<t2s_holder> try_trace_identity(tensor_holder const &e) {
   // the caller asserts rank 2, so this is the Kronecker delta
   if (is_same<identity_tensor>(e)) {
     auto dim = e.get().dim();
-    return make_expression<tensor_to_scalar_scalar_wrapper>(
-        make_expression<scalar_constant>(static_cast<int>(dim)));
+    return domain_traits<tensor_to_scalar_expression>::from_scalar(
+        make_scalar_constant(static_cast<int>(dim)));
   }
   return {};
 }
@@ -167,7 +168,7 @@ std::optional<t2s_holder> try_det_scalar_mul(tensor_holder const &e) {
   if (is_same<tensor_scalar_mul>(e)) {
     auto const &sm = e.get<tensor_scalar_mul>();
     auto dim = static_cast<int>(sm.expr_rhs().get().dim());
-    auto dim_expr = make_expression<scalar_constant>(dim);
+    auto dim_expr = make_scalar_constant(dim);
     return pow(sm.expr_lhs(), std::move(dim_expr)) * det(sm.expr_rhs());
   }
   return {};
@@ -198,21 +199,25 @@ std::optional<t2s_holder> try_det_negative(tensor_holder const &e) {
   return {};
 }
 
+std::optional<t2s_holder> try_value_at_zero(t2s_holder const &e, int value) {
+  return detail::fold_function_at_zero<
+      domain_traits<tensor_to_scalar_expression>>(e, value);
+}
+
 // ── exp / sqrt ───────────────────────────────────────────────────────
 std::optional<t2s_holder> try_exp_zero(t2s_holder const &e) {
-  if (is_same<tensor_to_scalar_zero>(e))
-    return make_expression<tensor_to_scalar_one>();
-  return {};
+  return try_value_at_zero(e, 1);
 }
 std::optional<t2s_holder> try_exp_of_log(t2s_holder const &e) {
-  if (is_same<tensor_to_scalar_log>(e))
-    return e.get<tensor_to_scalar_log>().expr();
-  return {};
+  return detail::apply_rule<exp_of_log,
+                            domain_traits<tensor_to_scalar_expression>>(e);
+}
+std::optional<t2s_holder> try_log_of_exp(t2s_holder const &e) {
+  return detail::apply_rule<log_of_exp,
+                            domain_traits<tensor_to_scalar_expression>>(e);
 }
 std::optional<t2s_holder> try_sqrt_zero(t2s_holder const &e) {
-  if (is_same<tensor_to_scalar_zero>(e))
-    return make_expression<tensor_to_scalar_zero>();
-  return {};
+  return try_value_at_zero(e, 0);
 }
 std::optional<t2s_holder> try_sqrt_one(t2s_holder const &e) {
   if (is_same<tensor_to_scalar_one>(e))

@@ -3,8 +3,11 @@
 
 #include <optional>
 
+#include <numsim_cas/core/domain_traits.h>
+#include <numsim_cas/core/simplifier/rule_facts.h>
 #include <numsim_cas/tensor/tensor_expression.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_expression.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_function_domains.h>
 
 // Fold rules for the t2s functions; nullopt means the rule does not fire.
 // Bodies live in the .cpp, where the operators they call resolve.
@@ -12,6 +15,15 @@ namespace numsim::cas::t2s_rules {
 
 using tensor_holder = expression_holder<tensor_expression>;
 using t2s_holder = expression_holder<tensor_to_scalar_expression>;
+
+// The inverse pairs: f(g(x)) → x fires only when x has the facts the domain
+// table states for the argument of g.
+template <typename Inner>
+using inverse_pair =
+    detail::inverse_pair_rule<domain_traits<tensor_to_scalar_expression>, Inner,
+                              tensor_to_scalar_argument_facts<Inner>>;
+using exp_of_log = inverse_pair<tensor_to_scalar_log>;
+using log_of_exp = inverse_pair<tensor_to_scalar_exp>;
 
 // ── dot / dot_product [dot] ──────────────────────────────────────────
 std::optional<t2s_holder> try_dot_product_zero(tensor_holder const &lhs,
@@ -63,10 +75,14 @@ try_det_mul(tensor_holder const &e); // det(∏Aᵢ) → ∏det(Aᵢ)
 std::optional<t2s_holder>
 try_det_negative(tensor_holder const &e); // det(-A) → (-1)ᵈ·det(A)
 
+// f(0) = value at a zero of any kind, as a number of the argument's kind.
+std::optional<t2s_holder> try_value_at_zero(t2s_holder const &e, int value);
+
 // ── exp / sqrt [math] ────────────────────────────────────────────────
 // Argument is a t2s scalar, not a tensor.
 std::optional<t2s_holder> try_exp_zero(t2s_holder const &e);   // exp(0) → 1
 std::optional<t2s_holder> try_exp_of_log(t2s_holder const &e); // exp(log x) → x
+std::optional<t2s_holder> try_log_of_exp(t2s_holder const &e); // log(exp x) → x
 std::optional<t2s_holder> try_sqrt_zero(t2s_holder const &e); // sqrt(0) → 0
 std::optional<t2s_holder> try_sqrt_one(t2s_holder const &e);  // sqrt(1) → 1
 std::optional<t2s_holder>

@@ -5,63 +5,29 @@ project(numsim_cas_test)
 enable_testing()
 include(CTest)
 
-include(FetchContent)
+# GoogleTest v1.15.2: installed, else fetched.
+include(NumSimGoogleTest)
+numsim_googletest()
 
-#google test
-find_package(GTest QUIET)
-if(NOT GTest_FOUND)
-	FetchContent_Declare(
-	  googletest
-	  URL https://github.com/google/googletest/archive/refs/tags/v1.15.2.zip
-	  DOWNLOAD_EXTRACT_TIMESTAMP true
-	)
-	# For Windows: Prevent overriding the parent project's compiler/linker settings
-	set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
-	FetchContent_MakeAvailable(googletest)
-endif()
-
+# Kept instead of numsim_add_test: the sanitizer build instruments the library
+# too (NUMSIM_CAS_SANITIZERS), and each suite also runs once as a whole process.
 include(GoogleTest)
+# GTest::gtest is provided both by find_package(GTest) and by googletest's
+# own CMake; the bare `gtest` name only exists in the latter and otherwise
+# degrades to a raw -lgtest link flag.
 macro(add_numsim_cas_test TARGET_NAME)
     add_executable(${TARGET_NAME} ${ARGN})
-    target_link_libraries(${TARGET_NAME} PRIVATE gtest NumSim_CAS)
-    add_test(NAME ${TARGET_NAME} COMMAND ${TARGET_NAME})
+    target_link_libraries(${TARGET_NAME} PRIVATE GTest::gtest NumSim_CAS)
     gtest_discover_tests(${TARGET_NAME} DISCOVERY_TIMEOUT 30)
 endmacro()
 
+# Globbed so a new test header cannot silently drop out of the IDE listing;
+# the headers are pulled in by main.cpp, which is what actually compiles them.
+file(GLOB NUMSIM_CAS_TEST_HEADERS CONFIGURE_DEPENDS "*.h")
+
 add_numsim_cas_test(numsim_cas_test
     main.cpp
-    cas_test_helpers.h
-    CoreBugFixTest.h
-    SolveTest.h
-    LeviCivitaTest.h
-    IsotropicTensorFunctionTest.h
-    LimitVisitorTest.h
-    NumericalDiffHelpers.h
-    NumericalDiffTest.h
-    ParserTest.h
-    ScalarAssumptionTest.h
-    ScalarComparisonTest.h
-    ScalarDifferentiationTest.h
-    ScalarEvaluatorTest.h
-    ScalarExpressionTest.h
-    ScalarSubstitutionTest.h
-    TensorAnnotationMatrixTest.h
-    TensorDifferentiationTest.h
-    TensorEvaluatorTest.h
-    TensorExpressionTest.h
-    TensorInvDiffSymTest.h
-    TensorProjectorDifferentiationTest.h
-    TensorSpacePropagationTest.h
-    TensorSubstitutionTest.h
-    TensorToScalarDifferentiationTest.h
-    TensorToScalarDivOperatorTest.h
-    TensorToScalarMulOperatorTest.h
-    TensorToScalarEvaluatorTest.h
-    TensorToScalarExpressionTest.h
-    TensorToScalarSubstitutionTest.h
-    ScalarLatexPrinterTest.h
-    TensorLatexPrinterTest.h
-    TensorToScalarLatexPrinterTest.h
+    ${NUMSIM_CAS_TEST_HEADERS}
 )
 
 add_numsim_cas_test(numsim_cas_fuzz_test
@@ -69,7 +35,14 @@ add_numsim_cas_test(numsim_cas_fuzz_test
     cas_test_helpers.h
 )
 
-foreach(target numsim_cas_test numsim_cas_fuzz_test)
+add_numsim_cas_test(numsim_cas_library_constant_test LibraryConstantTest.cpp)
+
+# Lets the umbrella-header coverage test walk the shipped headers.
+target_compile_definitions(numsim_cas_test
+    PRIVATE NUMSIM_CAS_INCLUDE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../include")
+
+foreach(target numsim_cas_test numsim_cas_fuzz_test numsim_cas_library_constant_test)
+    numsim_target_warnings(${target} WERROR)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         # Deprecation warnings stay visible but don't fail the build.
         # Step 7 of the SymPy assumption-system redesign marked the
@@ -78,7 +51,7 @@ foreach(target numsim_cas_test numsim_cas_fuzz_test)
         # ~200 existing test call sites use them and would all become
         # errors under -Werror; downgrade just this one warning so the
         # soft-deprecation signal stays present without breaking CI.
-        target_compile_options(${target} PRIVATE -Wall -Wuninitialized -Werror=uninitialized -Wpedantic -Werror -Wextra -pedantic -Wno-error=comment -Wno-error=overloaded-virtual -Wno-error=pessimizing-move -Wno-error=deprecated-declarations)
+        target_compile_options(${target} PRIVATE -Wuninitialized -Werror=uninitialized -pedantic -Wno-error=comment -Wno-error=overloaded-virtual -Wno-error=pessimizing-move -Wno-error=deprecated-declarations)
     elseif(CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
         target_compile_options(${target} PRIVATE /WX /bigobj /Zc:preprocessor)
     endif()

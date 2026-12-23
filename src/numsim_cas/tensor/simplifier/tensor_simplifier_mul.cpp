@@ -1,5 +1,6 @@
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/scalar/scalar_operators.h>
+#include <numsim_cas/tensor/simplifier/tensor_function_rules.h>
 #include <numsim_cas/tensor/simplifier/tensor_simplifier_mul.h>
 #include <numsim_cas/tensor/tensor_operators.h>
 
@@ -7,16 +8,32 @@ namespace numsim::cas {
 namespace tensor_detail {
 namespace simplifier {
 
+namespace {
+// Whether pow(base,a)*pow(base,b) may become pow(base,a+b): both exponents
+// are integer constants and the merge drops no singular base.
+bool exponents_add(tensor_rules::holder const &base,
+                   std::optional<std::int64_t> a,
+                   std::optional<std::int64_t> b) {
+  return a && b &&
+         detail::rule_permits<tensor_rules::merge_negative_power,
+                              tensor_rules::traits>(base, *a, *b);
+}
+} // namespace
+
 tensor_pow_mul::tensor_pow_mul(expr_holder_t lhs, expr_holder_t rhs)
     : base(std::move(lhs), std::move(rhs)),
       m_lhs_node{base::m_lhs.template get<tensor_pow>()} {}
 
 tensor_pow_mul::expr_holder_t
 tensor_pow_mul::dispatch([[maybe_unused]] tensor const &rhs) {
+  // CONTRACT NOTE (#576): like nested powers in tensor_std.h, exponent
+  // addition must not hide a symbolic exponent from tensor_evaluator's
+  // integer gate. Assumptions alone do not validate runtime bindings.
   // hash(c*T)==hash(T) by design, so compare the base expression deeply
-  if (m_lhs_node.expr_lhs() == m_rhs) {
+  if (m_lhs_node.expr_lhs() == m_rhs &&
+      exponents_add(m_rhs, try_int_constant(m_lhs_node.expr_rhs()), 1)) {
     const auto rhs_expr{m_lhs_node.expr_rhs() + get_scalar_one()};
-    return make_expression<tensor_pow>(m_lhs_node.expr_lhs(), rhs_expr);
+    return pow(m_lhs_node.expr_lhs(), rhs_expr);
   }
   return get_default();
 }
@@ -24,9 +41,11 @@ tensor_pow_mul::dispatch([[maybe_unused]] tensor const &rhs) {
 tensor_pow_mul::expr_holder_t
 tensor_pow_mul::dispatch([[maybe_unused]] tensor_pow const &rhs) {
   // pow hashes alias their base's hash; deep-compare the bases
-  if (m_lhs_node.expr_lhs() == rhs.expr_lhs()) {
+  if (m_lhs_node.expr_lhs() == rhs.expr_lhs() &&
+      exponents_add(rhs.expr_lhs(), try_int_constant(m_lhs_node.expr_rhs()),
+                    try_int_constant(rhs.expr_rhs()))) {
     const auto rhs_expr{m_lhs_node.expr_rhs() + rhs.expr_rhs()};
-    return make_expression<tensor_pow>(m_lhs_node.expr_lhs(), rhs_expr);
+    return pow(m_lhs_node.expr_lhs(), rhs_expr);
   }
   return get_default();
 }
@@ -61,7 +80,8 @@ symbol_mul::expr_holder_t symbol_mul::dispatch(tensor const &rhs) {
 /// X * pow(X,expr) --> pow(X,expr+1)
 symbol_mul::expr_holder_t symbol_mul::dispatch(tensor_pow const &rhs) {
   // hash(pow(c*X,e))==hash(X) can alias; deep-compare the pow base
-  if (m_lhs == rhs.expr_lhs()) {
+  if (m_lhs == rhs.expr_lhs() &&
+      exponents_add(m_lhs, 1, try_int_constant(rhs.expr_rhs()))) {
     return pow(m_lhs, rhs.expr_rhs() + get_scalar_one());
   }
   return get_default();
@@ -78,7 +98,7 @@ n_ary_mul::expr_holder_t n_ary_mul::dispatch([[maybe_unused]] Expr const &rhs) {
   auto &mul{expr_mul.template get<tensor_mul>()};
   if (!m_lhs_node.data().empty() && m_lhs_node.data().back() == m_rhs) {
     auto last_element{m_lhs_node.data().back()};
-    mul.data().erase(mul.data().end() - 1);
+    mul.erase_factor(mul.data().size() - 1);
     return std::move(expr_mul) * (last_element * m_rhs);
   }
   mul.push_back(m_rhs);

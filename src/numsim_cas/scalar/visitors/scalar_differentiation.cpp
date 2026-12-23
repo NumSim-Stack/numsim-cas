@@ -10,7 +10,7 @@ namespace numsim::cas {
 
 void scalar_differentiation::operator()(
     scalar_named_expression const &visitable) {
-  scalar_differentiation d(m_arg);
+  scalar_differentiation d(m_variable);
   expr_holder_t result{d.apply(visitable.expr())};
   if (result.is_valid()) {
     m_result = make_expression<scalar_named_expression>("d" + visitable.name(),
@@ -28,7 +28,7 @@ void scalar_differentiation::operator()(scalar_mul const &visitable) {
     expr_holder_t expr_result_in = get_scalar_one();
     for (auto &expr_in : visitable.symbol_map() | std::views::values) {
       if (expr_out == expr_in) {
-        scalar_differentiation d(m_arg);
+        scalar_differentiation d(m_variable);
         expr_result_in *= d.apply(expr_in);
       } else {
         expr_result_in *= expr_in;
@@ -49,14 +49,14 @@ void scalar_differentiation::operator()(scalar_add const &visitable) {
   // Identity-init: see scalar_mul comment above.
   expr_holder_t expr_result = get_scalar_zero();
   for (auto &child : visitable.symbol_map() | std::views::values) {
-    scalar_differentiation d(m_arg);
+    scalar_differentiation d(m_variable);
     expr_result += d.apply(child);
   }
   m_result = std::move(expr_result);
 }
 
 void scalar_differentiation::operator()(scalar_negative const &visitable) {
-  scalar_differentiation d(m_arg);
+  scalar_differentiation d(m_variable);
   // d.apply() is always valid and -scalar_zero folds to scalar_zero, so
   // no zero special-case needed.
   m_result = -d.apply(visitable.expr());
@@ -135,6 +135,22 @@ void scalar_differentiation::operator()(scalar_exp const &visitable) {
   apply_inner_unary(visitable);
 }
 
+void scalar_differentiation::operator()(scalar_sinh const &visitable) {
+  m_result = cosh(visitable.expr());
+  apply_inner_unary(visitable);
+}
+
+void scalar_differentiation::operator()(scalar_cosh const &visitable) {
+  m_result = sinh(visitable.expr());
+  apply_inner_unary(visitable);
+}
+
+// tanh' = 1 / cosh^2: finite where 1 - tanh^2 would lose all digits.
+void scalar_differentiation::operator()(scalar_tanh const &visitable) {
+  m_result = pow(cosh(visitable.expr()), -2);
+  apply_inner_unary(visitable);
+}
+
 void scalar_differentiation::operator()(scalar_abs const &visitable) {
   if (is_positive(visitable.expr()) || is_nonnegative(visitable.expr())) {
     // |u| = u when u >= 0, so d|u|/dx = u'
@@ -163,14 +179,14 @@ void scalar_differentiation::operator()(scalar_log const &visitable) {
 // either side is fine in practice. The constitutive-modelling use
 // cases hit the boundary on a measure-zero set under time evolution.
 void scalar_differentiation::operator()(scalar_max const &v) {
-  scalar_differentiation inner_diff(m_arg);
+  scalar_differentiation inner_diff(m_variable);
   auto da = inner_diff.apply(v.expr_lhs());
   auto db = inner_diff.apply(v.expr_rhs());
   m_result = if_then_else(gt(v.expr_lhs(), v.expr_rhs()), std::move(da),
                           std::move(db));
 }
 void scalar_differentiation::operator()(scalar_min const &v) {
-  scalar_differentiation inner_diff(m_arg);
+  scalar_differentiation inner_diff(m_variable);
   auto da = inner_diff.apply(v.expr_lhs());
   auto db = inner_diff.apply(v.expr_rhs());
   m_result = if_then_else(lt(v.expr_lhs(), v.expr_rhs()), std::move(da),
@@ -192,7 +208,7 @@ void scalar_differentiation::operator()(scalar_min const &v) {
 // must be valid for every cond value, not just the one being seen
 // at this construction site.
 void scalar_differentiation::operator()(scalar_if_then_else const &v) {
-  scalar_differentiation inner_diff(m_arg);
+  scalar_differentiation inner_diff(m_variable);
   auto dt = inner_diff.apply(v.expr_then());
   auto de = inner_diff.apply(v.expr_else());
   m_result = if_then_else(v.expr_cond(), std::move(dt), std::move(de));

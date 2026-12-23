@@ -85,7 +85,8 @@ power            = primary , [ '^' , power ] ;                  (* right-recursi
 primary          = number | function_call | tensor_decl
                  | identifier | '(' , expression , ')' ;
 
-number           = digits , [ '.' , [ digits ] ] | '.' , digits ;
+number           = digits , [ '.' , [ digits ] ] , [ exponent ] ;
+exponent         = ('e' | 'E') , [ '+' | '-' ] , digits ;
 digits           = digit , { digit } ;
 identifier       = (alpha | '_') , { alnum | '_' } ;
 
@@ -104,7 +105,10 @@ inside identifiers or numbers. Comparison operators evaluate to scalar
 indicators (`1.0` / `0.0`), so `a < b < c` parses C-style as
 `(a < b) < c`, **not** as math-style `(a < b) AND (b < c)`. Number
 parsing uses `std::from_chars` and is locale-independent — `1.5` is
-always one-and-a-half, regardless of `LC_NUMERIC`.
+always one-and-a-half, regardless of `LC_NUMERIC`. An exponent may follow
+an integer or decimal mantissa (`1e5`, `2.5E3`, `3.e-2`); its digits are
+required, so `2e` and `2e+` are rejected. Literals containing a decimal
+point or exponent are parsed as doubles.
 
 ## Type System
 
@@ -118,19 +122,26 @@ Identifiers are typed lazily by the parser:
 
 ### Mixed-domain operator coercion
 
-The supported `tag_invoke` surface is hand-listed in the parser's
-`can_mul` / `can_div` predicates (see `src/numsim_cas/parser/actions.h`).
+The supported pairs are hand-listed in the parser's
+`op::add` / `op::sub` / `op::mul` / `op::div` / `op::pow` tables (see `src/numsim_cas/parser/actions.h`).
 The parser is intentionally narrower than the full library coercion
 surface — combinations needed for non-trivial mechanics expressions
 are in, the rest throw `type_mismatch_error`.
 
-`+` and `-` require **same-domain** operands:
+`+` and `-` take same-domain operands, and a scalar may be combined
+with a t2s on either side (`trace(C) - 3`, `1 - det(C)`). A scalar next
+to a tensor, or a t2s next to a tensor, is refused:
 
 | Operator | Left   | Right  | Result |
 |----------|--------|--------|--------|
 | `+` `-`  | scalar | scalar | scalar |
 | `+` `-`  | tensor | tensor | tensor |
 | `+` `-`  | t2s    | t2s    | t2s    |
+| `+` `-`  | t2s    | scalar | t2s    |
+| `+` `-`  | scalar | t2s    | t2s    |
+
+Every accepted pair gives the expression the C++ operators build for the
+same operands. Unary `-` works on all three domains.
 
 `*` allows scalar-coefficient flow into either tensor side and
 same-domain on t2s:
@@ -144,21 +155,32 @@ same-domain on t2s:
 | `*`      | t2s    | scalar | t2s    |
 | `*`      | t2s    | t2s    | t2s    |
 
-`/` is even narrower — scalar denominators only, plus same-domain
-on t2s:
+`/` is narrower — scalar denominators, plus a t2s denominator under a
+scalar or t2s numerator:
 
 | Operator | Left   | Right  | Result |
 |----------|--------|--------|--------|
 | `/`      | scalar | scalar | scalar |
 | `/`      | tensor | scalar | tensor |
 | `/`      | t2s    | scalar | t2s    |
+| `/`      | scalar | t2s    | t2s    |
 | `/`      | t2s    | t2s    | t2s    |
+
+`^` takes a scalar or t2s base; a scalar base takes only a scalar
+exponent. Tensor bases and tensor exponents are refused:
+
+| Operator | Base   | Exponent | Result |
+|----------|--------|----------|--------|
+| `^`      | scalar | scalar   | scalar |
+| `^`      | t2s    | scalar   | t2s    |
+| `^`      | t2s    | t2s      | t2s    |
 
 Notable exclusions: `tensor * tensor` (use `inner_product` /
 `dot_product` explicitly), `tensor * t2s` / `t2s * tensor` (no
-auto-coercion in either direction), `tensor / t2s`. The plan
-originally listed broader coverage; the implementation narrowed
-to what `tag_invoke` overloads exist in the codebase today.
+auto-coercion in either direction), `tensor / t2s`, `scalar / tensor` and
+`tensor ^ scalar`. The library has operators for some of these pairs; the
+parser refuses them deliberately and accepts only the pairs in the tables
+above.
 
 ## Function Registry
 
@@ -169,10 +191,11 @@ Functions are dispatched through a static table in
 |-------|-----------|-----------|
 | Scalar unary | `sin` `cos` `tan` `asin` `acos` `atan` `sinh` `cosh` `tanh` `asinh` `acosh` `atanh` `exp` `log` `log10` `sqrt` `abs` `sign` `macauley_plus` `macauley_minus` `heaviside` | scalar → scalar |
 | Scalar binary | `pow` `lt` `le` `gt` `ge` `eq` `ne` `max` `min` `smoothed_macauley` | (scalar, scalar) → scalar |
+| Power of t2s | `pow` | (t2s, scalar) or (t2s, t2s) → t2s; `a^b` accepts the same pairs |
 | Scalar ternary | `if_then_else` | (scalar, scalar, scalar) → scalar |
 | Tensor → tensor | `trans` `inv` `sym` `dev` `vol` `skew` | tensor → tensor |
 | Tensor → tensor (binary) | `otimes` (alias: `outer_product`) | (tensor, tensor) → tensor |
-| Tensor → t2s | `trace` `det` `norm` `dot` | tensor → t2s |
+| Tensor → t2s | `trace` (alias: `tr`, the printed form) `det` `norm` `dot` | tensor → t2s |
 | Tensor constants | `zero_tensor(dim, rank)` `identity_tensor(dim, rank)` | (scalar, scalar) → tensor |
 | Tensor constants | `levi_civita(dim)` | (scalar) → tensor (rank == dim) |
 | Index permutation | `permute_indices(A, [i…])` | (tensor, `[i…]`) → tensor |
@@ -219,7 +242,7 @@ All ten parse against the current registry:
 | # | Input | Domain | Notes |
 |---|-------|--------|-------|
 | 1 | `42` | scalar | integer literal (past int64 only if exactly a double) |
-| 2 | `3.14` | scalar | decimal literal, optional exponent (`1.5e3`; locale-independent) |
+| 2 | `3.14` | scalar | decimal literal (locale-independent; exponent notation such as `1.5e3` is also supported) |
 | 3 | `sin(x)^2 + cos(x)^2` | scalar | implicit scalar `x`; differentiates to 0 |
 | 4 | `a*x^2 + b*x + c` | scalar | four implicit scalars |
 | 5 | `2 ^ 3 ^ 2` | scalar | right-assoc → 512, not 64 |
@@ -252,10 +275,10 @@ which itself inherits from `cas_error`. Each carries `position()`,
 
 | Subclass | When fired | Extra fields |
 |----------|-----------|--------------|
-| `lexical_error` | malformed literal: `[0, …]` (1-based index), bracket-list overflow | — |
+| `lexical_error` | malformed literal: `[0, …]` (1-based index), bracket-list overflow, integer or decimal literal out of range | — |
 | `syntax_error` | unexpected token, missing `)` / `}` / `]`, premature EOF, zero rank/dim in tensor decl, duplicate `rank=` / `dim=` keyword, PEGTL `must<>` failure | — |
 | `unknown_function_error` | identifier in call position not in the registry | `name()` |
-| `arity_error` | function called with wrong number of arguments | `function()`, `expected_arity()`, `actual_arity()` |
+| `arity_error` | function called with wrong number of arguments | `function()`, `expected_arity()` (smallest), `expected_arities()` (all registered), `actual_arity()` |
 | `type_mismatch_error` | wrong domain for an operator or function argument (e.g. `sin(A{…})`) | — |
 | `redeclaration_error` | tensor re-declared with mismatched `(rank, dim)` | — |
 | `type_collision_error` | identifier used as both scalar and tensor in either order | — |

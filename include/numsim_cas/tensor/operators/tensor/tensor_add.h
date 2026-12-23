@@ -3,6 +3,7 @@
 
 #include <numsim_cas/core/n_ary_tree.h>
 #include <numsim_cas/tensor/tensor_expression.h>
+#include <optional>
 
 namespace numsim::cas {
 
@@ -19,20 +20,29 @@ public:
   }
   tensor_add(tensor_add &&add) noexcept
       : base(static_cast<base &&>(add), add.dim(), add.rank()) {
-    this->m_tensor_space = std::move(add.m_tensor_space);
+    this->m_tensor_space = detail::take_unless_operand(add, add.m_tensor_space);
   }
   ~tensor_add() override = default;
   const tensor_add &operator=(tensor_add &&) = delete;
 
-  /// Override push_back to maintain a running space join.
+  /// Override push_back to maintain a running space join. Inserting resets
+  /// derived facts, so the join is carried over from before the insert.
   inline void push_back(expr_holder_t const &expr) {
-    join_child_space(expr.get());
+    auto const next = joined_with(expr.get());
     base::push_back(expr);
+    restore_space(next);
   }
 
   inline void push_back(expr_holder_t &&expr) {
-    join_child_space(expr.get());
+    auto const next = joined_with(expr.get());
     base::push_back(std::move(expr));
+    restore_space(next);
+  }
+
+  /// Removing a term can only tighten the join, so rebuild it from the rest.
+  template <typename Key> void erase_term(Key const &key) {
+    base::erase_term(key);
+    recompute_space();
   }
 
   /// Recompute the space join from the current children (for merge-based
@@ -52,6 +62,21 @@ public:
   }
 
 private:
+  std::optional<tensor_space>
+  joined_with(tensor_expression const &child) const {
+    auto const &child_sp = child.space();
+    if (this->size() == 0)
+      return child_sp;
+    if (this->space() && child_sp)
+      return join_tensor_space(*this->space(), *child_sp);
+    return std::nullopt;
+  }
+  void restore_space(std::optional<tensor_space> const &next) {
+    if (next)
+      this->set_space(*next);
+    else
+      this->clear_space();
+  }
   void join_child_space(tensor_expression const &child) {
     auto const &child_sp = child.space();
     if (this->size() == 0) {

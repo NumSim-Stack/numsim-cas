@@ -5,6 +5,7 @@
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/scalar_number.h>
 #include <numsim_cas/core/simplifier/simplifier_common.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <ranges>
 #include <set>
 
@@ -73,6 +74,21 @@ public:
 
   template <typename Expr> expr_holder_t dispatch(Expr const &) {
     return get_default();
+  }
+
+  // x - (c + y + z) --> (-c - y - z) + x: the sum's terms flip into a flat
+  // sum, and x then collects with a like term there as in any sum
+  expr_holder_t dispatch(typename Traits::add_type const &rhs) {
+    using add_type = typename Traits::add_type;
+    auto negated{make_expression<add_type>()};
+    auto &add{negated.template get<add_type>()};
+    if (rhs.coeff().is_valid()) {
+      add.set_coeff(-rhs.coeff());
+    }
+    for (auto const &child : rhs.symbol_map() | std::views::values) {
+      insert_signed<Traits>(add, -child);
+    }
+    return finalize_add<Traits>(std::move(negated)) + m_lhs;
   }
 
   // expr - 0 --> expr
@@ -167,12 +183,20 @@ public:
                          typename Traits::add_type const &rhs) {
     auto add_expr{make_expression<typename Traits::add_type>()};
     auto &add{add_expr.template get<typename Traits::add_type>()};
-    if (rhs.coeff().is_valid()) {
-      auto coeff = base::m_lhs - rhs.coeff();
-      if (!is_same<typename Traits::zero_type>(coeff))
-        add.set_coeff(std::move(coeff));
+    // A symbolic lhs absorbs the coefficient and becomes a child; the
+    // coefficient of the result stays a number.
+    if (Traits::try_numeric(base::m_lhs)) {
+      if (rhs.coeff().is_valid()) {
+        auto coeff = base::m_lhs - rhs.coeff();
+        if (!is_zero_number<Traits>(coeff))
+          add.set_coeff(std::move(coeff));
+      } else {
+        add.set_coeff(base::m_lhs);
+      }
     } else {
-      add.set_coeff(base::m_lhs);
+      auto lhs_child =
+          rhs.coeff().is_valid() ? base::m_lhs - rhs.coeff() : base::m_lhs;
+      insert_signed<Traits>(add, std::move(lhs_child));
     }
     for (auto &child : rhs.symbol_map() | std::views::values) {
       insert_signed<Traits>(add, -child);
@@ -221,6 +245,12 @@ public:
     return base::get_default();
   }
 
+  // (coeff + terms) - (-expr) --> (coeff + terms) + expr; a negative
+  // constant is a negation node too
+  expr_holder_t dispatch(typename Traits::negative_type const &rhs) {
+    return base::m_lhs + rhs.expr();
+  }
+
   // (coeff + terms) - 1
   expr_holder_t dispatch([[maybe_unused]] typename Traits::one_type const &) {
     return fold_constant_into_add_coeff<Traits>(
@@ -256,7 +286,7 @@ public:
     auto &add{expr.template get<typename Traits::add_type>()};
     if (lhs.coeff().is_valid() && rhs.coeff().is_valid()) {
       auto coeff = lhs.coeff() - rhs.coeff();
-      if (!is_same<typename Traits::zero_type>(coeff))
+      if (!is_zero_number<Traits>(coeff))
         add.set_coeff(std::move(coeff));
     } else if (lhs.coeff().is_valid()) {
       add.set_coeff(lhs.coeff());
@@ -269,7 +299,7 @@ public:
       if (pos != rhs.symbol_map().end()) {
         used_expr.insert(pos->second);
         auto combined = child - pos->second;
-        if (!is_same<typename Traits::zero_type>(combined))
+        if (!is_zero_number<Traits>(combined))
           insert_signed<Traits>(add, std::move(combined));
       } else {
         insert_signed<Traits>(add, child);
@@ -299,8 +329,8 @@ public:
     auto pos{add.symbol_map().find(base::m_rhs)};
     if (pos != add.symbol_map().end()) {
       auto combined{pos->second - base::m_rhs};
-      add.symbol_map().erase(pos);
-      if (!is_same<typename Traits::zero_type>(combined))
+      add.erase_term(pos);
+      if (!is_zero_number<Traits>(combined))
         insert_signed<Traits>(add, std::move(combined));
       return finalize_add<Traits>(std::move(expr_add));
     }
@@ -337,25 +367,18 @@ public:
   template <typename SymbolType = typename Traits::symbol_type>
   requires(!std::is_void_v<SymbolType>)
   expr_holder_t dispatch(SymbolType const &) {
-    if (lhs.symbol_map().size() == 1) {
-      // deep-compare: a map find would alias e.g. child x+2 against x
-      if (lhs.symbol_map().begin()->second == base::m_rhs) {
-        // an invalid mul coefficient means 1, not 0 (round-2 review:
-        // ((x*y)*pow(x,-1)) - y evaluated to -3 via the 0 default)
-        const auto value{get_coefficient<Traits>(lhs, 1) - 1};
-        if (value == 0) {
-          return Traits::zero();
-        }
-
-        if (value == 1) {
-          return base::m_rhs;
-        }
-
-        return Traits::make_constant(value) * base::m_rhs;
-      }
+    if (auto merged = merge_single_child(); merged.is_valid()) {
+      return merged;
     }
-
     return get_default();
+  }
+
+  // 2*(x+y) - (x+y) --> x+y: a like term of the whole sum is not split
+  expr_holder_t dispatch(typename Traits::add_type const &rhs) {
+    if (auto merged = merge_single_child(); merged.is_valid()) {
+      return merged;
+    }
+    return base::dispatch(rhs);
   }
 
   /// c1*expr - c2*expr --> (c1-c2)*expr
@@ -388,6 +411,25 @@ public:
   }
 
 private:
+  // c*e - e --> (c-1)*e, else an invalid holder
+  expr_holder_t merge_single_child() {
+    // deep-compare: a map find would alias e.g. child x+2 against x
+    if (lhs.symbol_map().size() != 1 ||
+        !(lhs.symbol_map().begin()->second == base::m_rhs)) {
+      return expr_holder_t{};
+    }
+    // an invalid mul coefficient means 1, not 0 (round-2 review:
+    // ((x*y)*pow(x,-1)) - y evaluated to -3 via the 0 default)
+    const auto value{get_coefficient<Traits>(lhs, 1) - 1};
+    if (value == 0) {
+      return Traits::zero();
+    }
+    if (value == 1) {
+      return base::m_rhs;
+    }
+    return Traits::make_constant(value) * base::m_rhs;
+  }
+
   using base::m_lhs;
   using base::m_rhs;
   typename Traits::mul_type const &lhs;
@@ -480,6 +522,12 @@ public:
       return Traits::make_constant(value);
     }
     return get_default();
+  }
+
+  // 1 - (coeff + x): the rule every other constant already has
+  expr_holder_t dispatch(typename Traits::add_type const &rhs) {
+    return constant_sub_dispatch<Traits>(base::m_lhs, base::m_rhs)
+        .dispatch(rhs);
   }
 };
 

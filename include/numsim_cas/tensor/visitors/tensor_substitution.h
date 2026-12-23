@@ -1,8 +1,13 @@
 #ifndef TENSOR_SUBSTITUTION_H
 #define TENSOR_SUBSTITUTION_H
 
+#include <optional>
+
+#include <numsim_cas/core/structural_match.h>
 #include <numsim_cas/core/substitute.h>
 #include <numsim_cas/scalar/visitors/scalar_substitution.h>
+#include <numsim_cas/substitution_guard.h>
+#include <numsim_cas/tensor/tensor_domain_traits.h>
 #include <numsim_cas/tensor/visitors/tensor_rebuild_visitor.h>
 
 namespace numsim::cas {
@@ -11,53 +16,64 @@ namespace numsim::cas {
 template <class TargetBase>
 expression_holder<tensor_expression>
 tag_invoke(detail::substitute_fn, std::type_identity<tensor_expression>,
-           std::type_identity<TargetBase>,
-           expression_holder<tensor_expression> const &,
-           expression_holder<TargetBase> const &,
-           expression_holder<TargetBase> const &);
+           substitution_context<TargetBase> &,
+           expression_holder<tensor_expression> const &);
 
 template <typename TargetBase>
 class tensor_substitution final : public tensor_rebuild_visitor {
 public:
   using target_holder_t = expression_holder<TargetBase>;
+  using context_t = substitution_context<TargetBase>;
 
+  // A pass of its own with the structural strategies.
   tensor_substitution(target_holder_t const &old_val,
                       target_holder_t const &new_val)
-      : m_old(old_val), m_new(new_val) {}
+      : m_own(std::in_place, old_val, new_val,
+              structural_match<domain_traits<TargetBase>>()),
+        m_ctx(&*m_own) {}
+
+  explicit tensor_substitution(context_t &ctx) : m_ctx(&ctx) {}
+
+  tensor_substitution(tensor_substitution const &) = delete;
+  tensor_substitution &operator=(tensor_substitution const &) = delete;
 
   tensor_holder_t apply(tensor_holder_t const &expr) override {
     if constexpr (std::is_same_v<TargetBase, tensor_expression>) {
-      if (expr.is_valid() && expr == m_old)
-        return m_new;
+      if (expr.is_valid()) {
+        if (auto replaced =
+                m_ctx->replace(expr, [this](tensor_holder_t const &rest) {
+                  return apply(rest);
+                }))
+          return std::move(*replaced);
+      }
     }
     return tensor_rebuild_visitor::apply(expr);
   }
 
   scalar_holder_t apply_scalar(scalar_holder_t const &expr) override {
     if constexpr (std::is_same_v<TargetBase, scalar_expression>) {
-      return substitute(expr, m_old, m_new);
+      return substitute(std::type_identity<scalar_expression>{}, *m_ctx, expr);
     } else {
       return expr;
     }
   }
 
   t2s_holder_t apply_t2s(t2s_holder_t const &expr) override {
-    return substitute(expr, m_old, m_new);
+    return substitute(std::type_identity<tensor_to_scalar_expression>{}, *m_ctx,
+                      expr);
   }
 
 private:
-  target_holder_t m_old;
-  target_holder_t m_new;
+  std::optional<context_t> m_own;
+  context_t *m_ctx;
 };
 
 template <class TargetBase>
 inline expression_holder<tensor_expression>
 tag_invoke(detail::substitute_fn, std::type_identity<tensor_expression>,
-           std::type_identity<TargetBase>,
-           expression_holder<tensor_expression> const &expr,
-           expression_holder<TargetBase> const &old_val,
-           expression_holder<TargetBase> const &new_val) {
-  tensor_substitution<TargetBase> visitor(old_val, new_val);
+           substitution_context<TargetBase> &ctx,
+           expression_holder<tensor_expression> const &expr) {
+  tensor_substitution<TargetBase> visitor(ctx);
   return visitor.apply(expr);
 }
 

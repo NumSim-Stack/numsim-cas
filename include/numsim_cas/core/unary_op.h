@@ -29,11 +29,15 @@ public:
             std::enable_if_t<std::is_constructible_v<expr_holder_t, Expr &&>,
                              int> = 0>
   explicit unary_op(Expr &&expr, Args &&...args)
-      : base_t(std::forward<Args>(args)...), m_expr(std::forward<Expr>(expr)) {}
+      : base_t(std::forward<Args>(args)...), m_expr(std::forward<Expr>(expr)) {
+    detail::mark_operand(m_expr);
+  }
 
   unary_op() = default;
   unary_op(unary_op const &) = default;
-  unary_op(unary_op &&) noexcept = default;
+  unary_op(unary_op &&data) noexcept
+      : base_t(static_cast<base_t &&>(data)),
+        m_expr(detail::take_unless_operand(data, data.m_expr)) {}
 
   unary_op &operator=(unary_op const &) = delete;
   unary_op &operator=(unary_op &&) noexcept = default;
@@ -43,9 +47,29 @@ public:
    */
   ~unary_op() override = default;
 
-  [[nodiscard]] constexpr expr_holder_t &expr() noexcept { return m_expr; }
+  [[nodiscard]] constexpr expr_holder_t const &expr() noexcept {
+    return m_expr;
+  }
   [[nodiscard]] constexpr expr_holder_t const &expr() const noexcept {
     return m_expr;
+  }
+
+  template <typename Operand> void set_expr(Operand &&operand) {
+    this->begin_edit();
+    expr_holder_t replacement(std::forward<Operand>(operand));
+    if constexpr (requires {
+                    replacement.get().dim();
+                    replacement.get().rank();
+                  }) {
+      if (m_expr.is_valid() && replacement.is_valid() &&
+          (m_expr.get().dim() != replacement.get().dim() ||
+           m_expr.get().rank() != replacement.get().rank()))
+        throw invalid_expression_error(
+            "replacement tensor operand must keep its dimension and rank");
+    }
+    m_expr = std::move(replacement);
+    detail::mark_operand(m_expr);
+    this->end_edit();
   }
 
 protected:
@@ -55,6 +79,14 @@ protected:
     if (m_expr.is_valid()) {
       hash_combine(this->m_hash_value, m_expr.get().hash_value());
     }
+  }
+
+  [[nodiscard]] std::size_t compute_value_hash() const override {
+    std::size_t seed = this->hash_value();
+    if (m_expr.is_valid()) {
+      hash_combine(seed, m_expr.get().value_hash());
+    }
+    return seed;
   }
 
   expr_holder_t m_expr;
@@ -94,6 +126,18 @@ template <typename BaseLHS, typename ExprBaseLHS, typename BaseRHS,
 bool operator!=(unary_op<BaseLHS, ExprBaseLHS> const &lhs,
                 unary_op<BaseRHS, ExprBaseRHS> const &rhs) {
   return !(lhs == rhs);
+}
+
+// like_term_of of a negation node: -(u) is a like term of -(v) when u is one
+// of v, so -(2*x) and -(3*x) meet in a sum.
+template <typename Negation>
+[[nodiscard]] bool negation_like_term_of(Negation const &self,
+                                         expression const &rhs) {
+  if (self.hash_value() != rhs.hash_value())
+    return false;
+  auto const *other = dynamic_cast<Negation const *>(&rhs);
+  return other != nullptr &&
+         self.expr().get().like_term_of(other->expr().get());
 }
 
 } // namespace numsim::cas

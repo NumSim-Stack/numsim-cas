@@ -27,7 +27,7 @@ namespace {
 // derivative.
 inline expression_holder<tensor_to_scalar_expression>
 wrap_scalar(expression_holder<scalar_expression> s) {
-  return make_expression<tensor_to_scalar_scalar_wrapper>(std::move(s));
+  return domain_traits<tensor_to_scalar_expression>::from_scalar(std::move(s));
 }
 
 } // namespace
@@ -366,7 +366,7 @@ expression_holder<tensor_to_scalar_expression>
 tag_invoke(detail::diff_fn, std::type_identity<tensor_to_scalar_expression>,
            std::type_identity<scalar_expression>,
            expression_holder<tensor_to_scalar_expression> const &expr,
-           expression_holder<scalar_expression> const &arg) {
+           differentiation_variable<scalar_expression> const &arg) {
   tensor_to_scalar_differentiation_wrt_scalar d(arg);
   return d.apply(expr);
 }

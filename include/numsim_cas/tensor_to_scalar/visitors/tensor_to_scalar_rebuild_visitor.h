@@ -3,6 +3,7 @@
 
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/operators.h>
+#include <numsim_cas/core/recursion_depth.h>
 #include <numsim_cas/eigen_decomposition.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_definitions.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_functions.h>
@@ -22,7 +23,12 @@ public:
   ~tensor_to_scalar_rebuild_visitor() override = default;
 
   virtual t2s_holder_t apply(t2s_holder_t const &expr) {
+    // Only the outermost call is an entry point; a nested one may be handed
+    // an unset optional child, which passes through.
+    if (m_depth.outermost())
+      require_valid("tensor_to_scalar_rebuild_visitor::apply", expr);
     if (expr.is_valid()) {
+      auto const nested = m_depth.enter();
       m_current = expr;
       expr.get<tensor_to_scalar_visitable_t>().accept(*this);
       return std::move(m_result);
@@ -72,7 +78,7 @@ public:
 
   // Unary scalar -> t2s (cross-domain!)
   void operator()(tensor_to_scalar_scalar_wrapper const &v) override {
-    m_result = make_expression<tensor_to_scalar_scalar_wrapper>(
+    m_result = domain_traits<tensor_to_scalar_expression>::from_scalar(
         apply_scalar(v.expr()));
   }
 
@@ -136,6 +142,9 @@ public:
 protected:
   t2s_holder_t m_current;
   t2s_holder_t m_result;
+
+private:
+  detail::recursion_depth m_depth;
 };
 
 } // namespace numsim::cas

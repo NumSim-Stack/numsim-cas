@@ -4,6 +4,13 @@
 
 namespace numsim::cas {
 
+expression::hash_type expression::value_hash() const {
+  if (!m_value_hash) {
+    m_value_hash = compute_value_hash();
+  }
+  return m_value_hash;
+}
+
 expression::hash_type const &expression::hash_value() const {
   if (!m_hash_value) {
     update_hash_value();

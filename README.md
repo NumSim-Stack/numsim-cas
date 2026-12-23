@@ -66,10 +66,11 @@ int main() {
     std::cout << to_string(vol(A) + dev(A)) << "\n";    // sym(A)
     std::cout << to_string(sym(A) + skew(A)) << "\n";   // A
 
-    // Tensor space assumptions
-    assume_symmetric(A);
-    std::cout << to_string(sym(A)) << "\n";  // A (simplified)
-    std::cout << to_string(skew(A)) << "\n"; // 0
+    // Tensor space assumptions: declare them when creating the symbol,
+    // before it is used in an expression
+    auto [S] = make_tensor_variable(std::tuple{"S", 3, 2}, Symmetric{});
+    std::cout << to_string(sym(S)) << "\n";  // S (simplified)
+    std::cout << to_string(skew(S)) << "\n"; // 0
 
     // Inner products and contractions
     using seq = sequence;
@@ -81,7 +82,7 @@ int main() {
 
 ## Building
 
-Requires a C++23 compiler (GCC 14+, Clang 18+).
+Requires a C++23 compiler (GCC 14+, Clang 18+) and CMake 3.25+.
 
 ```bash
 cmake -B build -DCMAKE_BUILD_TYPE=Release
@@ -100,19 +101,26 @@ ctest --test-dir build
 
 ### Dependencies
 
-- [tmech](https://github.com/petlenz/tmech) -- fetched automatically via CMake FetchContent
-- [GoogleTest](https://github.com/google/googletest) -- fetched automatically for tests
+- [numsim-cmake](https://github.com/NumSim-Stack/numsim-cmake) -- shared CMake modules; a
+  sibling checkout `../numsim-cmake` is used when present, otherwise the pinned tag is fetched
+- [tmech](https://github.com/petlenz/tmech) -- the pinned commit, fetched automatically (an
+  installed tmech or a sibling checkout is never used for the build)
+- [GoogleTest](https://github.com/google/googletest) -- fetched automatically for tests (an installed
+  copy, 1.11 or newer, with `-DNUMSIM_USE_INSTALLED_GTEST=ON`)
+
+Without `CMAKE_BUILD_TYPE` a top-level build is `Release`.
 
 ### Consuming an installed package
 
-The build always uses the pinned tmech (`GIT_TAG d03f2c2`), but an installed
-`find_package(NumSim_CAS)` resolves tmech via `find_dependency(tmech)` from the
-consumer's environment. tmech carries no version, so this cannot be enforced:
-**you must provide tmech at commit `d03f2c2` or newer** -- an older tmech
-satisfies the dependency but silently reintroduces the rank-4 `tmech::inv` NaN
-bug (#283/#248). Packaging is supported for the default (parser-off) build;
-enabling `NUMSIM_CAS_BUILD_PARSER` additionally requires a findable
-`taocpp::pegtl`.
+The build uses tmech v1.3.0. An installed `find_package(NumSim_CAS)` resolves
+tmech via `find_dependency(tmech 1.3)` from the consumer's environment, so it
+needs **tmech 1.3.0 or a newer 1.x release**, the first with the shared spectral
+APIs (`decompose_ascending`, `isotropic_scalar_derivative`, and
+`confluent_divided_difference`). An older tmech is rejected at configure time;
+it would also lack the rank-4 inverse fix (#283/#248).
+See [the spectral runtime migration notes](docs/spectral-runtime.md).
+Packaging supports the default parser-off build; enabling
+`NUMSIM_CAS_BUILD_PARSER` additionally requires a findable `taocpp::pegtl`.
 
 ## Architecture
 

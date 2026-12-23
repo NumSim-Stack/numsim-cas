@@ -2,6 +2,7 @@
 #define TERNARY_OP_H
 
 #include <numsim_cas/core/core_fwd.h>
+#include <numsim_cas/core/expression_holder.h>
 #include <numsim_cas/core/hash_functions.h>
 #include <numsim_cas/numsim_cas_type_traits.h>
 #include <numsim_cas/update_hash.h>
@@ -35,11 +36,17 @@ public:
              Args &&...args)
       : base(std::forward<Args>(args)...), m_cond(std::forward<ExprC>(cond)),
         m_then(std::forward<ExprT>(then_branch)),
-        m_else(std::forward<ExprE>(else_branch)) {}
+        m_else(std::forward<ExprE>(else_branch)) {
+    detail::mark_operand(m_cond);
+    detail::mark_operand(m_then);
+    detail::mark_operand(m_else);
+  }
 
   ternary_op(ternary_op &&data) noexcept
-      : base(std::forward<base_expr>(data)), m_cond(std::move(data.m_cond)),
-        m_then(std::move(data.m_then)), m_else(std::move(data.m_else)) {}
+      : base(std::forward<base_expr>(data)),
+        m_cond(detail::take_unless_operand(data, data.m_cond)),
+        m_then(detail::take_unless_operand(data, data.m_then)),
+        m_else(detail::take_unless_operand(data, data.m_else)) {}
 
   ternary_op(ternary_op const &data)
       : base(static_cast<base_expr const &>(data)), m_cond(data.m_cond),
@@ -53,9 +60,43 @@ public:
   [[nodiscard]] inline auto const &expr_cond() const noexcept { return m_cond; }
   [[nodiscard]] inline auto const &expr_then() const noexcept { return m_then; }
   [[nodiscard]] inline auto const &expr_else() const noexcept { return m_else; }
-  [[nodiscard]] inline auto &expr_cond() noexcept { return m_cond; }
-  [[nodiscard]] inline auto &expr_then() noexcept { return m_then; }
-  [[nodiscard]] inline auto &expr_else() noexcept { return m_else; }
+  [[nodiscard]] inline auto const &expr_cond() noexcept { return m_cond; }
+  [[nodiscard]] inline auto const &expr_then() noexcept { return m_then; }
+  [[nodiscard]] inline auto const &expr_else() noexcept { return m_else; }
+
+  template <typename Operand> void set_expr_cond(Operand &&operand) {
+    this->begin_edit();
+    m_cond = std::forward<Operand>(operand);
+    detail::mark_operand(m_cond);
+    this->end_edit();
+  }
+  template <typename Operand> void set_expr_then(Operand &&operand) {
+    this->begin_edit();
+    m_then = std::forward<Operand>(operand);
+    detail::mark_operand(m_then);
+    this->end_edit();
+  }
+  template <typename Operand> void set_expr_else(Operand &&operand) {
+    this->begin_edit();
+    m_else = std::forward<Operand>(operand);
+    detail::mark_operand(m_else);
+    this->end_edit();
+  }
+
+  // Without these the derived-type comparison in visitable_impl resolves back
+  // to expression::operator==/< and recurses until the stack overflows.
+  template <typename B, typename C, typename T, typename E>
+  friend bool operator<(ternary_op<B, C, T, E> const &lhs,
+                        ternary_op<B, C, T, E> const &rhs);
+  template <typename B, typename C, typename T, typename E>
+  friend bool operator>(ternary_op<B, C, T, E> const &lhs,
+                        ternary_op<B, C, T, E> const &rhs);
+  template <typename B, typename C, typename T, typename E>
+  friend bool operator==(ternary_op<B, C, T, E> const &lhs,
+                         ternary_op<B, C, T, E> const &rhs);
+  template <typename B, typename C, typename T, typename E>
+  friend bool operator!=(ternary_op<B, C, T, E> const &lhs,
+                         ternary_op<B, C, T, E> const &rhs);
 
 protected:
   void update_hash_value() const override {
@@ -63,10 +104,55 @@ protected:
         update_hash<ternary_op<ThisBase, BaseCond, BaseThen, BaseElse>>()(
             *this);
   }
+
+  [[nodiscard]] std::size_t compute_value_hash() const override {
+    std::size_t seed = this->hash_value();
+    hash_combine(seed, m_cond.get().value_hash());
+    hash_combine(seed, m_then.get().value_hash());
+    hash_combine(seed, m_else.get().value_hash());
+    return seed;
+  }
   expression_holder<BaseCond> m_cond;
   expression_holder<BaseThen> m_then;
   expression_holder<BaseElse> m_else;
 };
+
+template <typename BaseT, typename BaseCond, typename BaseThen,
+          typename BaseElse>
+bool operator<(ternary_op<BaseT, BaseCond, BaseThen, BaseElse> const &lhs,
+               ternary_op<BaseT, BaseCond, BaseThen, BaseElse> const &rhs) {
+  if (lhs.hash_value() != rhs.hash_value())
+    return lhs.hash_value() < rhs.hash_value();
+  if (lhs.id() != rhs.id())
+    return lhs.id() < rhs.id();
+  if (lhs.m_cond != rhs.m_cond)
+    return lhs.m_cond < rhs.m_cond;
+  if (lhs.m_then != rhs.m_then)
+    return lhs.m_then < rhs.m_then;
+  return lhs.m_else < rhs.m_else;
+}
+
+template <typename BaseT, typename BaseCond, typename BaseThen,
+          typename BaseElse>
+bool operator>(ternary_op<BaseT, BaseCond, BaseThen, BaseElse> const &lhs,
+               ternary_op<BaseT, BaseCond, BaseThen, BaseElse> const &rhs) {
+  return rhs < lhs;
+}
+
+template <typename BaseT, typename BaseCond, typename BaseThen,
+          typename BaseElse>
+bool operator==(ternary_op<BaseT, BaseCond, BaseThen, BaseElse> const &lhs,
+                ternary_op<BaseT, BaseCond, BaseThen, BaseElse> const &rhs) {
+  return lhs.m_cond == rhs.m_cond && lhs.m_then == rhs.m_then &&
+         lhs.m_else == rhs.m_else;
+}
+
+template <typename BaseT, typename BaseCond, typename BaseThen,
+          typename BaseElse>
+bool operator!=(ternary_op<BaseT, BaseCond, BaseThen, BaseElse> const &lhs,
+                ternary_op<BaseT, BaseCond, BaseThen, BaseElse> const &rhs) {
+  return !(lhs == rhs);
+}
 
 template <typename... Args>
 struct update_hash<numsim::cas::ternary_op<Args...>> {

@@ -337,16 +337,28 @@ from the underlying scalar/tensor operands:
   Symbol stays a Symbol from the assumption-system's perspective.
 - The variadic `assumption()` API on `expression_holder<tensor_to_scalar_expression>`
   unwraps to the inner scalar holder and dispatches to its `apply_assumption`
-  overload — supported scalar tags work transparently:
+  overload — supported scalar tags work transparently. Wrapping uses `x`,
+  so its facts are declared first; through the wrapper a held fact is a
+  no-op and a new one throws:
 
   ```cpp
-  auto [x] = make_scalar_variable("x");
+  auto [x] = make_scalar_variable("x", positive{}, integer{});
   auto wrapped = make_expression<tensor_to_scalar_scalar_wrapper>(x);
-  wrapped.assumption(positive{}, integer{});   // lands on inner x
-  EXPECT_TRUE(is_positive(x));                 // observable via x
+  wrapped.assumption(positive{});              // no-op: x holds it
+  wrapped.assumption(even{});                  // throws: x is in use
   ```
 
   See `docs/sympy-assumption-redesign.md` step 5 for the dispatch design.
+
+The inner symbol follows the [monotone assumption contract](assumptions.md):
+its facts can grow but cannot be withdrawn. The wrapper's own cache contains
+derived information; editing that cache does not remove the inner symbol's
+assertions.
+
+`positivity::read(expr)` returns a snapshot of sign facts and re-reads the
+sources of scalar wrappers and determinants. It therefore sees PD/PSD facts
+added to a determinant's tensor after construction. General t2s products and
+powers still use eager sign propagation and can miss later additions.
 
 ### Closed-form constants
 

@@ -1,6 +1,7 @@
 #ifndef SYMBOL_BASE_H
 #define SYMBOL_BASE_H
 
+#include <numsim_cas/core/expression_holder.h>
 #include <numsim_cas/core/hash_functions.h>
 
 namespace numsim::cas {
@@ -15,11 +16,15 @@ public:
   symbol_base(symbol_base const &) noexcept = delete;
   symbol_base(symbol_base &&data) noexcept
       : base_t(std::move(static_cast<base_t &&>(data))),
-        m_name(std::move(data.m_name)) {}
+        m_name(detail::take_unless_operand(data, data.m_name)) {
+    protect_symbol_facts();
+  }
 
   template <typename... Args>
   explicit symbol_base(std::string const &name, Args &&...args)
-      : base_t(std::forward<Args>(args)...), m_name(name) {}
+      : base_t(std::forward<Args>(args)...), m_name(name) {
+    protect_symbol_facts();
+  }
 
   ~symbol_base() override {}
 
@@ -44,6 +49,13 @@ public:
   // assumption_manager<expr_type> m_assumptions;
   // assumption<std::any> m_assumptions;
 
+private:
+  void protect_symbol_facts() noexcept {
+    this->assumptions().attach_to_symbol(this->seal());
+    if constexpr (requires { this->tensor_algebra_assumptions(); })
+      this->tensor_algebra_assumptions().attach_to_symbol(this->seal());
+  }
+
 protected:
   void update_hash_value() const override {
     this->m_hash_value = 0;
@@ -59,6 +71,7 @@ bool operator<(symbol_base<BaseExprT> const &lhs,
   if (lhs.hash_value() != rhs.hash_value())
     return lhs.hash_value() < rhs.hash_value();
   // The hash covers only the name, so colliding names need a real tiebreak.
+  // A symbol with more identity state defines its own comparison.
   return lhs.name() < rhs.name();
 }
 

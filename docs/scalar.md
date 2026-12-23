@@ -238,6 +238,32 @@ double r2 = ev.apply(x * x);    // 9.0
 Handles all 21 node types: delegates to `std::sin`, `std::cos`, `std::pow`,
 etc. for transcendental functions.
 
+#### Undefined operands in piecewise nodes
+
+`sign`, `abs`, the comparisons, `max`, `min` and `if_then_else` compare values.
+When an operand they depend on is undefined (NaN), an `undefined_policy`
+(`core/undefined_policy.h`) decides the value of the node:
+
+| Policy | Result |
+|--------|--------|
+| `propagate_undefined` (default) | NaN, so the undefined value reaches the result |
+| `throw_on_undefined` | throws `evaluation_error` naming the node |
+
+```cpp
+throw_on_undefined<double> strict;
+scalar_evaluator<double> ev(strict);   // must outlive ev; a temporary is rejected
+ev.set(x, -1.0);
+ev.apply(max(sqrt(x), y));             // throws; NaN with the default policy
+```
+
+`if_then_else` stays lazy: an undefined arm that the condition does not select
+does not matter. `tensor_evaluator`, `tensor_to_scalar_evaluator` and
+`scalar_program` take the same policy; all of them compare through one
+`piecewise_kernel` (`core/piecewise_kernel.h`) and agree on undefined points.
+`scalar_program` computes both arms of `if_then_else`; where the policy
+throws, it evaluates that block again point by point with the selected arms
+only, so it throws exactly where the evaluator does.
+
 ### Differentiator (`scalar/visitors/scalar_differentiation.h`)
 
 Implements symbolic differentiation rules:
@@ -316,6 +342,11 @@ construction-time simplification and the assumption propagator. The model
 follows SymPy: only **Symbols** carry user-asserted facts; compounds derive
 facts from structure + leaves, and constants self-classify from their value.
 
+A symbol's facts only grow: contradictory assertions and withdrawal through
+`remove_assumption`, manager `erase`/`clear`, or fact-losing assignment throw
+`invalid_assumption_error`. Use a new symbol for different assumptions. See
+[the shared assumption contract](assumptions.md).
+
 ### Asserting facts
 
 The fluent API on `expression_holder<scalar_expression>`:
@@ -325,7 +356,11 @@ auto [x, y] = make_scalar_variable("x", "y");
 x.assumption(positive{});                        // single fact
 x.assumption(positive{}, integer{});             // multi-fact + chain
 x.assumption(positive{}).assumption(integer{});  // chainable
+auto [p] = make_scalar_variable("p", positive{}); // facts at creation
 ```
+
+Facts go on a symbol before it is used in an expression; afterwards a new
+fact throws (see [assumptions.md](assumptions.md)).
 
 The variadic `assumption()` method:
 - Returns `*this` for chaining (0-fact form is a no-op).
@@ -372,10 +407,10 @@ is_integer(x);    is_even(x);
 is_rational(x);   is_real(x);
 ```
 
-Each helper calls `infer_assumptions(expr)` (a no-op if the
-`numeric_assumption_manager::inferred_` flag is set, the lazy-evaluation
-cache) before reading the assumption set. So compound queries
-(`is_positive(x + y)`) trigger the propagator on first call.
+Each helper calls `infer_assumptions(expr)` before reading the fact set.
+Compound queries populate the cache on first use and re-run inference when a
+symbol assertion advances the epoch. Previously proved facts remain valid;
+inference can add newly provable facts.
 
 ### Closed-form constants
 
