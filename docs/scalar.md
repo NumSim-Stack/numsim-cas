@@ -356,7 +356,11 @@ auto [x, y] = make_scalar_variable("x", "y");
 x.assumption(positive{});                        // single fact
 x.assumption(positive{}, integer{});             // multi-fact + chain
 x.assumption(positive{}).assumption(integer{});  // chainable
+auto [p] = make_scalar_variable("p", positive{}); // facts at creation
 ```
+
+Facts go on a symbol before it is used in an expression; afterwards a new
+fact throws (see [assumptions.md](assumptions.md)).
 
 The variadic `assumption()` method:
 - Returns `*this` for chaining (0-fact form is a no-op).

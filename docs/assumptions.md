@@ -8,11 +8,35 @@ expression (#533).
 ```cpp
 auto [x] = make_scalar_variable("x");
 x.assumption(positive{});
-auto folded = abs(x);                      // x
 x.assumption(integer{});                   // accepted: stronger information
+auto folded = abs(x);                      // x
 remove_assumption(x, positive{});          // throws invalid_assumption_error
 x.data()->assumptions().clear();           // throws; x keeps all its facts
 ```
+
+## Facts before use
+
+A symbol takes new facts only until it is first stored as an operand of
+another node, for example in `abs(x)`, `x + 1` or a t2s scalar wrapper. After
+that, any fact that adds information throws `invalid_assumption_error`,
+refinements included (`integer{}` on a `positive{}` symbol, `VolumetricTag{}`
+after `Symmetric{}`). A fact the symbol already holds, or one its facts imply,
+is still accepted as a no-op. So every expression is built under the final
+facts of its symbols: a fact write affects nothing already built, because
+nothing can be built before it.
+
+The factories take the facts in the same call:
+
+```cpp
+auto [x, y] = make_scalar_variable("x", "y", positive{});
+auto [A] = make_tensor_variable(std::tuple{"A", 3, 2}, Symmetric{});
+x.assumption(integer{});                   // accepted: x is not used yet
+auto e = abs(x) * y;                       // x and y are now in use
+y.assumption(integer{});                   // throws invalid_assumption_error
+```
+
+The facts after the names hold for every variable of the call. A
+`deep_copy` makes new symbols, which start unused.
 
 The named and fluent assertion helpers reject contradictions. Raw manager
 `insert` and tensor `set_space` are low-level assertions: use the helpers for
@@ -68,14 +92,13 @@ an unchanged tree. It does not make concurrent symbol annotation or structural
 mutation supported, nor change the separate lazy-hash threading contract.
 
 `positivity::read` snapshots eager t2s facts and re-reads scalar wrappers and
-determinants. A determinant built before its tensor was annotated therefore
-learns later PD/PSD facts without rebuilding the determinant.
+determinants. Since a used symbol takes no new facts, these re-reads find what
+construction already saw; the re-reading machinery is kept for now.
 
 ## Current completeness limits
 
 Tensor compound annotations and general t2s sign propagation remain eager.
-Their established facts stay valid, but they may miss facts asserted after
-construction. Full lazy inference for those domains is a follow-up. Earlier
-construction-time folds are not revisited to discover new simplifications.
+They see the final facts of the symbols they are built from, because a used
+symbol takes no new facts. Construction-time folds are never revisited.
 Substitution changes the expression and must separately check that replacements
 satisfy the old symbol's assumptions (#461/#446).

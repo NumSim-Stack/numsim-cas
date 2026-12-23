@@ -425,7 +425,11 @@ A.assumption(Symmetric{});                              // structural
 A.assumption(positive_definite{});                      // algebraic + Sym chain
 A.assumption(Symmetric{}, positive_definite{});         // multi-fact
 A.assumption(Symmetric{}).assumption(orthogonal{});     // chainable
+auto [S] = make_tensor_variable(std::tuple{"S", 3, 2}, Symmetric{});
 ```
+
+Facts go on a symbol before it is used in an expression; afterwards a new
+fact throws (see [assumptions.md](assumptions.md)).
 
 The legacy named helpers remain:
 
