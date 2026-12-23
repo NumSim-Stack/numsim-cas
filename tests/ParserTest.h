@@ -28,11 +28,13 @@
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
 
 #include <cmath>
+#include <cstdlib>
 #include <locale>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <variant>
+#include <vector>
 
 namespace numsim::cas::parser_test {
 
@@ -526,6 +528,65 @@ TEST(ParserGrammar, DecimalLiteralEvaluatesToValue) {
   EXPECT_DOUBLE_EQ(eval_scalar(parse_scalar("3.14", syms), syms), 3.14);
 }
 
+// The raw double of a top-level literal, so exactness is checked bitwise
+// rather than through the evaluator's tolerance.
+inline double literal_value(std::string const &text) {
+  symbol_table syms;
+  auto e = parse_scalar(text, syms);
+  auto const &raw = e.get<numsim::cas::scalar_constant>().value().raw();
+  return std::get<double>(raw);
+}
+
+TEST(ParserGrammar, ExponentLiteralsParseExactly) {
+  for (char const *text : {"1e-7", "1e-07", "2.5e+10", "1E5", "3.e2", "7e0",
+                           "123.456e-3", "1e300", "4.9e-324"}) {
+    EXPECT_EQ(literal_value(text), std::strtod(text, nullptr)) << text;
+  }
+}
+
+TEST(ParserGrammar, ExponentLiteralsCombineWithOperators) {
+  symbol_table syms;
+  EXPECT_DOUBLE_EQ(
+      eval_scalar(parse_scalar("1e-07*x", syms), syms, {{"x", 2.0}}), 2e-7);
+  EXPECT_DOUBLE_EQ(
+      eval_scalar(parse_scalar("2.5e+10+x", syms), syms, {{"x", 1.0}}),
+      2.5e10 + 1.0);
+  // the exponent belongs to the literal, never to a following identifier
+  EXPECT_DOUBLE_EQ(
+      eval_scalar(parse_scalar("2e-3*x", syms), syms, {{"x", 4.0}}), 8e-3);
+  EXPECT_DOUBLE_EQ(
+      eval_scalar(parse_scalar("x^2e-3", syms), syms, {{"x", 2.0}}),
+      std::pow(2.0, 2e-3));
+  EXPECT_DOUBLE_EQ(
+      eval_scalar(parse_scalar("2e-3-x", syms), syms, {{"x", 1.0}}),
+      2e-3 - 1.0);
+}
+
+TEST(ParserGrammar, ExponentLiteralOutOfRangeIsAParseError) {
+  symbol_table syms;
+  try {
+    [[maybe_unused]] auto e = parse_scalar("1e999", syms);
+    ADD_FAILURE() << "expected a parse error for 1e999";
+  } catch (parse_error const &e) {
+    EXPECT_NE(std::string(e.what()).find("exceeds representable range"),
+              std::string::npos)
+        << e.what();
+  }
+}
+
+// The printer must emit every digit the parser needs to read the same
+// double back.
+TEST(ParserGrammar, PrintedDoublesRoundTripExactly) {
+  symbol_table syms;
+  for (double v : {1.0 / 3.0, 1.23456789012345678e-7, 0.1 + 0.2, 1e300, 5e-324,
+                   123456789.123456789, 2.5, 1e-7, 6.02214076e23,
+                   // whole doubles beyond the int64 range
+                   1.8446744073709552e19, 9.3e18, 1e19}) {
+    auto printed = to_string(make_expression<scalar_constant>(v));
+    EXPECT_EQ(eval_scalar(parse_scalar(printed, syms), syms), v) << printed;
+  }
+}
+
 // #516 — exponent notation, as operator<< writes it at precision 17.
 TEST(ParserGrammar, ExponentLiteralEvaluatesToValue) {
   symbol_table syms;
@@ -537,6 +598,9 @@ TEST(ParserGrammar, ExponentLiteralEvaluatesToValue) {
   EXPECT_EQ(eval_scalar(parse_scalar("2.5E3", syms), syms), 2500.0);
   EXPECT_EQ(eval_scalar(parse_scalar("3.e-2*x", syms), syms, {{"x", 2.0}}),
             0.06);
+  EXPECT_EQ(eval_scalar(parse_scalar("1e-07", syms), syms), 1e-07);
+  EXPECT_EQ(eval_scalar(parse_scalar("1E+300", syms), syms), 1e300);
+  EXPECT_EQ(eval_scalar(parse_scalar("5e-324", syms), syms), 5e-324);
 }
 
 TEST(ParserGrammar, PrintedExpressionWithTinyConstantRoundTrips) {
@@ -553,6 +617,51 @@ TEST(ParserGrammar, ExponentNeedsDigits) {
   symbol_table syms;
   EXPECT_ANY_THROW((void)parse_scalar("2e", syms));
   EXPECT_ANY_THROW((void)parse_scalar("2e+", syms));
+  for (char const *text : {"2e", "2e+", "2E-", "1e5.5", "1e+e"}) {
+    EXPECT_THROW(
+        { [[maybe_unused]] auto e = parse_scalar(text, syms); }, parse_error)
+        << text;
+  }
+}
+
+// A printed double reads back as a double, so an expression with one is the
+// same expression after parse(to_string(e)), not only the same value.
+TEST(ParserGrammar, PrintedDoublesKeepTheirNumberKind) {
+  symbol_table syms;
+  auto x = syms.get_or_declare_scalar("x");
+  auto const d = [](double v) { return make_scalar_constant(v); };
+  auto const q = [](std::int64_t n, std::int64_t m) {
+    return make_scalar_constant(numsim::cas::scalar_number{n, m});
+  };
+  std::vector<
+      numsim::cas::expression_holder<numsim::cas::scalar_expression>> const
+      cases{
+          d(2.0),
+          d(2.0) * x,
+          x + d(3.0),
+          pow(x, d(2.0)),
+          d(1e19) * x,
+          d(18446744073709551616.0) + x,
+          // a double base is not split into a whole part and a remainder
+          pow(d(2.0), q(-1, 2)),
+          pow(d(2.0), q(3, 2)),
+          pow(d(4.0), q(3, 2)),
+          x / pow(d(2.0), q(1, 2)),
+          // the exact spellings of the same powers stay exact
+          pow(make_scalar_constant(2), q(-1, 2)),
+          pow(make_scalar_constant(4), q(3, 2)),
+          x / pow(make_scalar_constant(2), q(1, 2)),
+      };
+  for (auto const &e : cases) {
+    auto const printed = to_string(e);
+    auto const back = parse_scalar(printed, syms);
+    EXPECT_EQ(back, e) << printed;
+    EXPECT_EQ(to_string(back), printed);
+  }
+  // The two kinds of one value print differently.
+  EXPECT_NE(to_string(pow(d(2.0), q(-1, 2))),
+            to_string(pow(make_scalar_constant(2), q(-1, 2))));
+  EXPECT_NE(to_string(d(2.0) * x), to_string(make_scalar_constant(2) * x));
 }
 
 TEST(ParserGrammar, IdentifierResolvesToScalarVariable) {
