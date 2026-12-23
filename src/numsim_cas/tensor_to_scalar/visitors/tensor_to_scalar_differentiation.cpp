@@ -233,12 +233,13 @@ void tensor_to_scalar_differentiation::operator()(tensor_det const &visitable) {
   if (is_same<tensor_zero>(dA)) {
     return;
   }
-  // det of a provably singular A is 0 wherever A's facts hold, so its
-  // derivative is 0; inv(trans(A)) would be rejected by the inv factory
-  if (is_provably_singular(visitable.expr()))
+  // det(A) is 0 for every admissible A when the operand of the inverse is
+  // provably singular, so the derivative is 0; inv would reject that operand
+  auto AT = trans(visitable.expr());
+  if (is_provably_singular(AT))
     return;
   // det(A) * inner(inv(trans(A)), {1,2}, dA, {1,2})
-  auto invAT = inv(trans(visitable.expr()));
+  auto invAT = inv(AT);
   auto contracted =
       inner_product(invAT, sequence{1, 2}, std::move(dA), sequence{1, 2});
   // m_expr is the det(A) node (t2s), contracted is tensor

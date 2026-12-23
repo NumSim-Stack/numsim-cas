@@ -268,11 +268,12 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
   if (!dA.is_valid() || is_same<tensor_zero>(dA)) {
     return;
   }
-  // det of a provably singular A is 0 wherever A's facts hold, so its
-  // derivative is 0; inv(trans(A)) would be rejected by the inv factory
-  if (is_provably_singular(visitable.expr()))
+  // det(A) is 0 for every admissible A when the operand of the inverse is
+  // provably singular, so the derivative is 0; inv would reject that operand
+  auto AT = trans(visitable.expr());
+  if (is_provably_singular(AT))
     return;
-  auto invAT = inv(trans(visitable.expr()));
+  auto invAT = inv(AT);
   auto contracted = dot_product(invAT, sequence{1, 2}, dA, sequence{1, 2});
   m_result = m_expr * std::move(contracted);
 }

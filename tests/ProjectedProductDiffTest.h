@@ -55,10 +55,12 @@ template <> inline tmech::tensor<double, 3, 2> point<3>() {
 
 // diff(e, A) at the point against a central difference of e; an empty
 // string if they agree, otherwise what went wrong. For a skew variable the
-// point and the perturbations are projected onto the skew tensors.
+// point and the perturbations are projected onto the skew tensors. `nonzero`
+// tells whether the central difference has an entry other than 0.
 template <std::size_t Dim>
 std::string check_derivative(t2s_t const &e, tensor_t const &A,
-                             bool skew_variable = false) {
+                             bool skew_variable = false,
+                             bool *nonzero = nullptr) {
   auto const project = [skew_variable](tmech::tensor<double, Dim, 2> const &x) {
     return skew_variable ? tmech::tensor<double, Dim, 2>(tmech::skew(x)) : x;
   };
@@ -85,6 +87,9 @@ std::string check_derivative(t2s_t const &e, tensor_t const &A,
       err = std::max(err,
                      std::abs(s.raw_data()[i] - numeric.raw_data()[i]) / scale);
     }
+    if (nonzero)
+      *nonzero = std::any_of(numeric.raw_data(), numeric.raw_data() + Dim * Dim,
+                             [](double v) { return std::abs(v) > 1e-6; });
     if (!(err < 1e-6))
       return "derivative differs from the central difference by " +
              std::to_string(err);
@@ -101,8 +106,10 @@ template <std::size_t Dim> void check_random_products(std::size_t count) {
   auto const P = projections();
   auto const F = functions();
   std::mt19937 gen(634);
-  std::size_t checked = 0;
-  std::size_t singular = 0; // products with a det(skew(A)) factor
+  // products with a factor det(skew(A)), which is singular in odd dimensions,
+  // and products whose derivative is not 0
+  std::size_t singular = 0;
+  std::size_t nonzero = 0;
   for (std::size_t n = 0; n < count; ++n) {
     std::size_t const factors = 2 + gen() % 2;
     t2s_t e;
@@ -113,15 +120,20 @@ template <std::size_t Dim> void check_random_products(std::size_t count) {
       auto factor = f(p(A));
       e = e.is_valid() ? e * factor : factor;
       name += (k ? " * " : "") + fn + "(" + pn + "(A))";
-      singular += fn == "det" && pn == "skew" ? 1 : 0;
+      singular += Dim % 2 != 0 && fn == "det" && pn == "skew" ? 1 : 0;
     }
-    auto const failure = check_derivative<Dim>(e, A);
+    bool has_value = false;
+    auto const failure = check_derivative<Dim>(e, A, false, &has_value);
     EXPECT_TRUE(failure.empty())
         << "dim " << Dim << ": " << name << ": " << failure;
-    ++checked;
+    nonzero += has_value ? 1 : 0;
   }
-  EXPECT_EQ(checked, count);
-  EXPECT_GT(singular, 0u);
+  // the sample covers the singular class (odd dimensions) and is not
+  // dominated by derivatives that are 0
+  if constexpr (Dim % 2 != 0) {
+    EXPECT_GT(singular, 0u);
+  }
+  EXPECT_GT(nonzero, count / 2);
 }
 
 } // namespace projected_product_test
@@ -162,8 +174,10 @@ TEST(ProjectedProductDiff, DeterminantOfSkewTimesTensorHasZeroDerivative) {
   }
 }
 
-// Every det of a provably singular operand differentiates to 0, also with
-// respect to a scalar; in 2D det(skew(A)) = a^2 keeps its derivative.
+// det of a singular operand differentiates to 0, also with respect to a
+// scalar. det folds these operands to 0 when it is built; a det node that
+// bypasses the factory still meets the visitors' check. In 2D
+// det(skew(A)) = a^2 keeps its derivative.
 TEST(ProjectedProductDiff, DeterminantOfASkewFactorHasZeroDerivative) {
   auto const A = make_expression<tensor>("A", 3, 2);
   auto const B = make_expression<tensor>("B", 3, 2);
@@ -178,9 +192,22 @@ TEST(ProjectedProductDiff, DeterminantOfASkewFactorHasZeroDerivative) {
   EXPECT_EQ(
       projected_product_test::check_derivative<3>(det(W) * norm(W), W, true),
       "");
-  auto const s = det(skew(A + x * B));
+
+  // unfolded det nodes: the derivative guard, tensor and scalar argument
+  auto ip = inner_product(sym(A), sequence{2}, skew(A), sequence{1});
+  ASSERT_TRUE(is_same<inner_product_wrapper>(ip)) << to_string(ip);
+  for (auto operand : {skew(A), ip}) {
+    expression_holder<tensor_to_scalar_expression> raw =
+        make_expression<tensor_det>(operand);
+    SCOPED_TRACE(to_string(raw));
+    ASSERT_TRUE(is_same<tensor_det>(raw));
+    EXPECT_EQ(projected_product_test::check_derivative<3>(raw * norm(A), A),
+              "");
+  }
+  expression_holder<tensor_to_scalar_expression> raw_x =
+      make_expression<tensor_det>(skew(A + x * B));
   expression_holder<tensor_to_scalar_expression> ds;
-  ASSERT_NO_THROW(ds = diff(s, x));
+  ASSERT_NO_THROW(ds = diff(raw_x, x));
   auto data = std::make_shared<tensor_data<double, 3, 2>>(
       projected_product_test::point<3>());
   tensor_to_scalar_evaluator<double> ev;
@@ -191,6 +218,60 @@ TEST(ProjectedProductDiff, DeterminantOfASkewFactorHasZeroDerivative) {
 
   auto const A2 = make_expression<tensor>("A", 2, 2);
   EXPECT_EQ(projected_product_test::check_derivative<2>(det(skew(A2)), A2), "");
+}
+
+// det of a provably singular operand folds to 0 in odd dimensions, by the
+// predicate inv rejects with. The fold reads the facts present when det is
+// built; a symbol takes no new fact once it is an operand (seal on first use).
+TEST(ProjectedProductDiff, DeterminantOfASkewFactorFoldsToZero) {
+  auto const A = make_expression<tensor>("A", 3, 2);
+  auto const B = make_expression<tensor>("B", 3, 2);
+  auto W = make_expression<tensor>("W", 3, 2);
+  W.assumption(Skew{});
+  auto const zero = make_expression<tensor_to_scalar_zero>();
+  auto ip = inner_product(sym(A), sequence{2}, skew(A), sequence{1});
+  ASSERT_TRUE(is_same<inner_product_wrapper>(ip)) << to_string(ip);
+  auto const ipW = inner_product(B, sequence{2}, W, sequence{1});
+  for (auto e : {skew(A), trans(A) - A, trans(A) + (-A), skew(A) + skew(B), ip,
+                 trans(ip), W, -W, trans(W), ipW}) {
+    SCOPED_TRACE(to_string(e));
+    EXPECT_TRUE(is_provably_singular(e));
+    EXPECT_EQ(det(e), zero);
+  }
+  EXPECT_FALSE(is_same<tensor_to_scalar_zero>(det(skew(A) + B)));
+
+  // assumed before det is built: folds; a fact after use is rejected
+  auto V = make_expression<tensor>("V", 3, 2);
+  [[maybe_unused]] auto const before = det(V);
+  EXPECT_TRUE(is_same<tensor_det>(before));
+  EXPECT_THROW(V.assumption(Skew{}), invalid_assumption_error);
+
+  auto const A2 = make_expression<tensor>("A", 2, 2);
+  auto W2 = make_expression<tensor>("W", 2, 2);
+  W2.assumption(Skew{});
+  for (auto e : {skew(A2), W2}) {
+    SCOPED_TRACE(to_string(e));
+    EXPECT_FALSE(is_provably_singular(e));
+    EXPECT_TRUE(is_same<tensor_det>(det(e)));
+  }
+}
+
+// The transpose of a provably singular operand is provably singular too, so
+// inv rejects it as it rejects the operand itself.
+TEST(ProjectedProductDiff, TransposeOfASkewFactorIsProvablySingular) {
+  auto const A = make_expression<tensor>("A", 3, 2);
+  auto const B = make_expression<tensor>("B", 3, 2);
+  auto const ip = inner_product(B, sequence{2}, skew(A), sequence{1});
+  for (auto e : {B * skew(A), ip}) {
+    SCOPED_TRACE(to_string(e));
+    EXPECT_TRUE(is_provably_singular(trans(e)));
+    EXPECT_THROW([[maybe_unused]] auto i = inv(trans(e)),
+                 invalid_expression_error);
+  }
+  EXPECT_FALSE(is_provably_singular(trans(B)));
+  auto const B2 = make_expression<tensor>("B", 2, 2);
+  auto const A2 = make_expression<tensor>("A", 2, 2);
+  EXPECT_FALSE(is_provably_singular(trans(B2 * skew(A2))));
 }
 
 // Property: diff of random products of tensor-to-scalar functions of

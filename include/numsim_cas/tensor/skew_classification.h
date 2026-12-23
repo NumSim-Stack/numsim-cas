@@ -102,6 +102,12 @@ contains_skew_factor(expression_holder<tensor_expression> const &e) {
          contains_skew_factor(ip.expr_rhs())))
       return true;
   }
+  // det(Xᵀ) = det(X): a transpose keeps the factor
+  if (is_same<permute_indices_wrapper>(e)) {
+    auto const &perm = e.template get<permute_indices_wrapper>();
+    if (perm.indices() == sequence{2, 1} && contains_skew_factor(perm.expr()))
+      return true;
+  }
   if (is_same<tensor_scalar_mul>(e)) {
     if (contains_skew_factor(e.template get<tensor_scalar_mul>().expr_rhs()))
       return true;
@@ -113,9 +119,9 @@ contains_skew_factor(expression_holder<tensor_expression> const &e) {
   return false;
 }
 
-// A rank-2 tensor in odd dimensions with a provably skew factor is singular,
-// as det(-Aᵀ) = (-1)^n det(A). inv rejects it; the derivative of det treats
-// its determinant as identically 0 instead of building that inverse.
+// True only if det(e) = 0 for every admissible value of e (a rank-2 tensor in
+// odd dimensions with a provably skew factor, as det(-Aᵀ) = (-1)^n det(A)).
+// det folds e to 0, inv rejects it, and the derivative of det gives 0.
 [[nodiscard]] inline bool
 is_provably_singular(expression_holder<tensor_expression> const &e) {
   return e.is_valid() && e.get().rank() == 2 && e.get().dim() % 2 != 0 &&
