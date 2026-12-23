@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <concepts>
 #include <optional>
 #include <ranges>
 #include <sstream>
@@ -248,7 +249,11 @@ void push(std::vector<term_key> &out, Holder const &h) {
     out.push_back(key_of(h));
 }
 
-template <std::ranges::range Seq> void append(node_view &w, Seq const &seq) {
+// Integral elements only: std::optional is a range in C++26, and space()
+// returns one on every tensor node.
+template <std::ranges::range Seq>
+requires std::integral<std::ranges::range_value_t<Seq>>
+void append(node_view &w, Seq const &seq) {
   w.payload.push_back(static_cast<std::size_t>(std::ranges::distance(seq)));
   for (auto const i : seq)
     w.payload.push_back(static_cast<std::size_t>(i));
