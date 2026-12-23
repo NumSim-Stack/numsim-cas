@@ -65,6 +65,11 @@ inline std::vector<bracketings<tensor_t>> tensor_pairs(symbols const &s) {
       {"(2*B)*C", (c(2) * B) * C, c(2) * (B * C)},
       {"(-B)*(y*C)", (-B) * (y * C), -(y * (B * C))},
       {"(tr(B)*B)*(n*C)", (trace(B) * B) * (n * C), n * (trace(B) * (B * C))},
+      {"B*(C*B)", B * (C * B), (B * C) * B},
+      {"B*(B*C)", B * (B * C), (B * B) * C},
+      {"det(B)*(y*C)", det(B) * (y * C), (det(B) * y) * C},
+      {"(-1/2*tr(B))*C", (c({-1, 2}) * trace(B)) * C,
+       c({-1, 2}) * (trace(B) * C)},
   };
 }
 
@@ -114,8 +119,16 @@ std::vector<tmech::tensor<double, Dim, 2>> tensor_values() {
   auto const B = point<Dim>();
   auto const C = other<Dim>();
   tmech::tensor<double, Dim, 2> const BB = B * B, BC = B * C;
-  return {n_value * BB, 2.0 * BB,      BB / 3.0,
-          2.0 * BC,     -y_value * BC, n_value * tmech::trace(B) * BC};
+  return {n_value * BB,
+          2.0 * BB,
+          BB / 3.0,
+          2.0 * BC,
+          -y_value * BC,
+          n_value * tmech::trace(B) * BC,
+          tmech::tensor<double, Dim, 2>(BC * B),
+          tmech::tensor<double, Dim, 2>(BB * C),
+          tmech::det(B) * y_value * C,
+          -0.5 * tmech::trace(B) * C};
 }
 
 // diff(e, B) at the point against a central difference of e.
@@ -199,6 +212,11 @@ TEST(ProductScalarFactor, PinnedForms) {
   EXPECT_EQ(B * (B * c(2)), c(2) * pow(B, 2));
   EXPECT_EQ((c({1, 3}) * B) * B, c({1, 3}) * pow(B, 2));
   EXPECT_TRUE(is_same<tensor_scalar_mul>(B * (n * B)));
+  auto C = make_expression<tensor>("C", 3, 2);
+  EXPECT_EQ(B * (B * C), pow(B, 2) * C);
+  auto const scaled = (y * det(B)) * C;
+  ASSERT_TRUE(is_same<tensor_scalar_mul>(scaled));
+  EXPECT_EQ(scaled.get<tensor_scalar_mul>().expr_rhs(), C * det(B));
 }
 
 } // namespace numsim::cas

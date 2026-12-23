@@ -3,6 +3,7 @@
 #include <numsim_cas/tensor/simplifier/tensor_with_tensor_to_scalar_simplifier_mul.h>
 #include <numsim_cas/tensor/tensor_negative.h>
 #include <numsim_cas/tensor/tensor_operators.h>
+#include <numsim_cas/tensor_to_scalar/simplifier/tensor_to_scalar_simplifier_mul.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
 
 namespace numsim::cas {
@@ -42,6 +43,15 @@ mul_base::dispatch(tensor_scalar_mul const &lhs) {
 // of T still merges with g through the tensor_scalar_mul dispatch.
 mul_base::expr_holder_tensor_t mul_base::dispatch(tensor_negative const &lhs) {
   return -(lhs.expr() * m_rhs);
+}
+
+std::optional<mul_base::expr_holder_tensor_t>
+scalar_factor_out(mul_base::expr_holder_tensor_t const &lhs,
+                  mul_base::expr_holder_t2s_t const &rhs) {
+  auto [s, rest] = tensor_to_scalar_detail::simplifier::scalar_factor(rhs);
+  if (!s.is_valid())
+    return std::nullopt;
+  return std::move(s) * (lhs * std::move(rest));
 }
 
 } // namespace simplifier
