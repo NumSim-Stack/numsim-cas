@@ -212,6 +212,7 @@ struct term_key {
   mutable std::optional<std::vector<term_key>> scale_keys; // built on a tie
   bool negative{false};
   operand term{}; // the whole operand, for the last tie-break
+  mutable std::optional<std::string> text; // its printed text, on a tie
 };
 
 // Factors of a product compare by their base first (x, pow(x,2) before y),
@@ -465,11 +466,19 @@ template <typename Base> term_key key_of(expression_holder<Base> const &e) {
       if (m.coeff().is_valid() || !aside.empty()) {
         if (m.coeff().is_valid())
           k.scale.push_back(&m.coeff());
-        std::ranges::stable_sort(aside, [](auto const *l, auto const *r) {
-          return compare(key_of(*l), key_of(*r)) < 0;
-        });
+        // Keys of the set-aside factors, built once for the sort and kept.
+        std::vector<term_key> keys;
+        for (auto const &op : k.scale)
+          keys.push_back(
+              std::visit([](auto const *x) { return key_of(*x); }, op));
+        std::vector<term_key> aside_keys;
         for (auto const *f : aside)
-          k.scale.push_back(f);
+          aside_keys.push_back(key_of(*f));
+        for (auto const i : sorted_index(aside_keys)) {
+          k.scale.push_back(aside[i]);
+          keys.push_back(std::move(aside_keys[i]));
+        }
+        k.scale_keys = std::move(keys);
         if (kept.size() == 1)
           core = kept.front();
         else
@@ -480,6 +489,21 @@ template <typename Base> term_key key_of(expression_holder<Base> const &e) {
   k.degree = degree(*core);
   k.view = view_of(*core, drop_factors);
   return k;
+}
+
+// The same node, or two equal ones. The hash only short-cuts the test.
+bool equal_nodes(operand const &a, operand const &b) {
+  return a.index() == b.index() &&
+         std::visit(
+             [&b](auto const *x) {
+               auto const *y = std::get<std::decay_t<decltype(x)>>(b);
+               if (!x || !y || !x->is_valid() || !y->is_valid())
+                 return false;
+               return &x->get() == &y->get() ||
+                      (x->get().hash_value() == y->get().hash_value() &&
+                       *x == *y);
+             },
+             a);
 }
 
 int compare(node_view const &a, node_view const &b) {
@@ -494,6 +518,9 @@ int compare(node_view const &a, node_view const &b) {
       return c;
   if (int const c = compare(a.payload, b.payload))
     return c;
+  // Equal nodes tie on every rule: no need to read their operands.
+  if (equal_nodes(a.node, b.node))
+    return 0;
   auto const &oa = operands_of(a);
   auto const &ob = operands_of(b);
   auto const n = std::min(oa.size(), ob.size());
@@ -511,13 +538,16 @@ std::string text_of(operand const &e) {
 
 // Last rule, for operands that tie on everything the view reads but are not
 // equal (a node with a field the view does not know): their printed text.
-int compare_text(operand const &a, operand const &b) {
-  bool const same = std::visit(
-      [&b](auto const *x) {
-        return *x == *std::get<std::decay_t<decltype(x)>>(b);
-      },
-      a);
-  return same ? 0 : compare_names(text_of(a), text_of(b));
+std::string const &text_of(term_key const &k) {
+  if (!k.text)
+    k.text = text_of(k.term);
+  return *k.text;
+}
+
+int compare_text(term_key const &a, term_key const &b) {
+  if (equal_nodes(a.term, b.term))
+    return 0;
+  return compare_names(text_of(a), text_of(b));
 }
 
 std::vector<term_key> const &scale_keys_of(term_key const &k) {
@@ -572,7 +602,7 @@ int compare(term_key const &a, term_key const &b) {
     return c;
   if (int const c = three_way(a.negative, b.negative))
     return c;
-  return compare_text(a.term, b.term);
+  return compare_text(a, b);
 }
 
 template <typename Base>
