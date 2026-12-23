@@ -355,6 +355,10 @@ bool is_nonnegative(expr);
 // Implications: assume(x, positive{}) also implies nonzero{} and nonnegative{}
 ```
 
+Facts go on a symbol before it is used in an expression; a new fact on a
+used symbol throws `invalid_assumption_error`. The factories take them too:
+`make_scalar_variable("x", positive{})`. See [docs/assumptions.md](docs/assumptions.md).
+
 Assumptions are used by construction-time simplification:
 - `abs(x)` with `positive` assumption returns `x`
 - `sign(x)` with `positive` assumption returns `1`
@@ -619,10 +623,11 @@ sym(skew(A));       // -> 0             (orthogonality)
 vol(A) + dev(A);    // -> sym(A)        (decomposition)
 sym(A) + skew(A);   // -> A             (complete decomposition)
 
-// Assumptions enable further simplification:
-assume_symmetric(A);
-sym(A);             // -> A             (already symmetric)
-skew(A);            // -> 0             (symmetric => no skew part)
+// Assumptions enable further simplification. A symbol takes facts only
+// before it is used, so declare them when creating it:
+auto [S] = make_tensor_variable(std::tuple{"S", 3, 2}, Symmetric{});
+sym(S);             // -> S             (already symmetric)
+skew(S);            // -> 0             (symmetric => no skew part)
 ```
 
 ---

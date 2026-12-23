@@ -29,7 +29,9 @@ public:
             std::enable_if_t<std::is_constructible_v<expr_holder_t, Expr &&>,
                              int> = 0>
   explicit unary_op(Expr &&expr, Args &&...args)
-      : base_t(std::forward<Args>(args)...), m_expr(std::forward<Expr>(expr)) {}
+      : base_t(std::forward<Args>(args)...), m_expr(std::forward<Expr>(expr)) {
+    detail::mark_operand(m_expr);
+  }
 
   unary_op() = default;
   unary_op(unary_op const &) = default;
@@ -63,6 +65,7 @@ public:
             "replacement tensor operand must keep its dimension and rank");
     }
     m_expr = std::move(replacement);
+    detail::mark_operand(m_expr);
     this->m_hash_value = 0;
     this->invalidate_value_hash();
     this->assumptions().reset_derived();
