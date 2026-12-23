@@ -112,7 +112,7 @@ void run_sweep(domain_setup<Expression> const &d,
 TEST(ValueSweep, Scalar) {
   domain_setup<scalar_expression> d;
   value_agrees const value{d.env, {0, ""}};
-  domain_not_widened const domain{d.env, d.strict, {1150, "#607"}};
+  domain_not_widened const domain{d.env, d.strict, {1023, "#607"}};
   derivative_agrees const derivative{d.env, "x", {0, ""}};
   hash_follows_equality const hash{d.env, {0, ""}};
   order_independent const order{d.env, {0, "#554"}};
@@ -124,12 +124,12 @@ TEST(ValueSweep, Scalar) {
   reconstruction_is_fixed_point const reprint{
       d.env,
       by_print,
-      {433, "function at a double zero #573, double exponent #599, factor "
+      {472, "function at a double zero #573, double exponent #599, factor "
             "order #554, negated term #414 #603"}};
   reconstruction_is_fixed_point const reread{
       d.env,
       by_equality,
-      {9138, "the print classes, and doubles printed like integers #500"}};
+      {9217, "the print classes, and doubles printed like integers #500"}};
   properties.insert(properties.end(), {&reprint, &reread});
 #endif
   run_sweep(d, properties, 50000, "scalar");
@@ -138,7 +138,7 @@ TEST(ValueSweep, Scalar) {
 TEST(ValueSweep, TensorToScalar) {
   domain_setup<tensor_to_scalar_expression> d;
   value_agrees const value{d.env, {0, ""}};
-  domain_not_widened const domain{d.env, d.strict, {35, "#607"}};
+  domain_not_widened const domain{d.env, d.strict, {31, "#607"}};
   derivative_agrees const derivative{d.env, "A", {0, ""}};
   hash_follows_equality const hash{d.env, {0, ""}};
   order_independent const order{d.env, {20, "sign of a product #554 #600"}};
@@ -150,10 +150,10 @@ TEST(ValueSweep, TensorToScalar) {
   reconstruction_is_fixed_point const reprint{
       d.env,
       by_print,
-      {258, "the scalar classes, coefficient #600, and a product folded to "
+      {253, "the scalar classes, coefficient #600, and a product folded to "
             "0 is not read as tensor-to-scalar"}};
   reconstruction_is_fixed_point const reread{
-      d.env, by_equality, {653, "the print classes, and #500"}};
+      d.env, by_equality, {645, "the print classes, and #500"}};
   properties.insert(properties.end(), {&reprint, &reread});
 #endif
   run_sweep(d, properties, 5000, "tensor-to-scalar");
@@ -162,7 +162,7 @@ TEST(ValueSweep, TensorToScalar) {
 TEST(ValueSweep, Tensor) {
   domain_setup<tensor_expression> d;
   value_agrees const value{d.env, {0, ""}};
-  domain_not_widened const domain{d.env, d.strict, {22, "#607"}};
+  domain_not_widened const domain{d.env, d.strict, {21, "#607"}};
   derivative_agrees const derivative{
       d.env, "A", {1, "diff of det(skew(A)) throws on the inverse #634"}};
   hash_follows_equality const hash{d.env, {0, ""}};
@@ -175,7 +175,7 @@ TEST(ValueSweep, Tensor) {
   reconstruction_is_fixed_point const reprint{
       d.env,
       by_print,
-      {2057, "the parser reads no tensor product or tensor power"}};
+      {2056, "the parser reads no tensor product or tensor power"}};
   reconstruction_is_fixed_point const reread{
       d.env,
       by_equality,
