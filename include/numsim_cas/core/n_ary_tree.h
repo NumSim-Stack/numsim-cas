@@ -2,6 +2,7 @@
 #define N_ARY_TREE_H
 
 #include <algorithm>
+#include <cstdint>
 #include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/core/expression_holder.h>
 #include <numsim_cas/core/hash_functions.h>
@@ -9,6 +10,7 @@
 #include <numsim_cas/numsim_cas_forward.h>
 #include <numsim_cas/numsim_cas_type_traits.h>
 #include <ranges>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -47,7 +49,11 @@ public:
       typename expr_ordered_map<expr_holder_t>::const_iterator;
   using like_index_t = like_term_index<typename Base::node_interface_t>;
 
-  n_ary_tree() noexcept { this->reserve(2); }
+  // MSVC's std::map allocates its head node here, so this may throw there.
+  n_ary_tree() noexcept(std::is_nothrow_default_constructible_v<
+                        expr_ordered_map<expr_holder_t>>) {
+    this->reserve(2);
+  }
 
   template <typename... Args>
   n_ary_tree(Args &&...args) : base_t(std::forward<Args>(args)...) {}
@@ -58,7 +64,8 @@ public:
       : base_t(std::forward<Args>(args)...),
         m_coeff(detail::take_unless_operand(data, data.m_coeff)),
         m_symbol_map(detail::take_unless_operand(data, data.m_symbol_map)),
-        m_like_terms(detail::take_unless_operand(data, data.m_like_terms)) {
+        m_like_terms(detail::take_unless_operand(data, data.m_like_terms)),
+        m_child_kinds(data.m_child_kinds) {
     this->m_hash_value = data.m_hash_value;
     carry_derived_facts(data);
   }
@@ -66,7 +73,8 @@ public:
   template <typename... Args>
   n_ary_tree(n_ary_tree const &data, Args &&...args)
       : base_t(std::forward<Args>(args)...), m_coeff(data.m_coeff),
-        m_symbol_map(data.m_symbol_map), m_like_terms(data.m_like_terms) {
+        m_symbol_map(data.m_symbol_map), m_like_terms(data.m_like_terms),
+        m_child_kinds(data.m_child_kinds) {
     this->m_hash_value = data.m_hash_value;
     carry_derived_facts(data);
   }
@@ -188,6 +196,12 @@ public:
     return m_symbol_map.size();
   }
 
+  // False only if no child is a Node, so a search for one can be skipped.
+  // Erasing keeps the bit of the child's kind: the answer errs to true.
+  template <typename Node> [[nodiscard]] bool may_hold() const noexcept {
+    return (m_child_kinds & kind_bit(Node::get_id())) != 0;
+  }
+
   [[nodiscard]] inline auto const &symbol_map() const noexcept {
     return m_symbol_map;
   }
@@ -215,6 +229,7 @@ public:
     this->begin_edit();
     m_symbol_map.clear();
     m_like_terms.clear();
+    m_child_kinds = 0;
     invalidate_hash();
   }
   template <typename Map> void set_terms(Map &&terms) {
@@ -223,8 +238,10 @@ public:
     // references to their values into this tree and bypass invalidation.
     m_symbol_map = terms;
     m_like_terms.clear();
+    m_child_kinds = 0;
     for (auto const &child : m_symbol_map | std::views::values) {
       detail::mark_operand(child);
+      note_kind(child);
       m_like_terms.insert(child);
     }
     invalidate_hash();
@@ -233,6 +250,7 @@ public:
   void emplace_term(Key &&key, Value &&value) {
     this->begin_edit();
     detail::mark_operand(value);
+    note_kind(value);
     auto [it, inserted] = m_symbol_map.emplace(std::forward<Key>(key),
                                                std::forward<Value>(value));
     if (inserted)
@@ -328,6 +346,16 @@ private:
   //-> {hash_value(x*y), 4*x*y}
   expr_ordered_map<expr_holder_t> m_symbol_map;
   like_index_t m_like_terms;
+  // One bit per child kind (type id modulo 64) ever inserted since the last
+  // full replacement of the children; see may_hold.
+  std::uint64_t m_child_kinds{0};
+
+  static constexpr std::uint64_t kind_bit(type_id id) noexcept {
+    return std::uint64_t{1} << (id % 64);
+  }
+  void note_kind(expression_holder<expr_t> const &child) noexcept {
+    m_child_kinds |= kind_bit(child.get().id());
+  }
 
 private:
   // Exact or like term of the same node type: the equal-hash run around
@@ -369,6 +397,7 @@ private:
     }
     invalidate_hash();
     detail::mark_operand(expr);
+    note_kind(expr);
     m_like_terms.insert(m_symbol_map[expr] = expr);
   }
 
@@ -380,6 +409,7 @@ private:
     }
     invalidate_hash();
     detail::mark_operand(expr);
+    note_kind(expr);
     auto &stored{m_symbol_map[expr]};
     stored = std::move(expr);
     m_like_terms.insert(stored);

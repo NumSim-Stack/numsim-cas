@@ -374,21 +374,26 @@ public:
       : base(std::move(lhs_in), std::move(rhs)),
         lhs{base::m_lhs.template get<typename Traits::add_type>()} {}
 
+  // The sum to add into: the left node itself if no other handle holds it.
+  // Takes m_lhs; `lhs` then names the node being edited.
+  expr_holder_t editable_lhs() {
+    return editable_node<typename Traits::add_type>(std::move(base::m_lhs));
+  }
+
   // (coeff + terms) + constant
   expr_holder_t dispatch([[maybe_unused]]
                          typename Traits::constant_type const &) {
     auto rhs_val = Traits::try_numeric(base::m_rhs);
     if (rhs_val) {
-      return fold_constant_into_add_coeff<Traits>(
-          make_expression<typename Traits::add_type>(lhs), *rhs_val);
+      return fold_constant_into_add_coeff<Traits>(editable_lhs(), *rhs_val);
     }
     return base::get_default();
   }
 
   // (coeff + terms) + 1
   expr_holder_t dispatch([[maybe_unused]] typename Traits::one_type const &) {
-    return fold_constant_into_add_coeff<Traits>(
-        make_expression<typename Traits::add_type>(lhs), scalar_number{1});
+    return fold_constant_into_add_coeff<Traits>(editable_lhs(),
+                                                scalar_number{1});
   }
 
   // Zero-filter + degenerate collapse after in-place mutation: a
@@ -419,7 +424,7 @@ public:
   template <typename SymbolType = typename Traits::symbol_type>
   requires(!std::is_void_v<SymbolType>)
   expr_holder_t dispatch(SymbolType const &) {
-    auto expr_add{make_expression<typename Traits::add_type>(lhs)};
+    auto expr_add{editable_lhs()};
     auto &add{expr_add.template get<typename Traits::add_type>()};
     auto pos{add.find_like(base::m_rhs)};
     if (pos == add.symbol_map().end()) {

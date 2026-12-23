@@ -7,6 +7,7 @@
 #include "LeviCivitaTest.h"
 #include "LimitVisitorTest.h"
 #include "MonotoneAssumptionTest.h"
+#include "NaryAppendTest.h"
 #include "NegatedLikeTermsTest.h"
 #include "NegatedSumTest.h"
 #include "NumberKindTest.h"
