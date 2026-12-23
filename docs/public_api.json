@@ -53,6 +53,7 @@
     {"name": "acosh", "args": ["scalar"]},
     {"name": "asin", "args": ["scalar"]},
     {"name": "asinh", "args": ["scalar"]},
+    {"name": "asinh", "args": ["tensor_to_scalar"]},
     {"name": "atan", "args": ["scalar"]},
     {"name": "atanh", "args": ["scalar"]},
     {"name": "cos", "args": ["scalar"]},

@@ -82,6 +82,7 @@ One row per overload, by argument kinds.
 | `acosh` | `scalar` |
 | `asin` | `scalar` |
 | `asinh` | `scalar` |
+| `asinh` | `tensor_to_scalar` |
 | `atan` | `scalar` |
 | `atanh` | `scalar` |
 | `cos` | `scalar` |
