@@ -13,8 +13,9 @@ public:
   using base = printer_base<Derived, StreamType>;
   friend Derived;
 
-  latex_printer_base(StreamType &out, latex_config const &cfg)
-      : base(out), m_config(cfg) {}
+  latex_printer_base(StreamType &out, latex_config const &cfg,
+                     print_order const &order)
+      : base(out, order), m_config(cfg) {}
 
 protected:
   void begin(Precedence current_precedence,

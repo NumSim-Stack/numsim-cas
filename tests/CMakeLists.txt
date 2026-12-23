@@ -100,6 +100,17 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
                        PROPERTIES WILL_FAIL TRUE)
 endif()
 
+# A sanitizer build must stop on undefined behaviour: the canary overflows a
+# signed int and has to fail with a UBSan report.
+if(NUMSIM_CAS_SANITIZERS)
+  add_executable(numsim_cas_sanitizer_canary SanitizerCanary.cpp)
+  target_link_libraries(numsim_cas_sanitizer_canary PRIVATE NumSim_CAS)
+  add_test(NAME SanitizerCanary.SignedOverflowStops
+           COMMAND ${CMAKE_COMMAND}
+                   -DCANARY=$<TARGET_FILE:numsim_cas_sanitizer_canary>
+                   -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckSanitizerCanary.cmake)
+endif()
+
 # Package install smoke test (PR #84): verifies that a downstream consumer
 # can find_package(NumSim_CAS) from the install tree. Pure CMake test
 # (no C++ compilation step). Gated on NUMSIM_CAS_ENABLE_PACKAGE_SMOKE_TEST

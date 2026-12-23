@@ -40,6 +40,12 @@ jobs:
             c_compiler: clang-18
             cpp_compiler: clang++-18
             build_type: Release
+          # ── Ubuntu arm64: GCC-14 ───────────────────────
+          # char is unsigned here; the pinned hashes check names hash alike.
+          - os: ubuntu-24.04-arm
+            c_compiler: gcc-14
+            cpp_compiler: g++-14
+            build_type: Release
           # ── macOS: Apple Clang ─────────────────────────
           - os: macos-latest
             c_compiler: clang
@@ -56,6 +62,15 @@ jobs:
           - os: ubuntu-24.04
             c_compiler: gcc-14
             cpp_compiler: g++-14
+            build_type: Debug
+            sanitizers: ON
+            parser: ON
+          # ── Ubuntu: Clang-18 + ASAN/UBSAN + parser ─────
+          # clang instruments differently from gcc and builds the
+          # clang-only code paths, so it finds other undefined behaviour.
+          - os: ubuntu-24.04
+            c_compiler: clang-18
+            cpp_compiler: clang++-18
             build_type: Debug
             sanitizers: ON
             parser: ON
@@ -89,4 +104,7 @@ jobs:
       run: cmake --build ${{ steps.strings.outputs.build-output-dir }} --config ${{ matrix.build_type }} --parallel 4
     - name: Test
       working-directory: ${{ steps.strings.outputs.build-output-dir }}
+      # A sanitizer finding stops the test and fails the job.
+      env:
+        UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
       run: ctest --build-config ${{ matrix.build_type }} --parallel 4 --output-on-failure

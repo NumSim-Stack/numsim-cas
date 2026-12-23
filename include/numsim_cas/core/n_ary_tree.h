@@ -280,12 +280,12 @@ public:
                          n_ary_tree<BaseRHS> const &rhs);
 
 protected:
-  [[nodiscard]] std::size_t compute_value_hash() const override {
-    std::size_t seed = this->hash_value();
+  [[nodiscard]] hash_t compute_value_hash() const override {
+    hash_t seed = this->hash_value();
     if (m_coeff.is_valid()) {
       hash_combine(seed, m_coeff.get().value_hash());
     }
-    std::vector<std::size_t> hashes;
+    std::vector<hash_t> hashes;
     hashes.reserve(m_symbol_map.size());
     for (const auto &child : m_symbol_map | std::views::values) {
       hashes.push_back(child.get().value_hash());
@@ -303,7 +303,7 @@ protected:
     // otherwise we can not provide the order of the symbols
     hash_combine(this->m_hash_value, base_t::get_id());
 
-    std::vector<std::size_t> hashes(m_symbol_map.size());
+    std::vector<hash_t> hashes(m_symbol_map.size());
     std::size_t i = 0;
     for (const auto &child : m_symbol_map | std::views::values) {
       hashes[i++] = child->hash_value();

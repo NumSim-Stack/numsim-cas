@@ -77,7 +77,8 @@ Abstract base class for all expression nodes. Provides:
 
 - **Hash caching** -- lazy evaluation via mutable `m_hash_value`. The pure virtual
   `update_hash_value()` is called on first access and the result is cached.
-- **Type identification** -- `id()` returns a compile-time index for the node type.
+- **Type identification** -- `id()` returns the fixed id of the node type (see
+  "Node ids and hashes" below).
 - **Deep equality** -- `equals_same_type()` compares two nodes of the same concrete
   type. Used as a fallback when hashes collide.
 
@@ -107,7 +108,9 @@ Key features:
   If the multiplication throws, a scalar `*=` leaves its left operand
   unchanged; `+=` and the other domains' `*=` may leave it empty.
 - **Ordering** -- `operator<` compares by hash first, then by type id, then by
-  deep comparison, with address-based tiebreaker for total ordering.
+  deep comparison, with address-based tiebreaker for total ordering. It keys
+  the stored order of sums and products; printing uses the order of "Printed
+  Term Order" below.
 - **Negation** -- `operator-()` calls the domain's `neg_fn` CPO.
 
 ### Creating Expressions
@@ -160,13 +163,17 @@ Each domain defines a macro listing all its node types. The macro is used to
 generate visitor typedefs and dispatch tables:
 
 ```cpp
-// Example: scalar domain
+// Example: scalar domain; each entry is a node type and its fixed id
+#define NUMSIM_CAS_SCALAR_NODES(APPLY, FIRST, NEXT) \
+  APPLY(FIRST, scalar, 0)                           \
+  APPLY(NEXT, scalar_zero, 1)                       \
+  APPLY(NEXT, scalar_one, 2)                        \
+  /* ... */                                         \
+  APPLY(NEXT, scalar_tanh, 31)
+
+// The type-only form used by the visitor typedefs: FIRST(T), NEXT(T)
 #define NUMSIM_CAS_SCALAR_NODE_LIST(FIRST, NEXT) \
-  FIRST(scalar)       \
-  NEXT(scalar_zero)   \
-  NEXT(scalar_one)    \
-  /* ... 18 more ... */ \
-  NEXT(scalar_rational)
+  NUMSIM_CAS_SCALAR_NODES(NUMSIM_CAS_NODE_TYPE, FIRST, NEXT)
 ```
 
 Generated typedefs:
@@ -178,6 +185,22 @@ Generated typedefs:
 | `scalar_visitor_const_t` | Const visitor |
 | `scalar_visitable_t` | Visitable mixin base |
 | `scalar_node_base_t<T>` | Node base for concrete type `T` |
+
+### Node ids and hashes
+
+Every node type has a fixed id, given with the type in its domain's node list
+(`NUMSIM_CAS_*_NODES`) and declared as `node_id<T>` (`type_list.h`). The id
+enters the node's hash, so it is not the position of the type in the list:
+inserting a node type changes no other id and no hash. A new node type takes the
+next free id of its domain; existing ids are never renumbered or reused. A
+`static_assert` rejects two equal ids in one domain, and another rejects a node
+whose domain list does not contain it.
+
+Hashes are `std::uint64_t` (`hash_t`, `core/hash_functions.h`) on every
+platform, and names are hashed byte-wise as `unsigned char`, so a hash, and the
+stored order of sums and products that it keys, is the same on every target,
+also for non-ASCII names. A NaN hashes as `quiet_NaN()`, since its sign and
+payload differ between targets. `PortableHashTest.h` pins hash values.
 
 ## Operators via tag_invoke CPO
 
@@ -213,6 +236,82 @@ an `expression_holder`. Arithmetic types are promoted to constants via
 auto expr = x + 2;        // scalar + int
 auto expr2 = 3.0 * X;     // double * tensor
 ```
+
+## Printed Term Order
+
+The terms of a sum and the factors of a commutative product are stored in hash
+order, the key of `n_ary_tree`. The printers do not use that order: they sort
+the operands of every `scalar_add`, `scalar_mul`, `tensor_add`,
+`tensor_to_scalar_add` and `tensor_to_scalar_mul` through a `print_order`
+(`term_order.h`) before printing. Ordered products (`tensor_mul`, outer
+products) keep their operand order. Evaluators and `scalar_program` read the
+stored order and are not affected.
+
+The default, `structural_term_order`, compares two operands `a` and `b` by the
+first rule that tells them apart:
+
+1. **Numbers first**, and two numbers by value; an exact number before an equal
+   double (`2` before `2.0`).
+2. **Degree**, smallest first. A term's sign and numeric coefficient are set
+   aside (`-3*x*y` has the degree of `x*y`); so is the scalar factor of `s*A`,
+   the tensor-to-scalar factor of `tr(B)*A`, and the scalar parts of a
+   tensor-to-scalar product (`x*tr(A)` sorts as `tr(A)`). Numbers and constant
+   atoms have degree 0: tensor-to-scalar wrappers of scalars and the constant
+   tensors `0`, `I`, `eps` and the projectors. A sum has the largest degree of its terms, a
+   product the sum of its factors', `pow(b, k)` with a number `k` the degree of
+   `b` times `k`, and any other node degree 1.
+3. **Node id**, smallest first: the fixed id of the node type (see "Node ids and
+   hashes"), for example `scalar` 0, `scalar_mul` 5, `scalar_sin` 8,
+   `scalar_pow` 14 in the scalar domain.
+4. **Name** of a symbol or named expression, or the function of an isotropic
+   tensor function (`exp`, `log`, `sqrt`), byte-wise as `unsigned char`, so
+   `A` < `B` < `a` < `b` and a UTF-8 name such as `α` sorts after all ASCII
+   names.
+5. **Payload**: the value of a constant, then dimension, rank, the rank and
+   space a projector acts on, index and the index sequences of the node.
+6. **Operands**, from the first: the operands of a commutative node in this
+   order, its coefficient first; other nodes in argument order. A shorter list
+   of otherwise equal operands comes first.
+7. The factors that rule 2 set aside, one by one in this order; none before
+   some.
+8. The sign: positive before negative.
+9. The printed text, byte-wise, for operands that are not equal but tie on all
+   rules above. It guards against a node field the rules do not read.
+
+The factors of a product compare first by their base (`b` for `pow(b, k)`,
+else the factor itself) and then as a whole, so `pow(x,2)*y*z` and
+`x*pow(y,3)*z`; the denominator of a printed fraction keeps that order.
+Equal operands keep their stored order. The order reads no
+hash, so the output is the same on every platform and for every node list, and
+renaming a symbol moves only the terms whose comparison reaches rule 4 or rule 9
+(the printed text) for that symbol:
+
+```cpp
+auto [a, z, mu, lambda] = make_scalar_variable("a", "z", "mu", "lambda");
+to_string(mu * lambda * a * z);             // a*lambda*mu*z
+auto [x, y] = make_scalar_variable("x", "y");
+to_string(x*y + pow(x,2) + sin(x) + 3);     // 3+sin(x)+x*y+pow(x,2)
+to_string(x/y + y + x);                     // x/y+x+y: x/y has degree 0
+```
+
+`hash_term_order` gives the layout from before this order: the stored hash
+order, a scalar power next to its base, scalar parts first in the
+tensor-to-scalar domain. It depends on names and on the hash, so it is meant for
+callers that compare against output written with it. To choose an order, pass
+it to a printer or to the entry points:
+
+```cpp
+hash_term_order const old;
+to_string(e, old);                          // also print(os, e, old)
+to_latex(e, latex_config::default_config(), old);
+```
+
+A new order derives from `print_order` and implements `less` for the three
+domains, and `less_factor` where factors sort differently from terms; both
+have to be strict weak orders. Operands that compare equal keep their stored
+order. An order whose comparison is costly may also override `sort_terms` and
+`sort_factors`, as `structural_term_order` does to compute the key of each
+operand once per sort; they must sort as `less` and `less_factor` do.
 
 ## Node Base Classes
 
