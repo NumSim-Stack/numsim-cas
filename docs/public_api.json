@@ -146,6 +146,8 @@
     {"kind": "function", "name": "substitute", "domain": "tensor"},
     {"kind": "function", "name": "substitute", "domain": "tensor_to_scalar"},
     {"kind": "function", "name": "substitute_counted", "domain": "scalar"},
+    {"kind": "function", "name": "substitute_counted", "domain": "tensor"},
+    {"kind": "function", "name": "substitute_counted", "domain": "tensor_to_scalar"},
     {"kind": "function", "name": "contains_symbol", "domain": "scalar"},
     {"kind": "function", "name": "contains_expression", "domain": "scalar"},
     {"kind": "function", "name": "contains_expression", "domain": "tensor"},

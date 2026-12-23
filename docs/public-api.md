@@ -180,6 +180,8 @@ Entry points the lists above do not reach; the `PublicApi` tests use each of the
 | `function` | `substitute` | `tensor` |
 | `function` | `substitute` | `tensor_to_scalar` |
 | `function` | `substitute_counted` | `scalar` |
+| `function` | `substitute_counted` | `tensor` |
+| `function` | `substitute_counted` | `tensor_to_scalar` |
 | `function` | `contains_symbol` | `scalar` |
 | `function` | `contains_expression` | `scalar` |
 | `function` | `contains_expression` | `tensor` |

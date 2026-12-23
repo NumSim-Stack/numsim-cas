@@ -82,6 +82,8 @@ template <typename Variant, typename F> void for_each_tag(F &&f) {
   CALL(function, substitute, tensor, (s.x * s.A + s.R, s.R, s.A)) \
   CALL(function, substitute, tensor_to_scalar, (trace(s.R), s.R, s.A)) \
   CALL(function, substitute_counted, scalar, (s.x + s.y, s.y, s.x)) \
+  CALL(function, substitute_counted, tensor, (s.x * s.A + s.R, s.R, s.A)) \
+  CALL(function, substitute_counted, tensor_to_scalar, (trace(s.R), s.R, s.A)) \
   CALL(function, contains_symbol, scalar, (s.x * s.y)) \
   CALL(function, contains_expression, scalar, (s.x * s.y, s.x)) \
   CALL(function, contains_expression, tensor, (s.A * s.R, s.R)) \

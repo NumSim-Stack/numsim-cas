@@ -115,7 +115,13 @@ add_test(NAME PublicApi.HeaderScanFixture
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/public_api/api_coverage.cmake)
 set_tests_properties(PublicApi.HeaderScanFixture PROPERTIES
   PASS_REGULAR_EXPRESSION
-  "missing: is_after_deprecated[;]is_after_short_detail[;]qux[;]quux[;]foo_error:cas_error[;]bar_error:cas_error\n")
+  "missing: is_after_deprecated[;]is_after_short_detail[;]qux[;]quux[;]baz_error:cas_error[;]foo_error:cas_error[;]bar_error:cas_error\n")
+add_test(NAME PublicApi.HeaderScanStopsAtUnclosedDetail
+         COMMAND ${CMAKE_COMMAND} -DHEADERS=${NUMSIM_CAS_SCAN_FIXTURE}/unclosed.txt
+                 -DMANIFEST=${NUMSIM_CAS_SCAN_FIXTURE}/manifest.json -Dinternal=
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/public_api/api_coverage.cmake)
+set_tests_properties(PublicApi.HeaderScanStopsAtUnclosedDetail PROPERTIES
+                     PASS_REGULAR_EXPRESSION "has no closing comment")
 if(NUMSIM_CAS_BUILD_PARSER)
   add_executable(numsim_cas_public_api_dump public_api/public_api_dump.cpp)
   target_link_libraries(numsim_cas_public_api_dump PRIVATE NumSim_CAS

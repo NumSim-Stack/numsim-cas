@@ -14,6 +14,7 @@ inline bool is_hidden(int) { return true; }
 } // namespace detail
 inline constexpr qux_fn qux{}; // found
 using detail::quux; // found
+class baz_error : public cas_error {}; // found
 class foo_error final : public cas_error {}; // found
 struct bar_error : public cas_error {}; // found
 } // namespace numsim::cas
