@@ -4,6 +4,10 @@
 
 The public API of NumSim-CAS, as listed in `public_api.json`, one section per key. Bindings check their coverage against that file.
 
+## JSON contract
+
+`schema` is the version of this layout. It goes up by one whenever a key, a row key or a cell type changes, so a reader can refuse a layout it does not know. Every other key is a section: an array of row objects whose keys are the section's columns below. A cell is a string, a boolean (`assertable`) or an array of strings (`nodes`, `implies`, `facts`, `args`). Rows are unique by `name`, except in `nodes` (by `domain`), `scalar_exclusive` (by `facts`), `parser_functions` (by `name` and `args`: one row per overload) and `hand_kept` (by `kind`, `name` and `domain`). `hand_kept.kind` is one of `factory`, `function`, `query`, `member`, `operator`, `type`; `hand_kept.domain` is one of `scalar`, `tensor`, `tensor_to_scalar`, `any`, `parser`; `tensor_facts.store` is one of `algebra`, `space.perm`, `space.trace`.
+
 ## `nodes`
 
 | domain | nodes |
@@ -173,6 +177,14 @@ Entry points the lists above do not reach; the `PublicApi` tests use each of the
 | `function` | `diff` | `tensor` |
 | `function` | `diff` | `tensor_to_scalar` |
 | `function` | `substitute` | `scalar` |
+| `function` | `substitute` | `tensor` |
+| `function` | `substitute` | `tensor_to_scalar` |
+| `function` | `substitute_counted` | `scalar` |
+| `function` | `contains_symbol` | `scalar` |
+| `function` | `contains_expression` | `scalar` |
+| `function` | `contains_expression` | `tensor` |
+| `function` | `isotropic_tangent` | `tensor` |
+| `function` | `default_undefined_policy` | `any` |
 | `function` | `solve` | `scalar` |
 | `function` | `deep_copy` | `scalar` |
 | `function` | `to_string` | `scalar` |
@@ -186,6 +198,8 @@ Entry points the lists above do not reach; the `PublicApi` tests use each of the
 | `type` | `tensor_evaluator` | `tensor` |
 | `type` | `tensor_to_scalar_evaluator` | `tensor_to_scalar` |
 | `type` | `scalar_limit_visitor` | `scalar` |
+| `type` | `tensor_to_scalar_limit_visitor` | `tensor_to_scalar` |
+| `type` | `undefined_policy` | `any` |
 | `type` | `scalar_program` | `scalar` |
 | `query` | `is_positive` | `scalar` |
 | `query` | `is_negative` | `scalar` |

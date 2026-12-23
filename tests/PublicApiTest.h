@@ -27,10 +27,6 @@ template <typename Use> void expect_usable(Use use, char const *row) {
   }
 }
 
-constexpr bool is_call_kind(std::string_view kind) {
-  return kind == "function" || kind == "query" || kind == "factory";
-}
-
 // NUMSIM_CAS_API_SETUP declares what the uses of a list see.
 #define NUMSIM_CAS_API_ROW(KIND, NAME, DOMAIN, USE)                            \
   expect_usable(                                                               \
@@ -40,10 +36,14 @@ constexpr bool is_call_kind(std::string_view kind) {
       },                                                                       \
       #KIND " " #NAME " (" #DOMAIN ")");
 #define NUMSIM_CAS_API_CALL(KIND, NAME, DOMAIN, ARGS)                          \
-  static_assert(is_call_kind(#KIND), #NAME " is a USE row");                   \
+  static_assert(public_api::is_one_of(public_api::call_kinds, #KIND) &&        \
+                    public_api::is_one_of(public_api::domains, #DOMAIN),       \
+                #NAME " needs a CALL kind and a listed domain");               \
   NUMSIM_CAS_API_ROW(KIND, NAME, DOMAIN, NAME ARGS)
 #define NUMSIM_CAS_API_USE(KIND, NAME, DOMAIN, USE)                            \
-  static_assert(!is_call_kind(#KIND), #NAME " is a CALL row");                 \
+  static_assert(public_api::is_one_of(public_api::use_kinds, #KIND) &&         \
+                    public_api::is_one_of(public_api::domains, #DOMAIN),       \
+                #NAME " needs a USE kind and a listed domain");                \
   NUMSIM_CAS_API_ROW(KIND, NAME, DOMAIN, USE)
 
 #define NUMSIM_CAS_API_SETUP public_api::api_samples s

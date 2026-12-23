@@ -76,6 +76,8 @@ rows scalar_exclusive() {
   return r;
 }
 
+constexpr char const *stores[] = {"algebra", "space.perm", "space.trace"};
+
 rows tensor_facts() {
   rows r;
   auto const add = [&](char const *store) {
@@ -84,9 +86,9 @@ rows tensor_facts() {
                    assumption_fact_for<tensor_expression, Tag>});
     };
   };
-  for_each_tag<tensor_algebra_assumption>(add("algebra"));
-  for_each_tag<decltype(tensor_space::perm)>(add("space.perm"));
-  for_each_tag<decltype(tensor_space::trace)>(add("space.trace"));
+  for_each_tag<tensor_algebra_assumption>(add(stores[0]));
+  for_each_tag<decltype(tensor_space::perm)>(add(stores[1]));
+  for_each_tag<decltype(tensor_space::trace)>(add(stores[2]));
   return r;
 }
 
@@ -196,6 +198,13 @@ std::string to_json(std::vector<section> const &sections) {
   return out + "\n}\n";
 }
 
+std::string listing(auto const &values) {
+  std::string out;
+  for (std::string_view value : values)
+    out += (out.empty() ? "" : ", ") + quoted(value, "`");
+  return out;
+}
+
 std::string to_markdown(std::vector<section> const &sections) {
   std::string out =
       "# Public API\n\n"
@@ -203,7 +212,21 @@ std::string to_markdown(std::vector<section> const &sections) {
       "Regenerate with `cmake --build <build> --target update_public_api`. "
       "-->\n\n"
       "The public API of NumSim-CAS, as listed in `public_api.json`, one "
-      "section per key. Bindings check their coverage against that file.\n";
+      "section per key. Bindings check their coverage against that file.\n\n"
+      "## JSON contract\n\n"
+      "`schema` is the version of this layout. It goes up by one whenever a "
+      "key, a row key or a cell type changes, so a reader can refuse a layout "
+      "it does not know. Every other key is a section: an array of row "
+      "objects whose keys are the section's columns below. A cell is a "
+      "string, a boolean (`assertable`) or an array of strings (`nodes`, "
+      "`implies`, `facts`, `args`). Rows are unique by `name`, except in "
+      "`nodes` (by `domain`), `scalar_exclusive` (by `facts`), "
+      "`parser_functions` (by `name` and `args`: one row per overload) and "
+      "`hand_kept` (by `kind`, `name` and `domain`). `hand_kept.kind` is one "
+      "of " +
+      listing(call_kinds) + ", " + listing(use_kinds) +
+      "; `hand_kept.domain` is one of " + listing(domains) +
+      "; `tensor_facts.store` is one of " + listing(stores) + ".\n";
   for (auto const &s : sections) {
     out +=
         "\n## `" + s.key + "`\n\n" + (s.intro.empty() ? "" : s.intro + "\n\n");
@@ -237,6 +260,13 @@ int main(int argc, char **argv) {
     return 2;
   }
   auto const sections = manifest();
+  for (auto const &s : sections)
+    for (auto const &row : s.body)
+      if (row.size() != s.columns.size()) {
+        std::fprintf(stderr, "a %s row has %zu cells for %zu columns\n",
+                     s.key.c_str(), row.size(), s.columns.size());
+        return 2;
+      }
   std::pair<std::string, std::string> const files[] = {
       {argv[2], to_json(sections)}, {argv[3], to_markdown(sections)}};
   int failed = 0;

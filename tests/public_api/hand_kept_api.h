@@ -8,10 +8,14 @@
 // listed name is the one compiled; USE rows (members, operators, types) give
 // the whole use.
 
+#include <algorithm>
+#include <numsim_cas/core/undefined_policy.h>
 #include <numsim_cas/numsim_cas.h>
 #include <numsim_cas/scalar/visitors/scalar_limit_visitor.h>
+#include <numsim_cas/tensor/tensor_isotropic_functions.h>
 #include <numsim_cas/tensor/visitors/tensor_evaluator.h>
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <variant>
@@ -28,6 +32,16 @@ struct api_samples {
             make_tensor_variable(std::tuple{"A", 3, 2}, positive_definite{}))},
         R{std::get<0>(make_tensor_variable(std::tuple{"R", 3, 2}))} {}
 };
+
+// The closed lists of row kinds and domains; the test checks every row.
+inline constexpr std::string_view call_kinds[] = {"factory", "function",
+                                                  "query"};
+inline constexpr std::string_view use_kinds[] = {"member", "operator", "type"};
+inline constexpr std::string_view domains[] = {
+    "scalar", "tensor", "tensor_to_scalar", "any", "parser"};
+constexpr bool is_one_of(auto const &list, std::string_view value) {
+  return std::ranges::find(list, value) != std::ranges::end(list);
+}
 
 // Calls f(Tag{}) for each alternative Tag of the fact variant.
 template <typename Variant, typename F> void for_each_tag(F &&f) {
@@ -65,6 +79,14 @@ template <typename Variant, typename F> void for_each_tag(F &&f) {
   CALL(function, diff, tensor, (trans(s.A), s.A)) \
   CALL(function, diff, tensor_to_scalar, (trace(s.A * s.A), s.A)) \
   CALL(function, substitute, scalar, (s.x + s.y, s.y, s.x)) \
+  CALL(function, substitute, tensor, (s.x * s.A + s.R, s.R, s.A)) \
+  CALL(function, substitute, tensor_to_scalar, (trace(s.R), s.R, s.A)) \
+  CALL(function, substitute_counted, scalar, (s.x + s.y, s.y, s.x)) \
+  CALL(function, contains_symbol, scalar, (s.x * s.y)) \
+  CALL(function, contains_expression, scalar, (s.x * s.y, s.x)) \
+  CALL(function, contains_expression, tensor, (s.A * s.R, s.R)) \
+  CALL(function, isotropic_tangent, tensor, (s.A, isotropic_kind::log)) \
+  CALL(function, default_undefined_policy, any, <double>().on_unordered("x")) \
   CALL(function, solve, scalar, (s.y - make_scalar_constant(3), s.y)) \
   CALL(function, deep_copy, scalar, (s.x * s.y)) \
   CALL(function, to_string, scalar, (s.x)) \
@@ -78,6 +100,8 @@ template <typename Variant, typename F> void for_each_tag(F &&f) {
   USE(type, tensor_evaluator, tensor, [&] { tensor_evaluator<double> ev; return ev.apply(make_expression<identity_tensor>(3, 2)); }()) \
   USE(type, tensor_to_scalar_evaluator, tensor_to_scalar, [&] { tensor_to_scalar_evaluator<double> ev; return ev.apply(trace(make_expression<identity_tensor>(3, 2))); }()) \
   USE(type, scalar_limit_visitor, scalar, scalar_limit_visitor(s.x, {limit_target::point::zero_plus}).apply(s.x)) \
+  USE(type, tensor_to_scalar_limit_visitor, tensor_to_scalar, tensor_to_scalar_limit_visitor(s.A, {limit_target::point::zero_plus}).apply(det(s.A))) \
+  USE(type, undefined_policy, any, [&] { throw_on_undefined<double> const policy; undefined_policy<double> const &base = policy; scalar_evaluator<double> ev(base); ev.set(s.x, 2.0); return ev.apply(s.x); }()) \
   USE(type, scalar_program, scalar, scalar_program({s.x * s.x}, {s.x})) \
   CALL(query, is_positive, scalar, (s.x)) \
   CALL(query, is_negative, scalar, (s.x)) \
