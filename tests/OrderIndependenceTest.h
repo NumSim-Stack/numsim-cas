@@ -609,7 +609,7 @@ TEST(OrderIndependence, TensorSumsOfScaledLikeTerms) {
       }
   EXPECT_TRUE(hard.empty()) << hard.size() << ", first: " << hard.front();
   // Ratchet, as in checker::expect_within.
-  int const budget = 19;
+  int const budget = 12;
   EXPECT_LE(not_independent, budget) << "of " << sets << " sets";
   if (not_independent < budget)
     std::cout << "[ order    ] tensor sums of scaled like terms: "
@@ -683,7 +683,7 @@ TEST(OrderIndependence, TensorNegatedSums) {
   ck.check(
       {"2 a neg *", "-2 a *", "a 2 * neg", "a neg 2 *"},
       [](double a, double) { return -2 * a; }, false);
-  ck.expect_within("tensor negated sums", 0, 30);
+  ck.expect_within("tensor negated sums", 0, 25);
 }
 
 // An operator that moves a sign out sees a and -a as opposites: f(a) + f(-a)
