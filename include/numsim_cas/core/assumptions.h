@@ -137,9 +137,11 @@ std::uint64_t current_assumption_epoch() noexcept;
 void advance_assumption_epoch() noexcept;
 } // namespace detail
 
-// The seal of a node: closed once the node is stored as an operand of
-// another node. A symbol's fact stores ask it before adding information, so
-// the folds built on the symbol saw all its facts. Only mark_operand closes it.
+// The seal of a node: closed for good once the node is stored as an operand
+// of another node, even one since destroyed. Only mark_operand closes it.
+// A symbol's fact stores ask it before adding information, so the folds built
+// on the symbol saw all its facts; the edit methods of every node and the
+// move constructors ask it before changing or taking the node's structure.
 class symbol_seal {
 public:
   [[nodiscard]] bool closed() const noexcept {
