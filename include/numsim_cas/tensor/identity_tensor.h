@@ -170,6 +170,7 @@ private:
   }
 };
 
+// Hash first; the field tie-break is defensive, no collision is known.
 inline bool operator<(identity_tensor const &lhs, identity_tensor const &rhs) {
   if (lhs.hash_value() != rhs.hash_value())
     return lhs.hash_value() < rhs.hash_value();

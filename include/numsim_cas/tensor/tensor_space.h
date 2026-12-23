@@ -123,24 +123,29 @@ static_assert(space_tags_unique<decltype(tensor_space::perm)>::value,
 static_assert(space_tags_unique<decltype(tensor_space::trace)>::value,
               "trace space tags must be unique");
 
-// Payload of an alternative; the tag-only ones have none.
-template <typename Seed, typename T>
-std::enable_if_t<std::is_empty_v<T>> hash_space_payload(Seed &, T const &) {}
+// Payload of an alternative; the tag-only ones have none. A non-empty
+// alternative without an overload here fails to compile.
+template <typename T, typename Emit>
+std::enable_if_t<std::is_empty_v<T>> walk_space_payload(T const &, Emit &) {}
 
-// Each block's size goes before its entries: {{1, 2}, {3}} and {{1}, {2, 3}}
-// hold the same entries in the same order.
-template <typename Seed> void hash_space_payload(Seed &seed, Young const &y) {
+// The block count and each block's size go before the entries, so
+// {{1, 2}, {3}} and {{1}, {2, 3}} differ, and so does a Young payload from
+// the trace payload after it.
+template <typename Emit> void walk_space_payload(Young const &y, Emit &emit) {
+  emit(y.blocks.size());
   for (auto const &block : y.blocks) {
-    hash_combine(seed, block.size());
-    hash_combine(seed, block);
+    emit(block.size());
+    for (auto const i : block)
+      emit(static_cast<std::size_t>(i));
   }
 }
 
-template <typename Seed>
-void hash_space_payload(Seed &seed, PartialTraceTag const &t) {
+// Last in the walk, so it needs no count.
+template <typename Emit>
+void walk_space_payload(PartialTraceTag const &t, Emit &emit) {
   for (auto const &[a, b] : t.pairs) {
-    hash_combine(seed, a);
-    hash_combine(seed, b);
+    emit(static_cast<std::size_t>(a));
+    emit(static_cast<std::size_t>(b));
   }
 }
 
@@ -161,14 +166,19 @@ bool space_alternative_less(Variant const &a, Variant const &b) {
 }
 } // namespace detail
 
-// Folds a space into a hash by tags and payloads.
-template <typename Seed> void hash_space(Seed &seed, tensor_space const &sp) {
-  hash_combine(seed, space_tag(sp.perm));
-  hash_combine(seed, space_tag(sp.trace));
-  std::visit([&seed](auto const &v) { detail::hash_space_payload(seed, v); },
+// Emits a space as the sequence that its hash and the term order read: both
+// fixed tags, then the permutation payload, then the trace payload.
+template <typename Emit> void walk_space(tensor_space const &sp, Emit &&emit) {
+  emit(space_tag(sp.perm));
+  emit(space_tag(sp.trace));
+  std::visit([&emit](auto const &v) { detail::walk_space_payload(v, emit); },
              sp.perm);
-  std::visit([&seed](auto const &v) { detail::hash_space_payload(seed, v); },
+  std::visit([&emit](auto const &v) { detail::walk_space_payload(v, emit); },
              sp.trace);
+}
+
+template <typename Seed> void hash_space(Seed &seed, tensor_space const &sp) {
+  walk_space(sp, [&seed](std::size_t v) { hash_combine(seed, v); });
 }
 
 // Strict weak order that agrees with ==: permutation space, then trace space.

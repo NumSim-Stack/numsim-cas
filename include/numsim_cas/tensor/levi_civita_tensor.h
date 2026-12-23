@@ -110,6 +110,7 @@ public:
   }
 };
 
+// Hash first; the field tie-break is defensive, no collision is known.
 inline bool operator<(levi_civita_tensor const &lhs,
                       levi_civita_tensor const &rhs) {
   if (lhs.hash_value() != rhs.hash_value())

@@ -54,8 +54,8 @@ public:
   // UB.
   void clear_space() noexcept override {}
 
-  // Hash first, then the fields == compares, so distinct projectors with
-  // equal hashes still order strictly.
+  // Hash first, then the fields == compares. No colliding pair is known; the
+  // tie-break keeps map keys sound if one appears.
   friend bool operator<(tensor_projector const &lhs,
                         tensor_projector const &rhs) {
     if (lhs.hash_value() != rhs.hash_value())

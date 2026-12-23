@@ -1181,6 +1181,22 @@ TEST(TensorProjAlgebra, YoungSpacesWithSameEntriesAreSeparateTreeKeys) {
   }
 }
 
+// Without the Young block count both spaces fold to 3, 4, 2, 1, 2, 1, 3, 1, 2.
+TEST(TensorProjAlgebra, YoungThenPartialTracePairIsDistinct) {
+  auto const a =
+      make_projector(3, 3, Young{{{1, 2}}}, PartialTraceTag{{{1, 3}, {1, 2}}});
+  auto const b =
+      make_projector(3, 3, Young{{{1, 2}, {3}}}, PartialTraceTag{{{1, 2}}});
+  EXPECT_NE(a.get().hash_value(), b.get().hash_value());
+  EXPECT_NE(a, b);
+  EXPECT_NE(a < b, b < a);
+  auto sum = make_expression<tensor_add>(3, 6);
+  auto &node = sum.get<tensor_add>();
+  node.push_back(a);
+  node.push_back(b);
+  EXPECT_EQ(node.symbol_map().size(), 2u);
+}
+
 TEST(TensorProjAlgebra, ProjectorEqualityComparesDimAndRank) {
   auto const base = make_projector(3, 2, Symmetric{}, AnyTraceTag{});
   EXPECT_EQ(base, make_projector(3, 2, Symmetric{}, AnyTraceTag{}));
@@ -1210,6 +1226,13 @@ TEST(TensorSpaceOrder, StrictWeakOrderMatchesEquality) {
           << i << " " << j;
     }
   }
+}
+
+TEST(TensorSpaceOrder, WalkEmitsTagsCountsAndEntries) {
+  std::vector<std::size_t> seq;
+  walk_space(tensor_space{Young{{{1, 2}, {3}}}, PartialTraceTag{{{1, 3}}}},
+             [&seq](std::size_t v) { seq.push_back(v); });
+  EXPECT_EQ(seq, (std::vector<std::size_t>{3, 4, 2, 2, 1, 2, 1, 3, 1, 3}));
 }
 
 // Hashes and term order read these tags; they must not follow the position
