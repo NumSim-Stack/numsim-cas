@@ -20,13 +20,10 @@ tag_invoke(detail::neg_fn, std::type_identity<tensor_expression>,
     return e.get<tensor_negative>().expr();
   }
 
-  // -(B - 2*A) is 2*A - B: a sum with a negated term negates term by term,
-  // so it has the form its terms give when added
-  if (is_same<tensor_add>(e)) {
-    auto const &sum{e.get<tensor_add>()};
-    if (has_negated_term(sum)) {
-      return negate_terms(sum);
-    }
+  // -S is -(S) for a sum S in normal form; a sum whose sign the rule pulls
+  // out is flipped term by term instead, so the result is in normal form
+  if (is_same<tensor_add>(e) && pulls_sign_out(e.get<tensor_add>())) {
+    return negate_terms(e.get<tensor_add>());
   }
 
   return make_expression<tensor_negative>(e);

@@ -5,9 +5,12 @@
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/n_ary_tree.h>
 #include <numsim_cas/core/operators.h>
+#include <numsim_cas/core/scalar_number.h>
+#include <numsim_cas/term_order.h>
 
 #include <algorithm>
 #include <cstddef>
+#include <optional>
 #include <ranges>
 
 namespace numsim::cas {
@@ -31,25 +34,44 @@ fold_into_term(n_ary_tree<Derived> const &,
   return sum;
 }
 
-/// Whether some term (or every term) of the sum is a negation. The sign rule
-/// of a sum: it is flat unless every term is negated, then it is -(sum of the
-/// flipped terms).
+/// The sign rule of a sum, which picks one of S and -S: the sign is pulled
+/// out, giving -(sum of the flipped terms), iff the negated terms outnumber
+/// the positive ones; on a tie the leading term in sign-blind term order
+/// decides. A numeric coefficient counts as a term and leads.
 template <typename Derived>
-[[nodiscard]] bool has_negated_term(n_ary_tree<Derived> const &sum) {
-  using negative_t =
-      typename domain_traits<typename Derived::expr_t>::negative_type;
-  return std::ranges::any_of(
-      sum.symbol_map() | std::views::values,
-      [](auto const &t) { return is_same<negative_t>(t); });
-}
-
-template <typename Derived>
-[[nodiscard]] bool all_terms_negated(n_ary_tree<Derived> const &sum) {
-  using negative_t =
-      typename domain_traits<typename Derived::expr_t>::negative_type;
-  return std::ranges::all_of(
-      sum.symbol_map() | std::views::values,
-      [](auto const &t) { return is_same<negative_t>(t); });
+[[nodiscard]] bool pulls_sign_out(n_ary_tree<Derived> const &sum) {
+  using expr_t = typename Derived::expr_t;
+  using traits = domain_traits<expr_t>;
+  using negative_t = typename traits::negative_type;
+  using holder_t = expression_holder<expr_t>;
+  auto const negated = [](holder_t const &t) { return is_same<negative_t>(t); };
+  auto const unsigned_term = [&](holder_t const &t) -> holder_t const & {
+    return negated(t) ? t.template get<negative_t>().expr() : t;
+  };
+  std::ptrdiff_t balance{0};
+  std::optional<bool> lead_negated;
+  if (sum.coeff().is_valid()) {
+    if (auto const v = traits::try_numeric(sum.coeff())) {
+      bool const neg{*v < scalar_number{0}};
+      balance += neg ? 1 : -1;
+      lead_negated = neg;
+    }
+  }
+  structural_term_order const order;
+  holder_t const *lead{nullptr};
+  for (auto const &t : sum.symbol_map() | std::views::values) {
+    balance += negated(t) ? 1 : -1;
+    if (!lead || order.less(unsigned_term(t), unsigned_term(*lead)))
+      lead = &t;
+  }
+#ifdef NUMSIM_CAS_SIGN_RULE_LEAD
+  balance = 0;
+#endif
+  if (balance != 0)
+    return balance > 0;
+  if (lead_negated)
+    return *lead_negated;
+  return lead != nullptr && negated(*lead);
 }
 
 /// An empty tree of the kind of `tree`, with its shape but none of its facts.
@@ -78,6 +100,18 @@ negate_terms(Tree const &sum) {
     tree.push_back(-term);
   tree.invalidate_hash();
   return flipped;
+}
+
+/// `sum` (held by `expr`) under the sign rule: itself, or -(flipped terms).
+template <typename Tree>
+[[nodiscard]] expression_holder<typename Tree::expr_t>
+sign_normal(expression_holder<typename Tree::expr_t> expr) {
+  using negative_t =
+      typename domain_traits<typename Tree::expr_t>::negative_type;
+  auto const &sum{expr.template get<Tree>()};
+  if (!pulls_sign_out(sum))
+    return expr;
+  return make_expression<negative_t>(negate_terms(sum));
 }
 
 /// Insert `entry` into an add-semantics tree, combining with an existing

@@ -25,8 +25,7 @@ try_merge_like_terms(expression_holder<tensor_expression> const &a,
                      expression_holder<tensor_expression> const &b);
 
 // A sum built in place, in normal form: no term gives 0, one term gives the
-// term, and a sum whose terms are all negated gives -(sum of the flipped
-// terms), the form -A - B has.
+// term, and the sign rule of sign_normal picks between S and -(flipped S).
 [[nodiscard]] expression_holder<tensor_expression>
 finish_sum(expression_holder<tensor_expression> sum);
 
@@ -60,7 +59,7 @@ public:
     auto &add{add_new.template get<tensor_add>()};
     add.push_back(algo::m_lhs);
     add.push_back(algo::m_rhs);
-    return add_new;
+    return finish_sum(std::move(add_new));
   }
 
   [[nodiscard]] expr_holder_t dispatch(tensor_negative const &expr) {

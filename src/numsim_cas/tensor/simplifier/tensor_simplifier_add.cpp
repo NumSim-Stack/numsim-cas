@@ -63,16 +63,10 @@ finish_sum(expression_holder<tensor_expression> sum) {
   if (add.size() == 0) {
     return tensor_traits::zero(sum);
   }
-  if (add.coeff().is_valid()) {
-    return sum;
-  }
-  if (add.size() == 1) {
+  if (add.size() == 1 && !add.coeff().is_valid()) {
     return add.symbol_map().begin()->second;
   }
-  if (all_terms_negated(add)) {
-    return -negate_terms(add);
-  }
-  return sum;
+  return sign_normal<tensor_add>(std::move(sum));
 }
 
 // ------------------------------------------------------------
