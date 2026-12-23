@@ -8,9 +8,9 @@
 namespace numsim::cas {
 
 class tensor_negative final
-    : public unary_op<tensor_node_base_t<tensor_negative>> {
+    : public negation_op<tensor_node_base_t<tensor_negative>> {
 public:
-  using base = unary_op<tensor_node_base_t<tensor_negative>>;
+  using base = negation_op<tensor_node_base_t<tensor_negative>>;
 
   template <typename Expr,
             std::enable_if_t<
@@ -22,14 +22,6 @@ public:
     // −A has the same structural classification as A (Sym stays Sym,
     // Skew stays Skew, etc.). Centralized in structural_propagation.h.
     structural_propagation::preserve_unary(*this, this->expr().get());
-  }
-
-  [[nodiscard]] bool like_term_of(expression const &rhs) const override {
-    return negation_like_term_of(*this, rhs);
-  }
-
-  [[nodiscard]] expr_holder_t const *negated_term() const noexcept override {
-    return &this->expr();
   }
 
   tensor_negative() = delete;

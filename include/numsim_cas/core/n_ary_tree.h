@@ -2,6 +2,7 @@
 #define N_ARY_TREE_H
 
 #include <algorithm>
+#include <cassert>
 #include <cstdint>
 #include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/core/expression_holder.h>
@@ -38,6 +39,10 @@ bool nary_coeff_less(Holder const &lhs, Holder const &rhs) {
 
 } // namespace detail
 
+// Whether an n-ary node is a sum. Only a sum pairs like terms, so only a sum
+// keeps a like-term index; each sum type sets this to true.
+template <typename Node> inline constexpr bool is_sum_node_v = false;
+
 template <typename Base> class n_ary_tree : public Base {
 public:
   using base_t = Base;
@@ -47,7 +52,12 @@ public:
   using iterator = typename expr_ordered_map<expr_t>::iterator;
   using const_iterator =
       typename expr_ordered_map<expr_holder_t>::const_iterator;
-  using like_index_t = like_term_index<typename Base::node_interface_t>;
+  static constexpr bool pairs_like_terms =
+      is_sum_node_v<typename Base::concrete_node_t>;
+  using like_index_t =
+      std::conditional_t<pairs_like_terms,
+                         like_term_index<typename Base::node_interface_t>,
+                         no_like_term_index>;
 
   // MSVC's std::map allocates its head node here, so this may throw there.
   n_ary_tree() noexcept(std::is_nothrow_default_constructible_v<
@@ -119,7 +129,7 @@ public:
       if (it == m_symbol_map.end())
         break;
       auto combined = it->second + entry;
-      m_symbol_map.erase(it);
+      erase_term(it);
       entry = std::move(combined);
     }
     insert_hash(std::move(entry));
@@ -135,7 +145,7 @@ public:
       if (it == m_symbol_map.end())
         break;
       auto combined = it->second * entry;
-      m_symbol_map.erase(it);
+      erase_term(it);
       entry = std::move(combined);
     }
     insert_hash(std::move(entry));
@@ -152,13 +162,19 @@ public:
   [[nodiscard]] auto find_like(expression_holder<expr_t> const &entry) const {
     if (auto it = find_like_by_hash(entry); it != m_symbol_map.end())
       return it;
-    if (!m_like_terms.empty()) {
-      if (auto const *term = m_like_terms.find(like_index_t::key_of(entry)))
-        return m_symbol_map.find(*term);
+    if constexpr (pairs_like_terms) {
+      if (!m_like_terms.empty()) {
+        if (auto const *term = m_like_terms.find(like_index_t::key_of(entry))) {
+          auto const it = m_symbol_map.find(*term);
+          assert(it != m_symbol_map.end() && "like-term index out of step");
+          if (it != m_symbol_map.end())
+            return it;
+        }
+      }
+      // a bare T for an incoming c*T
+      if (auto const *core = like_index_t::scaled_core_of(entry))
+        return find_like_by_hash(*core);
     }
-    // a bare T for an incoming c*T
-    if (auto const *core = like_index_t::scaled_core_of(entry))
-      return find_like_by_hash(*core);
     return m_symbol_map.end();
   }
 
@@ -167,25 +183,22 @@ public:
     return a.get().like_term_of(b.get()) || b.get().like_term_of(a.get());
   }
 
-  // Same children, coefficient may differ; cross-type: c*T (single child)
-  // is a like term of T. Only sound for add-side merging.
+  // Same node type and children; the coefficient may differ. c*T and T hash
+  // apart, so a sum pairs them through its like-term index instead.
   [[nodiscard]] bool like_term_of(expression const &rhs) const override {
-    if (this->hash_value() != rhs.hash_value())
+    if (this->hash_value() != rhs.hash_value() || rhs.id() != this->id())
       return false;
-    if (rhs.id() == this->id()) {
-      assert(dynamic_cast<n_ary_tree const *>(&rhs) != nullptr);
-      auto const &r = static_cast<n_ary_tree const &>(rhs);
-      if (r.size() != size())
+    assert(dynamic_cast<n_ary_tree const *>(&rhs) != nullptr);
+    auto const &r = static_cast<n_ary_tree const &>(rhs);
+    if (r.size() != size())
+      return false;
+    auto it_l = m_symbol_map.begin();
+    auto it_r = r.m_symbol_map.begin();
+    for (; it_l != m_symbol_map.end(); ++it_l, ++it_r) {
+      if (it_l->second != it_r->second)
         return false;
-      auto it_l = m_symbol_map.begin();
-      auto it_r = r.m_symbol_map.begin();
-      for (; it_l != m_symbol_map.end(); ++it_l, ++it_r) {
-        if (it_l->second != it_r->second)
-          return false;
-      }
-      return true;
     }
-    return size() == 1 && m_symbol_map.begin()->second.get() == rhs;
+    return true;
   }
 
   inline void reserve([[maybe_unused]] std::size_t size) noexcept {
@@ -236,13 +249,15 @@ public:
     this->begin_edit();
     // Copy even from rvalues: moving map nodes would transfer any retained
     // references to their values into this tree and bypass invalidation.
+    like_index_t like_terms;
+    for (auto const &child : terms | std::views::values)
+      like_terms.insert(child);
     m_symbol_map = terms;
-    m_like_terms.clear();
+    m_like_terms = std::move(like_terms);
     m_child_kinds = 0;
     for (auto const &child : m_symbol_map | std::views::values) {
       detail::mark_operand(child);
       note_kind(child);
-      m_like_terms.insert(child);
     }
     invalidate_hash();
   }
@@ -254,7 +269,7 @@ public:
     auto [it, inserted] = m_symbol_map.emplace(std::forward<Key>(key),
                                                std::forward<Value>(value));
     if (inserted)
-      m_like_terms.insert(it->second);
+      index_or_unwind(it);
     invalidate_hash();
   }
   // The coefficient is part of the value hash, not of hash_value().
@@ -398,7 +413,7 @@ private:
     invalidate_hash();
     detail::mark_operand(expr);
     note_kind(expr);
-    m_like_terms.insert(m_symbol_map[expr] = expr);
+    index_or_unwind(m_symbol_map.emplace(expr, expr).first);
   }
 
   void insert_hash(expression_holder<expr_t> &&expr) {
@@ -410,9 +425,19 @@ private:
     invalidate_hash();
     detail::mark_operand(expr);
     note_kind(expr);
-    auto &stored{m_symbol_map[expr]};
-    stored = std::move(expr);
-    m_like_terms.insert(stored);
+    // the key is copied before the value is moved from
+    index_or_unwind(m_symbol_map.emplace(expr, std::move(expr)).first);
+  }
+
+  // Indexes a child just stored; if that throws, the child leaves the map
+  // again, so the map and the index never disagree.
+  void index_or_unwind(const_iterator it) {
+    try {
+      m_like_terms.insert(it->second);
+    } catch (...) {
+      m_symbol_map.erase(it);
+      throw;
+    }
   }
 };
 

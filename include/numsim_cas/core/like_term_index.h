@@ -11,16 +11,9 @@
 
 namespace numsim::cas {
 
-// The scaled and negated terms of a sum (2*x, -x, -(2*x), x*A) under their
-// sign and core ((+, x), (-, x), (-, x), (+, A)). Such a term hashes apart
-// from its like terms, so the sum's hash-ordered map cannot pair them; this
-// index does, in O(log n). Node is the domain's node interface, which names
-// the core of a scaled term and the operand of a negation.
-//
-// A copy of a sum shares the index of its source: appending to a sum copies
-// it, and copying the index too would double the cost of the append. A copy
-// records its own changes beside the shared index and takes a private one
-// once the changes pass a few entries, or at once when nothing else shares it.
+// The scaled and negated terms of a sum under their sign and core (2*x as
+// (+, x), -(2*x) as (-, x)), which the hash-ordered map cannot pair. `+` must
+// fold any two terms with equal keys. A copy shares its source's index.
 template <typename Node> class like_term_index {
 public:
   using holder_t = typename Node::expr_holder_t;
@@ -55,8 +48,7 @@ public:
       return;
     if (is_shared()) {
       m_added.emplace_back(key_of(term), term);
-      if (m_added.size() > max_changes)
-        own();
+      own_if_too_many(m_added);
       return;
     }
     own().emplace(key_of(term), term);
@@ -75,8 +67,7 @@ public:
     }
     if (is_shared()) {
       m_removed.emplace_back(key_of(term), term.data().get());
-      if (m_removed.size() > max_changes)
-        own();
+      own_if_too_many(m_removed);
       return;
     }
     erase_from(own(), key_of(term), term.data().get());
@@ -147,16 +138,37 @@ private:
     }
   }
 
+  // Takes a private copy once the changes pass max_changes; on a throw the
+  // change just recorded is dropped again.
+  template <typename Changes> void own_if_too_many(Changes &changes) {
+    if (changes.size() <= max_changes)
+      return;
+    try {
+      own();
+    } catch (...) {
+      changes.pop_back();
+      throw;
+    }
+  }
+
   // The index as a map of this sum alone, with the recorded changes applied.
+  // On a throw the index holds the same terms as before.
   map_t &own() {
-    if (!m_shared)
-      m_shared = std::make_shared<map_t>();
-    else if (m_shared.use_count() > 1)
-      m_shared = std::make_shared<map_t>(*m_shared);
+    if (m_shared && m_shared.use_count() == 1) {
+      for (auto const &[key, term] : m_removed)
+        erase_from(*m_shared, key, term);
+      m_removed.clear();
+      for (; !m_added.empty(); m_added.pop_back())
+        m_shared->emplace(m_added.back().first, m_added.back().second);
+      return *m_shared;
+    }
+    auto map = m_shared ? std::make_shared<map_t>(*m_shared)
+                        : std::make_shared<map_t>();
     for (auto const &[key, term] : m_removed)
-      erase_from(*m_shared, key, term);
-    for (auto &[key, term] : m_added)
-      m_shared->emplace(key, std::move(term));
+      erase_from(*map, key, term);
+    for (auto const &[key, term] : m_added)
+      map->emplace(key, term);
+    m_shared = std::move(map);
     m_removed.clear();
     m_added.clear();
     return *m_shared;
@@ -166,6 +178,14 @@ private:
   // Changes of this sum while m_shared is shared with another sum.
   std::vector<std::pair<key_t, holder_t>> m_added;
   std::vector<std::pair<key_t, node_ptr>> m_removed;
+};
+
+// The index of a tree that never pairs like terms, such as a product.
+struct no_like_term_index {
+  template <typename Term> void insert(Term const &) noexcept {}
+  template <typename Term> void erase(Term const &) noexcept {}
+  void clear() noexcept {}
+  [[nodiscard]] bool empty() const noexcept { return true; }
 };
 
 } // namespace numsim::cas
