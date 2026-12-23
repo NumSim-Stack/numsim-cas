@@ -1,6 +1,7 @@
 #include "CoreBugFixTest.h"
 #include "DefinednessTest.h"
 #include "DiffVariableTest.h"
+#include "FunctionRuleTest.h"
 #include "InvalidHolderTest.h"
 #include "IsotropicTensorFunctionTest.h"
 #include "LeviCivitaTest.h"

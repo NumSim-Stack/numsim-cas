@@ -1,10 +1,13 @@
 #ifndef UNDEFINEDPOLICYTEST_H
 #define UNDEFINEDPOLICYTEST_H
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <gtest/gtest.h>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <string>
 #include <type_traits>
@@ -489,6 +492,184 @@ TEST(UndefinedPolicy, TensorIfThenElseWithUndefinedCondition) {
       EXPECT_EQ(target->apply(e)->raw_data()[3], 2.0);
     }
   }
+}
+
+namespace undefined_test {
+
+// A dim x dim rank-2 tensor with the given row-major entries.
+template <std::size_t Dim>
+std::shared_ptr<tensor_data<double, Dim, 2>>
+matrix(std::array<double, Dim * Dim> const &entries) {
+  auto d = std::make_shared<tensor_data<double, Dim, 2>>();
+  std::copy(entries.begin(), entries.end(), d->raw_data());
+  return d;
+}
+
+// Singular points (zero, a nonzero one of rank dim-1 with determinant exactly
+// 0, and in 2D one whose determinant is -0.0), one invertible point, and a
+// just-invertible one (determinant 1e-300, inverse diag(1/eps)), per dimension.
+template <std::size_t Dim> struct inverse_points;
+template <> struct inverse_points<2> {
+  static auto singular() {
+    return std::vector{matrix<2>({0, 0, 0, 0}), matrix<2>({1, 2, 2, 4}),
+                       matrix<2>({0, 1, 0, -1})};
+  }
+  static auto invertible() { return matrix<2>({2, 1, -1, 3}); }
+  static constexpr double eps = 1e-150;
+  static auto just_invertible() { return matrix<2>({eps, 0, 0, eps}); }
+};
+template <> struct inverse_points<3> {
+  static auto singular() {
+    return std::vector{matrix<3>({0, 0, 0, 0, 0, 0, 0, 0, 0}),
+                       matrix<3>({1, 2, 3, 2, 4, 6, 0, 0, 1})};
+  }
+  static auto invertible() { return matrix<3>({2, 1, 0, -1, 3, 1, 0, 1, 4}); }
+  static constexpr double eps = 1e-100;
+  static auto just_invertible() {
+    return matrix<3>({eps, 0, 0, 0, eps, 0, 0, 0, eps});
+  }
+};
+
+template <std::size_t Dim> void check_singular_inverse() {
+  auto const A = make_expression<tensor>("A", Dim, 2);
+  const std::vector<expression_holder<tensor_expression>> exprs{
+      inv(A), pow(A, -1), pow(A, -2), trans(inv(A)) + A};
+  const throw_on_undefined<double> strict;
+  for (auto e : exprs) {
+    SCOPED_TRACE(to_string(e));
+    for (auto const &point : inverse_points<Dim>::singular()) {
+      tensor_evaluator<double> ev;
+      ev.set(A, point);
+      const auto value = ev.apply(e);
+      ASSERT_NE(value, nullptr);
+      EXPECT_EQ(value->dim(), Dim);
+      EXPECT_EQ(value->rank(), 2u);
+      for (std::size_t i = 0; i < Dim * Dim; ++i)
+        EXPECT_TRUE(std::isnan(value->raw_data()[i])) << "entry " << i;
+
+      tensor_evaluator<double> strict_ev(strict);
+      strict_ev.set(A, point);
+      try {
+        [[maybe_unused]] const auto v = strict_ev.apply(e);
+        ADD_FAILURE() << "throw_on_undefined returned";
+      } catch (evaluation_error const &error) {
+        EXPECT_NE(std::string(error.what()).find("inv"), std::string::npos)
+            << error.what();
+      }
+    }
+
+    // At an invertible point both policies give the plain value.
+    tensor_evaluator<double> ev;
+    tensor_evaluator<double> strict_ev(strict);
+    ev.set(A, inverse_points<Dim>::invertible());
+    strict_ev.set(A, inverse_points<Dim>::invertible());
+    const auto value = ev.apply(e);
+    const auto strict_value = strict_ev.apply(e);
+    for (std::size_t i = 0; i < Dim * Dim; ++i) {
+      EXPECT_TRUE(std::isfinite(value->raw_data()[i]));
+      EXPECT_TRUE(same(value->raw_data()[i], strict_value->raw_data()[i]));
+    }
+  }
+
+  // The plain value is tmech's inverse.
+  tensor_evaluator<double> ev;
+  auto const point = inverse_points<Dim>::invertible();
+  ev.set(A, point);
+  const auto value = ev.apply(inv(A));
+  const auto expected = tmech::eval(tmech::inv(point->data()));
+  for (std::size_t i = 0; i < Dim * Dim; ++i)
+    EXPECT_DOUBLE_EQ(value->raw_data()[i], expected.raw_data()[i]);
+
+  // A tiny nonzero determinant is not singular: no policy value, no throw.
+  // (pow(A,-2) is left out: det(A^2) underflows to 0 there.)
+  constexpr double big = 1 / inverse_points<Dim>::eps;
+  for (auto e : {inv(A), pow(A, -1)}) {
+    SCOPED_TRACE(to_string(e));
+    tensor_evaluator<double> strict_ev(strict);
+    strict_ev.set(A, inverse_points<Dim>::just_invertible());
+    const auto tiny = strict_ev.apply(e);
+    for (std::size_t i = 0; i < Dim * Dim; ++i)
+      EXPECT_NEAR(tiny->raw_data()[i], i % (Dim + 1) == 0 ? big : 0.0,
+                  1e-14 * big)
+          << "entry " << i;
+  }
+}
+
+} // namespace undefined_test
+
+// inv of a singular tensor has no value: the policy decides it, in Debug and
+// Release alike, instead of a tmech assertion (Debug) or inf/NaN (Release).
+TEST(UndefinedPolicy, SingularInverseGivesThePolicyValue) {
+  undefined_test::check_singular_inverse<2>();
+  undefined_test::check_singular_inverse<3>();
+}
+
+// diff(det(A), A) is det(A) * inv(trans(A)), so at a singular A it has the
+// inverse's policy value, although the derivative (the cofactor) is finite.
+TEST(UndefinedPolicy, DeterminantDerivativeAtASingularOperandIsUndefined) {
+  auto const A = make_expression<tensor>("A", 3, 2);
+  auto const derivative = diff(det(A), A);
+  auto const zero = undefined_test::inverse_points<3>::singular().front();
+  tensor_evaluator<double> ev;
+  ev.set(A, zero);
+  const auto value = ev.apply(derivative);
+  for (std::size_t i = 0; i < 9; ++i)
+    EXPECT_TRUE(std::isnan(value->raw_data()[i])) << "entry " << i;
+
+  const throw_on_undefined<double> strict;
+  tensor_evaluator<double> strict_ev(strict);
+  strict_ev.set(A, zero);
+  EXPECT_THROW(strict_ev.apply(derivative), evaluation_error);
+
+  // At an invertible A it is the cofactor matrix.
+  auto const point = undefined_test::inverse_points<3>::invertible();
+  strict_ev.set(A, point);
+  const auto regular = strict_ev.apply(derivative);
+  const auto cofactor = tmech::eval(tmech::cof(point->data()));
+  for (std::size_t i = 0; i < 9; ++i)
+    EXPECT_NEAR(regular->raw_data()[i], cofactor.raw_data()[i], 1e-12);
+}
+
+// A policy that only decides undefined operands decides a singular inverse
+// the same way, and is asked once per inverse.
+TEST(UndefinedPolicy, SingularInverseAsksAnOperandOnlyPolicy) {
+  auto const A = make_expression<tensor>("A", 3, 2);
+  const undefined_test::counting_policy counting;
+  tensor_evaluator<double> ev(counting);
+  ev.set(A, undefined_test::inverse_points<3>::singular().front());
+  const auto value = ev.apply(inv(A));
+  EXPECT_TRUE(std::isnan(value->raw_data()[0]));
+  EXPECT_EQ(counting.calls(), 1u);
+}
+
+// The policy reaches a singular inverse below a tensor-to-scalar node, and an
+// unselected arm with a singular inverse is not evaluated.
+TEST(UndefinedPolicy, SingularInverseInTensorToScalarAndUnselectedArm) {
+  auto const x = make_expression<scalar>("x");
+  auto const A = make_expression<tensor>("A", 3, 2);
+  auto const B = make_expression<tensor>("B", 3, 2);
+  auto const zero = undefined_test::inverse_points<3>::singular().front();
+  auto const regular = undefined_test::inverse_points<3>::invertible();
+  const throw_on_undefined<double> strict;
+
+  tensor_to_scalar_evaluator<double> t2s;
+  tensor_to_scalar_evaluator<double> strict_t2s(strict);
+  for (auto *target : {&t2s, &strict_t2s})
+    target->set(A, zero);
+  EXPECT_TRUE(std::isnan(t2s.apply(trace(inv(A)))));
+  EXPECT_THROW(strict_t2s.apply(trace(inv(A))), evaluation_error);
+
+  auto const e =
+      if_then_else(gt(x, make_expression<scalar_constant>(0)), inv(A), B);
+  tensor_evaluator<double> strict_ev(strict);
+  strict_ev.set(A, zero);
+  strict_ev.set(B, regular);
+  strict_ev.set_scalar(x, -1.0);
+  const auto value = strict_ev.apply(e);
+  for (std::size_t i = 0; i < 9; ++i)
+    EXPECT_EQ(value->raw_data()[i], regular->raw_data()[i]);
+  strict_ev.set_scalar(x, 1.0);
+  EXPECT_THROW(strict_ev.apply(e), evaluation_error);
 }
 
 } // namespace numsim::cas
