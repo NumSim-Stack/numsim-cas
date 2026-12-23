@@ -21,6 +21,7 @@
 #include "PortableHashTest.h"
 #include "PowProductInverseTest.h"
 #include "ProductNormalFormTest.h"
+#include "ProductScalarFactorTest.h"
 #include "ProjectedProductDiffTest.h"
 #include "PublicApiTest.h"
 #include "ScalarAssumeHelperTest.h"
