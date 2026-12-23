@@ -54,19 +54,6 @@ int compare_names(std::string_view a, std::string_view b) {
 }
 
 template <typename Base>
-int compare(expression_holder<Base> const &a, expression_holder<Base> const &b);
-
-int compare(operand const &a, operand const &b) {
-  if (a.index() != b.index())
-    return three_way(a.index(), b.index());
-  return std::visit(
-      [&b](auto const *x) {
-        return compare(*x, *std::get<std::decay_t<decltype(x)>>(b));
-      },
-      a);
-}
-
-template <typename Base>
 std::optional<scalar_number> numeric(expression_holder<Base> const &e) {
   return domain_traits<Base>::try_numeric(e);
 }
@@ -112,6 +99,42 @@ template <> struct order_hooks<tensor_expression> {
   }
 };
 
+// A vector whose first N elements live inline: keys are built per operand
+// and per comparison, and most hold a few values.
+template <typename T, std::size_t N> class small_vector {
+public:
+  void push_back(T v) {
+    if (m_heap.empty() && m_size < N) {
+      m_inline[m_size++] = std::move(v);
+      return;
+    }
+    if (m_heap.empty())
+      m_heap.assign(std::make_move_iterator(m_inline.begin()),
+                    std::make_move_iterator(m_inline.begin() + m_size));
+    m_heap.push_back(std::move(v));
+    ++m_size;
+  }
+  [[nodiscard]] std::size_t size() const noexcept { return m_size; }
+  [[nodiscard]] bool empty() const noexcept { return m_size == 0; }
+  [[nodiscard]] T *begin() noexcept {
+    return m_heap.empty() ? m_inline.data() : m_heap.data();
+  }
+  [[nodiscard]] T *end() noexcept { return begin() + m_size; }
+  [[nodiscard]] T const *begin() const noexcept {
+    return m_heap.empty() ? m_inline.data() : m_heap.data();
+  }
+  [[nodiscard]] T const *end() const noexcept { return begin() + m_size; }
+  [[nodiscard]] T const &operator[](std::size_t i) const { return begin()[i]; }
+  [[nodiscard]] T const &front() const { return *begin(); }
+
+private:
+  std::array<T, N> m_inline{};
+  std::vector<T> m_heap;
+  std::size_t m_size{0};
+};
+
+using payload_t = small_vector<std::size_t, 6>;
+
 // Polynomial degree: numbers and constant atoms 0, any other atom 1, sums
 // their largest, products the sum, numeric powers the base times the exponent.
 template <typename Base>
@@ -127,7 +150,7 @@ scalar_number degree(expression_holder<Base> const &e) {
   if constexpr (!std::is_void_v<typename traits::mul_type>) {
     if (auto const mul = is_same_r<typename traits::mul_type>(e)) {
       // Summed in sorted order: a sum of doubles must not follow the hash.
-      std::vector<scalar_number> degrees;
+      small_vector<scalar_number, 4> degrees;
       for (auto const &f : mul->get().symbol_map() | std::views::values)
         degrees.push_back(degree(f));
       std::ranges::sort(degrees, [](auto const &a, auto const &b) {
@@ -151,27 +174,6 @@ scalar_number degree(expression_holder<Base> const &e) {
   }
   return scalar_number{1};
 }
-
-// Index payload of a node. Most nodes carry a few values, which stay inline.
-class payload_t {
-public:
-  void push_back(std::size_t v) {
-    if (m_size < m_inline.size())
-      m_inline[m_size] = v;
-    else
-      m_heap.push_back(v);
-    ++m_size;
-  }
-  [[nodiscard]] std::size_t size() const noexcept { return m_size; }
-  [[nodiscard]] std::size_t operator[](std::size_t i) const {
-    return i < m_inline.size() ? m_inline[i] : m_heap[i - m_inline.size()];
-  }
-
-private:
-  std::array<std::size_t, 6> m_inline{};
-  std::vector<std::size_t> m_heap;
-  std::size_t m_size{0};
-};
 
 int compare(payload_t const &a, payload_t const &b) {
   auto const n = std::min(a.size(), b.size());
@@ -205,7 +207,8 @@ struct term_key {
   std::optional<scalar_number> number;
   scalar_number degree{std::int64_t{0}};
   node_view view;
-  std::vector<operand> scale; // coefficient, s of s*A, constant factors
+  small_vector<operand, 2> scale; // coefficient, s of s*A, constant factors
+  mutable std::optional<std::vector<term_key>> scale_keys; // built on a tie
   bool negative{false};
   operand term{}; // the whole operand, for the last tie-break
 };
@@ -450,7 +453,7 @@ template <typename Base> term_key key_of(expression_holder<Base> const &e) {
     // scalar parts of a tensor-to-scalar product), as s*A sets aside s.
     if (auto const mul = is_same_r<typename traits::mul_type>(*core)) {
       auto const &m = mul->get();
-      std::vector<expression_holder<Base> const *> kept, aside;
+      small_vector<expression_holder<Base> const *, 4> kept, aside;
       for (auto const &f : m.symbol_map() | std::views::values)
         (order_hooks<Base>::is_constant_atom(f) ? aside : kept).push_back(&f);
       if (m.coeff().is_valid() || !aside.empty()) {
@@ -459,7 +462,8 @@ template <typename Base> term_key key_of(expression_holder<Base> const &e) {
         std::ranges::stable_sort(aside, [](auto const *l, auto const *r) {
           return compare(key_of(*l), key_of(*r)) < 0;
         });
-        k.scale.insert(k.scale.end(), aside.begin(), aside.end());
+        for (auto const *f : aside)
+          k.scale.push_back(f);
         if (kept.size() == 1)
           core = kept.front();
         else
@@ -510,9 +514,34 @@ int compare_text(operand const &a, operand const &b) {
   return same ? 0 : compare_names(text_of(a), text_of(b));
 }
 
+std::vector<term_key> const &scale_keys_of(term_key const &k) {
+  if (!k.scale_keys) {
+    k.scale_keys.emplace();
+    k.scale_keys->reserve(k.scale.size());
+    for (auto const &op : k.scale)
+      k.scale_keys->push_back(
+          std::visit([](auto const *e) { return key_of(*e); }, op));
+  }
+  return *k.scale_keys;
+}
+
+// The same node: shared subtrees end the comparison early.
+bool same_node(operand const &a, operand const &b) {
+  return a.index() == b.index() &&
+         std::visit(
+             [&b](auto const *x) {
+               auto const *y = std::get<std::decay_t<decltype(x)>>(b);
+               return x && y && x->is_valid() && y->is_valid() &&
+                      &x->get() == &y->get();
+             },
+             a);
+}
+
 int compare(term_key const &a, term_key const &b) {
   if (int const c = three_way(a.domain, b.domain))
     return c;
+  if (same_node(a.term, b.term))
+    return 0;
   if (a.valid != b.valid)
     return a.valid ? 1 : -1;
   if (!a.valid)
@@ -525,10 +554,14 @@ int compare(term_key const &a, term_key const &b) {
     return c;
   if (int const c = compare(a.view, b.view))
     return c;
-  auto const n = std::min(a.scale.size(), b.scale.size());
-  for (std::size_t i = 0; i < n; ++i)
-    if (int const c = compare(a.scale[i], b.scale[i]))
-      return c;
+  if (!a.scale.empty() && !b.scale.empty()) {
+    auto const &sa = scale_keys_of(a);
+    auto const &sb = scale_keys_of(b);
+    auto const n = std::min(sa.size(), sb.size());
+    for (std::size_t i = 0; i < n; ++i)
+      if (int const c = compare(sa[i], sb[i]))
+        return c;
+  }
   if (int const c = three_way(a.scale.size(), b.scale.size()))
     return c;
   if (int const c = three_way(a.negative, b.negative))
