@@ -389,40 +389,104 @@ struct vol {
   }
 };
 
+namespace detail {
+
+// True where the LU factorization with partial pivoting that tmech's rank-4
+// inverses run on the N x N matrix `a` meets a zero pivot, i.e. where tmech
+// divides by zero. Same pivot choice and arithmetic as tmech; `a` is consumed.
+template <std::size_t N, typename V>
+bool lu_has_zero_pivot(std::array<V, N * N> &a) {
+  for (std::size_t i = 0; i < N; ++i) {
+    std::size_t piv = i;
+    V maxv = a[i * N + i] >= V{0} ? a[i * N + i] : -a[i * N + i];
+    for (std::size_t k = i + 1; k < N; ++k) {
+      const V v = a[k * N + i] >= V{0} ? a[k * N + i] : -a[k * N + i];
+      if (v > maxv) {
+        maxv = v;
+        piv = k;
+      }
+    }
+    if (maxv == V{0})
+      return true;
+    for (std::size_t k = 0; k < N; ++k)
+      std::swap(a[i * N + k], a[piv * N + k]);
+    const V inv_pivot = V{1} / a[i * N + i];
+    for (std::size_t j = i + 1; j < N; ++j)
+      a[j * N + i] *= inv_pivot;
+    for (std::size_t j = i + 1; j < N; ++j)
+      for (std::size_t k = i + 1; k < N; ++k)
+        a[j * N + k] -= a[j * N + i] * a[i * N + k];
+  }
+  return false;
+}
+
+// Rank 2: adj / det from the determinant that was checked, so tmech's inverse
+// (which asserts det != 0) is not called. Returns false where det is zero.
+template <typename T> bool try_invert_rank2(T const &t, T &out) {
+  const auto det = tmech::det(t);
+  if (det == 0)
+    return false;
+  out = tmech::adj(t);
+  const auto inv_det = decltype(det){1} / det;
+  for (std::size_t i = 0; i < T::size(); ++i)
+    out.raw_data()[i] *= inv_det;
+  return true;
+}
+
+} // namespace detail
+
+// An inverse has no value at a singular operand: at rank 2 a zero determinant,
+// at rank 4 a zero pivot in the matrix tmech inverts. Here that is the 6x6
+// (2D: 3x3) Voigt matrix, shear columns doubled as tmech builds it.
 struct inv {
   template <std::size_t Dim, std::size_t Rank>
   static constexpr bool is_valid() {
     return (Rank == 2 || Rank == 4) && (Dim == 2 || Dim == 3);
   }
-  // Rank 2 is adj / det from the determinant that was checked, so tmech's
-  // inverse (which asserts det != 0) is not called. Rank 4 factors by LU.
-  template <std::size_t, std::size_t Rank, typename T>
+  template <std::size_t Dim, std::size_t Rank, typename T>
   static bool try_apply(T const &t, T &out) {
     if constexpr (Rank == 2) {
-      const auto det = tmech::det(t);
-      if (det == 0)
-        return false;
-      out = tmech::adj(t);
-      const auto inv_det = decltype(det){1} / det;
-      for (std::size_t i = 0; i < T::size(); ++i)
-        out.raw_data()[i] *= inv_det;
+      return detail::try_invert_rank2(t, out);
     } else {
+      constexpr std::size_t n = Dim == 2 ? 3 : 6;
+      std::array<typename T::value_type, n * n> voigt{};
+      tmech::convert_tensor_to_voigt(t, voigt.data());
+      for (std::size_t i = 0; i < n; ++i)
+        for (std::size_t j = Dim; j < n; ++j)
+          voigt[i * n + j] *= 2;
+      if (detail::lu_has_zero_pivot<n>(voigt))
+        return false;
       out = tmech::inv(t);
+      return true;
     }
-    return true;
   }
   template <typename Kernel> static auto undefined(Kernel const &kernel) {
     return kernel.singular_inverse();
   }
 };
 
+// As inv, with the full 9x9 (2D: 4x4) matrix at rank 4.
 struct invf {
   template <std::size_t Dim, std::size_t Rank>
   static constexpr bool is_valid() {
     return (Rank == 2 || Rank == 4) && (Dim == 2 || Dim == 3);
   }
-  template <typename T> static constexpr auto apply(T const &t) {
-    return tmech::invf(t);
+  template <std::size_t Dim, std::size_t Rank, typename T>
+  static bool try_apply(T const &t, T &out) {
+    if constexpr (Rank == 2) {
+      return detail::try_invert_rank2(t, out);
+    } else {
+      constexpr std::size_t n = Dim * Dim;
+      std::array<typename T::value_type, n * n> matrix{};
+      std::copy_n(t.raw_data(), n * n, matrix.begin());
+      if (detail::lu_has_zero_pivot<n>(matrix))
+        return false;
+      out = tmech::invf(t);
+      return true;
+    }
+  }
+  template <typename Kernel> static auto undefined(Kernel const &kernel) {
+    return kernel.singular_inverse();
   }
 };
 

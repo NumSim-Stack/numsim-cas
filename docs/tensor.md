@@ -359,8 +359,11 @@ sub-expressions (e.g., coefficients in `tensor_scalar_mul`).
 determinant). There the evaluator does not call tmech; its `undefined_policy`
 (see `docs/scalar.md`) decides every entry: NaN with the default
 `propagate_undefined`, an `evaluation_error` with `throw_on_undefined`. Debug and
-Release builds agree. A singular rank-4 inverse does not ask the policy yet: it
-gives inf/NaN entries under every policy, also under `throw_on_undefined`.
+Release builds agree. A rank-4 inverse asks the policy the same way where the
+matrix tmech inverts is singular (its LU factorization meets a zero pivot): the
+6×6 Voigt matrix (3×3 in 2D) for a `MinorMajor` operand, the 9×9 matrix (4×4 in
+2D) for every other one. An exactly minor-symmetric operand without major
+symmetry is therefore singular: as a 9×9 matrix it maps every skew tensor to 0.
 
 ### Differentiator (`tensor/visitors/tensor_differentiation.h`)
 
