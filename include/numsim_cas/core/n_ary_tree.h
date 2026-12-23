@@ -39,6 +39,13 @@ bool nary_coeff_less(Holder const &lhs, Holder const &rhs) {
 
 } // namespace detail
 
+// An empty member, such as a product's no-op like-term index, takes no space.
+#if defined(_MSC_VER)
+#define NUMSIM_CAS_NO_UNIQUE_ADDRESS [[msvc::no_unique_address]]
+#else
+#define NUMSIM_CAS_NO_UNIQUE_ADDRESS [[no_unique_address]]
+#endif
+
 // Whether an n-ary node is a sum. Only a sum pairs like terms, so only a sum
 // keeps a like-term index; each sum type sets this to true.
 template <typename Node> inline constexpr bool is_sum_node_v = false;
@@ -249,10 +256,13 @@ public:
     this->begin_edit();
     // Copy even from rvalues: moving map nodes would transfer any retained
     // references to their values into this tree and bypass invalidation.
+    // The copies are built first, so a throw leaves this tree unchanged.
+    expr_ordered_map<expr_holder_t> map;
+    map = terms;
     like_index_t like_terms;
-    for (auto const &child : terms | std::views::values)
+    for (auto const &child : map | std::views::values)
       like_terms.insert(child);
-    m_symbol_map = terms;
+    m_symbol_map = std::move(map);
     m_like_terms = std::move(like_terms);
     m_child_kinds = 0;
     for (auto const &child : m_symbol_map | std::views::values) {
@@ -360,7 +370,7 @@ private:
   //-> {hash_value(z), 4z}
   //-> {hash_value(x*y), 4*x*y}
   expr_ordered_map<expr_holder_t> m_symbol_map;
-  like_index_t m_like_terms;
+  NUMSIM_CAS_NO_UNIQUE_ADDRESS like_index_t m_like_terms;
   // One bit per child kind (type id modulo 64) ever inserted since the last
   // full replacement of the children; see may_hold.
   std::uint64_t m_child_kinds{0};
@@ -406,27 +416,25 @@ private:
 
   void insert_hash(expression_holder<expr_t> const &expr) {
     this->begin_edit();
-    if (m_symbol_map.contains(expr)) {
-      throw internal_error(
-          "n_ary_tree::insert_hash: duplicate child insertion");
-    }
-    invalidate_hash();
-    detail::mark_operand(expr);
-    note_kind(expr);
-    index_or_unwind(m_symbol_map.emplace(expr, expr).first);
+    store_new_child(m_symbol_map.try_emplace(expr, expr));
   }
 
+  // try_emplace copies the key and moves from expr only if it inserts.
   void insert_hash(expression_holder<expr_t> &&expr) {
     this->begin_edit();
-    if (m_symbol_map.contains(expr)) {
+    store_new_child(m_symbol_map.try_emplace(expr, std::move(expr)));
+  }
+
+  template <typename Emplaced> void store_new_child(Emplaced const &emplaced) {
+    auto const &[it, inserted] = emplaced;
+    if (!inserted) {
       throw internal_error(
           "n_ary_tree::insert_hash: duplicate child insertion");
     }
     invalidate_hash();
-    detail::mark_operand(expr);
-    note_kind(expr);
-    // the key is copied before the value is moved from
-    index_or_unwind(m_symbol_map.emplace(expr, std::move(expr)).first);
+    detail::mark_operand(it->second);
+    note_kind(it->second);
+    index_or_unwind(it);
   }
 
   // Indexes a child just stored; if that throws, the child leaves the map
@@ -510,5 +518,7 @@ bool operator!=(n_ary_tree<BaseLHS> const &lhs,
 }
 
 } // namespace numsim::cas
+
+#undef NUMSIM_CAS_NO_UNIQUE_ADDRESS
 
 #endif // N_ARY_TREE_H

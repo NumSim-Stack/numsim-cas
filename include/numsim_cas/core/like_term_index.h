@@ -18,10 +18,11 @@ template <typename Node> class like_term_index {
 public:
   using holder_t = typename Node::expr_holder_t;
 
-  // Whether a term is a negation, and its core: T of c*T, -T, -(c*T). For a
-  // stored term the core is a holder inside that term's node.
+  // Whether a term is a negation, and its core: T of c*T, -T, -(c*T), with
+  // the core's hash. For a stored term the core is a holder inside its node.
   struct key_t {
     bool negated;
+    typename Node::hash_type hash;
     holder_t const *core;
   };
 
@@ -29,7 +30,8 @@ public:
     auto const *negated = node(term).negated_term();
     auto const &unsigned_term = negated ? *negated : term;
     auto const *core = node(unsigned_term).scaled_term_core();
-    return {negated != nullptr, core ? core : &unsigned_term};
+    auto const &key_core = core ? *core : unsigned_term;
+    return {negated != nullptr, key_core.get().hash_value(), &key_core};
   }
 
   // The core of a scaled term c*T, else null.
@@ -82,7 +84,8 @@ public:
   // A stored term with the sign and core of `key`, or null.
   [[nodiscard]] holder_t const *find(key_t const &key) const {
     for (auto const &[k, term] : m_added) {
-      if (k.negated == key.negated && *k.core == *key.core)
+      if (k.negated == key.negated && k.hash == key.hash &&
+          *k.core == *key.core)
         return &term;
     }
     if (!m_shared)
@@ -100,6 +103,8 @@ private:
     bool operator()(key_t const &a, key_t const &b) const {
       if (a.negated != b.negated)
         return b.negated;
+      if (a.hash != b.hash)
+        return a.hash < b.hash;
       return *a.core < *b.core;
     }
   };
