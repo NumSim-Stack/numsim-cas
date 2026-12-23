@@ -206,6 +206,61 @@ TYPED_TEST(TensorMatrixProductFormTest, DerivativesKeepTheirValue) {
   EXPECT_TRUE(this->template same_value<2>(diff(trace(C2), F), 2 * F));
 }
 
+// Symmetric, skew and orthogonal operands and the Gram form keep the rules
+// of the matrix product.
+TYPED_TEST(TensorMatrixProductFormTest, AnnotatedOperands) {
+  constexpr auto dim = TestFixture::dim;
+  auto const &B = this->B;
+  auto const &F = this->F;
+  auto [S] =
+      make_tensor_variable(std::tuple{"S", dim, std::size_t{2}}, Symmetric{});
+  auto [W] = make_tensor_variable(std::tuple{"W", dim, std::size_t{2}}, Skew{});
+  auto [R] =
+      make_tensor_variable(std::tuple{"R", dim, std::size_t{2}}, orthogonal{});
+  tmech::tensor<double, dim, 2> w;
+  for (std::size_t i = 0; i < dim; ++i)
+    for (std::size_t j = 0; j < dim; ++j)
+      w(i, j) = 0.3 * static_cast<double>(i) - 0.3 * static_cast<double>(j) +
+                (i < j ? 0.2 : (i > j ? -0.2 : 0.0));
+  this->ev.set(W, std::make_shared<tensor_data<double, dim, 2>>(w));
+
+  auto const sb = inner_product(S, sequence{1}, B, sequence{1});
+  EXPECT_EQ(sb, S * B);
+  EXPECT_EQ(sb, inner_product(S, sequence{2}, B, sequence{1}));
+  auto const wb = inner_product(W, sequence{1}, B, sequence{1});
+  EXPECT_EQ(wb, (-W) * B);
+  EXPECT_TRUE(this->template same_value<2>(
+      wb, mpf_old_spelling(W, mpf_spellings[1], B)));
+  EXPECT_TRUE(
+      is_same<identity_tensor>(inner_product(R, sequence{1}, R, sequence{1})));
+  EXPECT_TRUE(
+      is_same<identity_tensor>(inner_product(R, sequence{2}, R, sequence{2})));
+
+  auto const gram = inner_product(F, sequence{1}, F, sequence{1});
+  EXPECT_TRUE(is_symmetric(gram));
+  EXPECT_TRUE(is_positive_semidefinite(gram));
+  EXPECT_TRUE(is_symmetric(inner_product(F, sequence{2}, F, sequence{2})));
+}
+
+// The derivative with respect to a scalar keeps its value too.
+TYPED_TEST(TensorMatrixProductFormTest, ScalarDerivativeKeepsItsValue) {
+  auto const &A = this->A;
+  auto const &B = this->B;
+  auto const &X = this->X;
+  auto const &s = this->s;
+  auto const l = A + s * B;
+  for (auto const sp : mpf_spellings) {
+    SCOPED_TRACE(::testing::Message()
+                 << "spelling {" << sp.lhs_slot << "},{" << sp.rhs_slot << "}");
+    auto const c = mpf_contract(l, sp, X);
+    auto const old = mpf_old_spelling(l, sp, X);
+    EXPECT_TRUE(this->template same_value<2>(diff(c, s), diff(old, s)));
+    auto const cc = mpf_contract(l, sp, l);
+    auto const oldcc = mpf_old_spelling(l, sp, l);
+    EXPECT_TRUE(this->template same_value<2>(diff(cc, s), diff(oldcc, s)));
+  }
+}
+
 // Other contractions keep the inner-product node.
 TYPED_TEST(TensorMatrixProductFormTest, OtherContractionsAreUnchanged) {
   constexpr auto dim = TestFixture::dim;

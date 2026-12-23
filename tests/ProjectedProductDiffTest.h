@@ -236,8 +236,10 @@ TEST(ProjectedProductDiff, DeterminantOfASkewFactorFoldsToZero) {
                                                    sequence{1});
   ASSERT_TRUE(is_same<inner_product_wrapper>(ip)) << to_string(ip);
   auto const ipW = inner_product(B, sequence{2}, W, sequence{1});
+  auto const ip_product =
+      inner_product(sym(A), sequence{2}, skew(A), sequence{1});
   for (auto e : {skew(A), trans(A) - A, trans(A) + (-A), skew(A) + skew(B), ip,
-                 trans(ip), W, -W, trans(W), ipW}) {
+                 ip_product, trans(ip), W, -W, trans(W), ipW}) {
     SCOPED_TRACE(to_string(e));
     EXPECT_TRUE(is_provably_singular(e));
     EXPECT_EQ(det(e), zero);

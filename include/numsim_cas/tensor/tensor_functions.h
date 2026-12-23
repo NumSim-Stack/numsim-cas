@@ -150,23 +150,23 @@ try_matrix_product(expression_holder<tensor_expression> const &lhs,
                    expression_holder<tensor_expression> const &rhs,
                    sequence const &rhs_indices);
 
-using contraction_rule = std::optional<expression_holder<tensor_expression>> (
+using contraction_form = std::optional<expression_holder<tensor_expression>> (
         *)(expression_holder<tensor_expression> const &, sequence const &,
            expression_holder<tensor_expression> const &, sequence const &);
 
 /// The construction-time forms of a contraction, tried in order; the first
 /// that applies is the result. A new form is one more entry.
-inline constexpr std::array<contraction_rule, 3> contraction_rules{
-    &try_contract_identity, &try_normalize_reversed_projector,
-    &try_matrix_product};
+inline constexpr auto contraction_forms = std::to_array<contraction_form>(
+    {&try_contract_identity, &try_normalize_reversed_projector,
+     &try_matrix_product});
 
 inline std::optional<expression_holder<tensor_expression>>
-apply_contraction_rules(expression_holder<tensor_expression> const &lhs,
+apply_contraction_forms(expression_holder<tensor_expression> const &lhs,
                         sequence const &lhs_indices,
                         expression_holder<tensor_expression> const &rhs,
                         sequence const &rhs_indices) {
-  for (auto const rule : contraction_rules)
-    if (auto r = rule(lhs, lhs_indices, rhs, rhs_indices))
+  for (auto const form : contraction_forms)
+    if (auto r = form(lhs, lhs_indices, rhs, rhs_indices))
       return r;
   return std::nullopt;
 }
@@ -183,7 +183,7 @@ template <tensor_expr_holder ExprLHS, tensor_expr_holder ExprRHS>
     return make_expression<tensor_zero>(lhs.get().dim(), rank);
   }
 
-  if (auto r = detail_ip::apply_contraction_rules(lhs, lhs_indices, rhs,
+  if (auto r = detail_ip::apply_contraction_forms(lhs, lhs_indices, rhs,
                                                   rhs_indices))
     return std::move(*r);
   return make_expression<inner_product_wrapper>(
@@ -204,7 +204,7 @@ inner_product(ExprLHS &&lhs, sequence const &lhs_indices, ExprRHS &&rhs,
     return make_expression<tensor_zero>(lhs.get().dim(), rank);
   }
 
-  if (auto r = detail_ip::apply_contraction_rules(lhs, lhs_indices, rhs,
+  if (auto r = detail_ip::apply_contraction_forms(lhs, lhs_indices, rhs,
                                                   rhs_indices))
     return std::move(*r);
   return make_expression<inner_product_wrapper>(

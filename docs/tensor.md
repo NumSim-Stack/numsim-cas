@@ -154,7 +154,7 @@ is contracted, so every spelling of it compares equal:
 | `inner_product(A, {1}, B, {2})` | `trans(A)*trans(B)` |
 
 The construction-time forms of a contraction (identity, reversed projector,
-matrix product) are entries of `detail_ip::contraction_rules`, tried in order.
+matrix product) are entries of `detail_ip::contraction_forms`, tried in order.
 
 ### Outer Products
 
