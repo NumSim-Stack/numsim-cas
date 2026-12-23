@@ -81,8 +81,8 @@ protected:
     }
   }
 
-  [[nodiscard]] std::size_t compute_value_hash() const override {
-    std::size_t seed = this->hash_value();
+  [[nodiscard]] hash_t compute_value_hash() const override {
+    hash_t seed = this->hash_value();
     if (m_expr.is_valid()) {
       hash_combine(seed, m_expr.get().value_hash());
     }

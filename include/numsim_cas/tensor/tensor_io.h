@@ -5,10 +5,17 @@
 
 namespace numsim::cas {
 
+class print_order;
+
 template <class ExprBase> class expression_holder;
 
 std::ostream &operator<<(std::ostream &os,
                          expression_holder<tensor_expression> const &expr);
+
+/// Prints `expr` with the operands of sums and products in `order`;
+/// operator<< uses default_print_order().
+void print(std::ostream &os, expression_holder<tensor_expression> const &expr,
+           print_order const &order);
 } // namespace numsim::cas
 
 #endif // TENSOR_IO_H
