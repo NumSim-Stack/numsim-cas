@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <array>
+#include <concepts>
+#include <string_view>
 
 namespace numsim::cas {
 
@@ -46,6 +48,47 @@ public:
 
 private:
   tensor_data_base<ValueType> &m_result;
+  tensor_data_base<ValueType> const &m_input;
+};
+
+// ─── Domain of a unary tmech Op ─────────────────────────────────────────────
+//
+// An Op that has no value at some inputs declares its domain:
+//   static constexpr std::string_view name                — node name
+//   static bool defined_at<Dim, Rank>(tmech_tensor const&) — inside the domain?
+// tmech asserts on some inputs outside the domain, so this is asked first.
+template <typename Op>
+concept tmech_op_with_domain = requires {
+  { Op::name } -> std::convertible_to<std::string_view>;
+};
+
+// evaluate(dim, rank) tells whether Op is defined at the input. A dim or rank
+// that Op does not take counts as defined; tensor_data_unary_wrapper reports
+// it.
+template <tmech_op_with_domain Op, typename ValueType>
+class tensor_data_unary_domain final
+    : public tensor_data_eval_up_unary<tensor_data_unary_domain<Op, ValueType>,
+                                       ValueType> {
+public:
+  explicit tensor_data_unary_domain(tensor_data_base<ValueType> const &input)
+      : m_input(input) {}
+
+  template <std::size_t Dim, std::size_t Rank> bool evaluate_imp() const {
+    if constexpr (Op::template is_valid<Dim, Rank>()) {
+      using Tensor = tensor_data<ValueType, Dim, Rank>;
+      return Op::template defined_at<Dim, Rank>(
+          static_cast<const Tensor &>(m_input).data());
+    } else {
+      return true;
+    }
+  }
+
+  bool mismatch([[maybe_unused]] std::size_t dim,
+                [[maybe_unused]] std::size_t rank) const noexcept {
+    return true;
+  }
+
+private:
   tensor_data_base<ValueType> const &m_input;
 };
 
@@ -338,9 +381,19 @@ struct vol {
 };
 
 struct inv {
+  static constexpr std::string_view name{"inv"};
   template <std::size_t Dim, std::size_t Rank>
   static constexpr bool is_valid() {
     return (Rank == 2 || Rank == 4) && (Dim == 2 || Dim == 3);
+  }
+  // Rank 2 divides by the determinant, which tmech asserts to be nonzero;
+  // tmech::det computes it with the same expression. Rank 4 factors by LU.
+  template <std::size_t, std::size_t Rank, typename T>
+  static bool defined_at(T const &t) {
+    if constexpr (Rank == 2)
+      return tmech::det(t) != 0;
+    else
+      return true;
   }
   template <typename T> static constexpr auto apply(T const &t) {
     return tmech::inv(t);

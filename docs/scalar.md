@@ -264,6 +264,9 @@ does not matter. `tensor_evaluator`, `tensor_to_scalar_evaluator` and
 throws, it evaluates that block again point by point with the selected arms
 only, so it throws exactly where the evaluator does.
 
+The same policy decides the inverse of a singular tensor in `tensor_evaluator`
+(`undefined_policy::on_singular`, which defaults to `on_unordered`).
+
 ### Differentiator (`scalar/visitors/scalar_differentiation.h`)
 
 Implements symbolic differentiation rules:

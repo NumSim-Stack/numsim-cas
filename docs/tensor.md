@@ -331,6 +331,12 @@ auto result = ev.apply(X + X);  // Numeric tensor data
 Contains an internal `scalar_evaluator<ValueType>` for evaluating scalar
 sub-expressions (e.g., coefficients in `tensor_scalar_mul`).
 
+`inv(A)` and `pow(A, -n)` have no value at a singular rank-2 `A` (zero
+determinant). There the evaluator does not call tmech; its `undefined_policy`
+(see `docs/scalar.md`) decides every entry: NaN with the default
+`propagate_undefined`, an `evaluation_error` with `throw_on_undefined`. Debug and
+Release builds agree.
+
 ### Differentiator (`tensor/visitors/tensor_differentiation.h`)
 
 Implements symbolic differentiation of tensor expressions with respect to tensor
