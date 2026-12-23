@@ -2,6 +2,7 @@
 #define EXPRESSION_H
 
 #include "assumptions.h"
+#include "hash_functions.h"
 #include <cstdlib>
 
 namespace numsim::cas {
@@ -18,7 +19,7 @@ public:
   /**
    * @brief Type alias for the hash value.
    */
-  using hash_type = std::size_t;
+  using hash_type = hash_t;
 
   /**
    * @brief Default constructor.

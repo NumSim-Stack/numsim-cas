@@ -132,7 +132,7 @@ TYPED_TEST(TensorToScalarExpressionTest,
   EXPECT_PRINT((_3 / trY), "3/tr(Y)");
   // 1/(2/norm(Y)) and 1/(3/tr(Y)) stay: they are undefined where norm(Y) or
   // tr(Y) is zero, norm(Y)/2 and tr(Y)/3 are not.
-  EXPECT_PRINT((_3 / trY) / (_2 / nY), "3/(tr(Y)*(2/norm(Y)))");
+  EXPECT_PRINT((_3 / trY) / (_2 / nY), "3/((2/norm(Y))*tr(Y))");
   EXPECT_PRINT(norm_scalar / (_3 / trY), "norm(Y)/(2*(3/tr(Y)))");
   EXPECT_SAME_PRINT(norm_scalar / _3, nY / (_2 * _3));
   EXPECT_SAME_PRINT(scalar_norm / trY, _2 / (nY * trY));
@@ -283,7 +283,7 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_PowSimplification) {
 
   // --- No division folds: pow(e, -e) is e^(-e), not e/e (#344) ---
   EXPECT_PRINT(numsim::cas::pow(trX, -trX), "pow(tr(X),-tr(X))");
-  EXPECT_PRINT(numsim::cas::pow(trX * nX, -nX), "pow(norm(X)*tr(X),-norm(X))");
+  EXPECT_PRINT(numsim::cas::pow(trX * nX, -nX), "pow(tr(X)*norm(X),-norm(X))");
 
   // --- Mul-pow extraction: pow(a*pow(b,c), d) → pow(a,d)*pow(b,c*d) ---
   EXPECT_PRINT(numsim::cas::pow(trX * numsim::cas::pow(nX, 2), 3),
