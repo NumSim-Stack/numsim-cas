@@ -93,7 +93,9 @@ Key features:
 - **Validity** -- `is_valid()` checks for null.
 - **Compound assignment** -- `operator+=`, `operator*=` build new expressions.
 - **Ordering** -- `operator<` compares by hash first, then by type id, then by
-  deep comparison, with address-based tiebreaker for total ordering.
+  deep comparison, with address-based tiebreaker for total ordering. It keys
+  the stored order of sums and products; printing uses the order of "Printed
+  Term Order" below.
 - **Negation** -- `operator-()` calls the domain's `neg_fn` CPO.
 
 ### Creating Expressions
@@ -219,6 +221,31 @@ an `expression_holder`. Arithmetic types are promoted to constants via
 auto expr = x + 2;        // scalar + int
 auto expr2 = 3.0 * X;     // double * tensor
 ```
+
+## Printed Term Order
+
+The terms of a sum and the factors of a commutative product are stored in hash
+order, the key of `n_ary_tree`. The printers sort the operands of every
+`scalar_add`, `scalar_mul`, `tensor_add`, `tensor_to_scalar_add` and
+`tensor_to_scalar_mul` through a `print_order` (`term_order.h`) before
+printing. Ordered products (`tensor_mul`, outer products) keep their operand
+order. Evaluators and `scalar_program` read the stored order and are not
+affected.
+
+The default, `hash_term_order`, is the stored hash order, a scalar power next
+to its base, and scalar parts first in the tensor-to-scalar domain. To choose
+an order, pass it to a printer or to the entry points:
+
+```cpp
+hash_term_order const order;
+to_string(e, order);                        // also print(os, e, order)
+to_latex(e, latex_config::default_config(), order);
+```
+
+A new order derives from `print_order` and implements `less` for the three
+domains, and `less_factor` where factors sort differently from terms; both
+have to be strict weak orders. Operands that compare equal keep their stored
+order.
 
 ## Node Base Classes
 

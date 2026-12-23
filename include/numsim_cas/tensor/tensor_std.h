@@ -40,6 +40,16 @@ namespace numsim::cas {
   return ss.str();
 }
 
+/// `expr` printed with the operands of sums in `order`.
+[[nodiscard]] inline std::string
+to_string(expression_holder<tensor_expression> const &expr,
+          print_order const &order) {
+  std::stringstream ss;
+  tensor_printer<std::stringstream> printer(ss, order);
+  printer.apply(expr);
+  return ss.str();
+}
+
 template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
 [[nodiscard]] auto pow(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs) {
   require_valid("pow", expr_lhs, expr_rhs);
