@@ -168,10 +168,12 @@ template <typename Traits> struct integer_exponent_fold {
 // c^floor(q) * pow(c, r) with 0 < r < 1, the form a product of powers of c
 // merges to. A negative base is not real there and keeps its form.
 template <typename Traits> struct rational_power_fold {
+  // The fact of the base that makes a fractional power of it real.
+  using facts = needs<fact_positive>;
+
   static std::optional<typename Traits::expr_holder_t>
   apply(scalar_number const &base, scalar_number const &exponent) {
-    if (!is_exact(base) || !numeric_less(scalar_number{0}, base) ||
-        base == scalar_number{1})
+    if (!is_exact(base) || !facts::admit(base) || base == scalar_number{1})
       return std::nullopt;
     auto const split = rational_exponent_split::of(exponent);
     if (!split || split->whole() == scalar_number{0})
@@ -208,7 +210,8 @@ public:
     auto const c = Traits::try_numeric(power.expr_lhs());
     auto const r = Traits::try_numeric(power.expr_rhs());
     if (!m || !c || !r || !is_exact(*m) || !is_exact(*c) ||
-        !numeric_less(scalar_number{0}, *c) || *c == scalar_number{1})
+        !rational_power_fold<Traits>::facts::admit(*c) ||
+        *c == scalar_number{1})
       return std::nullopt;
     auto const split = rational_exponent_split::of(*r);
     if (!split || split->whole() != scalar_number{0})
