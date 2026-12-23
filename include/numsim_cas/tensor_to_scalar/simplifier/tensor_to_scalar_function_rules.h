@@ -7,6 +7,7 @@
 #include <numsim_cas/core/simplifier/rule_facts.h>
 #include <numsim_cas/tensor/tensor_expression.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_expression.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_function_domains.h>
 
 // Fold rules for the t2s functions; nullopt means the rule does not fire.
 // Bodies live in the .cpp, where the operators they call resolve.
@@ -15,12 +16,13 @@ namespace numsim::cas::t2s_rules {
 using tensor_holder = expression_holder<tensor_expression>;
 using t2s_holder = expression_holder<tensor_to_scalar_expression>;
 
-// The inverse pairs, with the same facts as their scalar counterparts.
-template <typename Inner, typename... Facts>
+// The inverse pairs: f(g(x)) → x fires only when x has the facts the domain
+// table states for the argument of g.
+template <typename Inner>
 using inverse_pair =
     detail::inverse_pair_rule<domain_traits<tensor_to_scalar_expression>, Inner,
-                              detail::needs<Facts...>>;
-using exp_of_log = inverse_pair<tensor_to_scalar_log, detail::fact_positive>;
+                              tensor_to_scalar_argument_facts<Inner>>;
+using exp_of_log = inverse_pair<tensor_to_scalar_log>;
 using log_of_exp = inverse_pair<tensor_to_scalar_exp>;
 
 // ── dot / dot_product [dot] ──────────────────────────────────────────

@@ -5,12 +5,12 @@
 #include "numsim_cas/numsim_cas.h"
 #include "numsim_cas/scalar/visitors/scalar_evaluator.h"
 #include "numsim_cas/tensor/visitors/tensor_evaluator.h"
+#include "numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
 #include "gtest/gtest.h"
 
 #include <array>
 #include <cmath>
 #include <concepts>
-#include <exception>
 #include <functional>
 #include <memory>
 #include <string>
@@ -34,8 +34,8 @@ struct rewrite_case {
   std::function<bool(double)> admitted;
   std::function<double(double)> input;
   std::function<double(double)> result;
-  // The input as the CAS builds it over x.
-  definedness_holder built;
+  // The value at x = v of the input as the CAS builds it.
+  std::function<double(double)> built;
   // Whether the evaluator gives no finite value where the input has none.
   bool undefined_reaches_evaluator;
 };
@@ -44,7 +44,7 @@ struct rewrite_case {
 template <typename Rule>
 rewrite_case number_rule(std::string rule, std::function<double(double)> input,
                          std::function<double(double)> result,
-                         definedness_holder built,
+                         std::function<double(double)> built,
                          bool undefined_reaches_evaluator = true) {
   return {std::move(rule),
           Rule::facts::none,
@@ -59,7 +59,7 @@ rewrite_case number_rule(std::string rule, std::function<double(double)> input,
 // gains a point; a rule with facts gains one where they fail, so the
 // declaration is neither too weak nor vacuous. The CAS-built input has the
 // values of the plain input function.
-void expect_facts_match(rewrite_case const &c, definedness_holder const &x) {
+void expect_facts_match(rewrite_case const &c) {
   bool gains_excluded_point = false;
   for (double const v : definedness_grid) {
     double const in = c.input(v);
@@ -72,9 +72,7 @@ void expect_facts_match(rewrite_case const &c, definedness_holder const &x) {
     } else {
       gains_excluded_point = gains_excluded_point || gains;
     }
-    scalar_evaluator<double> ev;
-    ev.set(x, v);
-    double const built = ev.apply(c.built);
+    double const built = c.built(v);
     if (!std::isnan(in)) {
       EXPECT_NEAR(in, out, 1e-12) << c.rule << " at " << v;
       EXPECT_NEAR(built, in, 1e-12) << c.rule << " built, at " << v;
@@ -97,6 +95,27 @@ TEST(Definedness, DeclaredFactsMatchTheNumbers) {
   using st = domain_traits<scalar_expression>;
   using t2st = domain_traits<tensor_to_scalar_expression>;
   auto [x] = make_scalar_variable("x");
+  // The value of a scalar expression over x.
+  auto const at = [x](definedness_holder const &e) {
+    return [x, e](double v) {
+      scalar_evaluator<double> ev;
+      ev.set(x, v);
+      return ev.apply(e);
+    };
+  };
+  // The value of a tensor-to-scalar expression over X, where tr(X) = v.
+  auto const X = make_expression<tensor>("X", 3, 2);
+  t2s_definedness_holder const tr = trace(X);
+  auto const at_trace = [X](t2s_definedness_holder const &e) {
+    return [X, e](double v) {
+      auto const data = std::make_shared<tensor_data<double, 3, 2>>();
+      for (std::size_t i = 0; i < 9; ++i)
+        data->raw_data()[i] = i == 0 ? v : 0.0;
+      tensor_to_scalar_evaluator<double> ev;
+      ev.set(X, data);
+      return ev.apply(e);
+    };
+  };
   auto const one = [](double) { return 1.0; };
   auto const exp_log = [](double v) { return std::exp(std::log(v)); };
   auto const log_exp = [](double v) { return std::log(std::exp(v)); };
@@ -116,45 +135,49 @@ TEST(Definedness, DeclaredFactsMatchTheNumbers) {
 
   for (auto const &c : std::vector<rewrite_case>{
            number_rule<scalar_rules::exp_of_log>("exp(log x)", exp_log,
-                                                 identity, exp(log(x))),
+                                                 identity, at(exp(log(x)))),
            number_rule<scalar_rules::log_of_exp>("log(exp x)", log_exp,
-                                                 identity, log(exp(x))),
+                                                 identity, at(log(exp(x)))),
            number_rule<scalar_rules::sin_of_asin>(
                "sin(asin x)", [](double v) { return std::sin(std::asin(v)); },
-               identity, sin(asin(x))),
+               identity, at(sin(asin(x)))),
            number_rule<scalar_rules::cos_of_acos>(
                "cos(acos x)", [](double v) { return std::cos(std::acos(v)); },
-               identity, cos(acos(x))),
+               identity, at(cos(acos(x)))),
            number_rule<scalar_rules::tan_of_atan>(
                "tan(atan x)", [](double v) { return std::tan(std::atan(v)); },
-               identity, tan(atan(x))),
+               identity, at(tan(atan(x)))),
            number_rule<t2s_rules::exp_of_log>("t2s exp(log x)", exp_log,
-                                              identity, exp(log(x))),
+                                              identity, at_trace(exp(log(tr)))),
            number_rule<t2s_rules::log_of_exp>("t2s log(exp x)", log_exp,
-                                              identity, log(exp(x))),
-           // The evaluator gives pow(pow(0,-1),-1) = pow(inf,-1) = 0.
+                                              identity, at_trace(log(exp(tr)))),
+           // The evaluators give pow(pow(0,-1),-1) = pow(inf,-1) = 0.
            number_rule<detail::compose_negative_powers<st>>(
                "pow(pow(x,-1),-1)",
                [](double v) { return reciprocal(reciprocal(v)); }, identity,
-               pow(pow(x, -1), -1), false),
+               at(pow(pow(x, -1), -1)), false),
            number_rule<detail::compose_negative_powers<t2st>>(
                "t2s pow(pow(x,-1),-1)",
                [](double v) { return reciprocal(reciprocal(v)); }, identity,
-               pow(pow(x, -1), -1), false),
+               at_trace(pow(pow(tr, -1), -1)), false),
            number_rule<detail::merge_negative_power<st>>(
-               "x/x", [](double v) { return v * reciprocal(v); }, one, x / x),
+               "x/x", [](double v) { return v * reciprocal(v); }, one,
+               at(x / x)),
            number_rule<detail::merge_negative_power<st>>(
                "x^2/x", [](double v) { return v * v * reciprocal(v); },
-               identity, pow(x, 2) / x),
+               identity, at(pow(x, 2) / x)),
+           number_rule<detail::merge_negative_power<t2st>>(
+               "t2s x/x", [](double v) { return v * reciprocal(v); }, one,
+               at_trace(tr / tr)),
            {"sign(exp(sqrt x))", false, root_defined, one_over_root, one,
-            sign(exp(sqrt(x))), true},
+            at(sign(exp(sqrt(x)))), true},
            {"sign(-exp(sqrt x))", false, root_defined,
             [](double v) { return v < 0.0 ? std::nan("") : -1.0; },
-            [](double) { return -1.0; }, sign(-exp(sqrt(x))), true},
+            [](double) { return -1.0; }, at(sign(-exp(sqrt(x)))), true},
            {"heaviside(sqrt x)", false, root_defined, one_over_root, one,
-            heaviside(sqrt(x)), true},
+            at(heaviside(sqrt(x))), true},
        })
-    expect_facts_match(c, x);
+    expect_facts_match(c);
 }
 
 // Without the fact the inverse pairs keep their form; with it they fold.
@@ -207,6 +230,14 @@ TEST(Definedness, NegativePowersComposeOverANonzeroBase) {
   EXPECT_EQ(pow(pow(x, -2), 3), pow(x, -6));
   EXPECT_EQ(pow(pow(x, 2), -3), pow(x, -6));
   EXPECT_EQ(pow(pow(x, 2), 3), pow(x, 6));
+  // A nonnegative outer exponent may be zero, where pow(x,-n) is defined at
+  // x = 0 and the input is not; a positive one may not.
+  auto [n0, n1] = make_scalar_variable("n0", "n1");
+  n0.assumption(nonnegative{}, integer{});
+  n1.assumption(positive{}, integer{});
+  EXPECT_TRUE(
+      is_same<scalar_pow>(pow(pow(x, -1), n0).get<scalar_pow>().expr_lhs()));
+  EXPECT_EQ(pow(pow(x, -1), n1).get<scalar_pow>().expr_lhs(), x);
   // A nonnegative base may still be zero.
   auto const half = make_scalar_constant(scalar_number{1, 2});
   EXPECT_NE(pow(pow(q, -half), -2), q);
@@ -326,7 +357,7 @@ TEST(Definedness, TensorInverseOfInverseNeedsAnInvertibleOperand) {
   // inv(A) has an inverse wherever it is defined.
   EXPECT_EQ(inv(inv(inv(A))), inv(A));
 
-  // On A = v*I the kept form has the value v, and none for the singular A.
+  // On an invertible A = v*I the kept form has the value v.
   static_assert(std::same_as<tensor_rules::inv_of_inv::facts,
                              detail::needs<detail::fact_invertible>>);
   auto const data = std::make_shared<tensor_data<double, 3, 2>>();
@@ -335,17 +366,11 @@ TEST(Definedness, TensorInverseOfInverseNeedsAnInvertibleOperand) {
       data->raw_data()[i] = i % 4 == 0 ? v : 0.0;
     tensor_evaluator<double> ev;
     ev.set(A, data);
-    double got = std::nan("");
-    try {
-      got = ev.apply(inv(inv(A)))->raw_data()[0];
-    } catch (std::exception const &) {
-      // A throwing evaluator also gives no value.
-    }
-    if (v == 0.0) {
-      EXPECT_FALSE(std::isfinite(got));
-    } else {
-      EXPECT_NEAR(got, v, 1e-12) << "at " << v;
-    }
+    // The evaluator has no value for the singular A (tmech asserts there),
+    // so the kept structure above is all that is checked at 0.
+    if (v == 0.0)
+      continue;
+    EXPECT_NEAR(ev.apply(inv(inv(A)))->raw_data()[0], v, 1e-12) << "at " << v;
   }
 }
 

@@ -66,8 +66,8 @@ bool may_be_negative(typename Traits::expr_holder_t const &e) {
   return !nonnegative_power_base<Traits>(e);
 }
 
-// (x^a)^n -> x^(a*n) with a and n possibly negative: the input is undefined
-// at x = 0 where the result may not be.
+// (x^a)^n -> x^(a*n) with a possibly negative and n not known positive: the
+// input is undefined at x = 0 where the result may not be.
 template <typename Traits> struct compose_negative_powers {
   using facts = needs<fact_nonzero>;
   using holder = typename Traits::expr_holder_t;
@@ -75,7 +75,7 @@ template <typename Traits> struct compose_negative_powers {
   static std::optional<rule_guard<holder>>
   match(holder const &base, holder const &inner_exp, holder const &outer_exp) {
     if (may_be_negative<Traits>(inner_exp) &&
-        may_be_negative<Traits>(outer_exp))
+        !fact_holds<fact_positive, Traits>(outer_exp))
       return rule_guard<holder>{{{base}}};
     return std::nullopt;
   }

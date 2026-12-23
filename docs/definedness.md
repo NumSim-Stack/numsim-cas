@@ -17,7 +17,7 @@ scalar, the tensor-to-scalar and the tensor domain.
 |---|---|---|
 | `exp(log(x)) -> x` | `x > 0` | `exp(log(x))` |
 | `sin(asin(x)) -> x`, `cos(acos(x)) -> x` | `-1 <= x <= 1` | kept |
-| `pow(pow(x,a),n) -> pow(x,a*n)` with `a < 0` and `n < 0` | `x != 0` | kept |
+| `pow(pow(x,a),n) -> pow(x,a*n)` with `a < 0` and `n <= 0` (a symbolic `n` counts unless it is known positive) | `x != 0` | kept |
 | `x^a * x^b -> x^(a+b)` with a number `a < 0` and `a+b >= 0` or symbolic (so `x/x -> 1`) | `x != 0` | `x^(a+b+1) / x` |
 | `inv(inv(A)) -> A` | `A` invertible | `inv(inv(A))` |
 | `pow(pow(A,a),n) -> pow(A,a*n)` with `a < 0` and `n < 0` | `A` invertible | kept |
@@ -75,8 +75,10 @@ refused by the facts above.
 - `needs<Facts...>` is the list of facts a rule requires of each operand it
   guards. `needs<>` marks a rewrite that keeps the domain.
 - A **rule** is a type with a member type `facts` and a static `match(...)`
-  that looks at structure only. `match` returns the guarded operands (one or
-  two) and, for a rule that builds its own result, the result.
+  that decides whether the rewrite is one that may add points (the power
+  rules look at the signs of the exponents for this). `match` returns the
+  guarded operands (one or two) and, for a rule that builds its own result,
+  the result.
 - `apply_rule<Rule, Traits>(...)` returns the result if the rule matches and
   its facts hold for every guarded operand. `rule_permits<Rule, Traits>(...)`
   is the same question for a rule whose caller builds the result. These two
@@ -97,6 +99,8 @@ Where each scalar function is defined is stated once, in
 function node needs. The inverse pairs take their facts from it, and
 `defined_everywhere(e)`, which answers `fact_defined`, walks an expression with
 it. A function without an entry, such as `tan`, is not known to be defined.
+`tensor_to_scalar/tensor_to_scalar_function_domains.h` is the same table for
+the tensor-to-scalar `exp` and `log`.
 
 A new widening rewrite adds a rule with its facts; a new kind of precondition
 adds a fact type and one traits query.
@@ -108,7 +112,7 @@ adds a fact type and one traits query.
   although they add `x = 0` where `y` or `z` is negative.
 - Some folds still drop an operand that is undefined somewhere: `e - e -> 0`,
   `0 * e -> 0`, `pow(e, 0) -> 1`, `pow(1, e) -> 1` (scalar and
-  tensor-to-scalar), `if_then_else(c, a, a) -> a`, and `exp(a) * exp(-a) -> 1`.
+  tensor-to-scalar), the tensor `pow(A, 0) -> I`, `if_then_else(c, a, a) -> a`, and `exp(a) * exp(-a) -> 1`.
 - The scalar evaluator computes `pow(0, -1)` as `inf` and `pow(inf, -1)` as
   `0`, so the kept `pow(pow(x,-1),-1)` evaluates to `0` at `x = 0`.
 - The evaluators decide what a piecewise node returns for an undefined
