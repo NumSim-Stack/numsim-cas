@@ -46,9 +46,10 @@ a non-zero exact value into a double 0, is not done, and the operation stays
 as written, as `1/0` does: `pow(10,400)` and `1e300*1e300` are kept. A
 constant that is `inf` or `nan` is kept as built: no fold computes with it, it
 has no fact, and `0*e`, `e-e`, `e+(-e)`, `e/e` and the merge of like terms do
-not drop or cancel an operand that holds one or holds a kept fold whose value
-is not finite. `core/simplifier/simplifier_numbers.h` states this once:
-`is_finite`, `folded` and `holds_nonfinite`.
+not drop or cancel an operand that holds one, also in a function argument, or
+that holds a kept fold whose value is not finite.
+`core/simplifier/simplifier_numbers.h` states this once: `is_finite`, `folded`
+and `holds_nonfinite`.
 
 ## The statements behind it
 

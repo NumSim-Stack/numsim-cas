@@ -4,9 +4,11 @@
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/scalar_number.h>
+#include <numsim_cas/core/visitor_base.h>
 
 #include <cmath>
 #include <complex>
+#include <concepts>
 #include <functional>
 #include <optional>
 #include <ranges>
@@ -75,6 +77,38 @@ inline double as_double(scalar_number const &v) {
       v.raw());
 }
 
+// Calls f on the operands of e that are of e's own domain, if e is one of
+// Nodes with one or two operands; the node types come from the visitor.
+template <typename Visitor> struct same_domain_operands;
+template <typename R, typename... Nodes>
+struct same_domain_operands<visitor_return<R, Nodes...>> {
+  template <typename Holder, typename F>
+  static void of(Holder const &e, F const &f) {
+    [[maybe_unused]] bool const matched = (visit<Nodes>(e, f) || ...);
+  }
+
+private:
+  template <typename Node, typename Holder, typename F>
+  static bool visit(Holder const &e, F const &f) {
+    static_assert(sizeof(Node) > 0, "every node type must be complete here");
+    if (!is_same<Node>(e))
+      return false;
+    auto const &n = e.template get<Node>();
+    if constexpr (requires {
+                    { n.expr() } -> std::same_as<Holder const &>;
+                  })
+      f(n.expr());
+    if constexpr (requires {
+                    { n.expr_lhs() } -> std::same_as<Holder const &>;
+                    { n.expr_rhs() } -> std::same_as<Holder const &>;
+                  }) {
+      f(n.expr_lhs());
+      f(n.expr_rhs());
+    }
+    return true;
+  }
+};
+
 // The double value of e if it is built of numbers alone; sets found when e,
 // or a part of it, is a number or a kept fold that is not finite. A power
 // of 0 is a pole, not a kept fold.
@@ -130,13 +164,16 @@ std::optional<double> walk(typename Traits::expr_holder_t const &e,
     if (auto const *a = as<typename Traits::add_type>(e))
       return nary(*a, 0.0, std::plus<>{});
   }
+  // A function of a value that is not finite holds one too.
+  same_domain_operands<typename Traits::visitor_return_expr_t>::of(
+      e, [&](holder const &x) { walk<Traits>(x, found); });
   return std::nullopt;
 }
 } // namespace nonfinite
 
 // Whether e holds an inf or NaN number, or a kept fold of numbers whose value
-// is not finite: a rewrite that drops or cancels e then does not fire. The
-// arguments of functions are not looked into.
+// is not finite, also in a function argument: a rewrite that drops or cancels
+// e then does not fire.
 template <typename Traits>
 [[nodiscard]] bool holds_nonfinite(typename Traits::expr_holder_t const &e) {
   bool found = false;

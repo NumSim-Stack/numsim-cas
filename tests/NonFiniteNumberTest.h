@@ -97,6 +97,7 @@ TEST(NonFiniteNumber, OverflowingFoldsStaySymbolic) {
   auto const cancelled = c(1e300) * c(1e300) - c(1e300) * c(1e300);
   auto const quotient = c(1e300) / c(1e-300);
   auto const sum = c(1e308) + c(1e308);
+  auto const dropped = c(0.0) * asin(pow(c(-1), c(-1) / c(2)));
   for (auto const &[name, e, want] :
        std::vector<std::tuple<std::string, scalar_holder, double>>{
            {"pow(10,400)", power, std::pow(10.0, 400.0)},
@@ -104,7 +105,9 @@ TEST(NonFiniteNumber, OverflowingFoldsStaySymbolic) {
            {"1e300*1e300-1e300*1e300", cancelled,
             1e300 * 1e300 - 1e300 * 1e300},
            {"1e300/1e-300", quotient, 1e300 / 1e-300},
-           {"1e308+1e308", sum, 1e308 + 1e308}}) {
+           {"1e308+1e308", sum, 1e308 + 1e308},
+           {"0.0*asin(pow(-1,-1/2))", dropped,
+            0.0 * std::asin(std::pow(-1.0, -0.5))}}) {
     EXPECT_FALSE(is_number(e)) << name << " gave " << str(e);
     EXPECT_FALSE(shows_nonfinite(e)) << name;
     expect_ieee(eval(e), want, name);
@@ -176,7 +179,9 @@ TEST(NonFiniteNumber, InfAndNaNConstantsAreNotDroppedOrCancelled) {
         {"(x+c)-c", (x + k) - k, (2.0 + v) - v},
         {"c*x-c*x", k * x - k * x, v * 2.0 - v * 2.0},
         {"(c*x)*0", (k * x) * c(0), (v * 2.0) * 0.0},
-        {"(c*x)/c", (k * x) / k, (v * 2.0) / v}};
+        {"(c*x)/c", (k * x) / k, (v * 2.0) / v},
+        {"exp(c)-exp(c)", exp(k) - exp(k), std::exp(v) - std::exp(v)},
+        {"0*sin(c)", c(0) * sin(k), 0.0 * std::sin(v)}};
     for (auto const &[name, e, want] : scalars)
       expect_ieee(eval(e, x, 2.0), want, name + at + ": " + str(e));
 
