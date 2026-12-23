@@ -43,6 +43,8 @@ inline std::set<std::string> excluded_headers() {
       "core/simplifier/wrapped_number.h",
       // Product rule shared by the differentiation implementation files.
       "core/product_rule.h",
+      // Rule for d(0^h) shared by the differentiation implementation files.
+      "core/zero_base_power_rule.h",
   };
 }
 
