@@ -197,6 +197,16 @@ void mark_operand(expression_holder<ExprBase> const &h) noexcept {
   if (auto const &node = h.data())
     node->seal().close();
 }
+
+// What a move constructor takes from a member of `source`: a copy once
+// `source` has been used as an operand, since its parents still read it.
+// Copying may allocate; inside a noexcept move that ends in std::terminate.
+template <typename Node, typename T>
+T take_unless_operand(Node const &source, T &member) {
+  if (source.seal().closed())
+    return member;
+  return std::move(member);
+}
 } // namespace detail
 
 template <typename ExprBaseT>

@@ -20,7 +20,7 @@ public:
   }
   tensor_add(tensor_add &&add) noexcept
       : base(static_cast<base &&>(add), add.dim(), add.rank()) {
-    this->m_tensor_space = std::move(add.m_tensor_space);
+    this->m_tensor_space = detail::take_unless_operand(add, add.m_tensor_space);
   }
   ~tensor_add() override = default;
   const tensor_add &operator=(tensor_add &&) = delete;
@@ -37,6 +37,12 @@ public:
     auto const next = joined_with(expr.get());
     base::push_back(std::move(expr));
     restore_space(next);
+  }
+
+  /// Removing a term can only tighten the join, so rebuild it from the rest.
+  template <typename Key> void erase_term(Key const &key) {
+    base::erase_term(key);
+    recompute_space();
   }
 
   /// Recompute the space join from the current children (for merge-based
