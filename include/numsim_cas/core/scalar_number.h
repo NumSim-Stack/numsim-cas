@@ -19,7 +19,7 @@ struct rational_t {
   std::int64_t den;
 };
 
-inline void hash_combine(std::size_t &seed, rational_t const &value) {
+inline void hash_combine(hash_t &seed, rational_t const &value) {
   hash_combine(seed, value.num);
   hash_combine(seed, value.den);
 }
@@ -118,7 +118,7 @@ private:
 
 // Consistent with scalar_constant ==: exact numbers hash by value, doubles by
 // bit pattern with +-0 together, and an integral double apart from the integer.
-inline void hash_combine(std::size_t &seed, scalar_number const &value) {
+inline void hash_combine(hash_t &seed, scalar_number const &value) {
   std::visit(
       [&](auto const &x) {
         using T = std::decay_t<decltype(x)>;

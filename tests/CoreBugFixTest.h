@@ -2279,7 +2279,7 @@ TEST(ScalarNumberOrdering, ConstantKindsAreTwoKeys) {
 // #361 — hash_combine(double) hashed via static_cast<size_t>: UB for
 // negatives, and every fraction in (0,1) collided with 0.
 TEST(HashCombineDouble, BitPatternNoTruncation) {
-  std::size_t a = 0, b = 0, c = 0, d = 0, e = 0;
+  hash_t a = 0, b = 0, c = 0, d = 0, e = 0;
   hash_combine(a, 0.5);
   hash_combine(b, 0.9);
   EXPECT_NE(a, b);

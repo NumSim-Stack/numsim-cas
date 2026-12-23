@@ -77,7 +77,8 @@ Abstract base class for all expression nodes. Provides:
 
 - **Hash caching** -- lazy evaluation via mutable `m_hash_value`. The pure virtual
   `update_hash_value()` is called on first access and the result is cached.
-- **Type identification** -- `id()` returns a compile-time index for the node type.
+- **Type identification** -- `id()` returns the fixed id of the node type (see
+  "Node ids and hashes" below).
 - **Deep equality** -- `equals_same_type()` compares two nodes of the same concrete
   type. Used as a fallback when hashes collide.
 
@@ -163,6 +164,20 @@ Generated typedefs:
 | `scalar_visitor_const_t` | Const visitor |
 | `scalar_visitable_t` | Visitable mixin base |
 | `scalar_node_base_t<T>` | Node base for concrete type `T` |
+
+### Node ids and hashes
+
+Every node type has a fixed id, given next to the generated typedefs with
+`NUMSIM_CAS_NODE_ID(T, id)` (`type_list.h`). The id enters the node's hash, so
+it is not the position of the type in the list: inserting a node type changes no
+other id and no hash. A new node type takes the next free id of its domain;
+existing ids are never renumbered or reused. A `static_assert` rejects two equal
+ids in one domain, and a listed type without an id does not compile.
+
+Hashes are `std::uint64_t` (`hash_t`, `core/hash_functions.h`) on every
+platform, and names are hashed byte-wise as `unsigned char`, so a hash, and the
+stored order of sums and products that it keys, is the same on every target,
+also for non-ASCII names. `PortableHashTest.h` pins hash values.
 
 ## Operators via tag_invoke CPO
 

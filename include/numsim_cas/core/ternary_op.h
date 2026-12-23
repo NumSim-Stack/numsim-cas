@@ -112,8 +112,8 @@ protected:
             *this);
   }
 
-  [[nodiscard]] std::size_t compute_value_hash() const override {
-    std::size_t seed = this->hash_value();
+  [[nodiscard]] hash_t compute_value_hash() const override {
+    hash_t seed = this->hash_value();
     hash_combine(seed, m_cond.get().value_hash());
     hash_combine(seed, m_then.get().value_hash());
     hash_combine(seed, m_else.get().value_hash());
@@ -163,8 +163,8 @@ bool operator!=(ternary_op<BaseT, BaseCond, BaseThen, BaseElse> const &lhs,
 
 template <typename... Args>
 struct update_hash<numsim::cas::ternary_op<Args...>> {
-  std::size_t operator()(const numsim::cas::ternary_op<Args...> &expr) const {
-    std::size_t seed{0};
+  hash_t operator()(const numsim::cas::ternary_op<Args...> &expr) const {
+    hash_t seed{0};
     numsim::cas::hash_combine(seed, numsim::cas::ternary_op<Args...>::get_id());
     numsim::cas::hash_combine(seed, expr.expr_cond().get().hash_value());
     numsim::cas::hash_combine(seed, expr.expr_then().get().hash_value());

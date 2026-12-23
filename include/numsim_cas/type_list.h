@@ -1,6 +1,7 @@
 #ifndef TYPE_LIST_H
 #define TYPE_LIST_H
 
+#include <cstddef>
 #include <cstdint>
 #include <numsim_cas/numsim_cas_forward.h>
 #include <type_traits>
@@ -22,6 +23,26 @@ struct index_of<T, type_list<U, Ts...>>
 
 template <class T, class List>
 inline constexpr std::uint16_t index_of_v = index_of<T, List>::value;
+
+// Fixed id of a node kind. It enters the hash and the printed term order, so
+// an id is never renumbered or reused; a new node kind takes a new value.
+template <typename T> struct node_id; // one specialization per node type
+
+#define NUMSIM_CAS_NODE_ID(T, ID)                                              \
+  template <> struct node_id<T> : std::integral_constant<std::uint16_t, ID> {};
+
+template <class List> struct node_ids_unique;
+
+template <class... Ts> struct node_ids_unique<type_list<Ts...>> {
+  static constexpr bool value = [] {
+    constexpr std::uint16_t ids[] = {node_id<Ts>::value...};
+    for (std::size_t i = 0; i < sizeof...(Ts); ++i)
+      for (std::size_t j = i + 1; j < sizeof...(Ts); ++j)
+        if (ids[i] == ids[j])
+          return false;
+    return true;
+  }();
+};
 
 // Unique ID mapping
 template <typename T, typename Base> struct get_index; // primary template
