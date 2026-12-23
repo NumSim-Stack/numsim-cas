@@ -90,7 +90,6 @@ struct same_domain_operands<visitor_return<R, Nodes...>> {
 private:
   template <typename Node, typename Holder, typename F>
   static bool visit(Holder const &e, F const &f) {
-    static_assert(sizeof(Node) > 0, "every node type must be complete here");
     if (!is_same<Node>(e))
       return false;
     auto const &n = e.template get<Node>();
