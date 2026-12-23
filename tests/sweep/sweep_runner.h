@@ -35,6 +35,9 @@ struct known_gap {
   std::string issue;
   std::function<bool(failure const &)> explains;
   long allowed = 0;
+  // Whether it reads the failure after shrinking, where the recipe shows
+  // little more than the cause.
+  bool reads_reduced = false;
 };
 
 // The known gaps per domain and property; a failure none of them explains

@@ -162,9 +162,10 @@ inline shadow_operations make_shadow_operations() {
   for (auto const *op : {"add", "sub", "mul", "neg"})
     t.keeps_exact(op);
   t.cancels("sub");
+  t.cancels_negated("add", "neg");
   t.absorbs_zero("mul");
   t.commutes("add");
-  t.commutes("mul");
+  t.commutes_for_scalars("mul");
 
   t.define("trace", {9}, [](args a) { return number(trace(a[0].value)); });
   t.define("det", {9}, [](args a) { return number(det(a[0].value)); });
