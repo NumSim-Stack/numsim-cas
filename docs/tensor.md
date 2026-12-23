@@ -77,7 +77,7 @@ classDiagram
 | 9 | `outer_product_wrapper` | binary-like | Outer product with index specification |
 | 10 | `simple_outer_product` | `n_ary_vector` | N-ary outer product |
 | 11 | `tensor_symmetry` | unary-like | Symmetric part: sym(A) |
-| 12 | `tensor_deviatoric` | unary-like | Deviatoric part: dev(A) |
+| 12 | `tensor_deviatoric` | unary-like | Deviatoric part: dev(A) = sym(A) - vol(A); a non-symmetric A is symmetrised |
 | 13 | `tensor_volumetric` | unary-like | Volumetric part: vol(A) |
 | 14 | `tensor_inv` | unary-like | Matrix inverse (rank 2) |
 | 15 | `tensor_zero` | leaf | Zero tensor (any rank) |
