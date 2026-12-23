@@ -202,12 +202,25 @@ TEST(NumericRationalPower, NegativeBaseIsLeftAlone) {
   EXPECT_EQ(p.get<scalar_pow>().expr_rhs(), num(3, 2));
 }
 
-TEST(NumericRationalPower, ZeroBaseIsLeftAlone) {
+// 0^q is 0 for every real q > 0; for q < 0 it is undefined and stays a power.
+TEST(NumericRationalPower, ZeroBaseToAPositiveNumberIsZero) {
   using namespace rational_power_test;
-  auto const p = pow(num(0), num(3, 2));
-  ASSERT_TRUE(is_same<scalar_pow>(p));
-  EXPECT_EQ(p.get<scalar_pow>().expr_lhs(), num(0));
-  EXPECT_EQ(p.get<scalar_pow>().expr_rhs(), num(3, 2));
+  EXPECT_TRUE(is_same<scalar_zero>(pow(num(0), num(1, 3))));
+  EXPECT_TRUE(is_same<scalar_zero>(pow(num(0), num(3, 2))));
+  EXPECT_TRUE(is_same<scalar_zero>(pow(num(0), num(7, 2))));
+  auto const inexact = {
+      pow(num(0), make_scalar_constant(0.5)),
+      pow(make_scalar_constant(0.0), num(1, 3)),
+      pow(make_scalar_constant(0.0), make_scalar_constant(2.5))};
+  for (auto const &e : inexact) {
+    ASSERT_TRUE(is_same<scalar_constant>(e)) << to_string(e);
+    EXPECT_TRUE(
+        std::holds_alternative<double>(e.get<scalar_constant>().value().raw()))
+        << to_string(e);
+    EXPECT_EQ(e.get<scalar_constant>().value(), scalar_number{0});
+  }
+  for (auto const &q : {num(-1, 3), make_scalar_constant(-0.5)})
+    EXPECT_TRUE(is_same<scalar_pow>(pow(num(0), q))) << to_string(q);
 }
 
 // A split power raised again composes as the single power it stands for.

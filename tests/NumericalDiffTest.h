@@ -19,6 +19,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
+#include <limits>
+
 namespace numsim::cas::numerical_diff_test {
 
 // Inherit the well-stocked fixture from ScalarExpressionTest.h:
@@ -130,6 +133,50 @@ TEST_F(NumericalDiffFixture, PowFractionalExponent) {
   EXPECT_DIFF_MATCHES(e, x, 0.5);
   EXPECT_DIFF_MATCHES(e, x, 2.0);
   EXPECT_DIFF_MATCHES(e, x, 9.0);
+}
+
+// ─── Zero base ─────────────────────────────────────────────────────
+// 0^h is 0 for h > 0, 1 at h = 0 and undefined for h < 0: its derivative
+// is 0 for h > 0 and has no value at h <= 0.
+TEST_F(NumericalDiffFixture, PowZeroBaseIsFlatForPositiveExponent) {
+  for (auto const &zero :
+       {make_scalar_constant(0), make_scalar_constant(0.0)}) {
+    auto const d = diff(pow(zero, x), x);
+    EXPECT_EQ(eval_at(d, x, 0.7), 0.0) << to_string(d);
+    EXPECT_EQ(eval_at(d, x, std::numeric_limits<double>::infinity()), 0.0);
+    for (double const x0 : {1e-3, 0.7, 1.0, 2.5, 40.0})
+      EXPECT_DIFF_MATCHES(pow(zero, x), x, x0);
+    EXPECT_DIFF_MATCHES(pow(zero, _2 * x - _1), x, 0.9);
+    EXPECT_DIFF_MATCHES(pow(zero, x * x + _1), x, 0.0);
+    EXPECT_DIFF_MATCHES(pow(zero, x * x + _1), x, -1.3);
+    EXPECT_DIFF_MATCHES(sin(x) + pow(zero, exp(x)), x, -0.4);
+  }
+  EXPECT_EQ(to_string(diff(pow(make_scalar_constant(0), x), x)), "pow(0,x)/x");
+}
+
+TEST_F(NumericalDiffFixture, PowZeroBaseHasNoDerivativeAtNonPositiveExponent) {
+  double const inf = std::numeric_limits<double>::infinity();
+  double const nan = std::numeric_limits<double>::quiet_NaN();
+  for (auto const &zero :
+       {make_scalar_constant(0), make_scalar_constant(0.0)}) {
+    auto const d = diff(pow(zero, x), x);
+    for (double const x0 : {0.0, -0.0, -0.5, -1.0, -inf, nan})
+      EXPECT_FALSE(std::isfinite(eval_at(d, x, x0)))
+          << to_string(d) << " at " << x0;
+    auto const shifted = diff(pow(zero, x - _1), x);
+    for (double const x0 : {1.0, 0.5, -2.0})
+      EXPECT_FALSE(std::isfinite(eval_at(shifted, x, x0)))
+          << to_string(shifted) << " at " << x0;
+    EXPECT_EQ(eval_at(shifted, x, 2.0), 0.0) << to_string(shifted);
+  }
+}
+
+// A zero base to a positive number folds to 0, so the product it is in is 0.
+TEST_F(NumericalDiffFixture, PowZeroBaseToAPositiveNumberHasDerivativeZero) {
+  auto const third = make_scalar_constant(scalar_number{1, 3});
+  auto const e = abs(x * pow(make_scalar_constant(0), third));
+  EXPECT_TRUE(is_same<scalar_zero>(e)) << to_string(e);
+  EXPECT_TRUE(is_same<scalar_zero>(diff(e, x))) << to_string(diff(e, x));
 }
 
 // ─── Compositions ──────────────────────────────────────────────────

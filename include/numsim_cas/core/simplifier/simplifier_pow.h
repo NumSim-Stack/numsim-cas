@@ -191,6 +191,24 @@ template <typename Traits> struct rational_power_fold {
   }
 };
 
+// pow(0, q) of a real q > 0 is 0, a double 0 if either number is a double.
+// An integer q folds before, in integer_exponent_fold.
+template <typename Traits> struct zero_base_fold {
+  using facts = needs<fact_positive>;
+
+  static std::optional<typename Traits::expr_holder_t>
+  apply(scalar_number const &base, scalar_number const &exponent) {
+    auto const real = [](scalar_number const &v) {
+      return is_exact(v) || std::holds_alternative<double>(v.raw());
+    };
+    if (!real(base) || !real(exponent) || base != scalar_number{0} ||
+        !facts::admit(exponent))
+      return std::nullopt;
+    bool const exact = is_exact(base) && is_exact(exponent);
+    return Traits::make_constant(exact ? scalar_number{0} : scalar_number{0.0});
+  }
+};
+
 // How often an exact c > 0, c != 1 divides an exact m > 0: m = c^k * rest
 // with an integer k. Whole-number division only, so nothing can overflow.
 class base_multiplicity {
@@ -333,7 +351,8 @@ struct numeric_power_folds {
 
 template <typename Traits>
 using numeric_power_normal_form =
-    numeric_power_folds<Traits, integer_exponent_fold, rational_power_fold>;
+    numeric_power_folds<Traits, integer_exponent_fold, rational_power_fold,
+                        zero_base_fold>;
 
 //==============================================================================
 // pow_dispatch<Traits, Derived> — Base algorithm for pow(A, B)
