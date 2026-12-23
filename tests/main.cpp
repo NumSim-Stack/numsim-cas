@@ -51,6 +51,7 @@
 #include "TensorToScalarMulOperatorTest.h"
 #include "TensorToScalarPrinterTest.h"
 #include "TensorToScalarSubstitutionTest.h"
+#include "TermOrderTest.h"
 #include "UmbrellaHeaderTest.h"
 #include "UndefinedPolicyTest.h"
 #include "ValueHashTest.h"

@@ -15,9 +15,11 @@ template <typename ExprHolder> struct fraction_entry {
   scalar_number pos_exponent;
 };
 
-template <typename Traits, typename HashMap>
+// Splits the factors of a product into numerator and denominator, keeping the
+// order of `factors` in both.
+template <typename Traits, typename Factors>
 requires basic_expression_domain<typename Traits::expression_type>
-auto partition_mul_fractions(HashMap const &hash_map)
+auto partition_mul_fractions(Factors const &factors)
     -> std::pair<std::vector<typename Traits::expr_holder_t>,
                  std::vector<fraction_entry<typename Traits::expr_holder_t>>> {
   using expr_holder_t = typename Traits::expr_holder_t;
@@ -26,7 +28,7 @@ auto partition_mul_fractions(HashMap const &hash_map)
   std::vector<expr_holder_t> numerator;
   std::vector<fraction_entry<expr_holder_t>> denominator;
 
-  for (auto const &[key, child] : hash_map) {
+  for (auto const &child : factors) {
     if (auto pow_expr = is_same_r<pow_type>(child)) {
       auto const &exponent = pow_expr->get().expr_rhs();
       // numeric_less, not operator< (which is rank-lexicographic order)

@@ -48,6 +48,11 @@ namespace numsim::cas {
 [[nodiscard]] std::string
 to_string(expression_holder<scalar_expression> const &expr);
 
+/// `expr` printed with the operands of sums and products in `order`.
+[[nodiscard]] std::string
+to_string(expression_holder<scalar_expression> const &expr,
+          print_order const &order);
+
 template <scalar_expr_holder L, scalar_expr_holder R>
 [[nodiscard]] auto pow(L &&expr_lhs, R &&expr_rhs) {
   require_valid("pow", expr_lhs, expr_rhs);

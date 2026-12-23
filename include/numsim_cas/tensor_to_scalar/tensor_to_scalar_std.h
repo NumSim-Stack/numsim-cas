@@ -19,6 +19,16 @@ to_string(const expression_holder<tensor_to_scalar_expression> &expr) {
   return ss.str();
 }
 
+/// `expr` printed with the operands of sums and products in `order`.
+[[nodiscard]] inline std::string
+to_string(expression_holder<tensor_to_scalar_expression> const &expr,
+          print_order const &order) {
+  std::stringstream ss;
+  tensor_to_scalar_printer<std::stringstream> printer(ss, order);
+  printer.apply(expr);
+  return ss.str();
+}
+
 // CONTRACT NOTE: `pow(x, -1)` is deliberately NOT short-circuited to a
 // dedicated reciprocal node. The tensor ÷ tensor_to_scalar operator
 // (tensor_operators.h, see #147) implements division as
