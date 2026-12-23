@@ -331,7 +331,8 @@ public:
             m_out << "{";
             sp.apply(p.expr_lhs(), Precedence::Unary);
             m_out << "}^{";
-            m_out << *number;
+            write_number(m_out, *number,
+                         number_format{.mark_whole_double = false});
             m_out << "}";
           }
         } else {
