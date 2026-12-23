@@ -1,7 +1,8 @@
-// Cost of building and differentiating n-ary nodes (#611): appending n
-// symbols to a sum or a product, and the derivative of a product of n symbols
-// with respect to one of them. Prints the median time, its coefficient of
-// variation and the heap allocations of one run.
+// Cost of building and differentiating n-ary nodes: appending n bare, scaled
+// or negated symbols to a sum or a product, merging two sums of n terms, and
+// the derivative of a product of n symbols with respect to one of them.
+// Prints the median time, its coefficient of variation and the heap
+// allocations of one run.
 //
 //   nary_append [repeats] [n...]      default: 7 repeats, n = 10 100 1000
 #include <numsim_cas/numsim_cas.h>
@@ -35,18 +36,50 @@ namespace {
 using namespace numsim::cas;
 using holder = expression_holder<scalar_expression>;
 
-std::vector<holder> symbols(std::size_t n) {
+std::vector<holder> symbols(std::size_t n, char const *name = "v") {
   std::vector<holder> v;
   v.reserve(n);
   for (std::size_t i = 0; i < n; ++i)
-    v.push_back(make_expression<scalar>("v" + std::to_string(i)));
+    v.push_back(make_expression<scalar>(name + std::to_string(i)));
   return v;
+}
+
+// The sum of the terms, built child by child without simplification.
+holder sum_of(std::vector<holder> const &terms) {
+  auto s = make_expression<scalar_add>();
+  for (auto const &term : terms)
+    s.get<scalar_add>().push_back(term);
+  return s;
 }
 
 holder sum_append(std::vector<holder> const &v) {
   auto s = v[0];
   for (std::size_t i = 1; i < v.size(); ++i)
     s += v[i];
+  return s;
+}
+
+holder sum_append_scaled(std::vector<holder> const &v, holder const &c) {
+  auto s = c * v[0];
+  for (std::size_t i = 1; i < v.size(); ++i)
+    s += c * v[i];
+  return s;
+}
+
+holder sum_append_negated(std::vector<holder> const &v) {
+  auto s = -v[0];
+  for (std::size_t i = 1; i < v.size(); ++i)
+    s -= v[i];
+  return s;
+}
+
+// Appending to a sum that is still held elsewhere copies it each time.
+holder sum_copy_append_scaled(std::vector<holder> const &v, holder const &c) {
+  auto s = c * v[0];
+  for (std::size_t i = 1; i < v.size(); ++i) {
+    auto const held{s};
+    s = held + c * v[i];
+  }
   return s;
 }
 
@@ -92,17 +125,38 @@ int main(int argc, char **argv) {
     sizes.push_back(std::strtoul(argv[i], nullptr, 10));
   if (sizes.empty())
     sizes = {10, 100, 1000};
-  std::printf("%-16s %6s %12s %7s %12s\n", "case", "n", "median_ms", "cv",
+  std::printf("%-22s %6s %12s %7s %12s\n", "case", "n", "median_ms", "cv",
               "allocations");
   for (auto n : sizes) {
     auto const v = symbols(n);
+    auto const c = make_scalar_constant(2);
     auto const product = product_append(v);
+    std::vector<holder> scaled;
+    for (auto const &term : v)
+      scaled.push_back(c * term);
+    auto const bare_sum = sum_of(v);
+    auto const unrelated_sum = sum_of(symbols(n, "w"));
+    auto const scaled_sum = sum_of(scaled);
     auto const print = [n](char const *name, result r) {
-      std::printf("%-16s %6zu %12.4f %7.3f %12zu\n", name, n, r.median_ms, r.cv,
+      std::printf("%-22s %6zu %12.4f %7.3f %12zu\n", name, n, r.median_ms, r.cv,
                   r.allocations);
     };
     print("sum_append",
           measure(repeats, [&] { g_sink = sum_append(v).is_valid(); }));
+    print("sum_append_scaled", measure(repeats, [&] {
+            g_sink = sum_append_scaled(v, c).is_valid();
+          }));
+    print("sum_append_negated",
+          measure(repeats, [&] { g_sink = sum_append_negated(v).is_valid(); }));
+    print("sum_copy_append_scaled", measure(repeats, [&] {
+            g_sink = sum_copy_append_scaled(v, c).is_valid();
+          }));
+    print("merge_unrelated", measure(repeats, [&] {
+            g_sink = (bare_sum + unrelated_sum).is_valid();
+          }));
+    print("merge_scaled_like", measure(repeats, [&] {
+            g_sink = (bare_sum + scaled_sum).is_valid();
+          }));
     print("product_append",
           measure(repeats, [&] { g_sink = product_append(v).is_valid(); }));
     print("diff_product",
