@@ -1,11 +1,13 @@
 #ifndef TENSOR_SPACE_H
 #define TENSOR_SPACE_H
 
+#include <numsim_cas/core/core_fwd.h>
 #include <numsim_cas/core/hash_functions.h>
 
 #include <compare>
 #include <cstddef>
 #include <optional>
+#include <string_view>
 #include <type_traits>
 #include <variant>
 #include <vector>
@@ -98,6 +100,22 @@ struct tensor_space {
       trace;
   bool operator==(tensor_space const &) const = default;
 };
+
+namespace detail {
+// Each tag's name, for messages and the API manifest.
+NUMSIM_CAS_TAG_NAME(General)
+NUMSIM_CAS_TAG_NAME(Symmetric)
+NUMSIM_CAS_TAG_NAME(Skew)
+NUMSIM_CAS_TAG_NAME(Young)
+NUMSIM_CAS_TAG_NAME(Minor)
+NUMSIM_CAS_TAG_NAME(Major)
+NUMSIM_CAS_TAG_NAME(MinorMajor)
+NUMSIM_CAS_TAG_NAME(AnyTraceTag)
+NUMSIM_CAS_TAG_NAME(VolumetricTag)
+NUMSIM_CAS_TAG_NAME(DeviatoricTag)
+NUMSIM_CAS_TAG_NAME(HarmonicTag)
+NUMSIM_CAS_TAG_NAME(PartialTraceTag)
+} // namespace detail
 
 // Fixed tag of the alternative a space variant holds.
 template <typename... Ts>
