@@ -1,93 +1,107 @@
 #ifndef NUMSIM_CAS_TESTS_SWEEP_WIDENING_CLASSES_H
 #define NUMSIM_CAS_TESTS_SWEEP_WIDENING_CLASSES_H
 
+#include "plain_evaluator.h"
 #include "shadow_evaluator.h"
 #include "sweep_runner.h"
 
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace numsim::cas::sweep {
 
-// What the shadow says about a recipe over all sample points.
+// What the shadow and plain arithmetic say about a recipe at one sample
+// point, given by its index.
 class recipe_facts {
 public:
   // odd_functions: those with f(-a) = -f(a), which the library uses.
-  recipe_facts(shadow_operations const &operations,
-               std::vector<sample_point> const &points,
+  recipe_facts(shadow_operations operations, plain_operations plain,
+               std::vector<sample_point> points,
                std::vector<std::string> odd_functions)
-      : m_operations(operations), m_points(points),
-        m_odd(std::move(odd_functions)) {}
+      : m_operations(std::move(operations)), m_plain(std::move(plain)),
+        m_points(std::move(points)), m_odd(std::move(odd_functions)) {}
 
-  // Whether at some point the value does not depend on a scalar operand
-  // that has none there: it is the same for two values put in its place.
-  [[nodiscard]] bool
-  ignores_an_operand_without_value(expression_recipe const &r) const {
-    for (auto const &point : m_points) {
-      std::vector<expression_recipe> without_value;
-      collect_without_value(r, point, without_value);
-      for (auto const &operand : without_value) {
-        auto const filled = replaced(r, operand, point);
-        auto const first = with_fill(filled, point, 0.61);
-        auto const second = with_fill(filled, point, 1.7);
-        if (first.usable() && second.usable() &&
-            close(first.value, second.value))
-          return true;
-      }
-    }
-    return false;
+  [[nodiscard]] bool lacks_value(expression_recipe const &r,
+                                 std::size_t point) const {
+    return !at(r, m_points[point]).defined;
   }
 
-  // Zero wherever it has a value, and it has one somewhere.
-  [[nodiscard]] bool vanishes(expression_recipe const &r) const {
-    auto const v = values(r);
-    return !v.empty() && std::ranges::all_of(v, [](components const &c) {
-      return std::ranges::all_of(
-          c, [](double x) { return std::abs(x) < rounding; });
-    });
+  [[nodiscard]] bool is_zero(expression_recipe const &r,
+                             std::size_t point) const {
+    auto const v = at(r, m_points[point]);
+    return has_value(v) && std::ranges::all_of(v.value, [](double x) {
+             return std::abs(x) < rounding;
+           });
   }
 
-  [[nodiscard]] bool is_negative_somewhere(expression_recipe const &r) const {
-    return std::ranges::any_of(values(r), [](components const &c) {
-      return c.size() == 1 && c.front() < 0;
-    });
+  [[nodiscard]] bool is_one(expression_recipe const &r,
+                            std::size_t point) const {
+    auto const v = at(r, m_points[point]);
+    return is_scalar(v) && v.value.front() == 1;
+  }
+
+  [[nodiscard]] bool is_negative(expression_recipe const &r,
+                                 std::size_t point) const {
+    auto const v = at(r, m_points[point]);
+    return is_scalar(v) && v.value.front() < 0;
   }
 
   // Beyond what a power takes as exponent without leaving the doubles.
-  [[nodiscard]] bool is_huge_somewhere(expression_recipe const &r) const {
-    return std::ranges::any_of(values(r), [](components const &c) {
-      return c.size() == 1 && std::abs(c.front()) > 64;
-    });
+  [[nodiscard]] bool is_huge(expression_recipe const &r,
+                             std::size_t point) const {
+    auto const v = at(r, m_points[point]);
+    return is_scalar(v) && std::abs(v.value.front()) > 64;
   }
 
   // The same value at every point, as a constant has.
   [[nodiscard]] bool is_constant(expression_recipe const &r) const {
-    auto const v = values(r);
-    return v.size() == m_points.size() &&
+    auto const first = at(r, m_points.front());
+    return std::ranges::all_of(m_points, [&](sample_point const &p) {
+      auto const v = at(r, p);
+      return has_value(v) && v.value == first.value;
+    });
+  }
+
+  // What plain arithmetic gives, infinities and NaN included.
+  [[nodiscard]] components plain_value(expression_recipe const &r,
+                                       std::size_t point) const {
+    return plain_evaluator{m_operations, m_plain, m_points[point]}.interpret(r);
+  }
+
+  // Whether the value does not depend on the scalar operands that have
+  // none at the point: with other numbers in their place, of both signs,
+  // it is there and always the same.
+  [[nodiscard]] bool ignores_operands_without_value(expression_recipe const &r,
+                                                    std::size_t point) const {
+    auto const &at_point = m_points[point];
+    std::vector<expression_recipe> without_value;
+    collect_without_value(r, at_point, without_value);
+    if (without_value.empty())
+      return false;
+    // The fill leaves are not numbers while the operands are compared.
+    auto unfilled = at_point;
+    for (std::size_t i = 0; i < without_value.size(); ++i)
+      unfilled.symbols[fill(i)] = {std::numeric_limits<double>::quiet_NaN()};
+    auto filled = r;
+    std::size_t fills = 0;
+    for (auto const &operand : without_value)
+      filled = replaced(filled, operand, unfilled, fills);
+    std::vector<components> seen;
+    for (double const value : {-1.3, 0.61, 1.7}) {
+      auto trial = at_point;
+      for (std::size_t i = 0; i < fills; ++i)
+        trial.symbols[fill(i)] = {value * (1 + 0.37 * static_cast<double>(i))};
+      if (auto const v = at(filled, trial); has_value(v))
+        seen.push_back(v.value);
+    }
+    return seen.size() >= 2 &&
            std::ranges::all_of(
-               v, [&](components const &c) { return c == v.front(); });
-  }
-
-private:
-  static constexpr double rounding = 1e-12;
-  static constexpr char const *fill = "?";
-
-  [[nodiscard]] shadow_value at(expression_recipe const &r,
-                                sample_point const &point) const {
-    return shadow_evaluator{m_operations, point}.interpret(r);
-  }
-
-  [[nodiscard]] std::vector<components>
-  values(expression_recipe const &r) const {
-    std::vector<components> out;
-    for (auto const &point : m_points)
-      if (auto const v = at(r, point); v.usable() && !v.singular)
-        out.push_back(v.value);
-    return out;
+               seen, [&](components const &c) { return close(c, seen[0]); });
   }
 
   static bool close(components const &a, components const &b) {
@@ -97,21 +111,38 @@ private:
            });
   }
 
-  [[nodiscard]] bool is_scalar_with_value(expression_recipe const &r,
-                                          sample_point const &point) const {
-    auto const v = at(r, point);
-    return v.usable() && !v.singular && v.value.size() == 1;
+private:
+  static constexpr double rounding = 1e-12;
+
+  static std::string fill(std::size_t i) { return "?" + std::to_string(i); }
+
+  static bool has_value(shadow_value const &v) {
+    return v.usable() && !v.singular;
   }
 
-  // The innermost nodes without a value: scalar operands that all have one.
+  static bool is_scalar(shadow_value const &v) {
+    return has_value(v) && v.value.size() == 1;
+  }
+
+  [[nodiscard]] shadow_value at(expression_recipe const &r,
+                                sample_point const &point) const {
+    return shadow_evaluator{m_operations, point}.interpret(r);
+  }
+
+  [[nodiscard]] bool is_scalar_function(expression_recipe const &r,
+                                        sample_point const &point) const {
+    return std::ranges::all_of(
+        r.args, [&](auto const &a) { return is_scalar(at(a, point)); });
+  }
+
+  // The innermost nodes without a value: their operands are scalars that
+  // all have one.
   void collect_without_value(expression_recipe const &r,
                              sample_point const &point,
                              std::vector<expression_recipe> &out) const {
     if (r.is_leaf() || at(r, point).defined)
       return;
-    if (std::ranges::all_of(r.args, [&](auto const &a) {
-          return is_scalar_with_value(a, point);
-        }))
+    if (is_scalar_function(r, point))
       out.push_back(r);
     for (auto const &a : r.args)
       collect_without_value(a, point, out);
@@ -126,137 +157,232 @@ private:
     if (a.op != b.op || a.args.size() != b.args.size())
       return false;
     for (std::size_t i = 0; i < a.args.size(); ++i) {
-      if (!is_scalar_with_value(a.args[i], point) ||
-          !is_scalar_with_value(b.args[i], point) ||
-          at(a.args[i], point).value != scaled(at(b.args[i], point), sign))
+      auto const u = at(a.args[i], point);
+      auto const v = at(b.args[i], point);
+      if (!is_scalar(u) || !is_scalar(v) ||
+          !close(u.value, {sign * v.value.front()}))
         return false;
     }
     return true;
   }
 
-  static components scaled(shadow_value const &v, double factor) {
-    return {factor * v.value.front()};
+  // 1 or -1 when both are scalars that plain arithmetic makes the same or
+  // opposite infinities, as 1/0 and pow(0,-1), which the library takes as
+  // one term; 0 otherwise.
+  [[nodiscard]] double same_infinity(expression_recipe const &a,
+                                     expression_recipe const &b,
+                                     sample_point const &point) const {
+    auto const plain = [&](expression_recipe const &r) {
+      auto const v = plain_evaluator{m_operations, m_plain, point}.interpret(r);
+      return v.size() == 1 && std::isinf(v.front()) ? v.front() : 0.0;
+    };
+    double const u = plain(a), v = plain(b);
+    if (u == 0 || v == 0)
+      return 0;
+    return u == v ? 1 : -1;
   }
 
-  // r with the fill leaf in place of every node that has the value of
+  // r with a fill leaf in place of every node that has the value of
   // operand, and its negation where an odd function makes it minus that.
+  // fills counts the leaves used so far.
   [[nodiscard]] expression_recipe replaced(expression_recipe const &r,
                                            expression_recipe const &operand,
-                                           sample_point const &point) const {
-    if (r == operand || same_function_of(r, operand, point, 1))
-      return {fill, {}};
-    if (r.args.size() == 1 && std::ranges::find(m_odd, r.op) != m_odd.end() &&
-        same_function_of(r, operand, point, -1))
-      return {"neg", {expression_recipe{fill, {}}}};
-    auto out = r;
-    for (auto &a : out.args)
-      a = replaced(a, operand, point);
+                                           sample_point const &point,
+                                           std::size_t &fills) const {
+    auto const leaf = expression_recipe{fill(fills), {}};
+    bool used = false;
+    auto out = replaced_by(r, operand, point, leaf, used);
+    fills += used ? 1 : 0;
     return out;
   }
 
-  [[nodiscard]] shadow_value with_fill(expression_recipe const &r,
-                                       sample_point point, double value) const {
-    point.symbols[fill] = {value};
-    return at(r, point);
+  [[nodiscard]] expression_recipe replaced_by(expression_recipe const &r,
+                                              expression_recipe const &operand,
+                                              sample_point const &point,
+                                              expression_recipe const &leaf,
+                                              bool &used) const {
+    if (r.is_leaf())
+      return r;
+    double const infinity =
+        is_scalar_function(r, point) ? same_infinity(r, operand, point) : 0;
+    if (r == operand || same_function_of(r, operand, point, 1) ||
+        infinity > 0) {
+      used = true;
+      return leaf;
+    }
+    if ((r.args.size() == 1 && std::ranges::find(m_odd, r.op) != m_odd.end() &&
+         same_function_of(r, operand, point, -1)) ||
+        infinity < 0) {
+      used = true;
+      return {"neg", {leaf}};
+    }
+    auto out = r;
+    for (auto &a : out.args)
+      a = replaced_by(a, operand, point, leaf, used);
+    return out;
   }
 
-  shadow_operations const &m_operations;
-  std::vector<sample_point> const &m_points;
+  shadow_operations m_operations;
+  plain_operations m_plain;
+  std::vector<sample_point> m_points;
   std::vector<std::string> m_odd;
 };
 
-using recipe_pattern = std::function<bool(expression_recipe const &)>;
+using failure_pattern = std::function<bool(failure const &)>;
+using node_pattern =
+    std::function<bool(expression_recipe const &, std::size_t point)>;
 
-// A pattern that holds when some node of the recipe matches.
-inline recipe_pattern anywhere(recipe_pattern node) {
-  return [node = std::move(node)](expression_recipe const &r) {
-    auto const self = anywhere(node);
-    return node(r) || std::ranges::any_of(r.args, self);
-  };
+// Whether some node of the recipe matches at the point.
+inline bool anywhere(expression_recipe const &r, std::size_t point,
+                     node_pattern const &node) {
+  return node(r, point) || std::ranges::any_of(r.args, [&](auto const &a) {
+           return anywhere(a, point, node);
+         });
 }
 
 // The ways a built expression is known to be defined where its recipe is
-// not, each as a pattern on the reduced recipe.
+// not, each as a pattern on the reduced failure: its recipe, the point and
+// the value the expression has there.
 class widening_classes {
 public:
   explicit widening_classes(recipe_facts const &facts) : m_facts(facts) {}
 
-  // A function folded with its inverse, or a sign read off an operand that
-  // has no value: exp(log(e)), sign(e).
-  [[nodiscard]] recipe_pattern inverse_pair_or_sign() const {
-    return anywhere([](expression_recipe const &r) {
-      static const std::vector<std::pair<std::string, std::string>> pairs = {
-          {"exp", "log"}, {"sin", "asin"}, {"cos", "acos"}};
-      return r.op == "sign" ||
-             (r.args.size() == 1 &&
-              std::ranges::find(pairs, std::pair{r.op, r.args[0].op}) !=
-                  pairs.end());
-    });
-  }
-
-  // An operand that is dropped together with the points where it has no
-  // value: 0*e, e-e, e/e, pow(e,0), pow(1,e), sym(e*skew(A)); and 0/e,
-  // where the missing value may be the quotient's own, as in 0/0.
-  [[nodiscard]] recipe_pattern dropped_operand() const {
-    auto const zero_numerator = anywhere([this](expression_recipe const &r) {
-      return r.op == "div" && m_facts.vanishes(r.args[0]);
-    });
-    return [this, zero_numerator](expression_recipe const &r) {
-      return m_facts.ignores_an_operand_without_value(r) || zero_numerator(r);
+  // An infinite value that evaluation turns finite again, with no rule
+  // involved: plain arithmetic on the recipe gives what the expression
+  // gives. 2/log(0), atan(pow(0,-2)), sign(2/0), exp(log(0)).
+  [[nodiscard]] failure_pattern infinite_intermediate() const {
+    return [this](failure const &f) {
+      return crosses_a_pole(f, [this](auto const &r, std::size_t point) {
+        return is_pole(r, point);
+      });
     };
   }
 
-  // pow(0, e) with a symbolic e, which is infinite where e is negative.
-  [[nodiscard]] recipe_pattern zero_to_a_symbolic_power() const {
-    return anywhere([this](expression_recipe const &r) {
-      return is_pole_of_a_power(r) && !m_facts.is_constant(r.args[1]);
-    });
+  // The same for pow(0, e) with a symbolic e, a pole where e is negative.
+  [[nodiscard]] failure_pattern zero_to_a_symbolic_power() const {
+    return [this](failure const &f) {
+      return crosses_a_pole(f, [this](auto const &r, std::size_t point) {
+        return is_pole_of_a_power(r, point) && !m_facts.is_constant(r.args[1]);
+      });
+    };
   }
 
-  // An infinite value that an outer operation turns finite again:
-  // 2/log(0), atan(1/0), pow(0,-1).
-  [[nodiscard]] recipe_pattern infinite_intermediate() const {
-    return anywhere([this](expression_recipe const &r) {
-      return (r.op == "div" && m_facts.vanishes(r.args[1])) ||
-             (r.op == "log" && m_facts.vanishes(r.args[0])) ||
-             is_pole_of_a_power(r);
-    });
+  // An operand that is dropped together with the points where it has no
+  // value: 0*e, e-e, e/e, sym(e*skew(A)), by the value not depending on
+  // it; and 0/e, pow(e,0), pow(1,e) by their shape, where the missing
+  // value may be the node's own (0/0) or the result sits on an edge.
+  [[nodiscard]] failure_pattern dropped_operand() const {
+    return [this](failure const &f) {
+      return f.point &&
+             (m_facts.ignores_operands_without_value(f.recipe, *f.point) ||
+              anywhere(f.recipe, *f.point,
+                       [this](auto const &r, std::size_t point) {
+                         return (r.op == "div" &&
+                                 m_facts.is_zero(r.args[0], point)) ||
+                                (r.op == "pow" &&
+                                 (m_facts.is_zero(r.args[1], point) ||
+                                  m_facts.is_one(r.args[0], point)));
+                       }));
+    };
+  }
+
+  // A function folded with its inverse, or a sign read off an operand,
+  // where the inner operand has no value and is no infinity either:
+  // exp(log(e)) and sign(sqrt(e)) for a negative e.
+  [[nodiscard]] failure_pattern inverse_pair_or_sign() const {
+    return [this](failure const &f) {
+      return f.point &&
+             anywhere(f.recipe, *f.point, [this](auto const &r, auto point) {
+               static const std::vector<std::pair<std::string, std::string>>
+                   pairs = {{"exp", "log"}, {"sin", "asin"}, {"cos", "acos"}};
+               if (r.args.size() != 1)
+                 return false;
+               auto const &inner = r.args[0];
+               bool const shape =
+                   r.op == "sign" ||
+                   std::ranges::find(pairs, std::pair{r.op, inner.op}) !=
+                       pairs.end();
+               return shape && m_facts.lacks_value(inner, point) &&
+                      std::ranges::none_of(
+                          m_facts.plain_value(inner, point),
+                          [](double x) { return std::isinf(x); });
+             });
+    };
+  }
+
+  // The inverse of a matrix times an infinite scalar, which the library
+  // takes as the inverse of the matrix over the scalar, hence zero:
+  // inv(A * (1/0)).
+  [[nodiscard]] failure_pattern inverse_of_an_infinite_multiple() const {
+    return [this](failure const &f) {
+      return f.point &&
+             std::ranges::all_of(f.observed, [](double x) { return x == 0; }) &&
+             anywhere(f.recipe, *f.point, [this](auto const &r, auto point) {
+               return r.op == "inv" && r.args[0].op == "mul" &&
+                      std::ranges::any_of(r.args[0].args, [&](auto const &a) {
+                        return is_pole(a, point);
+                      });
+             });
+    };
   }
 
   // A power so large or small that it folds to inf or 0, and 0 then drops
   // the other factors: pow(e/3, 6561).
-  [[nodiscard]] recipe_pattern overflowing_power() const {
-    return anywhere([this](expression_recipe const &r) {
-      return r.op == "pow" && m_facts.is_huge_somewhere(r.args[1]);
-    });
+  [[nodiscard]] failure_pattern overflowing_power() const {
+    return [this](failure const &f) {
+      return f.point &&
+             anywhere(f.recipe, *f.point, [this](auto const &r, auto point) {
+               return r.op == "pow" && m_facts.is_huge(r.args[1], point);
+             });
+    };
   }
 
   // Two powers of one base merged in a product or quotient, which loses
   // the points where the single powers have no value: pow(a,e)*pow(a,e).
-  [[nodiscard]] recipe_pattern merged_powers() const {
-    return anywhere([](expression_recipe const &r) {
-      return (r.op == "mul" || r.op == "div") && r.args[0].op == "pow" &&
-             r.args[1].op == "pow" && r.args[0].args[0] == r.args[1].args[0];
-    });
+  [[nodiscard]] failure_pattern merged_powers() const {
+    return [](failure const &f) {
+      return anywhere(f.recipe, 0, [](auto const &r, std::size_t) {
+        return (r.op == "mul" || r.op == "div") && r.args[0].op == "pow" &&
+               r.args[1].op == "pow" && r.args[0].args[0] == r.args[1].args[0];
+      });
+    };
   }
 
 private:
-  [[nodiscard]] bool is_pole_of_a_power(expression_recipe const &r) const {
-    return r.op == "pow" && m_facts.vanishes(r.args[0]) &&
-           m_facts.is_negative_somewhere(r.args[1]);
+  // Whether the recipe holds such a pole and plain arithmetic carries it
+  // to the finite value the expression has. A pole that a rule folded
+  // away gives another value, or none.
+  [[nodiscard]] bool crosses_a_pole(failure const &f,
+                                    node_pattern const &pole) const {
+    if (!f.point || !anywhere(f.recipe, *f.point, pole))
+      return false;
+    auto const plain = m_facts.plain_value(f.recipe, *f.point);
+    return std::ranges::all_of(plain,
+                               [](double x) { return std::isfinite(x); }) &&
+           recipe_facts::close(plain, f.observed);
+  }
+
+  [[nodiscard]] bool is_pole_of_a_power(expression_recipe const &r,
+                                        std::size_t point) const {
+    return r.op == "pow" && m_facts.is_zero(r.args[0], point) &&
+           m_facts.is_negative(r.args[1], point);
+  }
+
+  [[nodiscard]] bool is_pole(expression_recipe const &r,
+                             std::size_t point) const {
+    return (r.op == "div" && m_facts.is_zero(r.args[1], point) &&
+            !m_facts.is_zero(r.args[0], point)) ||
+           (r.op == "log" && m_facts.is_zero(r.args[0], point)) ||
+           is_pole_of_a_power(r, point);
   }
 
   recipe_facts const &m_facts;
 };
 
-// A known gap that holds the failures whose reduced recipe matches.
-inline known_gap gap_of_reduced(std::string issue, recipe_pattern pattern,
+// A known gap that holds the failures whose reduced form matches.
+inline known_gap gap_of_reduced(std::string issue, failure_pattern pattern,
                                 long allowed) {
-  return {std::move(issue),
-          [pattern = std::move(pattern)](failure const &f) {
-            return pattern(f.recipe);
-          },
-          allowed, true};
+  return {std::move(issue), std::move(pattern), allowed, true};
 }
 
 } // namespace numsim::cas::sweep

@@ -82,6 +82,11 @@ public:
   void cancels_negated(std::string const &op, std::string const &negation) {
     m_negations[op] = negation;
   }
+  // An operation that gives an exact zero when applied to the result of
+  // inner: the volumetric part of a deviator.
+  void annihilates(std::string const &op, std::string const &inner) {
+    m_annihilating.emplace_back(op, inner);
+  }
   // An operation that gives an exact zero when one operand is one.
   void absorbs_zero(std::string const &op) { m_absorbing.push_back(op); }
   // An operation whose two operands may be swapped; only used to see that
@@ -100,6 +105,11 @@ public:
   }
   [[nodiscard]] bool is_absorbing(std::string const &op) const {
     return has(m_absorbing, op);
+  }
+  [[nodiscard]] bool is_annihilating(std::string const &op,
+                                     std::string const &inner) const {
+    return std::ranges::find(m_annihilating, std::pair{op, inner}) !=
+           m_annihilating.end();
   }
   [[nodiscard]] bool commutes_always(std::string const &op) const {
     return has(m_commutative, op);
@@ -145,6 +155,7 @@ private:
   std::map<std::string, function> m_functions;
   std::map<std::string, components> m_constants;
   std::map<std::string, std::string> m_negations;
+  std::vector<std::pair<std::string, std::string>> m_annihilating;
   std::vector<std::string> m_exact, m_cancelling, m_absorbing, m_commutative,
       m_scalar_commutative;
 };
@@ -185,6 +196,12 @@ public:
       throw std::invalid_argument("shadow: no operation for " +
                                   recipe.to_string());
     out = (*f)(args);
+    if (recipe.args.size() == 1 &&
+        m_operations.is_annihilating(recipe.op, recipe.args[0].op)) {
+      std::ranges::fill(out.value, 0.0);
+      out.exact = true;
+      return out;
+    }
     out.exact = (m_operations.is_exact(recipe.op) && all_exact) ||
                 (m_operations.is_absorbing(recipe.op) && exact_zero) ||
                 cancels(recipe);
