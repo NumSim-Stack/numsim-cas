@@ -1,8 +1,14 @@
+#include <algorithm>
+#include <iterator>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/scalar/scalar_operators.h>
+#include <numsim_cas/tensor/operators/scalar/tensor_scalar_mul.h>
+#include <numsim_cas/tensor/operators/tensor_to_scalar/tensor_to_scalar_with_tensor_mul.h>
 #include <numsim_cas/tensor/simplifier/tensor_function_rules.h>
 #include <numsim_cas/tensor/simplifier/tensor_simplifier_mul.h>
+#include <numsim_cas/tensor/tensor_negative.h>
 #include <numsim_cas/tensor/tensor_operators.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
 
 namespace numsim::cas {
 namespace tensor_detail {
@@ -17,6 +23,18 @@ bool exponents_add(tensor_rules::holder const &base,
   return a && b &&
          detail::rule_permits<tensor_rules::merge_negative_power,
                               tensor_rules::traits>(base, *a, *b);
+}
+
+// A copy of the factors of mul as a product of the given rank.
+tensor_rules::holder with_rank(tensor_mul const &mul, std::size_t rank) {
+  return rank == mul.rank() ? make_expression<tensor_mul>(mul)
+                            : make_expression<tensor_mul>(mul, rank);
+}
+
+// The base of a power, or e itself.
+tensor_rules::holder const &power_base(tensor_rules::holder const &e) {
+  auto const *p = detail::as<tensor_pow>(e);
+  return p ? p->expr_lhs() : e;
 }
 } // namespace
 
@@ -91,25 +109,40 @@ n_ary_mul::n_ary_mul(expr_holder_t lhs, expr_holder_t rhs)
     : base(std::move(lhs), std::move(rhs)),
       m_lhs_node{base::m_lhs.template get<tensor_mul>()} {}
 
-// check if last element == rhs; if not just pushback element
+// rhs merges with the last factor if both are powers of one base, as
+// A*pow(A,2) is pow(A,3), and the last factor re-associates (rank >= 2);
+// otherwise it is appended.
 template <typename Expr>
 n_ary_mul::expr_holder_t n_ary_mul::dispatch([[maybe_unused]] Expr const &rhs) {
-  auto expr_mul{make_expression<tensor_mul>(m_lhs_node)};
-  auto &mul{expr_mul.template get<tensor_mul>()};
-  if (!m_lhs_node.data().empty() && m_lhs_node.data().back() == m_rhs) {
-    auto last_element{m_lhs_node.data().back()};
-    mul.erase_factor(mul.data().size() - 1);
-    return std::move(expr_mul) * (last_element * m_rhs);
+  auto const &factors = m_lhs_node.data();
+  if (!factors.empty() && factors.back().get().rank() >= 2 &&
+      power_base(factors.back()) == power_base(m_rhs)) {
+    auto merged{factors.back() * m_rhs};
+    if (!is_same<tensor_mul>(merged)) {
+      auto rest{with_rank(m_lhs_node,
+                          m_lhs_node.rank() + 2 - factors.back().get().rank())};
+      auto &mul{rest.template get<tensor_mul>()};
+      mul.erase_factor(mul.data().size() - 1);
+      return std::move(rest) * std::move(merged);
+    }
   }
-  mul.push_back(m_rhs);
+  auto expr_mul{
+      with_rank(m_lhs_node, m_lhs_node.rank() + m_rhs.get().rank() - 2)};
+  expr_mul.template get<tensor_mul>().push_back(m_rhs);
   return expr_mul;
 }
 
-// merge to tensor_mul objects
+// The factors of rhs join the product where they re-associate; otherwise rhs
+// stays one factor.
 n_ary_mul::expr_holder_t
 n_ary_mul::dispatch([[maybe_unused]] tensor_mul const &rhs) {
-  auto expr_mul{make_expression<tensor_mul>(m_lhs_node)};
+  auto expr_mul{
+      with_rank(m_lhs_node, m_lhs_node.rank() + m_rhs.get().rank() - 2)};
   auto &mul{expr_mul.template get<tensor_mul>()};
+  if (!regroups(rhs)) {
+    mul.push_back(m_rhs);
+    return expr_mul;
+  }
   for (const auto &expr : rhs.data()) {
     mul.push_back(expr);
   }
@@ -145,6 +178,78 @@ mul_base::expr_holder_t mul_base::dispatch(tensor_mul const &) {
   auto &_rhs{m_rhs.template get<tensor_visitable_t>()};
   n_ary_mul visitor(std::move(m_lhs), std::move(m_rhs));
   return _rhs.accept(visitor);
+}
+
+namespace {
+using tensor_holder_t = expression_holder<tensor_expression>;
+
+// An operand of a tensor product as its sign, scalar factor, tensor-to-scalar
+// factor and the tensor left; an invalid factor stands for 1.
+struct product_operand {
+  explicit product_operand(tensor_holder_t e) : bare(std::move(e)) {
+    for (;;) {
+      tensor_holder_t next;
+      if (auto const *n = detail::as<tensor_negative>(bare)) {
+        negative = !negative;
+        next = n->expr();
+      } else if (auto const *m = detail::as<tensor_scalar_mul>(bare)) {
+        scalar = times(scalar, m->expr_lhs());
+        next = m->expr_rhs();
+      } else if (auto const *g =
+                     detail::as<tensor_to_scalar_with_tensor_mul>(bare)) {
+        t2s = times(t2s, g->expr_rhs());
+        next = g->expr_lhs();
+      } else {
+        return;
+      }
+      bare = std::move(next);
+    }
+  }
+
+  [[nodiscard]] bool has_factor() const {
+    return negative || scalar.is_valid() || t2s.is_valid();
+  }
+
+  template <typename Holder>
+  static Holder times(Holder const &a, Holder const &b) {
+    if (!a.is_valid())
+      return b;
+    return b.is_valid() ? a * b : a;
+  }
+
+  bool negative{false};
+  expression_holder<scalar_expression> scalar;
+  expression_holder<tensor_to_scalar_expression> t2s;
+  tensor_holder_t bare;
+};
+} // namespace
+
+bool regroups(tensor_mul const &product) {
+  auto const &factors = product.data();
+  return std::all_of(
+      factors.begin(),
+      factors.empty() ? factors.end() : std::prev(factors.end()),
+      [](tensor_holder_t const &f) { return f.get().rank() >= 2; });
+}
+
+std::optional<tensor_holder_t> factor_out_scalars(tensor_holder_t const &lhs,
+                                                  tensor_holder_t const &rhs) {
+  // Powers of one base merge as they are, (s*A)*(s*A) = pow(s*A,2).
+  if (power_base(lhs) == power_base(rhs))
+    return std::nullopt;
+  product_operand const l{lhs};
+  product_operand const r{rhs};
+  if (!l.has_factor() && !r.has_factor())
+    return std::nullopt;
+  auto product = l.bare * r.bare;
+  // A zero product would drop factors that may be undefined somewhere.
+  if (is_same<tensor_zero>(product))
+    return std::nullopt;
+  if (auto const g = product_operand::times(l.t2s, r.t2s); g.is_valid())
+    product = std::move(product) * g;
+  if (auto const s = product_operand::times(l.scalar, r.scalar); s.is_valid())
+    product = s * std::move(product);
+  return l.negative != r.negative ? -std::move(product) : product;
 }
 
 } // namespace simplifier

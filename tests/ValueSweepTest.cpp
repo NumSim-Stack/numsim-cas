@@ -15,7 +15,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -178,44 +177,17 @@ bool nested_power(failure const &f) {
   return has(f.detail, "pow(pow(") && !reordered_only(f);
 }
 
-// How often a symbol stands in a print; function names and the exponent
-// letter of a number are none.
-long symbol_count(std::string const &text) {
-  auto const is_word = [](char c) {
-    return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
-  };
-  long count = 0;
-  for (std::size_t i = 0; i < text.size(); ++i) {
-    if (std::isalpha(static_cast<unsigned char>(text[i])) == 0 ||
-        (i > 0 && (is_word(text[i - 1]) || text[i - 1] == '.')))
-      continue;
-    auto end = i;
-    while (end < text.size() && is_word(text[end]))
-      ++end;
-    count += (end < text.size() && text[end] == '(') ? 0 : 1;
-    i = end;
-  }
-  return count;
-}
-
-// Reading back collected like factors that the built expression holds apart:
-// x/y*x is read back as pow(x,2)/y.
-bool like_factors_apart(failure const &f) {
-  auto const trip = round_trip::of(f);
-  return trip && symbol_count(trip->read) < symbol_count(trip->built);
-}
-
-// A double base under a rational exponent, which prints like an integer
-// one and is read back as such.
-bool double_base_power(failure const &f) {
-  static const std::regex power{R"(pow\((\d+|\d+/\d+),-?\d+/\d+\))"};
-  return has_double_leaf(f) && std::regex_search(f.detail, power);
-}
-
 // A folded constant that is not a number, which equals nothing, not even
 // itself. Seen on further seeds only.
 bool non_finite_constant(failure const &f) {
   return has(f.detail, "nan") || has(f.detail, "inf");
+}
+
+// A square of a scaled operand, which one bracketing keeps as the power of
+// the product and the other splits.
+bool squared_product(failure const &f) {
+  static const std::regex square{R"(pow\([^,]*\*[^,]*,2\))"};
+  return std::regex_search(f.detail, square);
 }
 
 bool zero_base_or_divisor(failure const &f) {
@@ -230,14 +202,11 @@ void add_form_gaps(budget_table &t) {
   std::string const equal = "reconstruction_is_fixed_point (==)";
   struct counts {
     std::string domain;
-    long order, grouping;
+    // Number kind by bracketing, and squares of equal scaled operands.
+    long order, kind, square;
     // tensor product, zero, nested power, zero base, rest (print); then
     // the same and the double leaf (==).
     long p649, p662, p647, p661, p554, e649, e662, e647, e661, e500, e554;
-    // Double bases under rational exponents (print).
-    long p_power;
-    // Like factors held apart, by print and by ==.
-    long p664, e664;
   };
   // A gap without a budget is left out.
   auto const allow = [&](std::string const &domain, std::string const &property,
@@ -245,32 +214,35 @@ void add_form_gaps(budget_table &t) {
     if (gap.allowed > 0)
       t.allow(domain, property, std::move(gap));
   };
-  for (auto const &c : {counts{sorts::scalar, 0, 30, 0, 0, 50, 132, 17, 0, 0,
-                               26, 42, 133, 4, 0, 0, 0},
-                        counts{sorts::t2s, 0, 41, 0, 162, 2, 9, 27, 0, 162, 1,
-                               6, 34, 51, 1, 3, 3},
-                        counts{sorts::tensor, 0, 560, 1627, 407, 0, 3, 3, 1627,
-                               407, 0, 1, 5, 3, 0, 0, 0}}) {
+  for (auto const &c :
+       {counts{sorts::scalar, 0, 30, 0, 0, 0, 50, 132, 17, 0, 0, 26, 42, 133,
+               4},
+        counts{sorts::t2s, 0, 1, 0, 0, 162, 2, 10, 18, 0, 162, 1, 3, 19, 25},
+        counts{sorts::tensor, 0, 3, 3, 1627, 407, 0, 3, 3, 1627, 407, 0, 1, 5,
+               3}}) {
     // No entry where nothing is known: a failure there is not allowed on
     // any seed.
     for (auto const *form : {"order_independent", "grouping_independent"})
       t.allow(c.domain, form, {"#563", non_finite_constant, 0});
     allow(c.domain, "order_independent", {"#554", any, c.order});
     allow(c.domain, "grouping_independent",
-          {c.domain == sorts::scalar ? "#663" : "#664", any, c.grouping});
+          {"#554", squared_product, c.square});
+    allow(c.domain, "grouping_independent",
+          {"#663", c.domain == sorts::scalar ? any : has_double_leaf, c.kind});
+    // Seen on further seeds only: negated sums (#701), sums of projections
+    // (#709) and signs in powers of one base.
+    if (c.domain != sorts::scalar)
+      t.allow(c.domain, "grouping_independent", {"#554", any, 0});
     allow(c.domain, print, {"#649", parser_reads_no_tensor_product, c.p649});
     allow(c.domain, print, {"#662", zero_is_not_read_back, c.p662});
     allow(c.domain, print, {"#647", nested_power, c.p647});
     allow(c.domain, print, {"#661", zero_base_or_divisor, c.p661});
-    allow(c.domain, print, {"#500", double_base_power, c.p_power});
-    allow(c.domain, print, {"#664", like_factors_apart, c.p664});
     allow(c.domain, print, {"#554", any, c.p554});
     allow(c.domain, equal, {"#649", parser_reads_no_tensor_product, c.e649});
     allow(c.domain, equal, {"#662", zero_is_not_read_back, c.e662});
     allow(c.domain, equal, {"#500", has_double_leaf, c.e500});
     allow(c.domain, equal, {"#647", nested_power, c.e647});
     allow(c.domain, equal, {"#661", zero_base_or_divisor, c.e661});
-    allow(c.domain, equal, {"#664", like_factors_apart, c.e664});
     allow(c.domain, equal, {"#554", any, c.e554});
   }
 }

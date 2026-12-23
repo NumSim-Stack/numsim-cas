@@ -17,6 +17,10 @@ public:
     if (auto const &sp = add.space())
       this->set_space(*sp);
   }
+  // The factors of mul as a product of another rank, for one that gains
+  // factors: its space does not carry over.
+  tensor_mul(tensor_mul const &mul, std::size_t rank)
+      : base(static_cast<const base &>(mul), mul.dim(), rank) {}
   tensor_mul(tensor_mul &&add) noexcept
       : base(static_cast<base &&>(add), add.dim(), add.rank()) {
     this->m_tensor_space = detail::take_unless_operand(add, add.m_tensor_space);
