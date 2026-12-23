@@ -63,7 +63,8 @@ TEST(TensorToScalarSumForm, WrappedScalarsAreOneTerm) {
   EXPECT_EQ(w(s) - (t + c(2)), (s - c(2)) - t);
   EXPECT_EQ((s + t) - (d + c(1)), (s - c(1)) + t - d);
   EXPECT_EQ((t + s) - (y - d), (s - y) + t + d);
-  auto const *sum = detail::as<tensor_to_scalar_add>((s + t) + (y + d));
+  auto const merged = (s + t) + (y + d);
+  auto const *sum = detail::as<tensor_to_scalar_add>(merged);
   ASSERT_NE(sum, nullptr);
   EXPECT_FALSE(sum->coeff().is_valid());
   EXPECT_EQ(sum->size(), 3u);
