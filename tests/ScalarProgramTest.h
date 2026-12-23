@@ -10,7 +10,7 @@
 #include <thread>
 #include <vector>
 
-#include "ScalarProgramGenerator.h"
+#include "ScalarProgramHelpers.h"
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/scalar/scalar_all.h>
@@ -25,13 +25,6 @@ namespace numsim::cas {
 namespace program_test {
 
 using expr_t = expression_holder<scalar_expression>;
-
-// Equal values, NaN equal to NaN, and the sign of zero kept.
-inline bool same(double a, double b) {
-  if (std::isnan(a) || std::isnan(b))
-    return std::isnan(a) && std::isnan(b);
-  return std::bit_cast<std::uint64_t>(a) == std::bit_cast<std::uint64_t>(b);
-}
 
 // Values of `outputs` at the points, by scalar_evaluator, column-major.
 inline std::vector<double> reference(std::vector<expr_t> const &outputs,

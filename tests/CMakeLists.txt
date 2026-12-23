@@ -29,7 +29,7 @@ set(NUMSIM_CAS_TEST_HELPERS
     cas_test_helpers.h
     NumericalDiffHelpers.h
     ScalarFixture.h
-    ScalarProgramGenerator.h
+    ScalarProgramHelpers.h
     TensorDataHelpers.h
 )
 set(NUMSIM_CAS_TEST_SOURCES)

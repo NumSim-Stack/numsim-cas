@@ -1,6 +1,9 @@
-#ifndef SCALARPROGRAMGENERATOR_H
-#define SCALARPROGRAMGENERATOR_H
+#ifndef SCALARPROGRAMHELPERS_H
+#define SCALARPROGRAMHELPERS_H
 
+#include <bit>
+#include <cmath>
+#include <cstdint>
 #include <random>
 #include <vector>
 
@@ -12,6 +15,13 @@
 namespace numsim::cas::program_test {
 
 using expr_t = expression_holder<scalar_expression>;
+
+// Equal values, NaN equal to NaN, and the sign of zero kept.
+inline bool same(double a, double b) {
+  if (std::isnan(a) || std::isnan(b))
+    return std::isnan(a) && std::isnan(b);
+  return std::bit_cast<std::uint64_t>(a) == std::bit_cast<std::uint64_t>(b);
+}
 
 // Random expressions over every node type.
 class generator {
@@ -103,4 +113,4 @@ private:
 
 } // namespace numsim::cas::program_test
 
-#endif // SCALARPROGRAMGENERATOR_H
+#endif // SCALARPROGRAMHELPERS_H

@@ -37,7 +37,7 @@ expression_holder<tensor_expression>
 tag_invoke(detail::diff_fn, std::type_identity<tensor_expression>,
            std::type_identity<scalar_expression>,
            expression_holder<tensor_expression> const &,
-           expression_holder<scalar_expression> const &);
+           differentiation_variable<scalar_expression> const &);
 
 class tensor_differentiation_wrt_scalar final : public tensor_visitor_const_t {
 public:
@@ -45,8 +45,11 @@ public:
   using scalar_holder_t = expression_holder<scalar_expression>;
   using t2s_holder_t = expression_holder<tensor_to_scalar_expression>;
 
-  explicit tensor_differentiation_wrt_scalar(scalar_holder_t const &arg)
-      : m_arg(arg) {}
+  // Takes the checked variable, so a direct construction cannot skip the
+  // symbol check of diff().
+  explicit tensor_differentiation_wrt_scalar(
+      differentiation_variable<scalar_expression> const &variable)
+      : m_arg(variable.holder()) {}
 
   tensor_differentiation_wrt_scalar(tensor_differentiation_wrt_scalar const &) =
       delete;

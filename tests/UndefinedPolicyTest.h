@@ -1,0 +1,496 @@
+#ifndef UNDEFINEDPOLICYTEST_H
+#define UNDEFINEDPOLICYTEST_H
+
+#include <cmath>
+#include <functional>
+#include <gtest/gtest.h>
+#include <limits>
+#include <optional>
+#include <string>
+#include <type_traits>
+#include <vector>
+
+#include <numsim_cas/core/cas_error.h>
+#include <numsim_cas/core/piecewise_kernel.h>
+#include <numsim_cas/core/undefined_policy.h>
+#include <numsim_cas/numsim_cas.h>
+#include <numsim_cas/scalar/scalar_program.h>
+#include <numsim_cas/tensor/visitors/tensor_evaluator.h>
+#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
+
+#include "ScalarProgramHelpers.h"
+
+namespace numsim::cas {
+
+namespace undefined_test {
+
+using expr_t = expression_holder<scalar_expression>;
+using program_test::same;
+
+constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+constexpr double inf = std::numeric_limits<double>::infinity();
+
+// A value, or nothing if the evaluation threw evaluation_error.
+using outcome = std::optional<double>;
+
+inline bool same(outcome const &a, outcome const &b) {
+  return a.has_value() == b.has_value() && (!a || same(*a, *b));
+}
+
+template <typename Evaluate> outcome guarded(Evaluate &&evaluate) {
+  try {
+    return evaluate();
+  } catch (evaluation_error const &) {
+    return std::nullopt;
+  }
+}
+
+// One expression over `inputs` at one point, by each evaluation path.
+struct paths {
+  std::vector<expr_t> inputs;
+  std::vector<double> point;
+
+  [[nodiscard]] outcome evaluator(expr_t const &e,
+                                  undefined_policy<double> const &p) const {
+    return guarded([&] {
+      scalar_evaluator<double> ev(p);
+      for (std::size_t k = 0; k < inputs.size(); ++k)
+        ev.set(inputs[k], point[k]);
+      return ev.apply(e);
+    });
+  }
+  [[nodiscard]] outcome program(expr_t const &e,
+                                undefined_policy<double> const &p) const {
+    return guarded(
+        [&] { return scalar_program({e}, inputs, {}, p)(point)[0]; });
+  }
+  [[nodiscard]] outcome t2s(expr_t const &e,
+                            undefined_policy<double> const &p) const {
+    return guarded([&] {
+      tensor_to_scalar_evaluator<double> ev(p);
+      for (std::size_t k = 0; k < inputs.size(); ++k)
+        ev.set_scalar(inputs[k], point[k]);
+      return ev.apply(make_expression<tensor_to_scalar_scalar_wrapper>(e));
+    });
+  }
+};
+
+// Propagates like propagate_undefined and counts how often it was asked.
+class counting_policy final : public undefined_policy<double> {
+public:
+  [[nodiscard]] double
+  on_unordered([[maybe_unused]] std::string_view node) const override {
+    ++m_calls;
+    return nan;
+  }
+  [[nodiscard]] std::size_t calls() const noexcept { return m_calls; }
+
+private:
+  mutable std::size_t m_calls{0};
+};
+
+// Every piecewise node with `u` in each operand position that decides it.
+inline std::vector<expr_t> piecewise_nodes(expr_t const &u, expr_t const &a,
+                                           expr_t const &b) {
+  return {sign(u),
+          abs(u),
+          lt(u, a),
+          lt(a, u),
+          gt(u, a),
+          gt(a, u),
+          le(u, a),
+          le(a, u),
+          ge(u, a),
+          ge(a, u),
+          eq(u, a),
+          eq(a, u),
+          ne(u, a),
+          ne(a, u),
+          max(u, a),
+          max(a, u),
+          min(u, a),
+          min(a, u),
+          if_then_else(u, a, b)};
+}
+
+} // namespace undefined_test
+
+TEST(UndefinedPolicy, PoliciesReturnNaNOrThrowNamingTheNode) {
+  EXPECT_TRUE(std::isnan(propagate_undefined<double>{}.on_unordered("max")));
+  EXPECT_TRUE(std::isnan(default_undefined_policy<double>().on_unordered("x")));
+  try {
+    [[maybe_unused]] const auto v =
+        throw_on_undefined<double>{}.on_unordered("max");
+    FAIL() << "throw_on_undefined returned";
+  } catch (evaluation_error const &e) {
+    EXPECT_NE(std::string(e.what()).find("max"), std::string::npos);
+  }
+}
+
+TEST(UndefinedPolicy, KernelKeepsOrderedValuesAndAsksThePolicyOtherwise) {
+  using undefined_test::nan;
+  const piecewise_kernel<double> k;
+  EXPECT_EQ(k.sign(-2.0), -1.0);
+  EXPECT_EQ(k.sign(0.0), 0.0);
+  EXPECT_EQ(k.sign(3.0), 1.0);
+  EXPECT_EQ(k.abs(-2.0), 2.0);
+  EXPECT_EQ(k.lt(1.0, 2.0), 1.0);
+  EXPECT_EQ(k.lt(2.0, 1.0), 0.0);
+  EXPECT_EQ(k.max(1.0, 2.0), 2.0);
+  EXPECT_EQ(k.min(1.0, 2.0), 1.0);
+  EXPECT_EQ(k.select(1.0, [] { return 5.0; }, [] { return 6.0; }), 5.0);
+  EXPECT_EQ(k.select(0.0, [] { return 5.0; }, [] { return 6.0; }), 6.0);
+  EXPECT_TRUE(std::isnan(k.sign(nan)));
+  EXPECT_TRUE(std::isnan(k.abs(nan)));
+  EXPECT_TRUE(std::isnan(k.ne(nan, 1.0)));
+  EXPECT_TRUE(std::isnan(k.max(1.0, nan)));
+  EXPECT_TRUE(std::isnan(k.min(nan, 1.0)));
+  EXPECT_TRUE(
+      std::isnan(k.select(nan, [] { return 5.0; }, [] { return 6.0; })));
+
+  const throw_on_undefined<double> strict;
+  const piecewise_kernel<double> s(strict);
+  EXPECT_EQ(s.max(1.0, 2.0), 2.0);
+  EXPECT_THROW(
+      { [[maybe_unused]] const auto v = s.sign(nan); }, evaluation_error);
+  EXPECT_THROW(
+      {
+        [[maybe_unused]] const auto v =
+            s.select(nan, [] { return 5.0; }, [] { return 6.0; });
+      },
+      evaluation_error);
+  // The selected arm alone is called.
+  EXPECT_EQ(s.select(
+                1.0, [] { return 5.0; },
+                []() -> double { throw evaluation_error("unselected"); }),
+            5.0);
+}
+
+// The expressions of the report: sqrt(x) is undefined at x = -1.
+TEST(UndefinedPolicy, UndefinedOperandReachesTheResult) {
+  using namespace undefined_test;
+  auto [x, y] = make_scalar_variable("x", "y");
+  const std::vector<expr_t> exprs{
+      sign(sqrt(x)), max(sqrt(x), y), min(sqrt(x), y), macauley_plus(sqrt(x)),
+      lt(sqrt(x), y), ne(sqrt(x), y),
+      if_then_else(lt(sqrt(x), y), y, make_scalar_constant(7)),
+      // heaviside(sqrt(x)) and abs(sqrt(x)) as nodes: the factories fold them
+      // to 1 and sqrt(x) from the sign of sqrt before any evaluation.
+      make_expression<scalar_ge>(sqrt(x), get_scalar_zero()),
+      make_expression<scalar_abs>(sqrt(x))};
+  const paths at{{x, y}, {-1.0, 2.0}};
+  const propagate_undefined<double> propagate;
+  const throw_on_undefined<double> strict;
+  for (auto const &e : exprs) {
+    SCOPED_TRACE(to_string(e));
+    scalar_evaluator<double> ev;
+    ev.set(x, -1.0);
+    ev.set(y, 2.0);
+    EXPECT_TRUE(std::isnan(ev.apply(e)));
+    for (auto const &value : {at.evaluator(e, propagate),
+                              at.program(e, propagate), at.t2s(e, propagate)}) {
+      ASSERT_TRUE(value.has_value());
+      EXPECT_TRUE(std::isnan(*value));
+    }
+    EXPECT_FALSE(at.evaluator(e, strict).has_value());
+    EXPECT_FALSE(at.program(e, strict).has_value());
+    EXPECT_FALSE(at.t2s(e, strict).has_value());
+    // Defined operands are untouched by either policy.
+    const paths defined{{x, y}, {4.0, 2.0}};
+    EXPECT_TRUE(
+        same(defined.evaluator(e, strict), defined.evaluator(e, propagate)));
+    EXPECT_TRUE(std::isfinite(*defined.evaluator(e, strict)));
+  }
+}
+
+TEST(UndefinedPolicy, MaxAndMinDoNotDependOnOperandOrder) {
+  using namespace undefined_test;
+  auto [a, b] = make_scalar_variable("a", "b");
+  const std::vector<double> values{nan, -inf, -1.5, -0.0, 0.0, 2.0, inf};
+  const propagate_undefined<double> propagate;
+  for (const double va : values)
+    for (const double vb : values) {
+      const paths ab{{a, b}, {va, vb}};
+      for (auto const &[fwd, rev] :
+           {std::pair{max(a, b), max(b, a)}, std::pair{min(a, b), min(b, a)}}) {
+        const double f = *ab.evaluator(fwd, propagate);
+        const double r = *ab.evaluator(rev, propagate);
+        EXPECT_EQ(std::isnan(f), std::isnan(va) || std::isnan(vb));
+        EXPECT_EQ(std::isnan(f), std::isnan(r));
+        EXPECT_TRUE(same(f, r)) << va << ", " << vb;
+        EXPECT_TRUE(same(ab.program(fwd, propagate), outcome{f}));
+        EXPECT_TRUE(same(ab.t2s(fwd, propagate), outcome{f}));
+      }
+    }
+}
+
+// A tie of signed zeros: max gives +0 and min -0 whatever the operand order,
+// so 1 / max(a, b) does not flip between -inf and +inf.
+TEST(UndefinedPolicy, MaxAndMinBreakSignedZeroTiesBySign) {
+  using namespace undefined_test;
+  const piecewise_kernel<double> k;
+  EXPECT_FALSE(std::signbit(k.max(-0.0, 0.0)));
+  EXPECT_FALSE(std::signbit(k.max(0.0, -0.0)));
+  EXPECT_TRUE(std::signbit(k.min(-0.0, 0.0)));
+  EXPECT_TRUE(std::signbit(k.min(0.0, -0.0)));
+  EXPECT_TRUE(std::signbit(k.max(-0.0, -0.0)));
+  EXPECT_FALSE(std::signbit(k.min(0.0, 0.0)));
+
+  auto [a, b] = make_scalar_variable("a", "b");
+  const propagate_undefined<double> propagate;
+  for (auto const &point : {std::vector{-0.0, 0.0}, std::vector{0.0, -0.0}}) {
+    const paths at{{a, b}, point};
+    for (auto const &[e, negative] :
+         {std::pair{max(a, b), false}, std::pair{min(a, b), true}}) {
+      SCOPED_TRACE(to_string(e));
+      for (auto const &value :
+           {at.evaluator(e, propagate), at.program(e, propagate),
+            at.t2s(e, propagate)}) {
+        ASSERT_TRUE(value.has_value());
+        EXPECT_EQ(*value, 0.0);
+        EXPECT_EQ(std::signbit(*value), negative);
+      }
+    }
+  }
+}
+
+// A policy that does not outlive its evaluator cannot be given as a temporary.
+TEST(UndefinedPolicy, TemporaryPolicyIsRejected) {
+  using strict = throw_on_undefined<double>;
+  using expr_list = std::vector<scalar_program::expr_t>;
+  static_assert(!std::is_constructible_v<piecewise_kernel<double>, strict>);
+  static_assert(!std::is_constructible_v<scalar_evaluator<double>, strict>);
+  static_assert(!std::is_constructible_v<tensor_evaluator<double>, strict>);
+  static_assert(
+      !std::is_constructible_v<tensor_to_scalar_evaluator<double>, strict>);
+  static_assert(!std::is_constructible_v<scalar_program, expr_list, expr_list,
+                                         expr_list, strict>);
+  static_assert(
+      std::is_constructible_v<piecewise_kernel<double>, strict const &>);
+  static_assert(
+      std::is_constructible_v<scalar_evaluator<double>, strict const &>);
+  static_assert(
+      std::is_constructible_v<tensor_evaluator<double>, strict const &>);
+  static_assert(std::is_constructible_v<tensor_to_scalar_evaluator<double>,
+                                        strict const &>);
+  static_assert(std::is_constructible_v<scalar_program, expr_list, expr_list,
+                                        expr_list, strict const &>);
+  SUCCEED();
+}
+
+// The program computes both arms of if_then_else, but under a throwing policy
+// it throws only where the evaluator, which applies the selected arm, does.
+TEST(UndefinedPolicy, ProgramIgnoresTheUnselectedArmUnderAThrowingPolicy) {
+  using namespace undefined_test;
+  auto x = make_expression<scalar>("x");
+  const auto zero = get_scalar_zero();
+  const auto e =
+      if_then_else(gt(x, zero), max(log(x), make_scalar_constant(1)), zero);
+  const throw_on_undefined<double> strict;
+  const std::vector<double> guarded{2.0, 3.0, -1.0, 0.0, 0.5};
+  for (const double v : guarded) {
+    const paths at{{x}, {v}};
+    const auto ref = at.evaluator(e, strict);
+    ASSERT_TRUE(ref.has_value()) << v;
+    EXPECT_TRUE(same(at.program(e, strict), ref)) << v;
+    EXPECT_TRUE(same(at.t2s(e, strict), ref)) << v;
+  }
+
+  // A batch over several blocks: the guarded points do not abort it.
+  const scalar_program program({e}, {x}, {}, strict);
+  std::vector<double> in(600), out(600);
+  for (std::size_t i = 0; i < in.size(); ++i)
+    in[i] = guarded[i % guarded.size()];
+  program.evaluate(in, in.size(), out);
+  for (std::size_t i = 0; i < in.size(); ++i)
+    ASSERT_TRUE(same(out[i], *paths{{x}, {in[i]}}.evaluator(e, strict))) << i;
+
+  // An undefined operand that the evaluator does reach still throws.
+  in[400] = nan;
+  EXPECT_THROW(program.evaluate(in, in.size(), out), evaluation_error);
+  const auto reached =
+      if_then_else(gt(x, zero), log(x), max(sqrt(x), make_scalar_constant(1)));
+  const paths negative{{x}, {-1.0}};
+  EXPECT_FALSE(negative.evaluator(reached, strict).has_value());
+  EXPECT_FALSE(negative.program(reached, strict).has_value());
+}
+
+// A piecewise node never turns an undefined operand it depends on into a
+// finite value; an undefined arm that is not selected does not matter.
+TEST(UndefinedPolicy, NoPiecewiseNodeHidesAnUndefinedOperand) {
+  using namespace undefined_test;
+  auto [u, a, b] = make_scalar_variable("u", "a", "b");
+  const propagate_undefined<double> propagate;
+  const throw_on_undefined<double> strict;
+  for (const double va : {-2.0, 0.0, 3.0, inf, -inf}) {
+    const paths at{{u, a, b}, {nan, va, 1.0}};
+    for (auto const &e : piecewise_nodes(u, a, b)) {
+      SCOPED_TRACE(to_string(e));
+      for (auto const &value :
+           {at.evaluator(e, propagate), at.program(e, propagate),
+            at.t2s(e, propagate)}) {
+        ASSERT_TRUE(value.has_value());
+        EXPECT_TRUE(std::isnan(*value));
+      }
+      EXPECT_FALSE(at.evaluator(e, strict).has_value());
+      EXPECT_FALSE(at.program(e, strict).has_value());
+      EXPECT_FALSE(at.t2s(e, strict).has_value());
+    }
+    // Defined condition a, undefined arm u: lazy in the unselected arm.
+    for (auto const &[e, selects_u] :
+         {std::pair{if_then_else(a, u, b), va != 0.0},
+          std::pair{if_then_else(a, b, u), va == 0.0}}) {
+      SCOPED_TRACE(to_string(e));
+      for (auto const *policy :
+           {static_cast<undefined_policy<double> const *>(&propagate),
+            static_cast<undefined_policy<double> const *>(&strict)}) {
+        for (auto const &value : {at.evaluator(e, *policy),
+                                  at.program(e, *policy), at.t2s(e, *policy)}) {
+          ASSERT_TRUE(value.has_value());
+          EXPECT_EQ(std::isnan(*value), selects_u);
+          if (!selects_u) {
+            EXPECT_EQ(*value, 1.0);
+          }
+        }
+      }
+    }
+  }
+}
+
+// Random expressions over every node type at points that make operands
+// undefined: NaN and infinite inputs, negative arguments of sqrt and log.
+TEST(UndefinedPolicy, EvaluationPathsAgreeOnUndefinedPoints) {
+  using namespace undefined_test;
+  auto [x, y, z] = make_scalar_variable("x", "y", "z");
+  const std::vector<expr_t> inputs{x, y, z};
+  const std::vector<std::vector<double>> points{
+      {0.5, 1.5, 2.5},  {-1.0, 2.0, 0.0}, {nan, 1.0, -2.0}, {1.0, nan, 0.0},
+      {2.0, -3.0, nan}, {inf, -1.0, 0.5}, {-0.5, -inf, 1.0}};
+  const propagate_undefined<double> propagate;
+  const throw_on_undefined<double> strict;
+  std::size_t undefined{0}, thrown{0}, guarded{0};
+  for (unsigned seed = 1; seed <= 300; ++seed) {
+    program_test::generator gen(seed, inputs);
+    const auto e = gen(4);
+    for (auto const &point : points) {
+      const paths at{inputs, point};
+      const auto ref = at.evaluator(e, propagate);
+      ASSERT_TRUE(ref.has_value());
+      ASSERT_TRUE(same(at.program(e, propagate), ref)) << to_string(e);
+      ASSERT_TRUE(same(at.t2s(e, propagate), ref)) << to_string(e);
+      undefined += std::isnan(*ref) ? 1u : 0u;
+
+      const auto strict_ref = at.evaluator(e, strict);
+      ASSERT_TRUE(same(at.t2s(e, strict), strict_ref)) << to_string(e);
+      ASSERT_TRUE(same(at.program(e, strict), strict_ref)) << to_string(e);
+      // Points where the policy is asked only about an unselected arm: the
+      // eager pass of the program asks it, the evaluator does not.
+      const counting_policy eager, lazy;
+      [[maybe_unused]] const auto eager_value = at.program(e, eager);
+      [[maybe_unused]] const auto lazy_value = at.evaluator(e, lazy);
+      guarded += eager.calls() > 0 && lazy.calls() == 0 ? 1u : 0u;
+      // A strict evaluation that returns saw no undefined operand in a
+      // piecewise node, so it is the propagating result.
+      if (strict_ref) {
+        ASSERT_TRUE(same(strict_ref, ref)) << to_string(e);
+      }
+      thrown += strict_ref ? 0u : 1u;
+    }
+    // All points in one call: the values of the evaluator, or a throw if it
+    // throws at any of them.
+    const scalar_program program({e}, inputs, {}, strict);
+    std::vector<double> in(inputs.size() * points.size());
+    std::vector<double> out(points.size());
+    for (std::size_t i = 0; i < points.size(); ++i)
+      for (std::size_t k = 0; k < inputs.size(); ++k)
+        in[k * points.size() + i] = points[i][k];
+    bool batch = true;
+    try {
+      program.evaluate(in, points.size(), out);
+    } catch (evaluation_error const &) {
+      batch = false;
+    }
+    bool any_throws = false;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+      const auto ref = paths{inputs, points[i]}.evaluator(e, strict);
+      any_throws = any_throws || !ref;
+      if (batch && ref) {
+        ASSERT_TRUE(same(out[i], *ref)) << to_string(e);
+      }
+    }
+    ASSERT_EQ(batch, !any_throws) << to_string(e);
+  }
+  EXPECT_GT(undefined, 100u);
+  EXPECT_GT(thrown, 100u);
+  EXPECT_GT(guarded, 0u);
+}
+
+TEST(UndefinedPolicy, TensorToScalarIfThenElseWithUndefinedCondition) {
+  using undefined_test::nan;
+  auto x = make_expression<scalar>("x");
+  auto wrap = [](double v) {
+    return make_expression<tensor_to_scalar_scalar_wrapper>(
+        make_expression<scalar_constant>(v));
+  };
+  auto cond = make_expression<tensor_to_scalar_scalar_wrapper>(sqrt(x));
+  auto e = if_then_else(cond, wrap(5.0), wrap(6.0));
+
+  tensor_to_scalar_evaluator<double> ev;
+  ev.set_scalar(x, -1.0);
+  EXPECT_TRUE(std::isnan(ev.apply(e)));
+  ev.set_scalar(x, 4.0);
+  EXPECT_EQ(ev.apply(e), 5.0);
+
+  const throw_on_undefined<double> strict;
+  tensor_to_scalar_evaluator<double> strict_ev(strict);
+  strict_ev.set_scalar(x, -1.0);
+  EXPECT_THROW(strict_ev.apply(e), evaluation_error);
+  strict_ev.set_scalar(x, 0.0);
+  EXPECT_EQ(strict_ev.apply(e), 6.0);
+}
+
+TEST(UndefinedPolicy, TensorIfThenElseWithUndefinedCondition) {
+  using undefined_test::nan;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 2, 2);
+  auto B = make_expression<tensor>("B", 2, 2);
+  auto data = [](double v) {
+    auto d = std::make_shared<tensor_data<double, 2, 2>>();
+    std::fill_n(d->raw_data(), 4, v);
+    return d;
+  };
+  const std::vector<expression_holder<tensor_expression>> exprs{
+      if_then_else(sqrt(x), A, B),
+      if_then_else(make_expression<tensor_to_scalar_scalar_wrapper>(sqrt(x)), A,
+                   B)};
+  const throw_on_undefined<double> strict;
+  for (std::size_t n = 0; n < exprs.size(); ++n) {
+    SCOPED_TRACE(n == 0 ? "scalar condition" : "tensor-to-scalar condition");
+    auto const &e = exprs[n];
+    tensor_evaluator<double> ev;
+    tensor_evaluator<double> strict_ev(strict);
+    for (auto *target : {&ev, &strict_ev}) {
+      target->set(A, data(1.0));
+      target->set(B, data(2.0));
+      target->set_scalar(x, -1.0);
+    }
+    const auto undefined = ev.apply(e);
+    ASSERT_NE(undefined, nullptr);
+    EXPECT_EQ(undefined->dim(), 2u);
+    EXPECT_EQ(undefined->rank(), 2u);
+    for (std::size_t i = 0; i < 4; ++i)
+      EXPECT_TRUE(std::isnan(undefined->raw_data()[i]));
+    EXPECT_THROW(strict_ev.apply(e), evaluation_error);
+
+    for (auto *target : {&ev, &strict_ev}) {
+      target->set_scalar(x, 4.0);
+      EXPECT_EQ(target->apply(e)->raw_data()[0], 1.0);
+      target->set_scalar(x, 0.0);
+      EXPECT_EQ(target->apply(e)->raw_data()[3], 2.0);
+    }
+  }
+}
+
+} // namespace numsim::cas
+
+#endif // UNDEFINEDPOLICYTEST_H
