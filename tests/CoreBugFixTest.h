@@ -1264,16 +1264,16 @@ TEST(NAryCoeffEquality, PrinterKeepsDistinctChildren) {
   // both factors share the coefficient-blind hash; print must keep both
   auto m = (x + 2.0) * (x + 5.0);
   auto const s = to_string(m);
-  EXPECT_NE(s.find("2+x"), std::string::npos);
-  EXPECT_NE(s.find("5+x"), std::string::npos);
+  EXPECT_NE(s.find("2.0+x"), std::string::npos);
+  EXPECT_NE(s.find("5.0+x"), std::string::npos);
 }
 
 TEST(NAryCoeffEquality, LikeTermMergesPreserved) {
   auto [x, y] = make_scalar_variable("x", "y");
-  EXPECT_EQ(to_string(2.0 * x + 3.0 * x), "5*x");
-  EXPECT_EQ(to_string(x + 2.0 * x), "3*x");
+  EXPECT_EQ(to_string(2.0 * x + 3.0 * x), "5.0*x");
+  EXPECT_EQ(to_string(x + 2.0 * x), "3.0*x");
   EXPECT_EQ(to_string(((x + y) + x) + x), "3*x+y"); // #347
-  EXPECT_EQ(to_string((y + 2.0 * x) + 3.0 * x), "5*x+y");
+  EXPECT_EQ(to_string((y + 2.0 * x) + 3.0 * x), "5.0*x+y");
   scalar_evaluator<double> ev;
   ev.set(x, 1.0);
   ev.set(y, 10.0);
@@ -1311,7 +1311,7 @@ TEST(NAryCoeffEquality, CancellationLeavesNoZeroChild) {
 
 TEST(NAryCoeffEquality, ReverseDirectionLikeTermMerge) {
   auto [x, y] = make_scalar_variable("x", "y");
-  EXPECT_EQ(to_string((x + y) + 2.0 * x), "3*x+y");
+  EXPECT_EQ(to_string((x + y) + 2.0 * x), "3.0*x+y");
   auto [A, B] = make_tensor_variable(std::tuple{"A", std::size_t{3}, 2},
                                      std::tuple{"B", std::size_t{3}, 2});
   auto e = (trace(A) + trace(B)) + 2.0 * trace(A);
@@ -1412,8 +1412,8 @@ TEST(HashIdentitySweep, T2sWrapperComparesWrappedScalar) {
 TEST(HashIdentitySweep, TensorAddNoFalseMerges) {
   auto [X] = make_tensor_variable(std::tuple{"X", 3, 2});
   EXPECT_EQ(to_string(X + pow(X, 2)), "X+pow(X,2)");
-  EXPECT_EQ(to_string(X + 2.0 * X), "3*X");
-  EXPECT_EQ(to_string(2.0 * X + 3.0 * X), "5*X");
+  EXPECT_EQ(to_string(X + 2.0 * X), "3.0*X");
+  EXPECT_EQ(to_string(2.0 * X + 3.0 * X), "5.0*X");
   EXPECT_NE(to_string(X + (-pow(X, 2))), "0{2}");
   EXPECT_NE(to_string((-X) + 2.0 * pow(X, 2)), "pow(X,2)");
 }
@@ -1511,7 +1511,7 @@ TEST(HashIdentitySweep, TensorCancellationAndReverseProbe) {
   auto e = (2.0 * X + Y) + (-2.0) * X;
   EXPECT_EQ(to_string(e), "Y");
   EXPECT_TRUE(*e == *Y);
-  EXPECT_EQ(to_string((X + Y) + 2.0 * X), "3*X+Y"); // reverse probe
+  EXPECT_EQ(to_string((X + Y) + 2.0 * X), "3.0*X+Y"); // reverse probe
 }
 
 // Round-5 review: whole-stack cross-check + randomized property sweep.
@@ -1604,11 +1604,11 @@ TEST(RoundFiveReview, TensorPowMulDeepBaseComparison) {
 // negative double exponents.
 TEST(RoundFiveReview, ScalarFractionPrinting) {
   auto [x, y, z] = make_scalar_variable("x", "y", "z");
-  EXPECT_EQ(to_string(2.0 * pow(x, -1.0)), "2/x"); // was "2*/x"
+  EXPECT_EQ(to_string(2.0 * pow(x, -1.0)), "2.0/x"); // was "2*/x"
   auto s = to_string(z * pow(x, -2.0) * pow(y, -1.0));
-  EXPECT_TRUE(s == "z/(pow(x,2)*y)" || s == "z/(y*pow(x,2))") << s;
+  EXPECT_TRUE(s == "z/(pow(x,2.0)*y)" || s == "z/(y*pow(x,2.0))") << s;
   auto s2 = to_string(pow(x, -2.0) * pow(y, -1.0));
-  EXPECT_TRUE(s2 == "1/(pow(x,2)*y)" || s2 == "1/(y*pow(x,2))") << s2;
+  EXPECT_TRUE(s2 == "1/(pow(x,2.0)*y)" || s2 == "1/(y*pow(x,2.0))") << s2;
   EXPECT_EQ(to_string(y * pow(x, -2.5)), "y/pow(x,2.5)");
 }
 
@@ -1627,8 +1627,8 @@ TEST(RoundFiveReview, PowNegativeBaseParity) {
   ev.set(x, 2.5);
   EXPECT_DOUBLE_EQ(ev.apply(pow(-x, 2.0)), 6.25); // was -6.25
   EXPECT_DOUBLE_EQ(ev.apply(pow(-x, 3.0)), -15.625);
-  EXPECT_EQ(to_string(pow(-x, 2.0)), "pow(x,2)");
-  EXPECT_EQ(to_string(pow(-x, 3.0)), "-pow(x,3)");
+  EXPECT_EQ(to_string(pow(-x, 2.0)), "pow(x,2.0)");
+  EXPECT_EQ(to_string(pow(-x, 3.0)), "-pow(x,3.0)");
   EXPECT_EQ(to_string(pow(-x, y)), "pow(-x,y)");
 }
 
@@ -1661,7 +1661,7 @@ TEST(RoundFiveReview, T2sAliasedWrapperCancellation) {
     return make_expression<tensor_to_scalar_scalar_wrapper>(e);
   };
   auto e = (trace(A) + w(a + 3.0)) + (-w(a + 1.0));
-  EXPECT_EQ(to_string(e), "2+tr(A)");
+  EXPECT_EQ(to_string(e), "2.0+tr(A)");
   auto e2 = (trace(A) + w(a + 3.0)) - w(a + 1.0);
   EXPECT_NE(to_string(e2), "tr(A)"); // value must not be silently lost
 }
@@ -1764,8 +1764,8 @@ TEST(RoundSevenReview, T2sNegativeWrapperNormalized) {
 // cancelled; find_like now retries with the exact negation.
 TEST(RoundSevenReview, AddCancelsAgainstNegativeChild) {
   auto [x, y] = make_scalar_variable("x", "y");
-  EXPECT_EQ(to_string((3.0 - x) + x), "3");
-  EXPECT_EQ(to_string((3.0 + x) + (1.0 - x)), "4");
+  EXPECT_EQ(to_string((3.0 - x) + x), "3.0");
+  EXPECT_EQ(to_string((3.0 + x) + (1.0 - x)), "4.0");
   auto e = (y - x) + (x + 2.0);
   EXPECT_TRUE(*e == *(y + 2.0)) << to_string(e);
   // t2s merged-wrapper interiors reduce through the same path
@@ -1956,8 +1956,8 @@ TEST(PowDivisionConfusion, NegativeExponentIsNotDivision) {
 // bases keep canonicalizing.
 TEST(PowDivisionConfusion, SignPullOutCanonicalizesNestedBase) {
   auto [x] = make_scalar_variable("x");
-  EXPECT_EQ(to_string(pow(-pow(x, 2.0), 2.0)), "pow(x,4)");
-  EXPECT_EQ(to_string(pow(-pow(x, 2.0), 3.0)), "-pow(x,6)");
+  EXPECT_EQ(to_string(pow(-pow(x, 2.0), 2.0)), "pow(x,4.0)");
+  EXPECT_EQ(to_string(pow(-pow(x, 2.0), 3.0)), "-pow(x,6.0)");
   EXPECT_EQ(to_string(pow(-pow(x, 2.0), 2.0) - pow(x, 4.0)), "0");
 }
 
@@ -2017,7 +2017,7 @@ TEST(MulDuplicateFactor, FunctionFactorIntoProduct) {
   ev.set(y, 3.0);
   expression_holder<scalar_expression> e;
   EXPECT_NO_THROW(e = sin(x) * (sin(x) * y));
-  EXPECT_EQ(to_string(e), to_string(pow(sin(x), 2.0) * y));
+  EXPECT_EQ(to_string(e), to_string(pow(sin(x), 2) * y));
   EXPECT_NEAR(ev.apply(e), std::sin(2.0) * std::sin(2.0) * 3.0, 1e-15);
 
   expression_holder<scalar_expression> e2;
@@ -2095,14 +2095,14 @@ TEST(PowDistributeGuard, FractionalExponentDoesNotDistribute) {
   auto e = pow(x * pow(y, 2.0), 0.5); // ((1)·4)^0.5 = 2, NOT y·sqrt(x) = −2
   EXPECT_DOUBLE_EQ(ev.apply(e), 2.0);
   // integer exponent still distributes
-  EXPECT_EQ(to_string(pow(x * pow(y, 2.0), 3.0)), "pow(x,3)*pow(y,6)");
+  EXPECT_EQ(to_string(pow(x * pow(y, 2.0), 3.0)), "pow(x,3.0)*pow(y,6.0)");
 }
 
 TEST(PowDistributeGuard, FractionalSameExponentDoesNotMerge) {
   auto [x, y] = make_scalar_variable("x", "y");
   EXPECT_NE(to_string(pow(x, 0.5) * pow(y, 0.5)), "pow(x*y,1/2)");
   // integer powers of a product stay expanded
-  EXPECT_EQ(to_string(pow(x, 2.0) * pow(y, 2.0)), "pow(x,2)*pow(y,2)");
+  EXPECT_EQ(to_string(pow(x, 2.0) * pow(y, 2.0)), "pow(x,2.0)*pow(y,2.0)");
 }
 
 // Round-2 review on #345: pow-split canonical form and the mul producer.
@@ -2295,7 +2295,7 @@ TEST(HashCombineDouble, ExactAndDoubleConstantsHashApart) {
   auto ci = make_scalar_constant(2);
   auto cd = make_expression<scalar_constant>(2.0);
   EXPECT_NE(ci.get().hash_value(), cd.get().hash_value());
-  EXPECT_EQ(to_string(ci * cd), "4"); // folding across alternatives intact
+  EXPECT_EQ(to_string(ci * cd), "4.0"); // folding across alternatives intact
   // fractional constants distinct
   auto h1 = make_expression<scalar_constant>(0.5);
   auto h2 = make_expression<scalar_constant>(0.9);

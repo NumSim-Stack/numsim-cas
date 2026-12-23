@@ -34,6 +34,7 @@
 #include <stdexcept>
 #include <string>
 #include <variant>
+#include <vector>
 
 namespace numsim::cas::parser_test {
 
@@ -670,6 +671,46 @@ TEST(ParserGrammar, ExponentNeedsDigits) {
   symbol_table syms;
   EXPECT_ANY_THROW((void)parse_scalar("2e", syms));
   EXPECT_ANY_THROW((void)parse_scalar("2e+", syms));
+}
+
+// A printed double reads back as a double, so an expression with one is the
+// same expression after parse(to_string(e)), not only the same value.
+TEST(ParserGrammar, PrintedDoublesKeepTheirNumberKind) {
+  symbol_table syms;
+  auto x = syms.get_or_declare_scalar("x");
+  auto const d = [](double v) { return make_scalar_constant(v); };
+  auto const q = [](std::int64_t n, std::int64_t m) {
+    return make_scalar_constant(numsim::cas::scalar_number{n, m});
+  };
+  std::vector<
+      numsim::cas::expression_holder<numsim::cas::scalar_expression>> const
+      cases{
+          d(2.0),
+          d(2.0) * x,
+          x + d(3.0),
+          pow(x, d(2.0)),
+          d(1e19) * x,
+          d(18446744073709551616.0) + x,
+          // a double base is not split into a whole part and a remainder
+          pow(d(2.0), q(-1, 2)),
+          pow(d(2.0), q(3, 2)),
+          pow(d(4.0), q(3, 2)),
+          x / pow(d(2.0), q(1, 2)),
+          // the exact spellings of the same powers stay exact
+          pow(make_scalar_constant(2), q(-1, 2)),
+          pow(make_scalar_constant(4), q(3, 2)),
+          x / pow(make_scalar_constant(2), q(1, 2)),
+      };
+  for (auto const &e : cases) {
+    auto const printed = to_string(e);
+    auto const back = parse_scalar(printed, syms);
+    EXPECT_EQ(back, e) << printed;
+    EXPECT_EQ(to_string(back), printed);
+  }
+  // The two kinds of one value print differently.
+  EXPECT_NE(to_string(pow(d(2.0), q(-1, 2))),
+            to_string(pow(make_scalar_constant(2), q(-1, 2))));
+  EXPECT_NE(to_string(d(2.0) * x), to_string(make_scalar_constant(2) * x));
 }
 
 TEST(ParserGrammar, IdentifierResolvesToScalarVariable) {

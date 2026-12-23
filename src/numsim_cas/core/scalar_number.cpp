@@ -325,10 +325,18 @@ std::ostream &operator<<(std::ostream &os, scalar_number const &a) {
         if constexpr (is_rat_v<T>) {
           os << val.num << "/" << val.den;
         } else if constexpr (std::is_same_v<T, double>) {
-          // shortest spelling that reads back to the same double
+          // Shortest spelling that reads back to the same double. A whole
+          // value gets ".0", so the kind stays visible: 2.0 is not the
+          // integer 2. One insertion, so a field width pads the whole number.
           std::array<char, 32> buf{};
           auto [end, ec] =
-              std::to_chars(buf.data(), buf.data() + buf.size(), val);
+              std::to_chars(buf.data(), buf.data() + buf.size() - 2, val);
+          std::string_view const digits(buf.data(), end);
+          if (std::isfinite(val) &&
+              digits.find_first_of(".e") == std::string_view::npos) {
+            *end++ = '.';
+            *end++ = '0';
+          }
           os << std::string_view(buf.data(), end);
         } else {
           os << val;

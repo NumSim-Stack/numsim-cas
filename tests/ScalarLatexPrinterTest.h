@@ -122,7 +122,7 @@ TEST_F(ScalarLatexFixture, LATEX_DoubleConstantsKeepAllDigits) {
                "0.3333333333333333");
   EXPECT_LATEX(numsim::cas::make_scalar_constant(1.23456789012345678e-7),
                "1.2345678901234568e-07");
-  EXPECT_LATEX(numsim::cas::make_scalar_constant(2.0), "2");
+  EXPECT_LATEX(numsim::cas::make_scalar_constant(2.0), "2.0");
 }
 
 // --- Comparison nodes (#136) ---
