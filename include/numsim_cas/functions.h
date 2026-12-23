@@ -34,6 +34,8 @@ fold_into_term(n_ary_tree<Derived> const &,
   return sum;
 }
 
+namespace detail {
+
 /// The sign rule of a sum, which picks one of S and -S: the sign is pulled
 /// out, giving -(sum of the flipped terms), iff the negated terms outnumber
 /// the positive ones; on a tie the leading term in sign-blind term order
@@ -64,9 +66,6 @@ template <typename Derived>
     if (!lead || order.less(unsigned_term(t), unsigned_term(*lead)))
       lead = &t;
   }
-#ifdef NUMSIM_CAS_SIGN_RULE_LEAD
-  balance = 0;
-#endif
   if (balance != 0)
     return balance > 0;
   if (lead_negated)
@@ -113,6 +112,8 @@ sign_normal(expression_holder<typename Tree::expr_t> expr) {
     return expr;
   return make_expression<negative_t>(negate_terms(sum));
 }
+
+} // namespace detail
 
 /// Insert `entry` into an add-semantics tree, combining with an existing
 /// exact match or exact negation until no collision remains; a sum is

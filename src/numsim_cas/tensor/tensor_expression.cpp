@@ -22,8 +22,8 @@ tag_invoke(detail::neg_fn, std::type_identity<tensor_expression>,
 
   // -S is -(S) for a sum S in normal form; a sum whose sign the rule pulls
   // out is flipped term by term instead, so the result is in normal form
-  if (is_same<tensor_add>(e) && pulls_sign_out(e.get<tensor_add>())) {
-    return negate_terms(e.get<tensor_add>());
+  if (is_same<tensor_add>(e) && detail::pulls_sign_out(e.get<tensor_add>())) {
+    return detail::negate_terms(e.get<tensor_add>());
   }
 
   return make_expression<tensor_negative>(e);

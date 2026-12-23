@@ -135,10 +135,12 @@ inline expression_holder<tensor_expression> tag_invoke(add_fn, L &&lhs,
   // structural pattern fast-paths (e.g. skew(skew_expr) -> skew_expr) fire
   // regardless of which spelling the user wrote.
   if (lhs.get().rank() == 2) {
+    // also A + (-trans(A)), the form a sum -(A - trans(A)) is rebuilt in
     auto is_trans_of_neg = [](auto const &a, auto const &b) {
       if (!is_same<tensor_negative>(b))
         return false;
-      return is_trans_of(a, b.template get<tensor_negative>().expr());
+      auto const &inner{b.template get<tensor_negative>().expr()};
+      return is_trans_of(a, inner) || is_trans_of(inner, a);
     };
     if (is_trans_of_neg(lhs, rhs) || is_trans_of_neg(rhs, lhs)) {
       auto &_lhs{lhs.template get<tensor_visitable_t>()};
