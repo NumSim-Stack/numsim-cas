@@ -74,7 +74,8 @@ mul_with_factor(scalar_mul const &mul,
   auto &tree{result.get<scalar_mul>()};
   const auto base{factor_base(factor)};
   for (const auto &child : mul.symbol_map() | std::views::values) {
-    if (factor_base(child) != base) {
+    // as the map keys factors, so a NaN base meets its partner
+    if (!same_term(factor_base(child), base)) {
       continue;
     }
     auto combined{child * factor};
