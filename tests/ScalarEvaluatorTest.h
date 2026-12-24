@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <gtest/gtest.h>
+#include <limits>
 #include <numbers>
 
 #include <numsim_cas/basic_functions.h>
@@ -358,9 +359,9 @@ TEST(ScalarEval, PowOfSqrtKeepsRealDomain) {
   EXPECT_NEAR(ev.apply(pow(sqrt(p), three)), 8.0, 1e-12);
 }
 
-// An odd n keeps a denominator of 2 in n/2, so pow(x, n/2) leaves the reals
-// exactly where sqrt(x) does. An even n would make it finite for x < 0, so
-// that case still needs a nonnegative radicand.
+// A positive odd n keeps a denominator of 2 in n/2, so pow(x, n/2) leaves the
+// reals exactly where sqrt(x) does. An even n would make it finite for x < 0,
+// so that case still needs a nonnegative radicand.
 TEST(ScalarEval, PowOfSqrtFoldsForOddExponents) {
   scalar_evaluator<double> ev;
   auto x = make_expression<scalar>("x");
@@ -388,6 +389,14 @@ TEST(ScalarEval, PowOfSqrtFoldsForOddExponents) {
         << to_string(folded);
     EXPECT_NEAR(ev.apply(folded), ev.apply(odd), 1e-12) << to_string(folded);
   }
+
+  // a negative odd n keeps the nesting: pow(x, -3/2) is 0 at x = -inf
+  auto negative = pow(sqrt(x), make_expression<scalar_constant>(-3));
+  ASSERT_TRUE(is_same<scalar_pow>(negative)) << to_string(negative);
+  EXPECT_TRUE(is_same<scalar_sqrt>(negative.get<scalar_pow>().expr_lhs()))
+      << to_string(negative);
+  ev.set(x, -std::numeric_limits<double>::infinity());
+  EXPECT_TRUE(std::isnan(ev.apply(negative))) << to_string(negative);
 
   // the folded power must not merge with sqrt(x) into a power finite at x < 0
   auto quotient = odd / sqrt(x);

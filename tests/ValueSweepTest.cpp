@@ -485,7 +485,7 @@ void add_form_gaps(budget_table &t) {
 budget_table const &budgets() {
   static const budget_table table = [] {
     budget_table t;
-    allow_widening(t, sorts::scalar, {43, 366, 595, 0});
+    allow_widening(t, sorts::scalar, {43, 366, 594, 0});
     allow_widening(t, sorts::t2s, {1, 16, 12, 0});
     allow_widening(t, sorts::tensor, {1, 2, 17, 0});
     add_form_gaps(t);

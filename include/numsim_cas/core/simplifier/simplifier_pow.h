@@ -36,19 +36,18 @@ bool numeric_integer_exponent(typename Traits::expr_holder_t const &e) {
   return v.has_value() && pow_integer_exponent(*v).has_value();
 }
 
-// pow(sqrt(x), n) = pow(x, n/2) agrees for every real x when n is odd: n/2
-// keeps a denominator of 2, so the right side leaves the reals for x < 0 just
-// as sqrt does. An even n would make it finite there.
+// pow(sqrt(x), n) = pow(x, n/2) for every real x when n is odd: n/2 keeps a
+// denominator of 2, so both sides are undefined for x < 0. A positive n is
+// required too: at x = -inf, pow(x, -1/2) is 0 where sqrt(x) is undefined.
 template <typename Traits>
-bool odd_numeric_exponent(typename Traits::expr_holder_t const &e) {
+bool positive_odd_numeric_exponent(typename Traits::expr_holder_t const &e) {
   auto v = Traits::try_numeric(e);
   if (!v.has_value())
     return false;
   auto const i = pow_integer_exponent(*v);
   // n/2 must stay a non-integer double: from 2^53 up it rounds to an integer
   constexpr std::int64_t half_exact_limit = std::int64_t{1} << 53;
-  return i.has_value() && (*i % 2 != 0) && *i > -half_exact_limit &&
-         *i < half_exact_limit;
+  return i.has_value() && (*i % 2 != 0) && *i > 0 && *i < half_exact_limit;
 }
 
 template <typename Traits>
