@@ -177,6 +177,7 @@ TEST_F(InvalidHolderFixture, FactoriesRejectNullHolders) {
   EXPECT_TRUE(rejected([&] { return asinh(s); }));
   EXPECT_TRUE(rejected([&] { return acosh(s); }));
   EXPECT_TRUE(rejected([&] { return atanh(s); }));
+  EXPECT_TRUE(rejected([&] { return hypot1(s); }));
   EXPECT_TRUE(rejected([&] { return exp(s); }));
   EXPECT_TRUE(rejected([&] { return log(s); }));
   EXPECT_TRUE(rejected([&] { return log10(s); }));

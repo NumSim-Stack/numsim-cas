@@ -28,7 +28,8 @@
   APPLY(NEXT, tensor_to_scalar_if_then_else, 17)                               \
   APPLY(NEXT, tensor_to_scalar_asinh, 18)                                      \
   APPLY(NEXT, tensor_to_scalar_acosh, 19)                                      \
-  APPLY(NEXT, tensor_to_scalar_atanh, 20)
+  APPLY(NEXT, tensor_to_scalar_atanh, 20)                                      \
+  APPLY(NEXT, tensor_to_scalar_hypot1, 24)
 
 #define NUMSIM_CAS_TENSOR_TO_SCALAR_NODE_LIST(FIRST, NEXT)                     \
   NUMSIM_CAS_TENSOR_TO_SCALAR_NODES(NUMSIM_CAS_NODE_TYPE, FIRST, NEXT)

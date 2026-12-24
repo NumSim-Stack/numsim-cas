@@ -130,6 +130,10 @@ public:
     m_result = atanh(apply(v.expr()));
   }
 
+  void operator()(scalar_hypot1 const &v) override {
+    m_result = hypot1(apply(v.expr()));
+  }
+
   void operator()(scalar_sign const &v) override {
     m_result = sign(apply(v.expr()));
   }

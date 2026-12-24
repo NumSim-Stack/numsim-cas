@@ -306,6 +306,15 @@ Implements symbolic differentiation rules:
 | `exp(f)` | `exp(f) * f'` |
 | `log(f)` | `f'/f` |
 | `sqrt(f)` | `f'/(2*sqrt(f))` |
+| `asinh(f)` | `f'/hypot1(f)` |
+| `hypot1(f)` | `f * f'/hypot1(f)` |
+
+`hypot1(f) = sqrt(f^2 + 1)` is a node evaluated with `std::hypot(f, 1)`, so
+`asinh'` stays finite where `f^2` overflows. `hypot1(f)` and `sqrt(f^2 + 1)`
+are two expressions for one value; neither is rewritten into the other. Only
+`pow(hypot1(f), 2k)` with an integer `k >= 1` folds, to `pow(1 + f^2, k)`;
+negative powers stay, because `pow(1 + f^2, -1)` underflows where
+`pow(hypot1(f), -2)` does not.
 
 ### Substitution (`scalar/visitors/scalar_substitution.h`)
 
