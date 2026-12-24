@@ -1656,6 +1656,18 @@ TEST(ParserGrammar, LeviCivitaAcceptsIntegerDivisionFold) {
   EXPECT_EQ(from_div.get().rank(), 2u);
 }
 
+TEST(ParserGrammar, VectorTimesVectorThrows) {
+  // The parser's `*` table has no (tensor, tensor) pair, so it refuses two
+  // vectors before the tensor operator* is reached.
+  symbol_table syms;
+  EXPECT_THROW(
+      {
+        [[maybe_unused]] auto e =
+            parse("a{rank=1, dim=3} * b{rank=1, dim=3}", syms);
+      },
+      type_mismatch_error);
+}
+
 TEST(ParserGrammar, PermuteIndicesFactoryBuildsPermutation) {
   // permute_indices(A{rank=2, dim=3}, [2, 1]) is the trans form.
   // Pass-1 review QA-4: hash-compare against trans(A) so the test
