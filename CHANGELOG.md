@@ -123,6 +123,7 @@ and from v0.1.0 onward the project adheres to [Semantic Versioning](https://semv
 
 ### Documentation
 
+- Documented (with every-order tests) the one form of an exact power that no exact number holds (#642): it stays one power node, and the powers of its base merge into it whatever builds them, so `pow(10,81/2)`, `pow(10,1/2)*pow(10,40)`, `pow(pow(10,81),1/2)` and `pow(pow(10,1/2),81)` are one form. A number in the product is not taken into the power yet (#737).
 - Documented (with lock-in tests) the deliberate non-IEEE behaviour of NaN under structural-identity comparison folding. Closes #143.
 - Documented (with lock-in tests) the real-then-imag total order used for complex numbers in `numeric_less`. Closes #144.
 - Audited visitor overload coverage in `scalar_differentiation`, `scalar_evaluator`, `tensor_differentiation`, `tensor_evaluator`, `tensor_printer`, `tensor_to_scalar_differentiation`, and `tensor_to_scalar_printer`. Closes #38, #42, #43, #44, #45, #76, #77, #39.
