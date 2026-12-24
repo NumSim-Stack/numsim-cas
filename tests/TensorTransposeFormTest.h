@@ -11,6 +11,8 @@
 #include <cstddef>
 #include <limits>
 #include <memory>
+#include <optional>
+#include <random>
 #include <ranges>
 #include <string>
 #include <tmech/tmech.h>
@@ -165,11 +167,23 @@ protected:
                           two * A - B,
                           A * B + C,
                           -(A + s * trans(B))};
-    // the evaluator has no inverse in dim 1
-    if constexpr (dim >= 2)
-      for (auto const &x : {inv(A), inv(A * B), inv(two * A) + B})
-        v.push_back(x);
+    for (auto const &x : inverses())
+      v.push_back(x);
     return v;
+  }
+
+  // Operands with an inverse. The evaluator has no inverse in dim 1, so there
+  // only the value and derivative checks leave them out.
+  std::vector<holder> inverses() const {
+    auto const two = make_scalar_constant(2);
+    return {inv(A), inv(A * B), inv(two * A) + B};
+  }
+
+  std::vector<holder> evaluable(std::vector<holder> xs) const {
+    if constexpr (dim == 1)
+      for (auto const &x : inverses())
+        std::erase(xs, x);
+    return xs;
   }
 
   // Products of three or more matrices and pow(A,n) for n >= 3: the normal
@@ -277,6 +291,105 @@ TYPED_TEST(TensorTransposeFormTest, SumsAndInversesHaveOneForm) {
   EXPECT_EQ(det(inv(trans(A))), det(inv(A)));
 }
 
+// Transposing a skew term flips its sign, which can flip the sign of the sum.
+TYPED_TEST(TensorTransposeFormTest, TransposeOfASumKeepsTheSignRule) {
+  auto const &[A, B, C, X] = std::tie(this->A, this->B, this->C, this->X);
+  auto const W = skew(B);
+  auto const V = skew(C);
+  EXPECT_EQ(trans(A + W), trans(A) - W);
+  EXPECT_EQ(trans(W - A), -(trans(A) + W));
+  auto const flipped = trans(A + W + V);
+  EXPECT_EQ(flipped, trans(A) - W - V);
+  EXPECT_TRUE(is_same<tensor_negative>(flipped)) << flipped;
+  EXPECT_EQ(trans(A - trans(A) + B), trans(A) - A + trans(B));
+  // the terms of a pair carry one sign; mixed signs are no transpose pair
+  using detail::transpose_parity;
+  EXPECT_EQ(transpose_parity(trans(A) + trans(B), A + B), false);
+  EXPECT_EQ(transpose_parity(-(trans(A) + trans(B)), A + B), true);
+  EXPECT_EQ(transpose_parity(trans(A) - trans(B), A + B), std::nullopt);
+  auto const mixed = (A + B) + (trans(A) - trans(B));
+  EXPECT_FALSE(is_symmetric(mixed)) << mixed;
+  EXPECT_FALSE(is_skew(mixed)) << mixed;
+}
+
+// trans(X) is the sum operator+ builds from the transposed terms of X in the
+// order of X, also where that folds a projector pair or marks a pair.
+TYPED_TEST(TensorTransposeFormTest, TransposeOfASumIsTheSumOfItsTerms) {
+  using holder = transpose_form_test::holder;
+  auto const &[A, B, C, X] = std::tie(this->A, this->B, this->C, this->X);
+  EXPECT_EQ(trans(sym(A) - skew(A)), A);
+  EXPECT_EQ(trans(skew(A) - sym(A)), -A);
+  auto const untagged = ((B + C) - trans(B)) - C;
+  EXPECT_TRUE(is_skew(trans(untagged))) << trans(untagged);
+
+  auto const two = make_scalar_constant(2);
+  auto const m3 = make_scalar_constant(-3);
+  auto const S = B + trans(B);
+  auto const W = B - trans(B);
+  std::vector<holder> const pool{A,
+                                 B,
+                                 C,
+                                 trans(A),
+                                 trans(B),
+                                 S,
+                                 W,
+                                 A * B,
+                                 W * A,
+                                 S * A,
+                                 trans(A) * B,
+                                 two * C,
+                                 this->s * trans(B),
+                                 sym(A),
+                                 skew(A),
+                                 dev(A),
+                                 vol(A),
+                                 sym(B),
+                                 skew(B),
+                                 A * W * trans(A),
+                                 inv(A),
+                                 inv(trans(B) * C)};
+  auto const modified = [&](holder const &t, std::size_t k) -> holder {
+    switch (k) {
+    case 0:
+      return t;
+    case 1:
+      return -t;
+    case 2:
+      return two * t;
+    case 3:
+      return m3 * t;
+    default:
+      return this->s * t;
+    }
+  };
+  std::mt19937 gen{750};
+  std::uniform_int_distribution<std::size_t> pick{0, pool.size() - 1};
+  std::uniform_int_distribution<std::size_t> modifier{0, 4};
+  std::uniform_int_distribution<std::size_t> count{2, 5};
+  std::size_t sums{0};
+  for (int i = 0; i < 1500; ++i) {
+    holder x = modified(pool[pick(gen)], modifier(gen));
+    for (auto n = count(gen); n > 1; --n)
+      x = x + modified(pool[pick(gen)], modifier(gen));
+    bool const negated = is_same<tensor_negative>(x);
+    holder const &sum = negated ? x.get<tensor_negative>().expr() : x;
+    if (!is_same<tensor_add>(sum))
+      continue;
+    ++sums;
+    holder fold;
+    for (auto const &t :
+         sum.get<tensor_add>().symbol_map() | std::views::values)
+      fold = fold.is_valid() ? fold + trans(t) : trans(t);
+    if (negated)
+      fold = -fold;
+    auto const t = trans(x);
+    EXPECT_EQ(t, fold) << x;
+    EXPECT_EQ(is_symmetric(t), is_symmetric(fold)) << x;
+    EXPECT_EQ(is_skew(t), is_skew(fold)) << x;
+  }
+  EXPECT_GT(sums, 1000u);
+}
+
 TYPED_TEST(TensorTransposeFormTest, InnerProductPullsOutFactors) {
   auto const &[A, B, C, X] = std::tie(this->A, this->B, this->C, this->X);
   auto const two = make_scalar_constant(2);
@@ -379,8 +492,8 @@ TYPED_TEST(TensorTransposeFormTest, ValuesAgreeEntryByEntry) {
   for (double special :
        {0.0, inf, -inf, std::numeric_limits<double>::quiet_NaN()}) {
     this->set_all(special);
-    for (auto const &x :
-         special == 0.0 ? this->all_operands() : this->operands())
+    for (auto const &x : this->evaluable(special == 0.0 ? this->all_operands()
+                                                        : this->operands()))
       EXPECT_TRUE(this->template same_value<2>(
           trans(x), transpose_form_test::raw_trans(x)))
           << x << " with entry " << special;
@@ -389,7 +502,7 @@ TYPED_TEST(TensorTransposeFormTest, ValuesAgreeEntryByEntry) {
 
 TYPED_TEST(TensorTransposeFormTest, DerivativesAgree) {
   auto const &[A, B, C, X] = std::tie(this->A, this->B, this->C, this->X);
-  for (auto const &x : this->all_operands()) {
+  for (auto const &x : this->evaluable(this->all_operands())) {
     auto const t = trans(x);
     auto const raw = transpose_form_test::raw_trans(x);
     for (auto const &wrt : {A, B})
