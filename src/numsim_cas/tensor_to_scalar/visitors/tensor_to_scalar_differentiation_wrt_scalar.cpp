@@ -1,13 +1,18 @@
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_differentiation_wrt_scalar.h>
 
+#include "tensor_to_scalar_hyperbolic_slope.h"
 #include <numeric>
 #include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/core/diff.h>
 #include <numsim_cas/core/operators.h>
+#include <numsim_cas/core/product_rule.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
+#include <numsim_cas/core/zero_base_power_rule.h>
 #include <numsim_cas/eigen_decomposition.h>
 #include <numsim_cas/scalar/scalar_diff.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/scalar/scalar_std.h>
+#include <numsim_cas/tensor/skew_classification.h>
 #include <numsim_cas/tensor/tensor_diff.h>
 #include <numsim_cas/tensor/tensor_functions.h>
 #include <numsim_cas/tensor/tensor_operators.h>
@@ -27,7 +32,7 @@ namespace {
 // derivative.
 inline expression_holder<tensor_to_scalar_expression>
 wrap_scalar(expression_holder<scalar_expression> s) {
-  return make_expression<tensor_to_scalar_scalar_wrapper>(std::move(s));
+  return domain_traits<tensor_to_scalar_expression>::from_scalar(std::move(s));
 }
 
 } // namespace
@@ -96,39 +101,17 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
 // Product rule: d(c * prod ai)/ds = c * sum_j (daj/ds * prod_{i!=j} ai)
 void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     tensor_to_scalar_mul const &visitable) {
-  auto const &factors = visitable.symbol_map();
-
-  t2s_holder_t sum;
-
-  for (auto it_out = factors.begin(); it_out != factors.end(); ++it_out) {
-    auto d_aj = diff(it_out->second, m_arg);
-    if (!d_aj.is_valid() || is_same<tensor_to_scalar_zero>(d_aj)) {
-      continue;
-    }
-
-    // Build prod_{i != j} ai
-    t2s_holder_t rest;
-    for (auto it_in = factors.begin(); it_in != factors.end(); ++it_in) {
-      if (it_in == it_out)
-        continue;
-      if (rest.is_valid()) {
-        rest = rest * it_in->second;
-      } else {
-        rest = it_in->second;
-      }
-    }
-
-    t2s_holder_t term = std::move(d_aj);
-    if (rest.is_valid()) {
-      term = term * std::move(rest);
-    }
-
-    if (sum.is_valid()) {
-      sum += term;
-    } else {
-      sum = std::move(term);
-    }
-  }
+  auto sum = detail::product_rule<domain_traits<tensor_to_scalar_expression>>(
+      visitable,
+      [this](t2s_holder_t const &factor) -> std::optional<t2s_holder_t> {
+        auto d_aj = diff(factor, m_arg);
+        if (!d_aj.is_valid() || is_same<tensor_to_scalar_zero>(d_aj))
+          return std::nullopt;
+        return d_aj;
+      },
+      [](t2s_holder_t rest, t2s_holder_t d_aj) {
+        return std::move(d_aj) * std::move(rest);
+      });
 
   // Apply outer coefficient if present.
   if (visitable.coeff().is_valid() && sum.is_valid()) {
@@ -141,6 +124,7 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
 // pow(g, h): general case d(g^h) = g^(h-1) * (h*dg + dh*log(g)*g).
 // When h is constant w.r.t. s (most common case), collapses to
 //   d(g^h) = h * g^(h-1) * dg.
+// A numeric zero base gives dh * 0^h / h, undefined at h <= 0 (no log(0)).
 void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     tensor_to_scalar_pow const &visitable) {
   auto const &g = visitable.expr_lhs();
@@ -161,6 +145,10 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     // Constant exponent: h * g^(h-1) * dg
     auto g_pow = pow(g, h - one);
     m_result = h * g_pow * std::move(dg);
+  } else if (dg_is_zero &&
+             detail::is_zero_number<domain_traits<tensor_to_scalar_expression>>(
+                 g)) {
+    m_result = detail::zero_base_power_derivative(g, h, std::move(dh));
   } else {
     // General: g^(h-1) * (h*dg + dh*log(g)*g)
     auto g_pow = pow(g, h - one);
@@ -209,6 +197,36 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
   auto two = wrap_scalar(make_expression<scalar_constant>(2));
   auto inv_2sqrt = pow(two * m_expr, -wrap_scalar(get_scalar_one()));
   m_result = std::move(dg) * inv_2sqrt;
+}
+
+template <typename Node>
+void tensor_to_scalar_differentiation_wrt_scalar::chain_rule(
+    Node const &visitable) {
+  auto dg = diff(visitable.expr(), m_arg);
+  if (!dg.is_valid() || is_same<tensor_to_scalar_zero>(dg)) {
+    return;
+  }
+  m_result = std::move(dg) * detail::slope(visitable);
+}
+
+void tensor_to_scalar_differentiation_wrt_scalar::operator()(
+    tensor_to_scalar_asinh const &visitable) {
+  chain_rule(visitable);
+}
+
+void tensor_to_scalar_differentiation_wrt_scalar::operator()(
+    tensor_to_scalar_hypot1 const &visitable) {
+  chain_rule(visitable);
+}
+
+void tensor_to_scalar_differentiation_wrt_scalar::operator()(
+    tensor_to_scalar_acosh const &visitable) {
+  chain_rule(visitable);
+}
+
+void tensor_to_scalar_differentiation_wrt_scalar::operator()(
+    tensor_to_scalar_atanh const &visitable) {
+  chain_rule(visitable);
 }
 
 // trace(A): d(trace(A))/ds = trace(dA/ds)
@@ -267,7 +285,12 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
   if (!dA.is_valid() || is_same<tensor_zero>(dA)) {
     return;
   }
-  auto invAT = inv(trans(visitable.expr()));
+  // det(A) is 0 for every admissible A when the operand of the inverse is
+  // provably singular, so the derivative is 0; inv would reject that operand
+  auto AT = trans(visitable.expr());
+  if (is_provably_singular(AT))
+    return;
+  auto invAT = inv(AT);
   auto contracted = dot_product(invAT, sequence{1, 2}, dA, sequence{1, 2});
   m_result = m_expr * std::move(contracted);
 }
@@ -366,7 +389,7 @@ expression_holder<tensor_to_scalar_expression>
 tag_invoke(detail::diff_fn, std::type_identity<tensor_to_scalar_expression>,
            std::type_identity<scalar_expression>,
            expression_holder<tensor_to_scalar_expression> const &expr,
-           expression_holder<scalar_expression> const &arg) {
+           differentiation_variable<scalar_expression> const &arg) {
   tensor_to_scalar_differentiation_wrt_scalar d(arg);
   return d.apply(expr);
 }

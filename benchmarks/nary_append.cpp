@@ -1,0 +1,164 @@
+// Cost of building and differentiating n-ary nodes: appending n bare, scaled
+// or negated symbols to a sum or a product, merging two sums of n terms, and
+// the derivative of a product of n symbols with respect to one of them.
+// Prints the median time, its coefficient of variation and the heap
+// allocations of one run.
+//
+//   nary_append [repeats] [n...]      default: 7 repeats, n = 10 100 1000
+//   NARY_APPEND_CASE=<case> runs that case alone.
+#include <numsim_cas/numsim_cas.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <new>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+std::atomic<std::size_t> g_allocations{0};
+// Keeps each result alive to the end of its run.
+volatile bool g_sink{false};
+} // namespace
+
+void *operator new(std::size_t size) {
+  g_allocations.fetch_add(1, std::memory_order_relaxed);
+  if (void *p = std::malloc(size ? size : 1))
+    return p;
+  throw std::bad_alloc{};
+}
+void operator delete(void *p) noexcept { std::free(p); }
+void operator delete(void *p, std::size_t) noexcept { std::free(p); }
+
+namespace {
+using namespace numsim::cas;
+using holder = expression_holder<scalar_expression>;
+
+std::vector<holder> symbols(std::size_t n, char const *name = "v") {
+  std::vector<holder> v;
+  v.reserve(n);
+  for (std::size_t i = 0; i < n; ++i)
+    v.push_back(make_expression<scalar>(name + std::to_string(i)));
+  return v;
+}
+
+// The sum of the terms, built child by child without simplification.
+holder sum_of(std::vector<holder> const &terms) {
+  auto s = make_expression<scalar_add>();
+  for (auto const &term : terms)
+    s.get<scalar_add>().push_back(term);
+  return s;
+}
+
+holder sum_append(std::vector<holder> const &v) {
+  auto s = v[0];
+  for (std::size_t i = 1; i < v.size(); ++i)
+    s += v[i];
+  return s;
+}
+
+holder sum_append_scaled(std::vector<holder> const &v, holder const &c) {
+  auto s = c * v[0];
+  for (std::size_t i = 1; i < v.size(); ++i)
+    s += c * v[i];
+  return s;
+}
+
+holder sum_append_negated(std::vector<holder> const &v) {
+  auto s = -v[0];
+  for (std::size_t i = 1; i < v.size(); ++i)
+    s += -v[i];
+  return s;
+}
+
+// Appending to a sum that is still held elsewhere copies it each time.
+holder sum_copy_append_scaled(std::vector<holder> const &v, holder const &c) {
+  auto s = c * v[0];
+  for (std::size_t i = 1; i < v.size(); ++i) {
+    auto const held{s};
+    s = held + c * v[i];
+  }
+  return s;
+}
+
+holder product_append(std::vector<holder> const &v) {
+  auto p = v[0];
+  for (std::size_t i = 1; i < v.size(); ++i)
+    p *= v[i];
+  return p;
+}
+
+struct result {
+  double median_ms;
+  double cv;
+  std::size_t allocations;
+};
+
+template <typename Run> result measure(int repeats, Run run) {
+  std::vector<double> ms;
+  std::size_t allocations{0};
+  for (int r = 0; r < repeats; ++r) {
+    auto const before = g_allocations.load();
+    auto const t0 = std::chrono::steady_clock::now();
+    run();
+    auto const t1 = std::chrono::steady_clock::now();
+    allocations = g_allocations.load() - before;
+    ms.push_back(std::chrono::duration<double, std::milli>(t1 - t0).count());
+  }
+  std::ranges::sort(ms);
+  double mean{0}, var{0};
+  for (auto t : ms)
+    mean += t / ms.size();
+  for (auto t : ms)
+    var += (t - mean) * (t - mean) / ms.size();
+  return {ms[ms.size() / 2], mean > 0 ? std::sqrt(var) / mean : 0.0,
+          allocations};
+}
+} // namespace
+
+int main(int argc, char **argv) {
+  int const repeats = argc > 1 ? std::atoi(argv[1]) : 7;
+  std::vector<std::size_t> sizes;
+  for (int i = 2; i < argc; ++i)
+    sizes.push_back(std::strtoul(argv[i], nullptr, 10));
+  if (sizes.empty())
+    sizes = {10, 100, 1000};
+  std::printf("%-22s %6s %12s %7s %12s\n", "case", "n", "median_ms", "cv",
+              "allocations");
+  for (auto n : sizes) {
+    auto const v = symbols(n);
+    auto const c = make_scalar_constant(2);
+    auto const product = product_append(v);
+    std::vector<holder> scaled;
+    for (auto const &term : v)
+      scaled.push_back(c * term);
+    auto const bare_sum = sum_of(v);
+    auto const unrelated_sum = sum_of(symbols(n, "w"));
+    auto const scaled_sum = sum_of(scaled);
+    char const *only = std::getenv("NARY_APPEND_CASE");
+    auto const run = [&](char const *name, auto &&once) {
+      if (only != nullptr && std::string_view{only} != name)
+        return;
+      auto const r = measure(repeats, once);
+      std::printf("%-22s %6zu %12.4f %7.3f %12zu\n", name, n, r.median_ms, r.cv,
+                  r.allocations);
+    };
+    run("sum_append", [&] { g_sink = sum_append(v).is_valid(); });
+    run("sum_append_scaled",
+        [&] { g_sink = sum_append_scaled(v, c).is_valid(); });
+    run("sum_append_negated",
+        [&] { g_sink = sum_append_negated(v).is_valid(); });
+    run("sum_copy_append_scaled",
+        [&] { g_sink = sum_copy_append_scaled(v, c).is_valid(); });
+    run("merge_unrelated",
+        [&] { g_sink = (bare_sum + unrelated_sum).is_valid(); });
+    run("merge_scaled_like",
+        [&] { g_sink = (bare_sum + scaled_sum).is_valid(); });
+    run("product_append", [&] { g_sink = product_append(v).is_valid(); });
+    run("diff_product", [&] { g_sink = diff(product, v[0]).is_valid(); });
+  }
+}

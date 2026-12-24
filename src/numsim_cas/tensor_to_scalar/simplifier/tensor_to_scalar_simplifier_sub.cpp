@@ -1,6 +1,7 @@
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/core/simplifier/simplifier_common.h>
 #include <numsim_cas/scalar/scalar_operators.h>
+#include <numsim_cas/tensor_to_scalar/simplifier/tensor_to_scalar_simplifier_add.h>
 #include <numsim_cas/tensor_to_scalar/simplifier/tensor_to_scalar_simplifier_sub.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_scalar_wrapper.h>
@@ -53,9 +54,9 @@ n_ary_sub::dispatch(tensor_to_scalar_scalar_wrapper const &rhs) {
     auto &existing_w = wrappers[0].get<tensor_to_scalar_scalar_wrapper>();
     auto &rhs_w = m_rhs.get<tensor_to_scalar_scalar_wrapper>();
     auto merged = existing_w.expr() - rhs_w.expr();
-    add.symbol_map().erase(wrappers[0]);
-    auto wrapper =
-        make_expression<tensor_to_scalar_scalar_wrapper>(std::move(merged));
+    add.erase_term(wrappers[0]);
+    auto wrapper = domain_traits<tensor_to_scalar_expression>::from_scalar(
+        std::move(merged));
     auto val = Traits::try_numeric(wrapper);
     if (!val) {
       add.push_back(std::move(wrapper));
@@ -66,7 +67,7 @@ n_ary_sub::dispatch(tensor_to_scalar_scalar_wrapper const &rhs) {
         auto new_coeff = add.coeff() + wrapper;
         auto cval = Traits::try_numeric(new_coeff);
         if (cval && *cval == scalar_number{0}) {
-          add.coeff().free();
+          add.set_coeff({});
         } else {
           add.set_coeff(std::move(new_coeff));
         }
@@ -96,12 +97,21 @@ constant_sub::dispatch(tensor_to_scalar_scalar_wrapper const &rhs) {
   auto &lhs_w = m_lhs.get<tensor_to_scalar_scalar_wrapper>();
   auto &rhs_w = m_rhs.get<tensor_to_scalar_scalar_wrapper>();
   auto result = lhs_w.expr() - rhs_w.expr();
-  auto wrapper =
-      make_expression<tensor_to_scalar_scalar_wrapper>(std::move(result));
+  auto wrapper = domain_traits<tensor_to_scalar_expression>::from_scalar(
+      std::move(result));
   auto val = Traits::try_numeric(wrapper);
   if (val && *val == scalar_number{0})
     return Traits::zero();
   return wrapper;
+}
+
+constant_sub::expr_holder_t
+constant_sub::dispatch(tensor_to_scalar_one const &rhs) {
+  using Traits = domain_traits<tensor_to_scalar_expression>;
+  if (Traits::try_numeric(m_lhs))
+    return algo::dispatch(rhs);
+  auto &lhs_w = m_lhs.get<tensor_to_scalar_scalar_wrapper>();
+  return Traits::from_scalar(lhs_w.expr() - get_scalar_one());
 }
 
 sub_base::sub_base(expr_holder_t lhs, expr_holder_t rhs)
@@ -143,6 +153,17 @@ sub_base::expr_holder_t sub_base::dispatch(tensor_to_scalar_mul const &) {
   auto &_rhs{m_rhs.template get<tensor_to_scalar_visitable_t>()};
   n_ary_mul_sub visitor(std::move(m_lhs), std::move(m_rhs));
   return _rhs.accept(visitor);
+}
+
+expression_holder<tensor_to_scalar_expression>
+subtract(expression_holder<tensor_to_scalar_expression> lhs,
+         expression_holder<tensor_to_scalar_expression> rhs) {
+  using traits = domain_traits<tensor_to_scalar_expression>;
+  if (auto folded = detail::fold_numbers_sub<traits>(lhs, rhs))
+    return std::move(*folded);
+  auto &_lhs{lhs.template get<tensor_to_scalar_visitable_t>()};
+  sub_base visitor(std::move(lhs), std::move(rhs));
+  return sum_normal_form(_lhs.accept(visitor));
 }
 
 } // namespace simplifier

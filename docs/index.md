@@ -91,6 +91,8 @@ auto dd = diff(d, X);    // det(X) * inv(trans(X))
 | [Scalar Domain](scalar.md) | 21 node types, operators, simplifiers, visitors, evaluation |
 | [Tensor Domain](tensor.md) | 19 node types, index/sequence system, tensor functions, visitors |
 | [Tensor-to-Scalar Domain](tensor-to-scalar.md) | 13 node types, trace/det/norm functions, simplifiers |
+| [Definedness of rewrites](definedness.md) | Which facts a rewrite needs so that it does not add points to the domain |
+| [Public API](public-api.md) | Generated list of nodes, facts, parser functions, entry points and errors; machine-readable in `public_api.json` |
 | [Cross-Domain Interactions](cross-domain.md) | Cross-domain nodes, expression lifecycle, build system |
 | [Differentiation](differentiation.md) | Symbolic differentiation rules with mathematical notation |
 | [String Parser](parser.md) | PEGTL-based parser: grammar, type system, error catalogue, build flag |

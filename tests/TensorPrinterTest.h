@@ -167,6 +167,51 @@ TEST(TensorPrinterAudit, TensorToScalarWithTensorMul) {
   EXPECT_NE(s.find("*"), std::string::npos) << "got: " << s;
 }
 
+TEST(TensorPrinter, NegativeExponentPrintsAsWrittenInsideProducts) {
+  auto C = make_expression<tensor>("C", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto x = make_expression<scalar>("x");
+  EXPECT_EQ(print(B * pow(C, -1)), "B*pow(C,-1)");
+  EXPECT_EQ(print(2 * pow(C, -1)), "2*pow(C,-1)");
+  EXPECT_EQ(print((1 + x) * pow(C, -1)), "(1+x)*pow(C,-1)");
+  EXPECT_EQ(print(B * pow(C, -3)), "B*pow(C,-3)");
+}
+
+TEST(TensorPrinter, PowExponentIsPrintedWithoutOuterPrecedence) {
+  auto C = make_expression<tensor>("C", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto x = make_expression<scalar>("x");
+  EXPECT_EQ(print(B * pow(C, -x)), "B*pow(C,-x)");
+  EXPECT_EQ(print(B * pow(C, x + 1)), "B*pow(C,1+x)");
+  EXPECT_EQ(print(B * pow(C, -2 * x)), "B*pow(C,-2*x)");
+}
+
+TEST(TensorPrinter, FunctionArgumentsAreNotParenthesisedByTheParent) {
+  auto C = make_expression<tensor>("C", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  EXPECT_EQ(print(C * trans(B + C)), "C*trans(B+C)");
+  EXPECT_EQ(print(2 * trans(B + C)), "2*trans(B+C)");
+  EXPECT_EQ(print(C * permute_indices(B + C, sequence{1, 2})),
+            "C*permute_indices(B+C, {1, 2})");
+}
+
+TEST(TensorPrinter, TensorToScalarSumFactorIsBracketed) {
+  auto C = make_expression<tensor>("C", 3, 2);
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto I = make_expression<identity_tensor>(3, std::size_t{2});
+  auto x = make_expression<scalar>("x");
+  auto lambda = make_expression<scalar>("lambda");
+  EXPECT_EQ(print(diff(lambda / 2 * pow(trace((C - I) / 2), 2), C)),
+            "-(1/4)*lambda*(3-tr(C))*I");
+  EXPECT_EQ(print((x + trace(A)) * (A + B)), "(x+tr(A))*(A+B)");
+  EXPECT_EQ(print((trace(A) - 3) * (A * B)), "(-3+tr(A))*A*B");
+  EXPECT_EQ(print(-(trace(A) + det(A)) * A), "-(tr(A)+det(A))*A");
+  // a product or a negation needs no brackets
+  EXPECT_EQ(print(trace(A) * det(A) * A), "tr(A)*det(A)*A");
+  EXPECT_EQ(print(-trace(A) * A), "-tr(A)*A");
+}
+
 } // namespace numsim::cas
 
 #endif // TENSORPRINTERTEST_H

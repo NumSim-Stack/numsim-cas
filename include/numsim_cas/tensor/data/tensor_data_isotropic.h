@@ -1,16 +1,15 @@
 #ifndef NUMSIM_CAS_TENSOR_DATA_ISOTROPIC_H
 #define NUMSIM_CAS_TENSOR_DATA_ISOTROPIC_H
 
-#include <algorithm>
-#include <array>
-#include <cmath>
 #include <cstddef>
-#include <limits>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "spectral_decomposition_cache.h"
 #include "tensor_data.h"
 #include <numsim_cas/core/cas_error.h>
+#include <numsim_cas/core/piecewise_kernel.h>
 #include <numsim_cas/numsim_cas_type_traits.h>
 #include <numsim_cas/tensor/isotropic_kind.h>
 
@@ -18,77 +17,52 @@ namespace numsim::cas {
 
 namespace iso_detail {
 
-template <typename V> V apply_f(isotropic_kind k, V x) {
-  switch (k) {
-  case isotropic_kind::log:
-    return std::log(x);
-  case isotropic_kind::exp:
-    return std::exp(x);
-  case isotropic_kind::sqrt:
-    return std::sqrt(x);
+// Keep the symbolic enum independent of the numerical library's API. Dispatch
+// to the established scalar functors rather than duplicating their derivatives.
+template <typename Function>
+decltype(auto) with_numerical_function(isotropic_kind kind, Function &&apply) {
+  try {
+    switch (kind) {
+    case isotropic_kind::log:
+      return std::forward<Function>(apply)(tmech::isotropic_log{});
+    case isotropic_kind::exp:
+      return std::forward<Function>(apply)(tmech::isotropic_exp{});
+    case isotropic_kind::sqrt:
+      return std::forward<Function>(apply)(tmech::isotropic_sqrt{});
+    }
+  } catch (std::invalid_argument const &error) {
+    throw evaluation_error(error.what());
   }
-  return V{};
+  throw evaluation_error("unknown isotropic function");
 }
 
-// The n-th derivative f^{(n)}(x). Used by the confluent divided difference
-// for a repeated point.
-template <typename V> V apply_fderiv(isotropic_kind k, V x, std::size_t n) {
-  switch (k) {
-  case isotropic_kind::exp:
-    return std::exp(x); // all orders
-  case isotropic_kind::log: {
-    if (n == 0)
-      return std::log(x);
-    // f^{(n)} = (-1)^{n-1} (n-1)! / x^n
-    V fact{1};
-    for (std::size_t j = 2; j < n; ++j)
-      fact *= static_cast<V>(j);
-    const V sign = ((n - 1) % 2 == 0) ? V{1} : V{-1};
-    return sign * fact / std::pow(x, static_cast<V>(n));
-  }
-  case isotropic_kind::sqrt: {
-    if (n == 0)
-      return std::sqrt(x);
-    // f^{(n)} = (1/2)(1/2-1)...(1/2-n+1) x^{1/2-n}
-    V coef{1};
-    for (std::size_t j = 0; j < n; ++j)
-      coef *= (V{0.5} - static_cast<V>(j));
-    return coef * std::pow(x, V{0.5} - static_cast<V>(n));
-  }
-  }
-  return V{};
+template <typename V> V apply_f(isotropic_kind kind, V x) {
+  return with_numerical_function(kind, [&](auto function) {
+    return tmech::isotropic_scalar_derivative(function, x, 0);
+  });
 }
 
-// Confluent (Hermite) divided difference [f; p_lo, ..., p_hi] over the
-// ascending-sorted points p. A span whose endpoints are equal (within a
-// relative band — hence every point between them is too) collapses to the
-// derivative form f^{(hi-lo)}(p_lo)/(hi-lo)!, so coincident eigenvalues give
-// the analytic limit instead of 0/0.
 template <typename V>
-V dd_range(isotropic_kind k, V const *p, std::size_t lo, std::size_t hi,
-           V rel) {
-  const V span = p[hi] - p[lo];
-  const V scale = std::max(std::abs(p[lo]), std::abs(p[hi]));
-  if (span == V{0} || std::abs(span) <= rel * scale) {
-    V fact{1};
-    for (std::size_t j = 2; j <= hi - lo; ++j)
-      fact *= static_cast<V>(j);
-    return apply_fderiv(k, p[lo], hi - lo) / fact;
-  }
-  return (dd_range(k, p, lo + 1, hi, rel) - dd_range(k, p, lo, hi - 1, rel)) /
-         span;
+V apply_fderiv(isotropic_kind kind, V x, std::size_t order) {
+  return with_numerical_function(kind, [&](auto function) {
+    return tmech::isotropic_scalar_derivative(function, x, order);
+  });
 }
 
-template <typename V> V confluent_dd(isotropic_kind k, std::vector<V> points) {
-  std::sort(points.begin(), points.end());
-  const V rel = std::sqrt(std::numeric_limits<V>::epsilon());
-  return dd_range(k, points.data(), std::size_t{0}, points.size() - 1, rel);
+template <typename V>
+V confluent_dd(isotropic_kind kind, std::vector<V> points) {
+  if (points.empty())
+    throw evaluation_error("a divided difference needs at least one point");
+  return with_numerical_function(kind, [&](auto function) {
+    return tmech::confluent_divided_difference(function, std::move(points));
+  });
 }
 
 } // namespace iso_detail
 
 // f(A) = Σ_i f(λ_i) E_i for a symmetric rank-2 tensor (#227). Basis-invariant,
-// so robust at coincident eigenvalues.
+// so robust at coincident eigenvalues. evaluate(dim, rank) returns false where
+// an eigenvalue is outside the domain of f (f(λ) is NaN, λ is not).
 template <typename ValueType>
 class tensor_data_isotropic_value_wrapper final
     : public tensor_data_eval_up_unary<
@@ -99,26 +73,30 @@ public:
                                       isotropic_kind kind)
       : m_result(result), m_input(input), m_kind(kind) {}
 
-  template <std::size_t Dim, std::size_t Rank> void evaluate_imp() {
+  template <std::size_t Dim, std::size_t Rank> bool evaluate_imp() {
     if constexpr (Rank == 2 && (Dim == 2 || Dim == 3)) {
       using Tensor = tensor_data<ValueType, Dim, Rank>;
       auto const &in = static_cast<const Tensor &>(m_input).data();
       auto const &d = spectral::cached_decompose<ValueType, Dim>(in);
       tmech::tensor<ValueType, Dim, 2> out;
-      for (std::size_t i = 0; i < Dim; ++i)
-        out += iso_detail::apply_f(m_kind, d.eigenvalues[i]) *
-               tmech::otimes(d.eigenvectors[i], d.eigenvectors[i]);
+      for (std::size_t i = 0; i < Dim; ++i) {
+        const ValueType value = iso_detail::apply_f(m_kind, d.eigenvalues[i]);
+        if (piecewise_kernel<ValueType>::is_domain_error(value,
+                                                         d.eigenvalues[i]))
+          return false;
+        out += value * tmech::otimes(d.eigenvectors[i], d.eigenvectors[i]);
+      }
       static_cast<Tensor &>(m_result).data() = out;
+      return true;
     } else {
       throw evaluation_error(
           "tensor_data_isotropic_value_wrapper: requires rank-2 dim 2/3");
     }
   }
 
-  void mismatch(std::size_t dim, std::size_t rank) {
-    if (dim > this->MaxDim_ || dim == 0 || rank > this->MaxRank_ || rank == 0)
-      throw evaluation_error(
-          "tensor_data_isotropic_value_wrapper: bad dim/rank");
+  bool mismatch([[maybe_unused]] std::size_t dim,
+                [[maybe_unused]] std::size_t rank) {
+    throw evaluation_error("tensor_data_isotropic_value_wrapper: bad dim/rank");
   }
 
 private:

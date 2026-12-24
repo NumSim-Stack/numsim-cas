@@ -1,6 +1,7 @@
 #ifndef NUMSIM_CAS_TENSOR_FUNCTIONS_H
 #define NUMSIM_CAS_TENSOR_FUNCTIONS_H
 
+#include <array>
 #include <cstdlib>
 #include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/tensor/data/tensor_data_make_imp.h>
@@ -8,13 +9,16 @@
 #include <numsim_cas/tensor/projection_tensor.h>
 #include <numsim_cas/tensor/projector_algebra.h>
 #include <numsim_cas/tensor/sequence.h>
+#include <numsim_cas/tensor/simplifier/tensor_function_rules.h>
 #include <numsim_cas/tensor/skew_classification.h>
 #include <numsim_cas/tensor/tensor_assume.h>
+#include <numsim_cas/tensor/tensor_domain_traits.h>
 #include <numsim_cas/tensor/tensor_expression.h>
 #include <numsim_cas/tensor/tensor_shape_validation.h>
 #include <numsim_cas/tensor/tensor_zero.h>
 #include <numsim_cas/tensor/visitors/tensor_printer.h>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace numsim::cas {
@@ -24,199 +28,147 @@ constexpr inline auto make_tensor_data(std::size_t dim, std::size_t rank) {
   return make_tensor_data_imp<T>().evaluate(dim, rank);
 }
 
-template <tensor_expr_holder Expr>
-[[nodiscard]] inline expression_holder<tensor_expression> dev(Expr &&expr) {
-  // Rank gate: deviatoric projection is defined for rank-2 tensors only.
-  // Reject other ranks at construction so silently-invalid expressions
-  // can't reach the evaluator. Closes #53.
+// The four projections of a rank-2 tensor differ only in their kind, their
+// projector and what they make of the identity.
+struct dev_projection {
+  static constexpr char const *name = "dev";
+  static constexpr ProjKind kind = ProjKind::Dev;
+  static constexpr bool keeps_identity = false;
+  static auto projector(std::size_t d) { return P_devi(d); }
+};
+struct sym_projection {
+  static constexpr char const *name = "sym";
+  static constexpr ProjKind kind = ProjKind::Sym;
+  static constexpr bool keeps_identity = true;
+  static auto projector(std::size_t d) { return P_sym(d); }
+};
+struct vol_projection {
+  static constexpr char const *name = "vol";
+  static constexpr ProjKind kind = ProjKind::Vol;
+  static constexpr bool keeps_identity = true;
+  static auto projector(std::size_t d) { return P_vol(d); }
+};
+struct skew_projection {
+  static constexpr char const *name = "skew";
+  static constexpr ProjKind kind = ProjKind::Skew;
+  static constexpr bool keeps_identity = false;
+  static auto projector(std::size_t d) { return P_skew(d); }
+};
+
+template <typename Projection, tensor_expr_holder Expr>
+[[nodiscard]] expression_holder<tensor_expression>
+projector_function(Expr &&expr) {
+  auto const zero = [&expr](std::size_t dim) {
+    return make_expression<tensor_zero>(dim, expr.get().rank());
+  };
+  // Defined for rank-2 tensors only; rejected here so that an invalid
+  // expression cannot reach the evaluator.
   if (expr.get().rank() != 2)
     throw invalid_expression_error(
-        "dev: only rank-2 tensors are supported (got rank " +
+        std::string(Projection::name) +
+        ": only rank-2 tensors are supported (got rank " +
         std::to_string(expr.get().rank()) + ")");
-  if (is_same<identity_tensor>(expr) && expr.get().rank() == 2)
-    return make_expression<tensor_zero>(expr.get().dim(), expr.get().rank());
+  if (is_same<identity_tensor>(expr))
+    return Projection::keeps_identity ? expr : zero(expr.get().dim());
   if (auto const &sp = expr.get().space()) {
-    if (auto rule = contraction_rule(ProjKind::Dev, classify_space(*sp))) {
+    if (auto rule = contraction_rule(Projection::kind, classify_space(*sp))) {
       if (*rule == ContractionRule::Idempotent ||
           *rule == ContractionRule::RhsSubspace)
         return expr;
       if (*rule == ContractionRule::Zero)
-        return make_expression<tensor_zero>(expr.get().dim(),
-                                            expr.get().rank());
-      // LhsSubspace: projector is stricter — proceed to normal projection
+        return zero(expr.get().dim());
+      // LhsSubspace: the projector is stricter, so it is applied below.
     }
   }
-  if (auto simp = try_simplify_projector_contraction(ProjKind::Dev, expr)) {
+  if (auto simp = try_simplify_projector_contraction(Projection::kind, expr)) {
     if (simp->rule == ContractionRule::Zero)
-      return make_expression<tensor_zero>(simp->dim, expr.get().rank());
+      return zero(simp->dim);
     return apply_projection(simp->result_kind, simp->argument);
   }
   if (is_same<tensor_scalar_mul>(expr)) {
     auto const &sm = expr.template get<tensor_scalar_mul>();
-    return sm.expr_lhs() * dev(sm.expr_rhs());
+    return sm.expr_lhs() * projector_function<Projection>(sm.expr_rhs());
   }
   if (is_same<tensor_negative>(expr)) {
     auto const &neg = expr.template get<tensor_negative>();
-    return -dev(neg.expr());
+    return -projector_function<Projection>(neg.expr());
   }
   if (is_same<tensor_zero>(expr))
-    return make_expression<tensor_zero>(expr.get().dim(), expr.get().rank());
+    return zero(expr.get().dim());
   auto d = expr.get().dim();
-  auto result = inner_product(P_devi(d), sequence{3, 4},
+  auto result = inner_product(Projection::projector(d), sequence{3, 4},
                               std::forward<Expr>(expr), sequence{1, 2});
-  result.data()->set_space(space_for_kind(ProjKind::Dev));
+  result.data()->set_space(space_for_kind(Projection::kind));
   return result;
+}
+
+template <tensor_expr_holder Expr>
+[[nodiscard]] inline expression_holder<tensor_expression> dev(Expr &&expr) {
+  return projector_function<dev_projection>(std::forward<Expr>(expr));
 }
 
 template <tensor_expr_holder Expr>
 [[nodiscard]] inline expression_holder<tensor_expression> sym(Expr &&expr) {
-  if (expr.get().rank() != 2)
-    throw invalid_expression_error(
-        "sym: only rank-2 tensors are supported (got rank " +
-        std::to_string(expr.get().rank()) + ")");
-  if (is_same<identity_tensor>(expr) && expr.get().rank() == 2)
-    return expr;
-  if (auto const &sp = expr.get().space()) {
-    if (auto rule = contraction_rule(ProjKind::Sym, classify_space(*sp))) {
-      if (*rule == ContractionRule::Idempotent ||
-          *rule == ContractionRule::RhsSubspace)
-        return expr;
-      if (*rule == ContractionRule::Zero)
-        return make_expression<tensor_zero>(expr.get().dim(),
-                                            expr.get().rank());
-    }
-  }
-  if (auto simp = try_simplify_projector_contraction(ProjKind::Sym, expr)) {
-    if (simp->rule == ContractionRule::Zero)
-      return make_expression<tensor_zero>(simp->dim, expr.get().rank());
-    return apply_projection(simp->result_kind, simp->argument);
-  }
-  if (is_same<tensor_scalar_mul>(expr)) {
-    auto const &sm = expr.template get<tensor_scalar_mul>();
-    return sm.expr_lhs() * sym(sm.expr_rhs());
-  }
-  if (is_same<tensor_negative>(expr)) {
-    auto const &neg = expr.template get<tensor_negative>();
-    return -sym(neg.expr());
-  }
-  if (is_same<tensor_zero>(expr))
-    return make_expression<tensor_zero>(expr.get().dim(), expr.get().rank());
-  auto d = expr.get().dim();
-  auto result = inner_product(P_sym(d), sequence{3, 4},
-                              std::forward<Expr>(expr), sequence{1, 2});
-  result.data()->set_space(space_for_kind(ProjKind::Sym));
-  return result;
+  return projector_function<sym_projection>(std::forward<Expr>(expr));
 }
 
 template <tensor_expr_holder Expr>
 [[nodiscard]] inline expression_holder<tensor_expression> vol(Expr &&expr) {
-  if (expr.get().rank() != 2)
-    throw invalid_expression_error(
-        "vol: only rank-2 tensors are supported (got rank " +
-        std::to_string(expr.get().rank()) + ")");
-  if (is_same<identity_tensor>(expr) && expr.get().rank() == 2)
-    return expr;
-  if (auto const &sp = expr.get().space()) {
-    if (auto rule = contraction_rule(ProjKind::Vol, classify_space(*sp))) {
-      if (*rule == ContractionRule::Idempotent ||
-          *rule == ContractionRule::RhsSubspace)
-        return expr;
-      if (*rule == ContractionRule::Zero)
-        return make_expression<tensor_zero>(expr.get().dim(),
-                                            expr.get().rank());
-    }
-  }
-  if (auto simp = try_simplify_projector_contraction(ProjKind::Vol, expr)) {
-    if (simp->rule == ContractionRule::Zero)
-      return make_expression<tensor_zero>(simp->dim, expr.get().rank());
-    return apply_projection(simp->result_kind, simp->argument);
-  }
-  if (is_same<tensor_scalar_mul>(expr)) {
-    auto const &sm = expr.template get<tensor_scalar_mul>();
-    return sm.expr_lhs() * vol(sm.expr_rhs());
-  }
-  if (is_same<tensor_negative>(expr)) {
-    auto const &neg = expr.template get<tensor_negative>();
-    return -vol(neg.expr());
-  }
-  if (is_same<tensor_zero>(expr))
-    return make_expression<tensor_zero>(expr.get().dim(), expr.get().rank());
-  auto d = expr.get().dim();
-  auto result = inner_product(P_vol(d), sequence{3, 4},
-                              std::forward<Expr>(expr), sequence{1, 2});
-  result.data()->set_space(space_for_kind(ProjKind::Vol));
-  return result;
+  return projector_function<vol_projection>(std::forward<Expr>(expr));
 }
 
 template <tensor_expr_holder Expr>
 [[nodiscard]] inline expression_holder<tensor_expression> skew(Expr &&expr) {
-  if (expr.get().rank() != 2)
-    throw invalid_expression_error(
-        "skew: only rank-2 tensors are supported (got rank " +
-        std::to_string(expr.get().rank()) + ")");
-  if (is_same<identity_tensor>(expr) && expr.get().rank() == 2)
-    return make_expression<tensor_zero>(expr.get().dim(), expr.get().rank());
-  if (auto const &sp = expr.get().space()) {
-    if (auto rule = contraction_rule(ProjKind::Skew, classify_space(*sp))) {
-      if (*rule == ContractionRule::Idempotent ||
-          *rule == ContractionRule::RhsSubspace)
-        return expr;
-      if (*rule == ContractionRule::Zero)
-        return make_expression<tensor_zero>(expr.get().dim(),
-                                            expr.get().rank());
-    }
-  }
-  if (auto simp = try_simplify_projector_contraction(ProjKind::Skew, expr)) {
-    if (simp->rule == ContractionRule::Zero)
-      return make_expression<tensor_zero>(simp->dim, expr.get().rank());
-    return apply_projection(simp->result_kind, simp->argument);
-  }
-  if (is_same<tensor_scalar_mul>(expr)) {
-    auto const &sm = expr.template get<tensor_scalar_mul>();
-    return sm.expr_lhs() * skew(sm.expr_rhs());
-  }
-  if (is_same<tensor_negative>(expr)) {
-    auto const &neg = expr.template get<tensor_negative>();
-    return -skew(neg.expr());
-  }
-  if (is_same<tensor_zero>(expr))
-    return make_expression<tensor_zero>(expr.get().dim(), expr.get().rank());
-  auto d = expr.get().dim();
-  auto result = inner_product(P_skew(d), sequence{3, 4},
-                              std::forward<Expr>(expr), sequence{1, 2});
-  result.data()->set_space(space_for_kind(ProjKind::Skew));
-  return result;
+  return projector_function<skew_projection>(std::forward<Expr>(expr));
 }
 
 namespace detail_ip {
+/// Contraction with the identity (or a permutation of it) over at most one
+/// slot of each Kronecker pair: the other operand with its contracted slots
+/// renamed, times an outer identity for the untouched pairs.
+std::optional<expression_holder<tensor_expression>>
+try_contract_identity(expression_holder<tensor_expression> const &lhs,
+                      sequence const &lhs_indices,
+                      expression_holder<tensor_expression> const &rhs,
+                      sequence const &rhs_indices);
+
 /// If RHS is a rank-2 projector and both index sets are {1,2},
 /// normalize X:{1,2} P:{1,2} → sym/dev/vol/skew(X).
-template <tensor_expr_holder ExprLHS, tensor_expr_holder ExprRHS>
+std::optional<expression_holder<tensor_expression>>
+try_normalize_reversed_projector(
+    expression_holder<tensor_expression> const &lhs,
+    sequence const &lhs_indices,
+    expression_holder<tensor_expression> const &rhs,
+    sequence const &rhs_indices);
+
+/// A single-index contraction of two rank-2 tensors as the matrix product
+/// A*B, with an operand transposed where its other slot is contracted:
+/// inner(A,{1},B,{2}) → trans(A)*trans(B).
+std::optional<expression_holder<tensor_expression>>
+try_matrix_product(expression_holder<tensor_expression> const &lhs,
+                   sequence const &lhs_indices,
+                   expression_holder<tensor_expression> const &rhs,
+                   sequence const &rhs_indices);
+
+using contraction_form = std::optional<expression_holder<tensor_expression>> (
+        *)(expression_holder<tensor_expression> const &, sequence const &,
+           expression_holder<tensor_expression> const &, sequence const &);
+
+/// The construction-time forms of a contraction, tried in order; the first
+/// that applies is the result. A new form is one more entry.
+inline constexpr auto contraction_forms = std::to_array<contraction_form>(
+    {&try_contract_identity, &try_normalize_reversed_projector,
+     &try_matrix_product});
+
 inline std::optional<expression_holder<tensor_expression>>
-try_normalize_reversed_projector(ExprLHS &&lhs, sequence const &lhs_indices,
-                                 ExprRHS &&rhs, sequence const &rhs_indices) {
-  if (!is_same<tensor_projector>(rhs))
-    return std::nullopt;
-  if (lhs.get().rank() != 2)
-    return std::nullopt;
-  auto const &proj = rhs.template get<tensor_projector>();
-  if (proj.acts_on_rank() != 2)
-    return std::nullopt;
-  if (lhs_indices != sequence{1, 2} || rhs_indices != sequence{1, 2})
-    return std::nullopt;
-  auto kind = classify(proj);
-  switch (kind) {
-  case ProjKind::Sym:
-    return sym(std::forward<ExprLHS>(lhs));
-  case ProjKind::Skew:
-    return skew(std::forward<ExprLHS>(lhs));
-  case ProjKind::Vol:
-    return vol(std::forward<ExprLHS>(lhs));
-  case ProjKind::Dev:
-    return dev(std::forward<ExprLHS>(lhs));
-  default:
-    return std::nullopt;
-  }
+apply_contraction_forms(expression_holder<tensor_expression> const &lhs,
+                        sequence const &lhs_indices,
+                        expression_holder<tensor_expression> const &rhs,
+                        sequence const &rhs_indices) {
+  for (auto const form : contraction_forms)
+    if (auto r = form(lhs, lhs_indices, rhs, rhs_indices))
+      return r;
+  return std::nullopt;
 }
 } // namespace detail_ip
 
@@ -231,9 +183,9 @@ template <tensor_expr_holder ExprLHS, tensor_expr_holder ExprRHS>
     return make_expression<tensor_zero>(lhs.get().dim(), rank);
   }
 
-  if (auto norm = detail_ip::try_normalize_reversed_projector(lhs, lhs_indices,
-                                                              rhs, rhs_indices))
-    return std::move(*norm);
+  if (auto r = detail_ip::apply_contraction_forms(lhs, lhs_indices, rhs,
+                                                  rhs_indices))
+    return std::move(*r);
   return make_expression<inner_product_wrapper>(
       std::forward<ExprLHS>(lhs), std::move(lhs_indices),
       std::forward<ExprRHS>(rhs), std::move(rhs_indices));
@@ -252,9 +204,9 @@ inner_product(ExprLHS &&lhs, sequence const &lhs_indices, ExprRHS &&rhs,
     return make_expression<tensor_zero>(lhs.get().dim(), rank);
   }
 
-  if (auto norm = detail_ip::try_normalize_reversed_projector(lhs, lhs_indices,
-                                                              rhs, rhs_indices))
-    return std::move(*norm);
+  if (auto r = detail_ip::apply_contraction_forms(lhs, lhs_indices, rhs,
+                                                  rhs_indices))
+    return std::move(*r);
   return make_expression<inner_product_wrapper>(
       std::forward<ExprLHS>(lhs), lhs_indices, std::forward<ExprRHS>(rhs),
       rhs_indices);
@@ -312,6 +264,21 @@ template <tensor_expr_holder ExprLHS, tensor_expr_holder ExprRHS>
       std::forward<ExprRHS>(rhs), std::move(sequence{2, 3}));
 }
 
+namespace detail {
+inline bool is_identity_permutation(sequence const &p) noexcept {
+  for (std::size_t i = 0; i < p.size(); ++i)
+    if (p[i] != i)
+      return false;
+  return true;
+}
+
+/// trans(X) in normal form when X carries a sign, a scalar or t2s factor, or
+/// is a product or power of matrices: the factors move out, trans(A*B) =
+/// trans(B)*trans(A), trans(pow(A,n)) = pow(trans(A),n). nullopt otherwise.
+std::optional<expression_holder<tensor_expression>>
+try_transpose_form(expression_holder<tensor_expression> const &expr);
+} // namespace detail
+
 template <tensor_expr_holder Expr>
 [[nodiscard]] constexpr inline auto permute_indices(Expr &&expr,
                                                     sequence &&indices) {
@@ -359,6 +326,8 @@ template <tensor_expr_holder Expr>
     for (std::size_t i{0}; i < t_indices.size(); ++i) {
       new_order[i] = indices[t_indices[i]];
     }
+    if (detail::is_identity_permutation(new_order))
+      return tensor.expr();
     return make_expression<permute_indices_wrapper>(tensor.expr(),
                                                     std::move(new_order));
   }
@@ -393,7 +362,8 @@ template <tensor_expr_holder Expr>
                   tensor.expr_rhs(), std::move(indices_new_rhs));
   }
 
-  // outer_product_wrapper
+  if (rank == 2 && indices == sequence{2, 1})
+    return trans(std::forward<Expr>(expr));
   return make_expression<permute_indices_wrapper>(std::forward<Expr>(expr),
                                                   std::move(indices));
 }
@@ -421,7 +391,8 @@ template <tensor_expr_holder Expr>
     if (std::holds_alternative<Skew>(sp->perm)) {
       auto result = -std::forward<Expr>(expr);
       if (propagate_orthogonal)
-        result.data()->tensor_algebra_assumptions().insert(orthogonal{});
+        result.data()->tensor_algebra_assumptions().insert_derived(
+            orthogonal{});
       return result;
     }
   }
@@ -432,20 +403,26 @@ template <tensor_expr_holder Expr>
     if (bc.indices() == sequence{2, 1})
       return bc.expr();
   }
+  if (auto r = detail::try_transpose_form(expr)) {
+    if (propagate_orthogonal)
+      r->data()->tensor_algebra_assumptions().insert_derived(orthogonal{});
+    return std::move(*r);
+  }
   auto result = make_expression<permute_indices_wrapper>(
       std::forward<Expr>(expr), sequence{2, 1});
   if (propagate_orthogonal)
-    result.data()->tensor_algebra_assumptions().insert(orthogonal{});
+    result.data()->tensor_algebra_assumptions().insert_derived(orthogonal{});
   return result;
 }
 
 template <tensor_expr_holder Expr>
 [[nodiscard]] constexpr inline auto inv(Expr &&expr) {
-  // inv(inv(A)) → A — collapse at any rank. By the time we see a
-  // tensor_inv the inner is already valid (would have been rejected at
-  // its own construction by the guards below if not).
-  if (is_same<tensor_inv>(expr))
-    return expr.template get<tensor_inv>().expr();
+  // inv(inv(A)) → A at any rank, for an A known to be invertible: inv(A) is
+  // undefined for a singular A, A is not.
+  if (auto r =
+          detail::apply_rule<tensor_rules::inv_of_inv, tensor_rules::traits>(
+              expr))
+    return std::move(*r);
   // identity_tensor is self-inverse at any even rank (the minor identity
   // is its own inverse under the appropriate contraction). Short-circuit
   // *before* the rank check below so the rank-4 minor identity stays
@@ -495,8 +472,7 @@ template <tensor_expr_holder Expr>
   // (skew odd-dim ⇒ det = 0; orthogonal ⇒ det = ±1). Honoring the
   // skew claim and throwing is safer than silently folding to trans(R)
   // via the orthogonal claim and hiding the contradiction.
-  if (expr.get().rank() == 2 && expr.get().dim() % 2 != 0 &&
-      contains_skew_factor(expr)) {
+  if (is_provably_singular(expr)) {
     throw invalid_expression_error(
         "inv: operand contains a skew-symmetric factor in odd dimensions "
         "(singular)");
@@ -512,6 +488,17 @@ template <tensor_expr_holder Expr>
   // not just one layer. (Placed after the rank gate so rank > 2 inputs
   // produce the dedicated "rank not supported" error rather than
   // recursing into a deeper inv call.) Closes #71.
+  // inv(-T) = -inv(T). A negative coefficient sits outside the scalar mul,
+  // so inv(-(α·A)) = inv(A) / (-α): the sign stays with the coefficient, where
+  // the PD/PSD propagation (#256) can see it.
+  if (is_same<tensor_negative>(expr)) {
+    auto const &inner = expr.template get<tensor_negative>().expr();
+    if (is_same<tensor_scalar_mul>(inner)) {
+      auto const &sm = inner.template get<tensor_scalar_mul>();
+      return inv(sm.expr_rhs()) / (-sm.expr_lhs());
+    }
+    return -inv(inner);
+  }
   if (is_same<tensor_scalar_mul>(expr)) {
     auto const &sm = expr.template get<tensor_scalar_mul>();
     return inv(sm.expr_rhs()) / sm.expr_lhs();

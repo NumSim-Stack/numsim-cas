@@ -45,7 +45,10 @@ is_provably_skew(expression_holder<tensor_expression> const &e) {
         pc->argument.get().rank() == 2)
       return true;
   }
-  // tensor_add with exactly two children: trans(X) + (-X)
+  // -(Y) is skew iff Y is: the sign rule stores X - trans(X) either way
+  if (is_same<tensor_negative>(e))
+    return is_provably_skew(e.template get<tensor_negative>().expr());
+  // tensor_add with exactly two children: trans(X) + (-X) or X + (-trans(X))
   if (is_same<tensor_add>(e)) {
     auto const &add = e.template get<tensor_add>();
     if (add.symbol_map().size() == 2) {
@@ -53,17 +56,19 @@ is_provably_skew(expression_holder<tensor_expression> const &e) {
       auto const &c0 = it->second;
       ++it;
       auto const &c1 = it->second;
-      auto trans_of_neg = [](auto const &a, auto const &b) {
+      auto trans_of = [](auto const &a, auto const &b) {
         if (!is_same<permute_indices_wrapper>(a))
           return false;
         auto const &bc = a.template get<permute_indices_wrapper>();
-        if (bc.indices() != sequence{2, 1})
-          return false;
+        return bc.indices() == sequence{2, 1} && bc.expr() == b;
+      };
+      auto skew_pair = [&](auto const &a, auto const &b) {
         if (!is_same<tensor_negative>(b))
           return false;
-        return bc.expr() == b.template get<tensor_negative>().expr();
+        auto const &y = b.template get<tensor_negative>().expr();
+        return trans_of(a, y) || trans_of(y, a);
       };
-      if (trans_of_neg(c0, c1) || trans_of_neg(c1, c0))
+      if (skew_pair(c0, c1) || skew_pair(c1, c0))
         return true;
     }
   }
@@ -102,6 +107,12 @@ contains_skew_factor(expression_holder<tensor_expression> const &e) {
          contains_skew_factor(ip.expr_rhs())))
       return true;
   }
+  // det(Xᵀ) = det(X): a transpose keeps the factor
+  if (is_same<permute_indices_wrapper>(e)) {
+    auto const &perm = e.template get<permute_indices_wrapper>();
+    if (perm.indices() == sequence{2, 1} && contains_skew_factor(perm.expr()))
+      return true;
+  }
   if (is_same<tensor_scalar_mul>(e)) {
     if (contains_skew_factor(e.template get<tensor_scalar_mul>().expr_rhs()))
       return true;
@@ -111,6 +122,15 @@ contains_skew_factor(expression_holder<tensor_expression> const &e) {
       return true;
   }
   return false;
+}
+
+// True only if det(e) = 0 for every admissible value of e (a rank-2 tensor in
+// odd dimensions with a provably skew factor, as det(-Aᵀ) = (-1)^n det(A)).
+// det folds e to 0, inv rejects it, and the derivative of det gives 0.
+[[nodiscard]] inline bool
+is_provably_singular(expression_holder<tensor_expression> const &e) {
+  return e.is_valid() && e.get().rank() == 2 && e.get().dim() % 2 != 0 &&
+         contains_skew_factor(e);
 }
 
 } // namespace numsim::cas

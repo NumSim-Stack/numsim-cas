@@ -5,32 +5,69 @@
 #include <numsim_cas/tensor/tensor_functions.h>
 #include <numsim_cas/tensor/tensor_operators.h>
 
+#include <utility>
+
 namespace numsim::cas {
 namespace simplifier {
 namespace tensor_detail {
 
+namespace {
+
+using tensor_holder_t = expression_holder<tensor_expression>;
+using scalar_holder_t = expression_holder<scalar_expression>;
+
+// A term as factor * core: c*u -> (c*c_u, T_u), -(u) -> (-c_u, T_u),
+// T -> (1, T). The core of c*(-T) is T, so it meets -T and T as a like term.
+std::pair<scalar_holder_t, tensor_holder_t>
+split_factor(tensor_holder_t const &term) {
+  if (is_same<tensor_negative>(term)) {
+    auto [factor, core] = split_factor(term.get<tensor_negative>().expr());
+    return {-factor, core};
+  }
+  if (is_same<tensor_scalar_mul>(term)) {
+    auto const &m{term.get<tensor_scalar_mul>()};
+    auto [factor, core] = split_factor(m.expr_rhs());
+    return {m.expr_lhs() * factor, core};
+  }
+  return {get_scalar_one(), term};
+}
+
+// factor * core with a negative factor as a negation, as negation builds it:
+// -(3*T), and -T for -1.
+tensor_holder_t scale(scalar_holder_t const &factor,
+                      tensor_holder_t const &core) {
+  if (is_same<scalar_negative>(factor)) {
+    return -(factor.get<scalar_negative>().expr() * core);
+  }
+  return factor * core;
+}
+
+} // namespace
+
 [[nodiscard]] expression_holder<tensor_expression>
-try_merge_scalar_mul(expression_holder<tensor_expression> const &a,
+try_merge_like_terms(expression_holder<tensor_expression> const &a,
                      expression_holder<tensor_expression> const &b) {
-  using expr_holder_t = expression_holder<tensor_expression>;
-  const bool a_mul{is_same<tensor_scalar_mul>(a)};
-  const bool b_mul{is_same<tensor_scalar_mul>(b)};
-  if (a_mul && b_mul) {
-    auto const &am{a.get<tensor_scalar_mul>()};
-    auto const &bm{b.get<tensor_scalar_mul>()};
-    if (am.expr_rhs() == bm.expr_rhs()) {
-      return (am.expr_lhs() + bm.expr_lhs()) * am.expr_rhs();
-    }
-    return expr_holder_t{};
+  auto [factor_a, core_a] = split_factor(a);
+  auto [factor_b, core_b] = split_factor(b);
+  // T + T merges also where NaN makes T == T false: a sum keys them as one
+  if (core_a != core_b && !same_term(a, b)) {
+    return tensor_holder_t{};
   }
-  if (a_mul || b_mul) {
-    auto const &m{(a_mul ? a : b).get<tensor_scalar_mul>()};
-    auto const &other{a_mul ? b : a};
-    if (m.expr_rhs() == other) {
-      return (m.expr_lhs() + 1) * m.expr_rhs();
-    }
+  return scale(factor_a + factor_b, core_a);
+}
+
+[[nodiscard]] expression_holder<tensor_expression>
+finish_sum(expression_holder<tensor_expression> sum) {
+  auto &add{sum.get<tensor_add>()};
+  add.invalidate_hash();
+  add.recompute_space();
+  if (add.size() == 0) {
+    return tensor_traits::zero(sum);
   }
-  return expr_holder_t{};
+  if (add.size() == 1 && !add.coeff().is_valid()) {
+    return add.symbol_map().begin()->second;
+  }
+  return cas::detail::sign_normal<tensor_add>(std::move(sum));
 }
 
 // ------------------------------------------------------------
@@ -46,13 +83,9 @@ n_ary_add::dispatch([[maybe_unused]] Expr const &rhs) {
   auto expr_add{make_expression<tensor_add>(m_lhs_node)};
   auto &add{expr_add.template get<tensor_add>()};
   auto pos{add.find_like(m_rhs)};
-  if (pos == add.symbol_map().end() && is_same<tensor_scalar_mul>(m_rhs)) {
-    // stored bare T vs incoming c*T: probe the inner tensor (review #340)
-    pos = add.find_like(m_rhs.template get<tensor_scalar_mul>().expr_rhs());
-  }
   if (pos != add.symbol_map().end()) {
     auto combined{pos->second + m_rhs};
-    add.symbol_map().erase(pos);
+    add.erase_term(pos);
     if (!is_same<tensor_zero>(combined)) {
       // signed insert: the combined term may exactly negate another child
       // ((5A-2A)+(-3A) left a {2A,-(2A)} pair, round-9 review)
@@ -60,30 +93,14 @@ n_ary_add::dispatch([[maybe_unused]] Expr const &rhs) {
         return is_same<tensor_zero>(e);
       });
     }
-    add.invalidate_hash();
-    add.recompute_space();
-    if (add.size() == 0) {
-      return tensor_traits::zero(m_lhs);
-    }
-    if (add.size() == 1 && !add.coeff().is_valid()) {
-      return add.symbol_map().begin()->second;
-    }
-    return expr_add;
+    return finish_sum(std::move(expr_add));
   }
   // miss path: an exact -rhs child must still cancel (round-10 review;
   // ((A+B)-C)+C kept a {C,-C} pair via raw push_back)
   add_insert_signed(add, m_rhs, [](expr_holder_t const &e) {
     return is_same<tensor_zero>(e);
   });
-  add.invalidate_hash();
-  add.recompute_space();
-  if (add.size() == 0) {
-    return tensor_traits::zero(m_lhs);
-  }
-  if (add.size() == 1 && !add.coeff().is_valid()) {
-    return add.symbol_map().begin()->second;
-  }
-  return expr_add;
+  return finish_sum(std::move(expr_add));
 }
 
 [[nodiscard]] n_ary_add::expr_holder_t
@@ -94,31 +111,19 @@ n_ary_add::dispatch(tensor_add const &rhs) {
   // ((A+B)+(C-A) left a literal 0{2} child, round-8 review)
   merge_add(m_lhs_node, rhs, add,
             [](expr_holder_t const &e) { return is_same<tensor_zero>(e); });
-  add.invalidate_hash();
-  add.recompute_space();
-  if (add.size() == 0) {
-    return tensor_traits::zero(m_lhs);
-  }
-  if (add.size() == 1 && !add.coeff().is_valid()) {
-    return add.symbol_map().begin()->second;
-  }
-  return expr;
+  return finish_sum(std::move(expr));
 }
 
 [[nodiscard]] n_ary_add::expr_holder_t
 n_ary_add::dispatch(tensor_negative const &rhs) {
   const auto &expr_rhs{rhs.expr()};
   const auto pos{m_lhs_node.symbol_map().find(expr_rhs)};
-  if (pos != m_lhs_node.symbol_map().end()) {
+  if (pos != m_lhs_node.symbol_map().end() &&
+      !detail::holds_nonfinite(expr_rhs)) {
     auto expr{make_expression<tensor_add>(m_lhs_node)};
     auto &add{expr.template get<tensor_add>()};
-    add.symbol_map().erase(expr_rhs);
-    add.invalidate_hash();
-    add.recompute_space();
-    if (add.size() == 1 && !add.coeff().is_valid()) {
-      return add.symbol_map().begin()->second;
-    }
-    return expr;
+    add.erase_term(expr_rhs);
+    return finish_sum(std::move(expr));
   }
   // non-cancelling -t: insert into a copy — get_default would nest the
   // whole lhs add as a single child (round-9 review)
@@ -127,15 +132,7 @@ n_ary_add::dispatch(tensor_negative const &rhs) {
   add_insert_signed(add, m_rhs, [](expr_holder_t const &e) {
     return is_same<tensor_zero>(e);
   });
-  add.invalidate_hash();
-  add.recompute_space();
-  if (add.size() == 0) {
-    return tensor_traits::zero(m_lhs);
-  }
-  if (add.size() == 1 && !add.coeff().is_valid()) {
-    return add.symbol_map().begin()->second;
-  }
-  return expr;
+  return finish_sum(std::move(expr));
 }
 
 // ------------------------------------------------------------
@@ -155,40 +152,6 @@ symbol_add::dispatch(tensor const &rhs) {
 }
 
 // ------------------------------------------------------------
-// tensor_scalar_mul_add
-// ------------------------------------------------------------
-tensor_scalar_mul_add::tensor_scalar_mul_add(expr_holder_t lhs,
-                                             expr_holder_t rhs)
-    : base(std::move(lhs), std::move(rhs)),
-      m_lhs_node{base::m_lhs.template get<tensor_scalar_mul>()} {}
-
-template <typename Expr>
-[[nodiscard]] tensor_scalar_mul_add::expr_holder_t
-tensor_scalar_mul_add::dispatch(Expr const & /*rhs*/) {
-  if (m_lhs_node.expr_rhs() == m_rhs) {
-    return (m_lhs_node.expr_lhs() + 1) * m_rhs;
-  }
-  return get_default();
-}
-
-[[nodiscard]] tensor_scalar_mul_add::expr_holder_t
-tensor_scalar_mul_add::dispatch(tensor_scalar_mul const &rhs) {
-  if (m_lhs_node.expr_rhs() == rhs.expr_rhs()) {
-    return (m_lhs_node.expr_lhs() + rhs.expr_lhs()) * rhs.expr_rhs();
-  }
-  return get_default();
-}
-
-// (s*T) + (-T) → (s-1)*T
-[[nodiscard]] tensor_scalar_mul_add::expr_holder_t
-tensor_scalar_mul_add::dispatch(tensor_negative const &rhs) {
-  if (m_lhs_node.expr_rhs() == rhs.expr()) {
-    return (m_lhs_node.expr_lhs() - 1) * m_lhs_node.expr_rhs();
-  }
-  return get_default();
-}
-
-// ------------------------------------------------------------
 // add_negative
 // ------------------------------------------------------------
 add_negative::add_negative(expr_holder_t lhs, expr_holder_t rhs)
@@ -198,15 +161,6 @@ add_negative::add_negative(expr_holder_t lhs, expr_holder_t rhs)
 [[nodiscard]] add_negative::expr_holder_t
 add_negative::dispatch(tensor_negative const &rhs) {
   return -(m_lhs_node.expr() + rhs.expr());
-}
-
-// (-T) + (s*T) → (s-1)*T
-[[nodiscard]] add_negative::expr_holder_t
-add_negative::dispatch(tensor_scalar_mul const &rhs) {
-  if (m_lhs_node.expr() == rhs.expr_rhs()) {
-    return (rhs.expr_lhs() - 1) * rhs.expr_rhs();
-  }
-  return get_default();
 }
 
 // ------------------------------------------------------------
@@ -227,8 +181,9 @@ add_base::add_base(expr_holder_t lhs, expr_holder_t rhs)
 
 [[nodiscard]] add_base::expr_holder_t
 add_base::dispatch(tensor_scalar_mul const &) {
+  // like terms merge in get_default (try_merge_like_terms)
   auto &_rhs{m_rhs.template get<tensor_visitable_t>()};
-  tensor_scalar_mul_add visitor(std::move(m_lhs), std::move(m_rhs));
+  add_default<void> visitor(std::move(m_lhs), std::move(m_rhs));
   return _rhs.accept(visitor);
 }
 

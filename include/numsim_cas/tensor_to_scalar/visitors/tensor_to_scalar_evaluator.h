@@ -26,6 +26,13 @@ public:
   using tensor_holder_t = expression_holder<tensor_expression>;
 
   tensor_to_scalar_evaluator() = default;
+  /// Evaluates piecewise nodes under `policy`, which must outlive the
+  /// evaluator (a temporary is rejected). Without one, an undefined (NaN)
+  /// operand propagates.
+  explicit tensor_to_scalar_evaluator(undefined_policy<ValueType> const &policy)
+      : m_kernel(policy), m_tensor_eval(policy), m_scalar_eval(policy) {}
+  explicit tensor_to_scalar_evaluator(undefined_policy<ValueType> const &&) =
+      delete;
   tensor_to_scalar_evaluator(tensor_to_scalar_evaluator const &) = delete;
   tensor_to_scalar_evaluator(tensor_to_scalar_evaluator &&) = delete;
   tensor_to_scalar_evaluator &
@@ -44,11 +51,9 @@ public:
   }
 
   ValueType apply(t2s_holder_t const &expr) {
-    if (expr.is_valid()) {
-      expr.template get<tensor_to_scalar_visitable_t>().accept(*this);
-      return m_result;
-    }
-    return ValueType{0};
+    require_valid("tensor_to_scalar_evaluator::apply", expr);
+    expr.template get<tensor_to_scalar_visitable_t>().accept(*this);
+    return m_result;
   }
 
   // ─── Constants ───────────────────────────────────────────────
@@ -69,11 +74,11 @@ public:
   // Lazy on the unselected branch — load-bearing for damage models
   // where the unselected arm may contain expressions that would error
   // at evaluation (e.g. log(x) for x ≤ 0).
+  // An undefined condition is decided by the kernel's policy.
   void operator()(tensor_to_scalar_if_then_else const &v) override {
-    if (apply(v.expr_cond()) != ValueType{0})
-      m_result = apply(v.expr_then());
-    else
-      m_result = apply(v.expr_else());
+    m_result = m_kernel.select(
+        apply(v.expr_cond()), [&] { return apply(v.expr_then()); },
+        [&] { return apply(v.expr_else()); });
   }
 
   // ─── Arithmetic ──────────────────────────────────────────────
@@ -83,7 +88,7 @@ public:
   }
 
   void operator()(tensor_to_scalar_log const &v) override {
-    m_result = std::log(apply(v.expr()));
+    m_result = m_kernel.log(apply(v.expr()));
   }
 
   void operator()(tensor_to_scalar_exp const &v) override {
@@ -91,7 +96,23 @@ public:
   }
 
   void operator()(tensor_to_scalar_sqrt const &v) override {
-    m_result = std::sqrt(apply(v.expr()));
+    m_result = m_kernel.sqrt(apply(v.expr()));
+  }
+
+  void operator()(tensor_to_scalar_asinh const &v) override {
+    m_result = std::asinh(apply(v.expr()));
+  }
+
+  void operator()(tensor_to_scalar_acosh const &v) override {
+    m_result = m_kernel.acosh(apply(v.expr()));
+  }
+
+  void operator()(tensor_to_scalar_atanh const &v) override {
+    m_result = m_kernel.atanh(apply(v.expr()));
+  }
+
+  void operator()(tensor_to_scalar_hypot1 const &v) override {
+    m_result = std::hypot(apply(v.expr()), ValueType{1});
   }
 
   void operator()(tensor_to_scalar_add const &v) override {
@@ -117,7 +138,8 @@ public:
   }
 
   void operator()(tensor_to_scalar_pow const &v) override {
-    m_result = std::pow(apply(v.expr_lhs()), apply(v.expr_rhs()));
+    const ValueType base{apply(v.expr_lhs())};
+    m_result = m_kernel.pow(base, apply(v.expr_rhs()));
   }
 
   // ─── Tensor → scalar operations ─────────────────────────────
@@ -181,6 +203,7 @@ private:
     return op.evaluate(dim, rank);
   }
 
+  piecewise_kernel<ValueType> m_kernel;
   tensor_evaluator<ValueType> m_tensor_eval;
   scalar_evaluator<ValueType> m_scalar_eval;
   ValueType m_result{};

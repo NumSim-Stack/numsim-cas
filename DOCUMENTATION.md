@@ -355,6 +355,10 @@ bool is_nonnegative(expr);
 // Implications: assume(x, positive{}) also implies nonzero{} and nonnegative{}
 ```
 
+Facts go on a symbol before it is used in an expression; a new fact on a
+used symbol throws `invalid_assumption_error`. The factories take them too:
+`make_scalar_variable("x", positive{})`. See [docs/assumptions.md](docs/assumptions.md).
+
 Assumptions are used by construction-time simplification:
 - `abs(x)` with `positive` assumption returns `x`
 - `sign(x)` with `positive` assumption returns `1`
@@ -425,7 +429,7 @@ auto one  = get_scalar_one();
 // Expressions (simplify automatically)
 auto f = pow(x, _2) + _2 * x * y + pow(y, _2);
 auto g = sin(x) + cos(y);
-auto h = exp(log(x));  // simplifies to x at construction time
+auto h = log(exp(x));  // simplifies to x at construction time
 ```
 
 ### 4.3 Operations
@@ -619,10 +623,11 @@ sym(skew(A));       // -> 0             (orthogonality)
 vol(A) + dev(A);    // -> sym(A)        (decomposition)
 sym(A) + skew(A);   // -> A             (complete decomposition)
 
-// Assumptions enable further simplification:
-assume_symmetric(A);
-sym(A);             // -> A             (already symmetric)
-skew(A);            // -> 0             (symmetric => no skew part)
+// Assumptions enable further simplification. A symbol takes facts only
+// before it is used, so declare them when creating it:
+auto [S] = make_tensor_variable(std::tuple{"S", 3, 2}, Symmetric{});
+sym(S);             // -> S             (already symmetric)
+skew(S);            // -> 0             (symmetric => no skew part)
 ```
 
 ---
@@ -830,16 +835,28 @@ class scalar_add_dispatch : public scalar_visitor_return_expr_t,
 | sin(0) | `-> 0` |
 | cos(0) | `-> 1` |
 | tan(0) | `-> 0` |
-| sin(asin(x)) | `-> x` |
-| cos(acos(x)) | `-> x` |
+| sin(asin(x)) | `-> x` for a number in `[-1,1]`; kept otherwise |
+| cos(acos(x)) | `-> x` for a number in `[-1,1]`; kept otherwise |
 | exp(0) | `-> 1` |
-| exp(log(x)) | `-> x` |
+| exp(log(x)) | `-> x` for a positive `x`; kept otherwise |
 | log(1) | `-> 0` |
 | log(exp(x)) | `-> x` |
 | sqrt(0) | `-> 0` |
 | sqrt(1) | `-> 1` |
 | abs(x) if x>0 | `-> x` |
 | sign(x) if x>0 | `-> 1` |
+| abs(-x), abs(c*x) | `-> abs(x)`, `-> abs(c)*abs(x)` for a number `c` |
+| sign(-x), sign(c*x) | `-> -sign(x)`, `-> sign(c)*sign(x)` |
+| sign(pow(x,n)) | `-> pow(sign(x),n)` for an integer `n` |
+| abs(x)*abs(x), pow(abs(x),3) | `-> pow(x,2)`, `-> pow(x,2)*abs(x)` |
+| pow(sign(x),3), heaviside(x)^2 | `-> sign(x)`, `-> heaviside(x)` |
+| sign(x)^m*abs(x)^n*x^k | `-> pow(x,n+k)` for an even m+n, `-> abs(x)*pow(x,n+k-1)` for an odd one (integers m >= 1, n, k >= 0, n+k >= 1; every `sign` and `abs` factor with an exponent >= 1; x not a product, a power or a number). Otherwise left as is, and the form can depend on the order (#682, #683) |
+| sign(sign(x)), abs(sign(x)), sign(abs(x)) | `-> sign(x)`, `-> pow(sign(x),2)`, `-> pow(sign(x),2)` |
+
+Each function has one ordered rule list in `core/simplifier/function_rules.h`,
+written against `domain_traits`; a rule applies in every domain that has the
+node types it names, so `exp`, `log` and `sqrt` of a tensor-to-scalar argument
+fold as the scalar ones do.
 
 ---
 
@@ -1319,6 +1336,7 @@ GitHub Actions workflow runs on every push and PR:
 | `simplifier_sub.h` | Generic subtraction simplification (~419 LOC) |
 | `simplifier_mul.h` | Generic multiplication simplification (~88 LOC) |
 | `simplifier_pow.h` | Generic power simplification (~179 LOC) |
+| `simplifier_product.h` | Product normal form: one factor per base, used by the scalar domain |
 
 ### 14.3 Scalar Domain (`include/numsim_cas/scalar/`)
 

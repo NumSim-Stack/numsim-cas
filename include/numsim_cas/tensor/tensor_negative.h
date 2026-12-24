@@ -8,9 +8,9 @@
 namespace numsim::cas {
 
 class tensor_negative final
-    : public unary_op<tensor_node_base_t<tensor_negative>> {
+    : public negation_op<tensor_node_base_t<tensor_negative>> {
 public:
-  using base = unary_op<tensor_node_base_t<tensor_negative>>;
+  using base = negation_op<tensor_node_base_t<tensor_negative>>;
 
   template <typename Expr,
             std::enable_if_t<

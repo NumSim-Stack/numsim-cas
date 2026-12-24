@@ -723,13 +723,13 @@ TEST(TensorDiffRank4Inv, MinorPathProducesValidResult) {
 //     across iso, small perturbation, and random Minor-projected M).
 //
 //   - tmech::invf on Minor-sym M reaches a rank-deficient 9×9 LU
-//     (kernel = 3-dim skew subspace). Empirically the result depends
-//     on conditioning: well-conditioned physical inputs (e.g.
-//     non-associative plasticity tangents, isotropic stiffness plus
-//     small perturbation) yield correct dcontract identity. Random
-//     adversarial Minor-projected fills give garbage off-pair entries
-//     (~1e15) that nonetheless cancel coincidentally in the visitor's
-//     kernel ↔ FD comparison because both sides use the same garbage.
+//     (kernel = 3-dim skew subspace). An exactly minor-symmetric M
+//     is singular there: the evaluator gives the undefined_policy's
+//     value (NaN by default), also for well-conditioned physical
+//     inputs. Fills symmetric only up to rounding give garbage
+//     off-pair entries (~1e15) that cancel coincidentally in the
+//     visitor's kernel ↔ FD comparison because both sides use the
+//     same garbage. An inverse on the symmetric image is #727.
 //
 //   - A custom anisotropic 6×6 Voigt inverse (engineering scaling +
 //     partial-pivoted Gauss-Jordan, ~50 lines) is machine-precision
@@ -737,11 +737,9 @@ TEST(TensorDiffRank4Inv, MinorPathProducesValidResult) {
 //     adversarial cases. The PR ships tmech::invf for Minor-only
 //     based on this trade-off: the rank-4 inv-diff fuzz path is the
 //     only Minor-only consumer in the codebase, and FD agreement is
-//     load-bearing there; physical Minor-only consumers (non-
-//     associative plasticity tangents) get correct results because
-//     they're well-conditioned. The custom inverse remains an option
-//     if a rank-deficient Minor-only input surfaces a real
-//     correctness bug.
+//     load-bearing there. The custom inverse is the option tracked
+//     in #727 for physical Minor-only consumers (non-associative
+//     plasticity tangents), which are exactly minor-symmetric.
 //
 // Drives the dispatch in tensor_evaluator.h's tensor_inv operator:
 //   MinorMajor → tmech::inv, everything else → tmech::invf.
@@ -804,15 +802,10 @@ TEST(TensorDiffRank4Inv, AnnotationDispatchProducesDistinctResults) {
   EXPECT_EQ(d_min.get().rank(), 8u);
   EXPECT_EQ(d_maj.get().rank(), 8u);
   EXPECT_EQ(d_mm.get().rank(), 8u);
-  // Predicate tripwire (pass-2 review): the visitor's dispatch uses
-  // `is_minor(A) || is_minor_major(A)` because `is_minor()` checks the
-  // perm tag for `Minor` specifically — not `MinorMajor`. If a future
-  // refactor makes `is_minor` return true for `MinorMajor` inputs, the
-  // OR becomes redundant and this assertion forces a re-review of the
-  // dispatch logic.
-  EXPECT_FALSE(is_minor(C_mm))
-      << "is_minor() is expected to be perm-tag-specific (Minor only). "
-         "If this fires, revisit the OR at tensor_differentiation.cpp:393.";
+  // MinorMajor retains both weaker symmetry facts. The visitor uses
+  // is_minor_major() separately to select the full 8-term kernel.
+  EXPECT_TRUE(is_minor(C_mm));
+  EXPECT_TRUE(is_major(C_mm));
 
   EXPECT_NE(d_gen.get().hash_value(), d_min.get().hash_value())
       << "General Magnus and Minor-symmetrized kernels must differ.\n"

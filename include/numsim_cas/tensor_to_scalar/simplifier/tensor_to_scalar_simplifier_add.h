@@ -91,6 +91,8 @@ public:
 
   // domain-specific: wrapper + wrapper → unwrap, add in scalar domain, re-wrap
   expr_holder_t dispatch(tensor_to_scalar_scalar_wrapper const &);
+  // symbolic wrapper + 1 → unwrap, add in scalar domain, re-wrap
+  expr_holder_t dispatch(tensor_to_scalar_one const &);
 
 #define NUMSIM_LOOP_OVER(T)                                                    \
   expr_holder_t operator()(T const &n) override { return this->dispatch(n); }
@@ -166,6 +168,16 @@ public:
   expr_holder_t m_lhs;
   expr_holder_t m_rhs;
 };
+
+// The one form of a sum: its wrapped scalars are one wrapped scalar without
+// a number, and the coefficient is a number.
+[[nodiscard]] expression_holder<tensor_to_scalar_expression>
+sum_normal_form(expression_holder<tensor_to_scalar_expression> result);
+
+// lhs + rhs in normal form.
+[[nodiscard]] expression_holder<tensor_to_scalar_expression>
+add(expression_holder<tensor_to_scalar_expression> lhs,
+    expression_holder<tensor_to_scalar_expression> rhs);
 
 } // namespace simplifier
 } // namespace tensor_to_scalar_detail

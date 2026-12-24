@@ -5,9 +5,11 @@
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/scalar_number.h>
 #include <numsim_cas/core/simplifier/simplifier_common.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <numsim_cas/functions.h>
 #include <ranges>
 #include <set>
+#include <utility>
 
 namespace numsim::cas {
 namespace detail {
@@ -33,14 +35,8 @@ public:
       const auto rhs_numeric{is_numeric_expr(m_rhs)};
 
       // Both numeric: combine directly (must precede same-expression check)
-      if (lhs_numeric && rhs_numeric) {
-        auto lhs_val = Traits::try_numeric(m_lhs);
-        auto rhs_val = Traits::try_numeric(m_rhs);
-        auto sum = *lhs_val + *rhs_val;
-        if (sum == scalar_number{0})
-          return Traits::zero(m_lhs);
-        return Traits::make_constant(sum);
-      }
+      if (lhs_numeric && rhs_numeric)
+        return add_numbers<Traits>(m_lhs, m_rhs);
 
       // Like terms first: (c1*T)+(c2*T) → (c1+c2)*T, T+(c*T) → (1+c)*T
       // (also covers c*T + c*T without nesting muls)
@@ -48,8 +44,16 @@ public:
         return merged;
       }
 
-      // Same expression: expr + expr → 2*expr
-      if (m_lhs == m_rhs) {
+      // x + (-(y+z)) is x - (y+z), which flips the sum's terms
+      if (auto inner = negated_sum(m_rhs); inner.is_valid()) {
+        return m_lhs - inner;
+      }
+      if (auto inner = negated_sum(m_lhs); inner.is_valid()) {
+        return m_rhs - inner;
+      }
+
+      // Same term: expr + expr → 2*expr, also where NaN makes == false
+      if (same_term(m_lhs, m_rhs)) {
         auto mul_expr{make_expression<mul_type>()};
         auto &m{mul_expr.template get<mul_type>()};
         m.set_coeff(Traits::make_constant(scalar_number(2)));
@@ -81,6 +85,18 @@ public:
     return Traits::try_numeric(expr).has_value();
   }
 
+  // The sum inside -(sum), else an invalid holder.
+  static expr_holder_t negated_sum(expr_holder_t const &expr) {
+    using negative_type = typename Traits::negative_type;
+    if (is_same<negative_type>(expr)) {
+      auto const &inner{expr.template get<negative_type>().expr()};
+      if (is_same<typename Traits::add_type>(inner)) {
+        return inner;
+      }
+    }
+    return expr_holder_t{};
+  }
+
   // (c1*T)+(c2*T) with equal children → (c1+c2)*T; also T+(c*T) → (1+c)*T.
   // Coefficients combine as expressions so symbolic (t2s) coeffs survive.
   // Returns an invalid holder when the operands are not like terms.
@@ -89,6 +105,10 @@ public:
       return expr_holder_t{};
     } else {
       using mul_type = typename Traits::mul_type;
+      using negative_type = typename Traits::negative_type;
+      if (is_same<negative_type>(a) || is_same<negative_type>(b)) {
+        return try_merge_negated(a, b);
+      }
       const bool a_mul{is_same<mul_type>(a)};
       const bool b_mul{is_same<mul_type>(b)};
       if (!a_mul && !b_mul)
@@ -100,17 +120,70 @@ public:
       if (a_mul && b_mul) {
         auto const &am{a.template get<mul_type>()};
         auto const &bm{b.template get<mul_type>()};
-        if (!am.like_term_of(bm))
+        if (!am.like_term_of(bm) || holds_nonfinite(a) || holds_nonfinite(b))
           return expr_holder_t{};
         return scaled_copy(am, coeff_or_one(am) + coeff_or_one(bm));
       }
       auto const &m{(a_mul ? a : b).template get<mul_type>()};
       auto const &other{a_mul ? b : a};
-      if (!(m.size() == 1 && m.symbol_map().begin()->second == other))
+      if (!(m.size() == 1 && m.symbol_map().begin()->second == other) ||
+          holds_nonfinite(a) || holds_nonfinite(b))
         return expr_holder_t{};
       return scaled_copy(m, coeff_or_one(m) +
                                 Traits::make_constant(scalar_number{1}));
     }
+  }
+
+  // A term as factor * core: c*T -> (c, T), -(u) -> (-c_u, T_u), T -> (1, T).
+  std::pair<expr_holder_t, expr_holder_t>
+  split_factor(expr_holder_t const &term) {
+    using mul_type = typename Traits::mul_type;
+    using negative_type = typename Traits::negative_type;
+    if (is_same<negative_type>(term)) {
+      auto [factor, core] =
+          split_factor(term.template get<negative_type>().expr());
+      return {-factor, core};
+    }
+    if (is_same<mul_type>(term)) {
+      auto const &m{term.template get<mul_type>()};
+      if (m.coeff().is_valid()) {
+        auto core{make_expression<mul_type>(m)};
+        auto &core_mul{core.template get<mul_type>()};
+        core_mul.set_coeff({});
+        if (core_mul.size() == 1) {
+          return {m.coeff(), core_mul.symbol_map().begin()->second};
+        }
+        return {m.coeff(), core};
+      }
+    }
+    return {Traits::make_constant(scalar_number{1}), term};
+  }
+
+  // Like terms where one is a negation: (2*T) + (-(3*T)) -> -T. A negative
+  // result is the negation of a positive product, as negation builds it.
+  expr_holder_t try_merge_negated(expr_holder_t const &a,
+                                  expr_holder_t const &b) {
+    auto [factor_a, core_a] = split_factor(a);
+    auto [factor_b, core_b] = split_factor(b);
+    if (core_a != core_b || holds_nonfinite(a) || holds_nonfinite(b)) {
+      return expr_holder_t{};
+    }
+    auto factor{factor_a + factor_b};
+    auto val = Traits::try_numeric(factor);
+    if (val && *val < scalar_number{0}) {
+      return -scaled_core(Traits::make_constant(-*val), core_a);
+    }
+    return scaled_core(std::move(factor), core_a);
+  }
+
+  expr_holder_t scaled_core(expr_holder_t factor, expr_holder_t const &core) {
+    using mul_type = typename Traits::mul_type;
+    if (is_same<mul_type>(core)) {
+      return scaled_copy(core.template get<mul_type>(), std::move(factor));
+    }
+    auto mul{make_expression<mul_type>()};
+    mul.template get<mul_type>().push_back(core);
+    return scaled_copy(mul.template get<mul_type>(), std::move(factor));
   }
 
   template <typename MulT>
@@ -122,7 +195,7 @@ public:
     auto expr{make_expression<mul_type>(m)};
     auto &mul{expr.template get<mul_type>()};
     if (val && *val == scalar_number{1}) {
-      mul.coeff().free();
+      mul.set_coeff({});
       if (mul.size() == 1)
         return mul.symbol_map().begin()->second;
       return expr;
@@ -140,7 +213,7 @@ public:
 
   // expr + (-expr) --> 0
   expr_holder_t dispatch(typename Traits::negative_type const &neg_node) {
-    if (m_lhs == neg_node.expr()) {
+    if (m_lhs == neg_node.expr() && !holds_nonfinite(m_lhs)) {
       return Traits::zero(m_lhs);
     }
     return get_default();
@@ -180,16 +253,13 @@ public:
   expr_holder_t dispatch(typename Traits::constant_type const &) {
     auto lhs_val = Traits::try_numeric(base::m_lhs);
     auto rhs_val = Traits::try_numeric(base::m_rhs);
-    if (lhs_val && rhs_val) {
-      const auto value{*lhs_val + *rhs_val};
-      if (value == scalar_number{0})
-        return Traits::zero();
-      return Traits::make_constant(value);
-    }
+    if (lhs_val && rhs_val)
+      return add_numbers<Traits>(base::m_lhs, base::m_rhs);
     return base::get_default();
   }
 
-  // constant + (coeff + x)
+  // constant + (coeff + x); a symbolic constant (t2s) is a term of the sum,
+  // so the sum goes left as for any other term
   expr_holder_t dispatch([[maybe_unused]]
                          typename Traits::add_type const &rhs) {
     auto lhs_val = Traits::try_numeric(base::m_lhs);
@@ -197,18 +267,14 @@ public:
       return fold_constant_into_add_coeff<Traits>(
           make_expression<typename Traits::add_type>(rhs), *lhs_val);
     }
-    return base::get_default();
+    return base::m_rhs + base::m_lhs;
   }
 
   // constant + 1
   expr_holder_t dispatch(typename Traits::one_type const &) {
     auto lhs_val = Traits::try_numeric(base::m_lhs);
-    if (lhs_val) {
-      const auto value{*lhs_val + scalar_number{1}};
-      if (value == scalar_number{0})
-        return Traits::zero();
-      return Traits::make_constant(value);
-    }
+    if (lhs_val)
+      return add_numbers<Traits>(base::m_lhs, base::m_rhs);
     return base::get_default();
   }
 
@@ -216,12 +282,8 @@ public:
   expr_holder_t dispatch(typename Traits::negative_type const &) {
     auto lhs_val = Traits::try_numeric(base::m_lhs);
     auto rhs_val = Traits::try_numeric(base::m_rhs);
-    if (lhs_val && rhs_val) {
-      auto value = *lhs_val + *rhs_val;
-      if (value == scalar_number{0})
-        return Traits::zero();
-      return Traits::make_constant(value);
-    }
+    if (lhs_val && rhs_val)
+      return add_numbers<Traits>(base::m_lhs, base::m_rhs);
     return base::get_default();
   }
 };
@@ -299,21 +361,26 @@ public:
       : base(std::move(lhs_in), std::move(rhs)),
         lhs{base::m_lhs.template get<typename Traits::add_type>()} {}
 
+  // The sum to add into: the left node itself if no other handle holds it.
+  // Takes m_lhs; `lhs` then names the node being edited.
+  expr_holder_t editable_lhs() {
+    return editable_node<typename Traits::add_type>(std::move(base::m_lhs));
+  }
+
   // (coeff + terms) + constant
   expr_holder_t dispatch([[maybe_unused]]
                          typename Traits::constant_type const &) {
     auto rhs_val = Traits::try_numeric(base::m_rhs);
     if (rhs_val) {
-      return fold_constant_into_add_coeff<Traits>(
-          make_expression<typename Traits::add_type>(lhs), *rhs_val);
+      return fold_constant_into_add_coeff<Traits>(editable_lhs(), *rhs_val);
     }
     return base::get_default();
   }
 
   // (coeff + terms) + 1
   expr_holder_t dispatch([[maybe_unused]] typename Traits::one_type const &) {
-    return fold_constant_into_add_coeff<Traits>(
-        make_expression<typename Traits::add_type>(lhs), scalar_number{1});
+    return fold_constant_into_add_coeff<Traits>(editable_lhs(),
+                                                scalar_number{1});
   }
 
   // Zero-filter + degenerate collapse after in-place mutation: a
@@ -322,11 +389,11 @@ public:
   expr_holder_t merge_and_finish(expr_holder_t expr_add,
                                  typename Traits::add_type &add,
                                  expr_holder_t combined) {
-    if (!is_same<typename Traits::zero_type>(combined)) {
+    if (!is_zero_number<Traits>(combined)) {
       // signed insert: the combined term may exactly negate an existing
       // child; a plain insert would leave a {t,-t} pair (round-8 review)
       add_insert_signed(add, std::move(combined), [](expr_holder_t const &e) {
-        return is_same<typename Traits::zero_type>(e);
+        return is_zero_number<Traits>(e);
       });
     }
     add.invalidate_hash();
@@ -344,36 +411,26 @@ public:
   template <typename SymbolType = typename Traits::symbol_type>
   requires(!std::is_void_v<SymbolType>)
   expr_holder_t dispatch(SymbolType const &) {
-    using mul_type = typename Traits::mul_type;
-    auto expr_add{make_expression<typename Traits::add_type>(lhs)};
+    auto expr_add{editable_lhs()};
     auto &add{expr_add.template get<typename Traits::add_type>()};
     auto pos{add.find_like(base::m_rhs)};
     if (pos == add.symbol_map().end()) {
-      if (is_same<mul_type>(base::m_rhs)) {
-        // stored bare x vs incoming c*x: probe the bare child (review #339)
-        auto const &rm{base::m_rhs.template get<mul_type>()};
-        if (rm.size() == 1) {
-          pos = add.find_like(rm.symbol_map().begin()->second);
-        }
-      } else {
-        // stored c*x vs incoming bare x: retry with a bare mul{x}
-        auto probe{make_expression<mul_type>()};
-        probe.template get<mul_type>().push_back(base::m_rhs);
-        pos = add.find_like(probe);
-      }
-    }
-    if (pos == add.symbol_map().end()) {
-      // negation pairs share no hash: (3-x)+x needs a -x probe; only an
-      // exact -x cancels — like-terms of -x would nest adds (round-7)
+      // negation pairs share no hash: (3-x)+x needs a -x probe; a like term
+      // of -x merges only if + folds the pair, else adds would nest (round-7)
       auto neg_probe{-base::m_rhs};
       pos = add.find_like(neg_probe);
       if (pos != add.symbol_map().end() && !(pos->second == neg_probe)) {
+        auto expr{fold_into_term(add, pos->second, base::m_rhs)};
+        if (expr.is_valid()) {
+          add.erase_term(pos);
+          return merge_and_finish(std::move(expr_add), add, std::move(expr));
+        }
         pos = add.symbol_map().end();
       }
     }
     if (pos != add.symbol_map().end()) {
       auto expr{pos->second + base::m_rhs};
-      add.symbol_map().erase(pos);
+      add.erase_term(pos);
       return merge_and_finish(std::move(expr_add), add, std::move(expr));
     }
     add.push_back(base::m_rhs);
@@ -385,9 +442,8 @@ public:
   expr_holder_t dispatch(typename Traits::add_type const &rhs) {
     auto expr{make_expression<typename Traits::add_type>()};
     auto &add{expr.template get<typename Traits::add_type>()};
-    merge_add(lhs, rhs, add, [](expr_holder_t const &e) {
-      return is_same<typename Traits::zero_type>(e);
-    });
+    merge_add(lhs, rhs, add,
+              [](expr_holder_t const &e) { return is_zero_number<Traits>(e); });
     return finalize_add<Traits>(std::move(expr));
   }
 
@@ -395,10 +451,11 @@ public:
   expr_holder_t dispatch(typename Traits::negative_type const &rhs) {
     // map keys compare by hash; confirm deep equality before cancelling
     const auto pos{lhs.symbol_map().find(rhs.expr())};
-    if (pos != lhs.symbol_map().end() && pos->second == rhs.expr()) {
+    if (pos != lhs.symbol_map().end() && pos->second == rhs.expr() &&
+        !holds_nonfinite(rhs.expr())) {
       auto expr{make_expression<typename Traits::add_type>(lhs)};
       auto &add{expr.template get<typename Traits::add_type>()};
-      add.symbol_map().erase(rhs.expr());
+      add.erase_term(rhs.expr());
       add.invalidate_hash();
       if (add.size() == 0) {
         return add.coeff().is_valid() ? add.coeff() : Traits::zero();
@@ -459,18 +516,23 @@ public:
   requires(!std::is_void_v<SymbolType>)
   expr_holder_t dispatch(SymbolType const &) {
     // deep single-child check: a map find would alias child x+2 against x
-    if (lhs.size() == 1 && lhs.symbol_map().begin()->second == base::m_rhs) {
+    if (lhs.size() == 1 && lhs.symbol_map().begin()->second == base::m_rhs &&
+        !holds_nonfinite(base::m_lhs)) {
       return base::scaled_copy(
           lhs, Traits::make_constant(get_coefficient<Traits>(lhs, 1) + 1));
     }
     return get_default();
   }
 
-  /// c1*T + c2*T --> (c1+c2)*T
+  /// c1*T + c2*T --> (c1+c2)*T. Like terms holding a number that is not
+  /// finite do not merge: they stay a sum, and T + T is the product 2*T.
   expr_holder_t dispatch(typename Traits::mul_type const &rhs) {
-    if (lhs.like_term_of(rhs)) {
-      return base::try_merge_like(base::m_lhs, base::m_rhs);
-    }
+    if (lhs.like_term_of(rhs))
+      if (auto merged = base::try_merge_like(base::m_lhs, base::m_rhs);
+          merged.is_valid())
+        return merged;
+    if (same_term(base::m_lhs, base::m_rhs))
+      return Traits::make_constant(scalar_number{2}) * base::m_rhs;
     return get_default();
   }
 
@@ -514,7 +576,8 @@ public:
   // x + c*x --> (c+1)*x
   expr_holder_t dispatch(typename Traits::mul_type const &rhs) {
     // deep single-child check: a map find would alias child x+2 against x
-    if (rhs.size() == 1 && rhs.symbol_map().begin()->second == base::m_lhs) {
+    if (rhs.size() == 1 && rhs.symbol_map().begin()->second == base::m_lhs &&
+        !holds_nonfinite(base::m_rhs)) {
       return base::scaled_copy(
           rhs, Traits::make_constant(get_coefficient<Traits>(rhs, 1) + 1));
     }
@@ -571,18 +634,14 @@ public:
   expr_holder_t dispatch(typename Traits::constant_type const &) {
     auto lhs_val = Traits::try_numeric(base::m_lhs);
     auto rhs_val = Traits::try_numeric(base::m_rhs);
-    if (lhs_val && rhs_val) {
-      auto value = *lhs_val + *rhs_val;
-      if (value == scalar_number{0})
-        return Traits::zero();
-      return Traits::make_constant(value);
-    }
+    if (lhs_val && rhs_val)
+      return add_numbers<Traits>(base::m_lhs, base::m_rhs);
     return base::get_default();
   }
 
   // -expr + expr --> 0 (generic fallback)
   template <typename Expr> expr_holder_t dispatch(Expr const &) {
-    if (lhs.expr() == base::m_rhs) {
+    if (lhs.expr() == base::m_rhs && !holds_nonfinite(base::m_rhs)) {
       return Traits::zero();
     }
     return base::get_default();

@@ -15,13 +15,13 @@ expression_holder<tensor_expression>
 tag_invoke(detail::diff_fn, std::type_identity<tensor_expression>,
            std::type_identity<tensor_expression>,
            expression_holder<tensor_expression> const &,
-           expression_holder<tensor_expression> const &);
+           differentiation_variable<tensor_expression> const &);
 
 expression_holder<tensor_expression>
 tag_invoke(detail::diff_fn, std::type_identity<tensor_to_scalar_expression>,
            std::type_identity<tensor_expression>,
            expression_holder<tensor_to_scalar_expression> const &,
-           expression_holder<tensor_expression> const &);
+           differentiation_variable<tensor_expression> const &);
 
 } // namespace numsim::cas
 
@@ -33,10 +33,13 @@ public:
   using tensor_holder_t = expression_holder<tensor_expression>;
   using t2s_holder_t = expression_holder<tensor_to_scalar_expression>;
 
-  explicit tensor_to_scalar_differentiation(tensor_holder_t const &arg)
-      : m_arg(arg) {
-    m_dim = arg.get().dim();
-    m_rank_arg = arg.get().rank();
+  // Takes the checked variable, so a direct construction cannot skip the
+  // symbol check of diff().
+  explicit tensor_to_scalar_differentiation(
+      differentiation_variable<tensor_expression> const &variable)
+      : m_arg(variable.holder()) {
+    m_dim = m_arg.get().dim();
+    m_rank_arg = m_arg.get().rank();
     m_I = make_expression<identity_tensor>(m_dim, std::size_t{2});
   }
 
@@ -70,6 +73,10 @@ public:
   void operator()(tensor_to_scalar_log const &visitable) override;
   void operator()(tensor_to_scalar_exp const &visitable) override;
   void operator()(tensor_to_scalar_sqrt const &visitable) override;
+  void operator()(tensor_to_scalar_asinh const &visitable) override;
+  void operator()(tensor_to_scalar_acosh const &visitable) override;
+  void operator()(tensor_to_scalar_atanh const &visitable) override;
+  void operator()(tensor_to_scalar_hypot1 const &visitable) override;
   void operator()(tensor_trace const &visitable) override;
   void operator()(tensor_dot const &visitable) override;
   void operator()(tensor_norm const &visitable) override;
@@ -83,6 +90,9 @@ public:
   void operator()(tensor_to_scalar_if_then_else const &visitable) override;
 
 private:
+  // dg * f'(g) for a hyperbolic node f(g).
+  template <typename Node> void chain_rule(Node const &visitable);
+
   tensor_holder_t const &m_arg;
   std::size_t m_dim{0};
   std::size_t m_rank_arg{0};

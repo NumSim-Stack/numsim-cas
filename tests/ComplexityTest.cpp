@@ -1,0 +1,232 @@
+// Growth of building and differentiating n-ary nodes (#611), measured in heap
+// allocations rather than time so the result does not depend on the machine.
+// Doubling n doubles the work of a linear algorithm and quadruples that of a
+// quadratic one; each test allows a factor of 2.6. Not built against a
+// Windows DLL, whose allocations do not reach the replaced operator new.
+#include <gtest/gtest.h>
+#include <numsim_cas/numsim_cas.h>
+
+#include <atomic>
+#include <cstdlib>
+#include <new>
+#include <string>
+#include <vector>
+
+namespace {
+std::atomic<std::size_t> g_allocations{0};
+// When nonzero, the allocation with this number (counted from 1) fails.
+std::atomic<std::size_t> g_fail_in{0};
+
+bool fail_this_allocation() {
+  auto n = g_fail_in.load(std::memory_order_relaxed);
+  while (n != 0 && !g_fail_in.compare_exchange_weak(n, n - 1))
+    ;
+  return n == 1;
+}
+} // namespace
+
+// GCC inlines the replaced operator new into callers and then reports the
+// matching std::free as a mismatch; malloc and free do pair up here.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic ignored "-Wmismatched-new-delete"
+#endif
+
+// Every unaligned form is replaced, so each allocation is counted and freed
+// by the matching function (a sanitizer would otherwise own some of them).
+namespace {
+void *counted_allocation(std::size_t size) noexcept {
+  g_allocations.fetch_add(1, std::memory_order_relaxed);
+  if (fail_this_allocation())
+    return nullptr;
+  return std::malloc(size ? size : 1);
+}
+void *counted_allocation_or_throw(std::size_t size) {
+  if (void *p = counted_allocation(size))
+    return p;
+  throw std::bad_alloc{};
+}
+} // namespace
+
+void *operator new(std::size_t size) {
+  return counted_allocation_or_throw(size);
+}
+void *operator new[](std::size_t size) {
+  return counted_allocation_or_throw(size);
+}
+void *operator new(std::size_t size, std::nothrow_t const &) noexcept {
+  return counted_allocation(size);
+}
+void *operator new[](std::size_t size, std::nothrow_t const &) noexcept {
+  return counted_allocation(size);
+}
+void operator delete(void *p) noexcept { std::free(p); }
+void operator delete[](void *p) noexcept { std::free(p); }
+void operator delete(void *p, std::size_t) noexcept { std::free(p); }
+void operator delete[](void *p, std::size_t) noexcept { std::free(p); }
+void operator delete(void *p, std::nothrow_t const &) noexcept { std::free(p); }
+void operator delete[](void *p, std::nothrow_t const &) noexcept {
+  std::free(p);
+}
+
+namespace numsim::cas {
+namespace {
+using holder = expression_holder<scalar_expression>;
+constexpr double linear_growth{2.6};
+
+std::vector<holder> symbols(std::size_t n) {
+  std::vector<holder> v;
+  for (std::size_t i = 0; i < n; ++i)
+    v.push_back(make_expression<scalar>("c" + std::to_string(i)));
+  return v;
+}
+
+template <typename Run> std::size_t allocations(Run run) {
+  auto const before = g_allocations.load();
+  run();
+  return g_allocations.load() - before;
+}
+
+// Allocations of run(n) over those of run(n / 2), each on fresh symbols.
+template <typename Run> double growth(std::size_t n, Run run) {
+  auto const small = symbols(n / 2);
+  auto const large = symbols(n);
+  auto const a = allocations([&] { run(small); });
+  auto const b = allocations([&] { run(large); });
+  return static_cast<double>(b) / static_cast<double>(a);
+}
+} // namespace
+
+TEST(Complexity, SumAppendIsLinear) {
+  auto const ratio = growth(400, [](std::vector<holder> const &v) {
+    auto s = v[0];
+    for (std::size_t i = 1; i < v.size(); ++i)
+      s += v[i];
+    ASSERT_EQ(s.get<scalar_add>().size(), v.size());
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
+TEST(Complexity, ProductAppendIsLinear) {
+  auto const ratio = growth(400, [](std::vector<holder> const &v) {
+    auto p = v[0];
+    for (std::size_t i = 1; i < v.size(); ++i)
+      p *= v[i];
+    ASSERT_EQ(p.get<scalar_mul>().size(), v.size());
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
+// One factor depends on the variable: the derivative is one product of n - 1
+// factors, built once. Only diff is counted.
+TEST(Complexity, DerivativeOfAProductIsLinear) {
+  auto const cost = [](std::size_t n) {
+    auto const v = symbols(n);
+    holder p = v[0];
+    for (std::size_t i = 1; i < v.size(); ++i)
+      p *= v[i];
+    holder d;
+    auto const count = allocations([&] { d = diff(p, v[0]); });
+    EXPECT_EQ(d.get<scalar_mul>().size(), n - 1);
+    return static_cast<double>(count);
+  };
+  auto const small = cost(200);
+  auto const large = cost(400);
+  EXPECT_LT(large / small, linear_growth);
+}
+
+// Each rank-2 product asks whether its operands are a transpose pair; that
+// reads their structure, so a chain of n factors with transposes costs
+// allocations linear in n.
+TEST(Complexity, TransposedMatrixChainIsLinear) {
+  using tensor_holder = expression_holder<tensor_expression>;
+  auto const cost = [](std::size_t n) {
+    auto const [B, C] =
+        make_tensor_variable(std::tuple{"B", std::size_t{3}, std::size_t{2}},
+                             std::tuple{"C", std::size_t{3}, std::size_t{2}});
+    std::vector<tensor_holder> const f{C, trans(B), B};
+    tensor_holder p = f[0];
+    auto const count = allocations([&] {
+      for (std::size_t i = 1; i < n; ++i)
+        p = p * f[i % f.size()];
+    });
+    EXPECT_EQ(p.get<tensor_mul>().size(), n);
+    return static_cast<double>(count);
+  };
+  auto const small = cost(20);
+  auto const large = cost(40);
+  EXPECT_LT(large / small, linear_growth);
+}
+
+// X - trans(X) and trans(X)*X recognise the transpose pair by reading the
+// structure of X once: allocations linear in the length of X.
+TEST(Complexity, TransposePairsOfAChainAreLinear) {
+  using tensor_holder = expression_holder<tensor_expression>;
+  auto const chain = [](std::size_t n) {
+    auto const [B, C] =
+        make_tensor_variable(std::tuple{"B", std::size_t{3}, std::size_t{2}},
+                             std::tuple{"C", std::size_t{3}, std::size_t{2}});
+    std::vector<tensor_holder> const f{C, trans(B), B};
+    tensor_holder p = f[0];
+    for (std::size_t i = 1; i < n; ++i)
+      p = p * f[i % f.size()];
+    return p;
+  };
+  auto const cost = [&](std::size_t n, auto op) {
+    auto const x = chain(n);
+    auto const t = trans(x);
+    return static_cast<double>(allocations([&] { op(x, t); }));
+  };
+  auto const difference = [](tensor_holder const &x, tensor_holder const &t) {
+    EXPECT_TRUE(is_skew(x - t));
+  };
+  auto const gram = [](tensor_holder const &x, tensor_holder const &t) {
+    EXPECT_TRUE(is_positive_semidefinite(t * x));
+  };
+  EXPECT_LT(cost(40, difference) / cost(20, difference), linear_growth);
+  EXPECT_LT(cost(40, gram) / cost(20, gram), linear_growth);
+}
+
+// p *= f either completes or leaves p as it was, whichever allocation fails:
+// sin(z) is appended to p's node in place, pow(x, 2) goes through the
+// product form.
+TEST(AllocationFailure, ProductAppendLeavesTheProductUnchanged) {
+#if defined(_MSC_VER) && _ITERATOR_DEBUG_LEVEL != 0
+  // MSVC's checked iterators allocate a proxy in noexcept container moves;
+  // a failed allocation there terminates instead of throwing.
+  GTEST_SKIP() << "MSVC debug iterators allocate in noexcept moves";
+#else
+  auto [x, y, z] = make_scalar_variable("af_x", "af_y", "af_z");
+  for (auto const &factor : {sin(z), pow(x, 2)}) {
+    bool completed = false;
+    std::size_t failures = 0;
+    for (std::size_t k = 1; k < 10000 && !completed; ++k) {
+      holder p = make_scalar_constant(3) * x * y;
+      auto const before = p.get().hash_value();
+      auto const *node = p.data().get();
+      g_fail_in = k;
+      try {
+        p *= factor;
+        g_fail_in = 0;
+        completed = true;
+        EXPECT_EQ(p, make_scalar_constant(3) * x * y * factor);
+      } catch (std::bad_alloc const &) {
+        g_fail_in = 0;
+        ++failures;
+        ASSERT_TRUE(p.is_valid()) << "allocation " << k;
+        EXPECT_EQ(p.data().get(), node) << "allocation " << k;
+        EXPECT_EQ(p.get().hash_value(), before) << "allocation " << k;
+        EXPECT_EQ(p, make_scalar_constant(3) * x * y) << "allocation " << k;
+      }
+      g_fail_in = 0;
+    }
+    EXPECT_TRUE(completed);
+    EXPECT_GT(failures, 0u);
+  }
+#endif
+}
+} // namespace numsim::cas
+
+int main(int argc, char **argv) {
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}

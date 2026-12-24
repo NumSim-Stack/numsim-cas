@@ -109,6 +109,14 @@ domain.
 | `det(A)` | `tensor_det` | Determinant (rank 2) |
 | `inner_product_to_scalar(A, seqA, B, seqB)` | `tensor_inner_product_to_scalar` | Full contraction to scalar |
 
+`det(A)` is 0 when `A` is a rank-2 tensor in odd dimensions with a provably
+skew factor (`is_provably_singular`, `tensor/skew_classification.h`), for
+example `skew(B)`, `trans(B) - B`, a single-index inner product with a skew
+factor, or a symbol assumed `Skew`. The fold reads the facts present when
+`det` is built. A symbol takes no new fact once it is an operand, so a `det`
+built earlier never misses a later assumption. `inv` rejects the same
+operands, and the derivative of `det` gives 0 for them.
+
 ### Additional Functions
 
 | Function | Creates | Description |
@@ -173,6 +181,18 @@ algorithm pattern as the scalar domain.
 | `tensor_to_scalar_pow` | Combine powers |
 | (other) | Default: create new mul node |
 
+Every product then has one form, as in the scalar domain: a negated operand
+is taken outside (`a*(-b) = -(a*b)`), the wrapped scalars are one factor
+(`w(x)*(w(y)*tr(A)) = w(x*y)*tr(A)`), a wrapped scalar gives its number to the
+coefficient (`w(2*x)*tr(A) = 2*w(x)*tr(A)`), a negative coefficient is a
+negation of the product with a positive one (`(-1)*tr(A) = -tr(A)`), and a
+product of wrapped scalars alone is one wrapped scalar.
+
+A sum has one form too, built by `+` or by `-`: its coefficient is a number,
+its wrapped scalars are one wrapped scalar term, and the number of a wrapped
+scalar sum joins the coefficient (`w(x+1) + tr(A) = 1 + w(x) + tr(A)`). A sum
+of wrapped scalars alone is one wrapped scalar (`1 + w(x) = w(1+x)`).
+
 ### Pow Simplifier
 
 | LHS Type | Key Simplification |
@@ -220,12 +240,12 @@ Converts T2S expressions to readable strings:
 - Double contraction: `A:B`
 - Fourth-order contraction: `A::B`
 - General inner product: `dot(A, {1,2}, B, {1,2})`
-- Scalar-like detection for consistent ordering in products.
+- Terms and factors in the printed term order (`docs/core.md`).
 
 ```cpp
 auto X = make_expression<tensor>("X", 3, 2);
 std::cout << trace(X);        // "tr(X)"
-std::cout << trace(X) + det(X); // "det(X)+tr(X)"
+std::cout << trace(X) + det(X); // "tr(X)+det(X)"
 ```
 
 ### Evaluator (`tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h`)
@@ -337,16 +357,28 @@ from the underlying scalar/tensor operands:
   Symbol stays a Symbol from the assumption-system's perspective.
 - The variadic `assumption()` API on `expression_holder<tensor_to_scalar_expression>`
   unwraps to the inner scalar holder and dispatches to its `apply_assumption`
-  overload — supported scalar tags work transparently:
+  overload — supported scalar tags work transparently. Wrapping uses `x`,
+  so its facts are declared first; through the wrapper a held fact is a
+  no-op and a new one throws:
 
   ```cpp
-  auto [x] = make_scalar_variable("x");
+  auto [x] = make_scalar_variable("x", positive{}, integer{});
   auto wrapped = make_expression<tensor_to_scalar_scalar_wrapper>(x);
-  wrapped.assumption(positive{}, integer{});   // lands on inner x
-  EXPECT_TRUE(is_positive(x));                 // observable via x
+  wrapped.assumption(positive{});              // no-op: x holds it
+  wrapped.assumption(even{});                  // throws: x is in use
   ```
 
   See `docs/sympy-assumption-redesign.md` step 5 for the dispatch design.
+
+The inner symbol follows the [monotone assumption contract](assumptions.md):
+its facts can grow but cannot be withdrawn. The wrapper's own cache contains
+derived information; editing that cache does not remove the inner symbol's
+assertions.
+
+`positivity::read(expr)` returns a snapshot of sign facts and re-reads the
+sources of scalar wrappers and determinants. It therefore sees PD/PSD facts
+added to a determinant's tensor after construction. General t2s products and
+powers still use eager sign propagation and can miss later additions.
 
 ### Closed-form constants
 

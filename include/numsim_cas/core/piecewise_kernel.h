@@ -1,0 +1,188 @@
+#ifndef PIECEWISE_KERNEL_H
+#define PIECEWISE_KERNEL_H
+
+#include <cmath>
+#include <functional>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+
+#include <numsim_cas/core/undefined_policy.h>
+
+namespace numsim::cas {
+
+/// The one place that compares values during evaluation. Every operation
+/// first asks whether an operand it depends on is NaN and, if so, returns
+/// what the undefined_policy decides; all evaluation paths share it, so they
+/// agree on undefined points. It also gives the policy's value for a singular
+/// inverse and for a function outside its real domain. The node names given to
+/// the policy are spelled here, or by callers of in_domain() and
+/// outside_domain(). Holds the policy by reference: it must outlive the kernel,
+/// so a temporary policy is rejected.
+template <typename ValueType> class piecewise_kernel {
+public:
+  using policy_t = undefined_policy<ValueType>;
+
+  explicit piecewise_kernel(
+      policy_t const &policy = default_undefined_policy<ValueType>()) noexcept
+      : m_policy(&policy) {}
+  explicit piecewise_kernel(policy_t const &&) = delete;
+
+  [[nodiscard]] policy_t const &policy() const noexcept { return *m_policy; }
+
+  [[nodiscard]] ValueType sign(ValueType const &u) const {
+    if (unordered(u))
+      return m_policy->on_unordered("sign");
+    if (u > ValueType{0})
+      return ValueType{1};
+    return u < ValueType{0} ? ValueType{-1} : ValueType{0};
+  }
+
+  [[nodiscard]] ValueType abs(ValueType const &u) const {
+    using std::abs;
+    return unordered(u) ? m_policy->on_unordered("abs") : abs(u);
+  }
+
+  /// Value of each entry of an inverse whose operand is singular.
+  [[nodiscard]] ValueType singular_inverse() const {
+    return m_policy->on_singular("inv");
+  }
+
+  /// The real functions with a restricted domain. Outside it, where the
+  /// value is NaN although no operand is, the policy decides.
+  [[nodiscard]] ValueType log(ValueType const &u) const {
+    using std::log;
+    return in_domain("log", log(u), u);
+  }
+  [[nodiscard]] ValueType sqrt(ValueType const &u) const {
+    using std::sqrt;
+    return in_domain("sqrt", sqrt(u), u);
+  }
+  [[nodiscard]] ValueType asin(ValueType const &u) const {
+    using std::asin;
+    return in_domain("asin", asin(u), u);
+  }
+  [[nodiscard]] ValueType acos(ValueType const &u) const {
+    using std::acos;
+    return in_domain("acos", acos(u), u);
+  }
+  [[nodiscard]] ValueType acosh(ValueType const &u) const {
+    using std::acosh;
+    return in_domain("acosh", acosh(u), u);
+  }
+  /// The poles at ±1 are ±inf, not outside the domain.
+  [[nodiscard]] ValueType atanh(ValueType const &u) const {
+    using std::atanh;
+    return in_domain("atanh", atanh(u), u);
+  }
+  /// A negative base with a non-integer exponent.
+  [[nodiscard]] ValueType pow(ValueType const &a, ValueType const &b) const {
+    using std::pow;
+    return in_domain("pow", pow(a, b), a, b);
+  }
+
+  /// The policy's value of the function named `node` at an operand outside its
+  /// real domain.
+  [[nodiscard]] ValueType outside_domain(std::string_view node) const {
+    return m_policy->on_domain_error(node);
+  }
+
+  /// `value` of the function named `node` at `operands`, or the policy's
+  /// value if it is NaN although no operand is: the operands are outside the
+  /// domain. A NaN operand propagates. Other functions with a restricted
+  /// domain call this (or outside_domain() where the check differs).
+  template <typename... Operands>
+  [[nodiscard]] ValueType in_domain(std::string_view node,
+                                    ValueType const &value,
+                                    Operands const &...operands) const {
+    return is_domain_error(value, operands...) ? outside_domain(node) : value;
+  }
+
+  /// True where `value` is NaN although no operand is: the operands are
+  /// outside the domain of the function that gave it.
+  template <typename... Operands>
+  [[nodiscard]] static bool is_domain_error(ValueType const &value,
+                                            Operands const &...operands) {
+    return unordered(value) && !(unordered(operands) || ...);
+  }
+
+  /// Indicators of the six comparisons: 1 if the relation holds, 0 if not.
+  [[nodiscard]] ValueType lt(ValueType const &a, ValueType const &b) const {
+    return compare("lt", a, b, std::less<>{});
+  }
+  [[nodiscard]] ValueType gt(ValueType const &a, ValueType const &b) const {
+    return compare("gt", a, b, std::greater<>{});
+  }
+  [[nodiscard]] ValueType le(ValueType const &a, ValueType const &b) const {
+    return compare("le", a, b, std::less_equal<>{});
+  }
+  [[nodiscard]] ValueType ge(ValueType const &a, ValueType const &b) const {
+    return compare("ge", a, b, std::greater_equal<>{});
+  }
+  [[nodiscard]] ValueType eq(ValueType const &a, ValueType const &b) const {
+    return compare("eq", a, b, std::equal_to<>{});
+  }
+  [[nodiscard]] ValueType ne(ValueType const &a, ValueType const &b) const {
+    return compare("ne", a, b, std::not_equal_to<>{});
+  }
+
+  /// max and min: a tie of +0 and -0 gives +0 for max and -0 for min, so the
+  /// result does not depend on the order of the operands.
+  [[nodiscard]] ValueType max(ValueType const &a, ValueType const &b) const {
+    if (unordered(a) || unordered(b))
+      return m_policy->on_unordered("max");
+    using std::signbit;
+    return (a < b || (a == b && signbit(a))) ? b : a;
+  }
+
+  [[nodiscard]] ValueType min(ValueType const &a, ValueType const &b) const {
+    if (unordered(a) || unordered(b))
+      return m_policy->on_unordered("min");
+    using std::signbit;
+    return (b < a || (a == b && signbit(b))) ? b : a;
+  }
+
+  /// if_then_else: calls only the arm the condition selects, so an undefined
+  /// unselected arm does not matter. An undefined condition gives
+  /// `undefined(policy value)`, which builds the result type from it.
+  template <typename Then, typename Else, typename Undefined>
+  [[nodiscard]] auto
+  select(ValueType const &cond, Then &&then_arm, Else &&else_arm,
+         Undefined &&undefined) const -> std::invoke_result_t<Then> {
+    if (unordered(cond))
+      return std::forward<Undefined>(undefined)(
+          m_policy->on_unordered("if_then_else"));
+    if (cond != ValueType{0})
+      return std::forward<Then>(then_arm)();
+    return std::forward<Else>(else_arm)();
+  }
+
+  /// if_then_else with arms of the value type.
+  template <typename Then, typename Else>
+  [[nodiscard]] ValueType select(ValueType const &cond, Then &&then_arm,
+                                 Else &&else_arm) const {
+    return select(cond, std::forward<Then>(then_arm),
+                  std::forward<Else>(else_arm),
+                  [](ValueType value) { return value; });
+  }
+
+private:
+  template <typename Relation>
+  [[nodiscard]] ValueType compare(std::string_view node, ValueType const &a,
+                                  ValueType const &b, Relation relation) const {
+    if (unordered(a) || unordered(b))
+      return m_policy->on_unordered(node);
+    return relation(a, b) ? ValueType{1} : ValueType{0};
+  }
+
+  [[nodiscard]] static bool unordered(ValueType const &u) {
+    using std::isnan;
+    return isnan(u);
+  }
+
+  policy_t const *m_policy;
+};
+
+} // namespace numsim::cas
+
+#endif // PIECEWISE_KERNEL_H

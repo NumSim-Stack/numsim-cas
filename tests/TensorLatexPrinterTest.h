@@ -95,6 +95,17 @@ TYPED_TEST(TensorLatexPrinterTest, LATEX_Addition) {
   EXPECT_TENSOR_LATEX(X + Y, "\\boldsymbol{X}+\\boldsymbol{Y}");
 }
 
+// #518 — a power base is parenthesised, a negative one with its sign.
+TYPED_TEST(TensorLatexPrinterTest, LATEX_PowerBase) {
+  auto &X = this->X;
+  auto &Y = this->Y;
+  EXPECT_TENSOR_LATEX(pow(X, 2), "{\\boldsymbol{X}}^{2}");
+  EXPECT_TENSOR_LATEX(pow(X + Y, 2),
+                      "{\\left(\\boldsymbol{X}+\\boldsymbol{Y}\\right)}^{2}");
+  EXPECT_TENSOR_LATEX(pow(-X, 3), "{\\left(-\\boldsymbol{X}\\right)}^{3}");
+  EXPECT_TENSOR_LATEX(-X, "-\\boldsymbol{X}");
+}
+
 // --- Negation ---
 TYPED_TEST(TensorLatexPrinterTest, LATEX_Negation) {
   auto &X = this->X;
@@ -160,5 +171,31 @@ TYPED_TEST(TensorLatexPrinterTest, LATEX_CustomConfig) {
 
 #undef EXPECT_TENSOR_LATEX
 #undef EXPECT_TENSOR_LATEX_CFG
+
+TEST(TensorLatexPrinter, TensorToScalarSumFactorIsBracketed) {
+  using namespace numsim::cas;
+  auto C = make_expression<tensor>("C", 3, 2);
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto I = make_expression<identity_tensor>(3, std::size_t{2});
+  auto x = make_expression<scalar>("x");
+  auto lambda = make_expression<scalar>("lambda");
+  EXPECT_EQ(to_latex(diff(lambda / 2 * pow(trace((C - I) / 2), 2), C)),
+            "-\\frac{1}{4} \\cdot lambda \\cdot "
+            "\\left(3-\\operatorname{tr}\\left(\\boldsymbol{C}\\right)"
+            "\\right) \\cdot \\boldsymbol{I}");
+  EXPECT_EQ(to_latex((x + trace(A)) * (A + B)),
+            "\\left(x+\\operatorname{tr}\\left(\\boldsymbol{A}\\right)"
+            "\\right) \\cdot \\left(\\boldsymbol{A}+\\boldsymbol{B}"
+            "\\right)");
+  EXPECT_EQ(to_latex(-(trace(A) + det(A)) * A),
+            "-\\left(\\operatorname{tr}\\left(\\boldsymbol{A}\\right)+"
+            "\\det\\left(\\boldsymbol{A}\\right)\\right) \\cdot "
+            "\\boldsymbol{A}");
+  EXPECT_EQ(to_latex(trace(A) * det(A) * A),
+            "\\operatorname{tr}\\left(\\boldsymbol{A}\\right) \\cdot "
+            "\\det\\left(\\boldsymbol{A}\\right) \\cdot "
+            "\\boldsymbol{A}");
+}
 
 #endif // TENSORLATEXPRINTERTEST_H

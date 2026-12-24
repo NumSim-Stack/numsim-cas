@@ -1,10 +1,16 @@
 #ifndef ASSUMPTIONS_H
 #define ASSUMPTIONS_H
 
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
+#include <iterator>
+#include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/core/core_fwd.h>
 #include <numsim_cas/numsim_cas_type_traits.h>
 #include <numsim_cas/tensor/sequence.h>
 #include <set>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -53,10 +59,33 @@ using numeric_assumption =
     std::variant<positive, negative, nonzero, nonnegative, nonpositive, integer,
                  even, odd, rational, irrational, real_tag, complex_tag, prime>;
 
+namespace detail {
+// The name of each fact, in variant order, for messages and bindings.
+inline constexpr std::string_view numeric_assumption_names[] = {
+    "positive", "negative", "nonzero", "nonnegative", "nonpositive",
+    "integer",  "even",     "odd",     "rational",    "irrational",
+    "real",     "complex",  "prime"};
+static_assert(std::size(numeric_assumption_names) ==
+              std::variant_size_v<numeric_assumption>);
+constexpr std::string_view
+numeric_assumption_name(numeric_assumption const &a) {
+  return numeric_assumption_names[a.index()];
+}
+} // namespace detail
+
 // A unified “assumption” sum type for tensor algebra properties.
 using tensor_algebra_assumption =
     std::variant<orthogonal, positive_definite, positive_semidefinite,
                  proper_rotation, improper_rotation>;
+
+namespace detail {
+// Each tag's name, for messages and the API manifest.
+NUMSIM_CAS_TAG_NAME(orthogonal)
+NUMSIM_CAS_TAG_NAME(positive_definite)
+NUMSIM_CAS_TAG_NAME(positive_semidefinite)
+NUMSIM_CAS_TAG_NAME(proper_rotation)
+NUMSIM_CAS_TAG_NAME(improper_rotation)
+} // namespace detail
 
 // // A unified “assumption” sum type for tensor space
 // using tensor_space =
@@ -118,54 +147,209 @@ struct tensor_algebra_assumption_less {
 // };
 
 // ---------- Managers ----------
-class numeric_assumption_manager {
-public:
-  void insert(numeric_assumption a) { set_.insert(a); }
-  void erase(numeric_assumption const &a) { set_.erase(a); }
-  bool contains(numeric_assumption const &a) const {
-    return set_.find(a) != set_.end();
-  }
-  void clear() { set_.clear(); }
-  auto const &data() const { return set_; }
+namespace detail {
+inline constexpr char const *used_symbol_message =
+    "symbol already used in an expression; assert facts before building with "
+    "it, or use a new symbol";
 
-  // Forward-compat marker for the assumption-propagation system.
-  // set_inferred() is called by assume_* helpers (scalar_assume.h) and
-  // construction-time annotations (e.g. tensor_to_scalar_one/zero) to
-  // signal "these facts are already established; an assumption
-  // propagator should treat them as known and skip re-derivation."
-  // No current reader uses inferred(); the flag is purely future-
-  // proofing for the planned propagator. Calls to set_inferred()
-  // exist across the codebase for consistency, but produce no
-  // observable behavior today.
-  bool inferred() const noexcept { return inferred_; }
-  void set_inferred() noexcept { inferred_ = true; }
+template <typename ExprBase>
+void mark_operand(expression_holder<ExprBase> const &h) noexcept;
+
+// Advanced only when a new fact is asserted on a symbol. Older derived facts
+// stay valid; queries re-derive to discover additional consequences. The
+// counter lives in the library so every module shares one copy.
+std::uint64_t current_assumption_epoch() noexcept;
+void advance_assumption_epoch() noexcept;
+} // namespace detail
+
+// The seal of a node: closed for good once the node is stored as an operand
+// of another node, even one since destroyed. Only mark_operand closes it.
+// A symbol's fact stores ask it before adding information, so the folds built
+// on the symbol saw all its facts; the edit methods of every node and the
+// move constructors ask it before changing or taking the node's structure.
+class symbol_seal {
+public:
+  [[nodiscard]] bool closed() const noexcept {
+    return m_closed.load(std::memory_order_relaxed);
+  }
+  void require_open(bool adds_information) const {
+    if (adds_information && closed())
+      throw invalid_assumption_error(detail::used_symbol_message);
+  }
 
 private:
-  std::set<numeric_assumption, numeric_assumption_less> set_;
-  bool inferred_{false};
+  template <typename ExprBase>
+  friend void
+  detail::mark_operand(expression_holder<ExprBase> const &) noexcept;
+  void close() const noexcept {
+    if (!closed())
+      m_closed.store(true, std::memory_order_relaxed);
+  }
+  mutable std::atomic<bool> m_closed{false};
 };
 
-// Manager for tensor algebra-property assumptions (orthogonal, PD, PSD).
-// Mirrors numeric_assumption_manager's set-based shape: multiple tags can
-// be active simultaneously, and implications (PD => PSD) are encoded as
-// joint insertions in assume_positive_definite(). NOTE: direct manager
-// access (manager.insert(positive_definite{}) without going through
-// assume_positive_definite) bypasses the implication chain — same leaky
-// abstraction as numeric_assumption_manager. Prefer the assume_* helpers
-// in tensor_assume.h.
-class tensor_algebra_assumption_manager {
+// One storage and write policy for numeric and tensor algebra facts. Every
+// alternative is an empty tag, so atomic masks replace mutable sets on query
+// paths. New tags automatically receive the same monotonicity checks.
+template <typename Fact, typename Less> class basic_assumption_manager {
 public:
-  void insert(tensor_algebra_assumption a) { set_.insert(a); }
-  void erase(tensor_algebra_assumption const &a) { set_.erase(a); }
-  bool contains(tensor_algebra_assumption const &a) const {
-    return set_.find(a) != set_.end();
+  using set_type = std::set<Fact, Less>;
+
+  basic_assumption_manager() = default;
+  // Ownership belongs to the manager's place, never to a snapshot. Moves
+  // snapshot too: moving a symbol's manager must not withdraw its facts.
+  basic_assumption_manager(basic_assumption_manager const &o) {
+    store(o.load());
   }
-  void clear() { set_.clear(); }
-  auto const &data() const { return set_; }
+  basic_assumption_manager(basic_assumption_manager &&o) noexcept {
+    store(o.load());
+  }
+  basic_assumption_manager &operator=(basic_assumption_manager const &o) {
+    if (this == &o)
+      return *this;
+    auto const replacement = o.load();
+    auto const old = mask();
+    if (owned_by_symbol() && (replacement.facts & old) != old)
+      throw invalid_assumption_error(
+          "manager assignment cannot withdraw symbol assumptions; use a new "
+          "symbol");
+    require_unused(replacement.facts & ~old);
+    store(replacement);
+    assertion_added(replacement.facts & ~old);
+    return *this;
+  }
+  // A move into a symbol can reject fact withdrawal and must remain throwable.
+  // NOLINTBEGIN(performance-noexcept-move-constructor)
+  basic_assumption_manager &operator=(basic_assumption_manager &&o) {
+    // Copying two atomic words also preserves an attached source symbol.
+    return *this = static_cast<basic_assumption_manager const &>(o);
+  }
+  // NOLINTEND(performance-noexcept-move-constructor)
+
+  void insert(Fact a) { add_bits(bit_of(a)); }
+  // Adds all of `facts` as one assertion: one seal check, one epoch step.
+  void insert_all(basic_assumption_manager const &facts) {
+    add_bits(facts.mask());
+  }
+  void erase(Fact const &a) {
+    require_not_symbol();
+    facts_.fetch_and(~bit_of(a), std::memory_order_acq_rel);
+    inferred_epoch_.store(0, std::memory_order_release);
+  }
+  bool contains(Fact const &a) const { return (mask() & bit_of(a)) != 0; }
+  void clear() {
+    require_not_symbol();
+    facts_.store(0, std::memory_order_release);
+    inferred_epoch_.store(0, std::memory_order_release);
+  }
+  set_type data() const {
+    set_type result;
+    auto const held = mask();
+    [&]<std::size_t... I>(std::index_sequence<I...>) {
+      (
+          [&] {
+            if (held & (std::uint64_t{1} << I))
+              result.emplace(std::in_place_index<I>);
+          }(),
+          ...);
+    }(std::make_index_sequence<std::variant_size_v<Fact>>{});
+    return result;
+  }
+
+  // Older proofs remain valid when symbol facts only grow. Snapshots keep
+  // them even when inference is due again to discover more consequences.
+  basic_assumption_manager effective() const { return *this; }
+  void insert_derived(Fact a) { insert(a); }
+  void replace_derived(basic_assumption_manager const &facts,
+                       std::uint64_t epoch) {
+    insert_all(facts);
+    // Publish completion after the union. An acquire load of this stamp
+    // sees all facts established by that inference, including empty results.
+    inferred_epoch_.store(epoch, std::memory_order_release);
+  }
+
+  bool inferred() const noexcept {
+    return inferred_epoch_.load(std::memory_order_acquire) != 0;
+  }
+  void set_inferred() noexcept {
+    inferred_epoch_.store(intrinsic_epoch, std::memory_order_release);
+  }
+  void set_inferred_at(std::uint64_t epoch) noexcept {
+    inferred_epoch_.store(epoch, std::memory_order_release);
+  }
+  // Stale means potentially incomplete, never false.
+  bool stale(std::uint64_t now) const noexcept {
+    auto const epoch = inferred_epoch_.load(std::memory_order_acquire);
+    return epoch != 0 && epoch != intrinsic_epoch && epoch != now;
+  }
+  // Changing an expression's children/coefficient changes the proposition
+  // being proved, so structural mutation must still drop its old facts.
+  void reset_derived() { clear(); }
 
 private:
-  std::set<tensor_algebra_assumption, tensor_algebra_assumption_less> set_;
+  template <typename> friend class symbol_base;
+  // Only actual named leaves claim ownership. Transparent scalar wrappers
+  // forward assertions to their inner symbol; their own facts are derived.
+  // A manager belongs to a symbol exactly when it holds the symbol's seal.
+  void attach_to_symbol(symbol_seal const &seal) noexcept { seal_ = &seal; }
+  bool owned_by_symbol() const noexcept { return seal_ != nullptr; }
+  void require_not_symbol() const {
+    if (owned_by_symbol())
+      throw invalid_assumption_error(
+          "symbol assumptions cannot be withdrawn; use a new symbol");
+  }
+  // A fact the symbol already holds stays a no-op after use.
+  void require_unused(std::uint64_t additions) const {
+    if (seal_)
+      seal_->require_open(additions != 0);
+  }
+  void assertion_added(std::uint64_t additions) noexcept {
+    if (owned_by_symbol() && additions != 0)
+      detail::advance_assumption_epoch();
+  }
+  void add_bits(std::uint64_t bits) {
+    require_unused(bits & ~mask());
+    auto const old = facts_.fetch_or(bits, std::memory_order_acq_rel);
+    assertion_added(bits & ~old);
+  }
+  static constexpr std::uint64_t intrinsic_epoch = ~std::uint64_t{0};
+  static_assert(std::variant_size_v<Fact> <= 64);
+  static_assert(
+      []<std::size_t... I>(std::index_sequence<I...>) {
+        return (std::is_empty_v<std::variant_alternative_t<I, Fact>> && ...);
+      }(std::make_index_sequence<std::variant_size_v<Fact>>{}),
+      "payload assumptions need storage beyond a bitmask");
+  static std::uint64_t bit_of(Fact const &fact) noexcept {
+    return std::uint64_t{1} << fact.index();
+  }
+  std::uint64_t mask() const noexcept {
+    return facts_.load(std::memory_order_acquire);
+  }
+  struct snapshot {
+    std::uint64_t epoch;
+    std::uint64_t facts;
+  };
+  snapshot load() const noexcept {
+    // Read the completion stamp first. Facts only grow during inference, so
+    // a later mask is at least as complete as this stamp promises.
+    auto const epoch = inferred_epoch_.load(std::memory_order_acquire);
+    return {epoch, mask()};
+  }
+  void store(snapshot s) noexcept {
+    facts_.store(s.facts, std::memory_order_release);
+    inferred_epoch_.store(s.epoch, std::memory_order_release);
+  }
+
+  std::atomic<std::uint64_t> facts_{0};
+  std::atomic<std::uint64_t> inferred_epoch_{0};
+  symbol_seal const *seal_{nullptr};
 };
+
+using numeric_assumption_manager =
+    basic_assumption_manager<numeric_assumption, numeric_assumption_less>;
+using tensor_algebra_assumption_manager =
+    basic_assumption_manager<tensor_algebra_assumption,
+                             tensor_algebra_assumption_less>;
 
 // class tensor_space_manager {
 // public:
