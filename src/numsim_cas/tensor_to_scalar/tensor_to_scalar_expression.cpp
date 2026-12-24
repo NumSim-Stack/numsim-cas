@@ -1,6 +1,8 @@
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/tag_invoke.h>
 #include <numsim_cas/functions.h>
+#include <numsim_cas/scalar/scalar_add.h>
+#include <numsim_cas/scalar/scalar_domain_traits.h>
 #include <numsim_cas/scalar/scalar_negative.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/tensor_to_scalar/operators/tensor_to_scalar_add.h>
@@ -17,8 +19,11 @@ domain_traits<tensor_to_scalar_expression>::negated_core(
     return e.get<tensor_to_scalar_negative>().expr();
   if (is_same<tensor_to_scalar_scalar_wrapper>(e)) {
     auto const &s{e.get<tensor_to_scalar_scalar_wrapper>().expr()};
-    if (is_same<scalar_negative>(s))
-      return from_scalar(s.get<scalar_negative>().expr());
+    // a wrapped scalar sum is signed as the scalar sum is, so w(S) and
+    // w(-S) read as opposites
+    if (auto const u =
+            detail::unsigned_operand<domain_traits<scalar_expression>>(s))
+      return from_scalar(*u);
   }
   return std::nullopt;
 }

@@ -34,8 +34,8 @@ using log_of_exp = inverse_pair<tensor_to_scalar_exp>;
 std::optional<t2s_holder> try_dot_product_zero(tensor_holder const &lhs,
                                                tensor_holder const &rhs);
 std::optional<t2s_holder> try_dot_zero(tensor_holder const &e); // dot(0) → 0
-std::optional<t2s_holder>
-try_dot_negative(tensor_holder const &e); // dot(-A) → dot(A)
+std::optional<t2s_holder> try_dot_negative(
+    tensor_holder const &e); // dot(-A) → dot(A), also for a sum read as -(S)
 
 // ── trace [trace] ────────────────────────────────────────────────────
 std::optional<t2s_holder> try_trace_zero(tensor_holder const &e); // tr(0) → 0
@@ -58,8 +58,8 @@ std::optional<t2s_holder> try_norm_of_trans(
     tensor_holder const &e); // ‖X‖ reads X or Xᵀ, fewer transposes first
 std::optional<t2s_holder>
 try_norm_scalar_mul(tensor_holder const &e); // ‖s·A‖ → |s|·‖A‖
-std::optional<t2s_holder>
-try_norm_negative(tensor_holder const &e); // ‖-A‖ → ‖A‖
+std::optional<t2s_holder> try_norm_negative(
+    tensor_holder const &e); // ‖-A‖ → ‖A‖, also for a sum read as -(S)
 
 // ── det [det] ────────────────────────────────────────────────────────
 std::optional<t2s_holder> try_det_zero(tensor_holder const &e); // det(0) → 0
@@ -79,8 +79,8 @@ std::optional<t2s_holder>
 try_det_scalar_mul(tensor_holder const &e); // det(s·A) → sᵈ·det(A)
 std::optional<t2s_holder>
 try_det_mul(tensor_holder const &e); // det(∏Aᵢ) → ∏det(Aᵢ)
-std::optional<t2s_holder>
-try_det_negative(tensor_holder const &e); // det(-A) → (-1)ᵈ·det(A)
+std::optional<t2s_holder> try_det_negative(
+    tensor_holder const &e); // det(-A) → (-1)ᵈ·det(A), also for -(S)
 
 // f(0) = value at a zero of any kind, as a number of the argument's kind.
 std::optional<t2s_holder> try_value_at_zero(t2s_holder const &e, int value);

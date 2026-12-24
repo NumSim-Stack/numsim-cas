@@ -166,16 +166,13 @@ is_trans_of(expression_holder<tensor_expression> const &a,
   return transpose_parity(a, inner_target) == std::optional<bool>{false};
 }
 
-// Annotates a sum of trans(A) and A with `space`. Symmetric and skew spaces
-// are closed under negation, so a sum stored as -(S) gets the tag on S too:
-// sym(-(S)) moves the sign out and then reads the tag of S.
+// Annotates a sum of trans(A) and A with `space`; a sum is stored flat, so
+// the tag sits on the sum itself.
 inline void annotate_linear_space(expression_holder<tensor_expression> &result,
                                   tensor_space const &space) {
   if (!result.is_valid())
     return;
   result.data()->set_space(space);
-  if (is_same<tensor_negative>(result))
-    result.template get<tensor_negative>().expr().data()->set_space(space);
 }
 
 // trans(X)*X or X*trans(X) for a rank-2 X.

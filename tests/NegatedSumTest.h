@@ -10,6 +10,7 @@
 #include <numeric>
 #include <ranges>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -379,6 +380,114 @@ TEST(NegatedSum, LargeSumsStayLinear) {
   EXPECT_FALSE((
       negated_sum_test::holds_negated_sum<scalar_add, scalar_negative>(chain)));
   EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds{10});
+}
+
+// Functions of a tensor that drop or flip the sign of a negated operand read a
+// sum by the same rule: norm, dot and det of B-A are those of -(A-B).
+TEST(NegatedSum, TensorFunctionsOfASumTakeItsSign) {
+  auto [A, B, C] = make_tensor_variable(
+      std::tuple{"A", 3, 2}, std::tuple{"B", 3, 2}, std::tuple{"C", 3, 2});
+  auto [P, Q] =
+      make_tensor_variable(std::tuple{"P", 2, 2}, std::tuple{"Q", 2, 2});
+  auto const T1 = A - B, T2 = B - A;
+  auto const T3 = A - B - C, T4 = -A + B + C;
+  EXPECT_EQ(norm(T2), norm(T1));
+  EXPECT_EQ(norm(T4), norm(T3));
+  EXPECT_EQ(dot(T2), dot(T1));
+  EXPECT_EQ(dot(T4), dot(T3));
+  EXPECT_EQ(det(T2), -det(T1));
+  EXPECT_EQ(det(T4), -det(T3));
+  EXPECT_EQ(det(Q - P), det(P - Q));
+  EXPECT_EQ(otimes(T2, C), -otimes(T1, C));
+  EXPECT_EQ(otimes(C, T2), -otimes(C, T1));
+  EXPECT_EQ(otimes(T2, T2), otimes(T1, T1));
+  EXPECT_EQ(otimes(-A, C), -otimes(A, C));
+  EXPECT_EQ(otimes(-A, -C), otimes(A, C));
+  EXPECT_EQ(otimesu(T2, C), -otimesu(T1, C));
+  EXPECT_EQ(otimesl(C, -A), -otimesl(C, A));
+  EXPECT_EQ(otimes(T2, sequence{1, 2}, C, sequence{3, 4}),
+            -otimes(T1, sequence{1, 2}, C, sequence{3, 4}));
+}
+
+// A wrapped scalar sum in a tensor-to-scalar sum is signed as the scalar sum
+// is, so W and -W read as opposites where a sign is taken out.
+TEST(NegatedSum, WrappedScalarSumIsSignedAsTheScalarSum) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  auto [A, B, C] = make_tensor_variable(
+      std::tuple{"A", 3, 2}, std::tuple{"B", 3, 2}, std::tuple{"C", 3, 2});
+  using G = expression_holder<tensor_to_scalar_expression>;
+  G const W = trace(A) - norm(B) + (x + y);
+  G const W2 = trace(A) + (x - y);
+  for (G const &w : {W, W2}) {
+    EXPECT_EQ(w, -(-w));
+    EXPECT_EQ(asinh(-w), -asinh(w)) << w;
+    EXPECT_EQ(pow(-w, 2), pow(w, 2)) << w;
+    EXPECT_EQ(w * (-w), -pow(w, 2)) << w;
+    EXPECT_EQ((-w) * A, -(w * A)) << w;
+    EXPECT_EQ((-w) * norm(C), -(w * norm(C))) << w;
+  }
+}
+
+// No construction stores -(S) for a sum S, in any domain: each path that
+// negates a sum goes through unary minus, which flips the terms.
+TEST(NegatedSum, NoPathStoresANegatedSum) {
+  auto [x, y, z] = make_scalar_variable("x", "y", "z");
+  auto [A, B, C] = make_tensor_variable(
+      std::tuple{"A", 3, 2}, std::tuple{"B", 3, 2}, std::tuple{"C", 3, 2});
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  auto const negated_sum = [](auto const &e, auto add, auto neg) {
+    using Add = typename decltype(add)::type;
+    using Neg = typename decltype(neg)::type;
+    return (is_same<Neg>(e) && is_same<Add>(e.template get<Neg>().expr())) ||
+           negated_sum_test::holds_negated_sum<Add, Neg>(e);
+  };
+  using SA = std::type_identity<scalar_add>;
+  using SN = std::type_identity<scalar_negative>;
+  using TA = std::type_identity<tensor_add>;
+  using TN = std::type_identity<tensor_negative>;
+  using GA = std::type_identity<tensor_to_scalar_add>;
+  using GN = std::type_identity<tensor_to_scalar_negative>;
+  auto const S = x + y;
+  for (auto const &e :
+       {(-x) - S, c(2) * S - c(3) * S, S - c(2) * S, c(2) * S + c(-3) * S,
+        -S * c(1), S * c(-1), S / c(-1), c(0) - S, c(-1) * S, x - c(2) * x,
+        z - (z * c(2) + S)}) {
+    EXPECT_FALSE(negated_sum(e, SA{}, SN{})) << e;
+  }
+  EXPECT_EQ(c(2) * S - c(3) * S, -x - y);
+  auto const T = A + B;
+  for (auto const &e :
+       {(-A) - T, c(2) * T - c(3) * T, T - c(2) * T, x * T - (c(1) + x) * T,
+        T * c(-1), c(-1) * T, sym(-T), trans(-T), A - c(2) * A}) {
+    EXPECT_FALSE(negated_sum(e, TA{}, TN{})) << e;
+  }
+  EXPECT_EQ(c(2) * T - c(3) * T, -A - B);
+  auto const G = trace(A) + norm(B);
+  for (auto const &e : {(-trace(A)) - (trace(B) + norm(C)), c(2) * G - c(3) * G,
+                        G - c(2) * G, G * c(-1), c(-1) * G, G / c(-1), c(0) - G,
+                        -(S * trace(A)), trace(A) - c(2) * trace(A)}) {
+    EXPECT_FALSE(negated_sum(e, GA{}, GN{})) << e;
+  }
+  EXPECT_EQ(c(2) * G - c(3) * G, -trace(A) - norm(B));
+}
+
+// The sign of a sum factor flips it into a fresh node equal to the other
+// factor; ordering the two reads each subtree they share once. Counted:
+// without that, (x3-e)*(e-x3) for this nest doubles its comparisons per level.
+TEST(NegatedSum, FlippedSumFactorComparesSharedNodesOnce) {
+  auto [x1, x2, x3] = make_scalar_variable("x1", "x2", "x3");
+  for (std::size_t const K : {std::size_t{8}, std::size_t{40}}) {
+    expression_holder<scalar_expression> e = x1;
+    for (std::size_t k = 0; k < K; ++k)
+      e = sin(e) * cos(e) + x2;
+    auto const a = x3 - e;
+    auto const b = e - x3;
+    auto const before = detail::comparison_count();
+    auto const p = a * b;
+    auto const work = detail::comparison_count() - before;
+    EXPECT_EQ(p, -pow(b, 2)) << "K=" << K;
+    ASSERT_LE(work, 400u) << work << " comparisons at K=" << K;
+  }
 }
 
 } // namespace numsim::cas
