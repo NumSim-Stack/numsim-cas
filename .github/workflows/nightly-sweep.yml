@@ -24,6 +24,7 @@ jobs:
         -DCMAKE_CXX_COMPILER=g++-14
         -DCMAKE_C_COMPILER=gcc-14
         -DCMAKE_BUILD_TYPE=Release
+        -DNUMSIM_CAS_BUILD_PARSER=ON
         -S .
     - name: Build
       run: cmake --build build --target numsim_cas_sweep_test --parallel 4

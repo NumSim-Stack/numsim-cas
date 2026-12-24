@@ -6,14 +6,17 @@
 #include <string>
 
 #include <numsim_cas/basic_functions.h>
+#include <numsim_cas/core/substitute.h>
 #include <numsim_cas/scalar/scalar_all.h>
 #include <numsim_cas/scalar/scalar_assume.h>
 #include <numsim_cas/scalar/scalar_diff.h>
+#include <numsim_cas/scalar/scalar_latex_io.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/scalar/scalar_program.h>
 #include <numsim_cas/scalar/scalar_std.h>
 #include <numsim_cas/scalar/visitors/scalar_evaluator.h>
 #include <numsim_cas/scalar/visitors/scalar_limit_visitor.h>
+#include <numsim_cas/scalar/visitors/scalar_substitution.h>
 
 #ifdef NUMSIM_CAS_PARSER_ENABLED
 #include <numsim_cas/parser/parser.h>

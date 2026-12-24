@@ -169,7 +169,7 @@ generate visitor typedefs and dispatch tables:
   APPLY(NEXT, scalar_zero, 1)                       \
   APPLY(NEXT, scalar_one, 2)                        \
   /* ... */                                         \
-  APPLY(NEXT, scalar_asinh, 32)
+  APPLY(NEXT, scalar_hypot1, 35)
 
 // The type-only form used by the visitor typedefs: FIRST(T), NEXT(T)
 #define NUMSIM_CAS_SCALAR_NODE_LIST(FIRST, NEXT) \

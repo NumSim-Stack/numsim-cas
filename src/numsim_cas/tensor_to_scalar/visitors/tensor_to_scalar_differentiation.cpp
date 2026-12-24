@@ -1,5 +1,6 @@
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_differentiation.h>
 
+#include "tensor_to_scalar_hyperbolic_slope.h"
 #include <numeric>
 #include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/core/diff.h>
@@ -182,17 +183,33 @@ void tensor_to_scalar_differentiation::operator()(
   m_result = std::move(dg) * inv_2sqrt;
 }
 
-// Asinh: d(asinh(g))/dX = 1/sqrt(g^2 + 1) * dg/dX; the factor is 0 above
-// sqrt(DBL_MAX), where g^2 overflows.
-void tensor_to_scalar_differentiation::operator()(
-    tensor_to_scalar_asinh const &visitable) {
+template <typename Node>
+void tensor_to_scalar_differentiation::chain_rule(Node const &visitable) {
   auto dg = diff(visitable.expr(), m_arg);
   if (is_same<tensor_zero>(dg)) {
     return;
   }
-  auto root =
-      sqrt(pow(visitable.expr(), 2) + make_expression<tensor_to_scalar_one>());
-  m_result = std::move(dg) * pow(std::move(root), -get_scalar_one());
+  m_result = std::move(dg) * detail::slope(visitable);
+}
+
+void tensor_to_scalar_differentiation::operator()(
+    tensor_to_scalar_asinh const &visitable) {
+  chain_rule(visitable);
+}
+
+void tensor_to_scalar_differentiation::operator()(
+    tensor_to_scalar_hypot1 const &visitable) {
+  chain_rule(visitable);
+}
+
+void tensor_to_scalar_differentiation::operator()(
+    tensor_to_scalar_acosh const &visitable) {
+  chain_rule(visitable);
+}
+
+void tensor_to_scalar_differentiation::operator()(
+    tensor_to_scalar_atanh const &visitable) {
+  chain_rule(visitable);
 }
 
 // Trace: d(tr(A))/dX = I : dA/dX = inner(I, {1,2}, dA, {1,2})

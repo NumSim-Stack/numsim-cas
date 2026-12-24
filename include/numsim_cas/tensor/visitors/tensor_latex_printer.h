@@ -116,10 +116,11 @@ public:
       apply(visitable.coeff(), precedence);
       first = false;
     }
+    // A factor that is a product keeps its brackets, P*(b*C) is not (P*b)*C.
     for (auto &child : visitable.data()) {
       if (!first)
         m_out << " \\cdot ";
-      apply(child, precedence);
+      apply(child, nested_factor_precedence);
       first = false;
     }
     end(precedence, parent_precedence);
@@ -168,6 +169,7 @@ public:
 
   void operator()(inner_product_wrapper const &visitable) override {
     constexpr auto precedence{Precedence::Multiplication};
+    const auto parent_precedence{m_parent_precedence};
 
     const auto &indices_lhs{visitable.indices_lhs()};
     const auto &indices_rhs{visitable.indices_rhs()};
@@ -203,18 +205,22 @@ public:
     // single contraction
     const auto rank_lhs{call_tensor::rank(visitable.expr_lhs())};
     if (indices_lhs == sequence{rank_lhs} && indices_rhs == sequence{1}) {
+      begin(precedence, parent_precedence);
       apply(visitable.expr_lhs(), precedence);
       m_out << " \\cdot ";
-      apply(visitable.expr_rhs(), precedence);
+      apply(visitable.expr_rhs(), nested_factor_precedence);
+      end(precedence, parent_precedence);
       return;
     }
 
     // double contraction
     if (indices_lhs == sequence{rank_lhs - 1, rank_lhs} &&
         indices_rhs == sequence{1, 2}) {
+      begin(precedence, parent_precedence);
       apply(visitable.expr_lhs(), precedence);
       m_out << " : ";
-      apply(visitable.expr_rhs(), precedence);
+      apply(visitable.expr_rhs(), nested_factor_precedence);
+      end(precedence, parent_precedence);
       return;
     }
 
@@ -222,9 +228,11 @@ public:
     if (indices_lhs ==
             sequence{rank_lhs - 3, rank_lhs - 2, rank_lhs - 1, rank_lhs} &&
         indices_rhs == sequence{1, 2, 3, 4}) {
+      begin(precedence, parent_precedence);
       apply(visitable.expr_lhs(), precedence);
       m_out << " :: ";
-      apply(visitable.expr_rhs(), precedence);
+      apply(visitable.expr_rhs(), nested_factor_precedence);
+      end(precedence, parent_precedence);
       return;
     }
 
@@ -254,19 +262,24 @@ public:
   }
 
   void operator()(outer_product_wrapper const &visitable) override {
+    const auto parent_precedence{m_parent_precedence};
     auto const &indices_temp_lhs = visitable.indices_lhs();
     auto const &indices_temp_rhs = visitable.indices_rhs();
 
     if (indices_temp_lhs == sequence{1, 4} &&
         indices_temp_rhs == sequence{2, 3}) {
+      begin(Precedence::Multiplication, parent_precedence);
       apply(visitable.expr_lhs(), Precedence::Multiplication);
       m_out << " \\underline{\\otimes} ";
-      apply(visitable.expr_rhs(), Precedence::Multiplication);
+      apply(visitable.expr_rhs(), nested_factor_precedence);
+      end(Precedence::Multiplication, parent_precedence);
     } else if (indices_temp_lhs == sequence{1, 3} &&
                indices_temp_rhs == sequence{2, 4}) {
+      begin(Precedence::Multiplication, parent_precedence);
       apply(visitable.expr_lhs(), Precedence::Multiplication);
       m_out << " \\bar{\\otimes} ";
-      apply(visitable.expr_rhs(), Precedence::Multiplication);
+      apply(visitable.expr_rhs(), nested_factor_precedence);
+      end(Precedence::Multiplication, parent_precedence);
     } else {
       m_out << "\\operatorname{outer}\\left(";
       apply(visitable.expr_lhs(), Precedence::None);
@@ -285,12 +298,14 @@ public:
     constexpr auto precedence{Precedence::Multiplication};
     const auto parent_precedence{m_parent_precedence};
 
-    begin(precedence, parent_precedence);
-    bool first = true;
-    if (visitable.coeff().is_valid()) {
+    // Only a coefficient makes it a product; outer(...) alone is a call.
+    bool const product{visitable.coeff().is_valid()};
+    if (product) {
+      begin(precedence, parent_precedence);
       apply(visitable.coeff(), precedence);
       m_out << " \\cdot ";
     }
+    bool first = true;
     m_out << "\\operatorname{outer}\\left(";
     for (auto &child : visitable.data()) {
       if (!first)
@@ -299,7 +314,8 @@ public:
       first = false;
     }
     m_out << "\\right)";
-    end(precedence, parent_precedence);
+    if (product)
+      end(precedence, parent_precedence);
   }
 
   void operator()(tensor_scalar_mul const &visitable) override {

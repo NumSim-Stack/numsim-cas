@@ -3,7 +3,7 @@
 
 // Parser tests for issue #214 — the PEGTL string parser.
 //
-// File is always included in tests/main.cpp; body is gated on
+// File is always included in tests/units/parser_printer.cpp; body is gated on
 // NUMSIM_CAS_PARSER_ENABLED, defined only when the CMake option
 // NUMSIM_CAS_BUILD_PARSER=ON wires up the NumSim_CAS::Parser library
 // target and links it into the test binary. When the option is OFF
@@ -2047,10 +2047,8 @@ TEST(ParserGrammar, InnerProductWithExpressionWhereIndexExpectedThrows) {
 
 // ─── Phase 2e review-pass additions ────────────────────────────────
 
-// Local tensor-data factory — TensorEvaluatorTest.h's `make_test_data`
-// lives in an anonymous namespace and we appear alphabetically before
-// it in main.cpp's include block, so we can't reuse the symbol.
-// Same shape; duplication is two lines.
+// Local tensor-data factory: TensorEvaluatorTest.h's `make_test_data` lives in
+// an anonymous namespace of another translation unit. Duplication is two lines.
 namespace parser_test_detail {
 template <std::size_t Dim, std::size_t Rank>
 inline auto make_tensor_data(std::initializer_list<double> values) {
@@ -3049,9 +3047,15 @@ TEST(ParserPrintGrouping, ProductsOfSumsReadBackInEveryDomain) {
   auto B = syms.get_or_declare_tensor("B", 2, 3);
   auto ss = grouped(x, y);
   ss.push_back(x - 3);
+  // Products with scalar factors, so that products of two operands repeat a
+  // scalar factor, x*y*(x*tr(C)), in every bracketing.
+  ss.push_back(x * y);
+  ss.push_back(x * (x + y));
   auto qs = grouped(trace(C), det(C));
   qs.push_back(trace(C) - 3);
   qs.push_back(trace(C) + x);
+  qs.push_back(x * trace(C));
+  qs.push_back((x + y) * det(C));
   auto const ts = grouped(A, B);
   auto const ps = [](auto const &src, auto &sy) {
     return parse_scalar(src, sy);
@@ -3086,6 +3090,32 @@ TEST(ParserPrintGrouping, ProductsOfSumsReadBackInEveryDomain) {
     expect_reads_back(-e, syms, pq);
   for (auto const &e : ts)
     expect_reads_back(-e, syms, pt);
+}
+
+// A t2s product has one form whatever the bracketing: its scalar factors
+// merge into one wrapped scalar, like factors into powers, before the t2s
+// factors, so the printed string reads back to the same node.
+TEST(ParserPrintGrouping, RepeatedScalarFactorsOfT2sProductsReadBack) {
+  using namespace print_grouping_detail;
+  symbol_table syms;
+  auto x = syms.get_or_declare_scalar("x");
+  auto y = syms.get_or_declare_scalar("y");
+  auto A = syms.get_or_declare_tensor("A", 2, 3);
+  auto const pq = [](auto const &src, auto &sy) { return parse_t2s(src, sy); };
+
+  auto const merged = (x * y) * (x * trace(A));
+  EXPECT_EQ(printed(merged), "pow(x,2)*y*tr(A)");
+  EXPECT_TRUE(*merged == *(pow(x, 2) * y * trace(A)));
+  EXPECT_TRUE(*merged == *(x * (y * (x * trace(A)))));
+  EXPECT_TRUE(*parse_t2s("x*x*y*tr(A)", syms) == *merged);
+  expect_reads_back(merged, syms, pq);
+
+  auto const grouped_sum = x * (x + y) * trace(A);
+  for (auto const &e : {x * ((x + y) * trace(A)), (x + y) * (x * trace(A)),
+                        (x * trace(A)) * (x + y)})
+    EXPECT_TRUE(*e == *grouped_sum) << printed(e);
+  EXPECT_TRUE(*parse_t2s("x*(x+y)*tr(A)", syms) == *grouped_sum);
+  expect_reads_back(grouped_sum, syms, pq);
 }
 
 TEST(ParserPrintGrouping, TensorProductsOfSumsReadBackByValue) {

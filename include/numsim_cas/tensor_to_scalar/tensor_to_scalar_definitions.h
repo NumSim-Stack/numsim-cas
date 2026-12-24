@@ -5,10 +5,13 @@
 #include <numsim_cas/tensor_to_scalar/tensor_dot.h>
 #include <numsim_cas/tensor_to_scalar/tensor_inner_product_to_scalar.h>
 #include <numsim_cas/tensor_to_scalar/tensor_norm.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_acosh.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_asinh.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_atanh.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_divided_difference.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_eigenvalue.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_exp.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_hypot1.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_if_then_else.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_log.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_negative.h>

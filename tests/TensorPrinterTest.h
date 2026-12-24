@@ -4,11 +4,14 @@
 #include <gtest/gtest.h>
 #include <sstream>
 
+#include <numsim_cas/core/diff.h>
 #include <numsim_cas/tensor/tensor_definitions.h>
+#include <numsim_cas/tensor/tensor_diff.h>
 #include <numsim_cas/tensor/tensor_functions.h>
 #include <numsim_cas/tensor/tensor_operators.h>
 #include <numsim_cas/tensor/tensor_std.h>
 #include <numsim_cas/tensor/visitors/tensor_printer.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_diff.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_functions.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
 
@@ -189,8 +192,10 @@ TEST(TensorPrinter, PowExponentIsPrintedWithoutOuterPrecedence) {
 TEST(TensorPrinter, FunctionArgumentsAreNotParenthesisedByTheParent) {
   auto C = make_expression<tensor>("C", 3, 2);
   auto B = make_expression<tensor>("B", 3, 2);
-  EXPECT_EQ(print(C * trans(B + C)), "C*trans(B+C)");
-  EXPECT_EQ(print(2 * trans(B + C)), "2*trans(B+C)");
+  EXPECT_EQ(print(C * trans(B + C)), "C*(trans(B)+trans(C))");
+  EXPECT_EQ(print(2 * trans(B + C)), "2*(trans(B)+trans(C))");
+  EXPECT_EQ(print(C * inv(B + C)), "C*inv(B+C)");
+  EXPECT_EQ(print(2 * inv(B + C)), "2*inv(B+C)");
   EXPECT_EQ(print(C * permute_indices(B + C, sequence{1, 2})),
             "C*permute_indices(B+C, {1, 2})");
 }

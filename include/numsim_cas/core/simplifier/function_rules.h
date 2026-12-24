@@ -38,6 +38,9 @@ NUMSIM_CAS_FUNCTION_TAG(asin)
 NUMSIM_CAS_FUNCTION_TAG(acos)
 NUMSIM_CAS_FUNCTION_TAG(atan)
 NUMSIM_CAS_FUNCTION_TAG(asinh)
+NUMSIM_CAS_FUNCTION_TAG(acosh)
+NUMSIM_CAS_FUNCTION_TAG(atanh)
+NUMSIM_CAS_FUNCTION_TAG(hypot1)
 NUMSIM_CAS_FUNCTION_TAG(abs)
 NUMSIM_CAS_FUNCTION_TAG(sign)
 #undef NUMSIM_CAS_FUNCTION_TAG
@@ -116,9 +119,8 @@ template <int Value> struct value_at_zero {
   };
 };
 
-// f(1) = Value at an exact 1. A double 1 would have to give a double Value,
-// and in tensor-to-scalar log((1+e)/(1-e)) of atanh(e) rounds to log(1.0) and
-// would fold to a number; one rule for both domains leaves an exact 1 only.
+// f(1) = Value at an exact 1. A double 1 would have to give a double Value, so
+// it is left to the evaluator.
 template <int Value> struct value_at_one {
   static constexpr std::string_view name = "f(1)";
   template <typename Traits> struct rule {
@@ -356,6 +358,33 @@ struct abs_power {
   };
 };
 
+// hypot1(b)^(2k) = (1 + b^2)^k for an integer k >= 1; both overflow at the same
+// |b|. A negative power stays: hypot1(b)^-2 keeps values (1 + b^2)^-1 loses.
+// Scalar only, like the other pow rules: the tensor-to-scalar pow folds
+// pow(sqrt(1 + g^2), 2) neither.
+struct hypot1_even_power {
+  static constexpr std::string_view name = "pow(hypot1(b), 2k), integer k >= 1";
+  template <typename Traits>
+  requires has_function<Traits, fn_hypot1> && has_function<Traits, fn_abs>
+  struct rule {
+    using facts = needs<>;
+    using holder = typename Traits::expr_holder_t;
+    static std::optional<rule_match<holder>> match(holder const &b,
+                                                   holder const &n) {
+      auto const *h = as<function_node<Traits, fn_hypot1>>(b);
+      auto const k = integer_exponent<Traits>(n);
+      if (!h || !k || *k < 2 || *k % 2 != 0)
+        return std::nullopt;
+      auto sum = Traits::make_constant(scalar_number{1}) +
+                 pow(h->expr(), Traits::make_constant(scalar_number{2}));
+      if (*k == 2)
+        return folds_to(std::move(sum));
+      return folds_to(
+          pow(std::move(sum), Traits::make_constant(scalar_number{*k / 2})));
+    }
+  };
+};
+
 // sign(b)^n = sign(b) for an odd n >= 3, and sign(b)^2 for an even n >= 4.
 struct sign_power {
   static constexpr std::string_view name = "pow(sign(b), n), integer n";
@@ -459,7 +488,8 @@ constexpr bool listed<Fn, rule_list<Fns...>> = (std::is_same_v<Fn, Fns> || ...);
 // not compile, so the coverage table sees every rule.
 using all_functions =
     rule_list<fn_exp, fn_log, fn_sqrt, fn_sin, fn_cos, fn_tan, fn_asin, fn_acos,
-              fn_atan, fn_asinh, fn_abs, fn_sign, fn_pow, fn_product>;
+              fn_atan, fn_asinh, fn_acosh, fn_atanh, fn_hypot1, fn_abs, fn_sign,
+              fn_pow, fn_product>;
 
 template <typename Fn>
 requires listed<Fn, all_functions>
@@ -500,6 +530,15 @@ template <> struct function_rules<fn_atan> {
 template <> struct function_rules<fn_asinh> {
   using type = rule_list<value_at_zero<0>, parity<fn_asinh, -1>>;
 };
+template <> struct function_rules<fn_acosh> {
+  using type = rule_list<value_at_one<0>>;
+};
+template <> struct function_rules<fn_atanh> {
+  using type = rule_list<value_at_zero<0>, parity<fn_atanh, -1>>;
+};
+template <> struct function_rules<fn_hypot1> {
+  using type = rule_list<value_at_zero<1>, parity<fn_hypot1, 1>>;
+};
 template <> struct function_rules<fn_abs> {
   using type = rule_list<abs_of_signed<fact_nonnegative, 1>,
                          abs_of_signed<fact_nonpositive, -1>, parity<fn_abs, 1>,
@@ -512,7 +551,8 @@ template <> struct function_rules<fn_sign> {
                          of_sign<fn_sign>, sign_of_abs>;
 };
 template <> struct function_rules<fn_pow> {
-  using type = rule_list<abs_power, sign_power, indicator_power>;
+  using type =
+      rule_list<abs_power, sign_power, indicator_power, hypot1_even_power>;
 };
 template <> struct function_rules<fn_product> {
   using type = rule_list<sign_abs_product>;
