@@ -1,0 +1,104 @@
+#ifndef SWEEP_RECIPE_POOLS_H
+#define SWEEP_RECIPE_POOLS_H
+
+#include "recipe_generator.h"
+
+#include <numsim_cas/numsim_cas.h>
+
+namespace numsim::cas::sweep {
+
+struct recipe_pool {
+  leaf_pool leaves;
+  operation_pool operations;
+
+  recipe_pool &operator+=(recipe_pool const &other) {
+    leaves.insert(leaves.end(), other.leaves.begin(), other.leaves.end());
+    operations.insert(operations.end(), other.operations.begin(),
+                      other.operations.end());
+    return *this;
+  }
+};
+
+namespace sorts {
+// A constant that only appears as the exponent of a power.
+inline const std::string exponent = "exponent";
+} // namespace sorts
+
+// What a domain contributes to the sweep: its sort and its rows. pool() holds
+// the rows of the domains it is built on as well.
+template <class Expression> struct sweep_domain;
+
+template <> struct sweep_domain<scalar_expression> {
+  static std::string const &sort() { return sorts::scalar; }
+
+  static recipe_pool pool() {
+    using namespace sorts;
+    recipe_pool p;
+    // Free, positive (p) and negative (n) symbols; exact and double numbers.
+    p.leaves = {{"x", scalar, 2},   {"y", scalar, 2},   {"p", scalar},
+                {"n", scalar},      {"2", scalar},      {"-1", scalar},
+                {"3", scalar},      {"1/2", scalar},    {"2.0", scalar},
+                {"-0.5", scalar},   {"1/3", scalar},    {"-2", scalar},
+                {"0", scalar},      {"0.0", scalar},    {"k2", exponent},
+                {"k3", exponent},   {"k-1", exponent},  {"k-2", exponent},
+                {"k4", exponent},   {"k1/2", exponent}, {"k-1/2", exponent},
+                {"k1/3", exponent}, {"k3/2", exponent}};
+    p.operations = {{"add", scalar, {scalar, scalar}, 2, true},
+                    {"sub", scalar, {scalar, scalar}, 2},
+                    {"mul", scalar, {scalar, scalar}, 4, true},
+                    {"div", scalar, {scalar, scalar}, 2},
+                    {"pow", scalar, {scalar, scalar}, 2},
+                    {"pow", scalar, {scalar, exponent}, 4}};
+    for (auto const *f : {"neg", "sin", "cos", "tan", "exp", "log", "sqrt",
+                          "abs", "sign", "asin", "acos", "atan"})
+      p.operations.push_back({f, scalar, {scalar}});
+    return p;
+  }
+};
+
+template <> struct sweep_domain<tensor_to_scalar_expression> {
+  static std::string const &sort() { return sorts::t2s; }
+
+  static recipe_pool pool() {
+    using namespace sorts;
+    recipe_pool p = sweep_domain<scalar_expression>::pool();
+    p.leaves.insert(p.leaves.end(), {{"A", tensor}, {"B", tensor}});
+    for (auto const *f : {"trace", "det", "norm"})
+      p.operations.push_back({f, t2s, {tensor}, 3});
+    for (auto const *f : {"neg", "exp", "log", "sqrt"})
+      p.operations.push_back({f, t2s, {t2s}});
+    for (auto const &[l, r] :
+         {std::pair{t2s, t2s}, {scalar, t2s}, {t2s, scalar}}) {
+      p.operations.push_back({"add", t2s, {l, r}, 1, true});
+      p.operations.push_back({"sub", t2s, {l, r}});
+      p.operations.push_back({"mul", t2s, {l, r}, 2, true});
+      p.operations.push_back({"div", t2s, {l, r}});
+    }
+    p.operations.push_back({"pow", t2s, {t2s, exponent}, 3});
+    return p;
+  }
+};
+
+template <> struct sweep_domain<tensor_expression> {
+  static std::string const &sort() { return sorts::tensor; }
+
+  static recipe_pool pool() {
+    using namespace sorts;
+    recipe_pool p = sweep_domain<tensor_to_scalar_expression>::pool();
+    p.operations.insert(p.operations.end(),
+                        {{"add", tensor, {tensor, tensor}, 2, true},
+                         {"sub", tensor, {tensor, tensor}, 2},
+                         {"mul", tensor, {tensor, tensor}, 2},
+                         {"mul", tensor, {scalar, tensor}, 2, true},
+                         {"mul", tensor, {tensor, scalar}, 1, true},
+                         {"mul", tensor, {t2s, tensor}, 1, true},
+                         {"mul", tensor, {tensor, t2s}, 1, true}});
+    for (auto const *f : {"neg", "trans", "sym", "skew", "dev", "vol", "inv"})
+      p.operations.push_back({f, tensor, {tensor}});
+    return p;
+  }
+};
+
+} // namespace numsim::cas::sweep
+
+#endif // SWEEP_RECIPE_POOLS_H

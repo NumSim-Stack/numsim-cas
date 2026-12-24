@@ -2,10 +2,12 @@
 #define N_ARY_TREE_H
 
 #include <algorithm>
+#include <cassert>
 #include <cstdint>
 #include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/core/expression_holder.h>
 #include <numsim_cas/core/hash_functions.h>
+#include <numsim_cas/core/like_term_index.h>
 #include <numsim_cas/numsim_cas_forward.h>
 #include <numsim_cas/numsim_cas_type_traits.h>
 #include <ranges>
@@ -37,6 +39,17 @@ bool nary_coeff_less(Holder const &lhs, Holder const &rhs) {
 
 } // namespace detail
 
+// An empty member, such as a product's no-op like-term index, takes no space.
+#if defined(_MSC_VER)
+#define NUMSIM_CAS_NO_UNIQUE_ADDRESS [[msvc::no_unique_address]]
+#else
+#define NUMSIM_CAS_NO_UNIQUE_ADDRESS [[no_unique_address]]
+#endif
+
+// Whether an n-ary node is a sum. Only a sum pairs like terms, so only a sum
+// keeps a like-term index; each sum type sets this to true.
+template <typename Node> inline constexpr bool is_sum_node_v = false;
+
 template <typename Base> class n_ary_tree : public Base {
 public:
   using base_t = Base;
@@ -46,6 +59,12 @@ public:
   using iterator = typename expr_ordered_map<expr_t>::iterator;
   using const_iterator =
       typename expr_ordered_map<expr_holder_t>::const_iterator;
+  static constexpr bool pairs_like_terms =
+      is_sum_node_v<typename Base::concrete_node_t>;
+  using like_index_t =
+      std::conditional_t<pairs_like_terms,
+                         like_term_index<typename Base::node_interface_t>,
+                         no_like_term_index>;
 
   // MSVC's std::map allocates its head node here, so this may throw there.
   n_ary_tree() noexcept(std::is_nothrow_default_constructible_v<
@@ -62,6 +81,7 @@ public:
       : base_t(std::forward<Args>(args)...),
         m_coeff(detail::take_unless_operand(data, data.m_coeff)),
         m_symbol_map(detail::take_unless_operand(data, data.m_symbol_map)),
+        m_like_terms(detail::take_unless_operand(data, data.m_like_terms)),
         m_child_kinds(data.m_child_kinds) {
     this->m_hash_value = data.m_hash_value;
     carry_derived_facts(data);
@@ -70,7 +90,8 @@ public:
   template <typename... Args>
   n_ary_tree(n_ary_tree const &data, Args &&...args)
       : base_t(std::forward<Args>(args)...), m_coeff(data.m_coeff),
-        m_symbol_map(data.m_symbol_map), m_child_kinds(data.m_child_kinds) {
+        m_symbol_map(data.m_symbol_map), m_like_terms(data.m_like_terms),
+        m_child_kinds(data.m_child_kinds) {
     this->m_hash_value = data.m_hash_value;
     carry_derived_facts(data);
   }
@@ -115,7 +136,7 @@ public:
       if (it == m_symbol_map.end())
         break;
       auto combined = it->second + entry;
-      m_symbol_map.erase(it);
+      erase_term(it);
       entry = std::move(combined);
     }
     insert_hash(std::move(entry));
@@ -131,33 +152,35 @@ public:
       if (it == m_symbol_map.end())
         break;
       auto combined = it->second * entry;
-      m_symbol_map.erase(it);
+      erase_term(it);
       entry = std::move(combined);
     }
     insert_hash(std::move(entry));
   }
 
   // Find an entry that combines with `entry` under + (exact or like term).
-  // Like terms share the coefficient-blind hash, so only the equal-hash run
-  // around lower_bound needs scanning.
+  // Like terms of one node type share the coefficient-blind hash, so the
+  // equal-hash run around lower_bound holds them; c*T, T, -T and -(c*T) hash
+  // apart and meet through the like-term index, in either direction.
   [[nodiscard]] auto find_like(expression_holder<expr_t> const &entry) {
     return std::as_const(*this).find_like(entry);
   }
 
   [[nodiscard]] auto find_like(expression_holder<expr_t> const &entry) const {
-    const auto h = entry.get().hash_value();
-    const auto pos = m_symbol_map.lower_bound(entry);
-    for (auto it = pos;
-         it != m_symbol_map.end() && it->second.get().hash_value() == h; ++it) {
-      if (is_like(it->second, entry))
-        return it;
-    }
-    for (auto it = pos; it != m_symbol_map.begin();) {
-      --it;
-      if (it->second.get().hash_value() != h)
-        break;
-      if (is_like(it->second, entry))
-        return it;
+    if (auto it = find_like_by_hash(entry); it != m_symbol_map.end())
+      return it;
+    if constexpr (pairs_like_terms) {
+      if (!m_like_terms.empty()) {
+        if (auto const *term = m_like_terms.find(like_index_t::key_of(entry))) {
+          auto const it = m_symbol_map.find(*term);
+          assert(it != m_symbol_map.end() && "like-term index out of step");
+          if (it != m_symbol_map.end())
+            return it;
+        }
+      }
+      // a bare T for an incoming c*T
+      if (auto const *core = like_index_t::scaled_core_of(entry))
+        return find_like_by_hash(*core);
     }
     return m_symbol_map.end();
   }
@@ -167,25 +190,22 @@ public:
     return a.get().like_term_of(b.get()) || b.get().like_term_of(a.get());
   }
 
-  // Same children, coefficient may differ; cross-type: c*T (single child)
-  // is a like term of T. Only sound for add-side merging.
+  // Same node type and children; the coefficient may differ. c*T and T hash
+  // apart, so a sum pairs them through its like-term index instead.
   [[nodiscard]] bool like_term_of(expression const &rhs) const override {
-    if (this->hash_value() != rhs.hash_value())
+    if (this->hash_value() != rhs.hash_value() || rhs.id() != this->id())
       return false;
-    if (rhs.id() == this->id()) {
-      assert(dynamic_cast<n_ary_tree const *>(&rhs) != nullptr);
-      auto const &r = static_cast<n_ary_tree const &>(rhs);
-      if (r.size() != size())
+    assert(dynamic_cast<n_ary_tree const *>(&rhs) != nullptr);
+    auto const &r = static_cast<n_ary_tree const &>(rhs);
+    if (r.size() != size())
+      return false;
+    auto it_l = m_symbol_map.begin();
+    auto it_r = r.m_symbol_map.begin();
+    for (; it_l != m_symbol_map.end(); ++it_l, ++it_r) {
+      if (it_l->second != it_r->second)
         return false;
-      auto it_l = m_symbol_map.begin();
-      auto it_r = r.m_symbol_map.begin();
-      for (; it_l != m_symbol_map.end(); ++it_l, ++it_r) {
-        if (it_l->second != it_r->second)
-          return false;
-      }
-      return true;
     }
-    return size() == 1 && m_symbol_map.begin()->second.get() == rhs;
+    return true;
   }
 
   inline void reserve([[maybe_unused]] std::size_t size) noexcept {
@@ -217,12 +237,18 @@ public:
   }
   template <typename Key> void erase_term(Key const &key) {
     this->begin_edit();
+    if constexpr (std::is_convertible_v<Key, const_iterator>) {
+      m_like_terms.erase(key->second);
+    } else if (auto it = m_symbol_map.find(key); it != m_symbol_map.end()) {
+      m_like_terms.erase(it->second);
+    }
     m_symbol_map.erase(key);
     invalidate_hash();
   }
   void clear_terms() {
     this->begin_edit();
     m_symbol_map.clear();
+    m_like_terms.clear();
     m_child_kinds = 0;
     invalidate_hash();
   }
@@ -230,7 +256,14 @@ public:
     this->begin_edit();
     // Copy even from rvalues: moving map nodes would transfer any retained
     // references to their values into this tree and bypass invalidation.
-    m_symbol_map = terms;
+    // The copies are built first, so a throw leaves this tree unchanged.
+    expr_ordered_map<expr_holder_t> map;
+    map = terms;
+    like_index_t like_terms;
+    for (auto const &child : map | std::views::values)
+      like_terms.insert(child);
+    m_symbol_map = std::move(map);
+    m_like_terms = std::move(like_terms);
     m_child_kinds = 0;
     for (auto const &child : m_symbol_map | std::views::values) {
       detail::mark_operand(child);
@@ -243,7 +276,10 @@ public:
     this->begin_edit();
     detail::mark_operand(value);
     note_kind(value);
-    m_symbol_map.emplace(std::forward<Key>(key), std::forward<Value>(value));
+    auto [it, inserted] = m_symbol_map.emplace(std::forward<Key>(key),
+                                               std::forward<Value>(value));
+    if (inserted)
+      index_or_unwind(it);
     invalidate_hash();
   }
   // The coefficient is part of the value hash, not of hash_value().
@@ -280,6 +316,12 @@ public:
                          n_ary_tree<BaseRHS> const &rhs);
 
 protected:
+  // The lone term T of a product c*T, else null: a product node's
+  // scaled_term_core.
+  [[nodiscard]] expr_holder_t const *lone_term() const noexcept {
+    return size() == 1 ? &m_symbol_map.begin()->second : nullptr;
+  }
+
   [[nodiscard]] hash_t compute_value_hash() const override {
     hash_t seed = this->hash_value();
     if (m_coeff.is_valid()) {
@@ -328,6 +370,7 @@ private:
   //-> {hash_value(z), 4z}
   //-> {hash_value(x*y), 4*x*y}
   expr_ordered_map<expr_holder_t> m_symbol_map;
+  NUMSIM_CAS_NO_UNIQUE_ADDRESS like_index_t m_like_terms;
   // One bit per child kind (type id modulo 64) ever inserted since the last
   // full replacement of the children; see may_hold.
   std::uint64_t m_child_kinds{0};
@@ -340,6 +383,27 @@ private:
   }
 
 private:
+  // Exact or like term of the same node type: the equal-hash run around
+  // lower_bound.
+  [[nodiscard]] const_iterator
+  find_like_by_hash(expression_holder<expr_t> const &entry) const {
+    const auto h = entry.get().hash_value();
+    const auto pos = m_symbol_map.lower_bound(entry);
+    for (auto it = pos;
+         it != m_symbol_map.end() && it->second.get().hash_value() == h; ++it) {
+      if (is_like(it->second, entry))
+        return it;
+    }
+    for (auto it = pos; it != m_symbol_map.begin();) {
+      --it;
+      if (it->second.get().hash_value() != h)
+        break;
+      if (is_like(it->second, entry))
+        return it;
+    }
+    return m_symbol_map.end();
+  }
+
   // A copy has the same children and coefficient, so its facts stay valid
   // until the first mutation resets them.
   void carry_derived_facts(n_ary_tree const &data) {
@@ -352,26 +416,36 @@ private:
 
   void insert_hash(expression_holder<expr_t> const &expr) {
     this->begin_edit();
-    if (m_symbol_map.contains(expr)) {
-      throw internal_error(
-          "n_ary_tree::insert_hash: duplicate child insertion");
-    }
-    invalidate_hash();
-    detail::mark_operand(expr);
-    note_kind(expr);
-    m_symbol_map[expr] = expr;
+    store_new_child(m_symbol_map.try_emplace(expr, expr));
   }
 
+  // try_emplace copies the key and moves from expr only if it inserts.
   void insert_hash(expression_holder<expr_t> &&expr) {
     this->begin_edit();
-    if (m_symbol_map.contains(expr)) {
+    store_new_child(m_symbol_map.try_emplace(expr, std::move(expr)));
+  }
+
+  template <typename Emplaced> void store_new_child(Emplaced const &emplaced) {
+    auto const &[it, inserted] = emplaced;
+    if (!inserted) {
       throw internal_error(
           "n_ary_tree::insert_hash: duplicate child insertion");
     }
     invalidate_hash();
-    detail::mark_operand(expr);
-    note_kind(expr);
-    m_symbol_map[expr] = std::move(expr);
+    detail::mark_operand(it->second);
+    note_kind(it->second);
+    index_or_unwind(it);
+  }
+
+  // Indexes a child just stored; if that throws, the child leaves the map
+  // again, so the map and the index never disagree.
+  void index_or_unwind(const_iterator it) {
+    try {
+      m_like_terms.insert(it->second);
+    } catch (...) {
+      m_symbol_map.erase(it);
+      throw;
+    }
   }
 };
 
@@ -444,5 +518,7 @@ bool operator!=(n_ary_tree<BaseLHS> const &lhs,
 }
 
 } // namespace numsim::cas
+
+#undef NUMSIM_CAS_NO_UNIQUE_ADDRESS
 
 #endif // N_ARY_TREE_H

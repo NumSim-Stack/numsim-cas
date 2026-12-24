@@ -153,6 +153,7 @@ public:
                    [[maybe_unused]] Precedence parent_precedence*/) override;
   void operator()(scalar_tanh const &visitable/*,
                    [[maybe_unused]] Precedence parent_precedence*/) override;
+  void operator()(scalar_asinh const &visitable) override;
 
   /**
    * @brief Prints a scalar sign expression.

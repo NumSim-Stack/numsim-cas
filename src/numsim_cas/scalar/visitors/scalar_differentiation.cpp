@@ -1,6 +1,8 @@
 #include <numsim_cas/scalar/visitors/scalar_differentiation.h>
 
 #include <numsim_cas/core/product_rule.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
+#include <numsim_cas/core/zero_base_power_rule.h>
 #include <numsim_cas/printer_base.h>
 #include <numsim_cas/scalar/scalar_diff.h>
 #include <numsim_cas/scalar/scalar_domain_traits.h>
@@ -81,6 +83,9 @@ void scalar_differentiation::operator()(scalar_pow const &visitable) {
   if (dh_zero) {
     // h is constant (w.r.t. m_arg)
     m_result = h * pow(g, h - one) * dg;
+  } else if (dg_zero &&
+             detail::is_zero_number<domain_traits<scalar_expression>>(g)) {
+    m_result = detail::zero_base_power_derivative(g, h, std::move(dh));
   } else if (dg_zero) {
     // g is constant (w.r.t. m_arg)
     m_result = pow(g, h) * dh * log(g);
@@ -148,6 +153,13 @@ void scalar_differentiation::operator()(scalar_cosh const &visitable) {
 // tanh' = 1 / cosh^2: finite where 1 - tanh^2 would lose all digits.
 void scalar_differentiation::operator()(scalar_tanh const &visitable) {
   m_result = pow(cosh(visitable.expr()), -2);
+  apply_inner_unary(visitable);
+}
+
+// asinh' = 1/sqrt(x^2 + 1); 0 above sqrt(DBL_MAX), where x^2 overflows.
+void scalar_differentiation::operator()(scalar_asinh const &visitable) {
+  auto &one{get_scalar_one()};
+  m_result = one / sqrt(pow(visitable.expr(), 2) + one);
   apply_inner_unary(visitable);
 }
 

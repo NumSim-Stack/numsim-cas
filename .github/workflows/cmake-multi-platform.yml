@@ -108,3 +108,10 @@ jobs:
       env:
         UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
       run: ctest --build-config ${{ matrix.build_type }} --parallel 4 --output-on-failure
+    # A passing test hides its output, so the sweep's notices, such as a
+    # budget that can be lowered, are printed here.
+    - name: Sweep notices
+      if: runner.os == 'Linux' && matrix.build_type == 'Release'
+      working-directory: ${{ steps.strings.outputs.build-output-dir }}
+      shell: bash
+      run: ctest --build-config Release -R '^(Value|Form)Sweep' -V | grep -F '[ sweep' || echo "no notices"

@@ -199,6 +199,10 @@ public:
     m_out << "}";
   }
 
+  void operator()(tensor_to_scalar_asinh const &visitable) override {
+    print_unary("\\operatorname{arsinh}", visitable);
+  }
+
   void operator()(tensor_to_scalar_add const &visitable) override {
     constexpr auto precedence{Precedence::Addition};
     const auto parent_precedence{m_parent_precedence};
