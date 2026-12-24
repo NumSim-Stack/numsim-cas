@@ -1370,29 +1370,22 @@ TEST(TensorAlgebraIdentityAssumptions, MovePreservesAnnotationRank4) {
 }
 
 TEST(TensorAlgebraIdentityAssumptions, HashIsIndependentOfSpaceAnnotation) {
-  // Architect finding A5: m_tensor_space is NOT part of update_hash_value,
-  // so two identity_tensor instances must hash equal regardless of their
-  // space annotation. Verified by constructing two and forcing one to
-  // carry a contradictory tag (Skew on rank-2 identity) — semantically
-  // wrong but mechanically valid. clear_space() is a no-op on closed-form
-  // constants so we use set_space to drive the difference.
-  identity_tensor with_default_annotation{std::size_t{3}, std::size_t{2}};
-  identity_tensor with_contradictory_annotation{std::size_t{3}, std::size_t{2}};
-  with_contradictory_annotation.set_space({Skew{}, AnyTraceTag{}});
-  EXPECT_EQ(with_default_annotation.hash_value(),
-            with_contradictory_annotation.hash_value())
+  // m_tensor_space is not part of update_hash_value, so two symbols of the
+  // same name hash equal whether or not one carries a space.
+  tensor without_space{"A", std::size_t{3}, std::size_t{2}};
+  tensor with_space{"A", std::size_t{3}, std::size_t{2}};
+  with_space.set_space({Skew{}, AnyTraceTag{}});
+  EXPECT_EQ(without_space.hash_value(), with_space.hash_value())
       << "m_tensor_space must not contribute to the content-addressed hash";
 }
 
 TEST(TensorAlgebraIdentityAssumptions,
      HashIsIndependentOfSpaceAnnotationRank4) {
-  // QA Q4: rank-4 companion. If a future update_hash_value adds a
-  // MinorMajor branch only, the rank-2 test above wouldn't catch it.
-  identity_tensor with_default_annotation{std::size_t{3}, std::size_t{4}};
-  identity_tensor with_contradictory_annotation{std::size_t{3}, std::size_t{4}};
-  with_contradictory_annotation.set_space({Skew{}, AnyTraceTag{}});
-  EXPECT_EQ(with_default_annotation.hash_value(),
-            with_contradictory_annotation.hash_value());
+  // Rank-4 companion of the rank-2 test above.
+  tensor without_space{"C", std::size_t{3}, std::size_t{4}};
+  tensor with_space{"C", std::size_t{3}, std::size_t{4}};
+  with_space.set_space({Skew{}, AnyTraceTag{}});
+  EXPECT_EQ(without_space.hash_value(), with_space.hash_value());
 }
 
 TEST(TensorAlgebraIdentityAssumptions, CopyPreservesAnnotationRank4) {
@@ -1423,6 +1416,30 @@ TEST(TensorAlgebraIdentityAssumptions, HashIsIndependentOfAlgebraAnnotation) {
             with_erased_orthogonal.hash_value())
       << "m_tensor_algebra_assumptions must not contribute to the "
          "content-addressed hash";
+}
+
+TEST(TensorAlgebraIdentityAssumptions, SetSpaceCannotChangeSpace) {
+  // The identity's space is its classification by rank: a set_space that
+  // changes it is rejected at every rank, one that keeps it is accepted.
+  auto I2 = make_expression<identity_tensor>(std::size_t{3}, std::size_t{2});
+  EXPECT_THROW(I2.data()->set_space({Skew{}, AnyTraceTag{}}),
+               invalid_assumption_error);
+  EXPECT_THROW(I2.data()->set_space({Symmetric{}, DeviatoricTag{}}),
+               invalid_assumption_error);
+  EXPECT_NO_THROW(I2.data()->set_space({Symmetric{}, AnyTraceTag{}}));
+  EXPECT_EQ(*I2.get().space(), (tensor_space{Symmetric{}, AnyTraceTag{}}));
+
+  auto I4 = make_expression<identity_tensor>(std::size_t{3}, std::size_t{4});
+  EXPECT_THROW(I4.data()->set_space({MinorMajor{}, AnyTraceTag{}}),
+               invalid_assumption_error);
+  EXPECT_NO_THROW(I4.data()->set_space({Major{}, AnyTraceTag{}}));
+  EXPECT_EQ(*I4.get().space(), (tensor_space{Major{}, AnyTraceTag{}}));
+
+  // Rank 6 has no classification, and none can be added.
+  auto I6 = make_expression<identity_tensor>(std::size_t{3}, std::size_t{6});
+  EXPECT_THROW(I6.data()->set_space({Major{}, AnyTraceTag{}}),
+               invalid_assumption_error);
+  EXPECT_FALSE(I6.get().space().has_value());
 }
 
 TEST(TensorAlgebraIdentityAssumptions, ClearSpaceIsNoOp) {
@@ -1536,6 +1553,22 @@ TEST(TensorAlgebraProjectorAssumptions, ClearSpaceIsNoOp) {
   ASSERT_TRUE(is_volumetric(P));
   P.data()->clear_space();
   EXPECT_TRUE(is_volumetric(P)) << "clear_space on projector must be a no-op";
+}
+
+TEST(TensorAlgebraProjectorAssumptions, SetSpaceCannotChangeSpace) {
+  // == and the cached hash read the projector's space, so a set_space that
+  // changes it is rejected; one that keeps it is accepted.
+  auto P = P_sym(std::size_t{3});
+  auto const hash = P.get().hash_value();
+  EXPECT_THROW(P.data()->set_space({Skew{}, AnyTraceTag{}}),
+               invalid_assumption_error);
+  EXPECT_THROW(P.data()->set_space({Symmetric{}, DeviatoricTag{}}),
+               invalid_assumption_error);
+  EXPECT_NO_THROW(P.data()->set_space({Symmetric{}, AnyTraceTag{}}));
+  EXPECT_EQ(*P.get().space(), (tensor_space{Symmetric{}, AnyTraceTag{}}));
+  EXPECT_EQ(P, P_sym(std::size_t{3}));
+  EXPECT_EQ(P.get().hash_value(), hash);
+  EXPECT_NE(P, P_skew(std::size_t{3}));
 }
 
 TEST(TensorAlgebraProjectorAssumptions, AssumeSkewOnPVolThrows) {
