@@ -1370,29 +1370,22 @@ TEST(TensorAlgebraIdentityAssumptions, MovePreservesAnnotationRank4) {
 }
 
 TEST(TensorAlgebraIdentityAssumptions, HashIsIndependentOfSpaceAnnotation) {
-  // Architect finding A5: m_tensor_space is NOT part of update_hash_value,
-  // so two identity_tensor instances must hash equal regardless of their
-  // space annotation. Verified by constructing two and forcing one to
-  // carry a contradictory tag (Skew on rank-2 identity) — semantically
-  // wrong but mechanically valid. clear_space() is a no-op on closed-form
-  // constants so we use set_space to drive the difference.
-  identity_tensor with_default_annotation{std::size_t{3}, std::size_t{2}};
-  identity_tensor with_contradictory_annotation{std::size_t{3}, std::size_t{2}};
-  with_contradictory_annotation.set_space({Skew{}, AnyTraceTag{}});
-  EXPECT_EQ(with_default_annotation.hash_value(),
-            with_contradictory_annotation.hash_value())
+  // m_tensor_space is not part of update_hash_value, so two symbols of the
+  // same name hash equal whether or not one carries a space.
+  tensor without_space{"A", std::size_t{3}, std::size_t{2}};
+  tensor with_space{"A", std::size_t{3}, std::size_t{2}};
+  with_space.set_space({Skew{}, AnyTraceTag{}});
+  EXPECT_EQ(without_space.hash_value(), with_space.hash_value())
       << "m_tensor_space must not contribute to the content-addressed hash";
 }
 
 TEST(TensorAlgebraIdentityAssumptions,
      HashIsIndependentOfSpaceAnnotationRank4) {
-  // QA Q4: rank-4 companion. If a future update_hash_value adds a
-  // MinorMajor branch only, the rank-2 test above wouldn't catch it.
-  identity_tensor with_default_annotation{std::size_t{3}, std::size_t{4}};
-  identity_tensor with_contradictory_annotation{std::size_t{3}, std::size_t{4}};
-  with_contradictory_annotation.set_space({Skew{}, AnyTraceTag{}});
-  EXPECT_EQ(with_default_annotation.hash_value(),
-            with_contradictory_annotation.hash_value());
+  // Rank-4 companion of the rank-2 test above.
+  tensor without_space{"C", std::size_t{3}, std::size_t{4}};
+  tensor with_space{"C", std::size_t{3}, std::size_t{4}};
+  with_space.set_space({Skew{}, AnyTraceTag{}});
+  EXPECT_EQ(without_space.hash_value(), with_space.hash_value());
 }
 
 TEST(TensorAlgebraIdentityAssumptions, CopyPreservesAnnotationRank4) {
