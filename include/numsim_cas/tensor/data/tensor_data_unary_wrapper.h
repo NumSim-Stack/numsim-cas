@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <concepts>
 
 namespace numsim::cas {
@@ -392,8 +393,9 @@ struct vol {
 namespace detail {
 
 // True where the LU factorization with partial pivoting that tmech's rank-4
-// inverses run on the N x N matrix `a` meets a zero pivot, i.e. where tmech
-// divides by zero. Same pivot choice and arithmetic as tmech; `a` is consumed.
+// inverses run on the N x N matrix `a` meets a pivot whose reciprocal is not
+// finite (zero or subnormal), i.e. where tmech's result is not finite. Mirrors
+// inverse_wrapper_base::lu_detail of tmech v1.3.0 (a5aef9c); `a` is consumed.
 template <std::size_t N, typename V>
 bool lu_has_zero_pivot(std::array<V, N * N> &a) {
   for (std::size_t i = 0; i < N; ++i) {
@@ -406,7 +408,7 @@ bool lu_has_zero_pivot(std::array<V, N * N> &a) {
         piv = k;
       }
     }
-    if (maxv == V{0})
+    if (maxv == V{0} || !std::isfinite(V{1} / maxv))
       return true;
     for (std::size_t k = 0; k < N; ++k)
       std::swap(a[i * N + k], a[piv * N + k]);
@@ -417,6 +419,26 @@ bool lu_has_zero_pivot(std::array<V, N * N> &a) {
       for (std::size_t k = i + 1; k < N; ++k)
         a[j * N + k] -= a[j * N + i] * a[i * N + k];
   }
+  return false;
+}
+
+// True where the Dim^2 x Dim^2 matrix of the rank-4 tensor `t` has two equal
+// rows (ij) and (ji), or two equal columns (kl) and (lk): then it is singular
+// by construction, e.g. when `t` is exactly minor-symmetric.
+template <std::size_t Dim, typename T> bool has_swapped_pair_equal(T const &t) {
+  constexpr std::size_t n = Dim * Dim;
+  auto const *a = t.raw_data();
+  for (std::size_t i = 0; i < Dim; ++i)
+    for (std::size_t j = i + 1; j < Dim; ++j) {
+      bool rows = true;
+      bool columns = true;
+      for (std::size_t m = 0; m < n; ++m) {
+        rows = rows && a[(i * Dim + j) * n + m] == a[(j * Dim + i) * n + m];
+        columns = columns && a[m * n + i * Dim + j] == a[m * n + j * Dim + i];
+      }
+      if (rows || columns)
+        return true;
+    }
   return false;
 }
 
@@ -465,25 +487,25 @@ struct inv {
   }
 };
 
-// As inv, with the full 9x9 (2D: 4x4) matrix at rank 4.
+// As inv, with the full 9x9 (2D: 4x4) matrix; rank 4 only. Two equal rows or
+// columns make it singular even where rounding leaves a nonzero pivot.
 struct invf {
   template <std::size_t Dim, std::size_t Rank>
   static constexpr bool is_valid() {
-    return (Rank == 2 || Rank == 4) && (Dim == 2 || Dim == 3);
+    return Rank == 4 && (Dim == 2 || Dim == 3);
   }
   template <std::size_t Dim, std::size_t Rank, typename T>
   static bool try_apply(T const &t, T &out) {
-    if constexpr (Rank == 2) {
-      return detail::try_invert_rank2(t, out);
-    } else {
-      constexpr std::size_t n = Dim * Dim;
-      std::array<typename T::value_type, n * n> matrix{};
-      std::copy_n(t.raw_data(), n * n, matrix.begin());
-      if (detail::lu_has_zero_pivot<n>(matrix))
-        return false;
-      out = tmech::invf(t);
-      return true;
-    }
+    static_assert(Rank == 4, "tmech_ops::invf: rank-4 operand required");
+    constexpr std::size_t n = Dim * Dim;
+    if (detail::has_swapped_pair_equal<Dim>(t))
+      return false;
+    std::array<typename T::value_type, n * n> matrix{};
+    std::copy_n(t.raw_data(), n * n, matrix.begin());
+    if (detail::lu_has_zero_pivot<n>(matrix))
+      return false;
+    out = tmech::invf(t);
+    return true;
   }
   template <typename Kernel> static auto undefined(Kernel const &kernel) {
     return kernel.singular_inverse();
