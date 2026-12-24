@@ -5,20 +5,25 @@
 #include <numsim_cas/core/make_constant.h>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/core/promote_expr.h>
+#include <numsim_cas/core/simplifier/function_rules.h>
 
 #include <numsim_cas/scalar/scalar_assume.h>
 #include <numsim_cas/scalar/scalar_globals.h>
 #include <numsim_cas/tensor/identity_tensor.h>
+#include <numsim_cas/tensor/operators/scalar/tensor_scalar_mul.h>
 #include <numsim_cas/tensor/operators/tensor/tensor_add.h>
 #include <numsim_cas/tensor/operators/tensor/tensor_mul.h>
+#include <numsim_cas/tensor/operators/tensor_to_scalar/tensor_to_scalar_with_tensor_mul.h>
 #include <numsim_cas/tensor/simplifier/tensor_simplifier_add.h>
 #include <numsim_cas/tensor/simplifier/tensor_simplifier_mul.h>
 #include <numsim_cas/tensor/simplifier/tensor_simplifier_sub.h>
 #include <numsim_cas/tensor/simplifier/tensor_with_scalar_simplifier_mul.h>
 #include <numsim_cas/tensor/simplifier/tensor_with_tensor_to_scalar_simplifier_mul.h>
 #include <numsim_cas/tensor/tensor_assume.h>
+#include <numsim_cas/tensor/tensor_negative.h>
 #include <numsim_cas/tensor/tensor_shape_validation.h>
 #include <numsim_cas/tensor/tensor_zero.h>
+#include <numsim_cas/tensor/wrappers/tensor_pow.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_one.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_scalar_wrapper.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_std.h>
@@ -26,27 +31,58 @@
 
 namespace numsim::cas::detail {
 
-std::optional<expression_holder<tensor_expression>>
-try_transpose_form(expression_holder<tensor_expression> const &expr);
-
-// True iff `a` is trans(inner_target): a permute_indices_wrapper with index
-// pattern {2,1} over it, or the normal form trans() gives a product or a
-// scaled tensor. Used by the add, sub and mul operators to recognize
-// trans(A) ± A and trans(A)*A and annotate the result at construction time.
+// True iff `a` is trans(inner_target), read off the structure without
+// building the transpose: a {2,1} permutation over it, or the normal form of
+// trans(): the same sign, scalar, t2s factor or exponent over a transposed
+// operand, or the reversed product of transposed factors. Used by the add,
+// sub and mul operators to annotate trans(A) ± A and trans(A)*A.
 inline bool
 is_trans_of(expression_holder<tensor_expression> const &a,
             expression_holder<tensor_expression> const &inner_target) {
-  if (!is_same<permute_indices_wrapper>(a)) {
-    // trans() of a product or a scaled tensor is no permutation node
-    if (a.get().rank() != 2 || inner_target.get().rank() != 2)
-      return false;
-    auto const t = try_transpose_form(inner_target);
-    return t && *t == a;
-  }
-  auto const &bc = a.template get<permute_indices_wrapper>();
-  if (bc.indices() != sequence{2, 1})
+  auto const is_transpose = [](expression_holder<tensor_expression> const &e) {
+    return is_same<permute_indices_wrapper>(e) &&
+           e.template get<permute_indices_wrapper>().indices() ==
+               sequence{2, 1};
+  };
+  if (is_transpose(a))
+    return a.template get<permute_indices_wrapper>().expr() == inner_target;
+  if (a.get().rank() != 2 || inner_target.get().rank() != 2)
     return false;
-  return bc.expr() == inner_target;
+  if (is_transpose(inner_target))
+    return inner_target.template get<permute_indices_wrapper>().expr() == a;
+  auto const &x = inner_target;
+  if (auto const *n = as<tensor_negative>(x)) {
+    auto const *m = as<tensor_negative>(a);
+    return m && is_trans_of(m->expr(), n->expr());
+  }
+  if (auto const *n = as<tensor_scalar_mul>(x)) {
+    auto const *m = as<tensor_scalar_mul>(a);
+    return m && m->expr_lhs() == n->expr_lhs() &&
+           is_trans_of(m->expr_rhs(), n->expr_rhs());
+  }
+  if (auto const *n = as<tensor_to_scalar_with_tensor_mul>(x)) {
+    auto const *m = as<tensor_to_scalar_with_tensor_mul>(a);
+    return m && m->expr_rhs() == n->expr_rhs() &&
+           is_trans_of(m->expr_lhs(), n->expr_lhs());
+  }
+  if (auto const *n = as<tensor_pow>(x)) {
+    auto const *m = as<tensor_pow>(a);
+    return m && m->expr_rhs() == n->expr_rhs() &&
+           is_trans_of(m->expr_lhs(), n->expr_lhs());
+  }
+  if (auto const *n = as<tensor_mul>(x)) {
+    auto const *m = as<tensor_mul>(a);
+    if (!m || m->data().size() != n->data().size())
+      return false;
+    auto const &xs = n->data();
+    auto const &as_ = m->data();
+    for (std::size_t i = 0; i < xs.size(); ++i)
+      if (xs[i].get().rank() != 2 ||
+          !is_trans_of(as_[i], xs[xs.size() - 1 - i]))
+        return false;
+    return true;
+  }
+  return false;
 }
 
 // Annotates a sum of trans(A) and A with `space`. Symmetric and skew spaces

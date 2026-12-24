@@ -134,6 +134,29 @@ TEST(Complexity, DerivativeOfAProductIsLinear) {
   EXPECT_LT(large / small, linear_growth);
 }
 
+// Each rank-2 product asks whether its operands are a transpose pair; that
+// reads their structure, so a chain of n factors with transposes costs
+// allocations linear in n.
+TEST(Complexity, TransposedMatrixChainIsLinear) {
+  using tensor_holder = expression_holder<tensor_expression>;
+  auto const cost = [](std::size_t n) {
+    auto const [B, C] =
+        make_tensor_variable(std::tuple{"B", std::size_t{3}, std::size_t{2}},
+                             std::tuple{"C", std::size_t{3}, std::size_t{2}});
+    std::vector<tensor_holder> const f{C, trans(B), B};
+    tensor_holder p = f[0];
+    auto const count = allocations([&] {
+      for (std::size_t i = 1; i < n; ++i)
+        p = p * f[i % f.size()];
+    });
+    EXPECT_EQ(p.get<tensor_mul>().size(), n);
+    return static_cast<double>(count);
+  };
+  auto const small = cost(20);
+  auto const large = cost(40);
+  EXPECT_LT(large / small, linear_growth);
+}
+
 // p *= f either completes or leaves p as it was, whichever allocation fails:
 // sin(z) is appended to p's node in place, pow(x, 2) goes through the
 // product form.

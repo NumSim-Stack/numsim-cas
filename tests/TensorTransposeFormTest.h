@@ -6,10 +6,12 @@
 #include "numsim_cas/tensor/visitors/tensor_evaluator.h"
 #include "gtest/gtest.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <limits>
 #include <memory>
+#include <ranges>
 #include <string>
 #include <tmech/tmech.h>
 #include <tuple>
@@ -28,11 +30,41 @@ inline holder raw_trans(holder const &x) {
   return make_expression<permute_indices_wrapper>(x, sequence{2, 1});
 }
 
-// Whether a permutation node over another permutation node is left.
-inline bool has_nested_trans(holder const &e) {
-  if (is_same<permute_indices_wrapper>(e))
-    return is_same<permute_indices_wrapper>(
-        e.get<permute_indices_wrapper>().expr());
+inline bool is_transpose(holder const &e) {
+  return is_same<permute_indices_wrapper>(e) &&
+         e.get<permute_indices_wrapper>().indices() == sequence{2, 1};
+}
+
+// Whether a transpose anywhere in e is not in normal form: over a sign, a
+// factor, a power, a matrix product or another transpose.
+inline bool has_unfolded_trans(holder const &e) {
+  if (is_transpose(e)) {
+    auto const &x = e.get<permute_indices_wrapper>().expr();
+    bool const matrix_product =
+        is_same<tensor_mul>(x) &&
+        std::ranges::all_of(x.get<tensor_mul>().data(), [](holder const &f) {
+          return f.get().rank() == 2;
+        });
+    if (is_same<permute_indices_wrapper>(x) || is_same<tensor_negative>(x) ||
+        is_same<tensor_scalar_mul>(x) ||
+        is_same<tensor_to_scalar_with_tensor_mul>(x) ||
+        is_same<tensor_pow>(x) || matrix_product)
+      return true;
+    return has_unfolded_trans(x);
+  }
+  if (auto const *n = detail::as<tensor_negative>(e))
+    return has_unfolded_trans(n->expr());
+  if (auto const *m = detail::as<tensor_scalar_mul>(e))
+    return has_unfolded_trans(m->expr_rhs());
+  if (auto const *m = detail::as<tensor_to_scalar_with_tensor_mul>(e))
+    return has_unfolded_trans(m->expr_lhs());
+  if (auto const *p = detail::as<tensor_pow>(e))
+    return has_unfolded_trans(p->expr_lhs());
+  if (auto const *m = detail::as<tensor_mul>(e))
+    return std::ranges::any_of(m->data(), has_unfolded_trans);
+  if (auto const *a = detail::as<tensor_add>(e))
+    return std::ranges::any_of(a->symbol_map() | std::views::values,
+                               has_unfolded_trans);
   return false;
 }
 
@@ -127,8 +159,12 @@ protected:
             pow(A, 2)};
   }
 
-  // Longer products: reversed, they are evaluated in the other bracketing,
-  // which at a non-finite entry may differ as for any re-associated product.
+  // Products of three or more matrices and pow(A,n) for n >= 3: the normal
+  // form evaluates them in another bracketing. That is exact in exact
+  // arithmetic, but in floating point, as for any product re-associated since
+  // #716, rounding differs (absorbed by the tolerance) and a partial product
+  // may overflow in one bracketing only, also at finite entries. At 0, inf
+  // and NaN entries they are therefore checked by value at finite data only.
   std::vector<holder> long_products() const {
     return {A * B * C, -(s * (trans(C) * B * A)), pow(A, 3)};
   }
@@ -146,7 +182,8 @@ protected:
 };
 
 using TransposeFormDims =
-    ::testing::Types<std::integral_constant<std::size_t, 2>,
+    ::testing::Types<std::integral_constant<std::size_t, 1>,
+                     std::integral_constant<std::size_t, 2>,
                      std::integral_constant<std::size_t, 3>>;
 TYPED_TEST_SUITE(TensorTransposeFormTest, TransposeFormDims);
 
@@ -179,6 +216,25 @@ TYPED_TEST(TensorTransposeFormTest, TransposedProductHasOneForm) {
   EXPECT_EQ(trans(pow(A, this->s)), pow(trans(A), this->s));
 }
 
+// tr, norm and det of trans(X) are those of X for every X, and a pair X,
+// trans(X) has one trace, norm and determinant.
+TYPED_TEST(TensorTransposeFormTest, InvariantsOfTheTranspose) {
+  auto const &[A, B, C, X] = std::tie(this->A, this->B, this->C, this->X);
+  auto xs = this->all_operands();
+  for (auto const &x : {A * trans(B), trans(A) * B, pow(A, 2), trace(C) * A,
+                        trans(A), A + trans(B), A * B * trans(C)})
+    xs.push_back(x);
+  for (auto const &x : xs) {
+    EXPECT_EQ(trace(trans(x)), trace(x)) << x;
+    EXPECT_EQ(norm(trans(x)), norm(x)) << x;
+    EXPECT_EQ(det(trans(x)), det(x)) << x;
+    EXPECT_EQ(trace(trans(x)), trace(transpose_form_test::raw_trans(x))) << x;
+  }
+  EXPECT_EQ(trace(A * trans(B)), trace(B * trans(A)));
+  EXPECT_EQ(norm(A * trans(B)), norm(B * trans(A)));
+  EXPECT_EQ(trace(trans(A) * trans(A)), trace(A * A));
+}
+
 // trace and norm read a product of transposes as the transposed product.
 TYPED_TEST(TensorTransposeFormTest, TraceAndNormOfATransposedProduct) {
   auto const &[A, B, C, X] = std::tie(this->A, this->B, this->C, this->X);
@@ -208,7 +264,10 @@ TYPED_TEST(TensorTransposeFormTest, InnerProductPullsOutFactors) {
 TYPED_TEST(TensorTransposeFormTest, NoNestedTranspose) {
   for (auto const &x : this->all_operands()) {
     auto const t = trans(x);
-    EXPECT_FALSE(transpose_form_test::has_nested_trans(t)) << t;
+    EXPECT_FALSE(transpose_form_test::has_unfolded_trans(t)) << t;
+    EXPECT_FALSE(transpose_form_test::has_unfolded_trans(trans(x + t))) << x;
+    EXPECT_FALSE(transpose_form_test::has_unfolded_trans(trans(this->X * t)))
+        << x;
     EXPECT_EQ(trans(t), x) << x;
     EXPECT_EQ(trans(-t), -x) << x;
   }
@@ -230,6 +289,11 @@ TYPED_TEST(TensorTransposeFormTest, SumsAndGramProductsKeepTheirSpace) {
                         -(this->s * trans(A) * B), A * B * C, pow(A, 2)}) {
     EXPECT_TRUE(is_symmetric(trans(x) * x)) << x;
     EXPECT_TRUE(is_symmetric(x * trans(x))) << x;
+  }
+  // definiteness is kept where the scalar factor is known to be positive
+  for (auto const &x : {two * A, B * A, (two * A) * B, A * B * C, pow(A, 2)}) {
+    EXPECT_TRUE(is_positive_semidefinite(trans(x) * x)) << x;
+    EXPECT_TRUE(is_positive_semidefinite(x * trans(x))) << x;
   }
 }
 
@@ -258,6 +322,34 @@ TYPED_TEST(TensorTransposeFormTest, DerivativesAgree) {
           << x;
     EXPECT_TRUE(
         this->template same_value<2>(diff(t, this->s), diff(raw, this->s)))
+        << x;
+  }
+}
+
+// A rank-2 product of other ranks has no reversal: it stays a transpose node.
+TYPED_TEST(TensorTransposeFormTest, MixedRankProductStaysATransposeNode) {
+  constexpr auto dim = TestFixture::dim;
+  auto [T, v] = make_tensor_variable(std::tuple{"T", dim, std::size_t{3}},
+                                     std::tuple{"v", dim, std::size_t{1}});
+  tmech::tensor<double, dim, 3> tv;
+  tmech::tensor<double, dim, 1> vv;
+  for (std::size_t i = 0; i < dim; ++i) {
+    vv(i) = 0.5 - static_cast<double>(i);
+    for (std::size_t j = 0; j < dim; ++j)
+      for (std::size_t k = 0; k < dim; ++k)
+        tv(i, j, k) =
+            static_cast<double>(i + 2 * j) - 0.3 * static_cast<double>(k);
+  }
+  this->ev.set(T, std::make_shared<tensor_data<double, dim, 3>>(tv));
+  this->ev.set(v, std::make_shared<tensor_data<double, dim, 1>>(vv));
+  for (auto const &x : {T * v, (this->s * T) * v}) {
+    ASSERT_EQ(x.get().rank(), 2u);
+    auto const t = trans(x);
+    EXPECT_TRUE(transpose_form_test::is_transpose(t) ||
+                is_same<tensor_scalar_mul>(t))
+        << t;
+    EXPECT_TRUE(
+        this->template same_value<2>(t, transpose_form_test::raw_trans(x)))
         << x;
   }
 }

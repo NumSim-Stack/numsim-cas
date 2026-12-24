@@ -41,8 +41,8 @@ try_dot_negative(tensor_holder const &e); // dot(-A) → dot(A)
 std::optional<t2s_holder> try_trace_zero(tensor_holder const &e); // tr(0) → 0
 std::optional<t2s_holder>
 try_trace_identity(tensor_holder const &e); // tr(I) → dim
-std::optional<t2s_holder>
-try_trace_of_trans(tensor_holder const &e); // tr(Aᵀ) → tr(A), tr(BᵀAᵀ) → tr(AB)
+std::optional<t2s_holder> try_trace_of_trans(
+    tensor_holder const &e); // tr(X) reads X or Xᵀ, fewer transposes first
 std::optional<t2s_holder>
 try_trace_scalar_mul(tensor_holder const &e); // tr(s·A) → s·tr(A)
 std::optional<t2s_holder>
@@ -54,8 +54,8 @@ try_trace_outer_product(tensor_holder const &e); // tr(u⊗v) → u·v
 
 // ── norm [norm] ──────────────────────────────────────────────────────
 std::optional<t2s_holder> try_norm_zero(tensor_holder const &e); // ‖0‖ → 0
-std::optional<t2s_holder>
-try_norm_of_trans(tensor_holder const &e); // ‖Aᵀ‖ → ‖A‖, ‖BᵀAᵀ‖ → ‖AB‖
+std::optional<t2s_holder> try_norm_of_trans(
+    tensor_holder const &e); // ‖X‖ reads X or Xᵀ, fewer transposes first
 std::optional<t2s_holder>
 try_norm_scalar_mul(tensor_holder const &e); // ‖s·A‖ → |s|·‖A‖
 std::optional<t2s_holder>
@@ -71,8 +71,8 @@ std::optional<t2s_holder>
 try_det_chirality(tensor_holder const &e); // proper→1, improper→-1
 std::optional<t2s_holder>
 try_det_inv(tensor_holder const &e); // det(A⁻¹) → 1/det(A)
-std::optional<t2s_holder>
-try_det_trans(tensor_holder const &e); // det(Aᵀ) → det(A)
+std::optional<t2s_holder> try_det_trans(
+    tensor_holder const &e); // det(X) reads X or Xᵀ, fewer transposes first
 std::optional<t2s_holder>
 try_det_outer_product(tensor_holder const &e); // det(u⊗v) → 0, dim≥2
 std::optional<t2s_holder>
