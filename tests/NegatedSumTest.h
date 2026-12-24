@@ -355,19 +355,21 @@ TEST(NegatedSum, CountOfNegatedTermsFollowsEdits) {
 
 // The tie-break of the sign rule reads each node of a shared subexpression
 // once: the terms of e*y*2 - e*z*3 share e, whose tree doubles at every step.
-// Counted, not timed.
+// Counted, not timed: K=14 fails fast where an unshared walk would read about
+// 2^14 nodes, and K=40 guards against the hang.
 TEST(NegatedSum, TieOverSharedSubexpressionsIsLinear) {
   auto [x, y, z] = make_scalar_variable("x", "y", "z");
   auto const two = make_scalar_constant(2);
   auto const three = make_scalar_constant(3);
-  constexpr std::size_t K = 40;
-  auto const before = detail::structural_degree_visits();
-  auto e = x + y;
-  for (std::size_t k = 0; k < K; ++k)
-    e = e * y * two - e * z * three;
-  auto const visits = detail::structural_degree_visits() - before;
-  EXPECT_GT(visits, 0u);
-  EXPECT_LE(visits, 16 * K * K) << visits << " degree reads";
+  for (std::size_t const K : {std::size_t{14}, std::size_t{40}}) {
+    auto const before = detail::structural_degree_visits();
+    auto e = x + y;
+    for (std::size_t k = 0; k < K; ++k)
+      e = e * y * two - e * z * three;
+    auto const visits = detail::structural_degree_visits() - before;
+    EXPECT_GT(visits, 0u) << "K=" << K;
+    ASSERT_LE(visits, 16 * K * K) << visits << " degree reads at K=" << K;
+  }
 }
 
 // Distributing is linear in the size of the sum: a long sum and a deep chain

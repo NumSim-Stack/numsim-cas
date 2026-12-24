@@ -139,7 +139,8 @@ using payload_t = small_vector<std::size_t, 6>;
 
 // Degrees met during one top-level call of the order, by node: a shared
 // subexpression is read once, so a key costs time linear in the graph, not
-// in the tree. The nodes outlive the call, so their addresses stay unique.
+// in the tree. The order must not build nodes while a degree_scope is open:
+// the nodes it reads outlive the call, so their addresses stay unique.
 thread_local std::unordered_map<void const *, scalar_number> *degree_memo{
     nullptr};
 thread_local std::size_t degree_visits{0};
