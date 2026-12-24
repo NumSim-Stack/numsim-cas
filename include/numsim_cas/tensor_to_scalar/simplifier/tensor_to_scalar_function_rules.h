@@ -42,7 +42,7 @@ std::optional<t2s_holder> try_trace_zero(tensor_holder const &e); // tr(0) → 0
 std::optional<t2s_holder>
 try_trace_identity(tensor_holder const &e); // tr(I) → dim
 std::optional<t2s_holder>
-try_trace_of_trans(tensor_holder const &e); // tr(Aᵀ) → tr(A)
+try_trace_of_trans(tensor_holder const &e); // tr(Aᵀ) → tr(A), tr(BᵀAᵀ) → tr(AB)
 std::optional<t2s_holder>
 try_trace_scalar_mul(tensor_holder const &e); // tr(s·A) → s·tr(A)
 std::optional<t2s_holder>
@@ -55,7 +55,7 @@ try_trace_outer_product(tensor_holder const &e); // tr(u⊗v) → u·v
 // ── norm [norm] ──────────────────────────────────────────────────────
 std::optional<t2s_holder> try_norm_zero(tensor_holder const &e); // ‖0‖ → 0
 std::optional<t2s_holder>
-try_norm_of_trans(tensor_holder const &e); // ‖Aᵀ‖ → ‖A‖
+try_norm_of_trans(tensor_holder const &e); // ‖Aᵀ‖ → ‖A‖, ‖BᵀAᵀ‖ → ‖AB‖
 std::optional<t2s_holder>
 try_norm_scalar_mul(tensor_holder const &e); // ‖s·A‖ → |s|·‖A‖
 std::optional<t2s_holder>

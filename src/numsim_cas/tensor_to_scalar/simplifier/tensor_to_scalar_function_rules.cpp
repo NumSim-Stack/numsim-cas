@@ -12,11 +12,35 @@
 #include <numsim_cas/tensor/skew_classification.h>
 #include <numsim_cas/tensor/tensor_assume.h>
 #include <numsim_cas/tensor/tensor_definitions.h>
+#include <numsim_cas/tensor/tensor_functions.h>
 #include <numsim_cas/tensor/tensor_operators.h>
 
+#include <algorithm>
 #include <ranges>
 
 namespace numsim::cas::t2s_rules {
+
+namespace {
+std::size_t transposed_factors(tensor_mul const &product) {
+  return static_cast<std::size_t>(
+      std::ranges::count_if(product.data(), [](tensor_holder const &f) {
+        return is_same<permute_indices_wrapper>(f) &&
+               f.get<permute_indices_wrapper>().indices() == sequence{2, 1};
+      }));
+}
+
+// The transpose of a matrix product when it has fewer transposed factors,
+// as trans(B)*trans(A) is trans(A*B); trace and norm read it instead.
+std::optional<tensor_holder> with_fewer_transposes(tensor_holder const &e) {
+  if (!is_same<tensor_mul>(e) || e.get().rank() != 2)
+    return {};
+  auto t = trans(e);
+  if (!is_same<tensor_mul>(t) || transposed_factors(t.get<tensor_mul>()) >=
+                                     transposed_factors(e.get<tensor_mul>()))
+    return {};
+  return t;
+}
+} // namespace
 
 // ── dot / dot_product ────────────────────────────────────────────────
 std::optional<t2s_holder> try_dot_product_zero(tensor_holder const &lhs,
@@ -58,6 +82,8 @@ std::optional<t2s_holder> try_trace_of_trans(tensor_holder const &e) {
     if (perm.indices() == sequence{2, 1})
       return trace(perm.expr());
   }
+  if (auto t = with_fewer_transposes(e))
+    return trace(*t);
   return {};
 }
 std::optional<t2s_holder> try_trace_scalar_mul(tensor_holder const &e) {
@@ -110,6 +136,8 @@ std::optional<t2s_holder> try_norm_of_trans(tensor_holder const &e) {
     if (perm.indices() == sequence{2, 1})
       return norm(perm.expr());
   }
+  if (auto t = with_fewer_transposes(e))
+    return norm(*t);
   return {};
 }
 std::optional<t2s_holder> try_norm_scalar_mul(tensor_holder const &e) {

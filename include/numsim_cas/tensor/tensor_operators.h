@@ -26,15 +26,23 @@
 
 namespace numsim::cas::detail {
 
-// True iff `a` is trans(X), i.e. a permute_indices_wrapper with index pattern
-// {2,1} over an inner expression matching `inner_target`. Used by the add and
-// sub operators to recognize trans(A) ± A (or its commutation) and annotate the
-// result as Skew at construction time.
+std::optional<expression_holder<tensor_expression>>
+try_transpose_form(expression_holder<tensor_expression> const &expr);
+
+// True iff `a` is trans(inner_target): a permute_indices_wrapper with index
+// pattern {2,1} over it, or the normal form trans() gives a product or a
+// scaled tensor. Used by the add, sub and mul operators to recognize
+// trans(A) ± A and trans(A)*A and annotate the result at construction time.
 inline bool
 is_trans_of(expression_holder<tensor_expression> const &a,
             expression_holder<tensor_expression> const &inner_target) {
-  if (!is_same<permute_indices_wrapper>(a))
-    return false;
+  if (!is_same<permute_indices_wrapper>(a)) {
+    // trans() of a product or a scaled tensor is no permutation node
+    if (a.get().rank() != 2 || inner_target.get().rank() != 2)
+      return false;
+    auto const t = try_transpose_form(inner_target);
+    return t && *t == a;
+  }
   auto const &bc = a.template get<permute_indices_wrapper>();
   if (bc.indices() != sequence{2, 1})
     return false;
@@ -51,6 +59,22 @@ inline void annotate_linear_space(expression_holder<tensor_expression> &result,
   result.data()->set_space(space);
   if (is_same<tensor_negative>(result))
     result.template get<tensor_negative>().expr().data()->set_space(space);
+}
+
+// trans(X)*X or X*trans(X) for a rank-2 X.
+inline bool is_gram_pair(expression_holder<tensor_expression> const &lhs,
+                         expression_holder<tensor_expression> const &rhs) {
+  return lhs.get().rank() == 2 && rhs.get().rank() == 2 &&
+         (is_trans_of(lhs, rhs) || is_trans_of(rhs, lhs));
+}
+
+// A Gram product is symmetric and positive semidefinite.
+inline void annotate_gram(expression_holder<tensor_expression> const &result) {
+  if (!result.is_valid())
+    return;
+  result.data()->set_space({Symmetric{}, AnyTraceTag{}});
+  result.data()->tensor_algebra_assumptions().insert_derived(
+      positive_semidefinite{});
 }
 
 // Congruence / quadratic-sandwich space inference for a 3-factor tensor_mul
@@ -230,9 +254,12 @@ tag_invoke(mul_fn, L &&lhs, [[maybe_unused]] R &&rhs) {
   // they re-associate.
   if (is_same<tensor_mul>(rhs) &&
       tensor_detail::simplifier::regroups(rhs.template get<tensor_mul>())) {
+    bool const gram = is_gram_pair(lhs, rhs);
     expression_holder<tensor_expression> product{std::forward<L>(lhs)};
     for (auto const &factor : rhs.template get<tensor_mul>().data())
       product = std::move(product) * factor;
+    if (gram)
+      annotate_gram(product);
     return product;
   }
   // R · trans(R) = I and trans(R) · R = I for orthogonal R (#246 α-2c).
@@ -256,24 +283,20 @@ tag_invoke(mul_fn, L &&lhs, [[maybe_unused]] R &&rhs) {
   //   "no fold for generic orthogonal squared" — extending to cover
   //   sym+orth would need a separate gate, not a relaxation of this one.
   if (lhs.get().rank() == 2 && rhs.get().rank() == 2) {
-    if (is_trans_of(rhs, lhs) && is_orthogonal(lhs))
+    if (is_orthogonal(lhs) && is_trans_of(rhs, lhs))
       return make_expression<identity_tensor>(lhs.get().dim(), std::size_t{2});
-    if (is_trans_of(lhs, rhs) && is_orthogonal(rhs))
+    if (is_orthogonal(rhs) && is_trans_of(lhs, rhs))
       return make_expression<identity_tensor>(rhs.get().dim(), std::size_t{2});
     // Gram form: trans(X)*X and X*trans(X) are symmetric and positive
     // semidefinite for any X (x . (F^T F) . x = ||F x||^2 >= 0). Orthogonal X
     // already returned I above; X invertibility is unknown, so PSD only (not
     // PD). Closes #389.
-    if (is_trans_of(lhs, rhs) || is_trans_of(rhs, lhs)) {
+    if (is_gram_pair(lhs, rhs)) {
       auto &_lhs{lhs.template get<tensor_visitable_t>()};
       tensor_detail::simplifier::mul_base visitor(std::forward<L>(lhs),
                                                   std::forward<R>(rhs));
       auto result = _lhs.accept(visitor);
-      if (result.is_valid()) {
-        result.data()->set_space({Symmetric{}, AnyTraceTag{}});
-        result.data()->tensor_algebra_assumptions().insert_derived(
-            positive_semidefinite{});
-      }
+      annotate_gram(result);
       return result;
     }
   }
