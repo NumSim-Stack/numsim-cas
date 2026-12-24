@@ -6,6 +6,7 @@
 #include "scalar_acos.h"
 #include "scalar_add.h"
 #include "scalar_asin.h"
+#include "scalar_asinh.h"
 #include "scalar_atan.h"
 #include "scalar_constant.h"
 #include "scalar_cos.h"

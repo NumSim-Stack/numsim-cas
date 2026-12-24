@@ -222,6 +222,11 @@ void tensor_to_scalar_limit_visitor::operator()(
   m_result = apply_sqrt(apply(v.expr()), zero_from_above(v.expr()));
 }
 
+void tensor_to_scalar_limit_visitor::operator()(
+    tensor_to_scalar_asinh const &v) {
+  m_result = apply_asinh(apply(v.expr()));
+}
+
 // ─── Constants ────────────────────────────────────────────────────
 
 void tensor_to_scalar_limit_visitor::operator()(

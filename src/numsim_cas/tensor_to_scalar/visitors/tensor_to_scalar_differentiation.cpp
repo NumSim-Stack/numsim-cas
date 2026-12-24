@@ -5,6 +5,8 @@
 #include <numsim_cas/core/diff.h>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/core/product_rule.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
+#include <numsim_cas/core/zero_base_power_rule.h>
 #include <numsim_cas/eigen_decomposition.h>
 #include <numsim_cas/tensor/skew_classification.h>
 #include <numsim_cas/tensor/tensor_diff.h>
@@ -93,6 +95,7 @@ void tensor_to_scalar_differentiation::operator()(
 // Power: d(g^h)/dX
 // If h is constant w.r.t. X: d(g^h)/dX = h * g^{h-1} * dg/dX
 // General: d(g^h)/dX = g^{h-1} * (h * dg/dX + dh/dX * log(g) * g)
+// A numeric zero base: dh/dX * 0^h / h, undefined at h <= 0 (no log(0)).
 void tensor_to_scalar_differentiation::operator()(
     tensor_to_scalar_pow const &visitable) {
   auto const &g = visitable.expr_lhs();
@@ -115,6 +118,10 @@ void tensor_to_scalar_differentiation::operator()(
     auto g_pow = pow(g, h - one);
     // h * g^{h-1} is t2s, dg is tensor -> need t2s * tensor
     m_result = std::move(dg) * (h * g_pow);
+  } else if (dg_is_zero &&
+             detail::is_zero_number<domain_traits<tensor_to_scalar_expression>>(
+                 g)) {
+    m_result = detail::zero_base_power_derivative(g, h, std::move(dh));
   } else {
     // General case: g^{h-1} * (h * dg + dh * log(g) * g)
     auto g_pow = pow(g, h - one);
@@ -173,6 +180,19 @@ void tensor_to_scalar_differentiation::operator()(
       make_expression<scalar_constant>(2));
   auto inv_2sqrt = pow(two * m_expr, -get_scalar_one());
   m_result = std::move(dg) * inv_2sqrt;
+}
+
+// Asinh: d(asinh(g))/dX = 1/sqrt(g^2 + 1) * dg/dX; the factor is 0 above
+// sqrt(DBL_MAX), where g^2 overflows.
+void tensor_to_scalar_differentiation::operator()(
+    tensor_to_scalar_asinh const &visitable) {
+  auto dg = diff(visitable.expr(), m_arg);
+  if (is_same<tensor_zero>(dg)) {
+    return;
+  }
+  auto root =
+      sqrt(pow(visitable.expr(), 2) + make_expression<tensor_to_scalar_one>());
+  m_result = std::move(dg) * pow(std::move(root), -get_scalar_one());
 }
 
 // Trace: d(tr(A))/dX = I : dA/dX = inner(I, {1,2}, dA, {1,2})

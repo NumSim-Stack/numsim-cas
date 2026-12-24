@@ -141,8 +141,8 @@ t2s_constant(scalar_number v) {
 }
 } // namespace tensor_to_scalar_detail
 
-// log10, sinh, cosh, tanh, asinh, acosh, atanh are compositions of
-// log/exp/sqrt/pow and differentiate through them.
+// log10, sinh, cosh, tanh, acosh, atanh are compositions of log/exp/sqrt/pow
+// and differentiate through them.
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto log10(Expr &&expr) {
   auto log_ten = make_expression<tensor_to_scalar_log>(
@@ -185,12 +185,10 @@ template <tensor_to_scalar_expr_holder Expr>
          make_expression<tensor_to_scalar_one>();
 }
 
+// A node, not log(x + sqrt(x^2 + 1)): that sum cancels for x < 0.
 template <tensor_to_scalar_expr_holder Expr>
-[[nodiscard]] auto asinh(Expr const &expr) {
-  if (auto r = t2s_rules::try_value_at_zero(expr, 0))
-    return *r;
-  return log(expr +
-             sqrt(pow(expr, 2) + make_expression<tensor_to_scalar_one>()));
+[[nodiscard]] auto asinh(Expr &&expr) {
+  return t2s_rules::make_function<detail::fn_asinh>(std::forward<Expr>(expr));
 }
 
 template <tensor_to_scalar_expr_holder Expr>

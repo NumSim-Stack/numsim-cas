@@ -7,6 +7,8 @@
 #include <numsim_cas/tensor/tensor_expression.h>
 #include <numsim_cas/tensor/tensor_std.h>
 
+#include <optional>
+
 namespace numsim::cas {
 namespace tensor_detail {
 namespace simplifier {
@@ -41,8 +43,9 @@ protected:
     if (m_lhs == m_rhs) {
       return pow(std::move(m_lhs), 2);
     }
-    auto mul_new{
-        make_expression<tensor_mul>(m_lhs.get().dim(), m_rhs.get().rank())};
+    // One index of each operand is contracted.
+    auto mul_new{make_expression<tensor_mul>(
+        m_lhs.get().dim(), m_lhs.get().rank() + m_rhs.get().rank() - 2)};
     auto &add{mul_new.template get<tensor_mul>()};
     add.push_back(m_lhs);
     add.push_back(m_rhs);
@@ -179,6 +182,17 @@ protected:
   expr_holder_t m_lhs;
   expr_holder_t m_rhs;
 };
+
+// Whether P*(Y1*...*Yn) is P*Y1*...*Yn. A contraction re-associates only across
+// a factor of rank >= 2, so every factor but the last needs that rank.
+[[nodiscard]] bool regroups(tensor_mul const &product);
+
+// A*B with the signs, scalars and tensor-to-scalar factors of A and B moved
+// out, (s*A)*(B*g) = s*((A*B)*g) and (-A)*B = -(A*B), so a product has one
+// coefficient whatever the bracketing; nullopt if A and B have none.
+[[nodiscard]] std::optional<expression_holder<tensor_expression>>
+factor_out_scalars(expression_holder<tensor_expression> const &lhs,
+                   expression_holder<tensor_expression> const &rhs);
 
 } // namespace simplifier
 } // namespace tensor_detail

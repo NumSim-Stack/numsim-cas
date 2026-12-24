@@ -1,3 +1,4 @@
+#include "AsinhTest.h"
 #include "CoreBugFixTest.h"
 #include "DefinednessTest.h"
 #include "DiffVariableTest.h"
@@ -19,6 +20,7 @@
 #include "PortableHashTest.h"
 #include "PowProductInverseTest.h"
 #include "ProductNormalFormTest.h"
+#include "ProductScalarFactorTest.h"
 #include "ProjectedProductDiffTest.h"
 #include "PublicApiTest.h"
 #include "ScalarAssumeHelperTest.h"

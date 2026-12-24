@@ -276,6 +276,10 @@ void scalar_limit_visitor::operator()(scalar_tanh const &v) {
   }
 }
 
+void scalar_limit_visitor::operator()(scalar_asinh const &v) {
+  m_result = limit_algebra::apply_asinh(apply(v.expr()));
+}
+
 void scalar_limit_visitor::operator()(scalar_log const &v) {
   m_result = apply_log(apply(v.expr()), zero_from_above(v.expr()));
 }
