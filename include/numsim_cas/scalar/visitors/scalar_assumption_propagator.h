@@ -60,6 +60,9 @@ public:
   void operator()(scalar_if_then_else const &) override;
 
 private:
+  // The range facts of a function node, from the function table.
+  template <typename Node> void from_table(Node const &v);
+
   // Shared body for all six comparison overrides — recurses into both
   // sides (to populate the inference cache) and writes the standard
   // indicator assumptions into m_result.

@@ -122,13 +122,17 @@ Every guarded rewrite is one of these rule types:
 | `compose_negative_powers<Traits>`, `merge_negative_power<Traits>` | `core/simplifier/simplifier_pow.h` |
 | `inv_of_inv`, `compose_negative_powers`, `merge_negative_power` of `tensor_rules` | `tensor/simplifier/tensor_function_rules.h` |
 
-Where each scalar function is defined is stated once, in
-`scalar/scalar_function_domains.h`: a table of the facts the argument of each
-function node needs. The inverse pairs take their facts from it, and
+What each unary function is, is stated once, in
+`core/simplifier/function_domains.h`: for every function, the facts its
+argument needs (its domain), the numbers where it has a pole, the facts of its
+value (its range) and its parity. `scalar/scalar_function_domains.h` and
+`tensor_to_scalar/tensor_to_scalar_function_domains.h` list the function nodes
+of each domain against it, so a tensor-to-scalar function has the properties
+of its scalar counterpart. The inverse pairs take their facts from the table,
+the parity folds their sign, the scalar fact inference its range facts, and
 `defined_everywhere(e)`, which answers `fact_defined`, walks an expression with
-it. A function without an entry, such as `tan`, is not known to be defined.
-`tensor_to_scalar/tensor_to_scalar_function_domains.h` is the same table for
-the tensor-to-scalar `exp` and `log`.
+it. A function whose domain no fact states, such as `tan`, `acosh` or `atanh`,
+is not known to be defined.
 
 A new widening rewrite adds a rule with its facts; a new kind of precondition
 adds a fact type and one traits query.

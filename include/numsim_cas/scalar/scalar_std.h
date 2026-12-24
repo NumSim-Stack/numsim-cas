@@ -459,9 +459,8 @@ template <scalar_expr_holder E> [[nodiscard]] auto sinh(E const &e) {
   using holder = expression_holder<scalar_expression>;
   if (auto r = scalar_rules::try_value_at_zero(e, 0))
     return holder{*r};
-  // sinh(-x) = -sinh(x)
-  if (is_same<scalar_negative>(e))
-    return holder{-sinh(e.template get<scalar_negative>().expr())};
+  if (auto r = scalar_rules::try_parity<detail::fn_sinh>(e))
+    return holder{*r};
   return holder{make_expression<scalar_sinh>(e)};
 }
 
@@ -470,9 +469,8 @@ template <scalar_expr_holder E> [[nodiscard]] auto cosh(E const &e) {
   using holder = expression_holder<scalar_expression>;
   if (auto r = scalar_rules::try_value_at_zero(e, 1))
     return holder{*r};
-  // cosh(-x) = cosh(x)
-  if (is_same<scalar_negative>(e))
-    return holder{cosh(e.template get<scalar_negative>().expr())};
+  if (auto r = scalar_rules::try_parity<detail::fn_cosh>(e))
+    return holder{*r};
   return holder{make_expression<scalar_cosh>(e)};
 }
 
@@ -481,9 +479,8 @@ template <scalar_expr_holder E> [[nodiscard]] auto tanh(E const &e) {
   using holder = expression_holder<scalar_expression>;
   if (auto r = scalar_rules::try_value_at_zero(e, 0))
     return holder{*r};
-  // tanh(-x) = -tanh(x)
-  if (is_same<scalar_negative>(e))
-    return holder{-tanh(e.template get<scalar_negative>().expr())};
+  if (auto r = scalar_rules::try_parity<detail::fn_tanh>(e))
+    return holder{*r};
   return holder{make_expression<scalar_tanh>(e)};
 }
 
