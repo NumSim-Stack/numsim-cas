@@ -117,16 +117,16 @@ template <typename Inner> struct inverse_of {
   static constexpr std::string_view name = "f(g(x)) = x";
   template <typename Traits>
   requires has_function<Traits, Inner>
-  using rule =
-      inverse_pair_rule<Traits, function_node<Traits, Inner>,
-                        argument_facts<typename Traits::function_domains,
-                                       function_node<Traits, Inner>>>;
+  using rule = inverse_pair_rule<Traits, function_node<Traits, Inner>,
+                                 argument_facts<typename Traits::function_table,
+                                                function_node<Traits, Inner>>>;
 };
 
-// f(-x) = Sign·f(x) for an odd (-1) or even (+1) function.
-template <typename Fn, int Sign> struct parity {
+// f(-x) = sign·f(x) for a function the table gives a parity.
+template <typename Fn> struct parity {
+  static constexpr int sign = function_properties<Fn>::parity::sign;
   static constexpr std::string_view name =
-      Sign < 0 ? "f(-x) = -f(x)" : "f(-x) = f(x)";
+      sign < 0 ? "f(-x) = -f(x)" : "f(-x) = f(x)";
   template <typename Traits> struct rule {
     using facts = needs<>;
     using holder = typename Traits::expr_holder_t;
@@ -135,7 +135,7 @@ template <typename Fn, int Sign> struct parity {
       if (!negated)
         return std::nullopt;
       auto r = Fn::call(negated->expr());
-      return folds_to(Sign < 0 ? -std::move(r) : std::move(r));
+      return folds_to(sign < 0 ? -std::move(r) : std::move(r));
     }
   };
 };
@@ -483,46 +483,43 @@ template <> struct function_rules<fn_sqrt> {
       rule_list<value_at_zero<0>, value_at_one<1>, sqrt_of_square, sqrt_of_exp>;
 };
 template <> struct function_rules<fn_sin> {
-  using type =
-      rule_list<value_at_zero<0>, inverse_of<fn_asin>, parity<fn_sin, -1>>;
+  using type = rule_list<value_at_zero<0>, inverse_of<fn_asin>, parity<fn_sin>>;
 };
 template <> struct function_rules<fn_cos> {
-  using type =
-      rule_list<value_at_zero<1>, inverse_of<fn_acos>, parity<fn_cos, 1>>;
+  using type = rule_list<value_at_zero<1>, inverse_of<fn_acos>, parity<fn_cos>>;
 };
 template <> struct function_rules<fn_tan> {
-  using type =
-      rule_list<value_at_zero<0>, inverse_of<fn_atan>, parity<fn_tan, -1>>;
+  using type = rule_list<value_at_zero<0>, inverse_of<fn_atan>, parity<fn_tan>>;
 };
 template <> struct function_rules<fn_asin> {
-  using type = rule_list<value_at_zero<0>, parity<fn_asin, -1>>;
+  using type = rule_list<value_at_zero<0>, parity<fn_asin>>;
 };
 template <> struct function_rules<fn_acos> {
   using type = rule_list<value_at_one<0>>;
 };
 template <> struct function_rules<fn_atan> {
-  using type = rule_list<value_at_zero<0>, parity<fn_atan, -1>>;
+  using type = rule_list<value_at_zero<0>, parity<fn_atan>>;
 };
 template <> struct function_rules<fn_asinh> {
-  using type = rule_list<value_at_zero<0>, parity<fn_asinh, -1>>;
+  using type = rule_list<value_at_zero<0>, parity<fn_asinh>>;
 };
 template <> struct function_rules<fn_acosh> {
   using type = rule_list<value_at_one<0>>;
 };
 template <> struct function_rules<fn_atanh> {
-  using type = rule_list<value_at_zero<0>, parity<fn_atanh, -1>>;
+  using type = rule_list<value_at_zero<0>, parity<fn_atanh>>;
 };
 template <> struct function_rules<fn_hypot1> {
-  using type = rule_list<value_at_zero<1>, parity<fn_hypot1, 1>>;
+  using type = rule_list<value_at_zero<1>, parity<fn_hypot1>>;
 };
 template <> struct function_rules<fn_abs> {
   using type = rule_list<abs_of_signed<fact_nonnegative, 1>,
-                         abs_of_signed<fact_nonpositive, -1>, parity<fn_abs, 1>,
+                         abs_of_signed<fact_nonpositive, -1>, parity<fn_abs>,
                          scaled_argument<fn_abs>, of_sign<fn_abs>>;
 };
 template <> struct function_rules<fn_sign> {
   using type = rule_list<value_at_zero<0>, sign_of_signed<fact_positive, 1>,
-                         sign_of_signed<fact_negative, -1>, parity<fn_sign, -1>,
+                         sign_of_signed<fact_negative, -1>, parity<fn_sign>,
                          scaled_argument<fn_sign>, sign_of_power,
                          of_sign<fn_sign>, sign_of_abs>;
 };
@@ -533,6 +530,23 @@ template <> struct function_rules<fn_pow> {
 template <> struct function_rules<fn_product> {
   using type = rule_list<sign_abs_product>;
 };
+
+// A function's list has the parity fold exactly when the table gives it a
+// parity.
+template <typename Fn, typename... Entries>
+constexpr bool parity_listed(rule_list<Entries...>) {
+  return (std::is_same_v<Entries, parity<Fn>> || ...);
+}
+static_assert([]<typename... Fns>(rule_list<Fns...>) {
+  return ([]<typename Fn>() {
+    if constexpr (requires { typename function_properties<Fn>::parity; })
+      return parity_listed<Fn>(typename function_rules<Fn>::type{}) ==
+             has_parity<typename function_properties<Fn>::parity>;
+    else
+      return true;
+  }.template operator()<Fns>() &&
+          ...);
+}(all_functions{}));
 
 // Whether an entry has a rule in the domain of Traits.
 template <typename Entry, typename Traits>

@@ -6,12 +6,6 @@
 
 namespace numsim::cas {
 
-// Where each tensor-to-scalar function with a guarded rule has a value: the
-// same facts as its scalar counterpart.
-using tensor_to_scalar_function_domains = detail::domain_table<
-    detail::argument_domain<tensor_to_scalar_exp>,
-    detail::argument_domain<tensor_to_scalar_log, detail::fact_positive>>;
-
 // Every tensor-to-scalar function of a tensor-to-scalar argument; each has
 // the properties of its scalar counterpart.
 using tensor_to_scalar_function_table = detail::function_table<
@@ -26,7 +20,7 @@ using tensor_to_scalar_function_table = detail::function_table<
 
 template <typename Node>
 using tensor_to_scalar_argument_facts =
-    detail::argument_facts<tensor_to_scalar_function_domains, Node>;
+    detail::argument_facts<tensor_to_scalar_function_table, Node>;
 
 } // namespace numsim::cas
 

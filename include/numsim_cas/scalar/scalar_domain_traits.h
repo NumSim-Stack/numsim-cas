@@ -39,7 +39,7 @@ template <> struct domain_traits<scalar_expression> {
   using hypot1_type = scalar_hypot1;
   using abs_type = scalar_abs;
   using sign_type = scalar_sign;
-  using function_domains = scalar_function_domains;
+  using function_table = scalar_function_table;
   using symbol_type = scalar;
   using visitable_t = scalar_visitable_t;
   using visitor_return_expr_t = scalar_visitor_return_expr_t;
