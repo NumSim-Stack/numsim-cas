@@ -60,10 +60,12 @@ inline void validate_single_contraction(char const *op,
         "contraction");
 }
 
-// Every index is a valid position below `bound` and appears once.
+// Every index is a valid position below `bound` and appears once. `hint` ends
+// the message of a repeated index.
 inline void validate_distinct_indices(char const *op, char const *side,
                                       sequence const &indices,
-                                      std::size_t bound) {
+                                      std::size_t bound,
+                                      char const *hint = "") {
   for (std::size_t i = 0; i < indices.size(); ++i) {
     if (indices[i] >= bound)
       throw invalid_expression_error(std::string(op) + ": " + side + " index " +
@@ -72,11 +74,24 @@ inline void validate_distinct_indices(char const *op, char const *side,
                                      std::to_string(bound) + " positions)");
     for (std::size_t j = i + 1; j < indices.size(); ++j)
       if (indices[i] == indices[j])
-        throw invalid_expression_error(std::string(op) + ": " + side +
-                                       " index " +
-                                       std::to_string(indices[i] + 1) +
-                                       " (1-based) appears more than once");
+        throw invalid_expression_error(
+            std::string(op) + ": " + side + " index " +
+            std::to_string(indices[i] + 1) +
+            " (1-based) appears more than once" + hint);
   }
+}
+
+// A permutation must cover exactly the operand's index positions: a node whose
+// sequence disagrees with its rank misreports itself to callers such as
+// is_trans_of.
+inline void validate_permutation(char const *op, tensor_expression const &e,
+                                 sequence const &indices) {
+  if (indices.size() != e.rank())
+    throw invalid_expression_error(
+        std::string(op) + ": indices size (" + std::to_string(indices.size()) +
+        ") must equal tensor rank (" + std::to_string(e.rank()) + ")");
+  validate_distinct_indices(op, "permutation", indices, e.rank(),
+                            "; indices must form a permutation");
 }
 
 // Contraction of lhs_indices with rhs_indices, pairwise.

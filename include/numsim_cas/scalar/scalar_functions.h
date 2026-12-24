@@ -21,12 +21,6 @@ try_int_constant(expression_holder<scalar_expression> const &e);
 
 bool is_integer_exponent(expression_holder<scalar_expression> const &exp);
 
-// Combines:
-//  1) pow(x,a) * pow(x,b) -> pow(x,a+b)
-//  2) pow(x,a) * pow(y,a) -> pow(x*y,a)   (only if a is integer)
-std::optional<expression_holder<scalar_expression>>
-simplify_scalar_pow_pow_mul(scalar_pow const &lhs, scalar_pow const &rhs);
-
 // Numeric constant (zero, one or a constant), possibly negated.
 bool is_constant(expression_holder<scalar_expression> const &expr);
 
