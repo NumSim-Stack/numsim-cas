@@ -15,11 +15,14 @@
 #include <cmath>
 #include <complex>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <ranges>
 #include <type_traits>
 #include <unordered_set>
+#include <utility>
 #include <variant>
 
 namespace numsim::cas::detail {
@@ -96,11 +99,73 @@ double as_double(scalar_number const &v) {
       v.raw());
 }
 
-// The value of a part built of numbers alone, as a double. It is inexact when
-// a double takes part: only then is the double value the value of the part.
+// m * 2^e with |m| in [0.5, 1), or 0, inf or NaN with e = 0: the value of a
+// part built of numbers alone, which an exact kept fold takes past the range
+// of a double.
+struct wide {
+  double m;
+  std::int64_t e;
+
+  static wide normal(double m, std::int64_t e) {
+    if (m == 0.0 || !std::isfinite(m))
+      return {m, 0};
+    int k = 0;
+    double const f = std::frexp(m, &k);
+    return {f, e + k};
+  }
+  static wide of(double v) { return normal(v, 0); }
+
+  [[nodiscard]] double to_double() const {
+    if (m == 0.0 || !std::isfinite(m))
+      return m;
+    if (e > 2000)
+      return std::copysign(std::numeric_limits<double>::infinity(), m);
+    if (e < -2000)
+      return std::copysign(0.0, m);
+    return std::ldexp(m, static_cast<int>(e));
+  }
+
+  friend wide operator*(wide const &a, wide const &b) {
+    return normal(a.m * b.m, a.e + b.e);
+  }
+
+  friend wide operator+(wide const &a, wide const &b) {
+    if (!std::isfinite(a.m) || !std::isfinite(b.m))
+      return of(a.m + b.m);
+    if (a.m == 0.0 || b.m == 0.0)
+      return a.m == 0.0 ? b : a;
+    auto const &[hi, lo] = a.e >= b.e ? std::pair{a, b} : std::pair{b, a};
+    auto const d = lo.e - hi.e;
+    return normal(hi.m + (d < -2000 ? 0.0 : std::ldexp(lo.m, int(d))), hi.e);
+  }
+
+  // b^x for a non-zero b; NaN for a negative b and a non-integer x.
+  static wide power(wide const &b, wide const &x) {
+    double const exponent = x.to_double();
+    double const t =
+        exponent * (std::log2(std::abs(b.m)) + static_cast<double>(b.e));
+    if (!std::isfinite(b.m) || !std::isfinite(t) ||
+        (b.m < 0 && exponent != std::trunc(exponent)))
+      return of(std::pow(b.to_double(), exponent));
+    double const sign = b.m < 0 && std::fmod(exponent, 2.0) != 0.0 ? -1.0 : 1.0;
+    // Past 2^(2^40) the value is inf or 0 for any further use here.
+    if (std::abs(t) > 0x1p40)
+      return of(sign * (t > 0 ? std::numeric_limits<double>::infinity() : 0.0));
+    double const whole = std::floor(t);
+    return normal(sign * std::exp2(t - whole),
+                  static_cast<std::int64_t>(whole));
+  }
+};
+
+// It is inexact when a double takes part: only then is a value past the
+// range of a double not finite.
 struct number_value {
-  double value;
+  wide value;
   bool inexact;
+
+  [[nodiscard]] bool nonfinite() const {
+    return inexact && !std::isfinite(value.to_double());
+  }
 };
 
 // Walks e once and sets found. A node whose walk gave no number and found
@@ -127,12 +192,12 @@ private:
     using traits = domain_traits<Expr>;
     if (auto const v = traits::try_numeric(e)) {
       found = found || !is_finite(*v);
-      return number_value{as_double(*v), !is_exact(*v)};
+      return number_value{wide::of(as_double(*v)), !is_exact(*v)};
     }
     if (auto const *n = as<typename traits::negative_type>(e)) {
       auto v = (*this)(n->expr());
       if (v)
-        v->value = -v->value;
+        v->value.m = -v->value.m;
       return v;
     }
     using constant_type = typename traits::constant_type;
@@ -143,9 +208,9 @@ private:
       return power(*p);
     if constexpr (!std::is_void_v<typename traits::mul_type>)
       if (auto const *m = as<typename traits::mul_type>(e))
-        return nary(*m, 1.0, std::multiplies<>{});
+        return nary(*m, wide::of(1.0), std::multiplies<>{});
     if (auto const *a = as<typename traits::add_type>(e))
-      return nary(*a, 0.0, std::plus<>{});
+      return nary(*a, wide::of(0.0), std::plus<>{});
     node_operands<typename traits::visitor_return_expr_t>::of(e, *this);
     return std::nullopt;
   }
@@ -155,19 +220,20 @@ private:
   template <typename Pow> std::optional<number_value> power(Pow const &p) {
     auto const b = (*this)(p.expr_lhs());
     auto const x = (*this)(p.expr_rhs());
-    if (!b || !x || b->value == 0.0)
+    if (!b || !x || b->value.m == 0.0)
       return std::nullopt;
-    number_value const v{std::pow(b->value, x->value),
+    number_value const v{wide::power(b->value, x->value),
                          b->inexact || x->inexact};
-    found =
-        found || (v.inexact ? !std::isfinite(v.value)
-                            : b->value < 0 && x->value != std::trunc(x->value));
+    double const exponent = x->value.to_double();
+    found = found ||
+            (v.inexact ? v.nonfinite()
+                       : b->value.m < 0 && exponent != std::trunc(exponent));
     return v;
   }
 
   // The parts built of numbers alone combine as the kept fold of the node.
   template <typename Nary, typename Op>
-  std::optional<number_value> nary(Nary const &n, double unit, Op op) {
+  std::optional<number_value> nary(Nary const &n, wide unit, Op op) {
     number_value part{unit, false};
     bool numbers_only = true;
     auto const take = [&](auto const &t) {
@@ -180,7 +246,7 @@ private:
       take(n.coeff());
     for (auto const &t : n.symbol_map() | std::views::values)
       take(t);
-    found = found || (part.inexact && !std::isfinite(part.value));
+    found = found || part.nonfinite();
     return numbers_only ? std::optional{part} : std::nullopt;
   }
 

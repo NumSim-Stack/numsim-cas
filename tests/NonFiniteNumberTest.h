@@ -7,6 +7,8 @@
 #include "numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
 #include "gtest/gtest.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -134,6 +136,11 @@ TEST(NonFiniteNumber, ExactValuesAreNotLostToADouble) {
   EXPECT_EQ((x + p) + (-p), x) << str((x + p) + (-p));
   EXPECT_TRUE(is_same<scalar_one>(p / p)) << str(p / p);
 
+  // A double times a kept exact fold is judged by its real value, 1e100.
+  auto const q = c(1e-300) * p;
+  EXPECT_TRUE(is_same<scalar_zero>(c(0) * q)) << str(c(0) * q);
+  EXPECT_TRUE(is_same<scalar_zero>(q - q)) << str(q - q);
+
   // An exact product past the 64-bit range stays exact, so a + 1 - a is 1.
   auto const a = c(std::int64_t{1} << 62) * c(4);
   EXPECT_FALSE(is_number(a)) << str(a);
@@ -240,6 +247,50 @@ TEST(NonFiniteNumber, InfAndNaNConstantsAreNotDroppedOrCancelled) {
         k * make_expression<tensor_zero>(3, 2), A,
         [&](double) { return v * 0.0; }, "c*0{2}" + at);
   }
+}
+
+// The same inf or two NaN in a sum count once, whichever way they come in;
+// inf and -inf both stay.
+TEST(NonFiniteNumber, RepeatedInfOrNaNTermsCollapse) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  EXPECT_EQ((x + c(inf)) + c(inf), x + (c(inf) + c(inf)));
+  EXPECT_EQ((x + c(inf)) + c(inf), x + c(inf));
+  expect_ieee(eval((x + c(inf)) + c(inf), x, 2.0), inf, "(x+inf)+inf");
+  // NaN is never equal to NaN, so these forms are compared as printed.
+  EXPECT_EQ(str((x + c(nan)) + c(-nan)), str(x + (c(nan) + c(-nan))));
+  EXPECT_EQ(str((x + c(-nan)) + c(nan)), str(x + c(nan)));
+  EXPECT_EQ(str((x + c(nan)) + c(nan)), str(x + c(nan)));
+  expect_ieee(eval((x + c(nan)) + c(nan), x, 2.0), nan, "(x+nan)+nan");
+  auto const both = (x + c(inf)) + c(-inf);
+  expect_ieee(eval(both, x, 2.0), nan, "(x+inf)+(-inf): " + str(both));
+}
+
+// A constant joins a sum without number terms without a search of its terms,
+// so building x1 + 1 + x2 + 2 + ... takes linear time: four times the terms
+// take about four times as long, not sixteen.
+TEST(NonFiniteNumber, ConstantsJoinALongSumInLinearTime) {
+  using namespace nonfinite_test;
+  auto const build = [](int n) {
+    std::vector<scalar_holder> xs;
+    for (int i = 0; i < n; ++i)
+      xs.push_back(make_expression<scalar>("x" + std::to_string(i)));
+    auto best = std::chrono::steady_clock::duration::max();
+    for (int run = 0; run < 3; ++run) {
+      auto const start = std::chrono::steady_clock::now();
+      scalar_holder s = xs[0];
+      for (int i = 1; i < n; ++i) {
+        s = std::move(s) + xs[i];
+        s = std::move(s) + c(i);
+      }
+      best = std::min(best, std::chrono::steady_clock::now() - start);
+      EXPECT_EQ(s.get<scalar_add>().size(), std::size_t(n));
+    }
+    return std::chrono::duration<double>(best).count();
+  };
+  auto const small = build(2000);
+  auto const large = build(8000);
+  EXPECT_LT(large, 8 * small) << small << " s, then " << large << " s";
 }
 
 // Commuted numbers that do not fold give one kept form, in every domain.

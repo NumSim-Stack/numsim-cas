@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <ranges>
+#include <span>
 #include <vector>
 
 namespace numsim::cas::detail {
@@ -79,26 +80,40 @@ void join_numbers(typename Traits::add_type &add, scalar_number const &delta) {
     if (add.symbol_map().find(n) != add.symbol_map().end())
       add.erase_term(n);
   std::sort(numbers.begin(), numbers.end());
-  // nan and -nan share a hash; an inf or NaN beside one of the same hash adds
-  // nothing to the value of the sum.
-  auto const collides = [&add](holder const &n) {
-    return std::ranges::any_of(
-        add.symbol_map() | std::views::values, [&n](holder const &t) {
-          return t.get().hash_value() == n.get().hash_value();
-        });
-  };
   scalar_number sum{0};
+  std::vector<holder> kept;
   for (auto const &n : numbers) {
     auto const v = *Traits::try_numeric(n);
+    // The same inf or a second NaN adds nothing to the value of the sum.
+    auto const repeats = [&v](holder const &k) {
+      return same_nonfinite(*Traits::try_numeric(k), v);
+    };
     if (auto const s = folded(sum + v, sum, v))
       sum = *s;
-    else if (!collides(n))
+    else if (auto const k = std::ranges::find_if(kept, repeats);
+             k == kept.end())
+      kept.push_back(n);
+    else if (kept_instead(*Traits::try_numeric(*k), v))
+      *k = n;
+  }
+  // Without a sum the first kept number is the coefficient, as in x + inf.
+  std::span<holder const> rest{kept};
+  if (sum != scalar_number{0}) {
+    add.set_coeff(Traits::make_constant(sum));
+  } else if (!kept.empty()) {
+    add.set_coeff(kept.front());
+    rest = rest.subspan(1);
+  }
+  for (auto const &n : rest) {
+    auto const shares_hash = [&n](holder const &t) {
+      return t.get().hash_value() == n.get().hash_value();
+    };
+    if (std::ranges::none_of(add.symbol_map() | std::views::values,
+                             shares_hash))
       add.push_back(n);
-    else if (is_finite(v))
+    else
       insert_signed<Traits>(add, n);
   }
-  if (sum != scalar_number{0})
-    add.set_coeff(Traits::make_constant(sum));
 }
 
 // Fold a numeric delta into the coefficient of `expr` (an add node).
@@ -122,8 +137,10 @@ fold_constant_into_add_coeff(
   auto const numeric = [](auto const &t) {
     return Traits::try_numeric(t).has_value();
   };
+  // Only a sum that ever held a constant term is searched for one.
   if (!value ||
-      std::ranges::any_of(add.symbol_map() | std::views::values, numeric)) {
+      (add.template may_hold<typename Traits::constant_type>() &&
+       std::ranges::any_of(add.symbol_map() | std::views::values, numeric))) {
     join_numbers<Traits>(add, delta);
     return finalize_add<Traits>(std::move(expr));
   }

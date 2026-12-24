@@ -42,14 +42,49 @@ template <typename... Operands>
   return result;
 }
 
+// Whether a and b are the same inf, or both NaN: a + b is then a.
+[[nodiscard]] inline bool same_nonfinite(scalar_number const &a,
+                                         scalar_number const &b) {
+  auto const nan = [](scalar_number const &v) {
+    return std::visit(
+        [](auto const &x) {
+          using T = std::decay_t<decltype(x)>;
+          if constexpr (std::is_same_v<T, double>)
+            return std::isnan(x);
+          else if constexpr (std::is_same_v<T, std::complex<double>>)
+            return std::isnan(x.real()) || std::isnan(x.imag());
+          else
+            return false;
+        },
+        v.raw());
+  };
+  return !is_finite(a) && !is_finite(b) && (nan(a) ? nan(b) : a == b);
+}
+
+// Whether b and not a is kept of two that are the same_nonfinite: of nan and
+// -nan the one without a sign, so the kept form does not depend on order.
+[[nodiscard]] inline bool kept_instead(scalar_number const &a,
+                                       scalar_number const &b) {
+  auto const *x = std::get_if<double>(&a.raw());
+  auto const *y = std::get_if<double>(&b.raw());
+  return x && y && std::signbit(*x) && !std::signbit(*y);
+}
+
 // a op b kept as written: the n-ary node of op with the number a and the
-// term b. Two numbers go in term order, so b op a gives the same node.
+// term b. Two numbers go in term order, so b op a gives the same node, and
+// a sum of the same inf or of two NaN is the first of them.
 template <typename Traits, typename Nary>
 [[nodiscard]] typename Traits::expr_holder_t
 kept_operation(typename Traits::expr_holder_t a,
                typename Traits::expr_holder_t b) {
-  if (Traits::try_numeric(a) && Traits::try_numeric(b) && b < a)
+  auto const x = Traits::try_numeric(a);
+  auto const y = Traits::try_numeric(b);
+  if (x && y && b < a)
     std::swap(a, b);
+  if constexpr (std::is_same_v<Nary, typename Traits::add_type>)
+    if (x && y && same_nonfinite(*x, *y))
+      return kept_instead(*Traits::try_numeric(a), *Traits::try_numeric(b)) ? b
+                                                                            : a;
   auto e = make_expression<Nary>();
   auto &n = e.template get<Nary>();
   n.set_coeff(std::move(a));
