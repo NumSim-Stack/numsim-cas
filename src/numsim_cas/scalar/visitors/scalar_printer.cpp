@@ -175,6 +175,16 @@ void scalar_printer<Stream>::operator()(scalar_asinh const &visitable) {
 }
 
 template <typename Stream>
+void scalar_printer<Stream>::operator()(scalar_acosh const &visitable) {
+  print_unary("acosh", visitable);
+}
+
+template <typename Stream>
+void scalar_printer<Stream>::operator()(scalar_atanh const &visitable) {
+  print_unary("atanh", visitable);
+}
+
+template <typename Stream>
 void scalar_printer<Stream>::operator()(scalar_hypot1 const &visitable) {
   print_unary("hypot1", visitable);
 }

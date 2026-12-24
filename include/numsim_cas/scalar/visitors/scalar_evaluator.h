@@ -169,6 +169,14 @@ public:
     m_result = std::asinh(apply(visitable.expr()));
   }
 
+  void operator()(scalar_acosh const &visitable) override {
+    m_result = std::acosh(apply(visitable.expr()));
+  }
+
+  void operator()(scalar_atanh const &visitable) override {
+    m_result = std::atanh(apply(visitable.expr()));
+  }
+
   void operator()(scalar_hypot1 const &visitable) override {
     m_result = std::hypot(apply(visitable.expr()), ValueType{1});
   }

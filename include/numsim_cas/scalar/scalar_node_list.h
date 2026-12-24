@@ -45,6 +45,8 @@
   APPLY(NEXT, scalar_cosh, 30)                                                 \
   APPLY(NEXT, scalar_tanh, 31)                                                 \
   APPLY(NEXT, scalar_asinh, 32)                                                \
+  APPLY(NEXT, scalar_acosh, 33)                                                \
+  APPLY(NEXT, scalar_atanh, 34)                                                \
   APPLY(NEXT, scalar_hypot1, 35)
 
 #define NUMSIM_CAS_SCALAR_NODE_LIST(FIRST, NEXT)                               \

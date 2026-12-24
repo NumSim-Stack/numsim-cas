@@ -57,6 +57,16 @@ a sum. With three or more numbers the form can still depend on the grouping
 (#741). `core/simplifier/simplifier_numbers.h` states the
 folds (`is_finite`, `folded`) and `core/holds_nonfinite.h` the check.
 
+An exact power that no exact number holds is kept as one power node: a double
+never stands in for it. The powers of its base merge into it whatever builds
+them, so `pow(10,81/2)`, `pow(10,1/2)*pow(10,40)`, `pow(pow(10,81),1/2)` and
+`pow(pow(10,1/2),81)` are one form, and so are `pow(10,41)` and
+`pow(10,20)*pow(10,21)`. A number of the product stays the coefficient and is
+not taken into the power, so `10*pow(10,40)` and `pow(10,41)` are two forms
+for now, as are a power and a kept product of numbers (`pow(2,62)*2` and
+`pow(2,63)`) and bases written as different numbers (`pow(4,81/2)` and
+`pow(2,81)`); one canonical base for these is #737.
+
 ## The statements behind it
 
 Real powers are taken as evaluated: `x^a` is defined for `x > 0`; for `x = 0`
@@ -122,6 +132,10 @@ the tensor-to-scalar `exp` and `log`.
 
 A new widening rewrite adds a rule with its facts; a new kind of precondition
 adds a fact type and one traits query.
+
+## Derivatives
+
+A derivative is the derivative of the function's real extension, so its domain can be wider than the function's: `log'(x) = 1/x` is the derivative of `log|x|` and is finite for `x < 0`, and `atanh'(x) = -1/(x^2-1)` is the derivative of `(1/2)*log|(1+x)/(1-x)|` and is finite for `|x| > 1`. Where the extension is not real, as for `acosh` below `-1`, the derivative is `NaN`. Evaluate the function itself to see whether a point is in its domain.
 
 ## Not covered yet
 

@@ -228,6 +228,16 @@ void tensor_to_scalar_limit_visitor::operator()(
 }
 
 void tensor_to_scalar_limit_visitor::operator()(
+    tensor_to_scalar_acosh const &v) {
+  m_result = apply_acosh(apply(v.expr()));
+}
+
+void tensor_to_scalar_limit_visitor::operator()(
+    tensor_to_scalar_atanh const &v) {
+  m_result = apply_atanh(apply(v.expr()));
+}
+
+void tensor_to_scalar_limit_visitor::operator()(
     tensor_to_scalar_hypot1 const &v) {
   m_result = apply_hypot1(apply(v.expr()));
 }

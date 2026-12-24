@@ -111,6 +111,8 @@ class scalar_sinh;
 class scalar_cosh;
 class scalar_tanh;
 class scalar_asinh;
+class scalar_acosh;
+class scalar_atanh;
 class scalar_hypot1;
 class scalar_sign;
 class scalar_abs;
@@ -132,6 +134,8 @@ class tensor_to_scalar_zero;
 class tensor_to_scalar_one;
 class tensor_to_scalar_log;
 class tensor_to_scalar_asinh;
+class tensor_to_scalar_acosh;
+class tensor_to_scalar_atanh;
 class tensor_to_scalar_hypot1;
 class tensor_to_scalar_scalar_wrapper;
 

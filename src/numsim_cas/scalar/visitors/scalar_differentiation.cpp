@@ -169,6 +169,23 @@ void scalar_differentiation::operator()(scalar_hypot1 const &visitable) {
   apply_inner_unary(visitable);
 }
 
+// acosh' = 1/sqrt((x - 1)(x + 1)), as two roots: x - 1 is exact near 1 and the
+// product of the roots does not overflow.
+void scalar_differentiation::operator()(scalar_acosh const &visitable) {
+  auto &one{get_scalar_one()};
+  auto const &x{visitable.expr()};
+  m_result = one / (sqrt(x - one) * sqrt(x + one));
+  apply_inner_unary(visitable);
+}
+
+// atanh' = 1/((1 - x)(1 + x)): exact factors near ±1, where 1 - x^2 is not.
+void scalar_differentiation::operator()(scalar_atanh const &visitable) {
+  auto &one{get_scalar_one()};
+  auto const &x{visitable.expr()};
+  m_result = one / ((one - x) * (one + x));
+  apply_inner_unary(visitable);
+}
+
 void scalar_differentiation::operator()(scalar_abs const &visitable) {
   if (is_positive(visitable.expr()) || is_nonnegative(visitable.expr())) {
     // |u| = u when u >= 0, so d|u|/dx = u'

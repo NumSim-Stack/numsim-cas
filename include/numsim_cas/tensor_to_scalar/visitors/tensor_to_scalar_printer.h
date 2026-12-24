@@ -153,6 +153,14 @@ public:
     print_unary("asinh", visitable);
   }
 
+  void operator()(tensor_to_scalar_acosh const &visitable) override {
+    print_unary("acosh", visitable);
+  }
+
+  void operator()(tensor_to_scalar_atanh const &visitable) override {
+    print_unary("atanh", visitable);
+  }
+
   void operator()(tensor_to_scalar_hypot1 const &visitable) override {
     print_unary("hypot1", visitable);
   }

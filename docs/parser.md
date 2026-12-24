@@ -190,6 +190,7 @@ Functions are dispatched through a static table in
 | Group | Functions | Signature |
 |-------|-----------|-----------|
 | Scalar unary | `sin` `cos` `tan` `asin` `acos` `atan` `sinh` `cosh` `tanh` `asinh` `hypot1` `acosh` `atanh` `exp` `log` `log10` `sqrt` `abs` `sign` `macauley_plus` `macauley_minus` `heaviside` | scalar → scalar |
+| T2s unary | `log` `exp` `sqrt` `asinh` `acosh` `atanh` `hypot1` | t2s → t2s |
 | Scalar binary | `pow` `lt` `le` `gt` `ge` `eq` `ne` `max` `min` `smoothed_macauley` | (scalar, scalar) → scalar |
 | Power of t2s | `pow` | (t2s, scalar) or (t2s, t2s) → t2s; `a^b` accepts the same pairs |
 | Scalar ternary | `if_then_else` | (scalar, scalar, scalar) → scalar |
@@ -215,9 +216,9 @@ integer literals as their `dim` / `rank` arguments. A non-integer
 literal, non-constant expression, or non-positive value raises
 `type_mismatch_error` from the dispatch.
 
-**Round-trip caveat (deferred to β-2d).** Seven of the scalar functions —
-`acosh`, `atanh`, `log10`, `macauley_plus`, `macauley_minus`,
-`heaviside`, `smoothed_macauley` — have no dedicated AST node. The factory lowers them to compound
+**Round-trip caveat (deferred to β-2d).** Five of the scalar functions —
+`log10`, `macauley_plus`, `macauley_minus`, `heaviside`,
+`smoothed_macauley` — have no dedicated AST node. The factory lowers them to compound
 expressions at parse time (`macauley_plus(x)` → `max(x, 0)`,
 `heaviside(x)` → `ge(x, 0)`, etc.). Re-parse of the printed form
 gives a semantically identical (hash-equal) expression but loses

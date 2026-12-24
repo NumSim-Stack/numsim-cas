@@ -154,6 +154,8 @@ public:
   void operator()(scalar_tanh const &visitable/*,
                    [[maybe_unused]] Precedence parent_precedence*/) override;
   void operator()(scalar_asinh const &visitable) override;
+  void operator()(scalar_acosh const &visitable) override;
+  void operator()(scalar_atanh const &visitable) override;
   void operator()(scalar_hypot1 const &visitable) override;
 
   /**

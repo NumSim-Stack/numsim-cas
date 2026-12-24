@@ -1,5 +1,6 @@
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_differentiation.h>
 
+#include "tensor_to_scalar_hyperbolic_slope.h"
 #include <numeric>
 #include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/core/diff.h>
@@ -201,6 +202,25 @@ void tensor_to_scalar_differentiation::operator()(
   }
   m_result =
       std::move(dg) * (visitable.expr() * pow(m_expr, -get_scalar_one()));
+}
+
+template <typename Node>
+void tensor_to_scalar_differentiation::chain_rule(Node const &visitable) {
+  auto dg = diff(visitable.expr(), m_arg);
+  if (is_same<tensor_zero>(dg)) {
+    return;
+  }
+  m_result = std::move(dg) * detail::slope(visitable);
+}
+
+void tensor_to_scalar_differentiation::operator()(
+    tensor_to_scalar_acosh const &visitable) {
+  chain_rule(visitable);
+}
+
+void tensor_to_scalar_differentiation::operator()(
+    tensor_to_scalar_atanh const &visitable) {
+  chain_rule(visitable);
 }
 
 // Trace: d(tr(A))/dX = I : dA/dX = inner(I, {1,2}, dA, {1,2})

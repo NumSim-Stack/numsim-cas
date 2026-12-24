@@ -209,6 +209,16 @@ void scalar_latex_printer<Stream>::operator()(scalar_asinh const &visitable) {
 }
 
 template <typename Stream>
+void scalar_latex_printer<Stream>::operator()(scalar_acosh const &visitable) {
+  print_unary("\\operatorname{arcosh}", visitable);
+}
+
+template <typename Stream>
+void scalar_latex_printer<Stream>::operator()(scalar_atanh const &visitable) {
+  print_unary("\\operatorname{artanh}", visitable);
+}
+
+template <typename Stream>
 void scalar_latex_printer<Stream>::operator()(scalar_hypot1 const &visitable) {
   m_out << "\\operatorname{hypot}\\left(";
   apply(visitable.expr());

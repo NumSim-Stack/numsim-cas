@@ -8,10 +8,12 @@
 #include <numsim_cas/scalar/scalar.h>
 #include <numsim_cas/scalar/scalar_abs.h>
 #include <numsim_cas/scalar/scalar_acos.h>
+#include <numsim_cas/scalar/scalar_acosh.h>
 #include <numsim_cas/scalar/scalar_add.h>
 #include <numsim_cas/scalar/scalar_asin.h>
 #include <numsim_cas/scalar/scalar_asinh.h>
 #include <numsim_cas/scalar/scalar_atan.h>
+#include <numsim_cas/scalar/scalar_atanh.h>
 #include <numsim_cas/scalar/scalar_constant.h>
 #include <numsim_cas/scalar/scalar_cos.h>
 #include <numsim_cas/scalar/scalar_cosh.h>

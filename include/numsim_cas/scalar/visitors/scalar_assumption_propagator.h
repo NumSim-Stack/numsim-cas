@@ -39,6 +39,8 @@ public:
   void operator()(scalar_cosh const &) override;
   void operator()(scalar_tanh const &) override;
   void operator()(scalar_asinh const &) override;
+  void operator()(scalar_acosh const &) override;
+  void operator()(scalar_atanh const &) override;
   void operator()(scalar_hypot1 const &) override;
   void operator()(scalar_named_expression const &) override;
 

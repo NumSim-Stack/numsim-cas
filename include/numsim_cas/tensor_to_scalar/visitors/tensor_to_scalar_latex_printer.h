@@ -203,6 +203,14 @@ public:
     print_unary("\\operatorname{arsinh}", visitable);
   }
 
+  void operator()(tensor_to_scalar_acosh const &visitable) override {
+    print_unary("\\operatorname{arcosh}", visitable);
+  }
+
+  void operator()(tensor_to_scalar_atanh const &visitable) override {
+    print_unary("\\operatorname{artanh}", visitable);
+  }
+
   void operator()(tensor_to_scalar_hypot1 const &visitable) override {
     m_out << "\\operatorname{hypot}\\left(";
     apply(visitable.expr());

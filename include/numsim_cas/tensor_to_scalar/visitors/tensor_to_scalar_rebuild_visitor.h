@@ -80,6 +80,14 @@ public:
     m_result = asinh(apply(v.expr()));
   }
 
+  void operator()(tensor_to_scalar_acosh const &v) override {
+    m_result = acosh(apply(v.expr()));
+  }
+
+  void operator()(tensor_to_scalar_atanh const &v) override {
+    m_result = atanh(apply(v.expr()));
+  }
+
   void operator()(tensor_to_scalar_hypot1 const &v) override {
     m_result = hypot1(apply(v.expr()));
   }
