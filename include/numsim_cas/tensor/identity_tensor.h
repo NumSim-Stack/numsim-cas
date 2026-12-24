@@ -63,6 +63,9 @@ namespace numsim::cas {
  *   `tensor_to_scalar_functions.cpp`).
  * - `tensor_mul`: `X · I = X` for rank-2 (the multiplicative identity for
  *   the rank-2 contraction; higher-rank cases fall through to the default).
+ * - `inner_product` over one slot of each Kronecker pair, of `I` or a
+ *   permutation of it, gives the other operand with its slots renamed;
+ *   untouched pairs remain as an outer identity factor.
  *
  * ## Construction
  *
@@ -99,12 +102,12 @@ public:
     //     not well-defined in the rank-2 R^T·R = I sense.
     auto &a = this->tensor_algebra_assumptions();
     if (rank == 2) {
-      a.insert(orthogonal{});
+      a.insert_derived(orthogonal{});
     }
     if (rank == 2 || rank == 4) {
-      a.insert(positive_definite{});
-      a.insert(positive_semidefinite{}); // PD ⇒ PSD, mirrors
-                                         // assume_positive_definite()
+      a.insert_derived(positive_definite{});
+      a.insert_derived(positive_semidefinite{}); // PD ⇒ PSD, mirrors
+                                                 // assume_positive_definite()
       // PD ⇒ symmetric, via the same helper assume_positive_definite()
       // uses. Mechanically a no-op today: rank-2 already carries
       // Symmetric, and the helper's rank()!=2 gate skips rank 4 (whose
@@ -167,8 +170,13 @@ private:
   }
 };
 
+// Hash first; the field tie-break is defensive, no collision is known.
 inline bool operator<(identity_tensor const &lhs, identity_tensor const &rhs) {
-  return lhs.hash_value() < rhs.hash_value();
+  if (lhs.hash_value() != rhs.hash_value())
+    return lhs.hash_value() < rhs.hash_value();
+  if (lhs.dim() != rhs.dim())
+    return lhs.dim() < rhs.dim();
+  return lhs.rank() < rhs.rank();
 }
 
 inline bool operator>(identity_tensor const &lhs, identity_tensor const &rhs) {
@@ -176,7 +184,7 @@ inline bool operator>(identity_tensor const &lhs, identity_tensor const &rhs) {
 }
 
 inline bool operator==(identity_tensor const &lhs, identity_tensor const &rhs) {
-  return lhs.hash_value() == rhs.hash_value();
+  return lhs.dim() == rhs.dim() && lhs.rank() == rhs.rank();
 }
 
 inline bool operator!=(identity_tensor const &lhs, identity_tensor const &rhs) {

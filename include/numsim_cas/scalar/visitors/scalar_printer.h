@@ -7,49 +7,6 @@
 #include <numsim_cas/scalar/scalar_functions.h>
 
 namespace numsim::cas {
-namespace detail {
-struct scalar_pretty_printer {
-  using expr_holder_t = expression_holder<scalar_expression>;
-  inline bool operator()(expr_holder_t const &lhs,
-                         expr_holder_t const &rhs) const {
-    auto get_expr{[](expr_holder_t const &expr) {
-      if (is_same<scalar_add>(expr)) {
-        const auto &add{expr.get<scalar_add>()};
-        if (add.symbol_map().size() == 1) {
-          return add.symbol_map().begin()->second;
-        }
-      }
-
-      if (is_same<scalar_mul>(expr)) {
-        const auto &add{expr.get<scalar_mul>()};
-        if (add.symbol_map().size() == 1) {
-          return add.symbol_map().begin()->second;
-        }
-      }
-
-      if (is_same<scalar_pow>(expr)) {
-        const auto &pow{expr.get<scalar_pow>()};
-        // if (is_same<scalar_constant>(pow.expr_rhs()) ||
-        //     is_same<scalar_one>(pow.expr_rhs())) {
-        return pow.expr_lhs();
-        //}
-      }
-      return expr;
-    }};
-
-    // Pretty order first (x before x^2); full comparison as tiebreak so
-    // distinct children (x vs 2*x, x+2 vs x+5) are never deduped away.
-    auto const le = get_expr(lhs);
-    auto const re = get_expr(rhs);
-    if (le < re)
-      return true;
-    if (re < le)
-      return false;
-    return lhs < rhs;
-  }
-};
-} // namespace detail
-
 /**
  * @brief Class for printing scalar expressions with correct precedence and
  * formatting.
@@ -73,7 +30,9 @@ public:
    *
    * @param out The output stream to which expressions will be printed.
    */
-  explicit scalar_printer(StreamType &out) : base(out) {}
+  explicit scalar_printer(StreamType &out,
+                          print_order const &order = default_print_order())
+      : base(out, order) {}
 
   // Disable copy and move operations
   scalar_printer(scalar_printer const &) = delete;
@@ -188,6 +147,16 @@ public:
    */
   void operator()(scalar_exp const &visitable/*,
                    [[maybe_unused]] Precedence parent_precedence*/) override;
+  void operator()(scalar_sinh const &visitable/*,
+                   [[maybe_unused]] Precedence parent_precedence*/) override;
+  void operator()(scalar_cosh const &visitable/*,
+                   [[maybe_unused]] Precedence parent_precedence*/) override;
+  void operator()(scalar_tanh const &visitable/*,
+                   [[maybe_unused]] Precedence parent_precedence*/) override;
+  void operator()(scalar_asinh const &visitable) override;
+  void operator()(scalar_acosh const &visitable) override;
+  void operator()(scalar_atanh const &visitable) override;
+  void operator()(scalar_hypot1 const &visitable) override;
 
   /**
    * @brief Prints a scalar sign expression.

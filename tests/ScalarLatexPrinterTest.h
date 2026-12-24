@@ -82,6 +82,16 @@ TEST_F(ScalarLatexFixture, LATEX_Power) {
   EXPECT_LATEX(pow(x + y, _2), "{\\left(x+y\\right)}^{2}");
 }
 
+// #518 — a negative power base is parenthesised with its sign.
+TEST_F(ScalarLatexFixture, LATEX_NegativePowerBase) {
+  auto const c = [](double v) { return numsim::cas::make_scalar_constant(v); };
+  EXPECT_LATEX(pow(c(-3.5), x), "{\\left(-3.5\\right)}^{x}");
+  EXPECT_LATEX(pow(-x, c(2.5)), "{\\left(-x\\right)}^{2.5}");
+  EXPECT_LATEX(pow(-(x + y), c(2.5)),
+               "{\\left(-\\left(x+y\\right)\\right)}^{2.5}");
+  EXPECT_LATEX(-x * y, "-x \\cdot y");
+}
+
 // --- Trig functions ---
 TEST_F(ScalarLatexFixture, LATEX_TrigFunctions) {
   EXPECT_LATEX(sin(x), "\\sin\\left(x\\right)");
@@ -105,6 +115,19 @@ TEST_F(ScalarLatexFixture, LATEX_MathFunctions) {
 TEST_F(ScalarLatexFixture, LATEX_RationalConstants) {
   auto r = numsim::cas::make_scalar_constant(numsim::cas::rational_t{3, 4});
   EXPECT_LATEX(r, "\\frac{3}{4}");
+}
+
+TEST_F(ScalarLatexFixture, LATEX_DoubleConstantsKeepAllDigits) {
+  EXPECT_LATEX(numsim::cas::make_scalar_constant(1.0 / 3.0),
+               "0.3333333333333333");
+  EXPECT_LATEX(numsim::cas::make_scalar_constant(1.23456789012345678e-7),
+               "1.2345678901234568e-07");
+  // typeset output is not parsed, so a whole double has no ".0"
+  EXPECT_LATEX(numsim::cas::make_scalar_constant(2.0), "2");
+  EXPECT_LATEX(numsim::cas::make_scalar_constant(2.0) * x,
+               numsim::cas::to_latex(numsim::cas::make_scalar_constant(2) * x));
+  EXPECT_LATEX(pow(x, numsim::cas::make_scalar_constant(2.0)),
+               numsim::cas::to_latex(pow(x, 2)));
 }
 
 // --- Comparison nodes (#136) ---

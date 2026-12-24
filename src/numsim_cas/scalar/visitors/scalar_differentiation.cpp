@@ -1,16 +1,21 @@
 #include <numsim_cas/scalar/visitors/scalar_differentiation.h>
 
+#include <numsim_cas/core/product_rule.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
+#include <numsim_cas/core/zero_base_power_rule.h>
 #include <numsim_cas/printer_base.h>
 #include <numsim_cas/scalar/scalar_diff.h>
+#include <numsim_cas/scalar/scalar_domain_traits.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/scalar/scalar_std.h>
+#include <optional>
 #include <ranges>
 
 namespace numsim::cas {
 
 void scalar_differentiation::operator()(
     scalar_named_expression const &visitable) {
-  scalar_differentiation d(m_arg);
+  scalar_differentiation d(m_variable);
   expr_holder_t result{d.apply(visitable.expr())};
   if (result.is_valid()) {
     m_result = make_expression<scalar_named_expression>("d" + visitable.name(),
@@ -19,23 +24,20 @@ void scalar_differentiation::operator()(
 }
 
 void scalar_differentiation::operator()(scalar_mul const &visitable) {
-  // Identity-init so the first += / *= never hits an invalid holder —
-  // default-construction relied on the += safety net, which left the
-  // accumulator invalid for a mid-iteration reader (the #305 positivity
-  // read() null-deref / segfault).
-  expr_holder_t expr_result = get_scalar_zero();
-  for (auto &expr_out : visitable.symbol_map() | std::views::values) {
-    expr_holder_t expr_result_in = get_scalar_one();
-    for (auto &expr_in : visitable.symbol_map() | std::views::values) {
-      if (expr_out == expr_in) {
-        scalar_differentiation d(m_arg);
-        expr_result_in *= d.apply(expr_in);
-      } else {
-        expr_result_in *= expr_in;
-      }
-    }
-    expr_result += expr_result_in;
-  }
+  auto expr_result = detail::product_rule<domain_traits<scalar_expression>>(
+      visitable,
+      [this](expr_holder_t const &factor) -> std::optional<expr_holder_t> {
+        scalar_differentiation d(m_variable);
+        auto derivative{d.apply(factor)};
+        if (is_same<scalar_zero>(derivative))
+          return std::nullopt;
+        return derivative;
+      },
+      [](expr_holder_t rest, expr_holder_t const &derivative) {
+        return std::move(rest) * derivative;
+      });
+  if (!expr_result.is_valid())
+    expr_result = get_scalar_zero();
 
   // NOTE: This assumes coeff() is constant w.r.t. m_arg
   if (visitable.coeff().is_valid()) {
@@ -49,14 +51,14 @@ void scalar_differentiation::operator()(scalar_add const &visitable) {
   // Identity-init: see scalar_mul comment above.
   expr_holder_t expr_result = get_scalar_zero();
   for (auto &child : visitable.symbol_map() | std::views::values) {
-    scalar_differentiation d(m_arg);
+    scalar_differentiation d(m_variable);
     expr_result += d.apply(child);
   }
   m_result = std::move(expr_result);
 }
 
 void scalar_differentiation::operator()(scalar_negative const &visitable) {
-  scalar_differentiation d(m_arg);
+  scalar_differentiation d(m_variable);
   // d.apply() is always valid and -scalar_zero folds to scalar_zero, so
   // no zero special-case needed.
   m_result = -d.apply(visitable.expr());
@@ -81,6 +83,9 @@ void scalar_differentiation::operator()(scalar_pow const &visitable) {
   if (dh_zero) {
     // h is constant (w.r.t. m_arg)
     m_result = h * pow(g, h - one) * dg;
+  } else if (dg_zero &&
+             detail::is_zero_number<domain_traits<scalar_expression>>(g)) {
+    m_result = detail::zero_base_power_derivative(g, h, std::move(dh));
   } else if (dg_zero) {
     // g is constant (w.r.t. m_arg)
     m_result = pow(g, h) * dh * log(g);
@@ -135,6 +140,52 @@ void scalar_differentiation::operator()(scalar_exp const &visitable) {
   apply_inner_unary(visitable);
 }
 
+void scalar_differentiation::operator()(scalar_sinh const &visitable) {
+  m_result = cosh(visitable.expr());
+  apply_inner_unary(visitable);
+}
+
+void scalar_differentiation::operator()(scalar_cosh const &visitable) {
+  m_result = sinh(visitable.expr());
+  apply_inner_unary(visitable);
+}
+
+// tanh' = 1 / cosh^2: finite where 1 - tanh^2 would lose all digits.
+void scalar_differentiation::operator()(scalar_tanh const &visitable) {
+  m_result = pow(cosh(visitable.expr()), -2);
+  apply_inner_unary(visitable);
+}
+
+// asinh' = 1/hypot1(x) = 1/sqrt(x^2 + 1), without the overflow of x^2.
+void scalar_differentiation::operator()(scalar_asinh const &visitable) {
+  auto &one{get_scalar_one()};
+  m_result = one / hypot1(visitable.expr());
+  apply_inner_unary(visitable);
+}
+
+// hypot1' = x/hypot1(x).
+void scalar_differentiation::operator()(scalar_hypot1 const &visitable) {
+  m_result = visitable.expr() / m_expr;
+  apply_inner_unary(visitable);
+}
+
+// acosh' = 1/sqrt((x - 1)(x + 1)), as two roots: x - 1 is exact near 1 and the
+// product of the roots does not overflow.
+void scalar_differentiation::operator()(scalar_acosh const &visitable) {
+  auto &one{get_scalar_one()};
+  auto const &x{visitable.expr()};
+  m_result = one / (sqrt(x - one) * sqrt(x + one));
+  apply_inner_unary(visitable);
+}
+
+// atanh' = 1/((1 - x)(1 + x)): exact factors near ±1, where 1 - x^2 is not.
+void scalar_differentiation::operator()(scalar_atanh const &visitable) {
+  auto &one{get_scalar_one()};
+  auto const &x{visitable.expr()};
+  m_result = one / ((one - x) * (one + x));
+  apply_inner_unary(visitable);
+}
+
 void scalar_differentiation::operator()(scalar_abs const &visitable) {
   if (is_positive(visitable.expr()) || is_nonnegative(visitable.expr())) {
     // |u| = u when u >= 0, so d|u|/dx = u'
@@ -163,14 +214,14 @@ void scalar_differentiation::operator()(scalar_log const &visitable) {
 // either side is fine in practice. The constitutive-modelling use
 // cases hit the boundary on a measure-zero set under time evolution.
 void scalar_differentiation::operator()(scalar_max const &v) {
-  scalar_differentiation inner_diff(m_arg);
+  scalar_differentiation inner_diff(m_variable);
   auto da = inner_diff.apply(v.expr_lhs());
   auto db = inner_diff.apply(v.expr_rhs());
   m_result = if_then_else(gt(v.expr_lhs(), v.expr_rhs()), std::move(da),
                           std::move(db));
 }
 void scalar_differentiation::operator()(scalar_min const &v) {
-  scalar_differentiation inner_diff(m_arg);
+  scalar_differentiation inner_diff(m_variable);
   auto da = inner_diff.apply(v.expr_lhs());
   auto db = inner_diff.apply(v.expr_rhs());
   m_result = if_then_else(lt(v.expr_lhs(), v.expr_rhs()), std::move(da),
@@ -192,7 +243,7 @@ void scalar_differentiation::operator()(scalar_min const &v) {
 // must be valid for every cond value, not just the one being seen
 // at this construction site.
 void scalar_differentiation::operator()(scalar_if_then_else const &v) {
-  scalar_differentiation inner_diff(m_arg);
+  scalar_differentiation inner_diff(m_variable);
   auto dt = inner_diff.apply(v.expr_then());
   auto de = inner_diff.apply(v.expr_else());
   m_result = if_then_else(v.expr_cond(), std::move(dt), std::move(de));

@@ -5,6 +5,7 @@
 #include <numsim_cas/core/make_constant.h>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/core/promote_expr.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
 
 #include <numsim_cas/scalar/scalar_globals.h>
 #include <numsim_cas/scalar/scalar_std.h>
@@ -27,10 +28,8 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<tensor_to_scalar_expression>>
 inline expression_holder<tensor_to_scalar_expression>
 tag_invoke(add_fn, [[maybe_unused]] L &&lhs, [[maybe_unused]] R &&rhs) {
-  auto &_lhs{lhs.template get<tensor_to_scalar_visitable_t>()};
-  tensor_to_scalar_detail::simplifier::add_base visitor(std::forward<L>(lhs),
-                                                        std::forward<R>(rhs));
-  return _lhs.accept(visitor);
+  return tensor_to_scalar_detail::simplifier::add(std::forward<L>(lhs),
+                                                  std::forward<R>(rhs));
 }
 
 template <class L, class R>
@@ -40,8 +39,8 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<tensor_to_scalar_expression>>
 inline expression_holder<tensor_to_scalar_expression>
 tag_invoke(add_fn, [[maybe_unused]] L &&lhs, [[maybe_unused]] R &&rhs) {
-  return rhs +
-         make_expression<tensor_to_scalar_scalar_wrapper>(std::forward<L>(lhs));
+  return rhs + domain_traits<tensor_to_scalar_expression>::from_scalar(
+                   std::forward<L>(lhs));
 }
 
 template <class L, class R>
@@ -52,8 +51,8 @@ requires std::same_as<std::remove_cvref_t<L>,
 inline expression_holder<tensor_to_scalar_expression>
 tag_invoke(add_fn, [[maybe_unused]] L &&lhs, [[maybe_unused]] R &&rhs) {
 
-  return lhs +
-         make_expression<tensor_to_scalar_scalar_wrapper>(std::forward<R>(rhs));
+  return lhs + domain_traits<tensor_to_scalar_expression>::from_scalar(
+                   std::forward<R>(rhs));
 }
 
 template <class L, class R>
@@ -63,10 +62,8 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<tensor_to_scalar_expression>>
 inline expression_holder<tensor_to_scalar_expression>
 tag_invoke(sub_fn, [[maybe_unused]] L &&lhs, [[maybe_unused]] R &&rhs) {
-  auto &_lhs{lhs.template get<tensor_to_scalar_visitable_t>()};
-  tensor_to_scalar_detail::simplifier::sub_base visitor(std::forward<L>(lhs),
-                                                        std::forward<R>(rhs));
-  return _lhs.accept(visitor);
+  return tensor_to_scalar_detail::simplifier::subtract(std::forward<L>(lhs),
+                                                       std::forward<R>(rhs));
 }
 
 template <class L, class R>
@@ -76,7 +73,7 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<tensor_to_scalar_expression>>
 inline expression_holder<tensor_to_scalar_expression>
 tag_invoke(sub_fn, L &&lhs, R &&rhs) {
-  return make_expression<tensor_to_scalar_scalar_wrapper>(
+  return domain_traits<tensor_to_scalar_expression>::from_scalar(
              std::forward<L>(lhs)) -
          std::forward<R>(rhs);
 }
@@ -89,7 +86,8 @@ requires std::same_as<std::remove_cvref_t<L>,
 inline expression_holder<tensor_to_scalar_expression>
 tag_invoke(sub_fn, L &&lhs, R &&rhs) {
   return std::forward<L>(lhs) -
-         make_expression<tensor_to_scalar_scalar_wrapper>(std::forward<R>(rhs));
+         domain_traits<tensor_to_scalar_expression>::from_scalar(
+             std::forward<R>(rhs));
 }
 
 template <class L, class R>
@@ -99,13 +97,15 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<tensor_to_scalar_expression>>
 inline expression_holder<tensor_to_scalar_expression>
 tag_invoke(mul_fn, [[maybe_unused]] L &&lhs, [[maybe_unused]] R &&rhs) {
+  if (auto folded =
+          fold_numbers_mul<domain_traits<tensor_to_scalar_expression>>(lhs,
+                                                                       rhs))
+    return *folded;
   // #260 — snapshot sign tags before forwarding (visitor may move L/R).
   const auto lhs_tags = positivity::read(lhs);
   const auto rhs_tags = positivity::read(rhs);
-  auto &_lhs{lhs.template get<tensor_to_scalar_visitable_t>()};
-  tensor_to_scalar_detail::simplifier::mul_base visitor(std::forward<L>(lhs),
-                                                        std::forward<R>(rhs));
-  auto result = _lhs.accept(visitor);
+  auto result = tensor_to_scalar_detail::simplifier::multiply(
+      std::forward<L>(lhs), std::forward<R>(rhs));
   positivity::propagate_mul(lhs_tags, rhs_tags, result);
   return result;
 }
@@ -117,8 +117,8 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<scalar_expression>>
 inline expression_holder<tensor_to_scalar_expression>
 tag_invoke(mul_fn, L &&lhs, R &&rhs) {
-  return lhs *
-         make_expression<tensor_to_scalar_scalar_wrapper>(std::forward<R>(rhs));
+  return lhs * domain_traits<tensor_to_scalar_expression>::from_scalar(
+                   std::forward<R>(rhs));
 }
 
 template <class L, class R>
@@ -128,8 +128,8 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<tensor_to_scalar_expression>>
 inline expression_holder<tensor_to_scalar_expression>
 tag_invoke(mul_fn, L &&lhs, R &&rhs) {
-  return rhs *
-         make_expression<tensor_to_scalar_scalar_wrapper>(std::forward<L>(lhs));
+  return rhs * domain_traits<tensor_to_scalar_expression>::from_scalar(
+                   std::forward<L>(lhs));
 }
 
 template <class L, class R>
@@ -140,7 +140,7 @@ requires std::same_as<std::remove_cvref_t<L>,
 inline expression_holder<tensor_to_scalar_expression>
 tag_invoke(div_fn, L &&lhs, R &&rhs) {
   return std::forward<L>(lhs) *
-         pow(make_expression<tensor_to_scalar_scalar_wrapper>(
+         pow(domain_traits<tensor_to_scalar_expression>::from_scalar(
                  std::forward<R>(rhs)),
              -get_scalar_one());
 }
@@ -166,7 +166,7 @@ tag_invoke(div_fn, L &&lhs, R &&rhs) {
 }
 
 template <class T>
-requires std::is_arithmetic_v<std::remove_cvref_t<T>>
+requires cas_number<T>
 expression_holder<scalar_expression>
 tag_invoke(make_constant_fn, std::type_identity<tensor_to_scalar_expression>,
            T &&v) {

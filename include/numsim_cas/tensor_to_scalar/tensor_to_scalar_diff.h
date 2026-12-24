@@ -3,7 +3,11 @@
 
 #include <numsim_cas/core/diff.h>
 #include <numsim_cas/scalar/scalar_expression.h>
+// differentiation_variable prints a rejected variable with the to_string of
+// its domain, found by argument-dependent lookup.
+#include <numsim_cas/scalar/scalar_std.h>
 #include <numsim_cas/tensor/tensor_expression.h>
+#include <numsim_cas/tensor/tensor_std.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_expression.h>
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_differentiation.h>
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_differentiation_wrt_scalar.h>
@@ -14,7 +18,7 @@ inline expression_holder<tensor_expression>
 tag_invoke(detail::diff_fn, std::type_identity<tensor_to_scalar_expression>,
            std::type_identity<tensor_expression>,
            expression_holder<tensor_to_scalar_expression> const &expr,
-           expression_holder<tensor_expression> const &arg) {
+           differentiation_variable<tensor_expression> const &arg) {
   tensor_to_scalar_differentiation d(arg);
   return d.apply(expr);
 }
@@ -25,7 +29,7 @@ expression_holder<tensor_to_scalar_expression>
 tag_invoke(detail::diff_fn, std::type_identity<tensor_to_scalar_expression>,
            std::type_identity<scalar_expression>,
            expression_holder<tensor_to_scalar_expression> const &expr,
-           expression_holder<scalar_expression> const &arg);
+           differentiation_variable<scalar_expression> const &arg);
 
 } // namespace numsim::cas
 

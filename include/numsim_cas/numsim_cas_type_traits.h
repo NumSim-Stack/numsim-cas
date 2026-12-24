@@ -1,6 +1,7 @@
 #ifndef NUMSIM_CAS_TYPE_TRAITS_H
 #define NUMSIM_CAS_TYPE_TRAITS_H
 
+#include "core/make_constant.h"
 #include "numsim_cas_forward.h"
 #include "tensor/data/tensor_data.h"
 #include "tensor/data/tensor_data_eval.h"
@@ -106,6 +107,13 @@ class scalar_sqrt;
 class scalar_log;
 class scalar_ln;
 class scalar_exp;
+class scalar_sinh;
+class scalar_cosh;
+class scalar_tanh;
+class scalar_asinh;
+class scalar_acosh;
+class scalar_atanh;
+class scalar_hypot1;
 class scalar_sign;
 class scalar_abs;
 
@@ -125,6 +133,10 @@ class tensor_inner_product_to_scalar;
 class tensor_to_scalar_zero;
 class tensor_to_scalar_one;
 class tensor_to_scalar_log;
+class tensor_to_scalar_asinh;
+class tensor_to_scalar_acosh;
+class tensor_to_scalar_atanh;
+class tensor_to_scalar_hypot1;
 class tensor_to_scalar_scalar_wrapper;
 
 template <typename T> struct get_type<std::shared_ptr<T>> {
@@ -234,8 +246,7 @@ template <> struct promote_expr_base<scalar_expression, tensor_expression> {
 template <class LBase, class RBase>
 using promote_expr_base_t = typename promote_expr_base<LBase, RBase>::type;
 
-template <class T>
-inline constexpr bool is_number_v = std::is_arithmetic_v<std::decay_t<T>>;
+template <class T> inline constexpr bool is_number_v = cas_number<T>;
 
 } // namespace detail
 

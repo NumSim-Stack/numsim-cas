@@ -2,6 +2,7 @@
 #define BINARY_OP_H
 
 #include <numsim_cas/core/core_fwd.h>
+#include <numsim_cas/core/expression_holder.h>
 #include <numsim_cas/core/hash_functions.h>
 #include <numsim_cas/numsim_cas_type_traits.h>
 #include <numsim_cas/update_hash.h>
@@ -50,15 +51,19 @@ public:
   binary_op(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs, Args &&...args)
       : base(std::forward<Args>(args)...),
         m_lhs(std::forward<ExprLHS>(expr_lhs)),
-        m_rhs(std::forward<ExprRHS>(expr_rhs)) {}
+        m_rhs(std::forward<ExprRHS>(expr_rhs)) {
+    detail::mark_operand(m_lhs);
+    detail::mark_operand(m_rhs);
+  }
 
   /**
    * @brief Move constructor.
    * @param data The binary_op object to move from.
    */
   binary_op(binary_op &&data) noexcept
-      : base(std::forward<base_expr>(data)), m_lhs(std::move(data.m_lhs)),
-        m_rhs(std::move(data.m_rhs)) {}
+      : base(std::forward<base_expr>(data)),
+        m_lhs(detail::take_unless_operand(data, data.m_lhs)),
+        m_rhs(detail::take_unless_operand(data, data.m_rhs)) {}
 
   /**
    * @brief Copy constructor.
@@ -99,13 +104,26 @@ public:
    * @brief Retrieves the left-hand side expression.
    * @return A reference to the left-hand side expression.
    */
-  [[nodiscard]] inline auto &expr_lhs() noexcept { return m_lhs; }
+  [[nodiscard]] inline const auto &expr_lhs() noexcept { return m_lhs; }
 
   /**
    * @brief Retrieves the right-hand side expression.
    * @return A reference to the right-hand side expression.
    */
-  [[nodiscard]] inline auto &expr_rhs() noexcept { return m_rhs; }
+  [[nodiscard]] inline const auto &expr_rhs() noexcept { return m_rhs; }
+
+  template <typename Operand> void set_expr_lhs(Operand &&operand) {
+    this->begin_edit();
+    m_lhs = std::forward<Operand>(operand);
+    detail::mark_operand(m_lhs);
+    this->end_edit();
+  }
+  template <typename Operand> void set_expr_rhs(Operand &&operand) {
+    this->begin_edit();
+    m_rhs = std::forward<Operand>(operand);
+    detail::mark_operand(m_rhs);
+    this->end_edit();
+  }
 
   template <typename B, typename L, typename R>
   friend bool operator<(binary_op<B, L, R> const &lhs,
@@ -124,6 +142,13 @@ protected:
   void update_hash_value() const override {
     base::m_hash_value =
         update_hash<binary_op<ThisBase, BaseLHS, BaseRHS>>()(*this);
+  }
+
+  [[nodiscard]] hash_t compute_value_hash() const override {
+    hash_t seed = this->hash_value();
+    hash_combine(seed, m_lhs.get().value_hash());
+    hash_combine(seed, m_rhs.get().value_hash());
+    return seed;
   }
   /**
    * @brief Holds the left-hand side expression.
@@ -172,8 +197,8 @@ bool operator!=(binary_op<BaseT, BaseLHS, BaseRHS> const &lhs,
 
 template <typename... Args>
 struct update_hash<numsim::cas::binary_op<Args...>> {
-  std::size_t operator()(const numsim::cas::binary_op<Args...> &expr) const {
-    std::size_t seed{0};
+  hash_t operator()(const numsim::cas::binary_op<Args...> &expr) const {
+    hash_t seed{0};
     numsim::cas::hash_combine(seed, numsim::cas::binary_op<Args...>::get_id());
     numsim::cas::hash_combine(seed, expr.expr_lhs().get().hash_value());
     numsim::cas::hash_combine(seed, expr.expr_rhs().get().hash_value());

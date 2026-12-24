@@ -38,8 +38,7 @@ tensor_to_scalar_limit_visitor::tensor_to_scalar_limit_visitor(
 // ─── Apply ────────────────────────────────────────────────────────
 
 limit_result tensor_to_scalar_limit_visitor::apply(t2s_holder_t const &expr) {
-  if (!expr.is_valid())
-    return {dir::zero};
+  require_valid("tensor_to_scalar_limit_visitor::apply", expr);
 
   // In exact match mode, check if this IS the limit variable
   if (m_mode == dependency_mode::exact_match && expr == m_limit_var_t2s) {
@@ -221,6 +220,26 @@ void tensor_to_scalar_limit_visitor::operator()(tensor_to_scalar_exp const &v) {
 void tensor_to_scalar_limit_visitor::operator()(
     tensor_to_scalar_sqrt const &v) {
   m_result = apply_sqrt(apply(v.expr()), zero_from_above(v.expr()));
+}
+
+void tensor_to_scalar_limit_visitor::operator()(
+    tensor_to_scalar_asinh const &v) {
+  m_result = apply_asinh(apply(v.expr()));
+}
+
+void tensor_to_scalar_limit_visitor::operator()(
+    tensor_to_scalar_acosh const &v) {
+  m_result = apply_acosh(apply(v.expr()));
+}
+
+void tensor_to_scalar_limit_visitor::operator()(
+    tensor_to_scalar_atanh const &v) {
+  m_result = apply_atanh(apply(v.expr()));
+}
+
+void tensor_to_scalar_limit_visitor::operator()(
+    tensor_to_scalar_hypot1 const &v) {
+  m_result = apply_hypot1(apply(v.expr()));
 }
 
 // ─── Constants ────────────────────────────────────────────────────

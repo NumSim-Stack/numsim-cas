@@ -3,6 +3,7 @@
 
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/operators.h>
+#include <numsim_cas/core/recursion_depth.h>
 #include <numsim_cas/eigen_decomposition.h>
 #include <numsim_cas/tensor/projector_algebra.h>
 #include <numsim_cas/tensor/tensor_definitions.h>
@@ -21,7 +22,12 @@ public:
   ~tensor_rebuild_visitor() override = default;
 
   virtual tensor_holder_t apply(tensor_holder_t const &expr) {
+    // Only the outermost call is an entry point; a nested one may be handed
+    // an unset optional child, which passes through.
+    if (m_depth.outermost())
+      require_valid("tensor_rebuild_visitor::apply", expr);
     if (expr.is_valid()) {
+      auto const nested = m_depth.enter();
       m_current = expr;
       expr.get<tensor_visitable_t>().accept(*this);
       // #93 — reconstructions below build fresh nodes (variadic ctors)
@@ -108,6 +114,11 @@ public:
   }
 
   void operator()(permute_indices_wrapper const &v) override {
+    // a transpose is rebuilt through trans(), which keeps its normal form
+    if (v.rank() == 2 && v.indices() == sequence{2, 1}) {
+      m_result = trans(apply(v.expr()));
+      return;
+    }
     m_result =
         make_expression<permute_indices_wrapper>(apply(v.expr()), v.indices());
   }
@@ -171,6 +182,9 @@ public:
 protected:
   tensor_holder_t m_current;
   tensor_holder_t m_result;
+
+private:
+  detail::recursion_depth m_depth;
 };
 
 } // namespace numsim::cas

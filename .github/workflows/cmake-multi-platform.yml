@@ -2,10 +2,19 @@ name: CMake on multiple platforms
 on:
   workflow_dispatch:
 
+  # A PR from a branch in this repo would otherwise run this workflow
+  # twice per commit: once for the push, once for the pull_request.
   push:
-    branches: [ "**" ]
+    branches: [ "main" ]
   pull_request:
     branches: [ "**" ]
+
+# Supersede in-progress runs for the same ref. On main the group is per
+# commit: a shared group would cancel the pending run of an earlier merge.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   build:
     runs-on: ${{ matrix.os }}
@@ -18,10 +27,13 @@ jobs:
             c_compiler: gcc-14
             cpp_compiler: g++-14
             build_type: Debug
+          # The parser is on, so this row runs the sweep's reconstruction
+          # property on every recipe; Debug rows sweep a fifth of them.
           - os: ubuntu-24.04
             c_compiler: gcc-14
             cpp_compiler: g++-14
             build_type: Release
+            parser: ON
           # ── Ubuntu: Clang-18 ───────────────────────────
           - os: ubuntu-24.04
             c_compiler: clang-18
@@ -30,6 +42,12 @@ jobs:
           - os: ubuntu-24.04
             c_compiler: clang-18
             cpp_compiler: clang++-18
+            build_type: Release
+          # ── Ubuntu arm64: GCC-14 ───────────────────────
+          # char is unsigned here; the pinned hashes check names hash alike.
+          - os: ubuntu-24.04-arm
+            c_compiler: gcc-14
+            cpp_compiler: g++-14
             build_type: Release
           # ── macOS: Apple Clang ─────────────────────────
           - os: macos-latest
@@ -41,12 +59,20 @@ jobs:
             cpp_compiler: clang++
             build_type: Release
           # ── Ubuntu: GCC-14 + ASAN/UBSAN + parser ───────
-          # The parser library (issue #214) is built only on this row.
-          # Pairing it with ASan/UBSan catches memory issues in the
-          # action-stack manipulation and snippet-renderer paths.
+          # ASan/UBSan on the parser library (issue #214) catches memory
+          # issues in the action-stack manipulation and snippet renderer.
           - os: ubuntu-24.04
             c_compiler: gcc-14
             cpp_compiler: g++-14
+            build_type: Debug
+            sanitizers: ON
+            parser: ON
+          # ── Ubuntu: Clang-18 + ASAN/UBSAN + parser ─────
+          # clang instruments differently from gcc and builds the
+          # clang-only code paths, so it finds other undefined behaviour.
+          - os: ubuntu-24.04
+            c_compiler: clang-18
+            cpp_compiler: clang++-18
             build_type: Debug
             sanitizers: ON
             parser: ON
@@ -77,7 +103,17 @@ jobs:
         -DNUMSIM_CAS_BUILD_PARSER=${{ matrix.parser || 'OFF' }}
         -S ${{ github.workspace }}
     - name: Build
-      run: cmake --build ${{ steps.strings.outputs.build-output-dir }} --config ${{ matrix.build_type }}
+      run: cmake --build ${{ steps.strings.outputs.build-output-dir }} --config ${{ matrix.build_type }} --parallel 4
     - name: Test
       working-directory: ${{ steps.strings.outputs.build-output-dir }}
-      run: ctest --build-config ${{ matrix.build_type }} -VV
+      # A sanitizer finding stops the test and fails the job.
+      env:
+        UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+      run: ctest --build-config ${{ matrix.build_type }} --parallel 4 --output-on-failure
+    # A passing test hides its output, so the sweep's notices, such as a
+    # budget that can be lowered, are printed here.
+    - name: Sweep notices
+      if: runner.os == 'Linux' && matrix.build_type == 'Release'
+      working-directory: ${{ steps.strings.outputs.build-output-dir }}
+      shell: bash
+      run: ctest --build-config Release -R '^(Value|Form)Sweep' -V | grep -F '[ sweep' || echo "no notices"

@@ -51,6 +51,11 @@ public:
     }
     return this->expr_rhs().get() == rhs;
   }
+
+  [[nodiscard]] expr_holder_t const *
+  scaled_term_core() const noexcept override {
+    return &this->expr_rhs();
+  }
 };
 
 } // namespace numsim::cas

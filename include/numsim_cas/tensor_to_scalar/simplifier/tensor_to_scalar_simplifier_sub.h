@@ -87,6 +87,8 @@ public:
 
   // domain-specific: wrapper - wrapper → unwrap, sub in scalar domain, re-wrap
   expr_holder_t dispatch(tensor_to_scalar_scalar_wrapper const &);
+  // symbolic wrapper - 1 → unwrap, sub in scalar domain, re-wrap
+  expr_holder_t dispatch(tensor_to_scalar_one const &);
 
 #define NUMSIM_LOOP_OVER(T) expr_holder_t operator()(T const &n) override;
   NUMSIM_CAS_TENSOR_TO_SCALAR_NODE_LIST(NUMSIM_LOOP_OVER, NUMSIM_LOOP_OVER)
@@ -162,6 +164,11 @@ struct sub_base final : public tensor_to_scalar_visitor_return_expr_t {
   expr_holder_t m_lhs;
   expr_holder_t m_rhs;
 };
+
+// lhs - rhs in normal form.
+[[nodiscard]] expression_holder<tensor_to_scalar_expression>
+subtract(expression_holder<tensor_to_scalar_expression> lhs,
+         expression_holder<tensor_to_scalar_expression> rhs);
 
 } // namespace simplifier
 } // namespace tensor_to_scalar_detail

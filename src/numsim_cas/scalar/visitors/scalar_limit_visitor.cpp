@@ -86,8 +86,7 @@ bool scalar_limit_visitor::zero_from_below(expr_holder_t const &expr) const {
 }
 
 limit_result scalar_limit_visitor::apply(expr_holder_t const &expr) {
-  if (!expr.is_valid())
-    return {dir::zero};
+  require_valid("scalar_limit_visitor::apply", expr);
   // If this expression IS the limit variable, return target behavior
   if (expr == m_limit_var) {
     m_result = target_to_limit(m_target);
@@ -216,6 +215,81 @@ void scalar_limit_visitor::operator()(scalar_tan const &v) {
 
 void scalar_limit_visitor::operator()(scalar_exp const &v) {
   m_result = limit_algebra::apply_exp(apply(v.expr()));
+}
+
+// sinh keeps the direction of its argument, infinities included.
+void scalar_limit_visitor::operator()(scalar_sinh const &v) {
+  auto child = apply(v.expr());
+  switch (child.dir) {
+  case dir::indeterminate:
+  case dir::zero:
+  case dir::finite_positive:
+  case dir::finite_negative:
+  case dir::pos_infinity:
+  case dir::neg_infinity:
+    m_result = {child.dir};
+    break;
+  default:
+    m_result = {dir::unknown};
+  }
+}
+
+void scalar_limit_visitor::operator()(scalar_cosh const &v) {
+  auto child = apply(v.expr());
+  switch (child.dir) {
+  case dir::indeterminate:
+    m_result = child;
+    break;
+  case dir::zero:
+  case dir::finite_positive:
+  case dir::finite_negative:
+    m_result = {dir::finite_positive};
+    break;
+  case dir::pos_infinity:
+  case dir::neg_infinity:
+    m_result = {dir::pos_infinity};
+    break;
+  default:
+    m_result = {dir::unknown};
+  }
+}
+
+void scalar_limit_visitor::operator()(scalar_tanh const &v) {
+  auto child = apply(v.expr());
+  switch (child.dir) {
+  case dir::indeterminate:
+    m_result = child;
+    break;
+  case dir::zero:
+    m_result = {dir::zero};
+    break;
+  case dir::finite_positive:
+  case dir::pos_infinity:
+    m_result = {dir::finite_positive};
+    break;
+  case dir::finite_negative:
+  case dir::neg_infinity:
+    m_result = {dir::finite_negative};
+    break;
+  default:
+    m_result = {dir::unknown};
+  }
+}
+
+void scalar_limit_visitor::operator()(scalar_asinh const &v) {
+  m_result = limit_algebra::apply_asinh(apply(v.expr()));
+}
+
+void scalar_limit_visitor::operator()(scalar_acosh const &v) {
+  m_result = limit_algebra::apply_acosh(apply(v.expr()));
+}
+
+void scalar_limit_visitor::operator()(scalar_atanh const &v) {
+  m_result = limit_algebra::apply_atanh(apply(v.expr()));
+}
+
+void scalar_limit_visitor::operator()(scalar_hypot1 const &v) {
+  m_result = limit_algebra::apply_hypot1(apply(v.expr()));
 }
 
 void scalar_limit_visitor::operator()(scalar_log const &v) {

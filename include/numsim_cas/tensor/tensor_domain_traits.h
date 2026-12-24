@@ -29,10 +29,22 @@ template <> struct domain_traits<tensor_expression> {
   static std::optional<scalar_number> try_numeric(expr_holder_t const &) {
     return std::nullopt;
   }
+
+  // A tensor with an inverse wherever it is defined: positive definite,
+  // orthogonal, or itself an inverse.
+  static bool invertible(expr_holder_t const &e) {
+    auto const &a = e.get().tensor_algebra_assumptions();
+    return is_same<tensor_inv>(e) || a.contains(positive_definite{}) ||
+           a.contains(orthogonal{}) || a.contains(proper_rotation{}) ||
+           a.contains(improper_rotation{});
+  }
 };
 
 static_assert(basic_expression_domain<tensor_expression>);
 
 } // namespace numsim::cas
+
+// Scaled tensor terms for structural matching.
+#include <numsim_cas/tensor/tensor_term_scaling.h>
 
 #endif // TENSOR_DOMAIN_TRAITS_H

@@ -3,6 +3,7 @@
 
 #include <numsim_cas/scalar/scalar_expression.h>
 #include <numsim_cas/tensor/operators/scalar/tensor_scalar_mul.h>
+#include <numsim_cas/tensor/tensor_definitions.h>
 #include <numsim_cas/tensor/tensor_expression.h>
 #include <numsim_cas/tensor/tensor_zero.h>
 
@@ -34,6 +35,8 @@ protected:
 #undef NUMSIM_ADD_OVR_NEXT
 
   expr_holder_tensor_t dispatch(tensor_scalar_mul const &rhs);
+
+  expr_holder_tensor_t dispatch(tensor_negative const &rhs);
 
   // scalar * 0 → 0
   expr_holder_tensor_t dispatch(tensor_zero const &) noexcept { return m_rhs; }

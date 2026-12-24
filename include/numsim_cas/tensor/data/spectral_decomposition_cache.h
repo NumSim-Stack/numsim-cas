@@ -1,8 +1,6 @@
 #ifndef NUMSIM_CAS_SPECTRAL_DECOMPOSITION_CACHE_H
 #define NUMSIM_CAS_SPECTRAL_DECOMPOSITION_CACHE_H
 
-#include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -14,10 +12,8 @@ namespace numsim::cas::spectral {
 // Ascending-sorted eigenvalues and matching eigenvectors of a symmetric
 // rank-2 tensor. Populated once per distinct input and shared by the
 // eigenvalue / eigenprojection / eigenvector wrappers (#325).
-template <typename ValueType, std::size_t Dim> struct decomposition {
-  std::array<ValueType, Dim> eigenvalues{};
-  std::array<tmech::tensor<ValueType, Dim, 1>, Dim> eigenvectors{};
-};
+template <typename ValueType, std::size_t Dim>
+using decomposition = tmech::eigen_decomposition_result<ValueType, Dim>;
 
 namespace detail {
 
@@ -71,20 +67,7 @@ cached_decompose(tmech::tensor<ValueType, Dim, 2> const &in) {
   if (slot.hit(key, in))
     return slot.value;
 
-  auto decomp = tmech::eigen_decomposition(tmech::sym(in));
-  auto const [eigvals, eigvecs] = decomp.decompose();
-
-  std::array<std::size_t, Dim> order{};
-  for (std::size_t i = 0; i < Dim; ++i)
-    order[i] = i;
-  std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
-    return eigvals[a] < eigvals[b];
-  });
-
-  for (std::size_t i = 0; i < Dim; ++i) {
-    slot.value.eigenvalues[i] = eigvals[order[i]];
-    slot.value.eigenvectors[i] = eigvecs[order[i]];
-  }
+  slot.value = tmech::eigen_decomposition(tmech::sym(in)).decompose_ascending();
   slot.components = in;
   slot.key = key;
   slot.valid = true;
