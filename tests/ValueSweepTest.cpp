@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -143,38 +144,169 @@ bool parser_reads_no_tensor_product(failure const &f) {
          has(f.detail, "no overload of 'pow'");
 }
 
+// A print of zero, or one with no tensor in it, is not read in its domain.
 bool zero_is_not_read_back(failure const &f) {
   return has(f.detail, "did not resolve to tensor_to_scalar") ||
-         has(f.detail, "unexpected trailing input");
+         (f.detail.starts_with("0{") &&
+          has(f.detail, "unexpected trailing input"));
 }
 
-// The print of the built expression and of what was read back from it.
-struct round_trip {
-  std::string built, read;
+// The two prints a failure compares: the built expression and what was read
+// back from it, or the two bracketings.
+struct two_forms {
+  std::string first, second;
 
-  static std::optional<round_trip> of(failure const &f) {
-    static const std::string between = " is read back as ";
+  static std::optional<two_forms> of(failure const &f) {
     auto const line = f.detail.substr(0, f.detail.find('\n'));
-    auto const at = line.find(between);
-    if (at == std::string::npos)
-      return std::nullopt;
-    return round_trip{line.substr(0, at), line.substr(at + between.size())};
+    for (std::string const between : {" is read back as ", " against "}) {
+      auto const at = line.find(between);
+      if (at == std::string::npos)
+        continue;
+      auto second = line.substr(at + between.size());
+      return two_forms{line.substr(0, at),
+                       second.substr(0, second.find(" from "))};
+    }
+    return std::nullopt;
   }
 };
+
+// Whether the two prints differ in what `of_print` reads off them.
+template <class Read> bool differ_in(failure const &f, Read of_print) {
+  auto const forms = two_forms::of(f);
+  return forms && of_print(forms->first) != of_print(forms->second);
+}
 
 // The same characters on both sides: only the order of terms or factors
 // differs.
 bool reordered_only(failure const &f) {
-  auto trip = round_trip::of(f);
-  if (!trip)
+  auto forms = two_forms::of(f);
+  if (!forms)
     return false;
-  std::ranges::sort(trip->built);
-  std::ranges::sort(trip->read);
-  return trip->built == trip->read;
+  std::ranges::sort(forms->first);
+  std::ranges::sort(forms->second);
+  return forms->first == forms->second;
 }
 
 bool nested_power(failure const &f) {
   return has(f.detail, "pow(pow(") && !reordered_only(f);
+}
+
+std::vector<std::string> matches(std::string const &text,
+                                 std::regex const &pattern) {
+  std::vector<std::string> out;
+  for (std::sregex_iterator it{text.begin(), text.end(), pattern}, end;
+       it != end; ++it)
+    out.push_back(it->str());
+  std::ranges::sort(out);
+  return out;
+}
+
+// A power of a scaled or negated base, which the other form splits (#731).
+bool scaled_power(failure const &f) {
+  static const std::regex power{R"(pow\((-|[^,]*\*))"};
+  return differ_in(f, [](auto const &t) { return matches(t, power).size(); });
+}
+
+// The doubles of the two prints differ (#663).
+bool number_kind(failure const &f) {
+  static const std::regex number{R"(\d+\.\d+(e[+-]?\d+)?)"};
+  return differ_in(f, [](auto const &t) { return matches(t, number); });
+}
+
+// The '+' and binary '-' of the group opened at `open`: those outside every
+// function call inside it.
+std::string sum_operators(std::string const &text, std::size_t open) {
+  auto const ends_an_operand = [](char c) {
+    return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == ')' ||
+           c == '}';
+  };
+  std::string out;
+  std::vector<bool> calls{false};
+  for (auto i = open + 1; i < text.size() && !calls.empty(); ++i) {
+    auto const c = text[i];
+    if (c == '(')
+      calls.push_back(std::isalnum(static_cast<unsigned char>(text[i - 1])) !=
+                      0);
+    else if (c == ')')
+      calls.pop_back();
+    else if ((c == '+' || (c == '-' && ends_an_operand(text[i - 1]))) &&
+             std::ranges::find(calls, true) == calls.end())
+      out += c;
+  }
+  return out;
+}
+
+// The operators of the negated sums "-(a+b)" of a print, and the number of
+// sums "(-a-b)" whose terms are all negated.
+std::pair<long, long> negated_sums(std::string const &text) {
+  std::pair<long, long> count{0, 0};
+  for (std::size_t i = 0; i + 1 < text.size(); ++i) {
+    if (text[i] == '-' && text[i + 1] == '(')
+      count.first += static_cast<long>(sum_operators(text, i + 1).size());
+    if (text[i] == '(' && text[i + 1] == '-') {
+      auto const operators = sum_operators(text, i);
+      if (!operators.empty() && operators.find('+') == std::string::npos)
+        ++count.second;
+    }
+  }
+  return count;
+}
+
+// A sum has another sign on one side: negated whole or spread into its
+// terms (#701).
+bool negated_sum(failure const &f) { return differ_in(f, negated_sums); }
+
+std::vector<std::string> projectors(std::string const &text) {
+  static const std::regex projector{R"((sym|skew|vol|dev)\()"};
+  return matches(text, projector);
+}
+
+long projector_count(std::string const &text) {
+  return static_cast<long>(projectors(text).size());
+}
+
+// A sum collects with a scaled or projected copy of itself in one order only
+// (#709).
+bool sum_and_copy_apart(failure const &f) {
+  static const std::regex sum{R"(\*\([AB][+-][AB]\))"};
+  auto const forms = two_forms::of(f);
+  return forms && !reordered_only(f) &&
+         (differ_in(f, projectors) ||
+          (!matches(forms->first, sum).empty() &&
+           matches(forms->first, sum) == matches(forms->second, sum)));
+}
+
+// Reading back loses projectors: the sum under them has lost its space
+// (#732).
+bool lost_space(failure const &f) {
+  auto const forms = two_forms::of(f);
+  return forms &&
+         projector_count(forms->second) < projector_count(forms->first);
+}
+
+// A product of sign and abs, which one bracketing reduces.
+bool sign_factors(failure const &f) {
+  static const std::regex sign{R"(sign\()"};
+  return differ_in(f, [](auto const &t) { return matches(t, sign).size(); });
+}
+
+// Powers of one base that stay apart, or stand in another factor order.
+bool powers_of_one_base(failure const &f) {
+  static const std::regex apart{R"(pow\((\w+),[^()]*\)\*pow\(\1,)"};
+  return (reordered_only(f) && has(f.detail, "pow(")) ||
+         differ_in(f, [](auto const &t) { return matches(t, apart); });
+}
+
+// A coefficient of zero that stays in a product.
+bool zero_coefficient(failure const &f) {
+  auto const forms = two_forms::of(f);
+  return forms && forms->second == "0" && forms->first.starts_with("0*");
+}
+
+// Both sides print alike and the recipe holds a double.
+bool same_print_with_a_double(failure const &f) {
+  auto const forms = two_forms::of(f);
+  return forms && forms->first == forms->second && has_double_leaf(f);
 }
 
 // A folded constant that is not a number, which equals nothing, not even
@@ -183,67 +315,120 @@ bool non_finite_constant(failure const &f) {
   return has(f.detail, "nan") || has(f.detail, "inf");
 }
 
-// A square of a scaled operand, which one bracketing keeps as the power of
-// the product and the other splits.
-bool squared_product(failure const &f) {
-  static const std::regex square{R"(pow\([^,]*\*[^,]*,2\))"};
-  return std::regex_search(f.detail, square);
-}
-
 bool zero_base_or_divisor(failure const &f) {
   return has(f.detail, "pow(0,") || has(f.detail, "/0") || has(f.detail, "(0*");
 }
 
-// The gaps of the canonical form: operand order, bracketing, and reading an
-// expression back from its print. The last entry of a list takes what the
-// earlier ones leave.
+// Budgets of the bracketing classes. Absent: the class is not known in the
+// domain; 0: it shows on further seeds only.
+struct grouping_budgets {
+  std::optional<long> scaled_power{}, number_kind{}, negated_sum{},
+      sum_and_copy{}, sign_factors{}, one_base{}, zero_coefficient{};
+};
+
+// Budgets of the round trip, by print or by ==.
+struct round_trip_budgets {
+  long no_tensor_parse = 0, zero = 0, nested_power = 0, zero_base = 0,
+       lost_space = 0, negated_sum = 0, same_print = 0, rest = 0;
+};
+
+struct form_budgets {
+  std::string domain;
+  grouping_budgets grouping;
+  round_trip_budgets print, equal;
+};
+
+// Measured counts on the fixed seed.
+std::array<form_budgets, 3> form_table() {
+  return {
+      {{.domain = sorts::scalar,
+        .grouping = {.number_kind = 28, .negated_sum = 2, .sign_factors = 0},
+        .print = {.nested_power = 50,
+                  .zero_base = 132,
+                  .negated_sum = 16,
+                  .rest = 1},
+        .equal = {.nested_power = 50,
+                  .zero_base = 134,
+                  .negated_sum = 16,
+                  .same_print = 4,
+                  .rest = 1}},
+       {.domain = sorts::t2s,
+        .grouping = {.number_kind = 1, .negated_sum = 0, .zero_coefficient = 0},
+        .print = {.zero = 162,
+                  .nested_power = 2,
+                  .zero_base = 10,
+                  .negated_sum = 2,
+                  .rest = 16},
+        .equal = {.zero = 162,
+                  .nested_power = 2,
+                  .zero_base = 10,
+                  .negated_sum = 2,
+                  .same_print = 5,
+                  .rest = 29}},
+       {.domain = sorts::tensor,
+        .grouping = {.scaled_power = 3,
+                     .number_kind = 3,
+                     .negated_sum = 0,
+                     .sum_and_copy = 0,
+                     .one_base = 0},
+        .print = {.no_tensor_parse = 1627,
+                  .zero = 407,
+                  .zero_base = 3,
+                  .lost_space = 1},
+        .equal = {.no_tensor_parse = 1627,
+                  .zero = 407,
+                  .zero_base = 3,
+                  .lost_space = 1,
+                  .same_print = 3}}}};
+}
+
+void add_grouping_gaps(budget_table &t, std::string const &domain,
+                       grouping_budgets const &n) {
+  auto const allow = [&](char const *issue, failure_pattern pattern,
+                         std::optional<long> count) {
+    if (count)
+      t.allow(domain, "grouping_independent",
+              {issue, std::move(pattern), *count});
+  };
+  allow("#563", non_finite_constant, 0);
+  allow("#701", negated_sum, n.negated_sum);
+  allow("#731", scaled_power, n.scaled_power);
+  allow("#663", number_kind, n.number_kind);
+  allow("#709", sum_and_copy_apart, n.sum_and_copy);
+  allow("#683, sign and abs", sign_factors, n.sign_factors);
+  allow("#554, powers of one base", powers_of_one_base, n.one_base);
+  allow("#554, zero coefficient", zero_coefficient, n.zero_coefficient);
+}
+
+// The last entry takes what the earlier ones leave.
+void add_round_trip_gaps(budget_table &t, std::string const &domain,
+                         std::string const &property,
+                         round_trip_budgets const &n) {
+  auto const allow = [&](char const *issue, failure_pattern pattern,
+                         long count) {
+    if (count > 0)
+      t.allow(domain, property, {issue, std::move(pattern), count});
+  };
+  allow("#649", parser_reads_no_tensor_product, n.no_tensor_parse);
+  allow("#662", zero_is_not_read_back, n.zero);
+  allow("#647", nested_power, n.nested_power);
+  allow("#661", zero_base_or_divisor, n.zero_base);
+  allow("#732", lost_space, n.lost_space);
+  allow("#701", negated_sum, n.negated_sum);
+  allow("#554, same print", same_print_with_a_double, n.same_print);
+  allow("#554", any, n.rest);
+}
+
+// The gaps of the canonical form: bracketing, and reading an expression back
+// from its print. Operand order has none.
 void add_form_gaps(budget_table &t) {
-  std::string const print = "reconstruction_is_fixed_point (print)";
-  std::string const equal = "reconstruction_is_fixed_point (==)";
-  struct counts {
-    std::string domain;
-    // Number kind by bracketing, and squares of equal scaled operands.
-    long order, kind, square;
-    // tensor product, zero, nested power, zero base, rest (print); then
-    // the same and the double leaf (==).
-    long p649, p662, p647, p661, p554, e649, e662, e647, e661, e500, e554;
-  };
-  // A gap without a budget is left out.
-  auto const allow = [&](std::string const &domain, std::string const &property,
-                         known_gap gap) {
-    if (gap.allowed > 0)
-      t.allow(domain, property, std::move(gap));
-  };
-  for (auto const &c :
-       {counts{sorts::scalar, 0, 30, 0, 0, 0, 50, 132, 17, 0, 0, 26, 42, 133,
-               4},
-        counts{sorts::t2s, 0, 1, 0, 0, 162, 2, 10, 18, 0, 162, 1, 3, 19, 25},
-        counts{sorts::tensor, 0, 3, 3, 1627, 407, 0, 3, 1, 1627, 407, 0, 1, 5,
-               1}}) {
-    // No entry where nothing is known: a failure there is not allowed on
-    // any seed.
-    for (auto const *form : {"order_independent", "grouping_independent"})
-      t.allow(c.domain, form, {"#563", non_finite_constant, 0});
-    allow(c.domain, "order_independent", {"#554", any, c.order});
-    allow(c.domain, "grouping_independent",
-          {"#554", squared_product, c.square});
-    allow(c.domain, "grouping_independent",
-          {"#663", c.domain == sorts::scalar ? any : has_double_leaf, c.kind});
-    // Seen on further seeds only: negated sums (#701), sums of projections
-    // (#709) and signs in powers of one base.
-    if (c.domain != sorts::scalar)
-      t.allow(c.domain, "grouping_independent", {"#554", any, 0});
-    allow(c.domain, print, {"#649", parser_reads_no_tensor_product, c.p649});
-    allow(c.domain, print, {"#662", zero_is_not_read_back, c.p662});
-    allow(c.domain, print, {"#647", nested_power, c.p647});
-    allow(c.domain, print, {"#661", zero_base_or_divisor, c.p661});
-    allow(c.domain, print, {"#554", any, c.p554});
-    allow(c.domain, equal, {"#649", parser_reads_no_tensor_product, c.e649});
-    allow(c.domain, equal, {"#662", zero_is_not_read_back, c.e662});
-    allow(c.domain, equal, {"#500", has_double_leaf, c.e500});
-    allow(c.domain, equal, {"#647", nested_power, c.e647});
-    allow(c.domain, equal, {"#661", zero_base_or_divisor, c.e661});
-    allow(c.domain, equal, {"#554", any, c.e554});
+  for (auto const &c : form_table()) {
+    t.allow(c.domain, "order_independent", {"#563", non_finite_constant, 0});
+    add_grouping_gaps(t, c.domain, c.grouping);
+    add_round_trip_gaps(t, c.domain, "reconstruction_is_fixed_point (print)",
+                        c.print);
+    add_round_trip_gaps(t, c.domain, "reconstruction_is_fixed_point (==)",
+                        c.equal);
   }
 }
 
@@ -373,10 +558,9 @@ TEST(ValueSweep, Tensor) {
 
 // The canonical form: operand order and bracketing on every seed, reading
 // an expression back from its print on the fixed seed and with the parser.
-template <class Expression>
-void run_form_sweep(long count, bool further_seeds) {
+template <class Expression> void run_form_sweep(long count) {
   domain_setup<Expression> d;
-  run_sweep(d, {&d.order, &d.grouping}, count, further_seeds);
+  run_sweep(d, {&d.order, &d.grouping}, count);
 #ifdef NUMSIM_CAS_PARSER_ENABLED
   same_print const by_print;
   same_expression const by_equality;
@@ -386,13 +570,13 @@ void run_form_sweep(long count, bool further_seeds) {
 #endif
 }
 
-TEST(FormSweep, Scalar) { run_form_sweep<scalar_expression>(50000, true); }
+TEST(FormSweep, Scalar) { run_form_sweep<scalar_expression>(50000); }
 
 TEST(FormSweep, TensorToScalar) {
-  run_form_sweep<tensor_to_scalar_expression>(5000, true);
+  run_form_sweep<tensor_to_scalar_expression>(5000);
 }
 
-TEST(FormSweep, Tensor) { run_form_sweep<tensor_expression>(5000, true); }
+TEST(FormSweep, Tensor) { run_form_sweep<tensor_expression>(5000); }
 
 // The guard guards: a rule that drops the absolute value is caught by
 // value_agrees within the fixed seed, and the failure reduces.

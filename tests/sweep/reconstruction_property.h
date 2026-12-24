@@ -6,6 +6,8 @@
 #include <numsim_cas/parser/parser.h>
 #include <numsim_cas/parser/symbol_table.h>
 
+#include <exception>
+
 namespace numsim::cas::sweep {
 
 // In which sense an expression read back from its print is the same.
@@ -47,9 +49,15 @@ public:
   [[nodiscard]] verdict check(expression_recipe const &,
                               library_value const &built) const override {
     auto const text = print(built);
-    auto const again = std::visit(
-        [&](auto const &e) -> library_value { return parse_as(e, text); },
-        built);
+    library_value again;
+    try {
+      again = std::visit(
+          [&](auto const &e) -> library_value { return parse_as(e, text); },
+          built);
+    } catch (std::exception const &error) {
+      // The print stays with the error, so a gap can tell what was not read.
+      return verdict::fail(text + " throws: " + error.what());
+    }
     if (m_compare.same(built, again))
       return verdict::pass();
     return verdict::fail(text + " is read back as " + print(again));

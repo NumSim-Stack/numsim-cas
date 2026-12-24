@@ -3,6 +3,7 @@
 
 #include "sweep_properties.h"
 
+#include <algorithm>
 #include <exception>
 #include <string>
 #include <vector>
