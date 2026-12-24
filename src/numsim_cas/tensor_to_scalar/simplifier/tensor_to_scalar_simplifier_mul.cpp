@@ -188,8 +188,8 @@ static bool try_fold_numeric_pow(tensor_to_scalar_mul &mul,
         *existing_exp_val == *child_exp_val &&
         (is_int(*child_exp_val) ||
          (nonneg(*child_base_val) && nonneg(*existing_base_val)))) {
-      auto const product = detail::folded(*existing_base_val * *child_base_val,
-                                          *existing_base_val, *child_base_val);
+      auto const product =
+          detail::number_product(*existing_base_val, *child_base_val);
       if (!product)
         return false;
       auto combined_base = t2s_traits::make_constant(*product);
