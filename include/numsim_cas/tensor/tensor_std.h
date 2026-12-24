@@ -115,6 +115,14 @@ template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
     return std::forward<ExprLHS>(expr_lhs);
   }
 
+  // an integer power is even or odd in a sum whose sign is taken out
+  if (auto const n = try_int_constant(expr_rhs))
+    if (auto const s =
+            detail::flipped_sum<domain_traits<tensor_expression>>(expr_lhs)) {
+      auto p = pow(*s, expr_rhs);
+      return *n % 2 == 0 ? p : expression_holder<tensor_expression>{-p};
+    }
+
   if (auto power =
           tensor_detail::simplifier::factor_out_of_power(expr_lhs, expr_rhs))
     return std::move(*power);

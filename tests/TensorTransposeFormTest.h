@@ -300,7 +300,7 @@ TYPED_TEST(TensorTransposeFormTest, TransposeOfASumKeepsTheSignRule) {
   EXPECT_EQ(trans(W - A), -(trans(A) + W));
   auto const flipped = trans(A + W + V);
   EXPECT_EQ(flipped, trans(A) - W - V);
-  EXPECT_TRUE(is_same<tensor_negative>(flipped)) << flipped;
+  EXPECT_TRUE(is_same<tensor_add>(flipped)) << flipped;
   EXPECT_EQ(trans(A - trans(A) + B), trans(A) - A + trans(B));
   // the terms of a pair carry one sign; mixed signs are no transpose pair
   using detail::transpose_parity;

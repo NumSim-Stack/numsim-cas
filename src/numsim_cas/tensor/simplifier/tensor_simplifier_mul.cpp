@@ -180,9 +180,11 @@ struct product_operand {
   explicit product_operand(tensor_holder_t e) : bare(std::move(e)) {
     for (;;) {
       tensor_holder_t next;
-      if (auto const *n = detail::as<tensor_negative>(bare)) {
+      if (auto const n =
+              detail::unsigned_operand<domain_traits<tensor_expression>>(
+                  bare)) {
         negative = !negative;
-        next = n->expr();
+        next = *n;
       } else if (auto const *m = detail::as<tensor_scalar_mul>(bare)) {
         scalar = times(scalar, m->expr_lhs());
         next = m->expr_rhs();
