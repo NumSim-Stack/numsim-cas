@@ -27,10 +27,13 @@ jobs:
             c_compiler: gcc-14
             cpp_compiler: g++-14
             build_type: Debug
+          # The parser is on, so this row runs the sweep's reconstruction
+          # property on every recipe; Debug rows sweep a fifth of them.
           - os: ubuntu-24.04
             c_compiler: gcc-14
             cpp_compiler: g++-14
             build_type: Release
+            parser: ON
           # ── Ubuntu: Clang-18 ───────────────────────────
           - os: ubuntu-24.04
             c_compiler: clang-18
@@ -56,9 +59,8 @@ jobs:
             cpp_compiler: clang++
             build_type: Release
           # ── Ubuntu: GCC-14 + ASAN/UBSAN + parser ───────
-          # The parser library (issue #214) is built only on this row.
-          # Pairing it with ASan/UBSan catches memory issues in the
-          # action-stack manipulation and snippet-renderer paths.
+          # ASan/UBSan on the parser library (issue #214) catches memory
+          # issues in the action-stack manipulation and snippet renderer.
           - os: ubuntu-24.04
             c_compiler: gcc-14
             cpp_compiler: g++-14
