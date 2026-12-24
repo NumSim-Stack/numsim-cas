@@ -1,0 +1,13 @@
+// Simplifier, normal forms and order independence.
+#include "NaryAppendTest.h"
+#include "NegatedLikeTermsTest.h"
+#include "NegatedSumTest.h"
+#include "OrderIndependenceTest.h"
+#include "PowProductInverseTest.h"
+#include "ProductNormalFormTest.h"
+#include "ProductScalarFactorTest.h"
+#include "ScaledLikeTermsTest.h"
+#include "TensorMatrixProductFormTest.h"
+#include "TensorSignedSumTest.h"
+#include "TensorTransposeFormTest.h"
+#include "TermOrderTest.h"
