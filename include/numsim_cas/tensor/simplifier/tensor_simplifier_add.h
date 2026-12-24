@@ -63,7 +63,7 @@ public:
   }
 
   [[nodiscard]] expr_holder_t dispatch(tensor_negative const &expr) {
-    if (algo::m_lhs == expr.expr()) {
+    if (algo::m_lhs == expr.expr() && !detail::holds_nonfinite(algo::m_lhs)) {
       return tensor_traits::zero(algo::m_lhs);
     }
     return get_default();
