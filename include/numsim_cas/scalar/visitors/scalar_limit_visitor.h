@@ -2,6 +2,7 @@
 #define SCALAR_LIMIT_VISITOR_H
 
 #include <numsim_cas/core/limit_algebra.h>
+#include <numsim_cas/core/limit_memo.h>
 #include <numsim_cas/core/limit_result.h>
 #include <numsim_cas/scalar/scalar_all.h>
 
@@ -15,6 +16,10 @@ public:
   scalar_limit_visitor(expr_holder_t const &limit_var, limit_target target);
 
   limit_result apply(expr_holder_t const &expr);
+  // Number of nodes whose limit was evaluated, over all queries.
+  [[nodiscard]] std::size_t node_evaluations() const {
+    return m_memo.evaluations();
+  }
 
   // Leaf nodes
   void operator()(scalar const &) override;
@@ -65,7 +70,7 @@ public:
 
 private:
   struct limit_context;
-  // +1 where expr stays >= 0 on the approach to the target, -1 where <= 0
+  // sign of expr on the approach to the target, as limit_sign::near_target
   int sign_near_target(expr_holder_t const &expr);
   bool vanishes_like_power(expr_holder_t const &expr);
   void inverse_trig(expr_holder_t const &arg, bool is_asin);
@@ -73,6 +78,7 @@ private:
   expr_holder_t m_limit_var;
   limit_target m_target;
   limit_result m_result;
+  limit_sign::memo m_memo;
 };
 
 } // namespace numsim::cas

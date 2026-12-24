@@ -65,25 +65,22 @@ limit_result tensor_to_scalar_limit_visitor::apply(t2s_holder_t const &expr) {
     return m_result;
   }
 
-  expr.template get<tensor_to_scalar_visitable_t>().accept(*this);
-  m_result = m_result.normalized();
+  m_result = m_memo.get(expr, [&] {
+    expr.template get<tensor_to_scalar_visitable_t>().accept(*this);
+    return m_result.normalized();
+  });
   return m_result;
 }
 
 // ─── Dependency check ─────────────────────────────────────────────
 
-bool tensor_to_scalar_limit_visitor::depends_on_limit_var(
-    t2s_holder_t const &expr) const {
-  if (m_mode == dependency_mode::exact_match) {
-    // In exact mode: check if the expression IS or CONTAINS the limit var
-    // Simple equality check for sub-expression
-    if (expr.is_valid() && m_limit_var_t2s.is_valid() &&
-        expr == m_limit_var_t2s)
-      return true;
-    return false;
-  }
-  // tensor_dependency mode: check if T2S expr depends on the tensor variable
-  return depends_on_tensor(expr, m_tensor_var);
+// Whether a tensor operand holds the limit variable: the tensor variable
+// itself, or, in exact match mode, the t2s limit variable as a factor.
+bool tensor_to_scalar_limit_visitor::operand_depends(
+    tensor_holder_t const &operand) const {
+  if (m_mode == dependency_mode::exact_match)
+    return detail::contains_t2s_expression(operand, m_limit_var_t2s);
+  return contains_expression(operand, m_tensor_var);
 }
 
 // The limit variable and the t2s sign tags, for the generic sign queries.
@@ -107,16 +104,20 @@ struct tensor_to_scalar_limit_visitor::limit_context {
     if (auto const value = traits::try_numeric(e)) {
       if (!detail::is_finite(*value))
         return 0;
-      if (detail::fact_nonnegative::admits(*value))
-        return 1;
-      return detail::fact_negative::admits(*value) ? -1 : 0;
+      if (detail::fact_positive::admits(*value))
+        return limit_sign::strictly;
+      if (detail::fact_negative::admits(*value))
+        return -limit_sign::strictly;
+      return detail::fact_nonnegative::admits(*value) ? 1 : 0;
     }
     auto const tags = positivity::read(e);
-    if (tags.contains(positive{}) || tags.contains(nonnegative{}))
+    if (tags.contains(positive{}))
+      return limit_sign::strictly;
+    if (tags.contains(negative{}))
+      return -limit_sign::strictly;
+    if (tags.contains(nonnegative{}))
       return 1;
-    if (tags.contains(negative{}) || tags.contains(nonpositive{}))
-      return -1;
-    return 0;
+    return tags.contains(nonpositive{}) ? -1 : 0;
   }
   static bool nonnegative_by_construction(t2s_holder_t const &e) {
     return is_same<tensor_norm>(e);
@@ -138,92 +139,56 @@ bool tensor_to_scalar_limit_visitor::vanishes_like_power(
 }
 
 // ─── T2S functions ────────────────────────────────────────────────
+// A function of a tensor operand that holds the limit variable has no limit
+// the AST gives in general; otherwise it is constant and only its sign tags
+// count.
 
 void tensor_to_scalar_limit_visitor::operator()(tensor_trace const &v) {
-  // trace depends on tensor child
-  if (m_mode == dependency_mode::tensor_dependency) {
-    if (contains_expression(v.expr(), m_tensor_var)) {
-      // trace of tensor going to limit: unknown in general
-      m_result = {dir::unknown};
-      return;
-    }
-  }
-  m_result = constant_sign(v);
+  m_result =
+      operand_depends(v.expr()) ? limit_result{dir::unknown} : constant_sign(v);
 }
 
 void tensor_to_scalar_limit_visitor::operator()(tensor_dot const &v) {
-  if (m_mode == dependency_mode::tensor_dependency) {
-    if (contains_expression(v.expr(), m_tensor_var)) {
-      m_result = {dir::unknown};
-      return;
-    }
-  }
-  m_result = constant_sign(v);
+  m_result =
+      operand_depends(v.expr()) ? limit_result{dir::unknown} : constant_sign(v);
 }
 
 void tensor_to_scalar_limit_visitor::operator()(tensor_det const &v) {
-  if (m_mode == dependency_mode::tensor_dependency) {
-    if (contains_expression(v.expr(), m_tensor_var)) {
-      // det depends on tensor: behavior depends on limit target
-      // For generic analysis, return unknown
-      m_result = {dir::unknown};
-      return;
-    }
-  }
-  m_result = constant_sign(v);
+  m_result =
+      operand_depends(v.expr()) ? limit_result{dir::unknown} : constant_sign(v);
 }
 
 void tensor_to_scalar_limit_visitor::operator()(tensor_norm const &v) {
-  if (m_mode == dependency_mode::tensor_dependency) {
-    if (contains_expression(v.expr(), m_tensor_var)) {
-      // norm(F) as F -> infinity => +infinity (polynomial)
-      using pt = limit_target::point;
-      if (m_target.target == pt::pos_infinity) {
-        m_result = {dir::pos_infinity, {growth_rate::type::polynomial, 1.0}};
-        return;
-      }
-      m_result = {dir::unknown};
-      return;
-    }
+  if (!operand_depends(v.expr())) {
+    m_result = constant_sign(v);
+    return;
   }
-  m_result = constant_sign(v);
+  // norm(F) as F -> infinity => +infinity (polynomial)
+  using pt = limit_target::point;
+  if (m_mode == dependency_mode::tensor_dependency &&
+      m_target.target == pt::pos_infinity)
+    m_result = {dir::pos_infinity, {growth_rate::type::polynomial, 1.0}};
+  else
+    m_result = {dir::unknown};
 }
 
 void tensor_to_scalar_limit_visitor::operator()(
     tensor_to_scalar_eigenvalue const &v) {
-  // An eigenvalue's sign and magnitude aren't recoverable from the AST
-  // generically (unlike norm/det), so any tensor dependency is unknown.
-  if (m_mode == dependency_mode::tensor_dependency &&
-      contains_expression(v.expr(), m_tensor_var)) {
-    m_result = {dir::unknown};
-    return;
-  }
-  m_result = constant_sign(v);
+  m_result =
+      operand_depends(v.expr()) ? limit_result{dir::unknown} : constant_sign(v);
 }
 
 void tensor_to_scalar_limit_visitor::operator()(
     tensor_to_scalar_divided_difference const &v) {
-  // A divided difference of eigenvalues — like an eigenvalue, not
-  // recoverable from the AST; any tensor dependency is unknown.
-  if (m_mode == dependency_mode::tensor_dependency &&
-      contains_expression(v.expr(), m_tensor_var)) {
-    m_result = {dir::unknown};
-    return;
-  }
-  m_result = constant_sign(v);
+  m_result =
+      operand_depends(v.expr()) ? limit_result{dir::unknown} : constant_sign(v);
 }
 
 void tensor_to_scalar_limit_visitor::operator()(
     tensor_inner_product_to_scalar const &v) {
-  if (m_mode == dependency_mode::tensor_dependency) {
-    bool lhs_dep = contains_expression(v.expr_lhs(), m_tensor_var);
-    bool rhs_dep = contains_expression(v.expr_rhs(), m_tensor_var);
-    if (lhs_dep || rhs_dep) {
-      m_result = {dir::unknown};
-      return;
-    }
-  }
-  m_result = constant_sign(v);
+  m_result = operand_depends(v.expr_lhs()) || operand_depends(v.expr_rhs())
+                 ? limit_result{dir::unknown}
+                 : constant_sign(v);
 }
 
 // ─── Arithmetic ───────────────────────────────────────────────────

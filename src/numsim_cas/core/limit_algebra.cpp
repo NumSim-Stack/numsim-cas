@@ -84,10 +84,10 @@ growth_rate faster_growth(growth_rate a, growth_rate b) {
   return compare_growth(a, b) >= 0 ? a : b;
 }
 
-// exp of a power grows exponentially; any other rate of the argument leaves
-// the growth unknown.
+// exp of a linearly growing argument grows exponentially; exp(x^a) for
+// a != 1 is sub- or super-exponential, and other rates leave it unknown.
 growth_rate exp_rate(growth_rate arg) {
-  if (arg.rate == gtype::polynomial && arg.exponent > 0)
+  if (arg.rate == gtype::polynomial && arg.exponent == 1.0)
     return {gtype::exponential, 1.0};
   return {gtype::unknown, 0.0};
 }
@@ -170,10 +170,23 @@ limit_result limit_algebra::combine_mul(limit_result a, limit_result b) {
     } else if (a.rate.rate == gtype::polynomial &&
                b.rate.rate == gtype::polynomial) {
       combined = {gtype::polynomial, a.rate.exponent + b.rate.exponent};
-    } else if (a.rate.rate == gtype::exponential ||
+    } else if (a.rate.rate == gtype::logarithmic &&
+               b.rate.rate == gtype::logarithmic) {
+      combined = {gtype::logarithmic, a.rate.exponent + b.rate.exponent};
+    } else if (a.rate.rate == gtype::exponential &&
                b.rate.rate == gtype::exponential) {
       combined = {gtype::exponential,
                   std::max(a.rate.exponent, b.rate.exponent)};
+    } else if (a.rate.rate == gtype::exponential ||
+               b.rate.rate == gtype::exponential) {
+      // a slower factor does not change the class: x^3*exp(x) is exponential
+      combined = a.rate.rate == gtype::exponential ? a.rate : b.rate;
+    } else if ((a.rate.rate == gtype::polynomial &&
+                b.rate.rate == gtype::logarithmic) ||
+               (a.rate.rate == gtype::logarithmic &&
+                b.rate.rate == gtype::polynomial)) {
+      // x*log(x) lies between x and every higher power: no rate describes it
+      combined = {gtype::unknown, 0.0};
     } else {
       combined = faster_growth(a.rate, b.rate);
     }

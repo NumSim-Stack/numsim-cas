@@ -75,14 +75,18 @@ struct scalar_limit_visitor::limit_context {
     return contains_expression(e, v.m_limit_var);
   }
   static int fact_sign(expr_holder_t const &e) {
-    if (is_positive(e) || is_nonnegative(e))
+    if (is_positive(e))
+      return limit_sign::strictly;
+    if (is_negative(e))
+      return -limit_sign::strictly;
+    if (is_nonnegative(e))
       return 1;
-    if (is_negative(e) || is_nonpositive(e))
-      return -1;
-    return 0;
+    return is_nonpositive(e) ? -1 : 0;
   }
-  static bool nonnegative_by_construction(expr_holder_t const &e) {
-    return is_same<scalar_abs>(e);
+  // abs is handled by the generic query
+  static bool
+  nonnegative_by_construction([[maybe_unused]] expr_holder_t const &e) {
+    return false;
   }
   bool finite_nonzero(expr_holder_t const &e) const {
     auto const d = v.apply(e).dir;
@@ -106,8 +110,10 @@ limit_result scalar_limit_visitor::apply(expr_holder_t const &expr) {
     m_result = target_to_limit(m_target);
     return m_result;
   }
-  expr.template get<scalar_visitable_t>().accept(*this);
-  m_result = m_result.normalized();
+  m_result = m_memo.get(expr, [&] {
+    expr.template get<scalar_visitable_t>().accept(*this);
+    return m_result.normalized();
+  });
   return m_result;
 }
 
@@ -295,12 +301,12 @@ void scalar_limit_visitor::operator()(scalar_sign const &v) {
     m_result = child;
     break;
   case dir::zero:
-    // sign jumps at 0: the limit is 1 only when the argument stays positive
+    // sign jumps at 0: the limit is 1 only when the argument stays > 0
     switch (sign_near_target(v.expr())) {
-    case 1:
+    case limit_sign::strictly:
       m_result = {dir::finite_positive};
       break;
-    case -1:
+    case -limit_sign::strictly:
       m_result = {dir::finite_negative};
       break;
     default:

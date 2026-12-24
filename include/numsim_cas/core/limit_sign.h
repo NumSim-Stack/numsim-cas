@@ -65,52 +65,75 @@ template <typename Mul, typename F> void for_each_factor(Mul const &m, F f) {
     f(child);
 }
 
-// Sign on the approach to the target: +1 where the expression stays >= 0,
-// -1 where it stays <= 0, 0 if unknown. A fact is trusted only where the
-// limit variable is absent: the target may contradict its assumptions.
+// Sign on the approach to the target: +2 where the expression stays > 0, +1
+// where it stays >= 0, -2 and -1 mirrored, 0 if unknown. A fact is trusted
+// only where the limit variable is absent: the target may contradict it.
+inline constexpr int strictly = 2;
+
+// The sign of a value that stays nonnegative, strict when its source is.
+inline int nonnegative_sign(int source) {
+  return source == strictly || source == -strictly ? strictly : 1;
+}
+
 template <typename Traits, typename Context>
 int near_target(typename Traits::expr_holder_t const &e, Context const &ctx) {
   using T = Traits;
   if (ctx.is_limit_var(e))
-    return ctx.limit_var_sign();
+    return strictly * ctx.limit_var_sign();
   if (!ctx.depends(e)) {
     if (int const s = ctx.fact_sign(e))
       return s;
   }
-  if (is_same<typename T::exp_type>(e) || ctx.nonnegative_by_construction(e))
+  if (is_same<typename T::exp_type>(e))
+    return strictly;
+  if constexpr (requires { typename T::abs_type; }) {
+    if (is_same<typename T::abs_type>(e))
+      return nonnegative_sign(
+          near_target<T>(e.template get<typename T::abs_type>().expr(), ctx));
+  }
+  if (ctx.nonnegative_by_construction(e))
     return 1;
   // sqrt is nonnegative only where it is defined
-  if (is_same<typename T::sqrt_type>(e))
-    return near_target<T>(e.template get<typename T::sqrt_type>().expr(), ctx) >
-                   0
-               ? 1
-               : 0;
+  if (is_same<typename T::sqrt_type>(e)) {
+    int const s =
+        near_target<T>(e.template get<typename T::sqrt_type>().expr(), ctx);
+    return s > 0 ? s : 0;
+  }
   if (is_same<typename T::negative_type>(e))
     return -near_target<T>(e.template get<typename T::negative_type>().expr(),
                            ctx);
   if (is_same<typename T::mul_type>(e)) {
-    int sign = 1;
-    for_each_factor(e.template get<typename T::mul_type>(),
-                    [&](auto const &f) { sign *= near_target<T>(f, ctx); });
-    return sign;
+    // the sign multiplies; strict only if every factor is
+    int sign = 1, strict = 1;
+    for_each_factor(e.template get<typename T::mul_type>(), [&](auto const &f) {
+      int const s = near_target<T>(f, ctx);
+      sign *= s > 0 ? 1 : (s < 0 ? -1 : 0);
+      strict &= s == strictly || s == -strictly;
+    });
+    return strict ? strictly * sign : sign;
   }
   if (is_same<typename T::add_type>(e)) {
+    // terms of one sign keep it; strict if any term is
     std::optional<int> sign;
+    bool strict = false;
     for_each_factor(e.template get<typename T::add_type>(),
                     [&](auto const &term) {
-                      int const s = near_target<T>(term, ctx);
+                      int const t = near_target<T>(term, ctx);
+                      int const s = t > 0 ? 1 : (t < 0 ? -1 : 0);
                       sign = (!sign || *sign == s) ? s : 0;
+                      strict |= t == strictly || t == -strictly;
                     });
-    return sign.value_or(0);
+    int const s = sign.value_or(0);
+    return strict ? strictly * s : s;
   }
   if (is_same<typename T::pow_type>(e)) {
     auto const &pow = e.template get<typename T::pow_type>();
     auto const n = int_exponent<T>(pow.expr_rhs());
-    if (n && *n % 2 == 0)
-      return 1;
     int const base = near_target<T>(pow.expr_lhs(), ctx);
+    if (n && *n % 2 == 0)
+      return nonnegative_sign(base);
     // an odd power keeps the base's sign, a real power needs base >= 0
-    return n ? base : (base > 0 ? 1 : 0);
+    return n ? base : (base > 0 ? base : 0);
   }
   return 0;
 }
