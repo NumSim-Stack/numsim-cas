@@ -46,8 +46,6 @@ public:
   void operator()(scalar_cosh const &visitable) override;
   void operator()(scalar_tanh const &visitable) override;
   void operator()(scalar_asinh const &visitable) override;
-  void operator()(scalar_acosh const &visitable) override;
-  void operator()(scalar_atanh const &visitable) override;
   void operator()(scalar_sign const &visitable) override;
   void operator()(scalar_abs const &visitable) override;
   void operator()(scalar_pow const &visitable) override;

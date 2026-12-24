@@ -238,16 +238,6 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
   chain_rule(visitable);
 }
 
-void tensor_to_scalar_differentiation_wrt_scalar::operator()(
-    tensor_to_scalar_acosh const &visitable) {
-  chain_rule(visitable);
-}
-
-void tensor_to_scalar_differentiation_wrt_scalar::operator()(
-    tensor_to_scalar_atanh const &visitable) {
-  chain_rule(visitable);
-}
-
 // trace(A): d(trace(A))/ds = trace(dA/ds)
 void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     tensor_trace const &visitable) {

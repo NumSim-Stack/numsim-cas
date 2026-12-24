@@ -26,8 +26,6 @@ template std::optional<holder> fold<detail::fn_sinh>(holder const &);
 template std::optional<holder> fold<detail::fn_cosh>(holder const &);
 template std::optional<holder> fold<detail::fn_tanh>(holder const &);
 template std::optional<holder> fold<detail::fn_asinh>(holder const &);
-template std::optional<holder> fold<detail::fn_acosh>(holder const &);
-template std::optional<holder> fold<detail::fn_atanh>(holder const &);
 template std::optional<holder> fold<detail::fn_abs>(holder const &);
 template std::optional<holder> fold<detail::fn_sign>(holder const &);
 

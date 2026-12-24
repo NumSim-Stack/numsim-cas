@@ -49,8 +49,6 @@ public:
   void operator()(tensor_to_scalar_sinh const &) override;
   void operator()(tensor_to_scalar_cosh const &) override;
   void operator()(tensor_to_scalar_tanh const &) override;
-  void operator()(tensor_to_scalar_acosh const &) override;
-  void operator()(tensor_to_scalar_atanh const &) override;
 
   // Constants
   void operator()(tensor_to_scalar_zero const &) override;

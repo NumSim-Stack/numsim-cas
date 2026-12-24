@@ -79,8 +79,6 @@ public:
     cosh,
     tanh,
     asinh,
-    acosh,
-    atanh,
     sign,
     abs,
     lt,

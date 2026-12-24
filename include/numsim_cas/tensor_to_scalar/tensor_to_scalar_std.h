@@ -141,7 +141,8 @@ t2s_constant(scalar_number v) {
 }
 } // namespace tensor_to_scalar_detail
 
-// log10 is a composition and differentiates through log.
+// log10, acosh and atanh are compositions of log/sqrt/pow and differentiate
+// through them.
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto log10(Expr &&expr) {
   auto log_ten = make_expression<tensor_to_scalar_log>(
@@ -149,8 +150,8 @@ template <tensor_to_scalar_expr_holder Expr>
   return log(std::forward<Expr>(expr)) / std::move(log_ten);
 }
 
-// The hyperbolic functions and their inverses are nodes: the compositions of
-// exp and log lose digits near their zero and overflow early.
+// sinh, cosh, tanh and asinh are nodes: the compositions of exp and log lose
+// digits near their zero and overflow early.
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto sinh(Expr &&expr) {
   return t2s_rules::make_function<detail::fn_sinh>(std::forward<Expr>(expr));
@@ -172,13 +173,25 @@ template <tensor_to_scalar_expr_holder Expr>
 }
 
 template <tensor_to_scalar_expr_holder Expr>
-[[nodiscard]] auto acosh(Expr &&expr) {
-  return t2s_rules::make_function<detail::fn_acosh>(std::forward<Expr>(expr));
+[[nodiscard]] auto acosh(Expr const &expr) {
+  using traits = domain_traits<tensor_to_scalar_expression>;
+  if (is_same<tensor_to_scalar_one>(expr))
+    return make_expression<tensor_to_scalar_zero>();
+  if (auto val = traits::try_numeric(expr); val && *val == scalar_number{1})
+    return make_expression<tensor_to_scalar_zero>();
+  return log(expr +
+             sqrt(pow(expr, 2) - make_expression<tensor_to_scalar_one>()));
 }
 
 template <tensor_to_scalar_expr_holder Expr>
-[[nodiscard]] auto atanh(Expr &&expr) {
-  return t2s_rules::make_function<detail::fn_atanh>(std::forward<Expr>(expr));
+[[nodiscard]] auto atanh(Expr const &expr) {
+  if (auto r = t2s_rules::try_value_at_zero(expr, 0))
+    return *r;
+  // operator/'s operand evaluation order is unspecified; bind both first.
+  auto num = make_expression<tensor_to_scalar_one>() + expr;
+  auto den = make_expression<tensor_to_scalar_one>() - expr;
+  auto two = tensor_to_scalar_detail::t2s_constant(scalar_number{2});
+  return log(std::move(num) / std::move(den)) / std::move(two);
 }
 
 // ─── if_then_else (#135 / #210) ────────────────────────────────────────

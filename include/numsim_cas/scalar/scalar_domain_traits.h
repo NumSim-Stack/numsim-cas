@@ -34,8 +34,6 @@ template <> struct domain_traits<scalar_expression> {
   using cosh_type = scalar_cosh;
   using tanh_type = scalar_tanh;
   using asinh_type = scalar_asinh;
-  using acosh_type = scalar_acosh;
-  using atanh_type = scalar_atanh;
   using abs_type = scalar_abs;
   using sign_type = scalar_sign;
   using function_domains = scalar_function_domains;
