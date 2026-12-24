@@ -21,10 +21,12 @@ macro(add_numsim_cas_test TARGET_NAME)
     gtest_discover_tests(${TARGET_NAME} DISCOVERY_TIMEOUT 30)
 endmacro()
 
-# One translation unit per test header, so an edit recompiles only that header.
-# Globbed, so a new test header cannot silently drop out; only the headers
-# listed here (no tests of their own) and the fuzz headers get no unit.
+# The test headers are compiled in a few units grouped by area: fewer than one
+# per header for the clean build, more than one for the rebuild after an edit.
+# A new test header is one #include line in the matching units/*.cpp.
 file(GLOB NUMSIM_CAS_TEST_HEADERS CONFIGURE_DEPENDS "*.h")
+file(GLOB NUMSIM_CAS_TEST_UNITS CONFIGURE_DEPENDS "units/*.cpp")
+# Headers without tests of their own; the fuzz headers belong to another binary.
 set(NUMSIM_CAS_TEST_HELPERS
     cas_test_helpers.h
     NumericalDiffHelpers.h
@@ -33,21 +35,16 @@ set(NUMSIM_CAS_TEST_HELPERS
     SealTestHelpers.h
     TensorDataHelpers.h
 )
-set(NUMSIM_CAS_TEST_SOURCES)
-foreach(header_path IN LISTS NUMSIM_CAS_TEST_HEADERS)
-    get_filename_component(header ${header_path} NAME)
-    if(header IN_LIST NUMSIM_CAS_TEST_HELPERS OR header MATCHES "^Fuzzy")
-        continue()
-    endif()
-    get_filename_component(name ${header} NAME_WE)
-    set(source ${CMAKE_CURRENT_BINARY_DIR}/units/${name}.cpp)
-    file(CONFIGURE OUTPUT ${source} CONTENT "#include \"${header}\"\n")
-    list(APPEND NUMSIM_CAS_TEST_SOURCES ${source})
-endforeach()
+include(${CMAKE_CURRENT_SOURCE_DIR}/CheckTestUnits.cmake)
+numsim_cas_check_test_units("${NUMSIM_CAS_TEST_HEADERS}"
+    "${NUMSIM_CAS_TEST_HELPERS}"
+    "${NUMSIM_CAS_TEST_UNITS};${CMAKE_CURRENT_SOURCE_DIR}/main.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    ${NUMSIM_CAS_TEST_UNITS} ${CMAKE_CURRENT_SOURCE_DIR}/main.cpp)
 
 add_numsim_cas_test(numsim_cas_test
     main.cpp
-    ${NUMSIM_CAS_TEST_SOURCES}
+    ${NUMSIM_CAS_TEST_UNITS}
     ${NUMSIM_CAS_TEST_HEADERS}
 )
 target_include_directories(numsim_cas_test

@@ -3,7 +3,7 @@
 
 // Parser tests for issue #214 — the PEGTL string parser.
 //
-// File is always included in tests/main.cpp; body is gated on
+// File is always included in tests/units/parser_printer.cpp; body is gated on
 // NUMSIM_CAS_PARSER_ENABLED, defined only when the CMake option
 // NUMSIM_CAS_BUILD_PARSER=ON wires up the NumSim_CAS::Parser library
 // target and links it into the test binary. When the option is OFF
@@ -2047,10 +2047,8 @@ TEST(ParserGrammar, InnerProductWithExpressionWhereIndexExpectedThrows) {
 
 // ─── Phase 2e review-pass additions ────────────────────────────────
 
-// Local tensor-data factory — TensorEvaluatorTest.h's `make_test_data`
-// lives in an anonymous namespace and we appear alphabetically before
-// it in main.cpp's include block, so we can't reuse the symbol.
-// Same shape; duplication is two lines.
+// Local tensor-data factory: TensorEvaluatorTest.h's `make_test_data` lives in
+// an anonymous namespace of another translation unit. Duplication is two lines.
 namespace parser_test_detail {
 template <std::size_t Dim, std::size_t Rank>
 inline auto make_tensor_data(std::initializer_list<double> values) {
