@@ -261,10 +261,6 @@ std::vector<std::string> projectors(std::string const &text) {
   return matches(text, projector);
 }
 
-long projector_count(std::string const &text) {
-  return static_cast<long>(projectors(text).size());
-}
-
 // A sum collects with a scaled or projected copy of itself in one order only
 // (#709).
 bool sum_and_copy_apart(failure const &f) {
@@ -274,14 +270,6 @@ bool sum_and_copy_apart(failure const &f) {
          (differ_in(f, projectors) ||
           (!matches(forms->first, sum).empty() &&
            matches(forms->first, sum) == matches(forms->second, sum)));
-}
-
-// Reading back loses projectors: the sum under them has lost its space
-// (#732).
-bool lost_space(failure const &f) {
-  auto const forms = two_forms::of(f);
-  return forms &&
-         projector_count(forms->second) < projector_count(forms->first);
 }
 
 // A product of sign and abs, which one bracketing reduces.
@@ -329,7 +317,7 @@ struct grouping_budgets {
 // Budgets of the round trip, by print or by ==.
 struct round_trip_budgets {
   long no_tensor_parse = 0, zero = 0, nested_power = 0, zero_base = 0,
-       lost_space = 0, negated_sum = 0, same_print = 0, rest = 0;
+       negated_sum = 0, same_print = 0, rest = 0;
 };
 
 struct form_budgets {
@@ -371,14 +359,10 @@ std::array<form_budgets, 3> form_table() {
                      .negated_sum = 0,
                      .sum_and_copy = 0,
                      .one_base = 0},
-        .print = {.no_tensor_parse = 1627,
-                  .zero = 407,
-                  .zero_base = 3,
-                  .lost_space = 1},
+        .print = {.no_tensor_parse = 1627, .zero = 407, .zero_base = 3},
         .equal = {.no_tensor_parse = 1627,
                   .zero = 407,
                   .zero_base = 3,
-                  .lost_space = 1,
                   .same_print = 3}}}};
 }
 
@@ -413,7 +397,6 @@ void add_round_trip_gaps(budget_table &t, std::string const &domain,
   allow("#662", zero_is_not_read_back, n.zero);
   allow("#647", nested_power, n.nested_power);
   allow("#661", zero_base_or_divisor, n.zero_base);
-  allow("#732", lost_space, n.lost_space);
   allow("#701", negated_sum, n.negated_sum);
   allow("#554, same print", same_print_with_a_double, n.same_print);
   allow("#554", any, n.rest);
