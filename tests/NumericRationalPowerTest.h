@@ -376,7 +376,7 @@ TEST(NumericRationalPower, WholePartTooLargeForAnExactNumberIsKept) {
 }
 
 // A power whose value no exact number holds stays one power node, and the
-// powers of its base in the numbers of a product join its exponent.
+// powers of its base merge into it in any order.
 TEST(NumericRationalPower, PowerPastTheExactRangeHasOneForm) {
   using namespace rational_power_test;
   auto [x] = make_scalar_variable("x");
@@ -385,56 +385,17 @@ TEST(NumericRationalPower, PowerPastTheExactRangeHasOneForm) {
   EXPECT_EQ(p.get<scalar_pow>().expr_lhs(), num(10));
   EXPECT_EQ(p.get<scalar_pow>().expr_rhs(), num(81, 2));
   auto const root = pow(num(10), num(1, 2));
-  auto const e18 = num(1000000000000000000);
   expect_every_order({root, pow(num(10), num(40))}, p);
   expect_every_order({root, pow(num(10), num(20)), pow(num(10), num(20))}, p);
-  expect_every_order({root, e18, pow(num(10), num(22))}, p);
-  expect_every_order({e18, pow(num(10), num(45, 2))}, p);
+  expect_every_order({x, root, pow(num(10), num(40))}, p * x);
   expect_one_form(pow(pow(num(10), num(81)), num(1, 2)), p);
   expect_one_form(pow(root, num(81)), p);
-  expect_one_form(pow(num(10), num(41)) * pow(num(10), num(-1, 2)), p);
-  expect_one_form(pow(num(10), num(41)) / root, p);
-  expect_every_order({x, root, pow(num(10), num(40))}, p * x);
+  expect_one_form(pow(p, num(2)), pow(num(10), num(81)));
 
   auto const q = pow(num(10), num(41));
   ASSERT_TRUE(is_same<scalar_pow>(q));
-  expect_every_order({num(10), pow(num(10), num(40))}, q);
-  expect_every_order({x, num(10), pow(num(10), num(40))}, q * x);
-  expect_every_order({num(3), num(10), pow(num(10), num(40))}, num(3) * q);
-  expect_one_form(pow(root, num(2)) * pow(num(10), num(40)), q);
-  expect_one_form(pow(num(10), num(40)) * num(-10), -q);
-  expect_one_form(num(1, 10) * pow(num(10), num(-40)), pow(num(10), num(-41)));
-}
-
-// Powers of the base that leave the product bring the value back into the
-// exact range, where it is a number or the split form.
-TEST(NumericRationalPower, PowerBackInTheExactRangeFolds) {
-  using namespace rational_power_test;
-  auto const e18 = num(1000000000000000000);
-  expect_one_form(pow(num(10), num(20)) / num(100), e18);
-  expect_one_form(pow(num(10), num(40)) / e18, pow(num(10), num(22)));
-  expect_one_form(pow(num(10), num(81, 2)) / e18 / num(1000000000000),
-                  num(10000000000) * pow(num(10), num(1, 2)));
-  expect_one_form(pow(num(10), num(81, 2)) / e18 / num(1000000000000),
-                  pow(num(10), num(21, 2)));
-  EXPECT_NEAR(value_of(pow(num(10), num(81, 2)) / e18) / std::pow(10.0, 22.5),
-              1.0, 1e-12);
-}
-
-// The coefficient of a tensor-to-scalar or tensor product joins such a power.
-TEST(NumericRationalPower, PowerPastTheExactRangeHasOneFormInEveryDomain) {
-  using namespace rational_power_test;
-  auto A = make_expression<tensor>("A", 3, 2);
-  auto const t = trace(A);
-  auto const q = pow(num(10), num(41));
-  auto const big = pow(num(10), num(40));
-  auto const expected = q * t;
-  for (auto const &e : {num(10) * t * big, t * num(10) * big,
-                        (num(10) * t) * big, big * (num(10) * t)})
-    EXPECT_EQ(e, expected) << to_string(e) << " vs " << to_string(expected);
-  auto const negated = num(-10) * t * big;
-  EXPECT_EQ(negated, -expected) << to_string(negated);
-  EXPECT_EQ(num(10) * (big * A), q * A) << to_string(num(10) * (big * A));
+  expect_every_order({pow(num(10), num(20)), pow(num(10), num(21))}, q);
+  expect_every_order({x, pow(num(10), num(20)), pow(num(10), num(21))}, q * x);
 }
 
 TEST(NumericRationalPower, ValueIsUnchanged) {

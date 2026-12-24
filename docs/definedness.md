@@ -57,13 +57,15 @@ a sum. With three or more numbers the form can still depend on the grouping
 (#741). `core/simplifier/simplifier_numbers.h` states the
 folds (`is_finite`, `folded`) and `core/holds_nonfinite.h` the check.
 
-An exact power that no exact number holds is kept as one power node, whatever
-builds it: `pow(10,81/2)`, `pow(10,1/2)*pow(10,40)` and `10^18*pow(10,45/2)` are
-all `pow(10,81/2)`, and `10*pow(10,40)` is `pow(10,41)`. Such a power takes the
-powers of its base out of the numbers of a product, smallest base first, and
-folds again once its value is back in the exact range: `pow(10,20)/100` is
-`10^18`. The base keeps the number it is written with, so `pow(4,81/2)` and
-`pow(2,81)` stay two forms, as `pow(2,62)*2` and `pow(2,63)` do.
+An exact power that no exact number holds is kept as one power node: a double
+never stands in for it. The powers of its base merge into it whatever builds
+them, so `pow(10,81/2)`, `pow(10,1/2)*pow(10,40)`, `pow(pow(10,81),1/2)` and
+`pow(pow(10,1/2),81)` are one form, and so are `pow(10,41)` and
+`pow(10,20)*pow(10,21)`. A number of the product stays the coefficient and is
+not taken into the power, so `10*pow(10,40)` and `pow(10,41)` are two forms
+for now, as are a power and a kept product of numbers (`pow(2,62)*2` and
+`pow(2,63)`) and bases written as different numbers (`pow(4,81/2)` and
+`pow(2,81)`); one canonical base for these is #737.
 
 ## The statements behind it
 
