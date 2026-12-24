@@ -6,6 +6,7 @@
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/scalar_number.h>
 #include <numsim_cas/core/simplifier/rule_facts.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <optional>
 #include <ranges>
 #include <variant>
@@ -161,7 +162,8 @@ template <typename Traits> struct integer_exponent_fold {
   static std::optional<typename Traits::expr_holder_t>
   apply(scalar_number const &base, scalar_number const &exponent) {
     if (auto const value = pow(base, exponent))
-      return Traits::make_constant(*value);
+      if (auto const v = folded(*value, base, exponent))
+        return Traits::make_constant(*v);
     return std::nullopt;
   }
 };

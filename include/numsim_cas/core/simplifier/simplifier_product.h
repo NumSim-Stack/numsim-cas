@@ -231,9 +231,9 @@ public:
 
   void absorb(expr_holder_t const &e) {
     if (auto const v = Traits::try_numeric(e)) {
-      m_number = m_number * *v;
+      absorb_number(*v);
     } else if (is_same<negative_type>(e)) {
-      m_number = -m_number;
+      absorb_number(scalar_number{-1});
       absorb(e.template get<negative_type>().expr());
     } else if (is_same<mul_type>(e)) {
       absorb_product(e.template get<mul_type>());
@@ -289,10 +289,13 @@ public:
 
   // Zero, a number, a single factor or a product; the sign stays outside.
   [[nodiscard]] expr_holder_t rebuild() {
+    settle_numbers();
     normalize_signs();
     if (m_factors.empty())
       return Traits::make_constant(m_number);
-    if (m_number == scalar_number{0})
+    if (m_number == scalar_number{0} &&
+        std::ranges::none_of(m_factors | std::views::values,
+                             [](auto const &f) { return holds_nonfinite(f); }))
       return Traits::zero();
     return signed_product<Traits>(m_number, std::move(m_factors));
   }
@@ -307,18 +310,76 @@ private:
   void absorb_product(mul_type const &mul) {
     if (mul.coeff().is_valid())
       absorb(mul.coeff());
-    if (m_factors.empty()) {
+    auto const numeric = [](auto const &f) {
+      return Traits::try_numeric(f).has_value();
+    };
+    if (m_factors.empty() &&
+        std::ranges::none_of(mul.symbol_map() | std::views::values, numeric)) {
       m_factors = mul.symbol_map();
       return;
     }
     for (auto const &f : mul.symbol_map() | std::views::values)
-      absorb_factor(f);
+      absorb(f);
+  }
+
+  // Numbers fold as they come; once one does not fold, all of them fold
+  // again in term order when the product is rebuilt, so the kept form does
+  // not depend on the order of the operands.
+  void absorb_number(scalar_number const &v) {
+    if (m_settling) {
+      keep_number(v);
+      return;
+    }
+    m_numbers.push_back(v);
+    if (m_refused)
+      return;
+    if (auto const n = folded(m_number * v, m_number, v))
+      m_number = *n;
+    else
+      m_refused = true;
+  }
+
+  void settle_numbers() {
+    if (!m_refused)
+      return;
+    auto numbers = std::exchange(m_numbers, {});
+    std::sort(numbers.begin(), numbers.end(), [](auto const &a, auto const &b) {
+      return Traits::make_constant(a) < Traits::make_constant(b);
+    });
+    m_number = scalar_number{1};
+    m_refused = false;
+    m_settling = true;
+    for (auto const &v : numbers)
+      keep_number(v);
+    m_settling = false;
+  }
+
+  // v folded into the number, or a factor of its own with its sign outside.
+  void keep_number(scalar_number v) {
+    if (numeric_less(v, scalar_number{0}) &&
+        !folded(m_number * v, m_number, v)) {
+      m_number = -m_number;
+      v = -v;
+    }
+    if (auto const n = folded(m_number * v, m_number, v)) {
+      m_number = *n;
+      return;
+    }
+    auto const f = Traits::make_constant(v);
+    if (!m_factors.contains(f))
+      m_factors.emplace(f, f);
+    else
+      merge_same_base(f);
   }
 
   void absorb_factor(expr_holder_t const &f) {
     if (auto const v = numeric_power(f)) {
-      m_number = m_number * *v;
-      return;
+      if (auto const n = folded(m_number * *v, m_number, *v); n && !m_refused) {
+        m_number = *n;
+        if (!m_settling)
+          m_numbers.push_back(*v);
+        return;
+      }
     }
     if (auto merged = merge_exp(f))
       absorb(*merged);
@@ -430,7 +491,8 @@ private:
     auto const e = Traits::try_numeric(p.expr_rhs());
     if (!b || !e)
       return std::nullopt;
-    return pow(*b, *e);
+    auto const v = pow(*b, *e);
+    return v ? folded(*v, *b, *e) : std::nullopt;
   }
 
   static bool is_exp(expr_holder_t const &f) {
@@ -476,6 +538,9 @@ private:
   }
 
   scalar_number m_number{1};
+  std::vector<scalar_number> m_numbers;
+  bool m_refused = false;
+  bool m_settling = false;
   factor_map m_factors;
 };
 

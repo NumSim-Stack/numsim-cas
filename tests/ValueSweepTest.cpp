@@ -297,27 +297,33 @@ bool same_print_with_a_double(failure const &f) {
   return forms && forms->first == forms->second && has_double_leaf(f);
 }
 
-// A folded constant that is not a number, which equals nothing, not even
-// itself. Seen on further seeds only.
-bool non_finite_constant(failure const &f) {
-  return has(f.detail, "nan") || has(f.detail, "inf");
-}
-
 bool zero_base_or_divisor(failure const &f) {
   return has(f.detail, "pow(0,") || has(f.detail, "/0") || has(f.detail, "(0*");
+}
+
+// A zero kept next to a power that is not real, whose numbers then stay in
+// more than one form (#741).
+bool kept_zero(failure const &f) {
+  // A zero leaf in the recipe, or one that folded out of it and is printed.
+  static const std::regex leaf{R"([(, ]0(\.0)?[,)])"};
+  static const std::regex printed{R"(0\*|0/|/0|0\{|pow\(0,)"};
+  static const std::regex not_real{R"(pow\(-\d[\d./]*,(pow\(|-?\d*[./]\d+))"};
+  return std::regex_search(f.detail, not_real) &&
+         (std::regex_search(f.detail, printed) ||
+          std::regex_search(f.recipe.to_string(), leaf));
 }
 
 // Budgets of the bracketing classes. Absent: the class is not known in the
 // domain; 0: it shows on further seeds only.
 struct grouping_budgets {
-  std::optional<long> scaled_power{}, number_kind{}, negated_sum{},
+  std::optional<long> scaled_power{}, number_kind{}, negated_sum{}, kept_zero{},
       sum_and_copy{}, sign_factors{}, one_base{}, zero_coefficient{};
 };
 
 // Budgets of the round trip, by print or by ==.
 struct round_trip_budgets {
   long no_tensor_parse = 0, zero = 0, nested_power = 0, zero_base = 0,
-       negated_sum = 0, same_print = 0, rest = 0;
+       negated_sum = 0, kept_zero = 0, same_print = 0, rest = 0;
 };
 
 struct form_budgets {
@@ -328,42 +334,50 @@ struct form_budgets {
 
 // Measured counts on the fixed seed.
 std::array<form_budgets, 3> form_table() {
-  return {
-      {{.domain = sorts::scalar,
-        .grouping = {.number_kind = 28, .negated_sum = 2, .sign_factors = 0},
-        .print = {.nested_power = 50,
-                  .zero_base = 132,
-                  .negated_sum = 16,
-                  .rest = 1},
-        .equal = {.nested_power = 50,
-                  .zero_base = 134,
-                  .negated_sum = 16,
-                  .same_print = 4,
-                  .rest = 1}},
-       {.domain = sorts::t2s,
-        .grouping = {.number_kind = 1, .negated_sum = 0, .zero_coefficient = 0},
-        .print = {.zero = 162,
-                  .nested_power = 2,
-                  .zero_base = 10,
-                  .negated_sum = 2,
-                  .rest = 16},
-        .equal = {.zero = 162,
-                  .nested_power = 2,
-                  .zero_base = 10,
-                  .negated_sum = 2,
-                  .same_print = 5,
-                  .rest = 29}},
-       {.domain = sorts::tensor,
-        .grouping = {.scaled_power = 3,
-                     .number_kind = 3,
-                     .negated_sum = 0,
-                     .sum_and_copy = 0,
-                     .one_base = 0},
-        .print = {.no_tensor_parse = 1627, .zero = 407, .zero_base = 3},
-        .equal = {.no_tensor_parse = 1627,
-                  .zero = 407,
-                  .zero_base = 3,
-                  .same_print = 3}}}};
+  return {{{.domain = sorts::scalar,
+            .grouping = {.number_kind = 27,
+                         .negated_sum = 2,
+                         .kept_zero = 8,
+                         .sign_factors = 0},
+            .print = {.nested_power = 50,
+                      .zero_base = 127,
+                      .negated_sum = 16,
+                      .kept_zero = 4,
+                      .rest = 1},
+            .equal = {.nested_power = 50,
+                      .zero_base = 129,
+                      .negated_sum = 16,
+                      .kept_zero = 4,
+                      .same_print = 3,
+                      .rest = 1}},
+           {.domain = sorts::t2s,
+            .grouping = {.number_kind = 1,
+                         .negated_sum = 0,
+                         .kept_zero = 1,
+                         .zero_coefficient = 0},
+            .print = {.zero = 160,
+                      .nested_power = 2,
+                      .zero_base = 10,
+                      .negated_sum = 2,
+                      .rest = 16},
+            .equal = {.zero = 160,
+                      .nested_power = 2,
+                      .zero_base = 10,
+                      .negated_sum = 2,
+                      .same_print = 5,
+                      .rest = 29}},
+           {.domain = sorts::tensor,
+            .grouping = {.scaled_power = 3,
+                         .number_kind = 3,
+                         .negated_sum = 0,
+                         .kept_zero = 0,
+                         .sum_and_copy = 0,
+                         .one_base = 0},
+            .print = {.no_tensor_parse = 1628, .zero = 406, .zero_base = 3},
+            .equal = {.no_tensor_parse = 1628,
+                      .zero = 406,
+                      .zero_base = 3,
+                      .same_print = 3}}}};
 }
 
 void add_grouping_gaps(budget_table &t, std::string const &domain,
@@ -374,8 +388,8 @@ void add_grouping_gaps(budget_table &t, std::string const &domain,
       t.allow(domain, "grouping_independent",
               {issue, std::move(pattern), *count});
   };
-  allow("#563", non_finite_constant, 0);
   allow("#701", negated_sum, n.negated_sum);
+  allow("#741", kept_zero, n.kept_zero);
   allow("#731", scaled_power, n.scaled_power);
   allow("#663", number_kind, n.number_kind);
   allow("#709", sum_and_copy_apart, n.sum_and_copy);
@@ -398,6 +412,7 @@ void add_round_trip_gaps(budget_table &t, std::string const &domain,
   allow("#647", nested_power, n.nested_power);
   allow("#661", zero_base_or_divisor, n.zero_base);
   allow("#701", negated_sum, n.negated_sum);
+  allow("#741", kept_zero, n.kept_zero);
   allow("#554, same print", same_print_with_a_double, n.same_print);
   allow("#554", any, n.rest);
 }
@@ -406,7 +421,6 @@ void add_round_trip_gaps(budget_table &t, std::string const &domain,
 // from its print. Operand order has none.
 void add_form_gaps(budget_table &t) {
   for (auto const &c : form_table()) {
-    t.allow(c.domain, "order_independent", {"#563", non_finite_constant, 0});
     add_grouping_gaps(t, c.domain, c.grouping);
     add_round_trip_gaps(t, c.domain, "reconstruction_is_fixed_point (print)",
                         c.print);
@@ -419,9 +433,9 @@ void add_form_gaps(budget_table &t) {
 budget_table const &budgets() {
   static const budget_table table = [] {
     budget_table t;
-    allow_widening(t, sorts::scalar, {43, 366, 623, 0});
-    allow_widening(t, sorts::t2s, {1, 16, 14, 0});
-    allow_widening(t, sorts::tensor, {1, 2, 18, 0});
+    allow_widening(t, sorts::scalar, {43, 366, 595, 0});
+    allow_widening(t, sorts::t2s, {1, 16, 12, 0});
+    allow_widening(t, sorts::tensor, {1, 2, 17, 0});
     add_form_gaps(t);
     return t;
   }();
