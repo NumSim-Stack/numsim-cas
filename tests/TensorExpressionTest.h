@@ -188,10 +188,10 @@ TYPED_TEST(TensorExpressionTest, TensorSubtractionAndNegationPrint) {
   EXPECT_PRINT(-X, "-X");
   EXPECT_PRINT(X - X, "0{2}");
   EXPECT_PRINT(-X - X, "-2*X");
-  EXPECT_PRINT(X - X - Y - Z, "-(Y+Z)");
-  EXPECT_PRINT(-X - X - Y - Z, "-(2*X+Y+Z)");
-  EXPECT_PRINT(-X - Y - Z - Y, "-(X+2*Y+Z)");
-  EXPECT_PRINT(-X - Y - Z - Z, "-(X+Y+2*Z)");
+  EXPECT_PRINT(X - X - Y - Z, "-Y-Z");
+  EXPECT_PRINT(-X - X - Y - Z, "-2*X-Y-Z");
+  EXPECT_PRINT(-X - Y - Z - Y, "-X-2*Y-Z");
+  EXPECT_PRINT(-X - Y - Z - Z, "-X-Y-2*Z");
 }
 
 // -----------------------------------------------------------------------------
@@ -300,7 +300,7 @@ TYPED_TEST(TensorExpressionTest, TensorNegationCombinations) {
 
   EXPECT_PRINT(X + (-X), "0{2}");
   EXPECT_PRINT((-X) + (-X), "-2*X");
-  EXPECT_PRINT(-(X + Y), "-(X+Y)");
+  EXPECT_PRINT(-(X + Y), "-X-Y");
 }
 
 // -----------------------------------------------------------------------------
@@ -362,9 +362,9 @@ TYPED_TEST(TensorExpressionTest, AddTwoNegatives) {
   auto &Y = this->Y;
   auto &Z = this->Z;
 
-  EXPECT_PRINT((-X) + (-Y), "-(X+Y)");
+  EXPECT_PRINT((-X) + (-Y), "-X-Y");
   EXPECT_PRINT((-X) + (-X), "-2*X");
-  EXPECT_PRINT((-Y) + (-Z), "-(Y+Z)");
+  EXPECT_PRINT((-Y) + (-Z), "-Y-Z");
 }
 
 // symbol_add: same symbol → 2*X

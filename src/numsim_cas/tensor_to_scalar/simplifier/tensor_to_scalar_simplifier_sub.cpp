@@ -163,7 +163,7 @@ subtract(expression_holder<tensor_to_scalar_expression> lhs,
     return std::move(*folded);
   auto &_lhs{lhs.template get<tensor_to_scalar_visitable_t>()};
   sub_base visitor(std::move(lhs), std::move(rhs));
-  return detail::sign_exit<traits>(sum_normal_form(_lhs.accept(visitor)));
+  return sum_normal_form(_lhs.accept(visitor));
 }
 
 } // namespace simplifier

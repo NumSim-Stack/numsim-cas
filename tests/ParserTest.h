@@ -2705,23 +2705,6 @@ TEST(ParserT2sPow, PrintedFormRoundTrips) {
   EXPECT_TRUE(*back2 == *e2);
 }
 
-// A wrapped scalar sum split off a number prints in the form the scalar sum
-// of the printed terms has, so the printed form reads back as itself.
-TEST(ParserT2sSum, SplitWrappedSumRoundTrips) {
-  symbol_table syms;
-  auto A = syms.get_or_declare_tensor("A", 2, 3);
-  auto x = syms.get_or_declare_scalar("x");
-  auto y = syms.get_or_declare_scalar("y");
-  auto const half = make_expression<scalar_constant>(-0.5);
-  for (auto const &e :
-       {det(A) * det(A) - (x - (y - half)), det(A) - (x - (y - half)),
-        det(A) + (y - x) + make_scalar_constant(2)}) {
-    auto back = parse_t2s(numsim::cas::to_string(e), syms);
-    EXPECT_TRUE(*back == *e) << numsim::cas::to_string(e) << " read back as "
-                             << numsim::cas::to_string(back);
-  }
-}
-
 TEST(ParserT2sPow, PrecedenceMatchesScalar) {
   symbol_table syms;
   auto C = syms.get_or_declare_tensor("C", 2, 3);

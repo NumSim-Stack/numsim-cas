@@ -239,11 +239,11 @@ TEST_F(ScalarFixture, PRINT_NegationAndParens) {
   EXPECT_PRINT(-x, "-x");
   EXPECT_PRINT(x - x, "0");
   EXPECT_PRINT(-x - x, "-2*x");
-  EXPECT_PRINT(x - x - y - z, "-(y+z)");
-  EXPECT_PRINT(-x - x - y - z, "-(2*x+y+z)");
-  EXPECT_PRINT(-x - y - z - y, "-(x+2*y+z)");
-  EXPECT_PRINT(-x - y - z - z, "-(x+y+2*z)");
-  EXPECT_PRINT(-(x + y), "-(x+y)");
+  EXPECT_PRINT(x - x - y - z, "-y-z");
+  EXPECT_PRINT(-x - x - y - z, "-2*x-y-z");
+  EXPECT_PRINT(-x - y - z - y, "-x-2*y-z");
+  EXPECT_PRINT(-x - y - z - z, "-x-y-2*z");
+  EXPECT_PRINT(-(x + y), "-x-y");
   EXPECT_PRINT(-(-x), "x");
   EXPECT_PRINT(x + (-x), "0");
 }
@@ -362,7 +362,7 @@ TEST_F(ScalarFixture, PRINT_Division_NoCancel) {
   EXPECT_PRINT(pow(x, x) / x, "pow(x,x)/x");
   EXPECT_PRINT(pow(x, x) * (2 / x), "2*pow(x,x)/x");
   EXPECT_PRINT(x * pow(x, x) * (2 / x), "2*pow(x,1+x)/x");
-  EXPECT_PRINT(pow(nz, nz) / nz, "pow(nz,-(1-nz))");
+  EXPECT_PRINT(pow(nz, nz) / nz, "pow(nz,-1+nz)");
   EXPECT_PRINT(nz * pow(nz, nz) * (2 / nz), "2*pow(nz,nz)");
   EXPECT_PRINT(pow(x, _1) * (x * y * z), "pow(x,2)*y*z");
   EXPECT_PRINT(pow(x, _1 + x) / x, "pow(x,1+x)/x");

@@ -92,11 +92,8 @@ public:
     m_result = acc ? *acc : constant(1.0);
   }
 
-  // A negated sum has the value of its flat form, as in scalar_evaluator.
   void operator()(scalar_negative const &v) override {
     unary(op::neg, v.expr());
-    if (is_same<scalar_add>(v.expr()))
-      m_result = emit(op::add, constant(0.0), m_result);
   }
   void operator()(scalar_named_expression const &v) override {
     m_result = slot(v.expr());

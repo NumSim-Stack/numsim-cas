@@ -89,10 +89,9 @@ projector_function(Expr &&expr) {
     auto const &sm = expr.template get<tensor_scalar_mul>();
     return sm.expr_lhs() * projector_function<Projection>(sm.expr_rhs());
   }
-  if (is_same<tensor_negative>(expr)) {
-    auto const &neg = expr.template get<tensor_negative>();
-    return -projector_function<Projection>(neg.expr());
-  }
+  if (auto const arg =
+          detail::unsigned_operand<domain_traits<tensor_expression>>(expr))
+    return -projector_function<Projection>(*arg);
   if (is_same<tensor_zero>(expr))
     return zero(expr.get().dim());
   auto d = expr.get().dim();
@@ -501,6 +500,9 @@ template <tensor_expr_holder Expr>
     }
     return -inv(inner);
   }
+  if (auto const flipped =
+          detail::flipped_sum<domain_traits<tensor_expression>>(expr))
+    return -inv(*flipped);
   if (is_same<tensor_scalar_mul>(expr)) {
     auto const &sm = expr.template get<tensor_scalar_mul>();
     return inv(sm.expr_rhs()) / sm.expr_lhs();

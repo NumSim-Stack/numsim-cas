@@ -77,7 +77,7 @@ template <typename Inner> struct sum_number {
     if (holds(rest)) {
       rest = make_expression<add_type>(sum);
       rest.template get<add_type>().set_coeff({});
-      rest = sign_exit<Inner>(finalize_add<Inner>(std::move(rest)));
+      rest = finalize_add<Inner>(std::move(rest));
       if (negated)
         rest = -rest;
     }

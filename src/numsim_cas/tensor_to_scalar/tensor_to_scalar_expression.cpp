@@ -48,10 +48,8 @@ tag_invoke(detail::neg_fn, std::type_identity<tensor_to_scalar_expression>,
 
   // #260 — capture operand sign before building the node, then flip it.
   const auto operand_tags = positivity::read(e);
-  // -S is -(S) for a sum S in normal form; a sum whose sign the rule pulls
-  // out is flipped term by term instead, so the result is in normal form
-  auto result = is_same<tensor_to_scalar_add>(e) &&
-                        detail::pulls_sign_out(e.get<tensor_to_scalar_add>())
+  // a sum is stored flat: -S flips each term
+  auto result = is_same<tensor_to_scalar_add>(e)
                     ? detail::negate_terms(e.get<tensor_to_scalar_add>())
                     : make_expression<tensor_to_scalar_negative>(e);
   positivity::propagate_neg(operand_tags, result);

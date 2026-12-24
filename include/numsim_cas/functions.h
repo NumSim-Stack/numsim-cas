@@ -52,10 +52,11 @@ negated_core(typename Traits::expr_holder_t const &t) {
   }
 }
 
-/// The sign rule of a sum, which picks one of S and -S: the sign is pulled
-/// out, giving -(sum of the flipped terms), iff the negated terms outnumber
-/// the positive ones; on a tie the leading term in sign-blind term order
-/// decides. A numeric coefficient counts as a term and leads.
+/// Whether the sign of a sum is taken out where a sign matters, as for the
+/// argument of an odd or even function: S is read as -(sum of the flipped
+/// terms) iff its negated terms outnumber the positive ones; on a tie the
+/// leading term in sign-blind term order decides. A numeric coefficient
+/// counts as a term and leads. Sums are stored flat; this only reads them.
 template <typename Derived>
 [[nodiscard]] bool pulls_sign_out(n_ary_tree<Derived> const &sum) {
   using expr_t = typename Derived::expr_t;
@@ -69,29 +70,21 @@ template <typename Derived>
       balance += *coeff_negated ? 1 : -1;
     }
   }
-  // a domain with more negated forms than its negation node counts them
-  std::ptrdiff_t negated{0};
-  if constexpr (requires(holder_t const &t) { traits::negated_core(t); }) {
-    for (auto const &t : sum.symbol_map() | std::views::values)
-      negated += negated_core<traits>(t) ? 1 : 0;
-  } else {
-    negated = static_cast<std::ptrdiff_t>(sum.negated_terms());
-  }
-  balance += 2 * negated - static_cast<std::ptrdiff_t>(sum.size());
-  if (balance != 0)
-    return balance > 0;
-  if (coeff_negated)
-    return *coeff_negated;
-  // the term order runs only on a tie, with one key per term
+  // the cores wait for a tie, where each gets one key of the term order
   std::vector<holder_t> unsigned_terms;
   std::vector<bool> negated_terms;
   unsigned_terms.reserve(sum.size());
   negated_terms.reserve(sum.size());
   for (auto const &t : sum.symbol_map() | std::views::values) {
     auto core = negated_core<traits>(t);
+    balance += core ? 1 : -1;
     negated_terms.push_back(core.has_value());
     unsigned_terms.push_back(core ? std::move(*core) : t);
   }
+  if (balance != 0)
+    return balance > 0;
+  if (coeff_negated)
+    return *coeff_negated;
   if (unsigned_terms.empty())
     return false;
   return negated_terms[first_in_structural_order(unsigned_terms)];
@@ -131,33 +124,26 @@ negate_terms(Tree const &sum) {
   return flipped;
 }
 
-/// `sum` (held by `expr`) under the sign rule: itself, or -(flipped terms).
-template <typename Tree>
-[[nodiscard]] expression_holder<typename Tree::expr_t>
-sign_normal(expression_holder<typename Tree::expr_t> expr) {
-  using negative_t =
-      typename domain_traits<typename Tree::expr_t>::negative_type;
-  auto const &sum{expr.template get<Tree>()};
-  if (!pulls_sign_out(sum))
-    return expr;
-  return make_expression<negative_t>(negate_terms(sum));
+/// -S for a sum S for which pulls_sign_out holds, else nothing.
+template <typename Traits>
+[[nodiscard]] std::optional<typename Traits::expr_holder_t>
+flipped_sum(typename Traits::expr_holder_t const &e) {
+  using add_t = typename Traits::add_type;
+  if (is_same<add_t>(e) && pulls_sign_out(e.template get<add_t>()))
+    return negate_terms(e.template get<add_t>());
+  return std::nullopt;
 }
 
-/// A result of + or - under the sign rule: a sum or a negated sum gets the
-/// form sign_normal gives, so S and -S have one spelling each.
+/// The operand `e` without its sign, if the sign is taken out: u for -u, and
+/// -S for a sum S for which pulls_sign_out holds. An odd or even function, or
+/// a product, takes it out, so f(S) and f(-S) get one form.
 template <typename Traits>
-[[nodiscard]] typename Traits::expr_holder_t
-sign_exit(typename Traits::expr_holder_t expr) {
-  using add_t = typename Traits::add_type;
+[[nodiscard]] std::optional<typename Traits::expr_holder_t>
+unsigned_operand(typename Traits::expr_holder_t const &e) {
   using negative_t = typename Traits::negative_type;
-  if (is_same<add_t>(expr))
-    return sign_normal<add_t>(std::move(expr));
-  if (is_same<negative_t>(expr)) {
-    auto const &inner{expr.template get<negative_t>().expr()};
-    if (is_same<add_t>(inner) && pulls_sign_out(inner.template get<add_t>()))
-      return negate_terms(inner.template get<add_t>());
-  }
-  return expr;
+  if (is_same<negative_t>(e))
+    return e.template get<negative_t>().expr();
+  return flipped_sum<Traits>(e);
 }
 
 } // namespace detail

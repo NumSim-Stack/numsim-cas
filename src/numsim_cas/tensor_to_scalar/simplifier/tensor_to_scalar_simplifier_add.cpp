@@ -285,7 +285,7 @@ holder_t add(holder_t lhs, holder_t rhs) {
     return std::move(*folded);
   auto &_lhs{lhs.template get<tensor_to_scalar_visitable_t>()};
   add_base visitor(std::move(lhs), std::move(rhs));
-  return detail::sign_exit<t2s_traits>(sum_normal_form(_lhs.accept(visitor)));
+  return sum_normal_form(_lhs.accept(visitor));
 }
 
 } // namespace simplifier

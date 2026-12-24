@@ -682,7 +682,7 @@ TEST(OrderIndependence, TensorNegatedSums) {
   ck.check(
       {"2 a neg *", "-2 a *", "a 2 * neg", "a neg 2 *"},
       [](double a, double) { return -2 * a; }, false);
-  ck.expect_within("tensor negated sums", 0, 17);
+  ck.expect_within("tensor negated sums", 0, 2);
 }
 
 // An operator that moves a sign out sees a and -a as opposites: f(a) + f(-a)

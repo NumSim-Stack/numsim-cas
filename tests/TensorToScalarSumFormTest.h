@@ -56,7 +56,7 @@ TEST(TensorToScalarSumForm, WrappedScalarsAreOneTerm) {
   EXPECT_EQ((w(c(7)) - X) + w(c(3)), w(c(10) - s) + (t + d));
   EXPECT_EQ(to_string((w(c(7)) - X) + w(c(3))),
             to_string(w(c(10) - s) + (t + d)));
-  EXPECT_EQ(to_string(X - w(s)), "-(tr(A)+det(A))");
+  EXPECT_EQ(to_string(X - w(s)), "-tr(A)-det(A)");
   EXPECT_EQ(w(s) + (-(t + d)), X);
   EXPECT_EQ((s + t) + (y + d), (s + y) + t + d);
   EXPECT_EQ((s + t) - (y + d), (s - y) + t - d);
@@ -145,12 +145,12 @@ TEST(TensorToScalarSumForm, LeftOperandCollectsInTheSubtractedSum) {
   auto const d = det(A);
   EXPECT_EQ(t - (t + c(-1)), domain_traits<tensor_to_scalar_expression>::one());
   EXPECT_EQ(to_string(t - (c(-3) + t)), "3");
-  EXPECT_EQ(to_string(t - (c(2) + t + d)), "-(2+det(A))");
+  EXPECT_EQ(to_string(t - (c(2) + t + d)), "-2-det(A)");
   EXPECT_EQ(t - (d + t), -d);
   for (auto const &q : {x, sin(x)}) {
     EXPECT_EQ(q - (q + c(-1)), get_scalar_one());
     EXPECT_EQ(to_string(q - (c(-3) + q)), "3");
-    EXPECT_EQ(to_string(q - (c(2) + q + y)), "-(2+y)");
+    EXPECT_EQ(to_string(q - (c(2) + q + y)), "-2-y");
     EXPECT_EQ(q - (y + q), -y);
   }
 }

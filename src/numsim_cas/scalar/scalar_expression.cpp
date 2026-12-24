@@ -25,9 +25,8 @@ tag_invoke(detail::neg_fn, std::type_identity<scalar_expression>,
     return e.get<scalar_negative>().expr();
   }
 
-  // -S is -(S) for a sum S in normal form; a sum whose sign the rule pulls
-  // out is flipped term by term instead, so the result is in normal form
-  if (is_same<scalar_add>(e) && detail::pulls_sign_out(e.get<scalar_add>()))
+  // a sum is stored flat: -S flips each term
+  if (is_same<scalar_add>(e))
     return detail::negate_terms(e.get<scalar_add>());
 
   // #310 — sign is inferred lazily on query, not propagated here.

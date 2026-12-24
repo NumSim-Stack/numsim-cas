@@ -95,11 +95,11 @@ TEST(NegatedSum, ScalarLikeTermOfTheSumStillMerges) {
   EXPECT_EQ(c(2) * (x + y) - (x + y), x + y);
 }
 
-// A negated sum on its own, or a negated sum minus something, keeps its form.
-TEST(NegatedSum, StandaloneNegationIsUnchanged) {
+// A negated sum on its own, or a negated sum minus something, is flat.
+TEST(NegatedSum, StandaloneNegationIsFlat) {
   auto [x, y, z] = make_scalar_variable("x", "y", "z");
-  EXPECT_TRUE(is_same<scalar_negative>(-(y + z)));
-  EXPECT_TRUE(is_same<scalar_negative>(-x - (y + z)));
+  EXPECT_TRUE(is_same<scalar_add>(-(y + z)));
+  EXPECT_TRUE(is_same<scalar_add>(-x - (y + z)));
   EXPECT_EQ(-x - (y + z), -(x + y + z));
 }
 
@@ -155,30 +155,30 @@ TEST(NegatedSum, TensorConstructionOrders) {
       {{1, A}, {-1, B}, {1, c(2) * A}, {1, C}});
 }
 
-// Pulling the sign out of a sum keeps its space: -(S) is symmetric when S is,
-// so the projections of either sign of S simplify as they do for S itself.
+// Negating a sum keeps its space: -S, stored flat, is symmetric when S is, so
+// the projections of either sign of S simplify as they do for S itself.
 TEST(NegatedSum, TensorPulledSignKeepsSpace) {
   auto [A, B] =
       make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
                            std::tuple{"B", std::size_t{3}, std::size_t{2}});
   using E = expression_holder<tensor_expression>;
   auto const zero = [](E const &e) { return is_same<tensor_zero>(e); };
-  bool pulled{false};
+  bool flat{true};
   for (E const &s : {vol(A) - sym(B), sym(B) - vol(A)}) {
     for (E const &e : {s, E{-s}}) {
-      pulled = pulled || is_same<tensor_negative>(e);
+      flat = flat && !is_same<tensor_negative>(e);
       EXPECT_TRUE(is_symmetric(e)) << e;
       EXPECT_EQ(sym(e), e) << e;
       EXPECT_TRUE(zero(skew(e))) << e;
     }
   }
-  EXPECT_TRUE(pulled);
+  EXPECT_TRUE(flat);
   EXPECT_EQ(sym(vol(A) - sym(B)), vol(A) - sym(B));
 
-  pulled = false;
+  flat = true;
   for (E const &s : {vol(A) - vol(B), vol(B) - vol(A)}) {
     for (E const &e : {s, E{-s}}) {
-      pulled = pulled || is_same<tensor_negative>(e);
+      flat = flat && !is_same<tensor_negative>(e);
       EXPECT_TRUE(is_volumetric(e)) << e;
       EXPECT_EQ(vol(e), e) << e;
       EXPECT_EQ(sym(e), e) << e;
@@ -186,12 +186,12 @@ TEST(NegatedSum, TensorPulledSignKeepsSpace) {
       EXPECT_TRUE(zero(skew(e))) << e;
     }
   }
-  EXPECT_TRUE(pulled);
+  EXPECT_TRUE(flat);
 
-  pulled = false;
+  flat = true;
   for (E const &s : {dev(A) - dev(B), dev(B) - dev(A)}) {
     for (E const &e : {s, E{-s}}) {
-      pulled = pulled || is_same<tensor_negative>(e);
+      flat = flat && !is_same<tensor_negative>(e);
       EXPECT_TRUE(is_deviatoric(e)) << e;
       EXPECT_EQ(dev(e), e) << e;
       EXPECT_EQ(sym(e), e) << e;
@@ -199,30 +199,30 @@ TEST(NegatedSum, TensorPulledSignKeepsSpace) {
       EXPECT_TRUE(zero(skew(e))) << e;
     }
   }
-  EXPECT_TRUE(pulled);
+  EXPECT_TRUE(flat);
 
-  pulled = false;
+  flat = true;
   for (E const &s : {skew(A) - skew(B), skew(B) - skew(A)}) {
     for (E const &e : {s, E{-s}}) {
-      pulled = pulled || is_same<tensor_negative>(e);
+      flat = flat && !is_same<tensor_negative>(e);
       EXPECT_TRUE(is_skew(e)) << e;
       EXPECT_EQ(skew(e), e) << e;
       EXPECT_TRUE(zero(sym(e))) << e;
     }
   }
-  EXPECT_TRUE(pulled);
+  EXPECT_TRUE(flat);
 
   // trans(A) - A is skew by its annotation, not by the spaces of its terms
-  pulled = false;
+  flat = true;
   for (E const &s : {trans(A) - A, A - trans(A)}) {
     for (E const &e : {s, E{-s}}) {
-      pulled = pulled || is_same<tensor_negative>(e);
+      flat = flat && !is_same<tensor_negative>(e);
       EXPECT_TRUE(is_skew(e)) << e;
       EXPECT_EQ(skew(e), e) << e;
       EXPECT_TRUE(zero(sym(e))) << e;
     }
   }
-  EXPECT_TRUE(pulled);
+  EXPECT_TRUE(flat);
 }
 
 TEST(NegatedSum, TensorToScalarSubtractedSumIsDistributed) {
@@ -300,59 +300,6 @@ TEST(NegatedSum, ScalarSignOutOfOperators) {
   }
 }
 
-// A sum keeps the number of its negated terms as terms are added, erased and
-// replaced; the sign rule reads it instead of walking the terms.
-TEST(NegatedSum, CountOfNegatedTermsFollowsEdits) {
-  auto [x, y, z, u] = make_scalar_variable("x", "y", "z", "u");
-  auto const walk = [](scalar_add const &sum) {
-    return static_cast<std::size_t>(std::ranges::count_if(
-        sum.symbol_map() | std::views::values,
-        [](auto const &t) { return is_same<scalar_negative>(t); }));
-  };
-  auto e = x - y - z + u;
-  ASSERT_TRUE(is_same<scalar_add>(e));
-  auto copy = make_expression<scalar_add>(std::as_const(e).get<scalar_add>());
-  auto &sum = copy.get<scalar_add>();
-  EXPECT_EQ(sum.negated_terms(), 2u);
-  sum.erase_term(-y);
-  EXPECT_EQ(sum.negated_terms(), walk(sum));
-  sum.push_back(-x * y);
-  EXPECT_EQ(sum.negated_terms(), walk(sum));
-  sum.set_terms(e.get<scalar_add>().symbol_map());
-  EXPECT_EQ(sum.negated_terms(), 2u);
-  sum.erase_term(sum.symbol_map().begin());
-  EXPECT_EQ(sum.negated_terms(), walk(sum));
-  sum.clear_terms();
-  EXPECT_EQ(sum.negated_terms(), 0u);
-  EXPECT_EQ(e.get<scalar_add>().negated_terms(), 2u);
-
-  // merges: -y meets -(3*y) and stays negated; -(2*x) meets 3*x and flips
-  auto const two = make_scalar_constant(2);
-  auto const three = make_scalar_constant(3);
-  sum.push_back(-(two * x));
-  sum.push_back(-y);
-  sum.merge_or_insert(-(three * y));
-  EXPECT_EQ(sum.negated_terms(), 2u);
-  EXPECT_EQ(sum.negated_terms(), walk(sum));
-  detail::insert_signed<domain_traits<scalar_expression>>(sum, three * x);
-  EXPECT_EQ(sum.negated_terms(), 1u);
-  EXPECT_EQ(sum.negated_terms(), walk(sum));
-  sum.emplace_term(-z, -z);
-  EXPECT_EQ(sum.negated_terms(), 2u);
-  sum.emplace_term(-z, -z); // already there: nothing is inserted
-  EXPECT_EQ(sum.negated_terms(), 2u);
-
-  // a move from a tree that is no operand takes its children and its count
-  scalar_add local;
-  local.push_back(x);
-  local.push_back(-y);
-  local.push_back(-z);
-  scalar_add moved{std::move(local)};
-  EXPECT_EQ(moved.negated_terms(), 2u);
-  EXPECT_EQ(moved.negated_terms(), walk(moved));
-  EXPECT_EQ(local.negated_terms(), 0u); // NOLINT(bugprone-use-after-move)
-}
-
 // The tie-break of the sign rule reads each node of a shared subexpression
 // once: the terms of e*y*2 - e*z*3 share e, whose tree doubles at every step.
 // Counted, not timed: K=14 fails fast where an unshared walk would read about
@@ -362,13 +309,47 @@ TEST(NegatedSum, TieOverSharedSubexpressionsIsLinear) {
   auto const two = make_scalar_constant(2);
   auto const three = make_scalar_constant(3);
   for (std::size_t const K : {std::size_t{14}, std::size_t{40}}) {
-    auto const before = detail::structural_degree_visits();
     auto e = x + y;
     for (std::size_t k = 0; k < K; ++k)
       e = e * y * two - e * z * three;
+    auto const before = detail::structural_degree_visits();
+    [[maybe_unused]] auto const f = sin(e);
     auto const visits = detail::structural_degree_visits() - before;
     EXPECT_GT(visits, 0u) << "K=" << K;
     ASSERT_LE(visits, 16 * K * K) << visits << " degree reads at K=" << K;
+  }
+}
+
+// Sums are stored flat, so building one never reads the term order, however
+// its signs alternate; the sign of the sum, read for an odd function, costs
+// one key per term.
+TEST(NegatedSum, SignOfAlternatingSumIsLinear) {
+  auto const work = [](auto const &term, auto const &odd, std::size_t n) {
+    auto const before = detail::structural_degree_visits();
+    auto s = term("a", 0);
+    s += -term("b", 0);
+    for (std::size_t i = 1; i < n; ++i) {
+      s += term("a", i);
+      s += -term("b", i);
+    }
+    EXPECT_EQ(detail::structural_degree_visits(), before);
+    [[maybe_unused]] auto const f = odd(s);
+    return detail::structural_degree_visits() - before;
+  };
+  auto const scalar_term = [](char const *p, std::size_t i) {
+    return make_expression<scalar>(p + std::to_string(i));
+  };
+  auto const t2s_term = [](char const *p, std::size_t i) {
+    return trace(make_expression<tensor>(p + std::to_string(i), 3, 2));
+  };
+  auto const odd = [](auto const &s) { return asinh(s); };
+  for (std::size_t const n : {std::size_t{100}, std::size_t{400}}) {
+    auto const scalar_visits = work(scalar_term, odd, n);
+    EXPECT_GT(scalar_visits, 0u);
+    EXPECT_LE(scalar_visits, 4 * n);
+    auto const t2s_visits = work(t2s_term, odd, n);
+    EXPECT_GT(t2s_visits, 0u);
+    EXPECT_LE(t2s_visits, 8 * n);
   }
 }
 

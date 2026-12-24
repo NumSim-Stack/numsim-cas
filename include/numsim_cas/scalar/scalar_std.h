@@ -6,6 +6,7 @@
 #include <type_traits>
 
 #include <numsim_cas/basic_functions.h>
+#include <numsim_cas/functions.h>
 #include <numsim_cas/scalar/scalar_abs.h>
 #include <numsim_cas/scalar/scalar_acos.h>
 #include <numsim_cas/scalar/scalar_acosh.h>
@@ -19,6 +20,7 @@
 #include <numsim_cas/scalar/scalar_constant_recognition.h>
 #include <numsim_cas/scalar/scalar_cos.h>
 #include <numsim_cas/scalar/scalar_cosh.h>
+#include <numsim_cas/scalar/scalar_domain_traits.h>
 #include <numsim_cas/scalar/scalar_eq.h>
 #include <numsim_cas/scalar/scalar_exp.h>
 #include <numsim_cas/scalar/scalar_expression.h>
@@ -459,9 +461,10 @@ template <scalar_expr_holder E> [[nodiscard]] auto sinh(E const &e) {
   using holder = expression_holder<scalar_expression>;
   if (auto r = scalar_rules::try_value_at_zero(e, 0))
     return holder{*r};
-  // sinh(-x) = -sinh(x)
-  if (is_same<scalar_negative>(e))
-    return holder{-sinh(e.template get<scalar_negative>().expr())};
+  // sinh(-x) = -sinh(x), also for a sum whose sign is taken out
+  if (auto const arg =
+          detail::unsigned_operand<domain_traits<scalar_expression>>(e))
+    return holder{-sinh(*arg)};
   return holder{make_expression<scalar_sinh>(e)};
 }
 
@@ -470,9 +473,10 @@ template <scalar_expr_holder E> [[nodiscard]] auto cosh(E const &e) {
   using holder = expression_holder<scalar_expression>;
   if (auto r = scalar_rules::try_value_at_zero(e, 1))
     return holder{*r};
-  // cosh(-x) = cosh(x)
-  if (is_same<scalar_negative>(e))
-    return holder{cosh(e.template get<scalar_negative>().expr())};
+  // cosh(-x) = cosh(x), also for a sum whose sign is taken out
+  if (auto const arg =
+          detail::unsigned_operand<domain_traits<scalar_expression>>(e))
+    return holder{cosh(*arg)};
   return holder{make_expression<scalar_cosh>(e)};
 }
 
@@ -481,9 +485,10 @@ template <scalar_expr_holder E> [[nodiscard]] auto tanh(E const &e) {
   using holder = expression_holder<scalar_expression>;
   if (auto r = scalar_rules::try_value_at_zero(e, 0))
     return holder{*r};
-  // tanh(-x) = -tanh(x)
-  if (is_same<scalar_negative>(e))
-    return holder{-tanh(e.template get<scalar_negative>().expr())};
+  // tanh(-x) = -tanh(x), also for a sum whose sign is taken out
+  if (auto const arg =
+          detail::unsigned_operand<domain_traits<scalar_expression>>(e))
+    return holder{-tanh(*arg)};
   return holder{make_expression<scalar_tanh>(e)};
 }
 

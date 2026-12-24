@@ -83,12 +83,8 @@ public:
 
   // ─── Arithmetic ──────────────────────────────────────────────
 
-  // A negated sum has the value of its flat form: a sum starts at 0, so it is
-  // never -0.0, and -(1-tr(A)) at tr(A) = 1 is +0.0 as -1+tr(A) is.
   void operator()(tensor_to_scalar_negative const &v) override {
     m_result = -apply(v.expr());
-    if (is_same<tensor_to_scalar_add>(v.expr()))
-      m_result = ValueType{0} + m_result;
   }
 
   void operator()(tensor_to_scalar_log const &v) override {

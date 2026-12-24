@@ -108,12 +108,8 @@ public:
     m_result = result;
   }
 
-  // A negated sum has the value of its flat form: a sum starts at 0, so it is
-  // never -0.0, and -(1-x) at x = 1 is +0.0 as -1+x is.
   void operator()(scalar_negative const &visitable) override {
     m_result = -apply(visitable.expr());
-    if (is_same<scalar_add>(visitable.expr()))
-      m_result = ValueType{0} + m_result;
   }
 
   void operator()(scalar_pow const &visitable) override {

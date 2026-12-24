@@ -25,7 +25,7 @@ try_merge_like_terms(expression_holder<tensor_expression> const &a,
                      expression_holder<tensor_expression> const &b);
 
 // A sum built in place, in normal form: no term gives 0, one term gives the
-// term, and the sign rule of sign_normal picks between S and -(flipped S).
+// term, and a sum is stored flat.
 [[nodiscard]] expression_holder<tensor_expression>
 finish_sum(expression_holder<tensor_expression> sum);
 

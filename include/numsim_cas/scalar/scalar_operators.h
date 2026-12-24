@@ -6,7 +6,6 @@
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/core/promote_expr.h>
 #include <numsim_cas/core/simplifier/simplifier_numbers.h>
-#include <numsim_cas/functions.h>
 
 #include <numsim_cas/scalar/scalar_binary_simplify_fwd.h>
 #include <numsim_cas/scalar/scalar_constant.h>
@@ -55,7 +54,7 @@ inline expression_holder<scalar_expression> tag_invoke(add_fn, L &&lhs,
 
   auto &_lhs{lhs.template get<scalar_visitable_t>()};
   simplifier::add_base visitor(std::forward<L>(lhs), std::forward<R>(rhs));
-  return sign_exit<domain_traits<scalar_expression>>(_lhs.accept(visitor));
+  return _lhs.accept(visitor);
 }
 
 template <class L, class R>
@@ -70,7 +69,7 @@ inline expression_holder<scalar_expression> tag_invoke(sub_fn, L &&lhs,
     return *folded;
   auto &_lhs{lhs.template get<scalar_visitable_t>()};
   simplifier::sub_base visitor(std::forward<L>(lhs), std::forward<R>(rhs));
-  return sign_exit<domain_traits<scalar_expression>>(_lhs.accept(visitor));
+  return _lhs.accept(visitor);
 }
 
 template <class L, class R>
