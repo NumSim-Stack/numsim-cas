@@ -1,3 +1,4 @@
+#include "AcoshAtanhTest.h"
 #include "AsinhTest.h"
 #include "CoreBugFixTest.h"
 #include "DefinednessTest.h"
@@ -11,6 +12,7 @@
 #include "NaryAppendTest.h"
 #include "NegatedLikeTermsTest.h"
 #include "NegatedSumTest.h"
+#include "NonFiniteNumberTest.h"
 #include "NumberKindTest.h"
 #include "NumericExponentTest.h"
 #include "NumericRationalPowerTest.h"

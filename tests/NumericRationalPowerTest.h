@@ -375,6 +375,29 @@ TEST(NumericRationalPower, WholePartTooLargeForAnExactNumberIsKept) {
   EXPECT_EQ(p.get<scalar_pow>().expr_rhs(), num(81, 2));
 }
 
+// A power whose value no exact number holds stays one power node, and the
+// powers of its base merge into it in any order.
+TEST(NumericRationalPower, PowerPastTheExactRangeHasOneForm) {
+  using namespace rational_power_test;
+  auto [x] = make_scalar_variable("x");
+  auto const p = pow(num(10), num(81, 2));
+  ASSERT_TRUE(is_same<scalar_pow>(p));
+  EXPECT_EQ(p.get<scalar_pow>().expr_lhs(), num(10));
+  EXPECT_EQ(p.get<scalar_pow>().expr_rhs(), num(81, 2));
+  auto const root = pow(num(10), num(1, 2));
+  expect_every_order({root, pow(num(10), num(40))}, p);
+  expect_every_order({root, pow(num(10), num(20)), pow(num(10), num(20))}, p);
+  expect_every_order({x, root, pow(num(10), num(40))}, p * x);
+  expect_one_form(pow(pow(num(10), num(81)), num(1, 2)), p);
+  expect_one_form(pow(root, num(81)), p);
+  expect_one_form(pow(p, num(2)), pow(num(10), num(81)));
+
+  auto const q = pow(num(10), num(41));
+  ASSERT_TRUE(is_same<scalar_pow>(q));
+  expect_every_order({pow(num(10), num(20)), pow(num(10), num(21))}, q);
+  expect_every_order({x, pow(num(10), num(20)), pow(num(10), num(21))}, q * x);
+}
+
 TEST(NumericRationalPower, ValueIsUnchanged) {
   using namespace rational_power_test;
   EXPECT_NEAR(value_of(pow(num(2), num(5, 2))), std::pow(2.0, 2.5), 1e-12);
