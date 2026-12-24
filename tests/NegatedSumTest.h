@@ -153,6 +153,76 @@ TEST(NegatedSum, TensorConstructionOrders) {
       {{1, A}, {-1, B}, {1, c(2) * A}, {1, C}});
 }
 
+// Pulling the sign out of a sum keeps its space: -(S) is symmetric when S is,
+// so the projections of either sign of S simplify as they do for S itself.
+TEST(NegatedSum, TensorPulledSignKeepsSpace) {
+  auto [A, B] =
+      make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"B", std::size_t{3}, std::size_t{2}});
+  using E = expression_holder<tensor_expression>;
+  auto const zero = [](E const &e) { return is_same<tensor_zero>(e); };
+  bool pulled{false};
+  for (E const &s : {vol(A) - sym(B), sym(B) - vol(A)}) {
+    for (E const &e : {s, E{-s}}) {
+      pulled = pulled || is_same<tensor_negative>(e);
+      EXPECT_TRUE(is_symmetric(e)) << e;
+      EXPECT_EQ(sym(e), e) << e;
+      EXPECT_TRUE(zero(skew(e))) << e;
+    }
+  }
+  EXPECT_TRUE(pulled);
+  EXPECT_EQ(sym(vol(A) - sym(B)), vol(A) - sym(B));
+
+  pulled = false;
+  for (E const &s : {vol(A) - vol(B), vol(B) - vol(A)}) {
+    for (E const &e : {s, E{-s}}) {
+      pulled = pulled || is_same<tensor_negative>(e);
+      EXPECT_TRUE(is_volumetric(e)) << e;
+      EXPECT_EQ(vol(e), e) << e;
+      EXPECT_EQ(sym(e), e) << e;
+      EXPECT_TRUE(zero(dev(e))) << e;
+      EXPECT_TRUE(zero(skew(e))) << e;
+    }
+  }
+  EXPECT_TRUE(pulled);
+
+  pulled = false;
+  for (E const &s : {dev(A) - dev(B), dev(B) - dev(A)}) {
+    for (E const &e : {s, E{-s}}) {
+      pulled = pulled || is_same<tensor_negative>(e);
+      EXPECT_TRUE(is_deviatoric(e)) << e;
+      EXPECT_EQ(dev(e), e) << e;
+      EXPECT_EQ(sym(e), e) << e;
+      EXPECT_TRUE(zero(vol(e))) << e;
+      EXPECT_TRUE(zero(skew(e))) << e;
+    }
+  }
+  EXPECT_TRUE(pulled);
+
+  pulled = false;
+  for (E const &s : {skew(A) - skew(B), skew(B) - skew(A)}) {
+    for (E const &e : {s, E{-s}}) {
+      pulled = pulled || is_same<tensor_negative>(e);
+      EXPECT_TRUE(is_skew(e)) << e;
+      EXPECT_EQ(skew(e), e) << e;
+      EXPECT_TRUE(zero(sym(e))) << e;
+    }
+  }
+  EXPECT_TRUE(pulled);
+
+  // trans(A) - A is skew by its annotation, not by the spaces of its terms
+  pulled = false;
+  for (E const &s : {trans(A) - A, A - trans(A)}) {
+    for (E const &e : {s, E{-s}}) {
+      pulled = pulled || is_same<tensor_negative>(e);
+      EXPECT_TRUE(is_skew(e)) << e;
+      EXPECT_EQ(skew(e), e) << e;
+      EXPECT_TRUE(zero(sym(e))) << e;
+    }
+  }
+  EXPECT_TRUE(pulled);
+}
+
 TEST(NegatedSum, TensorToScalarSubtractedSumIsDistributed) {
   auto [A] =
       make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}});
