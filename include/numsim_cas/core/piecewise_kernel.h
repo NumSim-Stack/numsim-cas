@@ -78,6 +78,10 @@ public:
   /// A negative base with a non-integer exponent.
   [[nodiscard]] ValueType pow(ValueType const &a, ValueType const &b) const {
     using std::pow;
+    // IEEE gives pow(-inf, 1.5) = inf and pow(-inf, -1.5) = 0, not NaN.
+    if constexpr (std::is_floating_point_v<ValueType>)
+      if (std::isinf(a) && a < 0 && std::isfinite(b) && b != std::trunc(b))
+        return outside_domain("pow");
     return in_domain("pow", pow(a, b), a, b);
   }
 

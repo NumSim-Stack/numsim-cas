@@ -1043,6 +1043,9 @@ TYPED_TEST(TensorExpressionTest, PermuteIndicesDuplicateIndexThrows) {
               std::string::npos)
         << "what() should identify the duplicate; was:\n"
         << e.what();
+    EXPECT_NE(std::string(e.what()).find("indices must form a permutation"),
+              std::string::npos)
+        << e.what();
   }
 }
 
@@ -1527,6 +1530,32 @@ TEST(TensorShapeValidation, DotProductRequiresFullContraction) {
                    X, sequence{1, 2}, W, sequence{1, 2}),
                invalid_expression_error);
   EXPECT_NO_THROW((void)dot_product(X, sequence{1, 2}, Y, sequence{2, 1}));
+}
+
+// The factory validates the permutation; the node must too, so rebuild,
+// substitution and direct construction cannot mint a lying index set.
+TEST(TensorShapeValidation, PermuteWrapperCtorValidatesIndices) {
+  using namespace numsim::cas;
+  auto C = make_expression<tensor>("C", 3, 4);
+  auto X = make_expression<tensor>("X", 3, 2);
+  auto build = [](auto const &e, sequence indices) {
+    return make_expression<permute_indices_wrapper>(e, std::move(indices));
+  };
+
+  // a rank-2 transpose sequence on a rank-4 operand: the node would claim to
+  // be trans(C) while wrapping a rank-4 tensor
+  for (auto const &[e, indices] :
+       {std::pair{C, sequence{2, 1}}, std::pair{X, sequence{1, 3}},
+        std::pair{X, sequence{1, 1}}}) {
+    EXPECT_THROW(
+        { [[maybe_unused]] const auto node = build(e, indices); },
+        invalid_expression_error);
+  }
+
+  EXPECT_NO_THROW(
+      { [[maybe_unused]] const auto node = build(X, sequence{2, 1}); });
+  EXPECT_NO_THROW(
+      { [[maybe_unused]] const auto node = build(C, sequence{2, 1, 4, 3}); });
 }
 
 TEST(TensorShapeValidation, DotRequiresRank2) {
