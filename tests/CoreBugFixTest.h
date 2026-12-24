@@ -2257,12 +2257,15 @@ TEST(ScalarNumberExactness, ComplexComparisonsPreserveExactRealValues) {
       EXPECT_EQ(a == b, equivalent(a, b));
       EXPECT_EQ(a < b, numeric_less(a, b));
       for (auto const &c : values) {
-        if (a == b && b == c)
+        if (a == b && b == c) {
           EXPECT_EQ(a, c);
-        if (a < b && b < c)
+        }
+        if (a < b && b < c) {
           EXPECT_LT(a, c);
-        if (equivalent(a, b) && equivalent(b, c))
+        }
+        if (equivalent(a, b) && equivalent(b, c)) {
           EXPECT_TRUE(equivalent(a, c));
+        }
       }
     }
   }

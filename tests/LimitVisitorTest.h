@@ -734,9 +734,9 @@ TEST(T2sLimit, NonnegativeArgumentsKeepTheirZeroSide) {
 TEST(T2sLimit, ProductSignDeterminesZeroSide) {
   auto F = make_expression<tensor>("F", 3, 2);
   auto J = det(F);
-  auto p = make_expression<tensor_to_scalar_scalar_wrapper>(
-      make_expression<scalar>("p"));
-  p.assumption(positive{});
+  auto ps = make_expression<scalar>("p");
+  ps.assumption(positive{});
+  auto p = make_expression<tensor_to_scalar_scalar_wrapper>(ps);
   auto inv_pJ = pow(p * J, make_scalar_constant(-1));
   tensor_to_scalar_limit_visitor right(J, {pt::zero_plus});
   EXPECT_EQ(right.apply(inv_pJ).dir, dir::pos_infinity);
