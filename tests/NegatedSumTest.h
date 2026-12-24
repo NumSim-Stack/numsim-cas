@@ -182,6 +182,49 @@ TEST(NegatedSum, TensorToScalarConstructionOrders) {
 
 // Distributing is linear in the size of the sum: a long sum and a deep chain
 // of nested subtractions stay flat, one child per term.
+// A sum and its negation have one form each, however they are spelled, in the
+// scalar and the tensor-to-scalar domain: the sign rule of a sum picks S or
+// -S, so -(2*x-y) and y-2*x are one expression.
+TEST(NegatedSum, ScalarAndTensorToScalarSignRule) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  auto const two = make_scalar_constant(2);
+  EXPECT_EQ(-(two * x - y), y - two * x);
+  EXPECT_EQ(-(x - y), y - x);
+  EXPECT_EQ(-(x - y) + x, y);
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  auto const d = det(A);
+  EXPECT_EQ(-(two * t - d), d - two * t);
+  EXPECT_EQ(-(t - d), d - t);
+  // a number counts as a term and leads
+  EXPECT_EQ(-(two + x - y), make_scalar_constant(-2) - x + y);
+  EXPECT_FALSE(is_same<scalar_negative>(two - x));
+}
+
+// An operator that moves a sign out of its operand sees S and -S as
+// opposites: f(S) + f(-S) is 0.
+TEST(NegatedSum, ScalarSignOutOfOperators) {
+  auto [x, y, z] = make_scalar_variable("x", "y", "z");
+  auto const two = make_scalar_constant(2);
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  using S = expression_holder<scalar_expression>;
+  using T = expression_holder<tensor_to_scalar_expression>;
+  for (S const &s : {x - y, y - x, two * x - y, y - two * x - z, x + y - z,
+                     two - x, x - two}) {
+    EXPECT_TRUE(is_same<scalar_zero>(two * s + two * (-s)));
+    EXPECT_TRUE(is_same<scalar_zero>(z * s + z * (-s)));
+    EXPECT_TRUE(is_same<scalar_zero>(s * x * y + (-s) * x * y));
+    T const w = s + t - t;
+    EXPECT_TRUE(is_same<tensor_to_scalar_zero>(w + (-s + t - t)));
+    EXPECT_TRUE(is_same<tensor_to_scalar_zero>(s * t + (-s) * t));
+  }
+  for (T const &s : {t - det(A), det(A) - t, two * t - det(A) - x}) {
+    EXPECT_TRUE(is_same<tensor_to_scalar_zero>(two * s + two * (-s)));
+    EXPECT_TRUE(is_same<tensor_to_scalar_zero>(x * s + x * (-s)));
+  }
+}
+
 TEST(NegatedSum, LargeSumsStayLinear) {
   using E = expression_holder<scalar_expression>;
   std::vector<E> v;

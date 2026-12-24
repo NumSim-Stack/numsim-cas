@@ -39,6 +39,10 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
   static bool positive(expr_holder_t const &e);
   static bool nonzero(expr_holder_t const &e);
 
+  // A term without its outer sign, for the sign rule of a sum: -u gives u,
+  // and a wrapped negative w(-s) gives w(s).
+  static std::optional<expr_holder_t> negated_core(expr_holder_t const &e);
+
   static std::optional<scalar_number> try_numeric(expr_holder_t const &expr) {
     if (!expr.is_valid())
       return std::nullopt;

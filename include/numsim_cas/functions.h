@@ -36,6 +36,21 @@ fold_into_term(n_ary_tree<Derived> const &,
 
 namespace detail {
 
+/// The term `t` without its outer sign, if it has one: -u gives u. A domain
+/// with more negated forms names them in `traits::negated_core`.
+template <typename Traits>
+[[nodiscard]] std::optional<typename Traits::expr_holder_t>
+negated_core(typename Traits::expr_holder_t const &t) {
+  if constexpr (requires { Traits::negated_core(t); }) {
+    return Traits::negated_core(t);
+  } else {
+    using negative_t = typename Traits::negative_type;
+    if (is_same<negative_t>(t))
+      return t.template get<negative_t>().expr();
+    return std::nullopt;
+  }
+}
+
 /// The sign rule of a sum, which picks one of S and -S: the sign is pulled
 /// out, giving -(sum of the flipped terms), iff the negated terms outnumber
 /// the positive ones; on a tie the leading term in sign-blind term order
@@ -44,33 +59,38 @@ template <typename Derived>
 [[nodiscard]] bool pulls_sign_out(n_ary_tree<Derived> const &sum) {
   using expr_t = typename Derived::expr_t;
   using traits = domain_traits<expr_t>;
-  using negative_t = typename traits::negative_type;
   using holder_t = expression_holder<expr_t>;
-  auto const negated = [](holder_t const &t) { return is_same<negative_t>(t); };
-  auto const unsigned_term = [&](holder_t const &t) -> holder_t const & {
-    return negated(t) ? t.template get<negative_t>().expr() : t;
-  };
   std::ptrdiff_t balance{0};
-  std::optional<bool> lead_negated;
+  std::optional<bool> coeff_negated;
   if (sum.coeff().is_valid()) {
     if (auto const v = traits::try_numeric(sum.coeff())) {
-      bool const neg{*v < scalar_number{0}};
-      balance += neg ? 1 : -1;
-      lead_negated = neg;
+      coeff_negated = *v < scalar_number{0};
+      balance += *coeff_negated ? 1 : -1;
     }
   }
-  structural_term_order const order;
-  holder_t const *lead{nullptr};
-  for (auto const &t : sum.symbol_map() | std::views::values) {
-    balance += negated(t) ? 1 : -1;
-    if (!lead || order.less(unsigned_term(t), unsigned_term(*lead)))
-      lead = &t;
-  }
+  for (auto const &t : sum.symbol_map() | std::views::values)
+    balance += negated_core<traits>(t) ? 1 : -1;
   if (balance != 0)
     return balance > 0;
-  if (lead_negated)
-    return *lead_negated;
-  return lead != nullptr && negated(*lead);
+  if (coeff_negated)
+    return *coeff_negated;
+  // the term order runs only on a tie: it walks the operands, which a shared
+  // subexpression would make costly
+  structural_term_order const structural;
+  // the order of this domain alone: overloads of the others would need their
+  // types complete
+  term_order<expr_t> const &order{structural};
+  holder_t lead;
+  bool lead_negated{false};
+  for (auto const &t : sum.symbol_map() | std::views::values) {
+    auto const core = negated_core<traits>(t);
+    auto const &unsigned_term = core ? *core : t;
+    if (!lead.is_valid() || order.less(unsigned_term, lead)) {
+      lead = unsigned_term;
+      lead_negated = core.has_value();
+    }
+  }
+  return lead_negated;
 }
 
 /// An empty tree of the kind of `tree`, with its shape but none of its facts.
@@ -111,6 +131,23 @@ sign_normal(expression_holder<typename Tree::expr_t> expr) {
   if (!pulls_sign_out(sum))
     return expr;
   return make_expression<negative_t>(negate_terms(sum));
+}
+
+/// A result of + or - under the sign rule: a sum or a negated sum gets the
+/// form sign_normal gives, so S and -S have one spelling each.
+template <typename Traits>
+[[nodiscard]] typename Traits::expr_holder_t
+sign_exit(typename Traits::expr_holder_t expr) {
+  using add_t = typename Traits::add_type;
+  using negative_t = typename Traits::negative_type;
+  if (is_same<add_t>(expr))
+    return sign_normal<add_t>(std::move(expr));
+  if (is_same<negative_t>(expr)) {
+    auto const &inner{expr.template get<negative_t>().expr()};
+    if (is_same<add_t>(inner) && pulls_sign_out(inner.template get<add_t>()))
+      return negate_terms(inner.template get<add_t>());
+  }
+  return expr;
 }
 
 } // namespace detail

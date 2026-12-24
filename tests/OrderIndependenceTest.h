@@ -501,12 +501,11 @@ TEST(OrderIndependence, ProductsOfAbsAndSign) {
 TEST(OrderIndependence, SumsOfThree) {
   checker ck;
   check_triples(ck, '+', false);
-  ck.expect_within("scalar sums of three", 10);
+  ck.expect_within("scalar sums of three", 0);
 }
 
 // Sums of three from bare, scaled and negated terms and sums of them, every
 // order and both bracketings: a term meets its scaled form in either sum.
-// Left: a sum of negated terms is built as -(x+y) or as -x-y (#677).
 TEST(OrderIndependence, SumsOfScaledLikeTerms) {
   auto &smp = the_sample();
   std::vector<atom> pool;
@@ -529,7 +528,7 @@ TEST(OrderIndependence, SumsOfScaledLikeTerms) {
       for (std::size_t k = j; k < pool.size(); ++k)
         ck.check({&pool[i], &pool[j], &pool[k]}, spellings,
                  pool[i].value + pool[j].value + pool[k].value);
-  ck.expect_within("sums of scaled like terms", 5);
+  ck.expect_within("sums of scaled like terms", 0);
 }
 
 // The tensor sibling: sums of three from A and B, scaled by numbers and
@@ -609,7 +608,7 @@ TEST(OrderIndependence, TensorSumsOfScaledLikeTerms) {
       }
   EXPECT_TRUE(hard.empty()) << hard.size() << ", first: " << hard.front();
   // Ratchet, as in checker::expect_within.
-  int const budget = 12;
+  int const budget = 0;
   EXPECT_LE(not_independent, budget) << "of " << sets << " sets";
   if (not_independent < budget)
     std::cout << "[ order    ] tensor sums of scaled like terms: "
@@ -640,7 +639,7 @@ TEST(OrderIndependence, Subtraction) {
   check_spellings(
       ck, {"a b -", "a b neg +", "b neg a +", "a -1 b * +", "b a - neg"},
       [](double a, double b) { return a - b; });
-  ck.expect_within("subtraction spellings", 835);
+  ck.expect_within("subtraction spellings", 0);
 }
 
 TEST(OrderIndependence, Negation) {
@@ -649,7 +648,7 @@ TEST(OrderIndependence, Negation) {
                   [](double a, double b) { return -(a + b); });
   check_spellings(ck, {"a b * neg", "a neg b *", "a b neg *", "-1 a b * *"},
                   [](double a, double b) { return -(a * b); });
-  ck.expect_within("negation spellings", 618);
+  ck.expect_within("negation spellings", 0);
 }
 
 // The sign and the numbers of a product, wherever they enter: on either
@@ -683,7 +682,7 @@ TEST(OrderIndependence, TensorNegatedSums) {
   ck.check(
       {"2 a neg *", "-2 a *", "a 2 * neg", "a neg 2 *"},
       [](double a, double) { return -2 * a; }, false);
-  ck.expect_within("tensor negated sums", 0, 25);
+  ck.expect_within("tensor negated sums", 0, 17);
 }
 
 // An operator that moves a sign out sees a and -a as opposites: f(a) + f(-a)
@@ -723,8 +722,7 @@ TEST(OrderIndependence, NumbersOfSums) {
                   {"a b - 1 +", "a 1 + b -", "a b 1 - -", "1 b - a +",
                    "a 2 + b 1 + -", "b a - neg 1 +"},
                   [](double a, double b) { return a - b + 1; });
-  // The sets left include a negated sum against its flat form (#701).
-  ck.expect_within("numbers of sums", 208);
+  ck.expect_within("numbers of sums", 0);
 }
 
 TEST(OrderIndependence, Division) {

@@ -48,19 +48,19 @@ TEST(ScaledLikeTerms, SumsWithBareAndScaledTerms) {
 TEST(ScaledLikeTerms, SubtractedSumsMerge) {
   auto [x, p] = make_scalar_variable("x", "p");
   auto const c = [](auto v) { return make_scalar_constant(v); };
-  EXPECT_PRINT((x - p) - c(2) * x, "-p-x");
-  EXPECT_PRINT(x - (p - p / c(-2)), "-(3/2)*p+x");
+  EXPECT_PRINT((x - p) - c(2) * x, "-(p+x)");
+  EXPECT_PRINT(x - (p - p / c(-2)), "-((3/2)*p-x)");
   EXPECT_PRINT(x * (c(1) / c(3)) - (-x), "(4/3)*x");
-  EXPECT_PRINT((c(2) * x - p) - x, "-p+x");
-  EXPECT_PRINT(x - (p + c(2) * x), "-p-x");
+  EXPECT_PRINT((c(2) * x - p) - x, "-(p-x)");
+  EXPECT_PRINT(x - (p + c(2) * x), "-(p+x)");
   auto [A, B] =
       make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
                            std::tuple{"B", std::size_t{3}, std::size_t{2}});
-  EXPECT_PRINT(x * A - (B + A), "(-1+x)*A-B");
+  EXPECT_PRINT(x * A - (B + A), "-((1-x)*A+B)");
   EXPECT_PRINT(A - (B + x * A), "(1-x)*A-B");
   EXPECT_PRINT((A - B) - x * A, "(1-x)*A-B");
   EXPECT_PRINT(A * pow(p, -1) - (skew(A) + (A + B)),
-               "-(-(-1+pow(p,-1))*A+B+skew(A))");
+               "-((1-pow(p,-1))*A+B+skew(A))");
   EXPECT_PRINT(B + (B * x + A), "A+(1+x)*B");
 }
 

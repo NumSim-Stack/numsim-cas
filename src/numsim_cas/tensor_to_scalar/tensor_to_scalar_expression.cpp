@@ -1,11 +1,27 @@
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/tag_invoke.h>
+#include <numsim_cas/functions.h>
+#include <numsim_cas/scalar/scalar_negative.h>
 #include <numsim_cas/scalar/scalar_operators.h>
+#include <numsim_cas/tensor_to_scalar/operators/tensor_to_scalar_add.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_definitions.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_expression.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_positivity_propagation.h>
 
 namespace numsim::cas {
+
+std::optional<expression_holder<tensor_to_scalar_expression>>
+domain_traits<tensor_to_scalar_expression>::negated_core(
+    expr_holder_t const &e) {
+  if (is_same<tensor_to_scalar_negative>(e))
+    return e.get<tensor_to_scalar_negative>().expr();
+  if (is_same<tensor_to_scalar_scalar_wrapper>(e)) {
+    auto const &s{e.get<tensor_to_scalar_scalar_wrapper>().expr()};
+    if (is_same<scalar_negative>(s))
+      return from_scalar(s.get<scalar_negative>().expr());
+  }
+  return std::nullopt;
+}
 
 expression_holder<tensor_to_scalar_expression>
 tag_invoke(detail::neg_fn, std::type_identity<tensor_to_scalar_expression>,
@@ -32,7 +48,12 @@ tag_invoke(detail::neg_fn, std::type_identity<tensor_to_scalar_expression>,
 
   // #260 — capture operand sign before building the node, then flip it.
   const auto operand_tags = positivity::read(e);
-  auto result = make_expression<tensor_to_scalar_negative>(e);
+  // -S is -(S) for a sum S in normal form; a sum whose sign the rule pulls
+  // out is flipped term by term instead, so the result is in normal form
+  auto result = is_same<tensor_to_scalar_add>(e) &&
+                        detail::pulls_sign_out(e.get<tensor_to_scalar_add>())
+                    ? detail::negate_terms(e.get<tensor_to_scalar_add>())
+                    : make_expression<tensor_to_scalar_negative>(e);
   positivity::propagate_neg(operand_tags, result);
   return result;
 }
