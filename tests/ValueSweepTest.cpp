@@ -447,7 +447,8 @@ bool kept_zero(failure const &f) {
   static const std::regex leaf{R"([(, ]0(\.0)?[,)])"};
   static const std::regex printed{
       R"((^|[^\d.])0(\.0)?[*/]|/0(\.0)?([^\d.]|$)|(^|[^\d.])0\{|pow\(0,)"};
-  static const std::regex not_real{R"(pow\(-\d[\d./]*,(pow\(|-?\d*[./]\d+))"};
+  static const std::regex not_real{
+      R"(pow\(-\d[\d./]*,(([\d./]+\*)?pow\(|-?\d*[./]\d+))"};
   return !only_number_kind(f) && std::regex_search(f.detail, not_real) &&
          (std::regex_search(f.detail, printed) ||
           std::regex_search(f.recipe.to_string(), leaf));

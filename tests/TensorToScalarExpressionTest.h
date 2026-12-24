@@ -1202,9 +1202,17 @@ TEST(T2sScalarFold, ZeroOperandFoldsInBothOrders) {
        {trace(C), det(C), trace(C) + det(C), trace(C) * det(C)}) {
     for (auto const &z : zeros(x)) {
       SCOPED_TRACE(z.name);
-      EXPECT_TRUE(is_same<tensor_to_scalar_zero>(q * z.value));
-      EXPECT_TRUE(is_same<tensor_to_scalar_zero>(z.value * q));
-      EXPECT_TRUE(is_same<tensor_to_scalar_zero>(z.value / q));
+      // A zero factor keeps its own kind: a double zero gives 0.0.
+      auto const zero_of_its_kind = [&z](t2s_h const &e) {
+        if (z.name != std::string{"-0.0"})
+          return is_same<tensor_to_scalar_zero>(e);
+        auto const v =
+            domain_traits<tensor_to_scalar_expression>::try_numeric(e);
+        return v && *v == scalar_number{0} && !is_exact(*v);
+      };
+      EXPECT_TRUE(zero_of_its_kind(q * z.value));
+      EXPECT_TRUE(zero_of_its_kind(z.value * q));
+      EXPECT_TRUE(zero_of_its_kind(z.value / q));
       EXPECT_TRUE(*(q + z.value) == *q);
       EXPECT_TRUE(*(z.value + q) == *q);
       EXPECT_TRUE(*(q - z.value) == *q);

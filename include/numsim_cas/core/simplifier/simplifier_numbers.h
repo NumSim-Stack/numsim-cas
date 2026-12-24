@@ -183,15 +183,15 @@ fold_numbers_add(typename Traits::expr_holder_t const &lhs,
                  typename Traits::expr_holder_t const &rhs) {
   auto const a = Traits::try_numeric(lhs);
   auto const b = Traits::try_numeric(rhs);
-  if (a && b) {
-    if (auto const v = number_sum(*a, *b))
-      return Traits::make_constant(*v);
-    return kept_operation<Traits, typename Traits::add_type>(lhs, rhs);
-  }
-  if (acts_as(a, 0))
+  if (acts_as(a, 0) && (!b || drops_next_to(*a, 0, *b)))
     return rhs;
   if (acts_as(b, 0))
     return lhs;
+  if (a && b) {
+    if (auto const v = folded(*a + *b, *a, *b))
+      return Traits::make_constant(*v);
+    return kept_operation<Traits, typename Traits::add_type>(lhs, rhs);
+  }
   return std::nullopt;
 }
 
@@ -221,7 +221,7 @@ fold_numbers_mul(typename Traits::expr_holder_t const &lhs,
   using mul_type = typename Traits::mul_type;
   auto const a = Traits::try_numeric(lhs);
   auto const b = Traits::try_numeric(rhs);
-  if (a && b) {
+  if (a && b && (acts_as(a, 0) || acts_as(b, 0))) {
     if (auto const v = number_product(*a, *b))
       return Traits::make_constant(*v);
     return kept_operation<Traits, mul_type>(lhs, rhs);
@@ -233,10 +233,15 @@ fold_numbers_mul(typename Traits::expr_holder_t const &lhs,
   if (acts_as(b, 0))
     return holds_nonfinite(lhs) ? kept_operation<Traits, mul_type>(rhs, lhs)
                                 : Traits::make_constant(*b);
-  if (acts_as(a, 1))
+  if (acts_as(a, 1) && (!b || drops_next_to(*a, 1, *b)))
     return rhs;
   if (acts_as(b, 1))
     return lhs;
+  if (a && b) {
+    if (auto const v = folded(*a * *b, *a, *b))
+      return Traits::make_constant(*v);
+    return kept_operation<Traits, mul_type>(lhs, rhs);
+  }
   return std::nullopt;
 }
 
