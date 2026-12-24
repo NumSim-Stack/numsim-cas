@@ -68,8 +68,15 @@ template <typename Derived>
       balance += *coeff_negated ? 1 : -1;
     }
   }
-  for (auto const &t : sum.symbol_map() | std::views::values)
-    balance += negated_core<traits>(t) ? 1 : -1;
+  // a domain with more negated forms than its negation node counts them
+  std::ptrdiff_t negated{0};
+  if constexpr (requires(holder_t const &t) { traits::negated_core(t); }) {
+    for (auto const &t : sum.symbol_map() | std::views::values)
+      negated += negated_core<traits>(t) ? 1 : 0;
+  } else {
+    negated = static_cast<std::ptrdiff_t>(sum.negated_terms());
+  }
+  balance += 2 * negated - static_cast<std::ptrdiff_t>(sum.size());
   if (balance != 0)
     return balance > 0;
   if (coeff_negated)

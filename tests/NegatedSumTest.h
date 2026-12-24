@@ -8,7 +8,9 @@
 #include <cstddef>
 #include <functional>
 #include <numeric>
+#include <ranges>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace numsim::cas {
@@ -293,6 +295,31 @@ TEST(NegatedSum, ScalarSignOutOfOperators) {
     EXPECT_TRUE(is_same<tensor_to_scalar_zero>(two * s + two * (-s)));
     EXPECT_TRUE(is_same<tensor_to_scalar_zero>(x * s + x * (-s)));
   }
+}
+
+// A sum keeps the number of its negated terms as terms are added, erased and
+// replaced; the sign rule reads it instead of walking the terms.
+TEST(NegatedSum, CountOfNegatedTermsFollowsEdits) {
+  auto [x, y, z, u] = make_scalar_variable("x", "y", "z", "u");
+  auto const walk = [](scalar_add const &sum) {
+    return static_cast<std::size_t>(std::ranges::count_if(
+        sum.symbol_map() | std::views::values,
+        [](auto const &t) { return is_same<scalar_negative>(t); }));
+  };
+  auto e = x - y - z + u;
+  ASSERT_TRUE(is_same<scalar_add>(e));
+  auto copy = make_expression<scalar_add>(std::as_const(e).get<scalar_add>());
+  auto &sum = copy.get<scalar_add>();
+  EXPECT_EQ(sum.negated_terms(), 2u);
+  sum.erase_term(-y);
+  EXPECT_EQ(sum.negated_terms(), walk(sum));
+  sum.push_back(-x * y);
+  EXPECT_EQ(sum.negated_terms(), walk(sum));
+  sum.set_terms(e.get<scalar_add>().symbol_map());
+  EXPECT_EQ(sum.negated_terms(), 2u);
+  sum.clear_terms();
+  EXPECT_EQ(sum.negated_terms(), 0u);
+  EXPECT_EQ(e.get<scalar_add>().negated_terms(), 2u);
 }
 
 TEST(NegatedSum, LargeSumsStayLinear) {
