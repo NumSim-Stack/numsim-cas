@@ -53,6 +53,7 @@
 #include "TensorLikeTermsTest.h"
 #include "TensorMatrixProductFormTest.h"
 #include "TensorPrinterTest.h"
+#include "TensorProductBracketTest.h"
 #include "TensorProjectorDifferentiationTest.h"
 #include "TensorSignedSumTest.h"
 #include "TensorSpacePropagationTest.h"

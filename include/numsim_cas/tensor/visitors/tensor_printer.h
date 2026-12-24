@@ -157,10 +157,12 @@ public:
       apply(visitable.coeff(), precedence);
       m_out << "*";
     }
+    // The stored grouping is printed: a factor that is a product keeps its
+    // brackets, P*(b*C) is not (P*b)*C.
     for (auto &child : visitable.data()) {
       if (!first)
         m_out << "*";
-      apply(child, precedence);
+      apply(child, nested_factor_precedence);
       first = false;
     }
     end(precedence, parent_precedence);
@@ -213,6 +215,7 @@ public:
    */
   void operator()(inner_product_wrapper const &visitable) override {
     constexpr auto precedence{Precedence::Multiplication};
+    const auto parent_precedence{m_parent_precedence};
 
     const auto &indices_lhs{visitable.indices_lhs()};
     const auto &indices_rhs{visitable.indices_rhs()};
@@ -257,18 +260,22 @@ public:
     // single contraction (LHS · RHS): requires rank_lhs >= 1.
     if (rank_lhs >= 1 && indices_lhs == sequence{rank_lhs} &&
         indices_rhs == sequence{1}) {
+      begin(precedence, parent_precedence);
       apply(visitable.expr_lhs(), precedence);
       m_out << "*";
-      apply(visitable.expr_rhs(), precedence);
+      apply(visitable.expr_rhs(), nested_factor_precedence);
+      end(precedence, parent_precedence);
       return;
     }
 
     // double contraction (LHS : RHS): requires rank_lhs >= 2.
     if (rank_lhs >= 2 && indices_lhs == sequence{rank_lhs - 1, rank_lhs} &&
         indices_rhs == sequence{1, 2}) {
+      begin(precedence, parent_precedence);
       apply(visitable.expr_lhs(), precedence);
       m_out << ":";
-      apply(visitable.expr_rhs(), precedence);
+      apply(visitable.expr_rhs(), nested_factor_precedence);
+      end(precedence, parent_precedence);
       return;
     }
 
@@ -277,9 +284,11 @@ public:
         indices_lhs ==
             sequence{rank_lhs - 3, rank_lhs - 2, rank_lhs - 1, rank_lhs} &&
         indices_rhs == sequence{1, 2, 3, 4}) {
+      begin(precedence, parent_precedence);
       apply(visitable.expr_lhs(), precedence);
       m_out << "::";
-      apply(visitable.expr_rhs(), precedence);
+      apply(visitable.expr_rhs(), nested_factor_precedence);
+      end(precedence, parent_precedence);
       return;
     }
 
@@ -362,12 +371,14 @@ public:
     constexpr auto precedence{Precedence::Multiplication};
     const auto parent_precedence{m_parent_precedence};
 
-    begin(precedence, parent_precedence);
-    bool first = true;
-    if (visitable.coeff().is_valid()) {
+    // Only a coefficient makes it a product; outer(...) alone is a call.
+    bool const product{visitable.coeff().is_valid()};
+    if (product) {
+      begin(precedence, parent_precedence);
       apply(visitable.coeff(), precedence);
       m_out << "*";
     }
+    bool first = true;
     m_out << "outer(";
     for (auto &child : visitable.data()) {
       if (!first)
@@ -376,7 +387,8 @@ public:
       first = false;
     }
     m_out << ")";
-    end(precedence, parent_precedence);
+    if (product)
+      end(precedence, parent_precedence);
   }
 
   //  /**
