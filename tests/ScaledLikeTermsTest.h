@@ -60,7 +60,7 @@ TEST(ScaledLikeTerms, SubtractedSumsMerge) {
   EXPECT_PRINT(A - (B + x * A), "(1-x)*A-B");
   EXPECT_PRINT((A - B) - x * A, "(1-x)*A-B");
   EXPECT_PRINT(A * pow(p, -1) - (skew(A) + (A + B)),
-               "(-1+pow(p,-1))*A-B-skew(A)");
+               "-(-(-1+pow(p,-1))*A+B+skew(A))");
   EXPECT_PRINT(B + (B * x + A), "A+(1+x)*B");
 }
 

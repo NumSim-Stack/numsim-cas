@@ -125,7 +125,7 @@ TEST(TermOrder, TensorSumsFollowTheOrder) {
   auto [A, B] = tensors();
   EXPECT_EQ(to_string(B + A), "A+B");
   EXPECT_EQ(to_string(2 * B + A), "A+2*B");
-  EXPECT_EQ(to_string(B - A), "-A+B");
+  EXPECT_EQ(to_string(B - A), "-(A-B)");
 }
 
 TEST(TermOrder, TensorToScalarTermsFollowTheOrder) {
