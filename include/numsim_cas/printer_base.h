@@ -20,6 +20,10 @@ enum class Precedence {
   Unary // Unary operations like negation
 };
 
+// The precedence a non-commutative product passes to a factor that must keep
+// its brackets when it is itself a product, A*(B*C) and A:(B*C).
+inline constexpr Precedence nested_factor_precedence{Precedence::Division_RHS};
+
 template <typename Derived, typename StreamType> class printer_base {
 public:
   friend Derived;

@@ -1238,7 +1238,8 @@ numsim-cas/
 │   └── numsim_cas/          # Implementation files (38 files)
 ├── tests/
 │   ├── CMakeLists.txt       # Test build (53 LOC)
-│   └── *.h / main.cpp       # Test sources (22 files)
+│   ├── *.h / main.cpp       # Test headers and runner
+│   └── units/*.cpp          # Translation units, by area
 ├── examples/
 │   └── CMakeLists.txt       # Example build
 └── benchmarks/
@@ -1368,7 +1369,7 @@ GitHub Actions workflow runs on every push and PR:
 |------|---------|
 | `scalar_simplifier_add.h` | Addition dispatcher + visitors |
 | `scalar_simplifier_sub.h` | Subtraction dispatcher + visitors |
-| `scalar_simplifier_mul.h` | Multiplication dispatcher + visitors |
+| `scalar_simplifier_mul.h` | Splitting a power of a product |
 | `scalar_simplifier_pow.h` | Power dispatcher + visitors |
 
 ### 14.5 Scalar Visitors (`include/numsim_cas/scalar/visitors/`)
@@ -1469,6 +1470,7 @@ GitHub Actions workflow runs on every push and PR:
 | `LimitVisitorTest.h` | Core | Limit analysis |
 | `cas_test_helpers.h` | All | EXPECT_PRINT, EXPECT_SAME_PRINT macros |
 | `main.cpp` | All | Test runner entry point |
+| `units/*.cpp` | All | Include the test headers, one translation unit per area |
 
 ---
 
