@@ -194,7 +194,8 @@ namespace {
 
 constexpr std::size_t block = 256;
 
-// Piecewise instructions go through the kernel, as in scalar_evaluator.
+// Piecewise instructions and the functions with a restricted domain go
+// through the kernel, as in scalar_evaluator.
 void run(scalar_program::instruction const &in, double *w, std::size_t stride,
          std::size_t m, piecewise_kernel<double> const &kernel) {
   using op = scalar_program::op;
@@ -217,7 +218,7 @@ void run(scalar_program::instruction const &in, double *w, std::size_t stride,
     break;
   case op::pow:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = std::pow(a[i], b[i]);
+      d[i] = kernel.pow(a[i], b[i]);
     break;
   case op::sin:
     for (std::size_t i = 0; i < m; ++i)
@@ -233,11 +234,11 @@ void run(scalar_program::instruction const &in, double *w, std::size_t stride,
     break;
   case op::asin:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = std::asin(a[i]);
+      d[i] = kernel.asin(a[i]);
     break;
   case op::acos:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = std::acos(a[i]);
+      d[i] = kernel.acos(a[i]);
     break;
   case op::atan:
     for (std::size_t i = 0; i < m; ++i)
@@ -245,11 +246,11 @@ void run(scalar_program::instruction const &in, double *w, std::size_t stride,
     break;
   case op::sqrt:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = std::sqrt(a[i]);
+      d[i] = kernel.sqrt(a[i]);
     break;
   case op::log:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = std::log(a[i]);
+      d[i] = kernel.log(a[i]);
     break;
   case op::exp:
     for (std::size_t i = 0; i < m; ++i)
