@@ -49,7 +49,8 @@ try_merge_like_terms(expression_holder<tensor_expression> const &a,
                      expression_holder<tensor_expression> const &b) {
   auto [factor_a, core_a] = split_factor(a);
   auto [factor_b, core_b] = split_factor(b);
-  if (core_a != core_b) {
+  // T + T merges also where NaN makes T == T false: a sum keys them as one
+  if (core_a != core_b && !same_term(a, b)) {
     return tensor_holder_t{};
   }
   return scale(factor_a + factor_b, core_a);
