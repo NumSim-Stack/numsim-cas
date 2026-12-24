@@ -40,6 +40,10 @@ public:
             std::move(data.m_tensor_algebra_assumptions)) {}
   ~tensor_expression() override = default;
 
+protected:
+  [[nodiscard]] std::size_t domain_tag() const noexcept final { return 1; }
+
+public:
   const tensor_expression &operator=(tensor_expression const &) = delete;
 
   [[nodiscard]] constexpr inline const auto &dim() const noexcept {
@@ -54,11 +58,24 @@ public:
     return m_tensor_space;
   }
   void set_space(tensor_space s) {
+    // A closed-form constant's space is part of its value (== and the cached
+    // hash read it), so only a set_space that keeps it is accepted.
+    if (has_intrinsic_space()) {
+      if (m_tensor_space != s)
+        throw invalid_assumption_error(
+            "set_space cannot change the space of a closed-form constant");
+      return;
+    }
     if (is_symbol()) {
       if (std::holds_alternative<DeviatoricTag>(s.trace) &&
           m_tensor_algebra_assumptions.contains(positive_definite{}))
         throw invalid_assumption_error(
             "positive definite symbols cannot be deviatoric");
+      // No skew tensor has determinant -1, as in assume_skew.
+      if (std::holds_alternative<Skew>(s.perm) &&
+          m_tensor_algebra_assumptions.contains(improper_rotation{}))
+        throw invalid_assumption_error(
+            "improper rotation symbols cannot be skew");
       if (m_tensor_space) {
         auto refined = refine_tensor_space(*m_tensor_space, s);
         if (!refined)
@@ -77,14 +94,11 @@ public:
     }
     m_tensor_space = std::move(s);
   }
-  // Virtualized so closed-form constants (identity_tensor, tensor_projector,
-  // ...) can override to a no-op. Their structural classification is
-  // intrinsic to the type, not user-supplied — clearing would create
-  // is_symmetric(I) == false (release-mode UB on projector::space() after
-  // a clear). One virtual call here; called once in
-  // tensor_add::join_child_space on this (an n_ary_tree, not a closed-form
-  // constant), so the overhead is irrelevant in practice.
-  virtual void clear_space() {
+  // A no-op on closed-form constants: clearing would make is_symmetric(I)
+  // false and leave tensor_projector::space() without a value.
+  void clear_space() {
+    if (has_intrinsic_space())
+      return;
     if (is_symbol())
       throw invalid_assumption_error(
           "symbol space cannot be withdrawn; use a new symbol");
@@ -106,6 +120,12 @@ public:
   }
 
 protected:
+  // True on closed-form constants (identity_tensor, tensor_projector), whose
+  // space is fixed by their type and constructor arguments.
+  [[nodiscard]] virtual bool has_intrinsic_space() const noexcept {
+    return false;
+  }
+
   // The space and algebra facts of a compound follow from its operands.
   void drop_derived_facts() noexcept override {
     expression::drop_derived_facts();

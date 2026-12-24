@@ -1,9 +1,8 @@
 #ifndef NUMSIM_CAS_CORE_POSITIVITY_PROPAGATION_H
 #define NUMSIM_CAS_CORE_POSITIVITY_PROPAGATION_H
 
-#include <cassert>
-
 #include <numsim_cas/core/assumptions.h>
+#include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/core/expression_holder.h>
 
 // Domain-agnostic positivity-tag propagation for mul/neg/pow (#260 t2s,
@@ -35,27 +34,24 @@ inline bool at_least_nonpos(numeric_assumption_manager const &m) {
          m.contains(numsim::cas::nonpositive{});
 }
 
-// Debug guard: catch a rule that would set a tag contradicting the
-// operand's state (unsound under aliasing). Compiled out under NDEBUG.
-#ifndef NDEBUG
-#define NUMSIM_CAS_POSITIVITY_ASSERT_NO_CONTRADICTION(manager, banned_tag)     \
-  do {                                                                         \
-    assert(!(manager).contains(banned_tag) &&                                  \
-           "positivity_propagation: rule would set a tag contradicting "       \
-           "the operand's existing state");                                    \
-  } while (0)
-#else
-#define NUMSIM_CAS_POSITIVITY_ASSERT_NO_CONTRADICTION(manager, banned_tag)     \
-  ((void)0)
-#endif
+// A rule must not set a tag contradicting the operand's state: the result
+// may alias the operand, so the node would carry both signs. Checked in
+// every build type.
+template <typename Tag>
+inline void require_no_contradiction(numeric_assumption_manager const &m,
+                                     Tag banned) {
+  if (m.contains(banned))
+    throw internal_error("positivity_propagation: rule would set a tag "
+                         "contradicting the operand's existing state");
+}
 
 // Joint-insertion helpers, mirror scalar_assume.h. Templated so they
 // work across any domain whose expression base has `assumptions()`.
 template <typename Expr>
 inline void mark_positive(expression_holder<Expr> const &e) {
   auto &a = e.data()->assumptions();
-  NUMSIM_CAS_POSITIVITY_ASSERT_NO_CONTRADICTION(a, numsim::cas::negative{});
-  NUMSIM_CAS_POSITIVITY_ASSERT_NO_CONTRADICTION(a, numsim::cas::nonpositive{});
+  require_no_contradiction(a, numsim::cas::negative{});
+  require_no_contradiction(a, numsim::cas::nonpositive{});
   a.insert_derived(numsim::cas::positive{});
   a.insert_derived(numsim::cas::nonnegative{});
   a.insert_derived(numsim::cas::nonzero{});
@@ -66,8 +62,8 @@ inline void mark_positive(expression_holder<Expr> const &e) {
 template <typename Expr>
 inline void mark_negative(expression_holder<Expr> const &e) {
   auto &a = e.data()->assumptions();
-  NUMSIM_CAS_POSITIVITY_ASSERT_NO_CONTRADICTION(a, numsim::cas::positive{});
-  NUMSIM_CAS_POSITIVITY_ASSERT_NO_CONTRADICTION(a, numsim::cas::nonnegative{});
+  require_no_contradiction(a, numsim::cas::positive{});
+  require_no_contradiction(a, numsim::cas::nonnegative{});
   a.insert_derived(numsim::cas::negative{});
   a.insert_derived(numsim::cas::nonpositive{});
   a.insert_derived(numsim::cas::nonzero{});
@@ -78,7 +74,7 @@ inline void mark_negative(expression_holder<Expr> const &e) {
 template <typename Expr>
 inline void mark_nonnegative(expression_holder<Expr> const &e) {
   auto &a = e.data()->assumptions();
-  NUMSIM_CAS_POSITIVITY_ASSERT_NO_CONTRADICTION(a, numsim::cas::negative{});
+  require_no_contradiction(a, numsim::cas::negative{});
   a.insert_derived(numsim::cas::nonnegative{});
   a.insert_derived(numsim::cas::real_tag{});
   a.set_inferred_at(detail::current_assumption_epoch());
@@ -87,7 +83,7 @@ inline void mark_nonnegative(expression_holder<Expr> const &e) {
 template <typename Expr>
 inline void mark_nonpositive(expression_holder<Expr> const &e) {
   auto &a = e.data()->assumptions();
-  NUMSIM_CAS_POSITIVITY_ASSERT_NO_CONTRADICTION(a, numsim::cas::positive{});
+  require_no_contradiction(a, numsim::cas::positive{});
   a.insert_derived(numsim::cas::nonpositive{});
   a.insert_derived(numsim::cas::real_tag{});
   a.set_inferred_at(detail::current_assumption_epoch());
@@ -142,7 +138,5 @@ inline void propagate_pow(numeric_assumption_manager const &base,
 }
 
 } // namespace numsim::cas::positivity
-
-#undef NUMSIM_CAS_POSITIVITY_ASSERT_NO_CONTRADICTION
 
 #endif // NUMSIM_CAS_CORE_POSITIVITY_PROPAGATION_H

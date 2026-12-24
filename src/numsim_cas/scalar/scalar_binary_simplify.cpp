@@ -13,6 +13,14 @@ binary_scalar_pow_simplify(expression_holder<scalar_expression> lhs,
   auto result = [&] {
     if (auto r = scalar_rules::fold_power(lhs, rhs))
       return std::move(*r);
+    // an integer power is even or odd in a sum whose sign is taken out; here,
+    // so that x/S (built as x*pow(S,-1)) gets it too
+    using traits = domain_traits<scalar_expression>;
+    if (auto const n = detail::integer_exponent<traits>(rhs))
+      if (auto const s = detail::flipped_sum<traits>(lhs)) {
+        auto p = binary_scalar_pow_simplify(*s, std::move(rhs));
+        return *n % 2 == 0 ? p : -p;
+      }
     auto &_lhs{lhs.template get<scalar_visitable_t>()};
     simplifier::pow_base visitor(std::move(lhs), std::move(rhs));
     return _lhs.accept(visitor);

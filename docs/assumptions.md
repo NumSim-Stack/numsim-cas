@@ -56,7 +56,8 @@ combined: Symmetric followed by Volumetric stays Volumetric when Symmetric is
 asserted again; Minor followed by Major becomes MinorMajor. A constraint that
 cannot be combined without losing existing information is rejected.
 `clear_space()` on a symbol throws. Compounds and constants may still discard
-stored information; identity/projector space clearing remains a no-op.
+stored information; identity/projector space clearing remains a no-op, and a
+`set_space` that changes an identity or projector space throws.
 
 A t2s scalar wrapper forwards user assertions to its inner scalar symbol. Its
 own numeric manager holds derived information and does not own those assertions.

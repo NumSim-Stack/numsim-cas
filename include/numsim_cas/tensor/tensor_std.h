@@ -105,6 +105,14 @@ template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
     return std::forward<ExprLHS>(expr_lhs);
   }
 
+  // an integer power is even or odd in a sum whose sign is taken out
+  if (auto const n = try_int_constant(expr_rhs))
+    if (auto const s =
+            detail::flipped_sum<domain_traits<tensor_expression>>(expr_lhs)) {
+      auto p = pow(*s, expr_rhs);
+      return *n % 2 == 0 ? p : expression_holder<tensor_expression>{-p};
+    }
+
   // pow(I, n) → I. The rank-2 identity is its own n-th power under
   // tensor multiplication for any n. Closes part of #96.
   if (is_same<identity_tensor>(expr_lhs))

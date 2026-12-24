@@ -202,11 +202,11 @@ TEST_F(ScalarFixture, PRINT_NegationAndParens) {
   EXPECT_PRINT(-x, "-x");
   EXPECT_PRINT(x - x, "0");
   EXPECT_PRINT(-x - x, "-2*x");
-  EXPECT_PRINT(x - x - y - z, "-(y+z)");
-  EXPECT_PRINT(-x - x - y - z, "-(2*x+y+z)");
-  EXPECT_PRINT(-x - y - z - y, "-(x+2*y+z)");
-  EXPECT_PRINT(-x - y - z - z, "-(x+y+2*z)");
-  EXPECT_PRINT(-(x + y), "-(x+y)");
+  EXPECT_PRINT(x - x - y - z, "-y-z");
+  EXPECT_PRINT(-x - x - y - z, "-2*x-y-z");
+  EXPECT_PRINT(-x - y - z - y, "-x-2*y-z");
+  EXPECT_PRINT(-x - y - z - z, "-x-y-2*z");
+  EXPECT_PRINT(-(x + y), "-x-y");
   EXPECT_PRINT(-(-x), "x");
   EXPECT_PRINT(x + (-x), "0");
 }

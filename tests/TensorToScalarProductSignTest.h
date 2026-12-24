@@ -197,6 +197,28 @@ TEST(TensorToScalarProductSign, CollapseAndCoefficientKeepValueAndDomain) {
         }
 }
 
+// A tensor-to-scalar constant over a negated invariant, raised to a power:
+// the sign rules leave it without a sign and set no contradicting tag.
+TEST(TensorToScalarProductSign, PowerOfConstantOverNegatedTraceHasNoSign) {
+  auto I = make_expression<identity_tensor>(std::size_t{3}, std::size_t{2});
+  auto F = make_expression<tensor>("F", 3, 2);
+  auto e = pow(pow(trace(I) / 10, 10) / -trace(F), trace(F));
+  auto const &a = e.get().assumptions();
+  EXPECT_FALSE(a.contains(positive{}) && a.contains(negative{}));
+}
+
+// A rule that would give a node both signs throws in every build type and
+// leaves the node's tags as they were.
+TEST(TensorToScalarProductSign, ContradictingRuleThrows) {
+  auto I = make_expression<identity_tensor>(std::size_t{3}, std::size_t{2});
+  auto p = pow(trace(I) / 10, 10);
+  ASSERT_TRUE(p.get().assumptions().contains(positive{}));
+  EXPECT_THROW(positivity::mark_negative(p), internal_error);
+  EXPECT_THROW(positivity::mark_nonpositive(p), internal_error);
+  EXPECT_FALSE(p.get().assumptions().contains(negative{}));
+  EXPECT_FALSE(p.get().assumptions().contains(nonpositive{}));
+}
+
 } // namespace numsim::cas
 
 #endif // TENSORTOSCALARPRODUCTSIGNTEST_H

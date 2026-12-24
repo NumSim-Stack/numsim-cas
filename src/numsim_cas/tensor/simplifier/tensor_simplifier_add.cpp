@@ -67,7 +67,7 @@ finish_sum(expression_holder<tensor_expression> sum) {
   if (add.size() == 1 && !add.coeff().is_valid()) {
     return add.symbol_map().begin()->second;
   }
-  return cas::detail::sign_normal<tensor_add>(std::move(sum));
+  return sum;
 }
 
 // ------------------------------------------------------------

@@ -142,6 +142,7 @@ protected:
   void update_hash_value() const override {
     base::m_hash_value =
         update_hash<binary_op<ThisBase, BaseLHS, BaseRHS>>()(*this);
+    this->hash_fields(base::m_hash_value);
   }
 
   [[nodiscard]] hash_t compute_value_hash() const override {

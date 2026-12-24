@@ -200,7 +200,7 @@ private:
 };
 
 // c times nonempty factors with the sign outside: -(|c|*f*g) for c < 0, and a
-// magnitude of 1 is no coefficient, so -1*f is -f.
+// magnitude of 1 is no coefficient, so -1*f is -f and -1*S flips the sum S.
 template <typename Traits, typename Map>
 typename Traits::expr_holder_t signed_product(scalar_number const &c,
                                               Map factors) {
@@ -217,9 +217,12 @@ typename Traits::expr_holder_t signed_product(scalar_number const &c,
       mul.set_coeff(Traits::make_constant(magnitude));
     mul.set_terms(std::move(factors));
   }
-  return negative
-             ? make_expression<typename Traits::negative_type>(std::move(body))
-             : body;
+  if (!negative)
+    return body;
+  // a sum is stored flat, with each term negated
+  if (is_same<typename Traits::add_type>(body))
+    return negate_terms(body.template get<typename Traits::add_type>());
+  return make_expression<typename Traits::negative_type>(std::move(body));
 }
 
 // A product in normal form: a number times the factors of each base, merged
@@ -237,11 +240,21 @@ public:
     } else if (is_same<negative_type>(e)) {
       absorb_number(scalar_number{-1});
       absorb(e.template get<negative_type>().expr());
+    } else if (auto const flipped = flipped_sum<Traits>(e)) {
+      absorb_number(scalar_number{-1});
+      absorb_factor(*flipped);
     } else if (is_same<mul_type>(e)) {
       absorb_product(e.template get<mul_type>());
     } else {
       absorb_factor(e);
     }
+  }
+
+  // A sum factor gives its sign to the product as the argument of an odd
+  // function does, so S*f and (-S)*f are opposites.
+  static bool gives_sign(expr_holder_t const &e) {
+    using add_type = typename Traits::add_type;
+    return is_same<add_type>(e) && pulls_sign_out(e.template get<add_type>());
   }
 
   // Stores r, a power of f, if r keeps the base of f: in one normal form only
@@ -264,7 +277,8 @@ public:
                                  rule_list<sign_abs_product>>,
                   "a new product rule must be excluded in appends_unmerged");
     if (Traits::try_numeric(f) || is_same<negative_type>(f) ||
-        is_same<mul_type>(f) || group::view::is_power(f) || is_exp(f))
+        is_same<mul_type>(f) || group::view::is_power(f) || is_exp(f) ||
+        gives_sign(f))
       return false;
     if (mul.size() == 0 || !kept_coefficient(mul) ||
         mul.template may_hold<pow_type>() || holds_root(mul) ||

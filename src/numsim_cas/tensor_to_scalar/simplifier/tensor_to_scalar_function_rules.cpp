@@ -8,6 +8,7 @@
 
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/simplifier/simplifier_numbers.h>
+#include <numsim_cas/functions.h>
 #include <numsim_cas/scalar/scalar_std.h>
 #include <numsim_cas/tensor/skew_classification.h>
 #include <numsim_cas/tensor/tensor_assume.h>
@@ -92,9 +93,11 @@ std::optional<t2s_holder> try_dot_zero(tensor_holder const &e) {
     return make_expression<tensor_to_scalar_zero>();
   return {};
 }
+// -A and a sum read as -(S') give their sign up, so dot(S) = dot(-S)
 std::optional<t2s_holder> try_dot_negative(tensor_holder const &e) {
-  if (is_same<tensor_negative>(e))
-    return dot(e.get<tensor_negative>().expr());
+  if (auto const u =
+          detail::unsigned_operand<domain_traits<tensor_expression>>(e))
+    return dot(*u);
   return {};
 }
 
@@ -175,8 +178,9 @@ std::optional<t2s_holder> try_norm_scalar_mul(tensor_holder const &e) {
   return {};
 }
 std::optional<t2s_holder> try_norm_negative(tensor_holder const &e) {
-  if (is_same<tensor_negative>(e))
-    return norm(e.get<tensor_negative>().expr());
+  if (auto const u =
+          detail::unsigned_operand<domain_traits<tensor_expression>>(e))
+    return norm(*u);
   return {};
 }
 
@@ -250,11 +254,11 @@ std::optional<t2s_holder> try_det_mul(tensor_holder const &e) {
   return {};
 }
 std::optional<t2s_holder> try_det_negative(tensor_holder const &e) {
-  if (is_same<tensor_negative>(e)) {
-    auto const &inner = e.get<tensor_negative>().expr();
-    if (inner.get().dim() % 2 == 0)
-      return det(inner);
-    return -det(inner);
+  if (auto const u =
+          detail::unsigned_operand<domain_traits<tensor_expression>>(e)) {
+    if (u->get().dim() % 2 == 0)
+      return det(*u);
+    return -det(*u);
   }
   return {};
 }

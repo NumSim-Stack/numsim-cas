@@ -68,6 +68,9 @@ inline void assume_symmetric(expression_holder<tensor_expression> const &expr) {
 inline void assume_skew(expression_holder<tensor_expression> const &expr) {
   detail::require_symbol(expr.get(), "assume_skew");
   detail::require_not_symmetric_family(expr.get(), "assume_skew");
+  // No skew tensor has determinant -1 (singular in 3D, det >= 0 in 2D).
+  if (expr.get().tensor_algebra_assumptions().contains(improper_rotation{}))
+    detail::reject_space_contradiction("assume_skew", "improper_rotation");
   expr.data()->set_space({Skew{}, AnyTraceTag{}});
 }
 
@@ -191,6 +194,7 @@ assume_improper_rotation(expression_holder<tensor_expression> const &expr) {
   if (expr.get().tensor_algebra_assumptions().contains(proper_rotation{}))
     detail::reject_space_contradiction("assume_improper_rotation",
                                        "proper_rotation");
+  detail::require_not_skew(expr.get(), "assume_improper_rotation");
   // Implied orthogonal bit stored too; see assume_proper_rotation.
   auto &a = expr.data()->tensor_algebra_assumptions();
   a.insert(orthogonal{});
