@@ -367,3 +367,10 @@ endif()
 if(NUMSIM_CAS_BUILD_EXAMPLES)
   add_subdirectory(examples)
 endif()
+
+# -----------------------------
+# Benchmarks
+# -----------------------------
+if(NUMSIM_CAS_BUILD_BENCHMARK)
+  add_subdirectory(benchmarks)
+endif()

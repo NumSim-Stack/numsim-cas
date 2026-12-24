@@ -28,11 +28,13 @@
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
 
 #include <cmath>
+#include <cstdlib>
 #include <locale>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <variant>
+#include <vector>
 
 namespace numsim::cas::parser_test {
 
@@ -526,6 +528,65 @@ TEST(ParserGrammar, DecimalLiteralEvaluatesToValue) {
   EXPECT_DOUBLE_EQ(eval_scalar(parse_scalar("3.14", syms), syms), 3.14);
 }
 
+// The raw double of a top-level literal, so exactness is checked bitwise
+// rather than through the evaluator's tolerance.
+inline double literal_value(std::string const &text) {
+  symbol_table syms;
+  auto e = parse_scalar(text, syms);
+  auto const &raw = e.get<numsim::cas::scalar_constant>().value().raw();
+  return std::get<double>(raw);
+}
+
+TEST(ParserGrammar, ExponentLiteralsParseExactly) {
+  for (char const *text : {"1e-7", "1e-07", "2.5e+10", "1E5", "3.e2", "7e0",
+                           "123.456e-3", "1e300", "4.9e-324"}) {
+    EXPECT_EQ(literal_value(text), std::strtod(text, nullptr)) << text;
+  }
+}
+
+TEST(ParserGrammar, ExponentLiteralsCombineWithOperators) {
+  symbol_table syms;
+  EXPECT_DOUBLE_EQ(
+      eval_scalar(parse_scalar("1e-07*x", syms), syms, {{"x", 2.0}}), 2e-7);
+  EXPECT_DOUBLE_EQ(
+      eval_scalar(parse_scalar("2.5e+10+x", syms), syms, {{"x", 1.0}}),
+      2.5e10 + 1.0);
+  // the exponent belongs to the literal, never to a following identifier
+  EXPECT_DOUBLE_EQ(
+      eval_scalar(parse_scalar("2e-3*x", syms), syms, {{"x", 4.0}}), 8e-3);
+  EXPECT_DOUBLE_EQ(
+      eval_scalar(parse_scalar("x^2e-3", syms), syms, {{"x", 2.0}}),
+      std::pow(2.0, 2e-3));
+  EXPECT_DOUBLE_EQ(
+      eval_scalar(parse_scalar("2e-3-x", syms), syms, {{"x", 1.0}}),
+      2e-3 - 1.0);
+}
+
+TEST(ParserGrammar, ExponentLiteralOutOfRangeIsAParseError) {
+  symbol_table syms;
+  try {
+    [[maybe_unused]] auto e = parse_scalar("1e999", syms);
+    ADD_FAILURE() << "expected a parse error for 1e999";
+  } catch (parse_error const &e) {
+    EXPECT_NE(std::string(e.what()).find("exceeds representable range"),
+              std::string::npos)
+        << e.what();
+  }
+}
+
+// The printer must emit every digit the parser needs to read the same
+// double back.
+TEST(ParserGrammar, PrintedDoublesRoundTripExactly) {
+  symbol_table syms;
+  for (double v : {1.0 / 3.0, 1.23456789012345678e-7, 0.1 + 0.2, 1e300, 5e-324,
+                   123456789.123456789, 2.5, 1e-7, 6.02214076e23,
+                   // whole doubles beyond the int64 range
+                   1.8446744073709552e19, 9.3e18, 1e19}) {
+    auto printed = to_string(make_expression<scalar_constant>(v));
+    EXPECT_EQ(eval_scalar(parse_scalar(printed, syms), syms), v) << printed;
+  }
+}
+
 // #516 — exponent notation, as operator<< writes it at precision 17.
 TEST(ParserGrammar, ExponentLiteralEvaluatesToValue) {
   symbol_table syms;
@@ -537,6 +598,9 @@ TEST(ParserGrammar, ExponentLiteralEvaluatesToValue) {
   EXPECT_EQ(eval_scalar(parse_scalar("2.5E3", syms), syms), 2500.0);
   EXPECT_EQ(eval_scalar(parse_scalar("3.e-2*x", syms), syms, {{"x", 2.0}}),
             0.06);
+  EXPECT_EQ(eval_scalar(parse_scalar("1e-07", syms), syms), 1e-07);
+  EXPECT_EQ(eval_scalar(parse_scalar("1E+300", syms), syms), 1e300);
+  EXPECT_EQ(eval_scalar(parse_scalar("5e-324", syms), syms), 5e-324);
 }
 
 TEST(ParserGrammar, PrintedExpressionWithTinyConstantRoundTrips) {
@@ -553,6 +617,51 @@ TEST(ParserGrammar, ExponentNeedsDigits) {
   symbol_table syms;
   EXPECT_ANY_THROW((void)parse_scalar("2e", syms));
   EXPECT_ANY_THROW((void)parse_scalar("2e+", syms));
+  for (char const *text : {"2e", "2e+", "2E-", "1e5.5", "1e+e"}) {
+    EXPECT_THROW(
+        { [[maybe_unused]] auto e = parse_scalar(text, syms); }, parse_error)
+        << text;
+  }
+}
+
+// A printed double reads back as a double, so an expression with one is the
+// same expression after parse(to_string(e)), not only the same value.
+TEST(ParserGrammar, PrintedDoublesKeepTheirNumberKind) {
+  symbol_table syms;
+  auto x = syms.get_or_declare_scalar("x");
+  auto const d = [](double v) { return make_scalar_constant(v); };
+  auto const q = [](std::int64_t n, std::int64_t m) {
+    return make_scalar_constant(numsim::cas::scalar_number{n, m});
+  };
+  std::vector<
+      numsim::cas::expression_holder<numsim::cas::scalar_expression>> const
+      cases{
+          d(2.0),
+          d(2.0) * x,
+          x + d(3.0),
+          pow(x, d(2.0)),
+          d(1e19) * x,
+          d(18446744073709551616.0) + x,
+          // a double base is not split into a whole part and a remainder
+          pow(d(2.0), q(-1, 2)),
+          pow(d(2.0), q(3, 2)),
+          pow(d(4.0), q(3, 2)),
+          x / pow(d(2.0), q(1, 2)),
+          // the exact spellings of the same powers stay exact
+          pow(make_scalar_constant(2), q(-1, 2)),
+          pow(make_scalar_constant(4), q(3, 2)),
+          x / pow(make_scalar_constant(2), q(1, 2)),
+      };
+  for (auto const &e : cases) {
+    auto const printed = to_string(e);
+    auto const back = parse_scalar(printed, syms);
+    EXPECT_EQ(back, e) << printed;
+    EXPECT_EQ(to_string(back), printed);
+  }
+  // The two kinds of one value print differently.
+  EXPECT_NE(to_string(pow(d(2.0), q(-1, 2))),
+            to_string(pow(make_scalar_constant(2), q(-1, 2))));
+  EXPECT_NE(to_string(d(2.0) * x), to_string(make_scalar_constant(2) * x));
 }
 
 TEST(ParserGrammar, IdentifierResolvesToScalarVariable) {
@@ -1545,6 +1654,18 @@ TEST(ParserGrammar, LeviCivitaAcceptsIntegerDivisionFold) {
   auto from_lit = parse_tensor("levi_civita(2)", syms_lit);
   EXPECT_EQ(from_div.get().hash_value(), from_lit.get().hash_value());
   EXPECT_EQ(from_div.get().rank(), 2u);
+}
+
+TEST(ParserGrammar, VectorTimesVectorThrows) {
+  // The parser's `*` table has no (tensor, tensor) pair, so it refuses two
+  // vectors before the tensor operator* is reached.
+  symbol_table syms;
+  EXPECT_THROW(
+      {
+        [[maybe_unused]] auto e =
+            parse("a{rank=1, dim=3} * b{rank=1, dim=3}", syms);
+      },
+      type_mismatch_error);
 }
 
 TEST(ParserGrammar, PermuteIndicesFactoryBuildsPermutation) {
@@ -2876,6 +2997,171 @@ TEST(ParserT2sScalar, TensorMixesStayRefused) {
     SCOPED_TRACE(src);
     EXPECT_THROW(
         { [[maybe_unused]] auto e = parse(src, syms); }, type_mismatch_error);
+  }
+}
+
+// Products whose operands are sums or negations print with the brackets
+// they need: the printed string parses back to the same expression.
+namespace print_grouping_detail {
+using scalar_h = expression_holder<scalar_expression>;
+using t2s_h = expression_holder<tensor_to_scalar_expression>;
+using tensor_h = expression_holder<tensor_expression>;
+
+// Sums and negations of a and b, built alike in every domain; the last one
+// prints with a leading negative number.
+template <typename E> std::vector<E> grouped(E const &a, E const &b) {
+  return {a + b, a - b, -a, -(a + b), b - 3 * a};
+}
+
+// The parser reads no t2s*tensor or tensor*tensor product. Those strings are
+// read with the tensors A and B replaced by the scalars a and b, which bind
+// alike under + - *, and compared by value.
+inline std::string tensors_as_scalars(std::string s) {
+  for (std::size_t i = 0; i < s.size(); ++i) {
+    bool const word_start = i == 0 || !std::isalnum((unsigned char)s[i - 1]);
+    bool const word_end =
+        i + 1 == s.size() || !std::isalnum((unsigned char)s[i + 1]);
+    if (word_start && word_end && (s[i] == 'A' || s[i] == 'B'))
+      s[i] = static_cast<char>(s[i] - 'A' + 'a');
+  }
+  return s;
+}
+
+// The tensor to_string takes no const holder.
+template <typename Expr> std::string printed(Expr e) {
+  return numsim::cas::to_string(e);
+}
+
+template <typename Expr, typename Parse>
+void expect_reads_back(Expr const &e, symbol_table &syms, Parse parse_fn) {
+  SCOPED_TRACE(printed(e));
+  EXPECT_TRUE(*parse_fn(printed(e), syms) == *e);
+}
+} // namespace print_grouping_detail
+
+TEST(ParserPrintGrouping, ProductsOfSumsReadBackInEveryDomain) {
+  using namespace print_grouping_detail;
+  symbol_table syms;
+  auto x = syms.get_or_declare_scalar("x");
+  auto y = syms.get_or_declare_scalar("y");
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto A = syms.get_or_declare_tensor("A", 2, 3);
+  auto B = syms.get_or_declare_tensor("B", 2, 3);
+  auto ss = grouped(x, y);
+  ss.push_back(x - 3);
+  // Products with scalar factors, so that products of two operands repeat a
+  // scalar factor, x*y*(x*tr(C)), in every bracketing.
+  ss.push_back(x * y);
+  ss.push_back(x * (x + y));
+  auto qs = grouped(trace(C), det(C));
+  qs.push_back(trace(C) - 3);
+  qs.push_back(trace(C) + x);
+  qs.push_back(x * trace(C));
+  qs.push_back((x + y) * det(C));
+  auto const ts = grouped(A, B);
+  auto const ps = [](auto const &src, auto &sy) {
+    return parse_scalar(src, sy);
+  };
+  auto const pq = [](auto const &src, auto &sy) { return parse_t2s(src, sy); };
+  auto const pt = [](auto const &src, auto &sy) {
+    return parse_tensor(src, sy);
+  };
+  for (auto const &a : ss) {
+    for (auto const &b : ss) {
+      expect_reads_back(a * b, syms, ps);
+      expect_reads_back(a / b, syms, ps);
+    }
+    for (auto const &q : qs) {
+      for (auto const &e : {a * q, q * a, a / q, q / a})
+        expect_reads_back(e, syms, pq);
+    }
+    for (auto const &t : ts) {
+      for (auto const &e : {a * t, t * a, t / a})
+        expect_reads_back(e, syms, pt);
+    }
+  }
+  for (auto const &p : qs) {
+    for (auto const &q : qs) {
+      expect_reads_back(p * q, syms, pq);
+      expect_reads_back(p / q, syms, pq);
+    }
+  }
+  for (auto const &e : ss)
+    expect_reads_back(-e, syms, ps);
+  for (auto const &e : qs)
+    expect_reads_back(-e, syms, pq);
+  for (auto const &e : ts)
+    expect_reads_back(-e, syms, pt);
+}
+
+// A t2s product has one form whatever the bracketing: its scalar factors
+// merge into one wrapped scalar, like factors into powers, before the t2s
+// factors, so the printed string reads back to the same node.
+TEST(ParserPrintGrouping, RepeatedScalarFactorsOfT2sProductsReadBack) {
+  using namespace print_grouping_detail;
+  symbol_table syms;
+  auto x = syms.get_or_declare_scalar("x");
+  auto y = syms.get_or_declare_scalar("y");
+  auto A = syms.get_or_declare_tensor("A", 2, 3);
+  auto const pq = [](auto const &src, auto &sy) { return parse_t2s(src, sy); };
+
+  auto const merged = (x * y) * (x * trace(A));
+  EXPECT_EQ(printed(merged), "pow(x,2)*y*tr(A)");
+  EXPECT_TRUE(*merged == *(pow(x, 2) * y * trace(A)));
+  EXPECT_TRUE(*merged == *(x * (y * (x * trace(A)))));
+  EXPECT_TRUE(*parse_t2s("x*x*y*tr(A)", syms) == *merged);
+  expect_reads_back(merged, syms, pq);
+
+  auto const grouped_sum = x * (x + y) * trace(A);
+  for (auto const &e : {x * ((x + y) * trace(A)), (x + y) * (x * trace(A)),
+                        (x * trace(A)) * (x + y)})
+    EXPECT_TRUE(*e == *grouped_sum) << printed(e);
+  EXPECT_TRUE(*parse_t2s("x*(x+y)*tr(A)", syms) == *grouped_sum);
+  expect_reads_back(grouped_sum, syms, pq);
+}
+
+TEST(ParserPrintGrouping, TensorProductsOfSumsReadBackByValue) {
+  using namespace print_grouping_detail;
+  symbol_table syms;
+  auto x = syms.get_or_declare_scalar("x");
+  auto a = syms.get_or_declare_scalar("a");
+  auto b = syms.get_or_declare_scalar("b");
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto qs = grouped(trace(C), det(C));
+  qs.push_back(trace(C) - 3);
+  qs.push_back(trace(C) + x);
+  auto const ts = grouped(A, B);
+  auto const stand_ins = grouped(a, b);
+
+  tensor_to_scalar_evaluator<double> ev;
+  scalar_evaluator<double> sev;
+  ev.set(C, parser_test_detail::make_tensor_data<3, 2>(
+                {2.0, 0.5, 0.25, 0.5, 3.0, 0.75, 0.25, 0.75, 5.0}));
+  for (auto const &[s, v] : {std::pair{x, 0.7}, {a, 1.3}, {b, -0.4}}) {
+    ev.set_scalar(s, v);
+    sev.set(s, v);
+  }
+  auto const value = [&](auto const &e) { return ev.apply(e); };
+  auto const svalue = [&](auto const &e) { return sev.apply(e); };
+  auto const read = [&](auto const &e) {
+    return tensors_as_scalars(printed(e));
+  };
+  for (std::size_t i = 0; i < ts.size(); ++i) {
+    for (auto const &q : qs) {
+      for (auto const &[e, expected] : {std::pair{q * ts[i], q * stand_ins[i]},
+                                        {ts[i] * q, stand_ins[i] * q}}) {
+        SCOPED_TRACE(printed(e));
+        EXPECT_NEAR(value(parse_t2s(read(e), syms)), value(expected), 1e-9);
+      }
+    }
+    for (std::size_t j = 0; j < ts.size(); ++j) {
+      auto const e = ts[i] * ts[j];
+      SCOPED_TRACE(printed(e));
+      EXPECT_NEAR(svalue(parse_scalar(read(e), syms)),
+                  svalue(stand_ins[i] * stand_ins[j]), 1e-9);
+    }
   }
 }
 

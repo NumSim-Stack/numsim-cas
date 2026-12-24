@@ -113,8 +113,8 @@ public:
   }
 
   void operator()(scalar_pow const &visitable) override {
-    m_result =
-        std::pow(apply(visitable.expr_lhs()), apply(visitable.expr_rhs()));
+    const ValueType base{apply(visitable.expr_lhs())};
+    m_result = m_kernel.pow(base, apply(visitable.expr_rhs()));
   }
 
   void operator()(scalar_sin const &visitable) override {
@@ -130,11 +130,11 @@ public:
   }
 
   void operator()(scalar_asin const &visitable) override {
-    m_result = std::asin(apply(visitable.expr()));
+    m_result = m_kernel.asin(apply(visitable.expr()));
   }
 
   void operator()(scalar_acos const &visitable) override {
-    m_result = std::acos(apply(visitable.expr()));
+    m_result = m_kernel.acos(apply(visitable.expr()));
   }
 
   void operator()(scalar_atan const &visitable) override {
@@ -142,11 +142,11 @@ public:
   }
 
   void operator()(scalar_sqrt const &visitable) override {
-    m_result = std::sqrt(apply(visitable.expr()));
+    m_result = m_kernel.sqrt(apply(visitable.expr()));
   }
 
   void operator()(scalar_log const &visitable) override {
-    m_result = std::log(apply(visitable.expr()));
+    m_result = m_kernel.log(apply(visitable.expr()));
   }
 
   void operator()(scalar_exp const &visitable) override {
@@ -163,6 +163,22 @@ public:
 
   void operator()(scalar_tanh const &visitable) override {
     m_result = std::tanh(apply(visitable.expr()));
+  }
+
+  void operator()(scalar_asinh const &visitable) override {
+    m_result = std::asinh(apply(visitable.expr()));
+  }
+
+  void operator()(scalar_acosh const &visitable) override {
+    m_result = m_kernel.acosh(apply(visitable.expr()));
+  }
+
+  void operator()(scalar_atanh const &visitable) override {
+    m_result = m_kernel.atanh(apply(visitable.expr()));
+  }
+
+  void operator()(scalar_hypot1 const &visitable) override {
+    m_result = std::hypot(apply(visitable.expr()), ValueType{1});
   }
 
   void operator()(scalar_sign const &visitable) override {

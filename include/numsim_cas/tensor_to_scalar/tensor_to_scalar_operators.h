@@ -28,14 +28,8 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<tensor_to_scalar_expression>>
 inline expression_holder<tensor_to_scalar_expression>
 tag_invoke(add_fn, [[maybe_unused]] L &&lhs, [[maybe_unused]] R &&rhs) {
-  if (auto folded =
-          fold_numbers_add<domain_traits<tensor_to_scalar_expression>>(lhs,
-                                                                       rhs))
-    return *folded;
-  auto &_lhs{lhs.template get<tensor_to_scalar_visitable_t>()};
-  tensor_to_scalar_detail::simplifier::add_base visitor(std::forward<L>(lhs),
-                                                        std::forward<R>(rhs));
-  return _lhs.accept(visitor);
+  return tensor_to_scalar_detail::simplifier::add(std::forward<L>(lhs),
+                                                  std::forward<R>(rhs));
 }
 
 template <class L, class R>
@@ -68,14 +62,8 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<tensor_to_scalar_expression>>
 inline expression_holder<tensor_to_scalar_expression>
 tag_invoke(sub_fn, [[maybe_unused]] L &&lhs, [[maybe_unused]] R &&rhs) {
-  if (auto folded =
-          fold_numbers_sub<domain_traits<tensor_to_scalar_expression>>(lhs,
-                                                                       rhs))
-    return *folded;
-  auto &_lhs{lhs.template get<tensor_to_scalar_visitable_t>()};
-  tensor_to_scalar_detail::simplifier::sub_base visitor(std::forward<L>(lhs),
-                                                        std::forward<R>(rhs));
-  return _lhs.accept(visitor);
+  return tensor_to_scalar_detail::simplifier::subtract(std::forward<L>(lhs),
+                                                       std::forward<R>(rhs));
 }
 
 template <class L, class R>
@@ -116,10 +104,8 @@ tag_invoke(mul_fn, [[maybe_unused]] L &&lhs, [[maybe_unused]] R &&rhs) {
   // #260 — snapshot sign tags before forwarding (visitor may move L/R).
   const auto lhs_tags = positivity::read(lhs);
   const auto rhs_tags = positivity::read(rhs);
-  auto &_lhs{lhs.template get<tensor_to_scalar_visitable_t>()};
-  tensor_to_scalar_detail::simplifier::mul_base visitor(std::forward<L>(lhs),
-                                                        std::forward<R>(rhs));
-  auto result = _lhs.accept(visitor);
+  auto result = tensor_to_scalar_detail::simplifier::multiply(
+      std::forward<L>(lhs), std::forward<R>(rhs));
   positivity::propagate_mul(lhs_tags, rhs_tags, result);
   return result;
 }

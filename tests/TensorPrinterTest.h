@@ -192,10 +192,29 @@ TEST(TensorPrinter, PowExponentIsPrintedWithoutOuterPrecedence) {
 TEST(TensorPrinter, FunctionArgumentsAreNotParenthesisedByTheParent) {
   auto C = make_expression<tensor>("C", 3, 2);
   auto B = make_expression<tensor>("B", 3, 2);
-  EXPECT_EQ(print(C * trans(B + C)), "C*trans(B+C)");
-  EXPECT_EQ(print(2 * trans(B + C)), "2*trans(B+C)");
+  EXPECT_EQ(print(C * trans(B + C)), "C*(trans(B)+trans(C))");
+  EXPECT_EQ(print(2 * trans(B + C)), "2*(trans(B)+trans(C))");
+  EXPECT_EQ(print(C * inv(B + C)), "C*inv(B+C)");
+  EXPECT_EQ(print(2 * inv(B + C)), "2*inv(B+C)");
   EXPECT_EQ(print(C * permute_indices(B + C, sequence{1, 2})),
             "C*permute_indices(B+C, {1, 2})");
+}
+
+TEST(TensorPrinter, TensorToScalarSumFactorIsBracketed) {
+  auto C = make_expression<tensor>("C", 3, 2);
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto I = make_expression<identity_tensor>(3, std::size_t{2});
+  auto x = make_expression<scalar>("x");
+  auto lambda = make_expression<scalar>("lambda");
+  EXPECT_EQ(print(diff(lambda / 2 * pow(trace((C - I) / 2), 2), C)),
+            "-(1/4)*lambda*(3-tr(C))*I");
+  EXPECT_EQ(print((x + trace(A)) * (A + B)), "(x+tr(A))*(A+B)");
+  EXPECT_EQ(print((trace(A) - 3) * (A * B)), "(-3+tr(A))*A*B");
+  EXPECT_EQ(print(-(trace(A) + det(A)) * A), "-(tr(A)+det(A))*A");
+  // a product or a negation needs no brackets
+  EXPECT_EQ(print(trace(A) * det(A) * A), "tr(A)*det(A)*A");
+  EXPECT_EQ(print(-trace(A) * A), "-tr(A)*A");
 }
 
 } // namespace numsim::cas

@@ -19,7 +19,7 @@ struct rational_t {
   std::int64_t den;
 };
 
-inline void hash_combine(std::size_t &seed, rational_t const &value) {
+inline void hash_combine(hash_t &seed, rational_t const &value) {
   hash_combine(seed, value.num);
   hash_combine(seed, value.den);
 }
@@ -109,6 +109,19 @@ private:
   variant_t v_;
 };
 
+/// How a number is written out. A whole double gets ".0" where the text is
+/// read back, so 2.0 is told apart from the integer 2; typeset output, which
+/// nobody parses, leaves the mark out.
+struct number_format {
+  bool mark_whole_double{true};
+};
+
+/// Writes a number in the given format. A double is written in the shortest
+/// spelling that reads back to the same value, in one insertion and
+/// independent of the stream's precision and locale.
+std::ostream &write_number(std::ostream &os, scalar_number const &value,
+                           number_format format);
+
 /// True for an exact number (int, rational). An exact number and a double are
 /// different constants even at equal value.
 [[nodiscard]] inline bool is_exact(scalar_number const &value) noexcept {
@@ -118,7 +131,7 @@ private:
 
 // Consistent with scalar_constant ==: exact numbers hash by value, doubles by
 // bit pattern with +-0 together, and an integral double apart from the integer.
-inline void hash_combine(std::size_t &seed, scalar_number const &value) {
+inline void hash_combine(hash_t &seed, scalar_number const &value) {
   std::visit(
       [&](auto const &x) {
         using T = std::decay_t<decltype(x)>;

@@ -197,6 +197,16 @@ void mark_operand(expression_holder<ExprBase> const &h) noexcept {
   if (auto const &node = h.data())
     node->seal().close();
 }
+
+// What a move constructor takes from a member of `source`: a copy once
+// `source` has been used as an operand, since its parents still read it.
+// Copying may allocate; inside a noexcept move that ends in std::terminate.
+template <typename Node, typename T>
+T take_unless_operand(Node const &source, T &member) {
+  if (source.seal().closed())
+    return member;
+  return std::move(member);
+}
 } // namespace detail
 
 template <typename ExprBaseT>
@@ -229,6 +239,15 @@ template <typename ExprBaseT>
 bool operator!=(expression_holder<ExprBaseT> const &lhs,
                 expression_holder<ExprBaseT> const &rhs) {
   return !(lhs == rhs);
+}
+
+// Whether a and b are one key of the terms of a sum or the factors of a
+// product, which order them by <: neither comes first. Unlike ==, this holds
+// for two NaN.
+template <typename ExprBaseT>
+[[nodiscard]] bool same_term(expression_holder<ExprBaseT> const &a,
+                             expression_holder<ExprBaseT> const &b) {
+  return !(a < b) && !(b < a);
 }
 
 } // namespace numsim::cas

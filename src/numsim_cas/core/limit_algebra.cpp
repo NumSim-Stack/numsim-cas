@@ -356,4 +356,53 @@ limit_result limit_algebra::apply_exp(limit_result a) {
   }
 }
 
+// asinh is odd and increasing; it keeps the sign and grows like log at ±inf.
+limit_result limit_algebra::apply_asinh(limit_result a) {
+  switch (a.dir) {
+  case dir::zero:
+  case dir::finite_positive:
+  case dir::finite_negative:
+    return {a.dir};
+  case dir::pos_infinity:
+  case dir::neg_infinity:
+    return {a.dir, {gtype::logarithmic, 1.0}};
+  default:
+    return a;
+  }
+}
+
+// acosh grows like log at +inf; a finite argument may lie below 1, where it
+// has no value.
+limit_result limit_algebra::apply_acosh(limit_result a) {
+  if (a.dir == dir::indeterminate)
+    return a;
+  if (a.dir == dir::pos_infinity)
+    return {dir::pos_infinity, {gtype::logarithmic, 1.0}};
+  return {dir::unknown};
+}
+
+// atanh(0) = 0; a finite argument may lie at or beyond ±1.
+limit_result limit_algebra::apply_atanh(limit_result a) {
+  if (a.dir == dir::indeterminate)
+    return a;
+  if (a.dir == dir::zero)
+    return {dir::zero};
+  return {dir::unknown};
+}
+
+// hypot1(a) = sqrt(a^2 + 1) >= 1, even; it grows like |a| at ±inf.
+limit_result limit_algebra::apply_hypot1(limit_result a) {
+  switch (a.dir) {
+  case dir::zero:
+  case dir::finite_positive:
+  case dir::finite_negative:
+    return {dir::finite_positive};
+  case dir::pos_infinity:
+  case dir::neg_infinity:
+    return {dir::pos_infinity, a.rate};
+  default:
+    return a;
+  }
+}
+
 } // namespace numsim::cas

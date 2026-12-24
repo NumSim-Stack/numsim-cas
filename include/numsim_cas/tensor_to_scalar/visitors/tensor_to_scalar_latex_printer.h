@@ -31,8 +31,9 @@ public:
   using base_visitor::print_unary;
 
   explicit tensor_to_scalar_latex_printer(
-      StreamType &out, latex_config const &cfg = latex_config::default_config())
-      : base_visitor(out, cfg) {}
+      StreamType &out, latex_config const &cfg = latex_config::default_config(),
+      print_order const &order = default_print_order())
+      : base_visitor(out, cfg, order) {}
 
   tensor_to_scalar_latex_printer(tensor_to_scalar_latex_printer const &) =
       delete;
@@ -121,18 +122,11 @@ public:
     using traits = domain_traits<tensor_to_scalar_expression>;
     const auto parent_precedence{m_parent_precedence};
 
-    auto [num, denom] = partition_mul_fractions<traits>(visitable.symbol_map());
-
-    // scalar-like children first for consistent ordering
-    std::stable_partition(num.begin(), num.end(), [](auto const &c) {
-      return detail::is_scalar_like(c);
-    });
+    auto [num, denom] = partition_mul_fractions<traits>(
+        this->ordered_factors(visitable.symbol_map() | std::views::values));
 
     if (!denom.empty()) {
       // \frac{num}{denom}
-      std::stable_partition(denom.begin(), denom.end(), [](auto const &e) {
-        return detail::is_scalar_like(e.base);
-      });
 
       m_out << "\\frac{";
 
@@ -205,20 +199,31 @@ public:
     m_out << "}";
   }
 
+  void operator()(tensor_to_scalar_asinh const &visitable) override {
+    print_unary("\\operatorname{arsinh}", visitable);
+  }
+
+  void operator()(tensor_to_scalar_acosh const &visitable) override {
+    print_unary("\\operatorname{arcosh}", visitable);
+  }
+
+  void operator()(tensor_to_scalar_atanh const &visitable) override {
+    print_unary("\\operatorname{artanh}", visitable);
+  }
+
+  void operator()(tensor_to_scalar_hypot1 const &visitable) override {
+    m_out << "\\operatorname{hypot}\\left(";
+    apply(visitable.expr());
+    m_out << ", 1\\right)";
+  }
+
   void operator()(tensor_to_scalar_add const &visitable) override {
     constexpr auto precedence{Precedence::Addition};
     const auto parent_precedence{m_parent_precedence};
     begin(precedence, parent_precedence);
 
-    using expr_t = expression_holder<tensor_to_scalar_expression>;
-    std::vector<expr_t> children;
-    children.reserve(visitable.symbol_map().size());
-    for (auto &child : visitable.symbol_map() | std::views::values) {
-      children.push_back(child);
-    }
-    std::stable_partition(children.begin(), children.end(), [](auto const &c) {
-      return detail::is_scalar_like(c);
-    });
+    auto const children =
+        this->ordered_terms(visitable.symbol_map() | std::views::values);
 
     bool first{false};
     if (visitable.coeff().is_valid()) {
@@ -303,6 +308,7 @@ private:
              Precedence parent_precedence = Precedence::None);
 
   using base_visitor::m_config;
+  using base_visitor::m_order;
   using base_visitor::m_out;
   Precedence m_parent_precedence;
 };

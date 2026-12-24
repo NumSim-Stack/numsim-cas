@@ -5,6 +5,7 @@
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/scalar/scalar_all.h>
 #include <numsim_cas/scalar/scalar_constant_recognition.h>
+#include <numsim_cas/scalar/scalar_function_domains.h>
 #include <numsim_cas/scalar/scalar_globals.h>
 #include <optional>
 
@@ -21,6 +22,21 @@ template <> struct domain_traits<scalar_expression> {
   using constant_type = scalar_constant;
   using pow_type = scalar_pow;
   using exp_type = scalar_exp;
+  using log_type = scalar_log;
+  using sqrt_type = scalar_sqrt;
+  using sin_type = scalar_sin;
+  using cos_type = scalar_cos;
+  using tan_type = scalar_tan;
+  using asin_type = scalar_asin;
+  using acos_type = scalar_acos;
+  using atan_type = scalar_atan;
+  using asinh_type = scalar_asinh;
+  using acosh_type = scalar_acosh;
+  using atanh_type = scalar_atanh;
+  using hypot1_type = scalar_hypot1;
+  using abs_type = scalar_abs;
+  using sign_type = scalar_sign;
+  using function_domains = scalar_function_domains;
   using symbol_type = scalar;
   using visitable_t = scalar_visitable_t;
   using visitor_return_expr_t = scalar_visitor_return_expr_t;
@@ -36,10 +52,14 @@ template <> struct domain_traits<scalar_expression> {
   static bool nonnegative(expr_holder_t const &base);
   static bool positive(expr_holder_t const &e);
   static bool negative(expr_holder_t const &e);
+  static bool nonpositive(expr_holder_t const &e);
   static bool nonzero(expr_holder_t const &e);
 
   // Whether an expression has a value at every point of its symbols.
   static bool defined(expr_holder_t const &e);
+
+  // A comparison, whose value is 0 or 1.
+  static bool indicator(expr_holder_t const &e);
 
   static std::optional<scalar_number> try_numeric(expr_holder_t const &expr) {
     return detail::try_extract_scalar_number(expr);

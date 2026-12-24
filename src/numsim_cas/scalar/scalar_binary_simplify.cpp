@@ -10,15 +10,25 @@ namespace numsim::cas {
 expression_holder<scalar_expression>
 binary_scalar_pow_simplify(expression_holder<scalar_expression> lhs,
                            expression_holder<scalar_expression> rhs) {
+  if (auto r = scalar_rules::fold_power(lhs, rhs))
+    return *r;
   auto &_lhs{lhs.template get<scalar_visitable_t>()};
   simplifier::pow_base visitor(std::move(lhs), std::move(rhs));
   return _lhs.accept(visitor);
 }
 
+std::optional<expression_holder<scalar_expression>>
+fold_scalar_numeric_pow(expression_holder<scalar_expression> const &lhs,
+                        expression_holder<scalar_expression> const &rhs) {
+  return detail::numeric_power_normal_form<
+      domain_traits<scalar_expression>>::apply(lhs, rhs);
+}
+
 expression_holder<scalar_expression>
-binary_scalar_mul_simplify(expression_holder<scalar_expression> const &lhs,
+binary_scalar_mul_simplify(expression_holder<scalar_expression> &&lhs,
                            expression_holder<scalar_expression> const &rhs) {
-  return detail::multiply<domain_traits<scalar_expression>>(lhs, rhs);
+  return detail::multiply<domain_traits<scalar_expression>>(std::move(lhs),
+                                                            rhs);
 }
 
 } // namespace numsim::cas

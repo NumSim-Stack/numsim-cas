@@ -15,33 +15,6 @@
 
 namespace numsim::cas {
 
-namespace detail {
-inline bool
-is_scalar_like(expression_holder<tensor_to_scalar_expression> const &expr) {
-  if (!expr.is_valid())
-    return false;
-  if (is_same<tensor_to_scalar_scalar_wrapper>(expr))
-    return true;
-  if (is_same<tensor_to_scalar_one>(expr) ||
-      is_same<tensor_to_scalar_zero>(expr))
-    return true;
-  if (is_same<tensor_to_scalar_mul>(expr)) {
-    auto const &mul = expr.template get<tensor_to_scalar_mul>();
-    for (auto const &[k, v] : mul.symbol_map()) {
-      if (!is_scalar_like(v))
-        return false;
-    }
-    return true;
-  }
-  if (is_same<tensor_to_scalar_pow>(expr))
-    return is_scalar_like(expr.template get<tensor_to_scalar_pow>().expr_lhs());
-  if (is_same<tensor_to_scalar_negative>(expr))
-    return is_scalar_like(
-        expr.template get<tensor_to_scalar_negative>().expr());
-  return false;
-}
-} // namespace detail
-
 template <typename StreamType>
 class tensor_to_scalar_printer final
     : public tensor_to_scalar_visitor_const_t,
@@ -54,7 +27,9 @@ public:
   using base_visitor::end;
   using base_visitor::print_unary;
 
-  explicit tensor_to_scalar_printer(StreamType &out) : base_visitor(out) {}
+  explicit tensor_to_scalar_printer(
+      StreamType &out, print_order const &order = default_print_order())
+      : base_visitor(out, order) {}
   tensor_to_scalar_printer(tensor_to_scalar_printer const &) = delete;
   tensor_to_scalar_printer(tensor_to_scalar_printer &&) = delete;
   const tensor_to_scalar_printer &
@@ -133,12 +108,8 @@ public:
     const auto parent_precedence{m_parent_precedence};
     begin(precedence, parent_precedence);
 
-    auto [num, denom] = partition_mul_fractions<traits>(visitable.symbol_map());
-
-    // scalar-like children first for consistent ordering
-    std::stable_partition(num.begin(), num.end(), [](auto const &c) {
-      return detail::is_scalar_like(c);
-    });
+    auto [num, denom] = partition_mul_fractions<traits>(
+        this->ordered_factors(visitable.symbol_map() | std::views::values));
 
     bool first = true;
     if (visitable.coeff().is_valid()) {
@@ -157,10 +128,6 @@ public:
     }
 
     if (!denom.empty()) {
-      // scalar-like bases first for consistent ordering
-      std::stable_partition(denom.begin(), denom.end(), [](auto const &e) {
-        return detail::is_scalar_like(e.base);
-      });
       m_out << "/";
       print_denominator(m_out, denom, [this](auto const &e, Precedence p) {
         this->apply(e, p);
@@ -182,21 +149,29 @@ public:
     print_unary("sqrt", visitable);
   }
 
+  void operator()(tensor_to_scalar_asinh const &visitable) override {
+    print_unary("asinh", visitable);
+  }
+
+  void operator()(tensor_to_scalar_acosh const &visitable) override {
+    print_unary("acosh", visitable);
+  }
+
+  void operator()(tensor_to_scalar_atanh const &visitable) override {
+    print_unary("atanh", visitable);
+  }
+
+  void operator()(tensor_to_scalar_hypot1 const &visitable) override {
+    print_unary("hypot1", visitable);
+  }
+
   void operator()(tensor_to_scalar_add const &visitable) override {
     constexpr auto precedence{Precedence::Addition};
     const auto parent_precedence{m_parent_precedence};
     begin(precedence, parent_precedence);
 
-    // collect children, scalar_wrapper first for consistent ordering
-    using expr_t = expression_holder<tensor_to_scalar_expression>;
-    std::vector<expr_t> children;
-    children.reserve(visitable.symbol_map().size());
-    for (auto &child : visitable.symbol_map() | std::views::values) {
-      children.push_back(child);
-    }
-    std::stable_partition(children.begin(), children.end(), [](auto const &c) {
-      return detail::is_scalar_like(c);
-    });
+    auto const children =
+        this->ordered_terms(visitable.symbol_map() | std::views::values);
 
     bool first{false};
     if (visitable.coeff().is_valid()) {
@@ -216,9 +191,9 @@ public:
 
   void operator()(tensor_to_scalar_pow const &visitable) override {
     m_out << "pow(";
-    m_out << visitable.expr_lhs();
+    print(m_out, visitable.expr_lhs(), m_order);
     m_out << ",";
-    m_out << visitable.expr_rhs();
+    print(m_out, visitable.expr_rhs(), m_order);
     m_out << ")";
   }
 
@@ -297,6 +272,7 @@ private:
   void apply(expression_holder<scalar_expression> const &expr,
              Precedence parent_precedence = Precedence::None);
 
+  using base_visitor::m_order;
   using base_visitor::m_out; ///< The output stream used for printing.
   Precedence m_parent_precedence;
 };

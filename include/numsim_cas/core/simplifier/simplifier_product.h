@@ -4,8 +4,12 @@
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/scalar_number.h>
+#include <numsim_cas/core/simplifier/function_rules.h>
 #include <numsim_cas/core/simplifier/simplifier_pow.h>
 
+#include <algorithm>
+#include <cstdint>
+#include <limits>
 #include <optional>
 #include <ranges>
 #include <type_traits>
@@ -77,12 +81,13 @@ public:
   }
 
   // Adds the factors of base in a factor map and takes them out through
-  // erase(key); false if the map has none.
+  // erase(key); false if the map has none. A base is matched as the map keys
+  // it, so a factor whose NaN makes == false still meets its partner.
   template <typename Map, typename Erase>
   bool collect(Map const &map, expr_holder_t const &base, Erase erase) {
     std::vector<expr_holder_t> keys;
     for (auto const &[key, factor] : map)
-      if (base_of(factor) == base)
+      if (same_term(base_of(factor), base))
         keys.push_back(key);
     for (auto const &key : keys) {
       add(map.find(key)->second);
@@ -193,6 +198,29 @@ private:
   bool m_negative{false};
 };
 
+// c times nonempty factors with the sign outside: -(|c|*f*g) for c < 0, and a
+// magnitude of 1 is no coefficient, so -1*f is -f.
+template <typename Traits, typename Map>
+typename Traits::expr_holder_t signed_product(scalar_number const &c,
+                                              Map factors) {
+  using mul_type = typename Traits::mul_type;
+  bool const negative = numeric_less(c, scalar_number{0});
+  auto const magnitude = negative ? -c : c;
+  typename Traits::expr_holder_t body;
+  if (magnitude == scalar_number{1} && factors.size() == 1) {
+    body = factors.begin()->second;
+  } else {
+    body = make_expression<mul_type>();
+    auto &mul = body.template get<mul_type>();
+    if (magnitude != scalar_number{1})
+      mul.set_coeff(Traits::make_constant(magnitude));
+    mul.set_terms(std::move(factors));
+  }
+  return negative
+             ? make_expression<typename Traits::negative_type>(std::move(body))
+             : body;
+}
+
 // A product in normal form: a number times the factors of each base, merged
 // as a power_group. Operands are flattened into it; rebuild() makes the node.
 template <typename Traits> class product_form {
@@ -204,9 +232,9 @@ public:
 
   void absorb(expr_holder_t const &e) {
     if (auto const v = Traits::try_numeric(e)) {
-      m_number = m_number * *v;
+      absorb_number(*v);
     } else if (is_same<negative_type>(e)) {
-      m_number = -m_number;
+      absorb_number(scalar_number{-1});
       absorb(e.template get<negative_type>().expr());
     } else if (is_same<mul_type>(e)) {
       absorb_product(e.template get<mul_type>());
@@ -226,25 +254,51 @@ public:
     return true;
   }
 
+  // True if absorbing f into the product mul and rebuilding would store f
+  // as a factor of its own and change nothing else. It mirrors the merge
+  // rules below (numbers, signs, products, powers, exponentials, sign and
+  // abs), so a new rule there must be excluded here too.
+  static bool appends_unmerged(mul_type const &mul, expr_holder_t const &f) {
+    static_assert(std::is_same_v<function_rules<fn_product>::type,
+                                 rule_list<sign_abs_product>>,
+                  "a new product rule must be excluded in appends_unmerged");
+    if (Traits::try_numeric(f) || is_same<negative_type>(f) ||
+        is_same<mul_type>(f) || is_same<pow_type>(f) || is_exp(f))
+      return false;
+    if (mul.size() == 0 || !kept_coefficient(mul) ||
+        mul.template may_hold<pow_type>() || mul.symbol_map().contains(f))
+      return false;
+    if constexpr (rule_applies<sign_abs_product, Traits>) {
+      if (rule_of<sign_abs_product, Traits>::classify(f) ||
+          mul.template may_hold<function_node<Traits, fn_sign>>() ||
+          mul.template may_hold<function_node<Traits, fn_abs>>())
+        return false;
+    }
+    return true;
+  }
+
+  // The factors of mul other than key, without the coefficient, rebuilt:
+  // erasing a factor can leave others that now merge, such as sign(b)*|b|
+  // once a power of b leaves. One copy of the factor map.
+  [[nodiscard]] static expr_holder_t without(mul_type const &mul,
+                                             expr_holder_t const &key) {
+    product_form p;
+    p.m_factors = mul.symbol_map();
+    p.m_factors.erase(key);
+    return p.rebuild();
+  }
+
   // Zero, a number, a single factor or a product; the sign stays outside.
   [[nodiscard]] expr_holder_t rebuild() {
+    settle_numbers();
+    normalize_signs();
     if (m_factors.empty())
       return Traits::make_constant(m_number);
-    if (m_number == scalar_number{0})
+    if (m_number == scalar_number{0} &&
+        std::ranges::none_of(m_factors | std::views::values,
+                             [](auto const &f) { return holds_nonfinite(f); }))
       return Traits::zero();
-    bool const negative = numeric_less(m_number, scalar_number{0});
-    auto const magnitude = negative ? -m_number : m_number;
-    expr_holder_t body;
-    if (magnitude == scalar_number{1} && m_factors.size() == 1) {
-      body = m_factors.begin()->second;
-    } else {
-      body = make_expression<mul_type>();
-      auto &mul = body.template get<mul_type>();
-      if (magnitude != scalar_number{1})
-        mul.set_coeff(Traits::make_constant(magnitude));
-      mul.set_terms(std::move(m_factors));
-    }
-    return negative ? make_expression<negative_type>(std::move(body)) : body;
+    return signed_product<Traits>(m_number, std::move(m_factors));
   }
 
 private:
@@ -257,23 +311,176 @@ private:
   void absorb_product(mul_type const &mul) {
     if (mul.coeff().is_valid())
       absorb(mul.coeff());
-    if (m_factors.empty()) {
+    auto const numeric = [](auto const &f) {
+      return Traits::try_numeric(f).has_value();
+    };
+    if (m_factors.empty() &&
+        std::ranges::none_of(mul.symbol_map() | std::views::values, numeric)) {
       m_factors = mul.symbol_map();
       return;
     }
     for (auto const &f : mul.symbol_map() | std::views::values)
-      absorb_factor(f);
+      absorb(f);
+  }
+
+  // Numbers fold as they come; once one does not fold, all of them fold
+  // again in term order when the product is rebuilt, so the kept form does
+  // not depend on the order of the operands.
+  void absorb_number(scalar_number const &v) {
+    if (m_settling) {
+      keep_number(v);
+      return;
+    }
+    m_numbers.push_back(v);
+    if (m_refused)
+      return;
+    if (auto const n = folded(m_number * v, m_number, v))
+      m_number = *n;
+    else
+      m_refused = true;
+  }
+
+  void settle_numbers() {
+    if (!m_refused)
+      return;
+    auto numbers = std::exchange(m_numbers, {});
+    std::sort(numbers.begin(), numbers.end(), [](auto const &a, auto const &b) {
+      return Traits::make_constant(a) < Traits::make_constant(b);
+    });
+    m_number = scalar_number{1};
+    m_refused = false;
+    m_settling = true;
+    for (auto const &v : numbers)
+      keep_number(v);
+    m_settling = false;
+  }
+
+  // v folded into the number, or a factor of its own with its sign outside.
+  void keep_number(scalar_number v) {
+    if (numeric_less(v, scalar_number{0}) &&
+        !folded(m_number * v, m_number, v)) {
+      m_number = -m_number;
+      v = -v;
+    }
+    if (auto const n = folded(m_number * v, m_number, v)) {
+      m_number = *n;
+      return;
+    }
+    auto const f = Traits::make_constant(v);
+    if (!m_factors.contains(f))
+      m_factors.emplace(f, f);
+    else
+      merge_same_base(f);
   }
 
   void absorb_factor(expr_holder_t const &f) {
     if (auto const v = numeric_power(f)) {
-      m_number = m_number * *v;
-      return;
+      if (auto const n = folded(m_number * *v, m_number, *v); n && !m_refused) {
+        m_number = *n;
+        if (!m_settling)
+          m_numbers.push_back(*v);
+        return;
+      }
     }
     if (auto merged = merge_exp(f))
       absorb(*merged);
     else
       merge_same_base(f);
+  }
+
+  // The factors sign(b)^m, |b|^n and b^k of each b in the one form of the
+  // product rule. A rewrite can change the parts of another base, so the
+  // parts are read again after each one; each removes a sign(b).
+  void normalize_signs() {
+    if constexpr (rule_applies<sign_abs_product, Traits>)
+      while (normalize_one_base()) {
+      }
+  }
+
+  bool normalize_one_base() {
+    using rule = rule_of<sign_abs_product, Traits>;
+    struct parts {
+      expr_holder_t base;
+      std::int64_t m = 0, n = 0;
+      std::int64_t lowest = std::numeric_limits<std::int64_t>::max();
+      bool overflow = false;
+      std::vector<expr_holder_t> keys{};
+    };
+    std::vector<parts> found;
+    for (auto const &[key, f] : m_factors) {
+      auto const part = rule::classify(f);
+      if (!part)
+        continue;
+      auto it = std::ranges::find(found, part->base, &parts::base);
+      if (it == found.end())
+        it = found.insert(found.end(), parts{part->base});
+      auto &sum = part->is_sign ? it->m : it->n;
+      it->overflow = it->overflow || !add_checked(sum, part->exponent);
+      it->lowest = std::min(it->lowest, part->exponent);
+      it->keys.push_back(key);
+    }
+    for (auto &p : found) {
+      if (p.overflow || !kept_whole(p.base))
+        continue;
+      auto const k = base_exponent(p.base, p.keys);
+      if (!k)
+        continue;
+      auto r = apply_rule<rule, Traits>(p.base, p.m, p.n, *k, p.lowest);
+      if (!r)
+        continue;
+      for (auto const &key : p.keys)
+        m_factors.erase(key);
+      absorb(*r);
+      return true;
+    }
+    return false;
+  }
+
+  // No coefficient, or one rebuild keeps on the node: a number above zero
+  // other than one (the sign of a product stays outside it).
+  static bool kept_coefficient(mul_type const &mul) {
+    if (!mul.coeff().is_valid())
+      return true;
+    auto const c = Traits::try_numeric(mul.coeff());
+    return c && numeric_less(scalar_number{0}, *c) && *c != scalar_number{1};
+  }
+
+  static bool add_checked(std::int64_t &sum, std::int64_t e) {
+    using limits = std::numeric_limits<std::int64_t>;
+    if ((e > 0 && sum > limits::max() - e) ||
+        (e < 0 && sum < limits::min() - e))
+      return false;
+    sum += e;
+    return true;
+  }
+
+  // A base that absorb stores as one factor and that is its own power base,
+  // so its power b^k is found again.
+  static bool kept_whole(expr_holder_t const &b) {
+    return !Traits::try_numeric(b) && !is_same<mul_type>(b) &&
+           !is_same<negative_type>(b) && group::base_of(b) == b;
+  }
+
+  // k of the one factor b or b^k of base b (added to keys), 0 for none; null
+  // for more than one or another exponent.
+  std::optional<std::int64_t> base_exponent(expr_holder_t const &b,
+                                            std::vector<expr_holder_t> &keys) {
+    std::optional<std::int64_t> k = 0;
+    int count = 0;
+    for (auto const &[key, f] : m_factors) {
+      if (group::base_of(f) != b)
+        continue;
+      if (++count > 1)
+        return std::nullopt;
+      if (f == b)
+        k = 1;
+      else if (auto const *p = as<pow_type>(f); p && p->expr_lhs() == b)
+        k = integer_exponent<Traits>(p->expr_rhs());
+      else
+        return std::nullopt;
+      keys.push_back(key);
+    }
+    return k;
   }
 
   // pow(c, k) of numbers with an exact value, such as pow(2,-1).
@@ -285,7 +492,8 @@ private:
     auto const e = Traits::try_numeric(p.expr_rhs());
     if (!b || !e)
       return std::nullopt;
-    return pow(*b, *e);
+    auto const v = pow(*b, *e);
+    return v ? folded(*v, *b, *e) : std::nullopt;
   }
 
   static bool is_exp(expr_holder_t const &f) {
@@ -331,6 +539,9 @@ private:
   }
 
   scalar_number m_number{1};
+  std::vector<scalar_number> m_numbers;
+  bool m_refused = false;
+  bool m_settling = false;
   factor_map m_factors;
 };
 
@@ -344,12 +555,30 @@ std::size_t product_size(typename Traits::expr_holder_t const &e) {
   return 0;
 }
 
+// product * f, with f appended to the product node when the product form
+// stores f as it is (appends_unmerged): in place when no other handle sees
+// the node, else in a copy. lhs is moved from only on success.
+template <typename Traits>
+std::optional<typename Traits::expr_holder_t>
+append_unmerged(typename Traits::expr_holder_t &lhs,
+                typename Traits::expr_holder_t const &f) {
+  using mul_type = typename Traits::mul_type;
+  if (!is_same<mul_type>(lhs) ||
+      !product_form<Traits>::appends_unmerged(lhs.template get<mul_type>(), f))
+    return std::nullopt;
+  return edited<mul_type>(lhs, [&f](mul_type &mul) { mul.push_back(f); });
+}
+
 // lhs * rhs in normal form; the larger product is absorbed first, so it is
 // copied once instead of rebuilt factor by factor.
+// lhs is moved from only when the result is returned, so a throw leaves it
+// unchanged.
 template <typename Traits>
 typename Traits::expr_holder_t
-multiply(typename Traits::expr_holder_t const &lhs,
+multiply(typename Traits::expr_holder_t &&lhs,
          typename Traits::expr_holder_t const &rhs) {
+  if (auto appended = append_unmerged<Traits>(lhs, rhs))
+    return std::move(*appended);
   bool const rhs_first = product_size<Traits>(rhs) > product_size<Traits>(lhs);
   product_form<Traits> p;
   p.absorb(rhs_first ? rhs : lhs);

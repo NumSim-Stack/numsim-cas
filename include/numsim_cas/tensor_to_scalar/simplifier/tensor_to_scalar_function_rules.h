@@ -4,7 +4,7 @@
 #include <optional>
 
 #include <numsim_cas/core/domain_traits.h>
-#include <numsim_cas/core/simplifier/rule_facts.h>
+#include <numsim_cas/core/simplifier/function_rules.h>
 #include <numsim_cas/tensor/tensor_expression.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_expression.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_function_domains.h>
@@ -16,11 +16,16 @@ namespace numsim::cas::t2s_rules {
 using tensor_holder = expression_holder<tensor_expression>;
 using t2s_holder = expression_holder<tensor_to_scalar_expression>;
 
-// The inverse pairs: f(g(x)) → x fires only when x has the facts the domain
-// table states for the argument of g.
+using traits = domain_traits<tensor_to_scalar_expression>;
+
+// The folds of the function Fn of a t2s argument, tried in the order of its
+// rule list in core/simplifier/function_rules.h.
+template <typename Fn> std::optional<t2s_holder> fold(t2s_holder const &e);
+
+// The rules as types of the domain, for the definedness tests.
 template <typename Inner>
 using inverse_pair =
-    detail::inverse_pair_rule<domain_traits<tensor_to_scalar_expression>, Inner,
+    detail::inverse_pair_rule<traits, Inner,
                               tensor_to_scalar_argument_facts<Inner>>;
 using exp_of_log = inverse_pair<tensor_to_scalar_log>;
 using log_of_exp = inverse_pair<tensor_to_scalar_exp>;
@@ -36,8 +41,8 @@ try_dot_negative(tensor_holder const &e); // dot(-A) → dot(A)
 std::optional<t2s_holder> try_trace_zero(tensor_holder const &e); // tr(0) → 0
 std::optional<t2s_holder>
 try_trace_identity(tensor_holder const &e); // tr(I) → dim
-std::optional<t2s_holder>
-try_trace_of_trans(tensor_holder const &e); // tr(Aᵀ) → tr(A)
+std::optional<t2s_holder> try_trace_of_trans(
+    tensor_holder const &e); // tr(X) reads X or Xᵀ, fewer transposes first
 std::optional<t2s_holder>
 try_trace_scalar_mul(tensor_holder const &e); // tr(s·A) → s·tr(A)
 std::optional<t2s_holder>
@@ -49,8 +54,8 @@ try_trace_outer_product(tensor_holder const &e); // tr(u⊗v) → u·v
 
 // ── norm [norm] ──────────────────────────────────────────────────────
 std::optional<t2s_holder> try_norm_zero(tensor_holder const &e); // ‖0‖ → 0
-std::optional<t2s_holder>
-try_norm_of_trans(tensor_holder const &e); // ‖Aᵀ‖ → ‖A‖
+std::optional<t2s_holder> try_norm_of_trans(
+    tensor_holder const &e); // ‖X‖ reads X or Xᵀ, fewer transposes first
 std::optional<t2s_holder>
 try_norm_scalar_mul(tensor_holder const &e); // ‖s·A‖ → |s|·‖A‖
 std::optional<t2s_holder>
@@ -61,11 +66,13 @@ std::optional<t2s_holder> try_det_zero(tensor_holder const &e); // det(0) → 0
 std::optional<t2s_holder>
 try_det_identity(tensor_holder const &e); // det(I) → 1
 std::optional<t2s_holder>
+try_det_singular(tensor_holder const &e); // det(skew factor), odd dim → 0
+std::optional<t2s_holder>
 try_det_chirality(tensor_holder const &e); // proper→1, improper→-1
 std::optional<t2s_holder>
 try_det_inv(tensor_holder const &e); // det(A⁻¹) → 1/det(A)
-std::optional<t2s_holder>
-try_det_trans(tensor_holder const &e); // det(Aᵀ) → det(A)
+std::optional<t2s_holder> try_det_trans(
+    tensor_holder const &e); // det(X) reads X or Xᵀ, fewer transposes first
 std::optional<t2s_holder>
 try_det_outer_product(tensor_holder const &e); // det(u⊗v) → 0, dim≥2
 std::optional<t2s_holder>

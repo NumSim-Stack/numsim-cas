@@ -8,9 +8,12 @@
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/scalar/scalar_abs.h>
 #include <numsim_cas/scalar/scalar_acos.h>
+#include <numsim_cas/scalar/scalar_acosh.h>
 #include <numsim_cas/scalar/scalar_asin.h>
+#include <numsim_cas/scalar/scalar_asinh.h>
 #include <numsim_cas/scalar/scalar_assume.h>
 #include <numsim_cas/scalar/scalar_atan.h>
+#include <numsim_cas/scalar/scalar_atanh.h>
 #include <numsim_cas/scalar/scalar_binary_simplify_fwd.h>
 #include <numsim_cas/scalar/scalar_constant.h>
 #include <numsim_cas/scalar/scalar_constant_recognition.h>
@@ -22,6 +25,7 @@
 #include <numsim_cas/scalar/scalar_ge.h>
 #include <numsim_cas/scalar/scalar_globals.h>
 #include <numsim_cas/scalar/scalar_gt.h>
+#include <numsim_cas/scalar/scalar_hypot1.h>
 #include <numsim_cas/scalar/scalar_if_then_else.h>
 #include <numsim_cas/scalar/scalar_io.h>
 #include <numsim_cas/scalar/scalar_le.h>
@@ -48,23 +52,19 @@ namespace numsim::cas {
 [[nodiscard]] std::string
 to_string(expression_holder<scalar_expression> const &expr);
 
+/// `expr` printed with the operands of sums and products in `order`.
+[[nodiscard]] std::string
+to_string(expression_holder<scalar_expression> const &expr,
+          print_order const &order);
+
 template <scalar_expr_holder L, scalar_expr_holder R>
 [[nodiscard]] auto pow(L &&expr_lhs, R &&expr_rhs) {
   require_valid("pow", expr_lhs, expr_rhs);
 
-  // Constant folding: pow(numeric, numeric) → numeric. It runs before the
-  // identities so that a double operand gives a double result.
-  {
-    auto lhs_val = detail::try_extract_scalar_number(expr_lhs);
-    auto rhs_val = detail::try_extract_scalar_number(expr_rhs);
-    if (lhs_val && rhs_val) {
-      auto result = pow(*lhs_val, *rhs_val);
-      if (result)
-        return detail::tag_invoke(detail::make_constant_fn{},
-                                  std::type_identity<scalar_expression>{},
-                                  *result);
-    }
-  }
+  // pow(number, number) in its normal form. It runs before the identities so
+  // that a double operand gives a double result.
+  if (auto folded = fold_scalar_numeric_pow(expr_lhs, expr_rhs))
+    return std::move(*folded);
 
   if (is_constant_one(expr_lhs)) {
     return get_scalar_one();
@@ -90,117 +90,58 @@ requires detail::cas_number<R>
                                 expr_rhs));
 }
 
+namespace scalar_rules {
+// Fn(e): the first rule of Fn that fires, otherwise the node.
+template <typename Fn, scalar_expr_holder E> auto make_function(E &&e) {
+  require_valid(Fn::name.data(), e);
+  if (auto r = fold<Fn>(e))
+    return *r;
+  return make_expression<detail::function_node<traits, Fn>>(std::forward<E>(e));
+}
+} // namespace scalar_rules
+
 template <scalar_expr_holder E> [[nodiscard]] auto sin(E &&e) {
-  require_valid("sin", e);
-  if (auto r = scalar_rules::try_sin_zero(e))
-    return *r;
-  if (auto r = scalar_rules::try_sin_inverse(e))
-    return *r;
-  if (auto r = scalar_rules::try_sin_odd(e))
-    return *r;
-  return make_expression<scalar_sin>(std::forward<E>(e));
+  return scalar_rules::make_function<detail::fn_sin>(std::forward<E>(e));
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto cos(E &&e) {
-  require_valid("cos", e);
-  if (auto r = scalar_rules::try_cos_zero(e))
-    return *r;
-  if (auto r = scalar_rules::try_cos_inverse(e))
-    return *r;
-  if (auto r = scalar_rules::try_cos_even(e))
-    return *r;
-  return make_expression<scalar_cos>(std::forward<E>(e));
+  return scalar_rules::make_function<detail::fn_cos>(std::forward<E>(e));
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto tan(E &&e) {
-  require_valid("tan", e);
-  if (auto r = scalar_rules::try_tan_zero(e))
-    return *r;
-  if (auto r = scalar_rules::try_tan_inverse(e))
-    return *r;
-  if (auto r = scalar_rules::try_tan_odd(e))
-    return *r;
-  return make_expression<scalar_tan>(std::forward<E>(e));
+  return scalar_rules::make_function<detail::fn_tan>(std::forward<E>(e));
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto asin(E &&e) {
-  require_valid("asin", e);
-  if (auto r = scalar_rules::try_asin_zero(e))
-    return *r;
-  if (auto r = scalar_rules::try_asin_odd(e))
-    return *r;
-  return make_expression<scalar_asin>(std::forward<E>(e));
+  return scalar_rules::make_function<detail::fn_asin>(std::forward<E>(e));
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto acos(E &&e) {
-  require_valid("acos", e);
-  if (auto r = scalar_rules::try_acos_one(e))
-    return *r;
-  return make_expression<scalar_acos>(std::forward<E>(e));
+  return scalar_rules::make_function<detail::fn_acos>(std::forward<E>(e));
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto atan(E &&e) {
-  require_valid("atan", e);
-  if (auto r = scalar_rules::try_atan_zero(e))
-    return *r;
-  if (auto r = scalar_rules::try_atan_odd(e))
-    return *r;
-  return make_expression<scalar_atan>(std::forward<E>(e));
+  return scalar_rules::make_function<detail::fn_atan>(std::forward<E>(e));
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto exp(E &&e) {
-  require_valid("exp", e);
-  if (auto r = scalar_rules::try_exp_zero(e))
-    return *r;
-  if (auto r = scalar_rules::try_exp_of_log(e))
-    return *r;
-  return make_expression<scalar_exp>(std::forward<E>(e));
+  return scalar_rules::make_function<detail::fn_exp>(std::forward<E>(e));
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto abs(E &&e) {
-  require_valid("abs", e);
-  if (auto r = scalar_rules::try_abs_nonneg(e))
-    return *r;
-  if (auto r = scalar_rules::try_abs_nonpos(e))
-    return *r;
-  return make_expression<scalar_abs>(std::forward<E>(e));
+  return scalar_rules::make_function<detail::fn_abs>(std::forward<E>(e));
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto sqrt(E &&e) {
-  require_valid("sqrt", e);
-  if (auto r = scalar_rules::try_sqrt_zero(e))
-    return *r;
-  if (auto r = scalar_rules::try_sqrt_one(e))
-    return *r;
-  if (auto r = scalar_rules::try_sqrt_of_square(e))
-    return *r;
-  if (auto r = scalar_rules::try_sqrt_of_exp(e))
-    return *r;
-  return make_expression<scalar_sqrt>(std::forward<E>(e));
+  return scalar_rules::make_function<detail::fn_sqrt>(std::forward<E>(e));
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto sign(E &&e) {
-  require_valid("sign", e);
-  if (auto r = scalar_rules::try_sign_zero(e))
-    return *r;
-  if (auto r = scalar_rules::try_sign_positive(e))
-    return *r;
-  if (auto r = scalar_rules::try_sign_negative(e))
-    return *r;
-  return make_expression<scalar_sign>(std::forward<E>(e));
+  return scalar_rules::make_function<detail::fn_sign>(std::forward<E>(e));
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto log(E &&e) {
-  require_valid("log", e);
-  if (auto r = scalar_rules::try_log_one(e))
-    return *r;
-  if (auto r = scalar_rules::try_log_of_exp(e))
-    return *r;
-  if (auto r = scalar_rules::try_log_of_sqrt(e))
-    return *r;
-  if (auto r = scalar_rules::try_log_of_pow(e))
-    return *r;
-  return make_expression<scalar_log>(std::forward<E>(e));
+  return scalar_rules::make_function<detail::fn_log>(std::forward<E>(e));
 }
 
 // ─── Comparison free functions (#136) ────────────────────────────────
@@ -546,33 +487,25 @@ template <scalar_expr_holder E> [[nodiscard]] auto tanh(E const &e) {
   return holder{make_expression<scalar_tanh>(e)};
 }
 
-template <scalar_expr_holder E> [[nodiscard]] auto asinh(E const &e) {
-  if (auto r = scalar_rules::try_value_at_zero(e, 0))
-    return *r;
-  expression_holder<scalar_expression> one = get_scalar_one();
-  return log(e + sqrt(pow(e, 2) + std::move(one)));
+// asinh, acosh and atanh are nodes: log(x + sqrt(x^2 + 1)) cancels for x < 0,
+// log(x + sqrt(x^2 - 1)) loses digits near 1 and overflows above 1e154, and
+// log((1 + x)/(1 - x))/2 loses digits near 0.
+template <scalar_expr_holder E> [[nodiscard]] auto asinh(E &&e) {
+  return scalar_rules::make_function<detail::fn_asinh>(std::forward<E>(e));
 }
 
-template <scalar_expr_holder E> [[nodiscard]] auto acosh(E const &e) {
-  // acosh(1) = 0 — covers scalar_one and scalar_constant{1}.
-  if (is_constant_one(e))
-    return get_scalar_zero();
-  expression_holder<scalar_expression> one = get_scalar_one();
-  return log(e + sqrt(pow(e, 2) - std::move(one)));
+template <scalar_expr_holder E> [[nodiscard]] auto acosh(E &&e) {
+  return scalar_rules::make_function<detail::fn_acosh>(std::forward<E>(e));
 }
 
-template <scalar_expr_holder E> [[nodiscard]] auto atanh(E const &e) {
-  if (auto r = scalar_rules::try_value_at_zero(e, 0))
-    return *r;
-  // The C++ standard does not specify evaluation order of operator/'s
-  // operands. Build numerator and denominator as separate named statements
-  // so the moves are unambiguously ordered before the division consumes
-  // them. (gcc/MSVC evaluate RHS first; clang evaluates LHS first.)
-  auto num = get_scalar_one() + e;
-  auto den = get_scalar_one() - e;
-  expression_holder<scalar_expression> two =
-      make_expression<scalar_constant>(scalar_number{2});
-  return log(std::move(num) / std::move(den)) / std::move(two);
+template <scalar_expr_holder E> [[nodiscard]] auto atanh(E &&e) {
+  return scalar_rules::make_function<detail::fn_atanh>(std::forward<E>(e));
+}
+
+// sqrt(x^2 + 1) as a node evaluated by std::hypot(x, 1): x^2 overflows for
+// |x| > sqrt(DBL_MAX).
+template <scalar_expr_holder E> [[nodiscard]] auto hypot1(E &&e) {
+  return scalar_rules::make_function<detail::fn_hypot1>(std::forward<E>(e));
 }
 
 // ─── if_then_else (#135) ─────────────────────────────────────────────

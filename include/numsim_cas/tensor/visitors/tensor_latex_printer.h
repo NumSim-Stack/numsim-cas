@@ -27,8 +27,9 @@ public:
   using base::print_unary;
 
   explicit tensor_latex_printer(
-      StreamType &out, latex_config const &cfg = latex_config::default_config())
-      : base(out, cfg) {}
+      StreamType &out, latex_config const &cfg = latex_config::default_config(),
+      print_order const &order = default_print_order())
+      : base(out, cfg, order) {}
 
   tensor_latex_printer(tensor_latex_printer const &) = delete;
   tensor_latex_printer(tensor_latex_printer &&) = delete;
@@ -87,18 +88,14 @@ public:
     const auto parent_precedence{m_parent_precedence};
 
     begin(precedence, parent_precedence);
-    const auto values{visitable.symbol_map() | std::views::values};
-    std::map<expr_t, expr_t> sorted_map;
-    std::for_each(std::begin(values), std::end(values),
-                  [&](auto &expr) { sorted_map[expr] = expr; });
-
     bool first{false};
     if (visitable.coeff().is_valid()) {
       apply(visitable.coeff(), precedence);
       first = true;
     }
 
-    for (auto &child : sorted_map | std::views::values) {
+    for (auto &child :
+         this->ordered_terms(visitable.symbol_map() | std::views::values)) {
       if (first && !is_same<tensor_negative>(child)) {
         m_out << "+";
       }
@@ -161,7 +158,7 @@ public:
   // operator<<.
   void operator()(tensor_if_then_else_t2s const &v) override {
     this->m_out << "\\operatorname{if\\_then\\_else}\\!\\left(";
-    this->m_out << v.expr_cond();
+    print(this->m_out, v.expr_cond(), this->m_order);
     this->m_out << ", ";
     apply(v.expr_then());
     this->m_out << ", ";
@@ -312,7 +309,7 @@ public:
     begin(precedence, parent_precedence);
 
     using scalar_expr_t = expression_holder<scalar_expression>;
-    scalar_latex_printer<StreamType> sp(m_out, m_config);
+    scalar_latex_printer<StreamType> sp(m_out, m_config, this->m_order);
 
     // Special case: tensor * pow(base, -exp) -> tensor / pow(base, exp)
     if (auto pow_e = is_same_r<scalar_pow>(visitable.expr_lhs())) {
@@ -334,7 +331,8 @@ public:
             m_out << "{";
             sp.apply(p.expr_lhs(), Precedence::Unary);
             m_out << "}^{";
-            m_out << *number;
+            write_number(m_out, *number,
+                         number_format{.mark_whole_double = false});
             m_out << "}";
           }
         } else {
@@ -415,7 +413,7 @@ public:
 private:
   auto apply(expression_holder<scalar_expression> const &expr,
              Precedence parent_precedence = Precedence::None) {
-    scalar_latex_printer<StreamType> printer(m_out, m_config);
+    scalar_latex_printer<StreamType> printer(m_out, m_config, this->m_order);
     printer.apply(expr, parent_precedence);
   }
 

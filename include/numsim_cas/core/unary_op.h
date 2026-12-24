@@ -35,7 +35,9 @@ public:
 
   unary_op() = default;
   unary_op(unary_op const &) = default;
-  unary_op(unary_op &&) noexcept = default;
+  unary_op(unary_op &&data) noexcept
+      : base_t(static_cast<base_t &&>(data)),
+        m_expr(detail::take_unless_operand(data, data.m_expr)) {}
 
   unary_op &operator=(unary_op const &) = delete;
   unary_op &operator=(unary_op &&) noexcept = default;
@@ -53,6 +55,7 @@ public:
   }
 
   template <typename Operand> void set_expr(Operand &&operand) {
+    this->begin_edit();
     expr_holder_t replacement(std::forward<Operand>(operand));
     if constexpr (requires {
                     replacement.get().dim();
@@ -66,13 +69,7 @@ public:
     }
     m_expr = std::move(replacement);
     detail::mark_operand(m_expr);
-    this->m_hash_value = 0;
-    this->invalidate_value_hash();
-    this->assumptions().reset_derived();
-    if constexpr (requires { this->tensor_algebra_assumptions(); }) {
-      this->tensor_algebra_assumptions().reset_derived();
-      this->clear_space();
-    }
+    this->end_edit();
   }
 
 protected:
@@ -84,8 +81,8 @@ protected:
     }
   }
 
-  [[nodiscard]] std::size_t compute_value_hash() const override {
-    std::size_t seed = this->hash_value();
+  [[nodiscard]] hash_t compute_value_hash() const override {
+    hash_t seed = this->hash_value();
     if (m_expr.is_valid()) {
       hash_combine(seed, m_expr.get().value_hash());
     }
@@ -131,17 +128,29 @@ bool operator!=(unary_op<BaseLHS, ExprBaseLHS> const &lhs,
   return !(lhs == rhs);
 }
 
-// like_term_of of a negation node: -(u) is a like term of -(v) when u is one
-// of v, so -(2*x) and -(3*x) meet in a sum.
-template <typename Negation>
-[[nodiscard]] bool negation_like_term_of(Negation const &self,
-                                         expression const &rhs) {
-  if (self.hash_value() != rhs.hash_value())
-    return false;
-  auto const *other = dynamic_cast<Negation const *>(&rhs);
-  return other != nullptr &&
-         self.expr().get().like_term_of(other->expr().get());
-}
+// A negation -(u). -(u) is a like term of -(v) when u is one of v, so
+// -(2*x) and -(3*x) meet in a sum, and a sum's like-term index sees u.
+template <typename ThisBase> class negation_op : public unary_op<ThisBase> {
+public:
+  using base = unary_op<ThisBase>;
+  using base::base;
+  using typename base::expr_holder_t;
+  negation_op(negation_op const &) = default;
+  negation_op(negation_op &&) noexcept = default;
+  ~negation_op() override = default;
+
+  [[nodiscard]] bool like_term_of(expression const &rhs) const override {
+    if (this->hash_value() != rhs.hash_value())
+      return false;
+    auto const *other = dynamic_cast<negation_op const *>(&rhs);
+    return other != nullptr &&
+           this->expr().get().like_term_of(other->expr().get());
+  }
+
+  [[nodiscard]] expr_holder_t const *negated_term() const noexcept override {
+    return &this->expr();
+  }
+};
 
 } // namespace numsim::cas
 

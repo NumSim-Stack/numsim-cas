@@ -61,8 +61,9 @@ public:
    * @param data The binary_op object to move from.
    */
   binary_op(binary_op &&data) noexcept
-      : base(std::forward<base_expr>(data)), m_lhs(std::move(data.m_lhs)),
-        m_rhs(std::move(data.m_rhs)) {}
+      : base(std::forward<base_expr>(data)),
+        m_lhs(detail::take_unless_operand(data, data.m_lhs)),
+        m_rhs(detail::take_unless_operand(data, data.m_rhs)) {}
 
   /**
    * @brief Copy constructor.
@@ -112,28 +113,18 @@ public:
   [[nodiscard]] inline const auto &expr_rhs() noexcept { return m_rhs; }
 
   template <typename Operand> void set_expr_lhs(Operand &&operand) {
+    this->begin_edit();
     m_lhs = std::forward<Operand>(operand);
     detail::mark_operand(m_lhs);
-    invalidate_after_operand_change();
+    this->end_edit();
   }
   template <typename Operand> void set_expr_rhs(Operand &&operand) {
+    this->begin_edit();
     m_rhs = std::forward<Operand>(operand);
     detail::mark_operand(m_rhs);
-    invalidate_after_operand_change();
+    this->end_edit();
   }
 
-private:
-  void invalidate_after_operand_change() {
-    this->m_hash_value = 0;
-    this->invalidate_value_hash();
-    this->assumptions().reset_derived();
-    if constexpr (requires { this->tensor_algebra_assumptions(); }) {
-      this->tensor_algebra_assumptions().reset_derived();
-      this->clear_space();
-    }
-  }
-
-public:
   template <typename B, typename L, typename R>
   friend bool operator<(binary_op<B, L, R> const &lhs,
                         binary_op<B, L, R> const &rhs);
@@ -153,8 +144,8 @@ protected:
         update_hash<binary_op<ThisBase, BaseLHS, BaseRHS>>()(*this);
   }
 
-  [[nodiscard]] std::size_t compute_value_hash() const override {
-    std::size_t seed = this->hash_value();
+  [[nodiscard]] hash_t compute_value_hash() const override {
+    hash_t seed = this->hash_value();
     hash_combine(seed, m_lhs.get().value_hash());
     hash_combine(seed, m_rhs.get().value_hash());
     return seed;
@@ -206,8 +197,8 @@ bool operator!=(binary_op<BaseT, BaseLHS, BaseRHS> const &lhs,
 
 template <typename... Args>
 struct update_hash<numsim::cas::binary_op<Args...>> {
-  std::size_t operator()(const numsim::cas::binary_op<Args...> &expr) const {
-    std::size_t seed{0};
+  hash_t operator()(const numsim::cas::binary_op<Args...> &expr) const {
+    hash_t seed{0};
     numsim::cas::hash_combine(seed, numsim::cas::binary_op<Args...>::get_id());
     numsim::cas::hash_combine(seed, expr.expr_lhs().get().hash_value());
     numsim::cas::hash_combine(seed, expr.expr_rhs().get().hash_value());

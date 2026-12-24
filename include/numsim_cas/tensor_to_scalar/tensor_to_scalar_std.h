@@ -19,6 +19,16 @@ to_string(const expression_holder<tensor_to_scalar_expression> &expr) {
   return ss.str();
 }
 
+/// `expr` printed with the operands of sums and products in `order`.
+[[nodiscard]] inline std::string
+to_string(expression_holder<tensor_to_scalar_expression> const &expr,
+          print_order const &order) {
+  std::stringstream ss;
+  tensor_to_scalar_printer<std::stringstream> printer(ss, order);
+  printer.apply(expr);
+  return ss.str();
+}
+
 // CONTRACT NOTE: `pow(x, -1)` is deliberately NOT short-circuited to a
 // dedicated reciprocal node. The tensor ÷ tensor_to_scalar operator
 // (tensor_operators.h, see #147) implements division as
@@ -96,34 +106,31 @@ template <tensor_to_scalar_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
                  std::forward<ExprRHS>(expr_rhs)));
 }
 
+namespace t2s_rules {
+// Fn(e): the first rule of Fn that fires, otherwise the node.
+template <typename Fn, tensor_to_scalar_expr_holder Expr>
+auto make_function(Expr &&expr) {
+  require_valid(Fn::name.data(), expr);
+  if (auto r = fold<Fn>(expr))
+    return *r;
+  return make_expression<detail::function_node<traits, Fn>>(
+      std::forward<Expr>(expr));
+}
+} // namespace t2s_rules
+
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto log(Expr &&expr) {
-  require_valid("log", expr);
-  if (auto r = t2s_rules::try_log_of_exp(expr))
-    return *r;
-  return make_expression<tensor_to_scalar_log>(std::forward<Expr>(expr));
+  return t2s_rules::make_function<detail::fn_log>(std::forward<Expr>(expr));
 }
 
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto exp(Expr &&expr) {
-  require_valid("exp", expr);
-  if (auto r = t2s_rules::try_exp_zero(expr))
-    return *r;
-  if (auto r = t2s_rules::try_exp_of_log(expr))
-    return *r;
-  return make_expression<tensor_to_scalar_exp>(std::forward<Expr>(expr));
+  return t2s_rules::make_function<detail::fn_exp>(std::forward<Expr>(expr));
 }
 
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto sqrt(Expr &&expr) {
-  require_valid("sqrt", expr);
-  if (auto r = t2s_rules::try_sqrt_zero(expr))
-    return *r;
-  if (auto r = t2s_rules::try_sqrt_one(expr))
-    return *r;
-  if (auto r = t2s_rules::try_sqrt_wrapper_one(expr))
-    return *r;
-  return make_expression<tensor_to_scalar_sqrt>(std::forward<Expr>(expr));
+  return t2s_rules::make_function<detail::fn_sqrt>(std::forward<Expr>(expr));
 }
 
 namespace tensor_to_scalar_detail {
@@ -134,8 +141,8 @@ t2s_constant(scalar_number v) {
 }
 } // namespace tensor_to_scalar_detail
 
-// log10, sinh, cosh, tanh, asinh, acosh, atanh are compositions of
-// log/exp/sqrt/pow and differentiate through them.
+// log10, sinh, cosh and tanh are compositions of log/exp and differentiate
+// through them.
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto log10(Expr &&expr) {
   auto log_ten = make_expression<tensor_to_scalar_log>(
@@ -178,34 +185,27 @@ template <tensor_to_scalar_expr_holder Expr>
          make_expression<tensor_to_scalar_one>();
 }
 
+// asinh, acosh and atanh are nodes: the compositions of log and sqrt lose
+// digits near their zero, and acosh overflows above 1e154.
 template <tensor_to_scalar_expr_holder Expr>
-[[nodiscard]] auto asinh(Expr const &expr) {
-  if (auto r = t2s_rules::try_value_at_zero(expr, 0))
-    return *r;
-  return log(expr +
-             sqrt(pow(expr, 2) + make_expression<tensor_to_scalar_one>()));
+[[nodiscard]] auto asinh(Expr &&expr) {
+  return t2s_rules::make_function<detail::fn_asinh>(std::forward<Expr>(expr));
+}
+
+// sqrt(g^2 + 1) as a node evaluated by std::hypot(g, 1); see scalar hypot1.
+template <tensor_to_scalar_expr_holder Expr>
+[[nodiscard]] auto hypot1(Expr &&expr) {
+  return t2s_rules::make_function<detail::fn_hypot1>(std::forward<Expr>(expr));
 }
 
 template <tensor_to_scalar_expr_holder Expr>
-[[nodiscard]] auto acosh(Expr const &expr) {
-  using traits = domain_traits<tensor_to_scalar_expression>;
-  if (is_same<tensor_to_scalar_one>(expr))
-    return make_expression<tensor_to_scalar_zero>();
-  if (auto val = traits::try_numeric(expr); val && *val == scalar_number{1})
-    return make_expression<tensor_to_scalar_zero>();
-  return log(expr +
-             sqrt(pow(expr, 2) - make_expression<tensor_to_scalar_one>()));
+[[nodiscard]] auto acosh(Expr &&expr) {
+  return t2s_rules::make_function<detail::fn_acosh>(std::forward<Expr>(expr));
 }
 
 template <tensor_to_scalar_expr_holder Expr>
-[[nodiscard]] auto atanh(Expr const &expr) {
-  if (auto r = t2s_rules::try_value_at_zero(expr, 0))
-    return *r;
-  // operator/'s operand evaluation order is unspecified; bind both first.
-  auto num = make_expression<tensor_to_scalar_one>() + expr;
-  auto den = make_expression<tensor_to_scalar_one>() - expr;
-  auto two = tensor_to_scalar_detail::t2s_constant(scalar_number{2});
-  return log(std::move(num) / std::move(den)) / std::move(two);
+[[nodiscard]] auto atanh(Expr &&expr) {
+  return t2s_rules::make_function<detail::fn_atanh>(std::forward<Expr>(expr));
 }
 
 // ─── if_then_else (#135 / #210) ────────────────────────────────────────

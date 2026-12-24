@@ -5,6 +5,7 @@
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/scalar/scalar_domain_traits.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_definitions.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_function_domains.h>
 #include <optional>
 
 namespace numsim::cas {
@@ -19,6 +20,14 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
   using one_type = tensor_to_scalar_one;
   using constant_type = tensor_to_scalar_scalar_wrapper;
   using pow_type = tensor_to_scalar_pow;
+  using exp_type = tensor_to_scalar_exp;
+  using log_type = tensor_to_scalar_log;
+  using sqrt_type = tensor_to_scalar_sqrt;
+  using asinh_type = tensor_to_scalar_asinh;
+  using acosh_type = tensor_to_scalar_acosh;
+  using atanh_type = tensor_to_scalar_atanh;
+  using hypot1_type = tensor_to_scalar_hypot1;
+  using function_domains = tensor_to_scalar_function_domains;
   using symbol_type = void; // no single symbol type
   using visitable_t = tensor_to_scalar_visitable_t;
   using visitor_return_expr_t = tensor_to_scalar_visitor_return_expr_t;

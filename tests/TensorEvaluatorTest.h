@@ -1116,6 +1116,147 @@ TEST(TensorProjAlgebra, ProjectorHashSameForIdenticalSpaces) {
   EXPECT_EQ(p1.get().hash_value(), p2.get().hash_value());
 }
 
+namespace projector_equality_test {
+// Three Young spaces whose blocks hold the same entries 1, 2, 3 in order.
+inline std::vector<expression_holder<tensor_expression>> flat_equal_young() {
+  return {make_projector(3, 3, Young{{{1, 2}, {3}}}, AnyTraceTag{}),
+          make_projector(3, 3, Young{{{1}, {2, 3}}}, AnyTraceTag{}),
+          make_projector(3, 3, Young{{{1, 2, 3}}}, AnyTraceTag{})};
+}
+} // namespace projector_equality_test
+
+TEST(TensorProjAlgebra, YoungSpacesWithSameEntriesAreDistinct) {
+  auto const p = projector_equality_test::flat_equal_young();
+  auto const q = projector_equality_test::flat_equal_young();
+  for (std::size_t i = 0; i < p.size(); ++i) {
+    EXPECT_EQ(p[i], q[i]) << i;
+    for (std::size_t j = 0; j < p.size(); ++j) {
+      if (i == j)
+        continue;
+      EXPECT_NE(p[i], p[j]) << i << " " << j;
+      EXPECT_NE(p[i].get().hash_value(), p[j].get().hash_value())
+          << i << " " << j;
+      EXPECT_NE(p[i] < p[j], p[j] < p[i]) << i << " " << j;
+    }
+  }
+}
+
+TEST(TensorProjAlgebra, YoungSpacesWithSameEntriesStaySeparateInSum) {
+  auto const p = projector_equality_test::flat_equal_young();
+  auto const sum = p[0] + p[1] + p[2];
+  ASSERT_TRUE(is_same<tensor_add>(sum)) << sum;
+  EXPECT_EQ(sum.get<tensor_add>().size(), 3u) << sum;
+  EXPECT_NE(p[0] + p[1], 2 * p[0]);
+  EXPECT_EQ(sum - p[1] - p[2], p[0]);
+}
+
+TEST(TensorProjAlgebra, YoungSpacesWithSameEntriesAreSeparateTreeKeys) {
+  auto const p = projector_equality_test::flat_equal_young();
+  auto sum = make_expression<tensor_add>(3, 6);
+  auto &node = sum.get<tensor_add>();
+  for (auto const &e : p)
+    node.push_back(e);
+  auto const &terms = node.symbol_map();
+  ASSERT_EQ(terms.size(), 3u);
+  for (auto const &e : p) {
+    auto const it = terms.find(e);
+    ASSERT_NE(it, terms.end());
+    EXPECT_EQ(it->second, e);
+  }
+}
+
+// Without the Young block count both spaces fold to 3, 4, 2, 1, 2, 1, 3, 1, 2.
+TEST(TensorProjAlgebra, YoungThenPartialTracePairIsDistinct) {
+  auto const a =
+      make_projector(3, 3, Young{{{1, 2}}}, PartialTraceTag{{{1, 3}, {1, 2}}});
+  auto const b =
+      make_projector(3, 3, Young{{{1, 2}, {3}}}, PartialTraceTag{{{1, 2}}});
+  EXPECT_NE(a.get().hash_value(), b.get().hash_value());
+  EXPECT_NE(a, b);
+  EXPECT_NE(a < b, b < a);
+  auto sum = make_expression<tensor_add>(3, 6);
+  auto &node = sum.get<tensor_add>();
+  node.push_back(a);
+  node.push_back(b);
+  EXPECT_EQ(node.symbol_map().size(), 2u);
+}
+
+TEST(TensorProjAlgebra, ProjectorEqualityComparesDimAndRank) {
+  auto const base = make_projector(3, 2, Symmetric{}, AnyTraceTag{});
+  EXPECT_EQ(base, make_projector(3, 2, Symmetric{}, AnyTraceTag{}));
+  EXPECT_NE(base, make_projector(2, 2, Symmetric{}, AnyTraceTag{}));
+  EXPECT_NE(base, make_projector(3, 4, Symmetric{}, AnyTraceTag{}));
+  EXPECT_NE(base, make_projector(3, 2, Skew{}, AnyTraceTag{}));
+  EXPECT_NE(base, make_projector(3, 2, Symmetric{}, VolumetricTag{}));
+}
+
+TEST(TensorSpaceOrder, StrictWeakOrderMatchesEquality) {
+  std::vector<tensor_space> const spaces{
+      {Young{{{1, 2}, {3}}}, AnyTraceTag{}},
+      {Young{{{1}, {2, 3}}}, AnyTraceTag{}},
+      {Young{{{1, 2, 3}}}, AnyTraceTag{}},
+      {Symmetric{}, AnyTraceTag{}},
+      {Symmetric{}, PartialTraceTag{{{1, 2}}}},
+      {Symmetric{}, PartialTraceTag{{{1, 3}}}},
+      {General{}, DeviatoricTag{}}};
+  for (std::size_t i = 0; i < spaces.size(); ++i) {
+    EXPECT_FALSE(space_less(spaces[i], spaces[i])) << i;
+    for (std::size_t j = 0; j < spaces.size(); ++j) {
+      if (i == j)
+        continue;
+      EXPECT_NE(spaces[i], spaces[j]) << i << " " << j;
+      EXPECT_NE(space_less(spaces[i], spaces[j]),
+                space_less(spaces[j], spaces[i]))
+          << i << " " << j;
+    }
+  }
+}
+
+TEST(TensorSpaceOrder, WalkEmitsTagsCountsAndEntries) {
+  std::vector<std::size_t> seq;
+  walk_space(tensor_space{Young{{{1, 2}, {3}}}, PartialTraceTag{{{1, 3}}}},
+             [&seq](std::size_t v) { seq.push_back(v); });
+  EXPECT_EQ(seq, (std::vector<std::size_t>{3, 4, 2, 2, 1, 2, 1, 3, 1, 3}));
+}
+
+// Hashes and term order read these tags; they must not follow the position
+// of an alternative in the variant or of an enumerator.
+TEST(TensorSpaceOrder, AlternativeTagsAreFixed) {
+  EXPECT_EQ(General::tag, 0u);
+  EXPECT_EQ(Symmetric::tag, 1u);
+  EXPECT_EQ(Skew::tag, 2u);
+  EXPECT_EQ(Young::tag, 3u);
+  EXPECT_EQ(Minor::tag, 4u);
+  EXPECT_EQ(Major::tag, 5u);
+  EXPECT_EQ(MinorMajor::tag, 6u);
+  EXPECT_EQ(AnyTraceTag::tag, 0u);
+  EXPECT_EQ(VolumetricTag::tag, 1u);
+  EXPECT_EQ(DeviatoricTag::tag, 2u);
+  EXPECT_EQ(HarmonicTag::tag, 3u);
+  EXPECT_EQ(PartialTraceTag::tag, 4u);
+  tensor_space const sp{MinorMajor{}, HarmonicTag{}};
+  EXPECT_EQ(space_tag(sp.perm), MinorMajor::tag);
+  EXPECT_EQ(space_tag(sp.trace), HarmonicTag::tag);
+  EXPECT_EQ(static_cast<int>(isotropic_kind::log), 0);
+  EXPECT_EQ(static_cast<int>(isotropic_kind::exp), 1);
+  EXPECT_EQ(static_cast<int>(isotropic_kind::sqrt), 2);
+}
+
+TEST(TensorIdentity, EqualityComparesDimAndRank) {
+  auto const I = make_expression<identity_tensor>(3, 2);
+  EXPECT_EQ(I, make_expression<identity_tensor>(3, 2));
+  EXPECT_NE(I, make_expression<identity_tensor>(2, 2));
+  EXPECT_NE(I, make_expression<identity_tensor>(3, 4));
+  EXPECT_FALSE(I < make_expression<identity_tensor>(3, 2));
+}
+
+TEST(TensorLeviCivita, EqualityComparesDim) {
+  EXPECT_EQ(levi_civita(3), levi_civita(3));
+  EXPECT_NE(levi_civita(2), levi_civita(3));
+  EXPECT_NE(levi_civita(3), levi_civita(4));
+  EXPECT_FALSE(levi_civita(3) < levi_civita(3));
+}
+
 // ─── if_then_else lazy-evaluation lock-in (#242) ─────────────────
 // Mirror of the scalar IfThenElseEvaluatorLazyOnUnselectedBranch test.
 // The unselected branch references an unbound tensor symbol — eager

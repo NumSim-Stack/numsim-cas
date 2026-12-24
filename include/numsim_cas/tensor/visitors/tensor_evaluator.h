@@ -302,11 +302,7 @@ public:
     }
     if (n < 0) {
       // A^-n = inv(A^n); without this, pow(X,-1) returned X itself (#350)
-      auto inverted = make_tensor_data<ValueType>(d, r);
-      tensor_data_unary_wrapper<tmech_ops::inv, ValueType> iv(*inverted,
-                                                              *accumulated);
-      iv.evaluate(d, r);
-      accumulated = std::move(inverted);
+      accumulated = apply_tmech<tmech_ops::inv>(*accumulated, d, r);
     }
     m_result = std::move(accumulated);
   }
@@ -326,10 +322,9 @@ public:
     //     `-invM · dM · invM` via plain otimes / inner_product:
     //       * Minor only:  6×6 Voigt anisotropic (36 components);
     //         as a 9×9 it has rank 6 (kernel = 3-dim skew
-    //         subspace). invf returns the generalized inverse,
-    //         consistent with Magnus on the symmetric image.
-    //         Alignment unblocked seed-19
-    //         (`permute_indices(inv(M_min), {3,1,2,4})`).
+    //         subspace), so an exactly minor-symmetric value is
+    //         singular and gets the undefined_policy's value. An
+    //         inverse on the symmetric image is #727.
     //       * Major only: 9×9 symmetric (45 components), full
     //         rank — no Voigt collapse since the (i,j) pair lacks
     //         minor symmetry. invf inverts directly.
@@ -341,9 +336,8 @@ public:
       // inputs go through tmech::invf so the evaluator aligns with
       // the visitor's 9D Magnus kernel:
       //   - Minor only: 6×6 Voigt anisotropic. As a 9×9 it has
-      //     rank 6 (kernel = skew subspace); invf returns the
-      //     generalized inverse consistent with Magnus on the
-      //     symmetric image.
+      //     rank 6 (kernel = skew subspace): an exactly
+      //     minor-symmetric value is singular (policy value, #727).
       //   - Major only: 9×9 SYMMETRIC, full rank (45 independent
       //     components). invf inverts directly.
       //   - Unannotated / Skew: 9×9 general, full rank. invf
@@ -389,7 +383,10 @@ public:
     m_result = make_tensor_data<ValueType>(dim, 2);
     tensor_data_isotropic_value_wrapper<ValueType> op(*m_result, *temp,
                                                       v.kind());
-    op.evaluate(dim, 2);
+    // An eigenvalue outside the domain of f: every entry is the policy's.
+    if (!op.evaluate(dim, 2))
+      std::fill_n(m_result->raw_data(), compute_size(dim, 2),
+                  m_kernel.outside_domain(name(v.kind())));
   }
 
   // ─── Cross-domain ────────────────────────────────────────────
@@ -427,9 +424,29 @@ private:
   template <typename Op, typename Visitable>
   void eval_unary_tmech(Visitable const &visitable) {
     auto temp = apply(visitable.expr());
-    m_result = make_tensor_data<ValueType>(visitable.dim(), visitable.rank());
-    tensor_data_unary_wrapper<Op, ValueType> op(*m_result, *temp);
-    op.evaluate(visitable.dim(), visitable.rank());
+    m_result = apply_tmech<Op>(*temp, visitable.dim(), visitable.rank());
+  }
+
+  // Op of `input`. Outside the domain an Op declares (a singular inverse),
+  // every entry is the policy's value.
+  template <typename Op>
+  data_ptr apply_tmech(tensor_data_base<ValueType> const &input,
+                       std::size_t dim, std::size_t rank) {
+    // a dim-changing rebuild can leave the operand in another shape than the
+    // node; reading it in the node's shape would over-read
+    if (input.dim() != dim || input.rank() != rank)
+      throw evaluation_error("tensor function: operand dim/rank mismatch");
+    auto result = make_tensor_data<ValueType>(dim, rank);
+    if constexpr (tmech_op_with_domain<Op>) {
+      tensor_data_unary_checked_wrapper<Op, ValueType> op(*result, input);
+      if (!op.evaluate(dim, rank))
+        std::fill_n(result->raw_data(), compute_size(dim, rank),
+                    Op::undefined(m_kernel));
+    } else {
+      tensor_data_unary_wrapper<Op, ValueType> op(*result, input);
+      op.evaluate(dim, rank);
+    }
+    return result;
   }
 
   // ─── Identity dispatch via tmech::eye ───────────────────────

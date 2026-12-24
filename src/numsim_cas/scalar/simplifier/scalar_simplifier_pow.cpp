@@ -36,6 +36,16 @@ bool domain_traits<scalar_expression>::negative(expr_holder_t const &e) {
   return is_negative(e);
 }
 
+bool domain_traits<scalar_expression>::nonpositive(expr_holder_t const &e) {
+  return is_nonpositive(e) || is_negative(e);
+}
+
+bool domain_traits<scalar_expression>::indicator(expr_holder_t const &e) {
+  return is_same<scalar_lt>(e) || is_same<scalar_gt>(e) ||
+         is_same<scalar_le>(e) || is_same<scalar_ge>(e) ||
+         is_same<scalar_eq>(e) || is_same<scalar_ne>(e);
+}
+
 bool domain_traits<scalar_expression>::defined(expr_holder_t const &e) {
   return defined_everywhere(e);
 }
@@ -180,7 +190,13 @@ pow_base::expr_holder_t pow_base::dispatch(scalar_pow const &) {
 
 pow_base::expr_holder_t pow_base::dispatch(scalar_mul const &mul) {
   auto const positive = [](expr_holder_t const &e) { return is_positive(e); };
-  if (auto r = detail::distribute_pow<scalar_traits>(mul, m_rhs, positive))
+  // A split numeric power takes its whole part back from the coefficient
+  // first, so its exponents compose instead of the coefficient being raised.
+  auto const joined = detail::rejoined_powers<scalar_traits>::of(mul);
+  if (joined && !is_same<scalar_mul>(*joined))
+    return pow(*joined, m_rhs);
+  auto const &product = joined ? joined->template get<scalar_mul>() : mul;
+  if (auto r = detail::distribute_pow<scalar_traits>(product, m_rhs, positive))
     return std::move(*r);
   return make_expression<scalar_pow>(std::move(m_lhs), std::move(m_rhs));
 }

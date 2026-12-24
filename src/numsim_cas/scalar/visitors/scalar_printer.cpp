@@ -74,19 +74,15 @@ void scalar_printer<Stream>::operator()(scalar_mul const &visitable) {
 
   begin(precedence, parent_precedence);
 
-  auto [num, denom] = partition_mul_fractions<traits>(visitable.symbol_map());
-
-  std::map<expr_t, expr_t, detail::scalar_pretty_printer> sorted_map;
-  for (auto &child : num) {
-    sorted_map[child] = child;
-  }
+  auto [num, denom] = partition_mul_fractions<traits>(
+      this->ordered_factors(visitable.symbol_map() | std::views::values));
 
   bool first = true;
   if (visitable.coeff().is_valid()) {
     apply(visitable.coeff(), precedence);
     first = false;
   }
-  for (auto &child : sorted_map | std::views::values) {
+  for (auto &child : num) {
     if (!first)
       m_out << "*";
     apply(child, precedence);
@@ -111,18 +107,13 @@ void scalar_printer<Stream>::operator()(scalar_add const &visitable) {
   constexpr auto precedence{Precedence::Addition};
   const auto parent_precedence{m_parent_precedence};
   begin(precedence, parent_precedence);
-  const auto values{visitable.symbol_map_values()};
-  std::map<expr_t, expr_t, detail::scalar_pretty_printer> sorted_map;
-  std::for_each(std::begin(values), std::end(values),
-                [&](const auto &expr) { sorted_map[expr] = expr; });
-
   bool first{false};
   if (visitable.coeff().is_valid()) {
     apply(visitable.coeff(), precedence);
     first = true;
   }
 
-  for (auto &child : sorted_map | std::views::values) {
+  for (auto &child : this->ordered_terms(visitable.symbol_map_values())) {
     if (first && !is_same<scalar_negative>(child)) {
       m_out << "+";
     }
@@ -176,6 +167,26 @@ void scalar_printer<Stream>::operator()(scalar_cosh const &visitable) {
 template <typename Stream>
 void scalar_printer<Stream>::operator()(scalar_tanh const &visitable) {
   print_unary("tanh", visitable);
+}
+
+template <typename Stream>
+void scalar_printer<Stream>::operator()(scalar_asinh const &visitable) {
+  print_unary("asinh", visitable);
+}
+
+template <typename Stream>
+void scalar_printer<Stream>::operator()(scalar_acosh const &visitable) {
+  print_unary("acosh", visitable);
+}
+
+template <typename Stream>
+void scalar_printer<Stream>::operator()(scalar_atanh const &visitable) {
+  print_unary("atanh", visitable);
+}
+
+template <typename Stream>
+void scalar_printer<Stream>::operator()(scalar_hypot1 const &visitable) {
+  print_unary("hypot1", visitable);
 }
 
 template<typename Stream>

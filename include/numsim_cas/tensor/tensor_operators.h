@@ -5,40 +5,185 @@
 #include <numsim_cas/core/make_constant.h>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/core/promote_expr.h>
+#include <numsim_cas/core/simplifier/function_rules.h>
 
 #include <numsim_cas/scalar/scalar_assume.h>
 #include <numsim_cas/scalar/scalar_globals.h>
 #include <numsim_cas/tensor/identity_tensor.h>
+#include <numsim_cas/tensor/operators/scalar/tensor_scalar_mul.h>
 #include <numsim_cas/tensor/operators/tensor/tensor_add.h>
 #include <numsim_cas/tensor/operators/tensor/tensor_mul.h>
+#include <numsim_cas/tensor/operators/tensor_to_scalar/tensor_to_scalar_with_tensor_mul.h>
 #include <numsim_cas/tensor/simplifier/tensor_simplifier_add.h>
 #include <numsim_cas/tensor/simplifier/tensor_simplifier_mul.h>
 #include <numsim_cas/tensor/simplifier/tensor_simplifier_sub.h>
 #include <numsim_cas/tensor/simplifier/tensor_with_scalar_simplifier_mul.h>
 #include <numsim_cas/tensor/simplifier/tensor_with_tensor_to_scalar_simplifier_mul.h>
 #include <numsim_cas/tensor/tensor_assume.h>
+#include <numsim_cas/tensor/tensor_negative.h>
 #include <numsim_cas/tensor/tensor_shape_validation.h>
 #include <numsim_cas/tensor/tensor_zero.h>
+#include <numsim_cas/tensor/wrappers/tensor_inv.h>
+#include <numsim_cas/tensor/wrappers/tensor_pow.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_one.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_scalar_wrapper.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_std.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_zero.h>
+#include <optional>
+#include <variant>
 
 namespace numsim::cas::detail {
 
-// True iff `a` is trans(X), i.e. a permute_indices_wrapper with index pattern
-// {2,1} over an inner expression matching `inner_target`. Used by the add and
-// sub operators to recognize trans(A) ± A (or its commutation) and annotate the
-// result as Skew at construction time.
+inline bool is_transpose_node(expression_holder<tensor_expression> const &e) {
+  return is_same<permute_indices_wrapper>(e) &&
+         e.template get<permute_indices_wrapper>().indices() == sequence{2, 1};
+}
+
+inline std::optional<bool>
+transpose_parity(expression_holder<tensor_expression> const &a,
+                 expression_holder<tensor_expression> const &x);
+
+/// transpose_parity of two sums: each term of a the transpose of a term of x,
+/// all with one sign. Stops at the first term that has no partner.
+std::optional<bool> sum_transpose_parity(tensor_add const &a,
+                                         tensor_add const &x);
+
+// transpose_parity of two operands without an outer sign.
+inline std::optional<bool>
+unsigned_transpose_parity(expression_holder<tensor_expression> const &a,
+                          expression_holder<tensor_expression> const &x) {
+  if (is_transpose_node(a) &&
+      a.template get<permute_indices_wrapper>().expr() == x)
+    return false;
+  if (a.get().rank() != 2 || x.get().rank() != 2)
+    return std::nullopt;
+  if (is_transpose_node(x) &&
+      x.template get<permute_indices_wrapper>().expr() == a)
+    return false;
+  // trans() keeps a symmetric operand and negates a skew one
+  if (auto const &sp = x.get().space()) {
+    if (std::holds_alternative<Symmetric>(sp->perm))
+      return a == x ? std::optional<bool>{false} : std::nullopt;
+    if (std::holds_alternative<Skew>(sp->perm))
+      return a == x ? std::optional<bool>{true} : std::nullopt;
+  }
+  if (auto const *n = as<tensor_scalar_mul>(x)) {
+    auto const *m = as<tensor_scalar_mul>(a);
+    if (!m || !(m->expr_lhs() == n->expr_lhs()))
+      return std::nullopt;
+    return transpose_parity(m->expr_rhs(), n->expr_rhs());
+  }
+  if (auto const *n = as<tensor_to_scalar_with_tensor_mul>(x)) {
+    auto const *m = as<tensor_to_scalar_with_tensor_mul>(a);
+    if (!m || !(m->expr_rhs() == n->expr_rhs()))
+      return std::nullopt;
+    return transpose_parity(m->expr_lhs(), n->expr_lhs());
+  }
+  if (auto const *n = as<tensor_pow>(x)) {
+    // pow(-B, n) has no sign of its own for a symbolic n
+    auto const *m = as<tensor_pow>(a);
+    if (!m || !(m->expr_rhs() == n->expr_rhs()))
+      return std::nullopt;
+    auto const p = transpose_parity(m->expr_lhs(), n->expr_lhs());
+    return p == std::optional<bool>{false} ? p : std::nullopt;
+  }
+  if (auto const *n = as<tensor_add>(x)) {
+    auto const *m = as<tensor_add>(a);
+    return m ? sum_transpose_parity(*m, *n) : std::nullopt;
+  }
+  if (auto const *n = as<tensor_inv>(x)) {
+    // inv(-B) = -inv(B), so the sign of the operand carries over
+    auto const *m = as<tensor_inv>(a);
+    return m ? transpose_parity(m->expr(), n->expr()) : std::nullopt;
+  }
+  if (auto const *n = as<tensor_mul>(x)) {
+    // trans() reverses the factors; each skew factor moves a sign out
+    auto const *m = as<tensor_mul>(a);
+    if (!m || m->data().size() != n->data().size())
+      return std::nullopt;
+    auto const &xs = n->data();
+    auto const &as_ = m->data();
+    bool odd{false};
+    for (std::size_t i = 0; i < xs.size(); ++i) {
+      if (xs[i].get().rank() != 2)
+        return std::nullopt;
+      auto const p = transpose_parity(as_[i], xs[xs.size() - 1 - i]);
+      if (!p)
+        return std::nullopt;
+      odd = odd != *p;
+    }
+    return odd;
+  }
+  return std::nullopt;
+}
+
+// Whether a is trans(x) (false) or -trans(x) (true), read off the structure
+// of trans()'s normal form without building it; nullopt when neither is seen.
+// Linear in the size of x.
+inline std::optional<bool>
+transpose_parity(expression_holder<tensor_expression> const &a,
+                 expression_holder<tensor_expression> const &x) {
+  bool sign{false};
+  auto const *pa = &a;
+  auto const *px = &x;
+  while (auto const *n = as<tensor_negative>(*pa)) {
+    sign = !sign;
+    pa = &n->expr();
+  }
+  while (auto const *n = as<tensor_negative>(*px)) {
+    sign = !sign;
+    px = &n->expr();
+  }
+  auto const p = unsigned_transpose_parity(*pa, *px);
+  if (!p)
+    return std::nullopt;
+  return *p != sign;
+}
+
+// True iff `a` is trans(inner_target), read off the structure without
+// building the transpose (see transpose_parity). Used by the add, sub and mul
+// operators to annotate trans(A) ± A and trans(A)*A.
 inline bool
 is_trans_of(expression_holder<tensor_expression> const &a,
             expression_holder<tensor_expression> const &inner_target) {
-  if (!is_same<permute_indices_wrapper>(a))
-    return false;
-  auto const &bc = a.template get<permute_indices_wrapper>();
-  if (bc.indices() != sequence{2, 1})
-    return false;
-  return bc.expr() == inner_target;
+  // a symmetric or skew operand is its own transpose up to the sign, and its
+  // sums and products keep their finer tags (Dev, Vol) through the operators
+  auto const *core = &inner_target;
+  while (auto const *n = as<tensor_negative>(*core))
+    core = &n->expr();
+  if (auto const &sp = core->get().space())
+    if (std::holds_alternative<Symmetric>(sp->perm) ||
+        std::holds_alternative<Skew>(sp->perm))
+      return false;
+  return transpose_parity(a, inner_target) == std::optional<bool>{false};
+}
+
+// Annotates a sum of trans(A) and A with `space`. Symmetric and skew spaces
+// are closed under negation, so a sum stored as -(S) gets the tag on S too:
+// sym(-(S)) moves the sign out and then reads the tag of S.
+inline void annotate_linear_space(expression_holder<tensor_expression> &result,
+                                  tensor_space const &space) {
+  if (!result.is_valid())
+    return;
+  result.data()->set_space(space);
+  if (is_same<tensor_negative>(result))
+    result.template get<tensor_negative>().expr().data()->set_space(space);
+}
+
+// trans(X)*X or X*trans(X) for a rank-2 X.
+inline bool is_gram_pair(expression_holder<tensor_expression> const &lhs,
+                         expression_holder<tensor_expression> const &rhs) {
+  return lhs.get().rank() == 2 && rhs.get().rank() == 2 &&
+         (is_trans_of(lhs, rhs) || is_trans_of(rhs, lhs));
+}
+
+// A Gram product is symmetric and positive semidefinite.
+inline void annotate_gram(expression_holder<tensor_expression> const &result) {
+  if (!result.is_valid())
+    return;
+  result.data()->set_space({Symmetric{}, AnyTraceTag{}});
+  result.data()->tensor_algebra_assumptions().insert_derived(
+      positive_semidefinite{});
 }
 
 // Congruence / quadratic-sandwich space inference for a 3-factor tensor_mul
@@ -109,12 +254,14 @@ inline expression_holder<tensor_expression> tag_invoke(add_fn, L &&lhs,
     return std::forward<L>(lhs);
 
   if (is_same<tensor_negative>(rhs) &&
-      lhs == rhs.template get<tensor_negative>().expr()) {
+      lhs == rhs.template get<tensor_negative>().expr() &&
+      !detail::holds_nonfinite(lhs)) {
     return make_expression<tensor_zero>(lhs.get().dim(), lhs.get().rank());
   }
 
   if (is_same<tensor_negative>(lhs) &&
-      rhs == lhs.template get<tensor_negative>().expr()) {
+      rhs == lhs.template get<tensor_negative>().expr() &&
+      !detail::holds_nonfinite(rhs)) {
     return make_expression<tensor_zero>(lhs.get().dim(), lhs.get().rank());
   }
 
@@ -123,10 +270,12 @@ inline expression_holder<tensor_expression> tag_invoke(add_fn, L &&lhs,
   // structural pattern fast-paths (e.g. skew(skew_expr) -> skew_expr) fire
   // regardless of which spelling the user wrote.
   if (lhs.get().rank() == 2) {
+    // also A + (-trans(A)), the form a sum -(A - trans(A)) is rebuilt in
     auto is_trans_of_neg = [](auto const &a, auto const &b) {
       if (!is_same<tensor_negative>(b))
         return false;
-      return is_trans_of(a, b.template get<tensor_negative>().expr());
+      auto const &inner{b.template get<tensor_negative>().expr()};
+      return is_trans_of(a, inner) || is_trans_of(inner, a);
     };
     if (is_trans_of_neg(lhs, rhs) || is_trans_of_neg(rhs, lhs)) {
       auto &_lhs{lhs.template get<tensor_visitable_t>()};
@@ -135,8 +284,7 @@ inline expression_holder<tensor_expression> tag_invoke(add_fn, L &&lhs,
       auto result = _lhs.accept(visitor);
       // See sub branch: set_space post-construction is safe today because the
       // n_ary_tree hash excludes the space annotation.
-      if (result.is_valid())
-        result.data()->set_space({Skew{}, AnyTraceTag{}});
+      annotate_linear_space(result, {Skew{}, AnyTraceTag{}});
       return result;
     }
     // trans(A) + A and A + trans(A) are symmetric in any dimension: the
@@ -148,8 +296,7 @@ inline expression_holder<tensor_expression> tag_invoke(add_fn, L &&lhs,
       simplifier::tensor_detail::add_base visitor(std::forward<L>(lhs),
                                                   std::forward<R>(rhs));
       auto result = _lhs.accept(visitor);
-      if (result.is_valid())
-        result.data()->set_space({Symmetric{}, AnyTraceTag{}});
+      annotate_linear_space(result, {Symmetric{}, AnyTraceTag{}});
       return result;
     }
   }
@@ -172,7 +319,7 @@ inline expression_holder<tensor_expression> tag_invoke(sub_fn, L &&lhs,
     return std::forward<L>(lhs);
   if (is_same<tensor_zero>(lhs))
     return -std::forward<R>(rhs);
-  if (lhs == rhs) {
+  if (lhs == rhs && !detail::holds_nonfinite(lhs)) {
     return make_expression<tensor_zero>(lhs.get().dim(), lhs.get().rank());
   }
   // trans(A) - A and A - trans(A) are skew-symmetric in any dimension by
@@ -189,8 +336,7 @@ inline expression_holder<tensor_expression> tag_invoke(sub_fn, L &&lhs,
       // because the n_ary_tree hash excludes the space annotation; if that
       // ever changes, this must move before any operation that may finalize
       // the hash.
-      if (result.is_valid())
-        result.data()->set_space({Skew{}, AnyTraceTag{}});
+      annotate_linear_space(result, {Skew{}, AnyTraceTag{}});
       return result;
     }
   }
@@ -208,9 +354,33 @@ requires std::same_as<std::remove_cvref_t<L>,
 inline expression_holder<tensor_expression>
 tag_invoke(mul_fn, L &&lhs, [[maybe_unused]] R &&rhs) {
   validate_same_dim("tensor operator*", lhs.get(), rhs.get());
+  validate_single_contraction("tensor operator*", lhs.get(), rhs.get());
   if (is_same<tensor_zero>(lhs) || is_same<tensor_zero>(rhs)) {
     const auto rank{rhs.get().rank() + lhs.get().rank() - 2};
     return make_expression<tensor_zero>(lhs.get().dim(), rank);
+  }
+  // trans(X)*X and X*trans(X) are symmetric and PSD however they are built,
+  // also when a sign or scalar factor moves out of them below.
+  bool const gram = is_gram_pair(lhs, rhs);
+  if (auto product = tensor_detail::simplifier::factor_out_scalars(lhs, rhs)) {
+    if (gram)
+      annotate_gram(*product);
+    return std::move(*product);
+  }
+  // A*(B*C) = (A*B)*C: the factors of a product after its nested leading
+  // part join one at a time, where they re-associate.
+  if (is_same<tensor_mul>(rhs)) {
+    auto const &mul{rhs.template get<tensor_mul>()};
+    auto const lead{tensor_detail::simplifier::nested_prefix(mul)};
+    if (lead < mul.data().size()) {
+      auto product{std::forward<L>(lhs) *
+                   tensor_detail::simplifier::leading_factors(mul, lead)};
+      for (auto i = lead; i < mul.data().size(); ++i)
+        product = std::move(product) * mul.data()[i];
+      if (gram)
+        annotate_gram(product);
+      return product;
+    }
   }
   // R · trans(R) = I and trans(R) · R = I for orthogonal R (#246 α-2c).
   // Orthogonality is a rank-2 concept (R^T R = I assumes square R) and
@@ -233,24 +403,20 @@ tag_invoke(mul_fn, L &&lhs, [[maybe_unused]] R &&rhs) {
   //   "no fold for generic orthogonal squared" — extending to cover
   //   sym+orth would need a separate gate, not a relaxation of this one.
   if (lhs.get().rank() == 2 && rhs.get().rank() == 2) {
-    if (is_trans_of(rhs, lhs) && is_orthogonal(lhs))
+    if (is_orthogonal(lhs) && is_trans_of(rhs, lhs))
       return make_expression<identity_tensor>(lhs.get().dim(), std::size_t{2});
-    if (is_trans_of(lhs, rhs) && is_orthogonal(rhs))
+    if (is_orthogonal(rhs) && is_trans_of(lhs, rhs))
       return make_expression<identity_tensor>(rhs.get().dim(), std::size_t{2});
     // Gram form: trans(X)*X and X*trans(X) are symmetric and positive
     // semidefinite for any X (x . (F^T F) . x = ||F x||^2 >= 0). Orthogonal X
     // already returned I above; X invertibility is unknown, so PSD only (not
     // PD). Closes #389.
-    if (is_trans_of(lhs, rhs) || is_trans_of(rhs, lhs)) {
+    if (gram) {
       auto &_lhs{lhs.template get<tensor_visitable_t>()};
       tensor_detail::simplifier::mul_base visitor(std::forward<L>(lhs),
                                                   std::forward<R>(rhs));
       auto result = _lhs.accept(visitor);
-      if (result.is_valid()) {
-        result.data()->set_space({Symmetric{}, AnyTraceTag{}});
-        result.data()->tensor_algebra_assumptions().insert_derived(
-            positive_semidefinite{});
-      }
+      annotate_gram(result);
       return result;
     }
   }
@@ -263,23 +429,24 @@ tag_invoke(mul_fn, L &&lhs, [[maybe_unused]] R &&rhs) {
   return result;
 }
 
-// #256 — a positive scalar preserves PD/PSD: pos·PD → PD, pos·PSD → PSD.
-// A negative scalar flips to negative-definite (not modelled) and
-// unknown-sign destroys the annotation. Orthogonality needs |α| = 1,
-// which isn't symbolically checkable, so it is NOT propagated.
+// #256 — a positive scalar preserves PD/PSD: pos·PD → PD, pos·PSD → PSD;
+// a nonnegative one keeps PSD only, as it may be zero. A negative scalar
+// flips to negative-definite (not modelled) and unknown-sign destroys the
+// annotation. Orthogonality needs |α| = 1, which isn't symbolically
+// checkable, so it is NOT propagated.
 inline void propagate_pd_psd_scalar_mul(
-    bool scalar_positive, bool tensor_pd, bool tensor_psd,
-    expression_holder<tensor_expression> const &result) {
+    bool scalar_positive, bool scalar_nonnegative, bool tensor_pd,
+    bool tensor_psd, expression_holder<tensor_expression> const &result) {
   // only a new c*T or -(c*T) node: a folded coefficient can return a shared
   // operand, which must not be mutated
   const bool fresh =
       is_same<tensor_scalar_mul>(result) ||
       (is_same<tensor_negative>(result) &&
        is_same<tensor_scalar_mul>(result.get<tensor_negative>().expr()));
-  if (!scalar_positive || !tensor_psd || !fresh)
+  if (!(scalar_positive || scalar_nonnegative) || !tensor_psd || !fresh)
     return;
   auto &out = result.data()->tensor_algebra_assumptions();
-  if (tensor_pd)
+  if (scalar_positive && tensor_pd)
     out.insert_derived(positive_definite{});
   out.insert_derived(positive_semidefinite{}); // PD ⇒ PSD (#245 convention)
 }
@@ -306,6 +473,9 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
       (is_same<scalar_zero>(lhs) ||
        (is_same<scalar_constant>(lhs) &&
         lhs.template get<scalar_constant>().value() == 0))) {
+    if (detail::holds_nonfinite(lhs) || detail::holds_nonfinite(rhs))
+      return make_expression<tensor_scalar_mul>(std::forward<L>(lhs),
+                                                std::forward<R>(rhs));
     return make_expression<tensor_zero>(rhs.get().dim(), rhs.get().rank());
   }
   if (is_same<scalar_one>(lhs) ||
@@ -315,6 +485,7 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
   }
   // #256 — capture positivity/PD BEFORE forwarding consumes the operands.
   const bool sp = is_positive(lhs);
+  const bool snn = is_nonnegative(lhs);
   const bool t_pd =
       rhs.get().tensor_algebra_assumptions().contains(positive_definite{});
   const bool t_psd = t_pd || rhs.get().tensor_algebra_assumptions().contains(
@@ -324,7 +495,7 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
   if (is_same<scalar_negative>(lhs)) {
     auto result =
         -(lhs.template get<scalar_negative>().expr() * std::forward<R>(rhs));
-    propagate_pd_psd_scalar_mul(sp, t_pd, t_psd, result);
+    propagate_pd_psd_scalar_mul(sp, snn, t_pd, t_psd, result);
     return result;
   }
 
@@ -332,7 +503,7 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
   tensor_with_scalar_detail::simplifier::mul_base visitor(std::forward<L>(lhs),
                                                           std::forward<R>(rhs));
   auto result = _rhs.accept(visitor);
-  propagate_pd_psd_scalar_mul(sp, t_pd, t_psd, result);
+  propagate_pd_psd_scalar_mul(sp, snn, t_pd, t_psd, result);
   return result;
 }
 
@@ -369,6 +540,10 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
     return std::forward<L>(lhs) *
            rhs.template get<tensor_to_scalar_scalar_wrapper>().expr();
   }
+  if (auto product =
+          tensor_with_tensor_to_scalar_detail::simplifier::scalar_factor_out(
+              lhs, rhs))
+    return std::move(*product);
 
   // `_lhs` references the object owned by `lhs`'s shared_ptr; we then
   // forward `lhs` into the visitor's constructor, which moves the

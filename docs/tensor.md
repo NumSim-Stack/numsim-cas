@@ -77,7 +77,7 @@ classDiagram
 | 9 | `outer_product_wrapper` | binary-like | Outer product with index specification |
 | 10 | `simple_outer_product` | `n_ary_vector` | N-ary outer product |
 | 11 | `tensor_symmetry` | unary-like | Symmetric part: sym(A) |
-| 12 | `tensor_deviatoric` | unary-like | Deviatoric part: dev(A) |
+| 12 | `tensor_deviatoric` | unary-like | Deviatoric part: dev(A) = sym(A) - vol(A); a non-symmetric A is symmetrised |
 | 13 | `tensor_volumetric` | unary-like | Volumetric part: vol(A) |
 | 14 | `tensor_inv` | unary-like | Matrix inverse (rank 2) |
 | 15 | `tensor_zero` | leaf | Zero tensor (any rank) |
@@ -142,7 +142,19 @@ auto result = inner_product(A, sequence{1, 2}, B, sequence{1, 2});
 ```
 
 Creates an `inner_product_wrapper` node storing both operands and their index
-sequences.
+sequences. A single-index contraction of two rank-2 tensors is a matrix
+product and is built as one, with an operand transposed where its other slot
+is contracted, so every spelling of it compares equal:
+
+| Contraction | Built as |
+|---|---|
+| `inner_product(A, {2}, B, {1})` | `A*B` |
+| `inner_product(A, {1}, B, {1})` | `trans(A)*B` |
+| `inner_product(A, {2}, B, {2})` | `A*trans(B)` |
+| `inner_product(A, {1}, B, {2})` | `trans(A)*trans(B)` |
+
+The construction-time forms of a contraction (identity, reversed projector,
+matrix product) are entries of `detail_ip::contraction_forms`, tried in order.
 
 ### Outer Products
 
@@ -269,6 +281,23 @@ Dispatches via `tensor_detail::simplifier::mul_base`. Creates contracted product
 using `inner_product` on the rightmost index of the left operand and leftmost
 index of the right operand.
 
+The scalar factors of a product are one coefficient: the signs, scalars and
+tensor-to-scalar factors of the operands move out (`B*(n*B) = n*pow(B,2)`,
+`(-A)*(g*B) = -((A*B)*g)`), and a tensor-to-scalar factor gives its sign,
+number and wrapped scalar to the scalar coefficient
+(`A*(2*y*tr(B)) = 2*y*(A*tr(B))`). The factors of a product operand join one
+at a time (`A*(B*C) = (A*B)*C`) where they re-associate. `X*(Q*Y) = (X*Q)*Y`
+holds when `Q` has rank >= 2, so the prefixes `Y1*...*Yj` of the operand
+decide: the factors after the last prefix of rank < 2 join, and that prefix
+with the factor after it stays one factor. `P*(T*b*C) = ((P*T)*b)*C` for a
+rank-3 `T` and a vector `b`, and `P*((b*F)*C) = (P*(b*F))*C`; `T*b*c*D` and
+`A*(b*C)` stay one factor, as `T*b*c` and `b` have rank 1. `X*X` is
+`pow(X,2)` for a rank-2 `X` only, and a factor merges with the last one when
+both are powers of one base and the last has rank 2
+(`(B*A)*pow(A,2) = B*pow(A,3)`).
+Equal scaled operands keep their square, so they still have two forms:
+`(2*A)*(2*A)` is `pow(2*A,2)`, while `2*(A*(2*A))` is `4*pow(A,2)`.
+
 ### Tensor * Scalar / Scalar * Tensor
 
 Creates `tensor_scalar_mul` nodes. Division by scalar converts to multiplication
@@ -330,6 +359,26 @@ auto result = ev.apply(X + X);  // Numeric tensor data
 
 Contains an internal `scalar_evaluator<ValueType>` for evaluating scalar
 sub-expressions (e.g., coefficients in `tensor_scalar_mul`).
+
+`inv(A)` and `pow(A, -n)` have no value at a singular rank-2 `A` (zero
+determinant). There the evaluator does not call tmech; its `undefined_policy`
+(see `docs/scalar.md`) decides every entry: NaN with the default
+`propagate_undefined`, an `evaluation_error` with `throw_on_undefined`. Debug and
+Release builds agree. A rank-4 inverse asks the policy the same way where the
+matrix tmech inverts is singular in floating point: the 6×6 Voigt matrix (3×3
+in 2D) for a `MinorMajor` operand, the 9×9 matrix (4×4 in 2D) for every other
+one. Singular means that the LU factorization tmech runs meets a pivot that is
+zero or so small that its reciprocal overflows. On the 9×9 path an operand
+that is exactly minor-symmetric (entry-wise equal under a minor index swap,
+which makes two rows or two columns of the matrix equal) is singular by
+construction and always goes to the policy, also where rounding leaves a
+nonzero pivot; a Minor-only operand thus has no inverse yet (#727). An operand
+that is singular only up to rounding, such as `S⊗S`, is not detected: it gives
+large finite entries.
+
+`log(A)` and `sqrt(A)` have no value where an eigenvalue of `A` is negative;
+there the policy decides every entry as well (`on_domain_error`, named `log` or
+`sqrt`).
 
 ### Differentiator (`tensor/visitors/tensor_differentiation.h`)
 

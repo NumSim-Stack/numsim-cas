@@ -2,6 +2,7 @@
 #define SCALAR_BINARY_SIMPLIFY_FWD_H
 
 #include <numsim_cas/numsim_cas_type_traits.h>
+#include <optional>
 
 namespace numsim::cas {
 
@@ -9,9 +10,17 @@ expression_holder<scalar_expression>
 binary_scalar_pow_simplify(expression_holder<scalar_expression> lhs,
                            expression_holder<scalar_expression> rhs);
 
-// lhs * rhs in the normal form of products.
+// pow(lhs, rhs) of two numbers in its normal form; nothing if either is not a
+// number or the power has no simpler form.
+std::optional<expression_holder<scalar_expression>>
+fold_scalar_numeric_pow(expression_holder<scalar_expression> const &lhs,
+                        expression_holder<scalar_expression> const &rhs);
+
+// lhs * rhs in the normal form of products; a product lhs that no other
+// handle holds takes an unmerged factor in place. lhs is moved from only
+// when the product is returned, and rhs must not be lhs.
 expression_holder<scalar_expression>
-binary_scalar_mul_simplify(expression_holder<scalar_expression> const &lhs,
+binary_scalar_mul_simplify(expression_holder<scalar_expression> &&lhs,
                            expression_holder<scalar_expression> const &rhs);
 
 } // namespace numsim::cas

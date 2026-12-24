@@ -26,21 +26,12 @@ namespace detail {
       "' asserted on the symbol it replaces");
 }
 
-inline char const *numeric_assumption_name(numeric_assumption const &a) {
-  static_assert(std::variant_size_v<numeric_assumption> == 13);
-  static constexpr char const *names[] = {
-      "positive", "negative", "nonzero", "nonnegative", "nonpositive",
-      "integer",  "even",     "odd",     "rational",    "irrational",
-      "real",     "complex",  "prime"};
-  return names[a.index()];
-}
-
 // Every expression is real here, so `real` needs no proof.
 template <class Facts, class Carried>
 void require_numeric_facts(Facts const &facts, Carried const &carried) {
   for (auto const &a : facts) {
     if (!std::holds_alternative<real_tag>(a) && !carried.contains(a))
-      reject_substitution(numeric_assumption_name(a));
+      reject_substitution(std::string(numeric_assumption_name(a)));
   }
 }
 
@@ -55,13 +46,13 @@ template <class Expr> numeric_assumption_manager inferred_facts(Expr const &e) {
   }
 }
 
-inline char const *
+inline std::string
 tensor_algebra_assumption_name(tensor_algebra_assumption const &a) {
-  static_assert(std::variant_size_v<tensor_algebra_assumption> == 5);
-  static constexpr char const *names[] = {
-      "orthogonal", "positive_definite", "positive_semidefinite",
-      "proper_rotation", "improper_rotation"};
-  return names[a.index()];
+  return std::visit(
+      [](auto const &tag) {
+        return std::string(tag_name<std::remove_cvref_t<decltype(tag)>>::value);
+      },
+      a);
 }
 
 } // namespace detail

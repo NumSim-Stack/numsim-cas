@@ -7,6 +7,8 @@
 #include <numsim_cas/tensor/tensor_expression.h>
 #include <numsim_cas/tensor/tensor_std.h>
 
+#include <optional>
+
 namespace numsim::cas {
 namespace tensor_detail {
 namespace simplifier {
@@ -38,11 +40,13 @@ public:
 
 protected:
   expr_holder_t get_default() {
-    if (m_lhs == m_rhs) {
+    // pow takes rank 2 only; X*X of another rank stays a product.
+    if (m_lhs.get().rank() == 2 && m_lhs == m_rhs) {
       return pow(std::move(m_lhs), 2);
     }
-    auto mul_new{
-        make_expression<tensor_mul>(m_lhs.get().dim(), m_rhs.get().rank())};
+    // One index of each operand is contracted.
+    auto mul_new{make_expression<tensor_mul>(
+        m_lhs.get().dim(), m_lhs.get().rank() + m_rhs.get().rank() - 2)};
     auto &add{mul_new.template get<tensor_mul>()};
     add.push_back(m_lhs);
     add.push_back(m_rhs);
@@ -179,6 +183,23 @@ protected:
   expr_holder_t m_lhs;
   expr_holder_t m_rhs;
 };
+
+// The number of leading factors of Y1*...*Yn that stay one factor Q when
+// P*(Y1*...*Yn) becomes P*Q*Yk*...*Yn: X*(Q*Y) = (X*Q)*Y only when Q has rank
+// >= 2, so each prefix Y1*...*Yj with j >= k-1 needs that rank. n: none joins.
+[[nodiscard]] std::size_t nested_prefix(tensor_mul const &product);
+
+// Y1*...*Yk of product = Y1*...*Yn for k < n as one expression, Y1 itself
+// for k = 1.
+[[nodiscard]] expression_holder<tensor_expression>
+leading_factors(tensor_mul const &product, std::size_t count);
+
+// A*B with the signs, scalars and tensor-to-scalar factors of A and B moved
+// out, (s*A)*(B*g) = s*((A*B)*g) and (-A)*B = -(A*B), so a product has one
+// coefficient whatever the bracketing; nullopt if A and B have none.
+[[nodiscard]] std::optional<expression_holder<tensor_expression>>
+factor_out_scalars(expression_holder<tensor_expression> const &lhs,
+                   expression_holder<tensor_expression> const &rhs);
 
 } // namespace simplifier
 } // namespace tensor_detail

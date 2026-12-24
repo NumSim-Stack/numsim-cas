@@ -8,6 +8,8 @@
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_domain_traits.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_expression.h>
 
+#include <utility>
+
 namespace numsim::cas {
 
 using tensor_to_scalar_traits = domain_traits<tensor_to_scalar_expression>;
@@ -93,8 +95,6 @@ protected:
 
   [[nodiscard]] expr_holder_t dispatch(tensor_to_scalar_one const &);
 
-  [[nodiscard]] expr_holder_t dispatch(tensor_to_scalar_negative const &);
-
   [[nodiscard]] expr_holder_t dispatch(tensor_to_scalar_scalar_wrapper const &);
 
   [[nodiscard]] std::optional<expr_holder_t> merge_by_base() const;
@@ -110,6 +110,18 @@ protected:
   expr_holder_t m_lhs;
   expr_holder_t m_rhs;
 };
+
+// lhs * rhs in normal form: the sign outside, and the numbers of wrapped
+// scalars in the coefficient.
+[[nodiscard]] expression_holder<tensor_to_scalar_expression>
+multiply(expression_holder<tensor_to_scalar_expression> lhs,
+         expression_holder<tensor_to_scalar_expression> rhs);
+
+// e as its scalar factor and the rest, -(c*w(s)*f) = (-(c*s))*f: the sign,
+// the number and the wrapped scalar of a product. No scalar if e has none.
+[[nodiscard]] std::pair<expression_holder<scalar_expression>,
+                        expression_holder<tensor_to_scalar_expression>>
+scalar_factor(expression_holder<tensor_to_scalar_expression> const &e);
 
 } // namespace simplifier
 } // namespace tensor_to_scalar_detail

@@ -6,7 +6,9 @@
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/scalar_number.h>
 #include <numsim_cas/core/simplifier/rule_facts.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <optional>
+#include <ranges>
 #include <variant>
 
 namespace numsim::cas {
@@ -125,6 +127,215 @@ bool pow_factors_compose(PowList const &pows,
   }
   return true;
 }
+
+// An exact, non-integer rational q as floor(q) + r with 0 < r < 1.
+class rational_exponent_split {
+public:
+  // Nothing for an integer, a double or a complex number.
+  static std::optional<rational_exponent_split> of(scalar_number const &q) {
+    auto const *r = std::get_if<rational_t>(&q.raw());
+    if (!r || r->den <= 1)
+      return std::nullopt;
+    // Remainder first: neither step can leave the int64 range.
+    auto const rest = r->num % r->den;
+    bool const below = rest < 0;
+    return rational_exponent_split{
+        scalar_number{r->num / r->den - (below ? 1 : 0)},
+        scalar_number{rest + (below ? r->den : 0), r->den}};
+  }
+
+  [[nodiscard]] scalar_number const &whole() const { return m_whole; }
+  [[nodiscard]] scalar_number const &remainder() const { return m_remainder; }
+
+private:
+  rational_exponent_split(scalar_number const &whole,
+                          scalar_number const &remainder)
+      : m_whole(whole), m_remainder(remainder) {}
+
+  scalar_number m_whole;
+  scalar_number m_remainder;
+};
+
+// pow(c, k) of a number and an integer exponent, of any number kind, is the
+// number the power evaluates to.
+template <typename Traits> struct integer_exponent_fold {
+  static std::optional<typename Traits::expr_holder_t>
+  apply(scalar_number const &base, scalar_number const &exponent) {
+    if (auto const value = pow(base, exponent))
+      if (auto const v = folded(*value, base, exponent))
+        return Traits::make_constant(*v);
+    return std::nullopt;
+  }
+};
+
+// pow(c, q) of an exact c > 0 and an exact non-integer q is
+// c^floor(q) * pow(c, r) with 0 < r < 1, the form a product of powers of c
+// merges to. A negative base is not real there and keeps its form.
+template <typename Traits> struct rational_power_fold {
+  // The fact of the base that makes a fractional power of it real.
+  using facts = needs<fact_positive>;
+
+  static std::optional<typename Traits::expr_holder_t>
+  apply(scalar_number const &base, scalar_number const &exponent) {
+    if (!is_exact(base) || !facts::admit(base) || base == scalar_number{1})
+      return std::nullopt;
+    auto const split = rational_exponent_split::of(exponent);
+    if (!split || split->whole() == scalar_number{0})
+      return std::nullopt;
+    // A whole part too large for an exact number leaves the power whole.
+    auto const factor = pow(base, split->whole());
+    if (!factor || !is_exact(*factor))
+      return std::nullopt;
+    return Traits::make_constant(*factor) *
+           make_expression<typename Traits::pow_type>(
+               Traits::make_constant(base),
+               Traits::make_constant(split->remainder()));
+  }
+};
+
+// How often an exact c > 0, c != 1 divides an exact m > 0: m = c^k * rest
+// with an integer k. Whole-number division only, so nothing can overflow.
+class base_multiplicity {
+public:
+  // Nothing unless both numbers are exact and positive and c is not 1.
+  static std::optional<base_multiplicity> of(scalar_number const &m,
+                                             scalar_number const &c) {
+    auto rest = fraction::of(m);
+    auto const base = fraction::of(c);
+    if (!rest || !base || base->num == base->den)
+      return std::nullopt;
+    std::int64_t k = 0;
+    while (rest->take(*base))
+      ++k;
+    if (k == 0)
+      while (rest->take(fraction{base->den, base->num}))
+        --k;
+    return base_multiplicity{k, scalar_number{rest->num, rest->den}};
+  }
+
+  [[nodiscard]] std::int64_t exponent() const { return m_exponent; }
+  [[nodiscard]] scalar_number const &rest() const { return m_rest; }
+
+private:
+  struct fraction {
+    std::int64_t num;
+    std::int64_t den;
+
+    static std::optional<fraction> of(scalar_number const &v) {
+      if (!needs<fact_positive>::admit(v))
+        return std::nullopt;
+      if (auto const *i = std::get_if<std::int64_t>(&v.raw()))
+        return fraction{*i, 1};
+      if (auto const *r = std::get_if<rational_t>(&v.raw()))
+        return fraction{r->num, r->den};
+      return std::nullopt;
+    }
+
+    // Divides by d if numerator and denominator both divide.
+    bool take(fraction const &d) {
+      if (num % d.num != 0 || den % d.den != 0)
+        return false;
+      num /= d.num;
+      den /= d.den;
+      return true;
+    }
+  };
+
+  base_multiplicity(std::int64_t exponent, scalar_number const &rest)
+      : m_exponent(exponent), m_rest(rest) {}
+
+  std::int64_t m_exponent;
+  scalar_number m_rest;
+};
+
+// A product as rational_power_fold leaves it holds whole powers of c in its
+// coefficient next to a factor pow(c, r). Here each such factor is read back
+// as the one power pow(c, k+r), so that raising the product composes.
+template <typename Traits> struct rejoined_powers {
+  using expr_holder_t = typename Traits::expr_holder_t;
+  using mul_type = typename Traits::mul_type;
+  using pow_type = typename Traits::pow_type;
+
+  // The single power, or the product with the rest of the coefficient;
+  // nothing if no factor takes a power out of the coefficient.
+  static std::optional<expr_holder_t> of(mul_type const &mul) {
+    if (!mul.coeff().is_valid())
+      return std::nullopt;
+    auto coeff = Traits::try_numeric(mul.coeff());
+    if (!coeff)
+      return std::nullopt;
+    auto factors = mul.symbol_map();
+    bool rejoined = false;
+    for (auto const &f : mul.symbol_map() | std::views::values) {
+      auto whole = joined(f, *coeff);
+      if (!whole)
+        continue;
+      factors.erase(f);
+      factors.emplace(*whole, *whole);
+      rejoined = true;
+    }
+    if (!rejoined)
+      return std::nullopt;
+    if (*coeff == scalar_number{1} && factors.size() == 1)
+      return factors.begin()->second;
+    auto out = make_expression<mul_type>();
+    auto &product = out.template get<mul_type>();
+    if (*coeff != scalar_number{1})
+      product.set_coeff(Traits::make_constant(*coeff));
+    product.set_terms(std::move(factors));
+    return out;
+  }
+
+private:
+  // pow(c, k+r) for a factor pow(c, r) with 0 < r < 1 whose base divides the
+  // coefficient k != 0 times; the coefficient keeps the rest. An exponent
+  // k+r that is no exact number leaves the factor as it is.
+  static std::optional<expr_holder_t> joined(expr_holder_t const &f,
+                                             scalar_number &coeff) {
+    if (!is_same<pow_type>(f))
+      return std::nullopt;
+    auto const &power = f.template get<pow_type>();
+    auto const c = Traits::try_numeric(power.expr_lhs());
+    auto const r = Traits::try_numeric(power.expr_rhs());
+    if (!c || !r)
+      return std::nullopt;
+    auto const split = rational_exponent_split::of(*r);
+    if (!split || split->whole() != scalar_number{0})
+      return std::nullopt;
+    auto const taken = base_multiplicity::of(coeff, *c);
+    if (!taken || taken->exponent() == 0)
+      return std::nullopt;
+    auto const exponent = scalar_number{taken->exponent()} + *r;
+    if (!is_exact(exponent))
+      return std::nullopt;
+    coeff = taken->rest();
+    return make_expression<pow_type>(power.expr_lhs(),
+                                     Traits::make_constant(exponent));
+  }
+};
+
+// The normal form of pow(base, exponent) for two numbers: the result of the
+// first fold that applies. Another numeric form is one more fold in the list.
+template <typename Traits, template <typename> class... Folds>
+struct numeric_power_folds {
+  using expr_holder_t = typename Traits::expr_holder_t;
+
+  static std::optional<expr_holder_t> apply(expr_holder_t const &base,
+                                            expr_holder_t const &exponent) {
+    auto const b = Traits::try_numeric(base);
+    auto const e = Traits::try_numeric(exponent);
+    std::optional<expr_holder_t> folded;
+    if (b && e) {
+      [[maybe_unused]] bool const found =
+          ((folded = Folds<Traits>::apply(*b, *e)).has_value() || ...);
+    }
+    return folded;
+  }
+};
+
+template <typename Traits>
+using numeric_power_normal_form =
+    numeric_power_folds<Traits, integer_exponent_fold, rational_power_fold>;
 
 //==============================================================================
 // pow_dispatch<Traits, Derived> — Base algorithm for pow(A, B)

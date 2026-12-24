@@ -491,16 +491,18 @@ TEST(TensorAlgebraDetPropagation, DetUnannotatedHasNoPositivity) {
 }
 
 TEST(TensorAlgebraDetPropagation, DetSkewDoesNotFirePropagation) {
-  // Skew tensor is not PD/PSD — no propagation. Also det is in odd
-  // dimensions actually zero (caught by the existing inv-singularity
-  // guard, but that's separate). Just sanity-check the assumption
-  // doesn't leak.
-  auto W = std::get<0>(make_tensor_variable(std::tuple{"W", 3, 2}));
+  // Skew tensor is not PD/PSD — no propagation. In odd dimensions det of a
+  // skew tensor is 0 and folds (#634), so the check uses an even dimension.
+  auto W = std::get<0>(make_tensor_variable(std::tuple{"W", 2, 2}));
   assume_skew(W);
   auto d = det(W);
+  ASSERT_TRUE(is_same<tensor_det>(d));
   auto const &a = d.data()->assumptions();
   EXPECT_FALSE(a.contains(positive{}));
   EXPECT_FALSE(a.contains(nonnegative{}));
+  auto W3 = std::get<0>(make_tensor_variable(std::tuple{"W3", 3, 2}));
+  assume_skew(W3);
+  EXPECT_TRUE(is_same<tensor_to_scalar_zero>(det(W3)));
 }
 
 TEST(TensorAlgebraDetPropagation, DetPdConstantFoldsBypassThePropagationPath) {
@@ -1920,6 +1922,26 @@ TEST(TensorAlgebraScalarMul, UnknownSignScalarDropsPD) {
   auto [a] = make_scalar_variable("a"); // no sign assumption
   assume_positive_definite(C);
   EXPECT_FALSE(is_positive_definite(a * C));
+}
+
+// A nonnegative scalar may be zero, so it keeps PSD but not PD.
+TEST(TensorAlgebraScalarMul, NonnegativeScalarKeepsPSD) {
+  auto [C, X] =
+      make_tensor_variable(std::tuple{"C", 3, 2}, std::tuple{"X", 3, 2});
+  auto [a, k] = make_scalar_variable("a", "k"); // a has no sign assumption
+  C.assumption(positive_definite{});
+  k.assumption(nonnegative{});
+  auto const gram = trans(X) * X;
+  ASSERT_TRUE(is_positive_semidefinite(gram));
+  for (auto const &f : {k, pow(a, 2), abs(a)}) {
+    EXPECT_TRUE(is_positive_semidefinite(f * gram)) << f;
+    EXPECT_TRUE(is_positive_semidefinite(gram * f)) << f;
+    EXPECT_TRUE(is_symmetric(f * gram)) << f;
+    EXPECT_TRUE(is_positive_semidefinite(f * C)) << f;
+    EXPECT_FALSE(is_positive_definite(f * C)) << f;
+  }
+  EXPECT_FALSE(is_positive_semidefinite(a * gram));
+  EXPECT_FALSE(is_positive_semidefinite((-k) * gram));
 }
 
 // ─── Contradictory space facts are rejected ─────────────────────────

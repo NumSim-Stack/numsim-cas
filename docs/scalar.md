@@ -116,7 +116,7 @@ Operators are implemented via the `tag_invoke` CPO pattern in
 
 ### Multiplication (`tag_invoke(mul_fn, ...)`)
 
-- Dispatches via `simplifier::mul_base` visitor.
+- Builds the product normal form (`detail::multiply`).
 
 ### Division (`tag_invoke(div_fn, ...)`)
 
@@ -151,19 +151,12 @@ specialized visitor:
 All visitors inherit `scalar_visitor_return_expr_t` and a generic dispatch
 algorithm from `core/simplifier/simplifier_add.h`.
 
-### Mul Simplifier (`scalar_simplifier_mul.h`)
+### Products (`core/simplifier/simplifier_product.h`)
 
-Uses CRTP template `mul_default<Derived>` for compile-time dispatch:
-
-| LHS Type | Visitor | Key Simplification |
-|----------|---------|-------------------|
-| `scalar_constant` | `constant_mul` | `c * expr`, `1 * x = x` |
-| `scalar_mul` | `n_ary_mul` | Merge nested products |
-| `scalar_pow` | `scalar_pow_mul` | `pow(x,a) * pow(x,b) = pow(x,a+b)` |
-| `scalar` | `symbol_mul` | `x * x = pow(x,2)` |
-| (other) | `mul_default<void>` | Default dispatch |
-
-Common rule for all: `lhs * (-rhs) = -(lhs * rhs)`.
+Products have no dispatcher: `product_form` collects a numeric coefficient and
+one factor per base, so `x * x` is `pow(x,2)`, `pow(x,a) * pow(x,b)` is
+`pow(x,a+b)` and `exp(a) * exp(b)` is `exp(a+b)`. `scalar_simplifier_mul.h`
+only splits `pow(a*b, n)` where it meets a factor of base `a`.
 
 ### Pow Simplifier (`scalar_simplifier_pow.h`)
 
@@ -252,17 +245,42 @@ When an operand they depend on is undefined (NaN), an `undefined_policy`
 ```cpp
 throw_on_undefined<double> strict;
 scalar_evaluator<double> ev(strict);   // must outlive ev; a temporary is rejected
-ev.set(x, -1.0);
-ev.apply(max(sqrt(x), y));             // throws; NaN with the default policy
+ev.set(x, std::numeric_limits<double>::quiet_NaN());
+ev.apply(max(x, y));                   // throws from max; NaN with the default policy
 ```
 
 `if_then_else` stays lazy: an undefined arm that the condition does not select
 does not matter. `tensor_evaluator`, `tensor_to_scalar_evaluator` and
 `scalar_program` take the same policy; all of them compare through one
 `piecewise_kernel` (`core/piecewise_kernel.h`) and agree on undefined points.
+The fast pass of `scalar_program` computes both arms, so it also asks the
+policy about an arm that no point selects: a policy that records its calls
+sees them from the program but not from the evaluator, and under a throwing
+policy a block with such a point is evaluated point by point.
 `scalar_program` computes both arms of `if_then_else`; where the policy
 throws, it evaluates that block again point by point with the selected arms
 only, so it throws exactly where the evaluator does.
+
+The same policy decides the inverse of a singular tensor in `tensor_evaluator`
+(`undefined_policy::on_singular`, which defaults to `on_unordered`), and a
+function outside its real domain (`undefined_policy::on_domain_error`, which
+also defaults to `on_unordered`): `log` and `sqrt` of a negative operand,
+`asin` and `acos` beyond ±1, `acosh` below 1, `atanh` beyond ±1, and `pow` of
+a negative base with a non-integer exponent, in the scalar, tensor-to-scalar and tensor (`log(A)`, `sqrt(A)` with
+a negative eigenvalue; every entry) evaluators and in `scalar_program`. There
+the value is NaN although no operand is; `propagate_undefined` keeps that NaN,
+`throw_on_undefined` throws `evaluation_error` naming the function. A NaN
+operand propagates through these functions without asking the policy, and a
+pole such as `log(0) = -inf` or `atanh(1) = inf` is not a domain error (#758).
+Further functions with a restricted domain use `piecewise_kernel::in_domain`.
+`ev.apply(max(sqrt(x), y))` at `x = -1` thus throws from `sqrt` under
+`throw_on_undefined`, before `max` sees an undefined operand.
+
+A custom policy that overrides only `on_unordered` is asked at domain errors
+as well, and its value flows into the nodes above: with `on_unordered`
+returning 0, `max(sqrt(x), y)` at `x = -1`, `y = 2` is `max(0, 2) = 2`, where
+it was 0 (`max` saw NaN and asked the policy). To keep the former values,
+override `on_domain_error` to return NaN.
 
 ### Differentiator (`scalar/visitors/scalar_differentiation.h`)
 
@@ -281,6 +299,15 @@ Implements symbolic differentiation rules:
 | `exp(f)` | `exp(f) * f'` |
 | `log(f)` | `f'/f` |
 | `sqrt(f)` | `f'/(2*sqrt(f))` |
+| `asinh(f)` | `f'/hypot1(f)` |
+| `hypot1(f)` | `f * f'/hypot1(f)` |
+
+`hypot1(f) = sqrt(f^2 + 1)` is a node evaluated with `std::hypot(f, 1)`, so
+`asinh'` stays finite where `f^2` overflows. `hypot1(f)` and `sqrt(f^2 + 1)`
+are two expressions for one value; neither is rewritten into the other. Only
+`pow(hypot1(f), 2k)` with an integer `k >= 1` folds, to `pow(1 + f^2, k)`;
+negative powers stay, because `pow(1 + f^2, -1)` underflows where
+`pow(hypot1(f), -2)` does not.
 
 ### Substitution (`scalar/visitors/scalar_substitution.h`)
 
@@ -375,8 +402,12 @@ The legacy `assume(holder, fact)` free-function form remains:
 assume(x, positive{});   // equivalent to x.assumption(positive{})
 ```
 
-Both routes invoke the same implication chain (`positive` → `nonnegative` +
-`nonzero` + `real_tag`).
+Both routes take the same write path, `detail::assert_scalar_fact`: it
+checks that the target is a symbol, rejects contradictions, and commits the
+fact together with its implication chain (`positive` → `nonnegative` +
+`nonzero` + `real_tag`). The epoch advances once per assertion that adds a
+fact; a held or implied fact is a no-op. A symbol's facts carry no inference
+stamp; only constants and compounds are stamped.
 
 ### Supported fact tags
 
@@ -389,14 +420,24 @@ Both routes invoke the same implication chain (`positive` → `nonnegative` +
 | `nonpositive` | `real_tag` | |
 | `integer` | `rational`, `real_tag` | |
 | `even` | `integer`, `rational`, `real_tag` | |
-| `odd` | `integer`, `rational`, `real_tag` | |
+| `odd` | `nonzero`, `integer`, `rational`, `real_tag` | |
 | `prime` | `integer`, `positive`, `nonnegative`, `nonzero`, `rational`, `real_tag` | |
 | `rational` | `real_tag` | |
 | `real_tag` | – | |
 
+The table is `detail::scalar_fact_closure`, one specialization per tag; its
+`name` member is the fact's name (`"positive"`, `"real"` for `real_tag`).
 `irrational` and `complex_tag` are part of the `numeric_assumption` variant
-but have no `assume()` overload today — the `is_numeric_assumption_tag` trait
-deliberately omits them so the concept rejects them at compile time.
+but have no entry, so the `assumption_fact_for` concept rejects them at
+compile time.
+
+An assertion contradicts a symbol when its closure, together with the
+symbol's facts, completes one of the combinations no value satisfies
+(`detail::exclusive_facts`): `positive`/`negative`, `positive`/`nonpositive`,
+`negative`/`nonnegative`, `nonnegative`/`nonpositive`/`nonzero`,
+`even`/`odd`, `rational`/`irrational`. So `prime` contradicts `nonpositive`
+through its `positive`, and `odd` contradicts a symbol known to be zero
+through its `nonzero`.
 
 ### Querying facts
 
@@ -444,7 +485,7 @@ throws. Constants are classified by their value, not by user assertion.
 | `scalar/scalar_negative.h` | Unary negation node |
 | `scalar/simplifier/scalar_simplifier_add.h` | Add simplifier visitors |
 | `scalar/simplifier/scalar_simplifier_sub.h` | Sub simplifier visitors |
-| `scalar/simplifier/scalar_simplifier_mul.h` | Mul simplifier visitors |
+| `scalar/simplifier/scalar_simplifier_mul.h` | Splitting a power of a product |
 | `scalar/simplifier/scalar_simplifier_pow.h` | Pow simplifier visitors |
 | `scalar/visitors/scalar_printer.h` | String output visitor |
 | `scalar/visitors/scalar_evaluator.h` | Numeric evaluation visitor |
