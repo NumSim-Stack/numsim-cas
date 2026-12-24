@@ -50,9 +50,10 @@ constructor pre-annotation. Dropped in favor of writing directly into the
 existing storage.
 
 `m_tensor_space` on closed-form constants is immutable post-construction:
-`clear_space()` is virtualized in `tensor_expression` and overridden to
-no-op in `identity_tensor` and `tensor_projector`. Same override pattern
-applies to any future closed-form constant.
+`identity_tensor` and `tensor_projector` override the virtual
+`has_intrinsic_space()` of `tensor_expression`, which makes `clear_space()` a
+no-op and rejects a `set_space()` that changes the space. Any future
+closed-form constant overrides the same hook.
 
 The `inferred_` flag on `numeric_assumption_manager` (today an ad-hoc derived
 marker, used only by t2s `det()` PR #259 path) is retired as part of a
@@ -510,9 +511,9 @@ version bump or API-freeze CI gate was added.
   headers, or 2-line inline code tightly coupled to surrounding folds.
   The earlier draft's framing of "16 migration targets" was technically
   accurate as a count but pragmatically misleading.
-- Closed-form constants (`identity_tensor`, `tensor_projector`) override
-  `clear_space()` to no-op; their `m_tensor_space` is immutable
-  post-construction (assertion-overwrite via `set_space()` still permitted).
+- Closed-form constants (`identity_tensor`, `tensor_projector`) make
+  `clear_space()` a no-op and reject a `set_space()` that changes their
+  space; their `m_tensor_space` is immutable post-construction.
 
 ---
 

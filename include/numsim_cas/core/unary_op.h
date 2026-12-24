@@ -79,6 +79,7 @@ protected:
     if (m_expr.is_valid()) {
       hash_combine(this->m_hash_value, m_expr.get().hash_value());
     }
+    this->hash_fields(this->m_hash_value);
   }
 
   [[nodiscard]] hash_t compute_value_hash() const override {

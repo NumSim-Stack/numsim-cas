@@ -29,18 +29,11 @@ public:
   const auto &indices_lhs() const noexcept { return m_lhs_indices; }
   const auto &indices_rhs() const noexcept { return m_rhs_indices; }
 
-protected:
-  void update_hash_value() const override {
-    base::m_hash_value = 0;
-    hash_combine(base::m_hash_value, base::get_id());
-    numsim::cas::hash_combine(base::m_hash_value,
-                              base::expr_lhs().get().hash_value());
-    numsim::cas::hash_combine(base::m_hash_value,
-                              base::expr_rhs().get().hash_value());
-    numsim::cas::hash_combine(base::m_hash_value, indices_lhs());
-    numsim::cas::hash_combine(base::m_hash_value, indices_rhs());
+  [[nodiscard]] auto fields() const noexcept {
+    return std::tie(m_lhs_indices, m_rhs_indices);
   }
 
+protected:
   sequence m_lhs_indices;
   sequence m_rhs_indices;
 };
