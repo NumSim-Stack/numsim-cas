@@ -1035,25 +1035,71 @@ TEST(UndefinedPolicy, ScalarFunctionOutsideItsDomainGivesThePolicyValue) {
   }
 }
 
-// acosh and atanh outside their domain reach the policy as well.
+// acosh and atanh outside their domain ask the policy on every scalar path
+// and as tensor-to-scalar nodes; the poles of atanh are not domain errors.
 TEST(UndefinedPolicy, InverseHyperbolicFunctionOutsideItsDomainIsUndefined) {
   using namespace undefined_test;
   auto x = make_expression<scalar>("x");
+  auto const A = make_expression<tensor>("A", 2, 2);
   const propagate_undefined<double> propagate;
   const throw_on_undefined<double> strict;
-  for (auto const &[e, v] : std::vector<std::pair<expr_t, double>>{
-           {acosh(x), 0.5}, {atanh(x), 2.0}}) {
-    SCOPED_TRACE(to_string(e));
-    const paths at{{x}, {v}};
-    for (auto const &value : {at.evaluator(e, propagate),
-                              at.program(e, propagate), at.t2s(e, propagate)}) {
+  struct function_case {
+    std::string node;
+    expr_t scalar_form;
+    expression_holder<tensor_to_scalar_expression> t2s_form;
+    double outside, inside;
+  };
+  for (auto const &c : std::vector<function_case>{
+           {"acosh", acosh(x), acosh(trace(A)), 0.5, 2.0},
+           {"atanh", atanh(x), atanh(trace(A)), 2.0, 0.5}}) {
+    SCOPED_TRACE(c.node);
+    const constant_domain_policy constant;
+    const paths at{{x}, {c.outside}};
+    for (auto const &value : {at.evaluator(c.scalar_form, propagate),
+                              at.program(c.scalar_form, propagate),
+                              at.t2s(c.scalar_form, propagate)}) {
       ASSERT_TRUE(value.has_value());
       EXPECT_TRUE(std::isnan(*value));
     }
-    EXPECT_FALSE(at.evaluator(e, strict).has_value());
-    EXPECT_FALSE(at.program(e, strict).has_value());
-    EXPECT_FALSE(at.t2s(e, strict).has_value());
+    const std::vector<std::string> messages{
+        error_of([&] {
+          scalar_evaluator<double> ev(strict);
+          ev.set(x, c.outside);
+          return ev.apply(c.scalar_form);
+        }),
+        error_of([&] {
+          return scalar_program({c.scalar_form}, {x}, {}, strict)(at.point)[0];
+        })};
+    for (auto const &message : messages)
+      EXPECT_TRUE(names_node(message, c.node)) << message;
+    EXPECT_FALSE(at.t2s(c.scalar_form, strict).has_value());
+    for (auto const &value :
+         {at.evaluator(c.scalar_form, constant),
+          at.program(c.scalar_form, constant), at.t2s(c.scalar_form, constant)})
+      EXPECT_TRUE(same(value, outcome{constant_domain_policy::value}));
+
+    // The tensor-to-scalar node: trace(A) is the argument.
+    auto value_at = [&](double argument, undefined_policy<double> const &p) {
+      tensor_to_scalar_evaluator<double> ev(p);
+      ev.set(A, matrix<2>({argument / 2, 0, 0, argument / 2}));
+      return ev.apply(c.t2s_form);
+    };
+    EXPECT_TRUE(std::isnan(value_at(c.outside, propagate)));
+    const auto message = error_of([&] { return value_at(c.outside, strict); });
+    EXPECT_TRUE(names_node(message, c.node)) << message;
+    EXPECT_EQ(value_at(c.outside, constant), constant_domain_policy::value);
+    EXPECT_EQ(constant.names, std::vector<std::string>(4, c.node));
+    const double plain = value_at(c.inside, propagate);
+    EXPECT_TRUE(std::isfinite(plain));
+    EXPECT_EQ(value_at(c.inside, strict), plain);
+    EXPECT_TRUE(
+        same(*paths{{x}, {c.inside}}.program(c.scalar_form, strict),
+             *paths{{x}, {c.inside}}.evaluator(c.scalar_form, propagate)));
   }
+  const piecewise_kernel<double> s(strict);
+  EXPECT_EQ(s.atanh(1.0), inf);
+  EXPECT_EQ(s.atanh(-1.0), -inf);
+  EXPECT_EQ(s.acosh(1.0), 0.0);
 }
 
 // Tensor-to-scalar log, sqrt and pow outside their domain ask the policy.

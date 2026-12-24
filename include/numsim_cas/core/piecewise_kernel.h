@@ -66,6 +66,15 @@ public:
     using std::acos;
     return in_domain("acos", acos(u), u);
   }
+  [[nodiscard]] ValueType acosh(ValueType const &u) const {
+    using std::acosh;
+    return in_domain("acosh", acosh(u), u);
+  }
+  /// The poles at ±1 are ±inf, not outside the domain.
+  [[nodiscard]] ValueType atanh(ValueType const &u) const {
+    using std::atanh;
+    return in_domain("atanh", atanh(u), u);
+  }
   /// A negative base with a non-integer exponent.
   [[nodiscard]] ValueType pow(ValueType const &a, ValueType const &b) const {
     using std::pow;

@@ -280,11 +280,11 @@ void run(scalar_program::instruction const &in, double *w, std::size_t stride,
     break;
   case op::acosh:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = std::acosh(a[i]);
+      d[i] = kernel.acosh(a[i]);
     break;
   case op::atanh:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = std::atanh(a[i]);
+      d[i] = kernel.atanh(a[i]);
     break;
   case op::sign:
     for (std::size_t i = 0; i < m; ++i)

@@ -104,11 +104,11 @@ public:
   }
 
   void operator()(tensor_to_scalar_acosh const &v) override {
-    m_result = std::acosh(apply(v.expr()));
+    m_result = m_kernel.acosh(apply(v.expr()));
   }
 
   void operator()(tensor_to_scalar_atanh const &v) override {
-    m_result = std::atanh(apply(v.expr()));
+    m_result = m_kernel.atanh(apply(v.expr()));
   }
 
   void operator()(tensor_to_scalar_add const &v) override {

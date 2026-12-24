@@ -268,13 +268,14 @@ The same policy decides the inverse of a singular tensor in `tensor_evaluator`
 (`undefined_policy::on_singular`, which defaults to `on_unordered`), and a
 function outside its real domain (`undefined_policy::on_domain_error`, which
 also defaults to `on_unordered`): `log` and `sqrt` of a negative operand,
-`asin` and `acos` beyond ±1, and `pow` of a negative base with a non-integer
-exponent, in the scalar, tensor-to-scalar and tensor (`log(A)`, `sqrt(A)` with
+`asin` and `acos` beyond ±1, `acosh` below 1, `atanh` beyond ±1, and `pow` of
+a negative base with a non-integer exponent, in the scalar, tensor-to-scalar and tensor (`log(A)`, `sqrt(A)` with
 a negative eigenvalue; every entry) evaluators and in `scalar_program`. There
 the value is NaN although no operand is; `propagate_undefined` keeps that NaN,
 `throw_on_undefined` throws `evaluation_error` naming the function. A NaN
 operand propagates through these functions without asking the policy, and a
-pole such as `log(0) = -inf` is not a domain error.
+pole such as `log(0) = -inf` or `atanh(1) = inf` is not a domain error.
+Further functions with a restricted domain use `piecewise_kernel::in_domain`.
 
 ### Differentiator (`scalar/visitors/scalar_differentiation.h`)
 

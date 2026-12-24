@@ -170,11 +170,11 @@ public:
   }
 
   void operator()(scalar_acosh const &visitable) override {
-    m_result = std::acosh(apply(visitable.expr()));
+    m_result = m_kernel.acosh(apply(visitable.expr()));
   }
 
   void operator()(scalar_atanh const &visitable) override {
-    m_result = std::atanh(apply(visitable.expr()));
+    m_result = m_kernel.atanh(apply(visitable.expr()));
   }
 
   void operator()(scalar_sign const &visitable) override {
