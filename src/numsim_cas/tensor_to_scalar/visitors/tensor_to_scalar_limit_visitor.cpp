@@ -1,6 +1,7 @@
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_limit_visitor.h>
 
 #include <numsim_cas/core/contains_expression.h>
+#include <numsim_cas/core/simplifier/rule_facts.h>
 #include <numsim_cas/scalar/scalar_assume.h>
 #include <numsim_cas/scalar/visitors/scalar_limit_visitor.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_domain_traits.h>
@@ -54,17 +55,12 @@ bool is_structurally_nonnegative(
   return false;
 }
 
-// A positive value, proven by an assumption or by a numeric constant. A
-// wrapped scalar carries its facts on the scalar itself, not on the wrapper.
+// A positive value, by the domain's sign facts or as a finite number; a
+// wrapped scalar's facts count.
 bool is_provably_positive(
     expression_holder<tensor_to_scalar_expression> const &e) {
-  if (e.get().assumptions().contains(positive{}))
-    return true;
-  if (is_same<tensor_to_scalar_scalar_wrapper>(e) &&
-      is_positive(e.get<tensor_to_scalar_scalar_wrapper>().expr()))
-    return true;
-  auto value = domain_traits<tensor_to_scalar_expression>::try_numeric(e);
-  return value && numeric_less(scalar_number(std::int64_t{0}), *value);
+  return detail::fact_holds<detail::fact_positive,
+                            domain_traits<tensor_to_scalar_expression>>(e);
 }
 
 } // namespace
