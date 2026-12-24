@@ -1656,6 +1656,17 @@ TEST(ParserGrammar, LeviCivitaAcceptsIntegerDivisionFold) {
   EXPECT_EQ(from_div.get().rank(), 2u);
 }
 
+TEST(ParserGrammar, VectorTimesVectorThrows) {
+  // `*` forwards to the tensor operator*, which rejects two vectors.
+  symbol_table syms;
+  EXPECT_THROW(
+      {
+        [[maybe_unused]] auto e =
+            parse("a{rank=1, dim=3} * b{rank=1, dim=3}", syms);
+      },
+      invalid_expression_error);
+}
+
 TEST(ParserGrammar, PermuteIndicesFactoryBuildsPermutation) {
   // permute_indices(A{rank=2, dim=3}, [2, 1]) is the trans form.
   // Pass-1 review QA-4: hash-compare against trans(A) so the test
