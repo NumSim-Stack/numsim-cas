@@ -590,7 +590,14 @@ scalar_result_t solve_quadratic(scalar_holder_t const &a,
     return solve_roots<scalar_expression>{std::move(branches)};
   }
 
-  auto const disc = b * b - make_scalar_constant(4) * a * c;
+  auto const four = make_scalar_constant(4);
+  auto const bb = b * b, a4 = four * a, ac4 = a4 * c;
+  auto const disc = bb - ac4;
+  // With a double in a, b or c, a rounded step would move the roots.
+  if ((holds_double(a) || holds_double(b) || holds_double(c)) &&
+      !(exact_product(b, b, bb) && exact_product(four, a, a4) &&
+        exact_product(a4, c, ac4) && exact_sum(bb, -ac4, disc)))
+    return unsupported("forming b^2 - 4ac rounds");
   auto const double_root = [&]() -> scalar_result_t {
     scalar_branch_t branch{-b / (two * a), {}};
     need_nonzero(branch.conditions, a);

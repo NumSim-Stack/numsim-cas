@@ -427,6 +427,24 @@ TEST_F(ScalarSolveFixture, Solve_RoundedExpansionIsUnsupported) {
                   .is<numsim::cas::solve_unsupported>());
 }
 
+TEST_F(ScalarSolveFixture, Solve_RoundedSymbolicDiscriminantIsUnsupported) {
+  // 4ac rounds: the first has no real root, the second two; 0.1*0.1 rounds
+  using numsim::cas::solve_unsupported;
+  auto const k = [](double v) { return numsim::cas::make_scalar_constant(v); };
+  auto [s] = numsim::cas::make_scalar_variable("s", numsim::cas::positive{});
+  auto const a0 = k(1 + 0x1p-30);
+  EXPECT_TRUE(numsim::cas::solve(a0 * pow(x, _2) + s * x +
+                                     k(0.25 - 0x1p-32 + 0x1p-55) * pow(s, _2),
+                                 x)
+                  .is<solve_unsupported>());
+  EXPECT_TRUE(numsim::cas::solve(
+                  a0 * pow(x, _2) + y * x + k(0.25 - 0x1p-32) * pow(y, _2), x)
+                  .is<solve_unsupported>());
+  EXPECT_TRUE(numsim::cas::solve(
+                  pow(x, _2) + k(0.1) * y * x + k(0.0025) * pow(y, _2), x)
+                  .is<solve_unsupported>());
+}
+
 TEST_F(ScalarSolveFixture, Solve_ExactDoubleZeroCoefficients) {
   using numsim::cas::solve;
   using numsim::cas::solve_all_values;
@@ -970,6 +988,18 @@ TEST(TensorSolve, ZeroEquationsAgreeWithScalar) {
   ASSERT_EQ(solutions.size(), 1u);
   EXPECT_TRUE(solutions[0].conditions.empty());
   EXPECT_TRUE(is_same<tensor_zero>(solutions[0].root));
+}
+
+TEST(TensorSolve, RootOutsideDoubleRangeAgreesWithScalar) {
+  // 1/1e-310 overflows: A/1e-310 is no tensor of doubles, as y/1e-310 is not
+  auto X = make_expression<tensor>("X", 2, 2);
+  auto A = make_expression<tensor>("A", 2, 2);
+  auto [x, y] = numsim::cas::make_scalar_variable("x", "y");
+  auto const tiny = numsim::cas::make_scalar_constant(1e-310);
+  EXPECT_TRUE(
+      numsim::cas::solve(tiny * X - A, X).is<numsim::cas::solve_unsupported>());
+  EXPECT_TRUE(
+      numsim::cas::solve(tiny * x - y, x).is<numsim::cas::solve_unsupported>());
 }
 
 #endif // SOLVETEST_H

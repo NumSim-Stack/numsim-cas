@@ -2,6 +2,7 @@
 
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/contains_expression.h>
+#include <numsim_cas/core/holds_nonfinite.h>
 #include <numsim_cas/core/require_valid.h>
 #include <numsim_cas/scalar/scalar_assume.h>
 #include <numsim_cas/scalar/scalar_domain_traits.h>
@@ -98,6 +99,9 @@ solve_result<tensor_expression> tensor_solver::solve() const {
       return solve_unsupported{"the derivative by the unknown is zero"};
     solve_branch<tensor_expression> branch{(get_scalar_one() / *factor) * neg_b,
                                            {}};
+    // A kept fold that overflowed is not a double, as in the scalar domain.
+    if (detail::holds_nonfinite(branch.root))
+      return solve_unsupported{"a root is outside the range of a double"};
     // c*X = 0 holds at X = 0 for every c, as in the scalar domain.
     if (!value && !is_nonzero(*factor) && !is_same<tensor_zero>(b))
       branch.conditions.emplace_back(

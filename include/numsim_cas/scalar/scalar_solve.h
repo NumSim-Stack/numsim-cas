@@ -46,6 +46,8 @@ polynomial_coefficients(expression_holder<scalar_expression> const &expr,
 // x. Each root carries the conditions under which it is real and defined; a
 // quadratic with a known sign of b uses the cancellation-free roots q/a and
 // c/q, q = -(b + sign(b)*sqrt(b^2 - 4ac))/2. Other shapes are unsupported.
+// A subnormal root in doubles is returned as it rounds to the subnormal
+// spacing, so its relative error can be large.
 solve_result<scalar_expression>
 solve(expression_holder<scalar_expression> const &expr,
       expression_holder<scalar_expression> const &x);
