@@ -19,9 +19,9 @@ private:
   expr_holder_t m_x;
 };
 
-// Solve tensor equation expr == 0 for X. Supports linear equations whose
-// derivative is a scalar multiple of the identity; the root needs that
-// scalar to be nonzero. Other shapes are unsupported.
+// Solve expr == 0 for X: linear equations whose derivative is a multiple c of
+// the identity, with the condition c != 0. A zero derivative is unsupported
+// even for 0 = 0, since diff does not see X in a piecewise condition.
 solve_result<tensor_expression>
 solve(expression_holder<tensor_expression> const &expr,
       expression_holder<tensor_expression> const &x);

@@ -10,6 +10,7 @@
 #include <numsim_cas/core/require_valid.h>
 #include <numsim_cas/scalar/scalar_assume.h>
 
+#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <cstdint>
@@ -218,50 +219,90 @@ std::pair<double, bool> to_double_exact(scalar_number const &value) {
       value.raw());
 }
 
-// The sign of b^2 - 4ac from double coefficients, or nullopt when rounding
-// could change it. b^2 and 4ac are split exactly into value and error (fma),
-// so p - q is the discriminant up to the tail compared below; a coefficient
-// rounded to double (by up to 2u) moves b^2 and 4ac by up to 5u.
-std::optional<int> discriminant_sign(double a, double b, double c,
-                                     bool coefficients_exact) {
-  constexpr double u = 0x1p-53;
-  constexpr double tiny = 0x1p-900; // fma error terms are exact above this
-  double const a4 = 4.0 * a;
-  double const p = b * b, ep = std::fma(b, b, -p);
-  double const q = a4 * c, eq = std::fma(a4, c, -q);
-  if (!std::isfinite(p) || !std::isfinite(q) ||
-      (p != 0 && std::abs(p) < tiny) || (q != 0 && std::abs(q) < tiny))
+// A discriminant decided in doubles: its sign and, when positive, its square
+// root, which may be in range where the discriminant itself is not.
+struct double_discriminant {
+  int sign;
+  double root;
+};
+
+// The discriminant from double coefficients, or nullopt when rounding could
+// change its sign. Scaling (a, b, c) by 2^k, and a, c by 2^m, 2^-m, keeps the
+// sign and puts the largest near 1, so b^2 and 4ac cannot both underflow.
+std::optional<double_discriminant>
+discriminant_from_doubles(double a, double b, double c,
+                          bool coefficients_exact) {
+  if (a == 0 || c == 0)
     return std::nullopt;
+  int const m = (std::ilogb(c) - std::ilogb(a)) / 2;
+  int top = std::max(std::ilogb(a) + m, std::ilogb(c) - m);
+  if (b != 0)
+    top = std::max(top, std::ilogb(b));
+  int const k = -top;
+  double const as = std::ldexp(a, m + k), cs = std::ldexp(c, k - m);
+  double const bs = std::ldexp(b, k);
+  // Below `tiny` an fma error term or a scaled coefficient may have rounded.
+  constexpr double u = 0x1p-53, tiny = 0x1p-900;
+  double const a4 = 4.0 * as;
+  double const p = bs * bs, ep = std::fma(bs, bs, -p);
+  double const q = a4 * cs, eq = std::fma(a4, cs, -q);
+  bool const p_exact = bs == 0 || (std::ldexp(bs, -k) == b && p >= tiny);
+  bool const q_exact = std::ldexp(as, -(m + k)) == a &&
+                       std::ldexp(cs, m - k) == c && std::abs(q) >= tiny;
+  if (!p_exact || !q_exact) {
+    // The rounded term is below 2^-899; the other one is scaled to >= 1.
+    if (p_exact && p >= 1)
+      return double_discriminant{1, std::ldexp(std::abs(bs), -k)};
+    if (q_exact && std::abs(q) >= 1)
+      return q > 0 ? double_discriminant{-1, 0.0}
+                   : double_discriminant{1, std::ldexp(std::sqrt(-q), -k)};
+    return std::nullopt;
+  }
   double const s = p - q;
   double const z = s - p;
   double const r = (p - (s - z)) + (-q - z); // s + r == p - q exactly
   double const tail = std::abs(r) + std::abs(ep) + std::abs(eq);
-  if (coefficients_exact && tail == 0)
-    return (s > 0) - (s < 0);
-  double const slack = coefficients_exact ? 0.0 : 6 * u * (p + std::abs(q));
-  if (std::abs(s) > (tail + slack) * (1 + 8 * u))
-    return (s > 0) - (s < 0);
-  return std::nullopt;
+  // A coefficient converted to double rounds up to three times (num, den,
+  // quotient), so b^2 and 4ac move by under 8u.
+  double const slack = coefficients_exact ? 0.0 : 8 * u * (p + std::abs(q));
+  if (!(coefficients_exact && tail == 0) &&
+      !(std::abs(s) > (tail + slack) * (1 + 8 * u)))
+    return std::nullopt;
+  int const sign = (s > 0) - (s < 0);
+  if (sign <= 0)
+    return double_discriminant{sign, 0.0};
+  // The compensated value; its sign must agree with the decided one.
+  double const disc = s + ((r + ep) - eq);
+  if (!(disc > 0))
+    return std::nullopt;
+  return double_discriminant{1, std::ldexp(std::sqrt(disc), -k)};
 }
 
-// The sign of a numeric discriminant: exact for an exact value, else decided
-// from the coefficients in floating point; nullopt when it is not decided.
-std::optional<int>
-numeric_discriminant_sign(scalar_number const &disc,
-                          std::optional<scalar_number> const &a,
-                          std::optional<scalar_number> const &b,
-                          std::optional<scalar_number> const &c) {
-  if (!is_finite_real(disc))
-    return std::nullopt;
+// A numeric discriminant: an exact one is decided exactly, an inexact one
+// from the numeric coefficients in doubles, which also give its root.
+struct numeric_discriminant {
+  int sign;
+  std::optional<double> root;
+};
+
+std::optional<numeric_discriminant>
+decide_discriminant(scalar_number const &disc,
+                    std::optional<scalar_number> const &a,
+                    std::optional<scalar_number> const &b,
+                    std::optional<scalar_number> const &c) {
   scalar_number const zero{std::int64_t{0}};
   if (is_exact(disc))
-    return numeric_less(zero, disc) - numeric_less(disc, zero);
+    return numeric_discriminant{
+        numeric_less(zero, disc) - numeric_less(disc, zero), std::nullopt};
   if (!a || !b || !c)
     return std::nullopt;
   auto const [da, ea] = to_double_exact(*a);
   auto const [db, eb] = to_double_exact(*b);
   auto const [dc, ec] = to_double_exact(*c);
-  return discriminant_sign(da, db, dc, ea && eb && ec);
+  auto const decided = discriminant_from_doubles(da, db, dc, ea && eb && ec);
+  if (!decided)
+    return std::nullopt;
+  return numeric_discriminant{decided->sign, decided->root};
 }
 
 // The sign of a coefficient: +1, -1, or 0 when it is not known.
@@ -278,17 +319,18 @@ int known_sign(scalar_holder_t const &expr) {
 }
 
 // Adds `expr != 0` unless it is known.
-void need_nonzero(std::vector<solve_condition> &conditions,
+void need_nonzero(std::vector<scalar_branch_t::condition_type> &conditions,
                   scalar_holder_t const &expr) {
   if (known_sign(expr) == 0 && !is_nonzero(expr))
-    conditions.emplace_back(nonzero_condition{expr});
+    conditions.emplace_back(nonzero_condition<scalar_expression>{expr});
 }
 
-scalar_result_t solve_linear(scalar_holder_t const &a,
-                             scalar_holder_t const &b) {
+// `zero` is the root 0 in the number kind of the equation.
+scalar_result_t solve_linear(scalar_holder_t const &a, scalar_holder_t const &b,
+                             scalar_holder_t const &zero) {
   // a*x = 0 holds at x = 0 for every a.
   if (is_zero_number(b))
-    return solve_roots<scalar_expression>{{{get_scalar_zero(), {}}}};
+    return solve_roots<scalar_expression>{{{zero, {}}}};
   scalar_branch_t branch{-b / a, {}};
   need_nonzero(branch.conditions, a);
   return solve_roots<scalar_expression>{{std::move(branch)}};
@@ -296,13 +338,14 @@ scalar_result_t solve_linear(scalar_holder_t const &a,
 
 scalar_result_t solve_quadratic(scalar_holder_t const &a,
                                 scalar_holder_t const &b,
-                                scalar_holder_t const &c) {
+                                scalar_holder_t const &c,
+                                scalar_holder_t const &zero) {
   auto const two = make_scalar_constant(2);
   bool const no_b = is_zero_number(b);
 
   if (is_zero_number(c)) {
     // x*(a*x + b) = 0: x = 0 for every a, and -b/a where a != 0.
-    std::vector<scalar_branch_t> branches{{get_scalar_zero(), {}}};
+    std::vector<scalar_branch_t> branches{{zero, {}}};
     if (!no_b) {
       branches.push_back({-b / a, {}});
       need_nonzero(branches.back().conditions, a);
@@ -312,15 +355,18 @@ scalar_result_t solve_quadratic(scalar_holder_t const &a,
 
   auto const disc = b * b - make_scalar_constant(4) * a * c;
   bool disc_nonnegative = false;
+  auto sqrt_disc = sqrt(disc);
   if (auto const value = numeric(disc)) {
-    auto const sign =
-        numeric_discriminant_sign(*value, numeric(a), numeric(b), numeric(c));
-    if (!sign)
+    auto const decided =
+        decide_discriminant(*value, numeric(a), numeric(b), numeric(c));
+    if (!decided)
       return unsupported("the sign of the discriminant " + to_string(disc) +
                          " is not decided by floating-point arithmetic");
-    if (*sign < 0)
+    if (decided->sign < 0)
       return no_roots();
-    if (*sign == 0) {
+    if (decided->root)
+      sqrt_disc = make_scalar_constant(*decided->root);
+    if (decided->sign == 0) {
       scalar_branch_t branch{-b / (two * a), {}};
       need_nonzero(branch.conditions, a);
       return solve_roots<scalar_expression>{{std::move(branch)}};
@@ -338,11 +384,11 @@ scalar_result_t solve_quadratic(scalar_holder_t const &a,
     if (divides_by_a)
       need_nonzero(result.conditions, a);
     if (!disc_nonnegative)
-      result.conditions.emplace_back(nonnegative_condition{disc});
+      result.conditions.emplace_back(
+          nonnegative_condition<scalar_expression>{disc});
     return result;
   };
 
-  auto const sqrt_disc = sqrt(disc);
   int const sign_b = no_b ? 0 : known_sign(b);
   if (sign_b == 0) {
     // b = 0 has no cancelling pair; an unknown sign of b leaves the
@@ -381,11 +427,21 @@ solve_result<scalar_expression> polynomial_solver::solve() const {
 
   auto &coeffs = *coeffs_opt;
 
+  // A double 0.0 coefficient may be a sum that cancelled in rounding, so
+  // neither its degree nor "every x" can be claimed.
+  bool in_doubles = false;
   for (auto const &coeff : coeffs | std::views::values) {
     auto const value = numeric(coeff);
-    if (value && !is_finite_real(*value))
+    if (!value)
+      continue;
+    if (!is_finite_real(*value))
       return unsupported("a coefficient is not a finite real number");
+    if (!is_exact(*value) && *value == scalar_number{0})
+      return unsupported("a coefficient is a rounded zero: " +
+                         to_string(m_expr));
+    in_doubles = in_doubles || !is_exact(*value);
   }
+  auto const zero = in_doubles ? make_scalar_constant(0.0) : get_scalar_zero();
 
   // Remove zero-valued coefficients
   for (auto it = coeffs.begin(); it != coeffs.end();) {
@@ -410,9 +466,9 @@ solve_result<scalar_expression> polynomial_solver::solve() const {
   case 0:
     return solve_constant(get_coeff(0));
   case 1:
-    return solve_linear(get_coeff(1), get_coeff(0));
+    return solve_linear(get_coeff(1), get_coeff(0), zero);
   case 2:
-    return solve_quadratic(get_coeff(2), get_coeff(1), get_coeff(0));
+    return solve_quadratic(get_coeff(2), get_coeff(1), get_coeff(0), zero);
   default:
     return unsupported("polynomials of degree above 2 are not solved");
   }

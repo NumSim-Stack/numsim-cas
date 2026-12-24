@@ -123,8 +123,9 @@ TEST_F(ScalarSolveFixture, Solve_LinearSymbolic) {
   EXPECT_PRINT(solutions[0].root, testcas::S(-b / a));
   // -b/a is a root only where a != 0
   ASSERT_EQ(solutions[0].conditions.size(), 1u);
-  auto const *cond =
-      std::get_if<numsim::cas::nonzero_condition>(&solutions[0].conditions[0]);
+  auto const *cond = std::get_if<
+      numsim::cas::nonzero_condition<numsim::cas::scalar_expression>>(
+      &solutions[0].conditions[0]);
   ASSERT_NE(cond, nullptr);
   EXPECT_EQ(cond->expr, a);
 }
@@ -161,10 +162,13 @@ TEST_F(ScalarSolveFixture, Solve_QuadraticSymbolic) {
   // Each root needs a != 0 and a nonnegative discriminant.
   for (auto const &branch : solutions) {
     ASSERT_EQ(branch.conditions.size(), 2u);
-    EXPECT_TRUE(std::holds_alternative<numsim::cas::nonzero_condition>(
+    EXPECT_TRUE(std::holds_alternative<
+                numsim::cas::nonzero_condition<numsim::cas::scalar_expression>>(
         branch.conditions[0]));
-    EXPECT_TRUE(std::holds_alternative<numsim::cas::nonnegative_condition>(
-        branch.conditions[1]));
+    EXPECT_TRUE(
+        std::holds_alternative<
+            numsim::cas::nonnegative_condition<numsim::cas::scalar_expression>>(
+            branch.conditions[1]));
   }
 }
 
@@ -204,40 +208,78 @@ TEST_F(ScalarSolveFixture, Solve_WrongVariable) {
   EXPECT_TRUE(result.is<numsim::cas::solve_independent>());
 }
 
-// --- Real roots, stable roots and outcomes (#488) ---
+// --- Real roots, stable roots and outcomes ---
 
 namespace {
 
 using solve_test_expr =
     numsim::cas::expression_holder<numsim::cas::scalar_expression>;
+using scalar_nonzero =
+    numsim::cas::nonzero_condition<numsim::cas::scalar_expression>;
+using scalar_nonnegative =
+    numsim::cas::nonnegative_condition<numsim::cas::scalar_expression>;
 
-// The roots evaluated in double, ascending.
-std::vector<double> sorted_roots(
+// The roots evaluated in double, in the order solve gives them.
+std::vector<double> root_values(
     std::vector<numsim::cas::solve_branch<numsim::cas::scalar_expression>> const
         &branches,
     numsim::cas::scalar_evaluator<double> &ev) {
   std::vector<double> values;
   for (auto const &branch : branches)
     values.push_back(ev.apply(branch.root));
+  return values;
+}
+
+std::vector<double> sorted_roots(
+    std::vector<numsim::cas::solve_branch<numsim::cas::scalar_expression>> const
+        &branches,
+    numsim::cas::scalar_evaluator<double> &ev) {
+  auto values = root_values(branches, ev);
   std::sort(values.begin(), values.end());
   return values;
 }
 
-// The real roots of a*x^2 + b*x + c in long double, ascending, from the
-// cancellation-free form; the reference for the double results.
+// The roots of a*x^2 + b*x + c for the discriminant d, in long double, from
+// the cancellation-free form: (-b + sqrt(d))/(2a) first, then -sqrt(d).
+std::vector<long double> reference_roots(long double a, long double b,
+                                         long double c, long double d) {
+  long double const q = -(b + std::copysign(std::sqrt(d), b)) / 2;
+  if (b > 0)
+    return {c / q, q / a};
+  return {q / a, c / q};
+}
+
 std::vector<long double> reference_roots(long double a, long double b,
                                          long double c) {
-  long double const d = b * b - 4 * a * c;
-  long double const q = -(b + std::copysign(std::sqrt(d), b)) / 2;
-  std::vector<long double> values{q / a, c / q};
-  std::sort(values.begin(), values.end());
-  return values;
+  return reference_roots(a, b, c, b * b - 4 * a * c);
+}
+
+struct quadratic_case {
+  solve_test_expr a, b, c;
+  long double ra, rb, rc;
+};
+
+// Two roots without conditions, each within `tol` of the reference, in order.
+void expect_reference_roots(solve_test_expr const &x, quadratic_case const &eq,
+                            long double tol) {
+  auto const result = numsim::cas::solve(
+      eq.a * pow(x, numsim::cas::make_scalar_constant(2)) + eq.b * x + eq.c, x);
+  ASSERT_TRUE(result.solved()) << static_cast<double>(eq.rb);
+  ASSERT_EQ(result.roots().size(), 2u) << static_cast<double>(eq.rb);
+  for (auto const &branch : result.roots())
+    EXPECT_TRUE(branch.conditions.empty());
+  numsim::cas::scalar_evaluator<double> ev;
+  auto const got = root_values(result.roots(), ev);
+  auto const want = reference_roots(eq.ra, eq.rb, eq.rc);
+  for (std::size_t i = 0; i < 2; ++i)
+    EXPECT_LE(std::abs((got[i] - want[i]) / want[i]), tol)
+        << "b = " << static_cast<double>(eq.rb) << ", root " << i << " = "
+        << got[i] << ", reference " << static_cast<double>(want[i]);
 }
 
 } // namespace
 
 TEST_F(ScalarSolveFixture, Solve_NegativeDiscriminantHasNoRealRoot) {
-  // x^2 + 1 = 0 had the roots sqrt(-4)/2 and -sqrt(-4)/2, both NaN.
   EXPECT_TRUE(numsim::cas::solve(pow(x, _2) + _1, x).no_solution());
   EXPECT_TRUE(numsim::cas::solve(_2 * pow(x, _2) + x + _1, x).no_solution());
   auto const half = numsim::cas::make_scalar_constant(0.5);
@@ -248,13 +290,10 @@ TEST_F(ScalarSolveFixture, Solve_NegativeDiscriminantHasNoRealRoot) {
 
 TEST_F(ScalarSolveFixture, Solve_QuadraticKeepsTheSmallRoot) {
   using numsim::cas::make_scalar_constant;
-  struct quadratic {
-    solve_test_expr a, b, c;
-    long double ra, rb, rc;
-  };
   // b^2 >> 4ac, where (-b + sqrt(b^2 - 4ac)) / 2a cancels. 10^10 squared
-  // overflows int64, so its discriminant is a double.
-  std::vector<quadratic> const cases{
+  // overflows int64, so its discriminant is a double; 1/3 is not a double, so
+  // that case decides the sign with the slack for rounded coefficients.
+  std::vector<quadratic_case> const cases{
       {_1, make_scalar_constant(100000000), _1, 1, 1e8L, 1},
       {_1, make_scalar_constant(-100000000), _1, 1, -1e8L, 1},
       {_3, make_scalar_constant(1000000000), make_scalar_constant(7), 3, 1e9L,
@@ -264,20 +303,38 @@ TEST_F(ScalarSolveFixture, Solve_QuadraticKeepsTheSmallRoot) {
        make_scalar_constant(0.25), 0.5L, 1e7L, 0.25L},
       {make_scalar_constant(-2.0), make_scalar_constant(-3e8),
        make_scalar_constant(5.0), -2, -3e8L, 5},
+      {_1, make_scalar_constant(10000000000), _1 / _3, 1, 1e10L, 1.0L / 3},
   };
-  numsim::cas::scalar_evaluator<double> ev;
-  for (auto const &[ea, eb, ec, ra, rb, rc] : cases) {
-    auto const result = numsim::cas::solve(ea * pow(x, _2) + eb * x + ec, x);
-    ASSERT_TRUE(result.solved()) << rb;
-    ASSERT_EQ(result.roots().size(), 2u) << rb;
-    for (auto const &branch : result.roots())
-      EXPECT_TRUE(branch.conditions.empty()) << rb;
-    auto const got = sorted_roots(result.roots(), ev);
-    auto const want = reference_roots(ra, rb, rc);
-    for (std::size_t i = 0; i < 2; ++i)
-      EXPECT_LE(std::abs((got[i] - want[i]) / want[i]), 1e-14L)
-          << "b = " << static_cast<double>(rb) << ", root " << got[i];
-  }
+  for (auto const &eq : cases)
+    expect_reference_roots(x, eq, 1e-14L);
+}
+
+TEST_F(ScalarSolveFixture, Solve_QuadraticExtremeMagnitudes) {
+  using numsim::cas::make_scalar_constant;
+  auto const k = [](double v) { return make_scalar_constant(v); };
+  // b^2 and 4ac underflow or overflow; scaling by powers of two decides them.
+  EXPECT_TRUE(
+      numsim::cas::solve(k(1e-200) * pow(x, _2) + k(1e-200) * x + k(1e-200), x)
+          .no_solution());
+  EXPECT_TRUE(
+      numsim::cas::solve(k(1e-300) * pow(x, _2) + k(1.0) * x + k(1e300), x)
+          .no_solution());
+  std::vector<quadratic_case> const cases{
+      {k(1e-200), k(3e-200), k(1e-200), 1e-200, 3e-200, 1e-200},
+      {k(1e200), k(3e200), k(1e200), 1e200, 3e200, 1e200},
+      {k(1e-300), k(3.0), k(1e300), 1e-300, 3, 1e300},
+      {k(1.0), k(1e-300), k(-1.0), 1, 1e-300, -1},
+      {k(1e-300), k(1.0), k(1e-300), 1e-300, 1, 1e-300},
+  };
+  for (auto const &eq : cases)
+    expect_reference_roots(x, eq, 1e-14L);
+  // The discriminant 0 of exact coefficients, one above 2^53, overflows
+  // int64 and is within the rounding of the converted coefficients.
+  auto const overflow =
+      numsim::cas::solve(pow(x, _2) + make_scalar_constant(3037000500) * x +
+                             make_scalar_constant(2305843009250062500),
+                         x);
+  EXPECT_TRUE(overflow.is<numsim::cas::solve_unsupported>());
 }
 
 TEST_F(ScalarSolveFixture, Solve_QuadraticSpecialCoefficients) {
@@ -285,9 +342,9 @@ TEST_F(ScalarSolveFixture, Solve_QuadraticSpecialCoefficients) {
   // c = 0: x*(x + 3)
   auto const c_zero = numsim::cas::solve(pow(x, _2) + _3 * x, x).roots();
   EXPECT_EQ(sorted_roots(c_zero, ev), (std::vector<double>{-3.0, 0.0}));
-  // b = 0: 2*x^2 - 8
+  // b = 0: 2*x^2 - 8, +sqrt first
   auto const b_zero = numsim::cas::solve(_2 * pow(x, _2) - _4 * _2, x).roots();
-  EXPECT_EQ(sorted_roots(b_zero, ev), (std::vector<double>{-2.0, 2.0}));
+  EXPECT_EQ(root_values(b_zero, ev), (std::vector<double>{2.0, -2.0}));
   // b = c = 0: x^2 = 0
   auto const both = numsim::cas::solve(pow(x, _2), x).roots();
   ASSERT_EQ(both.size(), 1u);
@@ -305,15 +362,61 @@ TEST_F(ScalarSolveFixture, Solve_QuadraticSpecialCoefficients) {
   EXPECT_PRINT(zero_a.roots()[0].root, "2");
 }
 
+TEST_F(ScalarSolveFixture, Solve_ZeroRootKeepsTheNumberKind) {
+  auto const two = numsim::cas::make_scalar_constant(2.0);
+  auto const quadratic = numsim::cas::solve(pow(x, _2) + two * x, x).roots();
+  ASSERT_EQ(quadratic.size(), 2u);
+  EXPECT_PRINT(quadratic[0].root, "0.0");
+  EXPECT_PRINT(quadratic[1].root, "-2.0");
+  auto const linear = numsim::cas::solve(two * x, x).roots();
+  ASSERT_EQ(linear.size(), 1u);
+  EXPECT_PRINT(linear[0].root, "0.0");
+}
+
 TEST_F(ScalarSolveFixture, Solve_RoundedDiscriminantClaimsNothingFalse) {
-  // 0.2^2 - 4*0.01 is 3.6e-18 for these doubles, below their rounding: the
-  // answer is two roots or a refusal, never "no real solution".
-  auto const b2 = numsim::cas::make_scalar_constant(0.2);
-  auto const c2 = numsim::cas::make_scalar_constant(0.01);
-  auto const result = numsim::cas::solve(pow(x, _2) + b2 * x + c2, x);
-  EXPECT_FALSE(result.no_solution());
-  EXPECT_TRUE(result.is<numsim::cas::solve_unsupported>() ||
-              result.roots().size() == 2u);
+  // 0.2^2 - 4*0.01 is 3.6e-18 for these doubles, below the rounding of b^2
+  // and 4ac; the roots use the compensated discriminant.
+  double const b = 0.2, c = 0.01;
+  auto const result =
+      numsim::cas::solve(pow(x, _2) + numsim::cas::make_scalar_constant(b) * x +
+                             numsim::cas::make_scalar_constant(c),
+                         x);
+  ASSERT_TRUE(result.solved());
+  ASSERT_EQ(result.roots().size(), 2u);
+  // b^2 - 4c in long double from the exact split of both products
+  double const p = b * b, ep = std::fma(b, b, -p);
+  double const q = 4 * c, eq = std::fma(4.0, c, -q);
+  long double const d = ((long double)p - q) + ((long double)ep - eq);
+  ASSERT_GT(d, 0);
+  numsim::cas::scalar_evaluator<double> ev;
+  auto const got = root_values(result.roots(), ev);
+  auto const want = reference_roots(1, b, c, d);
+  for (std::size_t i = 0; i < 2; ++i)
+    EXPECT_LE(std::abs((got[i] - want[i]) / want[i]), 1e-12L) << got[i];
+}
+
+TEST_F(ScalarSolveFixture, Solve_RoundedZeroCoefficientIsUnsupported) {
+  // Expanding the product sums 1e16 + 1.0 - 1e16 to 0.0, which is 1 exactly:
+  // the first equation is x = 0, the second x - 2 = 0.
+  auto const big = numsim::cas::make_scalar_constant(1e16);
+  auto const one = numsim::cas::make_scalar_constant(1.0);
+  auto const lhs = (x + big) * (x + one) - pow(x, _2) - big * x - big;
+  EXPECT_TRUE(numsim::cas::solve(lhs, x).is<numsim::cas::solve_unsupported>());
+  EXPECT_TRUE(
+      numsim::cas::solve(lhs - numsim::cas::make_scalar_constant(2.0), x)
+          .is<numsim::cas::solve_unsupported>());
+}
+
+TEST_F(ScalarSolveFixture, Solve_TemporaryResultIsNotDangling) {
+  std::size_t count = 0;
+  for (auto const &branch : numsim::cas::solve(pow(x, _2) - _4, x).roots())
+    count += branch.root.is_valid() ? 1 : 0;
+  EXPECT_EQ(count, 2u);
+  auto const roots =
+      numsim::cas::solve(x - _3, x)
+          .get<numsim::cas::solve_roots<numsim::cas::scalar_expression>>();
+  ASSERT_EQ(roots.branches.size(), 1u);
+  EXPECT_PRINT(roots.branches[0].root, "3");
 }
 
 TEST_F(ScalarSolveFixture, Solve_StatusTellsWhyTheListIsEmpty) {
@@ -348,8 +451,8 @@ TEST_F(ScalarSolveFixture, Solve_StatusTellsWhyTheListIsEmpty) {
 }
 
 TEST(ScalarSolveSymbolic, ConditionsOrProvedSigns) {
-  using numsim::cas::nonnegative_condition;
-  using numsim::cas::nonzero_condition;
+  using nonnegative_condition = scalar_nonnegative;
+  using nonzero_condition = scalar_nonzero;
   using numsim::cas::positive;
   using numsim::cas::solve;
   solve_test_expr x, y, a, p, s;
@@ -380,11 +483,11 @@ TEST(ScalarSolveSymbolic, ConditionsOrProvedSigns) {
   }
 
   // x^2 + s*x + 1 with s > 0 takes the stable form: the small root at
-  // s = 1e8 is -1e-8, which the textbook form gave as -7.45e-9
+  // s = 1e8 is -1e-8
   auto const stable = solve(pow(x, two) + s * x + one, x).roots();
   ASSERT_EQ(stable.size(), 2u);
   ev.set(s, 1e8);
-  auto const got = sorted_roots(stable, ev);
+  auto const got = root_values(stable, ev);
   auto const want = reference_roots(1, 1e8L, 1);
   EXPECT_LE(std::abs((got[1] - want[1]) / want[1]), 1e-14L);
   EXPECT_LE(std::abs((got[0] - want[0]) / want[0]), 1e-14L);
@@ -581,6 +684,15 @@ TEST(TensorSolve, VariableNotInEquation) {
   EXPECT_TRUE(result.is<numsim::cas::solve_independent>());
 }
 
+TEST(TensorSolve, ConstantEquationsAgreeWithScalar) {
+  // I = 0 has no solution, as 5 = 0 in the scalar domain; 0 = 0 holds for all
+  auto X = make_expression<tensor>("X", 2, 2);
+  auto const I = make_expression<numsim::cas::identity_tensor>(2, 2);
+  EXPECT_TRUE(numsim::cas::solve(I, X).no_solution());
+  EXPECT_TRUE(numsim::cas::solve(make_expression<tensor_zero>(2, 2), X)
+                  .is<numsim::cas::solve_all_values>());
+}
+
 TEST(TensorSolve, ScalarFactorNeedsToBeNonzero) {
   // solve(c*X - A, X)  →  A/c where c != 0
   auto X = make_expression<tensor>("X", 2, 2);
@@ -590,10 +702,13 @@ TEST(TensorSolve, ScalarFactorNeedsToBeNonzero) {
   auto solutions = numsim::cas::solve(c * X - A, X).roots();
   ASSERT_EQ(solutions.size(), 1u);
   ASSERT_EQ(solutions[0].conditions.size(), 1u);
-  auto const *cond =
-      std::get_if<numsim::cas::nonzero_condition>(&solutions[0].conditions[0]);
+  auto const *cond = std::get_if<
+      numsim::cas::nonzero_condition<numsim::cas::tensor_to_scalar_expression>>(
+      &solutions[0].conditions[0]);
   ASSERT_NE(cond, nullptr);
-  EXPECT_EQ(cond->expr, c);
+  EXPECT_EQ(cond->expr,
+            numsim::cas::domain_traits<
+                numsim::cas::tensor_to_scalar_expression>::from_scalar(c));
 }
 
 #endif // SOLVETEST_H

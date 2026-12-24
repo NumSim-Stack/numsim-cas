@@ -8,26 +8,42 @@
 
 #include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/scalar/scalar_expression.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_expression.h>
 
 namespace numsim::cas {
 
 // A root holds only where `expr != 0`.
-struct nonzero_condition {
-  expression_holder<scalar_expression> expr;
+template <class CondDomain> struct nonzero_condition {
+  expression_holder<CondDomain> expr;
 };
 
 // A root is real only where `expr >= 0`.
-struct nonnegative_condition {
-  expression_holder<scalar_expression> expr;
+template <class CondDomain> struct nonnegative_condition {
+  expression_holder<CondDomain> expr;
 };
 
-using solve_condition = std::variant<nonzero_condition, nonnegative_condition>;
+// More kinds of condition may be added; prefer get_if to exhaustive visits.
+template <class CondDomain>
+using solve_condition = std::variant<nonzero_condition<CondDomain>,
+                                     nonnegative_condition<CondDomain>>;
+
+// Conditions are scalar for a scalar unknown and tensor-to-scalar otherwise.
+template <class ExprBase> struct solve_condition_domain {
+  using type = tensor_to_scalar_expression;
+};
+template <> struct solve_condition_domain<scalar_expression> {
+  using type = scalar_expression;
+};
+template <class ExprBase>
+using solve_condition_domain_t =
+    typename solve_condition_domain<ExprBase>::type;
 
 // A root and the conditions on the other symbols under which it is a real
 // solution. Without conditions it is one wherever the equation is defined.
 template <class ExprBase> struct solve_branch {
+  using condition_type = solve_condition<solve_condition_domain_t<ExprBase>>;
   expression_holder<ExprBase> root;
-  std::vector<solve_condition> conditions;
+  std::vector<condition_type> conditions;
 };
 
 // The roots found. An empty list means there is no real solution.
@@ -47,7 +63,8 @@ struct solve_unsupported {
 };
 
 // What solve(expr, x) found for expr == 0. Test with is<T>(), read with
-// get<T>() (std::bad_variant_access on another outcome), or roots().
+// get<T>() (std::bad_variant_access on another outcome), or roots(). More
+// outcomes may be added; a std::visit over outcome() should have a fallback.
 template <class ExprBase> class solve_result {
 public:
   using branch_type = solve_branch<ExprBase>;
@@ -63,13 +80,17 @@ public:
     return std::holds_alternative<T>(m_outcome);
   }
 
-  template <class T> [[nodiscard]] T const &get() const {
+  template <class T> [[nodiscard]] T const &get() const & {
     return std::get<T>(m_outcome);
   }
+  template <class T> [[nodiscard]] T get() && {
+    return std::get<T>(std::move(m_outcome));
+  }
 
-  [[nodiscard]] outcome_type const &outcome() const noexcept {
+  [[nodiscard]] outcome_type const &outcome() const & noexcept {
     return m_outcome;
   }
+  [[nodiscard]] outcome_type outcome() && { return std::move(m_outcome); }
 
   // True when there is a list of roots, also an empty one.
   [[nodiscard]] bool solved() const noexcept {
@@ -81,19 +102,27 @@ public:
     return solved() && get<solve_roots<ExprBase>>().branches.empty();
   }
 
-  // The roots. Throws not_implemented_error, with the reason, for an
-  // unsupported equation, and cas_error when there is no list of roots.
-  [[nodiscard]] std::vector<branch_type> const &roots() const {
-    if (auto const *found = std::get_if<solve_roots<ExprBase>>(&m_outcome))
+  // The roots; throws not_implemented_error with the reason when unsupported,
+  // cas_error when there is no list. On a temporary, roots() and get() return
+  // by value, so `for (auto const &b : solve(e, x).roots())` does not dangle.
+  [[nodiscard]] std::vector<branch_type> const &roots() const & {
+    return roots_of(m_outcome);
+  }
+  [[nodiscard]] std::vector<branch_type> roots() && {
+    return std::move(roots_of(m_outcome));
+  }
+
+private:
+  template <class Outcome> static auto &roots_of(Outcome &outcome) {
+    if (auto *found = std::get_if<solve_roots<ExprBase>>(&outcome))
       return found->branches;
-    if (auto const *refused = std::get_if<solve_unsupported>(&m_outcome))
+    if (auto const *refused = std::get_if<solve_unsupported>(&outcome))
       throw not_implemented_error("solve: " + refused->reason);
-    if (is<solve_all_values>())
+    if (std::holds_alternative<solve_all_values>(outcome))
       throw cas_error("solve: every value solves the equation");
     throw cas_error("solve: the unknown does not occur in the equation");
   }
 
-private:
   outcome_type m_outcome;
 };
 
