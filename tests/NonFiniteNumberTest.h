@@ -15,6 +15,7 @@
 #include <memory>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace numsim::cas {
@@ -320,6 +321,57 @@ TEST(NonFiniteNumber, KeptFormsDoNotDependOnOperandOrder) {
   EXPECT_EQ((two * t) * big, (big * t) * two);
   EXPECT_EQ((two * big) * A, (big * two) * A);
   EXPECT_EQ(two * (big * A), big * (two * A));
+}
+
+// Like terms that hold a number that is not finite are kept apart, and T + T
+// is 2*T, in a sum and in a derivative (#749). NaN is never equal to NaN, so
+// forms are compared as printed.
+TEST(NonFiniteNumber, KeptLikeTermsAddInEveryDomain) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  std::vector<std::pair<scalar_holder, double>> const numbers{
+      {pow(c(-1), c(1) / c(2)), std::pow(-1.0, 0.5)},
+      {c(inf), inf},
+      {c(-inf), -inf},
+      {c(nan), nan}};
+  for (auto const &[k, v] : numbers) {
+    std::string const at = " at k = " + str(k);
+    auto const T = k * x;
+    double const tv = v * 2.0;
+    std::vector<std::tuple<std::string, scalar_holder, double>> const scalars{
+        {"k*x+k*x", T + T, tv + tv},
+        {"3*k*x+5*k*x", c(3) * T + c(5) * T, 3.0 * tv + 5.0 * tv},
+        {"-(k*x)+-(k*x)", -T + -T, -tv + -tv},
+        {"(k*x+sin(x))+k*x", (T + sin(x)) + T, (tv + std::sin(2.0)) + tv},
+        {"k*x+(k*x+sin(x))", T + (T + sin(x)), tv + (tv + std::sin(2.0))},
+        {"d(k/x/abs(x))", diff(k / x / abs(x), x), -2.0 * v / 8.0}};
+    for (auto const &[name, e, want] : scalars) {
+      ASSERT_TRUE(e.is_valid()) << name << at;
+      expect_ieee(eval(e, x, 2.0), want, name + at + ": " + str(e));
+    }
+    EXPECT_EQ(str(T + T), str(c(2) * T)) << at;
+
+    auto const U = k * t;
+    double const uv = v * 3.0;
+    std::vector<std::tuple<std::string, t2s_holder, double>> const t2s{
+        {"k*tr(A)+k*tr(A)", U + U, uv + uv},
+        {"3*k*tr(A)+5*k*tr(A)", c(3) * U + c(5) * U, 3.0 * uv + 5.0 * uv},
+        {"-(k*tr(A))+-(k*tr(A))", -U + -U, -uv + -uv},
+        {"(k*tr(A)+det(A))+k*tr(A)", (U + det(A)) + U, (uv + 1.0) + uv}};
+    for (auto const &[name, e, want] : t2s) {
+      ASSERT_TRUE(e.is_valid()) << name << at;
+      expect_ieee(eval(e, A), want, name + at + ": " + str(e));
+    }
+    EXPECT_EQ(str(U + U), str(c(2) * U)) << at;
+
+    auto const s = k * sin(c(1));
+    double const sv = v * std::sin(1.0);
+    expect_ieee(
+        s * A + s * A, A, [&](double a) { return sv * a + sv * a; },
+        "k*sin(1)*A+k*sin(1)*A" + at);
+  }
 }
 
 } // namespace numsim::cas
