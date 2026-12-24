@@ -3,9 +3,16 @@
 
 #include "assumptions.h"
 #include "hash_functions.h"
+#include <cstddef>
 #include <cstdlib>
 
 namespace numsim::cas {
+
+namespace detail {
+// Calls to expression's == and < on this thread so far; tests bound the
+// work of one comparison with it.
+[[nodiscard]] std::size_t comparison_count() noexcept;
+} // namespace detail
 
 /**
  * @class expression
@@ -121,6 +128,10 @@ protected:
   // each concrete node compares against same dynamic type here
   virtual bool equals_same_type(expression const &rhs) const = 0;
   virtual bool less_than_same_type(expression const &rhs) const = 0;
+
+  // A fixed number per domain (scalar 0, tensor 1, tensor-to-scalar 2): it
+  // orders nodes of two domains that share a hash and a node id.
+  [[nodiscard]] virtual std::size_t domain_tag() const noexcept = 0;
 
   virtual void update_hash_value() const = 0;
 

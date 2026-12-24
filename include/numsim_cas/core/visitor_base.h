@@ -3,6 +3,7 @@
 
 #include <cassert>
 #include <numsim_cas/core/expression_holder.h>
+#include <numsim_cas/core/node_fields.h>
 #include <numsim_cas/numsim_cas_type_traits.h>
 #include <numsim_cas/type_list.h>
 
@@ -128,16 +129,29 @@ public:
   [[nodiscard]] type_id id() const noexcept override { return get_id(); }
 
 protected:
+  // The node's own == and < compare its operands; its declared fields
+  // (node_fields.h) are compared here, so no node compares only operands.
   bool equals_same_type(expression const &rhs) const override {
     assert(dynamic_cast<Derived const *>(&rhs) != nullptr);
-    return static_cast<Derived const &>(*this) ==
-           static_cast<Derived const &>(rhs);
+    auto const &l = static_cast<Derived const &>(*this);
+    auto const &r = static_cast<Derived const &>(rhs);
+    return detail::fields_equal(l, r) && l == r;
   }
 
   bool less_than_same_type(expression const &rhs) const override {
     assert(dynamic_cast<Derived const *>(&rhs) != nullptr);
-    return static_cast<Derived const &>(*this) <
-           static_cast<Derived const &>(rhs);
+    auto const &l = static_cast<Derived const &>(*this);
+    auto const &r = static_cast<Derived const &>(rhs);
+    // Fields first, then operands: one pass compares each operand once, so
+    // a nested term costs linear time, not one doubling per level.
+    if (!detail::fields_equal(l, r))
+      return detail::fields_less(l, r);
+    return l < r;
+  }
+
+  // Folds the declared fields into a hash, after the id and operands.
+  void hash_fields(hash_t &seed) const {
+    detail::hash_fields(seed, static_cast<Derived const &>(*this));
   }
 };
 
