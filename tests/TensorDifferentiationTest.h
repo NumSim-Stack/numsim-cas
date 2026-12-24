@@ -723,13 +723,13 @@ TEST(TensorDiffRank4Inv, MinorPathProducesValidResult) {
 //     across iso, small perturbation, and random Minor-projected M).
 //
 //   - tmech::invf on Minor-sym M reaches a rank-deficient 9×9 LU
-//     (kernel = 3-dim skew subspace). Empirically the result depends
-//     on conditioning: well-conditioned physical inputs (e.g.
-//     non-associative plasticity tangents, isotropic stiffness plus
-//     small perturbation) yield correct dcontract identity. Random
-//     adversarial Minor-projected fills give garbage off-pair entries
-//     (~1e15) that nonetheless cancel coincidentally in the visitor's
-//     kernel ↔ FD comparison because both sides use the same garbage.
+//     (kernel = 3-dim skew subspace). An exactly minor-symmetric M
+//     is singular there: the evaluator gives the undefined_policy's
+//     value (NaN by default), also for well-conditioned physical
+//     inputs. Fills symmetric only up to rounding give garbage
+//     off-pair entries (~1e15) that cancel coincidentally in the
+//     visitor's kernel ↔ FD comparison because both sides use the
+//     same garbage. An inverse on the symmetric image is #727.
 //
 //   - A custom anisotropic 6×6 Voigt inverse (engineering scaling +
 //     partial-pivoted Gauss-Jordan, ~50 lines) is machine-precision
@@ -737,11 +737,9 @@ TEST(TensorDiffRank4Inv, MinorPathProducesValidResult) {
 //     adversarial cases. The PR ships tmech::invf for Minor-only
 //     based on this trade-off: the rank-4 inv-diff fuzz path is the
 //     only Minor-only consumer in the codebase, and FD agreement is
-//     load-bearing there; physical Minor-only consumers (non-
-//     associative plasticity tangents) get correct results because
-//     they're well-conditioned. The custom inverse remains an option
-//     if a rank-deficient Minor-only input surfaces a real
-//     correctness bug.
+//     load-bearing there. The custom inverse is the option tracked
+//     in #727 for physical Minor-only consumers (non-associative
+//     plasticity tangents), which are exactly minor-symmetric.
 //
 // Drives the dispatch in tensor_evaluator.h's tensor_inv operator:
 //   MinorMajor → tmech::inv, everything else → tmech::invf.

@@ -1812,4 +1812,72 @@ TYPED_TEST(TensorExpressionTest, MatrixPowerIntegerCompositionAndOrder) {
   EXPECT_EQ(factors[2], pow(X, this->b));
 }
 
+// operator* of two vectors would be a scalar in the tensor domain; it is
+// rejected and points to dot_product. Matrix-vector products still build.
+TYPED_TEST(TensorExpressionTest, VectorTimesVectorThrowsNamingDotProduct) {
+  using namespace numsim::cas;
+  constexpr auto Dim = TestFixture::Dim;
+  auto a = make_expression<tensor>("a", Dim, 1);
+  auto b = make_expression<tensor>("b", Dim, 1);
+  try {
+    [[maybe_unused]] auto r = a * b;
+    FAIL() << "Expected a * b of two vectors to throw";
+  } catch (invalid_expression_error const &e) {
+    EXPECT_NE(std::string(e.what()).find("dot_product"), std::string::npos)
+        << "error message should name dot_product; got: " << e.what();
+  }
+  auto zero = make_expression<tensor_zero>(Dim, 1);
+  EXPECT_THROW(
+      { [[maybe_unused]] auto r = zero * b; }, invalid_expression_error);
+  EXPECT_THROW(
+      { [[maybe_unused]] auto r = a * zero; }, invalid_expression_error);
+}
+
+// A rank-0 operand has no index for operator* to contract, whatever the rank
+// of the other operand.
+TYPED_TEST(TensorExpressionTest, RankZeroOperandTimesRankThreeThrows) {
+  using namespace numsim::cas;
+  constexpr auto Dim = TestFixture::Dim;
+  auto s = make_expression<tensor>("s", Dim, 0);
+  auto T3 = make_expression<tensor>("T3", Dim, 3);
+  auto T4 = make_expression<tensor>("T4", Dim, 4);
+  auto expect_rank0_error = [](auto const &build) {
+    try {
+      [[maybe_unused]] auto r = build();
+      FAIL() << "Expected a product with a rank-0 operand to throw";
+    } catch (invalid_expression_error const &e) {
+      EXPECT_NE(std::string(e.what()).find("rank-0 operand"), std::string::npos)
+          << "error message should name the rank-0 operand; got: " << e.what();
+    }
+  };
+  expect_rank0_error([&] { return s * T3; });
+  expect_rank0_error([&] { return T3 * s; });
+  expect_rank0_error([&] { return s * T4; });
+  expect_rank0_error([&] { return T4 * s; });
+  auto zero0 = make_expression<tensor_zero>(Dim, 0);
+  expect_rank0_error([&] { return zero0 * T3; });
+  expect_rank0_error([&] { return T3 * zero0; });
+  auto a = make_expression<tensor>("a", Dim, 1);
+  auto b = make_expression<tensor>("b", Dim, 1);
+  auto ab = inner_product(a, sequence{1}, b, sequence{1});
+  ASSERT_EQ(ab.get().rank(), 0U);
+  expect_rank0_error([&] { return ab * T3; });
+  expect_rank0_error([&] { return T3 * ab; });
+}
+
+TYPED_TEST(TensorExpressionTest, MatrixVectorProductStillBuilds) {
+  using namespace numsim::cas;
+  constexpr auto Dim = TestFixture::Dim;
+  auto &X = this->X;
+  auto b = make_expression<tensor>("b", Dim, 1);
+  auto Xb = X * b;
+  auto bX = b * X;
+  EXPECT_EQ(Xb.get().rank(), 1U);
+  EXPECT_EQ(bX.get().rank(), 1U);
+  EXPECT_EQ(Xb.get().dim(), Dim);
+  EXPECT_EQ(bX.get().dim(), Dim);
+  auto zero = make_expression<tensor_zero>(Dim, 2);
+  EXPECT_EQ((zero * b).get().rank(), 1U);
+}
+
 #endif // TENSOREXPRESSIONTEST_H
