@@ -102,7 +102,9 @@ TYPED_TEST(TensorLatexPrinterTest, LATEX_PowerBase) {
   EXPECT_TENSOR_LATEX(pow(X, 2), "{\\boldsymbol{X}}^{2}");
   EXPECT_TENSOR_LATEX(pow(X + Y, 2),
                       "{\\left(\\boldsymbol{X}+\\boldsymbol{Y}\\right)}^{2}");
-  EXPECT_TENSOR_LATEX(pow(-X, 3), "{\\left(-\\boldsymbol{X}\\right)}^{3}");
+  EXPECT_TENSOR_LATEX(pow(-X, 3), "-{\\boldsymbol{X}}^{3}");
+  EXPECT_TENSOR_LATEX(pow(-X, this->x),
+                      "{\\left(-\\boldsymbol{X}\\right)}^{x}");
   EXPECT_TENSOR_LATEX(-X, "-\\boldsymbol{X}");
 }
 
