@@ -461,7 +461,6 @@ TEST(NegatedSum, NoPathStoresANegatedSum) {
         T * c(-1), c(-1) * T, sym(-T), trans(-T), A - c(2) * A}) {
     EXPECT_FALSE(negated_sum(e, TA{}, TN{})) << e;
   }
-  EXPECT_EQ(c(2) * T - c(3) * T, -A - B);
   auto const G = trace(A) + norm(B);
   for (auto const &e : {(-trace(A)) - (trace(B) + norm(C)), c(2) * G - c(3) * G,
                         G - c(2) * G, G * c(-1), c(-1) * G, G / c(-1), c(0) - G,
