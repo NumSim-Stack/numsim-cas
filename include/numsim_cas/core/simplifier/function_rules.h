@@ -21,30 +21,6 @@
 
 namespace numsim::cas::detail {
 
-// The functions, each naming its node type in a domain and building it.
-#define NUMSIM_CAS_FUNCTION_TAG(fn)                                            \
-  struct fn_##fn {                                                             \
-    static constexpr std::string_view name = #fn;                              \
-    template <typename Traits> using node = typename Traits::fn##_type;        \
-    static auto call(auto const &x) { return fn(x); }                          \
-  };
-NUMSIM_CAS_FUNCTION_TAG(exp)
-NUMSIM_CAS_FUNCTION_TAG(log)
-NUMSIM_CAS_FUNCTION_TAG(sqrt)
-NUMSIM_CAS_FUNCTION_TAG(sin)
-NUMSIM_CAS_FUNCTION_TAG(cos)
-NUMSIM_CAS_FUNCTION_TAG(tan)
-NUMSIM_CAS_FUNCTION_TAG(asin)
-NUMSIM_CAS_FUNCTION_TAG(acos)
-NUMSIM_CAS_FUNCTION_TAG(atan)
-NUMSIM_CAS_FUNCTION_TAG(asinh)
-NUMSIM_CAS_FUNCTION_TAG(acosh)
-NUMSIM_CAS_FUNCTION_TAG(atanh)
-NUMSIM_CAS_FUNCTION_TAG(hypot1)
-NUMSIM_CAS_FUNCTION_TAG(abs)
-NUMSIM_CAS_FUNCTION_TAG(sign)
-#undef NUMSIM_CAS_FUNCTION_TAG
-
 // pow(f, n) of a function node f, and the product of two function nodes.
 struct fn_pow {
   static constexpr std::string_view name = "pow";

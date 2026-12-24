@@ -4,6 +4,8 @@
 #include "DefinednessTest.h"
 #include "DiffVariableTest.h"
 #include "FunctionRuleTest.h"
+#include "FunctionTableAgreementTest.h"
+#include "FunctionTableTest.h"
 #include "InvalidHolderTest.h"
 #include "IsotropicTensorFunctionTest.h"
 #include "LeviCivitaTest.h"

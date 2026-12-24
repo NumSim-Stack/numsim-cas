@@ -30,6 +30,9 @@ template <> struct domain_traits<scalar_expression> {
   using asin_type = scalar_asin;
   using acos_type = scalar_acos;
   using atan_type = scalar_atan;
+  using sinh_type = scalar_sinh;
+  using cosh_type = scalar_cosh;
+  using tanh_type = scalar_tanh;
   using asinh_type = scalar_asinh;
   using acosh_type = scalar_acosh;
   using atanh_type = scalar_atanh;
