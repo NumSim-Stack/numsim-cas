@@ -271,6 +271,12 @@ inline bool is_identity_permutation(sequence const &p) noexcept {
       return false;
   return true;
 }
+
+/// trans(X) in normal form when X carries a sign, a scalar or t2s factor, or
+/// is a product or power of matrices: the factors move out, trans(A*B) =
+/// trans(B)*trans(A), trans(pow(A,n)) = pow(trans(A),n). nullopt otherwise.
+std::optional<expression_holder<tensor_expression>>
+try_transpose_form(expression_holder<tensor_expression> const &expr);
 } // namespace detail
 
 template <tensor_expr_holder Expr>
@@ -396,6 +402,11 @@ template <tensor_expr_holder Expr>
     auto const &bc = expr.template get<permute_indices_wrapper>();
     if (bc.indices() == sequence{2, 1})
       return bc.expr();
+  }
+  if (auto r = detail::try_transpose_form(expr)) {
+    if (propagate_orthogonal)
+      r->data()->tensor_algebra_assumptions().insert_derived(orthogonal{});
+    return std::move(*r);
   }
   auto result = make_expression<permute_indices_wrapper>(
       std::forward<Expr>(expr), sequence{2, 1});
