@@ -2424,6 +2424,27 @@ TEST(SubstitutionSpace, OperatorDerivedTagSurvives) {
   EXPECT_EQ(to_string(sym(h)), "0{2}");
 }
 
+// A skew sum built term by term carries no tag: the structural check must
+// still see it, so inv rejects it and det folds to 0 in 3D.
+TEST(SkewClassification, SkewSumBuiltTermByTermIsSingular) {
+  auto [A, B] =
+      make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"B", std::size_t{3}, std::size_t{2}});
+  auto const e = (trans(A) + B) - (B + A);
+  EXPECT_THROW({ [[maybe_unused]] auto r = inv(e); }, invalid_expression_error);
+  EXPECT_TRUE(is_same<tensor_to_scalar_zero>(det(e)));
+}
+
+// The other orientation, A - trans(A), is skew as well.
+TEST(SkewClassification, SkewSumOfEitherOrientationIsSingular) {
+  auto [A, B] =
+      make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"B", std::size_t{3}, std::size_t{2}});
+  auto const e = (A + B) - (B + trans(A));
+  EXPECT_THROW({ [[maybe_unused]] auto r = inv(e); }, invalid_expression_error);
+  EXPECT_TRUE(is_same<tensor_to_scalar_zero>(det(e)));
+}
+
 // A fold can consume a symbol's assumption and erase the operation, so a
 // replacement that does not provably carry the same assumption is rejected.
 TEST(SubstitutionAssumptions, TensorReplacementMustCarryTheAssumption) {
