@@ -103,6 +103,14 @@ public:
     m_result = std::asinh(apply(v.expr()));
   }
 
+  void operator()(tensor_to_scalar_acosh const &v) override {
+    m_result = std::acosh(apply(v.expr()));
+  }
+
+  void operator()(tensor_to_scalar_atanh const &v) override {
+    m_result = std::atanh(apply(v.expr()));
+  }
+
   void operator()(tensor_to_scalar_add const &v) override {
     ValueType result{0};
     if (v.coeff().is_valid()) {

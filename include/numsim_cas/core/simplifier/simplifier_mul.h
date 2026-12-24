@@ -40,7 +40,9 @@ public:
 
     // Both numeric: multiply directly
     if (lhs_val && rhs_val) {
-      return Traits::make_constant(*lhs_val * *rhs_val);
+      if (auto const v = folded(*lhs_val * *rhs_val, *lhs_val, *rhs_val))
+        return Traits::make_constant(*v);
+      return kept_operation<Traits, mul_type>(m_lhs, m_rhs);
     }
 
     // Identity: 1 * expr → expr

@@ -436,6 +436,20 @@ void scalar_assumption_propagator::operator()(scalar_asinh const &v) {
   m_result = odd_increasing(apply(v.expr()));
 }
 
+void scalar_assumption_propagator::operator()(scalar_atanh const &v) {
+  m_result = odd_increasing(apply(v.expr()));
+}
+
+// acosh is nonnegative where it has a value; it has none for x <= 0.
+void scalar_assumption_propagator::operator()(scalar_acosh const &v) {
+  auto ca = apply(v.expr());
+  m_result = {};
+  if (ca.contains(nonpositive{}) || is_provably_negative(ca))
+    return;
+  m_result.insert(nonnegative{});
+  m_result.insert(real_tag{});
+}
+
 void scalar_assumption_propagator::operator()(
     [[maybe_unused]] scalar_cosh const &v) {
   apply(v.expr());
@@ -865,6 +879,19 @@ public:
 
   void operator()(scalar_asinh const &v) override {
     m_result = odd_increasing(ensure_assumptions(v.expr()));
+  }
+
+  void operator()(scalar_atanh const &v) override {
+    m_result = odd_increasing(ensure_assumptions(v.expr()));
+  }
+
+  void operator()(scalar_acosh const &v) override {
+    auto const &ca = ensure_assumptions(v.expr());
+    m_result = {};
+    if (ca.contains(nonpositive{}) || is_provably_negative(ca))
+      return;
+    m_result.insert(nonnegative{});
+    m_result.insert(real_tag{});
   }
 
   void operator()([[maybe_unused]] scalar_cosh const &) override {

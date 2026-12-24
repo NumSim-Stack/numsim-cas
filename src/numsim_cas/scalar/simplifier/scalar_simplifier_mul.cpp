@@ -105,9 +105,7 @@ constant_mul::expr_holder_t
 constant_mul::dispatch([[maybe_unused]] scalar_mul const &rhs) {
   // Rebuilt as number * rest, so a coefficient folding to 1 or -1 drops.
   if (has_numeric_coeff(rhs))
-    return scalar_traits::make_constant(get_coefficient<scalar_traits>(rhs, 1) *
-                                        m_lhs_node.value()) *
-           without_coeff(rhs);
+    return (rhs.coeff() * base::m_lhs) * without_coeff(rhs);
   auto mul_expr{make_expression<scalar_mul>(rhs)};
   auto &mul{mul_expr.template get<scalar_mul>()};
   auto coeff{get_coefficient<scalar_traits>(mul, 1) * m_lhs_node.value()};

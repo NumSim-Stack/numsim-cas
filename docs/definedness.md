@@ -39,6 +39,24 @@ A product keeps the pole of a base that may be zero as one factor `base^-1`:
 value needs no extra factor (`x * x^-3` is `pow(x,-2)`). Every order of the
 same factors gives this one form.
 
+## Numbers that are not finite
+
+Numbers fold as real numbers. A fold whose result is not finite, or that turns
+exact values into a double, is not done, and the operation stays as written,
+as `1/0` does: `pow(10,400)`, `2^62*4` and `1e300*1e300` are kept. A kept fold
+of exact numbers is the real number it stands for, so `0*pow(10,400)` and
+`pow(10,400)-pow(10,400)` are 0. A constant that is `inf` or `nan`, a kept fold
+with a double in it whose real value is not finite in a double (so
+`1e-300*pow(10,400)`, which is 1e100, is finite), and an exact power that is not
+real, such as `pow(-1,-1/2)`, are kept as built: no fold computes with them,
+an `inf` or `nan` constant has no fact, and `0*e`, `e-e`, `e+(-e)`, `e/e` and
+the merge of like terms do not drop or cancel an operand that holds one, in any
+operand of any domain. Numbers that do not fold are kept in term order, so `2*1e308` and
+`1e308*2` give one form, and the same `inf`, or a second `nan`, adds once to
+a sum. With three or more numbers the form can still depend on the grouping
+(#741). `core/simplifier/simplifier_numbers.h` states the
+folds (`is_finite`, `folded`) and `core/holds_nonfinite.h` the check.
+
 ## The statements behind it
 
 Real powers are taken as evaluated: `x^a` is defined for `x > 0`; for `x = 0`
@@ -104,6 +122,10 @@ the tensor-to-scalar `exp` and `log`.
 
 A new widening rewrite adds a rule with its facts; a new kind of precondition
 adds a fact type and one traits query.
+
+## Derivatives
+
+A derivative is the derivative of the function's real extension, so its domain can be wider than the function's: `log'(x) = 1/x` is the derivative of `log|x|` and is finite for `x < 0`, and `atanh'(x) = -1/(x^2-1)` is the derivative of `(1/2)*log|(1+x)/(1-x)|` and is finite for `|x| > 1`. Where the extension is not real, as for `acosh` below `-1`, the derivative is `NaN`. Evaluate the function itself to see whether a point is in its domain.
 
 ## Not covered yet
 
