@@ -67,13 +67,13 @@ TEST(PowProductInverse, ScalarDoubleCancels) {
   auto const c = make_scalar_constant(1.504);
   auto const q = J / (c * J);
   auto const qn = number_value(q);
-  ASSERT_TRUE(qn.has_value()) << S(q);
+  ASSERT_TRUE(qn.has_value()) << testcas::S(q);
   EXPECT_NEAR(*qn, 1.0 / 1.504, 1e-15);
 
   auto const e = make_scalar_constant(468512) -
                  make_scalar_constant(1084242) * J / (c * J);
   auto const en = number_value(e);
-  ASSERT_TRUE(en.has_value()) << S(e);
+  ASSERT_TRUE(en.has_value()) << testcas::S(e);
   EXPECT_NEAR(*en, 468512.0 - 1084242.0 / 1.504, 1e-8);
 }
 

@@ -1,6 +1,7 @@
 #ifndef TENSOREXPRESSIONTEST_H
 #define TENSOREXPRESSIONTEST_H
 
+#include "cas_test_helpers.h"
 #include "gtest/gtest.h"
 #include <numsim_cas/numsim_cas.h>
 #include <numsim_cas/tensor/visitors/tensor_evaluator.h>
