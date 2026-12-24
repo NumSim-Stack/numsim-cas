@@ -116,7 +116,7 @@ Operators are implemented via the `tag_invoke` CPO pattern in
 
 ### Multiplication (`tag_invoke(mul_fn, ...)`)
 
-- Dispatches via `simplifier::mul_base` visitor.
+- Builds the product normal form (`detail::multiply`).
 
 ### Division (`tag_invoke(div_fn, ...)`)
 
@@ -151,19 +151,12 @@ specialized visitor:
 All visitors inherit `scalar_visitor_return_expr_t` and a generic dispatch
 algorithm from `core/simplifier/simplifier_add.h`.
 
-### Mul Simplifier (`scalar_simplifier_mul.h`)
+### Products (`core/simplifier/simplifier_product.h`)
 
-Uses CRTP template `mul_default<Derived>` for compile-time dispatch:
-
-| LHS Type | Visitor | Key Simplification |
-|----------|---------|-------------------|
-| `scalar_constant` | `constant_mul` | `c * expr`, `1 * x = x` |
-| `scalar_mul` | `n_ary_mul` | Merge nested products |
-| `scalar_pow` | `scalar_pow_mul` | `pow(x,a) * pow(x,b) = pow(x,a+b)` |
-| `scalar` | `symbol_mul` | `x * x = pow(x,2)` |
-| (other) | `mul_default<void>` | Default dispatch |
-
-Common rule for all: `lhs * (-rhs) = -(lhs * rhs)`.
+Products have no dispatcher: `product_form` collects a numeric coefficient and
+one factor per base, so `x * x` is `pow(x,2)`, `pow(x,a) * pow(x,b)` is
+`pow(x,a+b)` and `exp(a) * exp(b)` is `exp(a+b)`. `scalar_simplifier_mul.h`
+only splits `pow(a*b, n)` where it meets a factor of base `a`.
 
 ### Pow Simplifier (`scalar_simplifier_pow.h`)
 
@@ -492,7 +485,7 @@ throws. Constants are classified by their value, not by user assertion.
 | `scalar/scalar_negative.h` | Unary negation node |
 | `scalar/simplifier/scalar_simplifier_add.h` | Add simplifier visitors |
 | `scalar/simplifier/scalar_simplifier_sub.h` | Sub simplifier visitors |
-| `scalar/simplifier/scalar_simplifier_mul.h` | Mul simplifier visitors |
+| `scalar/simplifier/scalar_simplifier_mul.h` | Splitting a power of a product |
 | `scalar/simplifier/scalar_simplifier_pow.h` | Pow simplifier visitors |
 | `scalar/visitors/scalar_printer.h` | String output visitor |
 | `scalar/visitors/scalar_evaluator.h` | Numeric evaluation visitor |
