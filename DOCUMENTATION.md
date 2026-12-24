@@ -1368,7 +1368,7 @@ GitHub Actions workflow runs on every push and PR:
 |------|---------|
 | `scalar_simplifier_add.h` | Addition dispatcher + visitors |
 | `scalar_simplifier_sub.h` | Subtraction dispatcher + visitors |
-| `scalar_simplifier_mul.h` | Multiplication dispatcher + visitors |
+| `scalar_simplifier_mul.h` | Splitting a power of a product |
 | `scalar_simplifier_pow.h` | Power dispatcher + visitors |
 
 ### 14.5 Scalar Visitors (`include/numsim_cas/scalar/visitors/`)

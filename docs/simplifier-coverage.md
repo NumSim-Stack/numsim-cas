@@ -89,7 +89,7 @@ expressions (e.g. mul × mul, symbol × mul) goes through the base dispatcher's
 |---|---|---|
 | Add | `add_default_visitor`, `constant_add`, `add_scalar_one`, `n_ary_add`, `n_ary_mul_add`, `symbol_add`, `add_negative`, **`pow_add`** | All inherit matching `*_dispatch<scalar_traits>`. `pow_add` adds `sin²(x) + cos²(x) → 1` ([`scalar_simplifier_add.h:127`](../include/numsim_cas/scalar/simplifier/scalar_simplifier_add.h)) — domain-specific. |
 | Sub | `sub_default_visitor`, `negative_sub`, `constant_sub`, `n_ary_sub`, `n_ary_mul_sub`, `symbol_sub`, `scalar_one_sub` | All inherit matching `*_dispatch<scalar_traits>`. No added overloads. |
-| Mul | `mul_default<Derived>`, `constant_mul`, `n_ary_mul`, `exp_mul`, `scalar_pow_mul`, `symbol_mul` | `exp_mul`: `exp(a)·exp(b) → exp(a+b)`. `scalar_pow_mul`: `pow(x,a)·pow(x,b) → pow(x,a+b)`. |
+| Mul | none | Products are built by `product_form` ([`simplifier_product.h`](../include/numsim_cas/core/simplifier/simplifier_product.h)), which includes `exp(a)·exp(b) → exp(a+b)` and `pow(x,a)·pow(x,b) → pow(x,a+b)`. |
 | Pow | `pow_default<Derived>`, `pow_pow`, `mul_pow` | Inherits generic; subclasses specialise. |
 
 ### Tensor — hand-written; no pow simplifier
