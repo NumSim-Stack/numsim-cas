@@ -186,13 +186,16 @@ struct product_join {
 };
 
 // The join of two numbers of a sum; an exact 0 acts as it does next to a
-// number.
+// number, and a zero of any kind next to inf or NaN, which it leaves as is.
 struct sum_join {
   std::optional<scalar_number> operator()(scalar_number const &a,
                                           scalar_number const &b) const {
-    if (acts_as(b, 0, true))
+    auto const zero = [](scalar_number const &v) {
+      return v == scalar_number{0};
+    };
+    if (acts_as(b, 0, true) || (zero(b) && !is_finite(a)))
       return a;
-    if (acts_as(a, 0, true))
+    if (acts_as(a, 0, true) || (zero(a) && !is_finite(b)))
       return b;
     return folded(a + b, a, b);
   }

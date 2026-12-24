@@ -144,10 +144,11 @@ bool parser_reads_no_tensor_product(failure const &f) {
          has(f.detail, "no overload of 'pow'");
 }
 
-// A print of zero, or one with no tensor in it, is not read in its domain.
+// A print of zero, or one with no tensor in it, is not read in its domain;
+// nor is a kept zero product s*0{n}, as 0{n} prints without its dimension.
 bool zero_is_not_read_back(failure const &f) {
   return has(f.detail, "did not resolve to tensor_to_scalar") ||
-         (f.detail.starts_with("0{") &&
+         ((f.detail.starts_with("0{") || has(f.detail, "*0{")) &&
           has(f.detail, "unexpected trailing input"));
 }
 

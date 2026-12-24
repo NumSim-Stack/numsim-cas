@@ -2,6 +2,7 @@
 #include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <numsim_cas/core/tag_invoke.h>
 #include <numsim_cas/scalar/scalar_operators.h>
+#include <numsim_cas/tensor_to_scalar/operators/tensor_to_scalar_mul.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_definitions.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_expression.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_positivity_propagation.h>

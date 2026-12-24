@@ -345,12 +345,12 @@ TEST(NonFiniteNumber, SumsCountTheirNumberTerms) {
 
   // A copy counts as its source; a move takes the count from an unsealed
   // source, and a sealed one keeps its children and count.
-  scalar_add copy{*n};
+  scalar_add copy{std::as_const(*n)};
   EXPECT_EQ(copy.number_terms(), 2u);
   scalar_add moved{std::move(copy)};
   EXPECT_EQ(moved.number_terms(), 2u);
   EXPECT_EQ(copy.number_terms(), 0u); // NOLINT(bugprone-use-after-move)
-  auto h = make_expression<scalar_add>(*n);
+  auto h = make_expression<scalar_add>(std::as_const(*n));
   detail::mark_operand(h);
   scalar_add from_sealed{std::move(h.get<scalar_add>())};
   EXPECT_EQ(from_sealed.number_terms(), 2u);
@@ -378,7 +378,7 @@ TEST(NonFiniteNumber, SumsCountTheirNumberTerms) {
   EXPECT_EQ(t->number_terms(), 2u);
 
   // The count is not part of the form.
-  auto const with = make_expression<scalar_add>(*n);
+  auto const with = make_expression<scalar_add>(std::as_const(*n));
   auto plain = make_expression<scalar_add>();
   plain.get<scalar_add>().set_terms(terms);
   EXPECT_EQ(with, plain);
@@ -411,9 +411,11 @@ TEST(NonFiniteNumber, ALargeCoefficientDoesNotOpenTheSearch) {
   using namespace nonfinite_test;
   constexpr int n = 2000;
   scalar_holder s = c(-1e308);
-  for (int i = 0; i < n; ++i)
-    s = std::move(s) - make_expression<scalar>("x" + std::to_string(i));
-  ASSERT_TRUE(is_same<scalar_add>(s));
+  for (int i = 0; i < n; ++i) {
+    auto const xi = make_expression<scalar>("x" + std::to_string(i));
+    s = i % 3 == 0 ? std::move(s) - xi : std::move(s) + xi;
+  }
+  ASSERT_TRUE(is_same<scalar_add>(s)) << str(s);
   EXPECT_TRUE(s.get<scalar_add>().may_hold<scalar_negative>());
   counting_scalar_traits::lookups = 0;
   for (int i = 0; i < n; ++i)
@@ -535,8 +537,51 @@ struct grouping_sweep {
         a, b);
   }
 
-  // An operand with the double value of the expression it was built as.
-  using valued = std::pair<operand, double>;
+  // A double with an exponent of its own, so a value past the double range
+  // in a partial product or sum is still the real number it stands for.
+  struct wide {
+    double m = 0.0;
+    long e = 0;
+    static wide of(double v) {
+      wide w{v, 0};
+      if (std::isfinite(v) && v != 0.0) {
+        int k = 0;
+        w.m = std::frexp(v, &k);
+        w.e = k;
+      }
+      return w;
+    }
+    [[nodiscard]] bool plain() const { return !std::isfinite(m) || m == 0.0; }
+    [[nodiscard]] double value() const {
+      return plain() ? m : std::ldexp(m, int(std::clamp(e, -5000L, 5000L)));
+    }
+    [[nodiscard]] wide scaled(long k) const {
+      auto w = of(m);
+      w.e += e + k;
+      return w;
+    }
+    friend wide operator*(wide const &a, wide const &b) {
+      if (!std::isfinite(a.m) || !std::isfinite(b.m))
+        return of(a.value() * b.value());
+      return of(a.m * b.m).scaled(a.e + b.e);
+    }
+    friend wide operator+(wide const &a, wide const &b) {
+      if (a.m == 0.0 && std::isfinite(b.m))
+        return b;
+      if (b.m == 0.0 && std::isfinite(a.m))
+        return a;
+      if (a.plain() || b.plain())
+        return of(a.value() + b.value());
+      auto const top = std::max(a.e, b.e);
+      auto const at = [top](wide const &w) {
+        return std::ldexp(w.m, int(std::max(w.e - top, -2000L)));
+      };
+      return of(at(a) + at(b)).scaled(top);
+    }
+  };
+
+  // An operand with the real value of the expression it was built as.
+  using valued = std::pair<operand, wide>;
 
   // Every bracketing of ops in their order.
   static std::vector<valued> bracketings(std::vector<valued> const &ops,
@@ -570,11 +615,12 @@ struct grouping_sweep {
   }
 
   // The value of the direct double evaluation, up to rounding that a kept
-  // exact number avoids: NaN where it is NaN, the same inf, else close.
-  static bool same_value(double got, double want) {
+  // exact number avoids: NaN where it is NaN, the same inf, else close to
+  // the value or, in a sum, to the largest operand.
+  static bool same_value(double got, double want, double scale) {
     if (std::isnan(want) || std::isinf(want))
       return std::isnan(want) ? std::isnan(got) : got == want;
-    return std::abs(got - want) <= 1e-12 * std::abs(want);
+    return std::abs(got - want) <= 1e-12 * std::max(std::abs(want), scale);
   }
 
   // NaN is not == to itself, so a form is its print and its hash.
@@ -586,10 +632,22 @@ struct grouping_sweep {
         e);
   }
 
+  static std::string listed(std::vector<valued> const &ops) {
+    std::string set;
+    for (auto const &o : ops)
+      set += std::visit([](auto e) { return str(e); }, o.first) + ", ";
+    return set;
+  }
+
   // The forms of one set of operands over every order and bracketing; each
   // built expression has its value when values is set.
   std::vector<std::string> forms(std::vector<valued> ops, char op,
                                  auto const &wrap, bool values) {
+    double scale = 0.0;
+    if (op == '+')
+      for (auto const &o : ops)
+        if (std::isfinite(o.second.value()))
+          scale = std::max(scale, std::abs(o.second.value()));
     std::vector<std::size_t> order(ops.size());
     for (std::size_t i = 0; i < order.size(); ++i)
       order[i] = i;
@@ -607,11 +665,12 @@ struct grouping_sweep {
       }
       for (auto const &[e, want] : built) {
         if (auto const got = values ? value(e) : std::nullopt;
-            got && !same_value(*got, want)) {
+            got && !same_value(*got, want.value(), scale)) {
           ++wrong_values;
           if (wrong.size() < 6)
-            wrong.push_back(form(e) + " is " + std::to_string(*got) + ", not " +
-                            std::to_string(want));
+            wrong.push_back(family + " of " + listed(ops) + form(e) + " is " +
+                            std::to_string(*got) + ", not " +
+                            std::to_string(want.value()));
         }
         if (auto const f = form(wrap(e));
             std::ranges::find(out, f) == out.end())
@@ -624,6 +683,7 @@ struct grouping_sweep {
   // sets of n operands drawn from pool, plus the symbol if it is valid; the
   // draw takes the raw output of the engine, so it is one on every platform.
   int differing = 0, sets = 0, wrong_values = 0;
+  std::string family;
   std::map<std::string, int> by_family;
   std::vector<std::string> first, wrong;
 
@@ -634,14 +694,15 @@ struct grouping_sweep {
            double symbol_value, int count, auto const &wrap, auto const &lift,
            bool values) {
     std::mt19937 draw(741);
+    family = what;
     for (int s = 0; s < count; ++s) {
       std::vector<valued> ops;
       for (int i = 0; i < 3; ++i) {
         auto const &n = pool[draw() % pool.size()];
-        ops.emplace_back(lift(n), eval(n));
+        ops.emplace_back(lift(n), wide::of(eval(n)));
       }
       if (std::visit([](auto const &e) { return e.is_valid(); }, symbol))
-        ops.emplace_back(symbol, symbol_value);
+        ops.emplace_back(symbol, wide::of(symbol_value));
       auto const f = forms(ops, op, wrap, values);
       ++sets;
       if (f.size() > 1) {
@@ -681,9 +742,9 @@ TEST(NonFiniteNumber, KeptFormsDoNotDependOnGrouping) {
   auto const root = pow(c(-0.5), c(rational_t{1, 2}));
   std::vector<scalar_holder> const zeros{c(0),  c(0.0), root,    c(2),
                                          c(-2), c(inf), c(1e308)};
-  // Values where they do not round (powers of two), a zero of each sign, and
-  // exact rationals whose sums can leave the 64-bit range.
-  double const tiny = std::ldexp(1.0, -530);
+  // Small values that do not round or underflow (powers of two), a zero of
+  // each sign, and exact rationals whose sums can leave the 64-bit range.
+  double const tiny = std::ldexp(1.0, -340);
   std::vector<scalar_holder> const tiny_products{
       c(tiny), c(-tiny), c(-0.0), c(inf), c(nan), c(2), c(-1)};
   std::vector<scalar_holder> const tiny_sums{c(tiny), c(-tiny), c(-0.0),
@@ -692,6 +753,10 @@ TEST(NonFiniteNumber, KeptFormsDoNotDependOnGrouping) {
   std::vector<scalar_holder> const rationals{c(rational_t{-1, p31}),
                                              c(rational_t{-1, 4 * p31 + 1}),
                                              c(rational_t{1, p31})};
+  // Positive numbers for tensor sums n*A: the sign of a kept sum that a
+  // negated term brings is the sign rule's (#742).
+  std::vector<scalar_holder> const positive_sums{
+      c(inf), c(nan), c(1e308), c(big), c(2), c(3), c(tiny)};
   // Negated zero products, kept or not, and the -1 that negates them.
   std::vector<scalar_holder> const negated_zeros{
       -(c(0.0) * root), -(c(0) * c(inf)), c(0), root, c(-1), c(inf)};
@@ -722,10 +787,9 @@ TEST(NonFiniteNumber, KeptFormsDoNotDependOnGrouping) {
           true);
     if (op == '*')
       g.run("tensor " + w, op, pool, A, 0.0, 40, same, as_is, false);
-    else
-      g.run("tensor " + w, op, pool, tensor_holder{}, 0.0, 40, same, times_A,
-            false);
   }
+  g.run("tensor sum", '+', positive_sums, tensor_holder{}, 0.0, 40, same,
+        times_A, false);
   g.run("sign of a zero product", '*', zeros, x, 2.0, 40, of_sign, as_is,
         false);
   auto const report = [&g] {
