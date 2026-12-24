@@ -17,11 +17,12 @@
 #include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/core/piecewise_kernel.h>
 #include <numsim_cas/core/undefined_policy.h>
+#include <numsim_cas/numsim_cas.h>
 #include <numsim_cas/scalar/scalar_program.h>
 #include <numsim_cas/tensor/visitors/tensor_evaluator.h>
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
 
-#include "ScalarProgramTest.h"
+#include "ScalarProgramHelpers.h"
 
 namespace numsim::cas {
 

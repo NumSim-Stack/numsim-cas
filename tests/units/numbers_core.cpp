@@ -1,0 +1,13 @@
+// Numbers, hashing, numerics and core infrastructure.
+#include "CoreBugFixTest.h"
+#include "InvalidHolderTest.h"
+#include "NonFiniteNumberTest.h"
+#include "NumberKindTest.h"
+#include "NumericExponentTest.h"
+#include "NumericRationalPowerTest.h"
+#include "NumericalDiffTest.h"
+#include "PortableHashTest.h"
+#include "PublicApiTest.h"
+#include "SealOnFirstUseTest.h"
+#include "UmbrellaHeaderTest.h"
+#include "ValueHashTest.h"
