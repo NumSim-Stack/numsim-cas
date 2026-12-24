@@ -524,11 +524,16 @@ public:
     return get_default();
   }
 
-  /// c1*T + c2*T --> (c1+c2)*T
+  /// c1*T + c2*T --> (c1+c2)*T. Like terms holding a number that is not
+  /// finite do not merge: they stay a sum, and T + T is the product 2*T.
   expr_holder_t dispatch(typename Traits::mul_type const &rhs) {
-    if (lhs.like_term_of(rhs)) {
-      return base::try_merge_like(base::m_lhs, base::m_rhs);
-    }
+    if (lhs.like_term_of(rhs))
+      if (auto merged = base::try_merge_like(base::m_lhs, base::m_rhs);
+          merged.is_valid())
+        return merged;
+    // T + T by the order that keys a sum's terms: NaN makes T == T false
+    if (!(base::m_lhs < base::m_rhs) && !(base::m_rhs < base::m_lhs))
+      return Traits::make_constant(scalar_number{2}) * base::m_rhs;
     return get_default();
   }
 
