@@ -252,8 +252,6 @@ TEST(NegatedSum, TensorToScalarConstructionOrders) {
       {{1, c(2) * trace(A)}, {-1, det(A)}, {1, c(3) * trace(A)}, {1, norm(A)}});
 }
 
-// Distributing is linear in the size of the sum: a long sum and a deep chain
-// of nested subtractions stay flat, one child per term.
 // A sum and its negation have one form each, however they are spelled, in the
 // scalar and the tensor-to-scalar domain: the sign rule of a sum picks S or
 // -S, so -(2*x-y) and y-2*x are one expression.
@@ -268,6 +266,11 @@ TEST(NegatedSum, ScalarAndTensorToScalarSignRule) {
   auto const d = det(A);
   EXPECT_EQ(-(two * t - d), d - two * t);
   EXPECT_EQ(-(t - d), d - t);
+  // a wrapped negative w(-s) is a negated term
+  EXPECT_EQ(-(x - t), t - x);
+  EXPECT_EQ(-(x + y - t), t - x - y);
+  EXPECT_EQ(-(x - y) + t, t - (x - y));
+  EXPECT_EQ(-(t - (x - y)), (x - y) - t);
   // a number counts as a term and leads
   EXPECT_EQ(-(two + x - y), make_scalar_constant(-2) - x + y);
   EXPECT_FALSE(is_same<scalar_negative>(two - x));
@@ -317,11 +320,58 @@ TEST(NegatedSum, CountOfNegatedTermsFollowsEdits) {
   EXPECT_EQ(sum.negated_terms(), walk(sum));
   sum.set_terms(e.get<scalar_add>().symbol_map());
   EXPECT_EQ(sum.negated_terms(), 2u);
+  sum.erase_term(sum.symbol_map().begin());
+  EXPECT_EQ(sum.negated_terms(), walk(sum));
   sum.clear_terms();
   EXPECT_EQ(sum.negated_terms(), 0u);
   EXPECT_EQ(e.get<scalar_add>().negated_terms(), 2u);
+
+  // merges: -y meets -(3*y) and stays negated; -(2*x) meets 3*x and flips
+  auto const two = make_scalar_constant(2);
+  auto const three = make_scalar_constant(3);
+  sum.push_back(-(two * x));
+  sum.push_back(-y);
+  sum.merge_or_insert(-(three * y));
+  EXPECT_EQ(sum.negated_terms(), 2u);
+  EXPECT_EQ(sum.negated_terms(), walk(sum));
+  detail::insert_signed<domain_traits<scalar_expression>>(sum, three * x);
+  EXPECT_EQ(sum.negated_terms(), 1u);
+  EXPECT_EQ(sum.negated_terms(), walk(sum));
+  sum.emplace_term(-z, -z);
+  EXPECT_EQ(sum.negated_terms(), 2u);
+  sum.emplace_term(-z, -z); // already there: nothing is inserted
+  EXPECT_EQ(sum.negated_terms(), 2u);
+
+  // a move from a tree that is no operand takes its children and its count
+  scalar_add local;
+  local.push_back(x);
+  local.push_back(-y);
+  local.push_back(-z);
+  scalar_add moved{std::move(local)};
+  EXPECT_EQ(moved.negated_terms(), 2u);
+  EXPECT_EQ(moved.negated_terms(), walk(moved));
+  EXPECT_EQ(local.negated_terms(), 0u); // NOLINT(bugprone-use-after-move)
 }
 
+// The tie-break of the sign rule reads each node of a shared subexpression
+// once: the terms of e*y*2 - e*z*3 share e, whose tree doubles at every step.
+// Counted, not timed.
+TEST(NegatedSum, TieOverSharedSubexpressionsIsLinear) {
+  auto [x, y, z] = make_scalar_variable("x", "y", "z");
+  auto const two = make_scalar_constant(2);
+  auto const three = make_scalar_constant(3);
+  constexpr std::size_t K = 40;
+  auto const before = detail::structural_degree_visits();
+  auto e = x + y;
+  for (std::size_t k = 0; k < K; ++k)
+    e = e * y * two - e * z * three;
+  auto const visits = detail::structural_degree_visits() - before;
+  EXPECT_GT(visits, 0u);
+  EXPECT_LE(visits, 16 * K * K) << visits << " degree reads";
+}
+
+// Distributing is linear in the size of the sum: a long sum and a deep chain
+// of nested subtractions stay flat, one child per term.
 TEST(NegatedSum, LargeSumsStayLinear) {
   using E = expression_holder<scalar_expression>;
   std::vector<E> v;

@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <optional>
 #include <ranges>
+#include <vector>
 
 namespace numsim::cas {
 
@@ -81,23 +82,19 @@ template <typename Derived>
     return balance > 0;
   if (coeff_negated)
     return *coeff_negated;
-  // the term order runs only on a tie: it walks the operands, which a shared
-  // subexpression would make costly
-  structural_term_order const structural;
-  // the order of this domain alone: overloads of the others would need their
-  // types complete
-  term_order<expr_t> const &order{structural};
-  holder_t lead;
-  bool lead_negated{false};
+  // the term order runs only on a tie, with one key per term
+  std::vector<holder_t> unsigned_terms;
+  std::vector<bool> negated_terms;
+  unsigned_terms.reserve(sum.size());
+  negated_terms.reserve(sum.size());
   for (auto const &t : sum.symbol_map() | std::views::values) {
-    auto const core = negated_core<traits>(t);
-    auto const &unsigned_term = core ? *core : t;
-    if (!lead.is_valid() || order.less(unsigned_term, lead)) {
-      lead = unsigned_term;
-      lead_negated = core.has_value();
-    }
+    auto core = negated_core<traits>(t);
+    negated_terms.push_back(core.has_value());
+    unsigned_terms.push_back(core ? std::move(*core) : t);
   }
-  return lead_negated;
+  if (unsigned_terms.empty())
+    return false;
+  return negated_terms[first_in_structural_order(unsigned_terms)];
 }
 
 /// An empty tree of the kind of `tree`, with its shape but none of its facts.

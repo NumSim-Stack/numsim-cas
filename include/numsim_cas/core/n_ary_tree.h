@@ -86,6 +86,9 @@ public:
         m_negated_terms(data.m_negated_terms) {
     this->m_hash_value = data.m_hash_value;
     carry_derived_facts(data);
+    // the source gave up its children, so it counts none
+    if (!data.seal().closed())
+      data.m_negated_terms = 0;
   }
 
   template <typename... Args>
