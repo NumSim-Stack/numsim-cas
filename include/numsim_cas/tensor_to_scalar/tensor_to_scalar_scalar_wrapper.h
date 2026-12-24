@@ -38,6 +38,9 @@ public:
   [[nodiscard]] bool is_symbol() const noexcept override {
     return this->expr().is_valid() && this->expr().get().is_symbol();
   }
+  [[nodiscard]] bool is_number() const noexcept override {
+    return this->expr().is_valid() && this->expr().get().is_number();
+  }
 
   // The wrapped scalar's hash omits an n_ary coefficient, so it is a fast
   // reject only; ties fall through to the wrapped expression itself.

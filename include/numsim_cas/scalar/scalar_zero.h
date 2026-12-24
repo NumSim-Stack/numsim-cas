@@ -25,6 +25,7 @@ public:
   scalar_zero(scalar_zero const &data)
       : base(static_cast<base const &>(data)) {}
   ~scalar_zero() override = default;
+  [[nodiscard]] bool is_number() const noexcept override { return true; }
   const scalar_zero &operator=(scalar_zero &&) = delete;
 
   friend inline bool operator<(scalar_zero const &lhs, scalar_zero const &rhs) {

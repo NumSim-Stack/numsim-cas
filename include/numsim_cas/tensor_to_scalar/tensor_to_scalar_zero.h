@@ -35,6 +35,7 @@ public:
   tensor_to_scalar_zero(tensor_to_scalar_zero const &data)
       : base(static_cast<base const &>(data)) {}
   ~tensor_to_scalar_zero() override = default;
+  [[nodiscard]] bool is_number() const noexcept override { return true; }
   const tensor_to_scalar_zero &operator=(tensor_to_scalar_zero &&) = delete;
 
   friend inline bool operator<(tensor_to_scalar_zero const &lhs,

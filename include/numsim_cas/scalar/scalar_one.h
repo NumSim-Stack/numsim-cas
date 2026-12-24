@@ -25,6 +25,7 @@ public:
       : base(std::move(static_cast<base &&>(data))) {}
   scalar_one(scalar_one const &data) : base(static_cast<base const &>(data)) {}
   ~scalar_one() override = default;
+  [[nodiscard]] bool is_number() const noexcept override { return true; }
   const scalar_one &operator=(scalar_one &&) = delete;
 
   friend inline bool operator<([[maybe_unused]] scalar_one const &lhs,

@@ -41,6 +41,7 @@ public:
   ~scalar_constant() override = default;
 
   auto const &value() const noexcept { return m_value; }
+  [[nodiscard]] bool is_number() const noexcept override { return true; }
 
   // Exact numbers and doubles are never equal: 2 != 2.0, 1/2 != 0.5.
   friend inline bool operator==(scalar_constant const &a,

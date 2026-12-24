@@ -82,16 +82,19 @@ public:
         m_coeff(detail::take_unless_operand(data, data.m_coeff)),
         m_symbol_map(detail::take_unless_operand(data, data.m_symbol_map)),
         m_like_terms(detail::take_unless_operand(data, data.m_like_terms)),
-        m_child_kinds(data.m_child_kinds) {
+        m_child_kinds(data.m_child_kinds), m_number_terms(data.m_number_terms) {
     this->m_hash_value = data.m_hash_value;
     carry_derived_facts(data);
+    // a source that gave up its children counts none
+    if (!data.seal().closed())
+      data.m_number_terms = 0;
   }
 
   template <typename... Args>
   n_ary_tree(n_ary_tree const &data, Args &&...args)
       : base_t(std::forward<Args>(args)...), m_coeff(data.m_coeff),
         m_symbol_map(data.m_symbol_map), m_like_terms(data.m_like_terms),
-        m_child_kinds(data.m_child_kinds) {
+        m_child_kinds(data.m_child_kinds), m_number_terms(data.m_number_terms) {
     this->m_hash_value = data.m_hash_value;
     carry_derived_facts(data);
   }
@@ -216,6 +219,12 @@ public:
     return m_symbol_map.size();
   }
 
+  // How many children of a sum are numbers (expression::is_number), kept as
+  // children come and go, so a sum need not search for a number term.
+  [[nodiscard]] std::size_t number_terms() const noexcept {
+    return m_number_terms;
+  }
+
   // False only if no child is a Node, so a search for one can be skipped.
   // Erasing keeps the bit of the child's kind: the answer errs to true.
   template <typename Node> [[nodiscard]] bool may_hold() const noexcept {
@@ -239,8 +248,10 @@ public:
     this->begin_edit();
     if constexpr (std::is_convertible_v<Key, const_iterator>) {
       m_like_terms.erase(key->second);
+      uncount_number(key->second);
     } else if (auto it = m_symbol_map.find(key); it != m_symbol_map.end()) {
       m_like_terms.erase(it->second);
+      uncount_number(it->second);
     }
     m_symbol_map.erase(key);
     invalidate_hash();
@@ -250,6 +261,7 @@ public:
     m_symbol_map.clear();
     m_like_terms.clear();
     m_child_kinds = 0;
+    m_number_terms = 0;
     invalidate_hash();
   }
   template <typename Map> void set_terms(Map &&terms) {
@@ -265,9 +277,11 @@ public:
     m_symbol_map = std::move(map);
     m_like_terms = std::move(like_terms);
     m_child_kinds = 0;
+    m_number_terms = 0;
     for (auto const &child : m_symbol_map | std::views::values) {
       detail::mark_operand(child);
       note_kind(child);
+      count_number(child);
     }
     invalidate_hash();
   }
@@ -382,6 +396,17 @@ private:
     m_child_kinds |= kind_bit(child.get().id());
   }
 
+  // Only a sum keeps numbers as terms, so only a sum counts them.
+  std::size_t m_number_terms{0};
+  void count_number(expression_holder<expr_t> const &child) noexcept {
+    if constexpr (pairs_like_terms)
+      m_number_terms += child.get().is_number() ? 1 : 0;
+  }
+  void uncount_number(expression_holder<expr_t> const &child) noexcept {
+    if constexpr (pairs_like_terms)
+      m_number_terms -= child.get().is_number() ? 1 : 0;
+  }
+
 private:
   // Exact or like term of the same node type: the equal-hash run around
   // lower_bound.
@@ -446,6 +471,7 @@ private:
       m_symbol_map.erase(it);
       throw;
     }
+    count_number(it->second);
   }
 };
 

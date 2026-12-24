@@ -62,24 +62,40 @@ inline void insert_signed(typename Traits::add_type &add,
                     });
 }
 
-// The numbers of add, its coefficient and its terms, and delta, joined
-// (join_sum) into the coefficient; numbers that do not join stay terms of
-// their own, so the form does not depend on the order they came in.
+// Whether add holds a number as a term.
 template <typename Traits>
-void join_numbers(typename Traits::add_type &add, counted_numbers numbers) {
+bool holds_number_term(typename Traits::add_type const &add) {
+  return add.number_terms() != 0;
+}
+
+// The numbers of add, its coefficient and its terms, and numbers, joined
+// (join_sum) into the coefficient; numbers that do not join stay terms of
+// their own, so the form does not depend on the order they came in. The
+// numbers of add do not join, nor do the first `clean` of numbers when add
+// holds none.
+template <typename Traits>
+void join_numbers(typename Traits::add_type &add, counted_numbers numbers,
+                  std::size_t clean = 0) {
   using holder = typename Traits::expr_holder_t;
+  counted_numbers own;
   std::vector<holder> found;
   if (add.coeff().is_valid())
-    numbers.emplace_back(*Traits::try_numeric(add.coeff()), 1);
-  for (auto const &t : add.symbol_map() | std::views::values)
-    if (auto const v = Traits::try_numeric(t)) {
-      numbers.emplace_back(*v, 1);
-      found.push_back(t);
-    }
+    own.emplace_back(*Traits::try_numeric(add.coeff()), 1);
+  if (holds_number_term<Traits>(add))
+    for (auto const &t : add.symbol_map() | std::views::values)
+      if (auto const v = Traits::try_numeric(t)) {
+        own.emplace_back(*v, 1);
+        found.push_back(t);
+      }
   add.set_coeff({});
   for (auto const &n : found)
     add.erase_term(n);
-  auto const kept = join_sum(std::move(numbers));
+  if (!own.empty()) {
+    clean = own.size();
+    own.insert(own.end(), numbers.begin(), numbers.end());
+    numbers = std::move(own);
+  }
+  auto const kept = join_sum(std::move(numbers), clean);
   if (kept.empty())
     return;
   auto [coeff, rest] = kept_terms<Traits>(kept);
@@ -99,27 +115,6 @@ void join_numbers(typename Traits::add_type &add, counted_numbers numbers) {
 template <typename Traits>
 void join_numbers(typename Traits::add_type &add, scalar_number const &delta) {
   join_numbers<Traits>(add, counted_numbers{{delta, 1}});
-}
-
-// Whether add may hold a number as a term, checked without a search: a term
-// above zero is a constant, and a term below zero follows the coefficient,
-// the least of the kept numbers (kept_terms), so twice it does not fold.
-template <typename Traits>
-bool may_hold_number(typename Traits::add_type const &add) {
-  if (add.template may_hold<typename Traits::constant_type>())
-    return true;
-  auto const c = Traits::try_numeric(add.coeff());
-  return c && add.template may_hold<typename Traits::negative_type>() &&
-         !folded(*c + *c, *c, *c);
-}
-
-// Whether add holds a number as a term.
-template <typename Traits>
-bool holds_number_term(typename Traits::add_type const &add) {
-  return may_hold_number<Traits>(add) &&
-         std::ranges::any_of(
-             add.symbol_map() | std::views::values,
-             [](auto const &t) { return Traits::try_numeric(t).has_value(); });
 }
 
 // Whether the numbers of two sums do not join as their coefficients do: a
@@ -146,11 +141,12 @@ numbers_apart(typename Traits::add_type const &add, counted_numbers &numbers) {
     copy.set_coeff({});
   }
   std::vector<typename Traits::expr_holder_t> found;
-  for (auto const &t : copy.symbol_map() | std::views::values)
-    if (auto const v = Traits::try_numeric(t)) {
-      numbers.emplace_back(*v, 1);
-      found.push_back(t);
-    }
+  if (holds_number_term<Traits>(copy))
+    for (auto const &t : copy.symbol_map() | std::views::values)
+      if (auto const v = Traits::try_numeric(t)) {
+        numbers.emplace_back(*v, 1);
+        found.push_back(t);
+      }
   for (auto const &t : found)
     copy.erase_term(t);
   return e;

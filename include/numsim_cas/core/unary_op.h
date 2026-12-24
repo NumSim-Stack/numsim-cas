@@ -150,6 +150,10 @@ public:
   [[nodiscard]] expr_holder_t const *negated_term() const noexcept override {
     return &this->expr();
   }
+
+  [[nodiscard]] bool is_number() const noexcept override {
+    return this->expr().is_valid() && this->expr().get().is_number();
+  }
 };
 
 } // namespace numsim::cas

@@ -19,21 +19,6 @@ namespace numsim::cas::detail {
 template <typename Inner> struct product_number {
   using holder = typename Inner::expr_holder_t;
 
-  static scalar_number join(scalar_number const &a, scalar_number const &b) {
-    return a * b;
-  }
-
-  // Whether s has such a number; builds nothing.
-  static bool holds(holder const &s) {
-    if (is_same<typename Inner::negative_type>(s))
-      return true;
-    auto const *mul = as<typename Inner::mul_type>(s);
-    if (!mul || !mul->coeff().is_valid())
-      return false;
-    auto const c = Inner::try_numeric(mul->coeff());
-    return c && *c != scalar_number{1} && *c != scalar_number{-1};
-  }
-
   static std::pair<scalar_number, holder> split(holder s) {
     scalar_number c{1};
     if (auto const *n = as<typename Inner::negative_type>(s)) {
@@ -53,10 +38,6 @@ template <typename Inner> struct product_number {
 template <typename Inner> struct sum_number {
   using holder = typename Inner::expr_holder_t;
   using add_type = typename Inner::add_type;
-
-  static scalar_number join(scalar_number const &a, scalar_number const &b) {
-    return a + b;
-  }
 
   static bool holds(holder const &s) {
     auto const *add = as<add_type>(sum_of(s));

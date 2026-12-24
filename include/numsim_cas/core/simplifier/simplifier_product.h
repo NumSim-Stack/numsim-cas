@@ -229,6 +229,10 @@ public:
   using pow_type = typename Traits::pow_type;
   using negative_type = typename Traits::negative_type;
 
+  // The numbers absorbed so far are those of one operand in normal form, so
+  // no two of them join.
+  void close_numbers() noexcept { m_clean = m_numbers.size(); }
+
   void absorb(expr_holder_t const &e) {
     if (auto const v = Traits::try_numeric(e)) {
       absorb_number(*v);
@@ -357,7 +361,8 @@ private:
   void settle_numbers() {
     if (!m_refused)
       return;
-    kept_factors<Traits> const kept{join_product(std::exchange(m_numbers, {}))};
+    kept_factors<Traits> const kept{
+        join_product(std::exchange(m_numbers, {}), std::exchange(m_clean, 0))};
     m_number = kept.coefficient;
     m_refused = false;
     m_settling = true;
@@ -550,6 +555,8 @@ private:
 
   scalar_number m_number{1};
   counted_numbers m_numbers;
+  // The first m_clean of m_numbers do not join (join_all).
+  std::size_t m_clean = 0;
   bool m_refused = false;
   bool m_settling = false;
   factor_map m_factors;
@@ -592,6 +599,7 @@ multiply(typename Traits::expr_holder_t &&lhs,
   bool const rhs_first = product_size<Traits>(rhs) > product_size<Traits>(lhs);
   product_form<Traits> p;
   p.absorb(rhs_first ? rhs : lhs);
+  p.close_numbers();
   p.absorb(rhs_first ? lhs : rhs);
   return p.rebuild();
 }

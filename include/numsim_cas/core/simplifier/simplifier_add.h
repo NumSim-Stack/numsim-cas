@@ -452,12 +452,18 @@ public:
       merge_add(lhs, rhs, add, is_zero);
       return finalize_add<Traits>(std::move(expr));
     }
+    // The numbers of the sum with more of them go first: they do not join.
     counted_numbers numbers;
+    counted_numbers other;
     auto const l = numbers_apart<Traits>(lhs, numbers);
-    auto const r = numbers_apart<Traits>(rhs, numbers);
+    auto const r = numbers_apart<Traits>(rhs, other);
+    if (numbers.size() < other.size())
+      std::swap(numbers, other);
+    auto const clean = numbers.size();
+    numbers.insert(numbers.end(), other.begin(), other.end());
     merge_add(l.template get<add_type>(), r.template get<add_type>(), add,
               is_zero);
-    join_numbers<Traits>(add, std::move(numbers));
+    join_numbers<Traits>(add, std::move(numbers), clean);
     return finalize_add<Traits>(std::move(expr));
   }
 

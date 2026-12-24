@@ -14,6 +14,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -138,10 +139,13 @@ TEST(NonFiniteNumber, ExactValuesAreNotLostToADouble) {
   auto const small = pow(c(10), c(-400)) * x;
   EXPECT_TRUE(contains_expression(small, x)) << str(small);
   EXPECT_FALSE(is_same<scalar_zero>(small));
-  // 3*2^61: its sums and products leave the 64-bit range in both signs.
-  std::int64_t const big = std::int64_t{3} << 61;
+  std::int64_t const big = std::int64_t{1} << 62;
   auto const difference = c(rational_t{1, big}) - c(rational_t{1, big + 1});
   EXPECT_FALSE(is_number(difference)) << str(difference);
+  // 3*2^61: its sums and products leave the 64-bit range in both signs.
+  std::int64_t const big3 = std::int64_t{3} << 61;
+  auto const difference3 = c(rational_t{1, big3}) - c(rational_t{1, big3 + 1});
+  EXPECT_FALSE(is_number(difference3)) << str(difference3);
 
   // A kept exact fold is the real number it stands for.
   auto const p = pow(c(10), c(400));
@@ -311,6 +315,182 @@ TEST(NonFiniteNumber, ConstantsJoinALongSumInLinearTime) {
   EXPECT_LE(counting_scalar_traits::lookups, std::size_t(4 * n));
 }
 
+// A sum counts its number terms on every path that changes its children, so
+// the count is exact; hash and == do not read it.
+TEST(NonFiniteNumber, SumsCountTheirNumberTerms) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto y = make_expression<scalar>("y");
+  auto const a = c(rational_t{-1, std::int64_t{1} << 31});
+  auto const b = -c(inf);
+  auto const n = std::make_shared<scalar_add>();
+  n->push_back(x);
+  n->push_back(a);
+  EXPECT_EQ(n->number_terms(), 1u);
+  n->emplace_term(b, b);
+  EXPECT_EQ(n->number_terms(), 2u);
+  n->emplace_term(b, b); // already there: not inserted
+  EXPECT_EQ(n->number_terms(), 2u);
+  n->merge_or_insert(y);
+  n->merge_or_insert(c(2) * x); // combines with x
+  EXPECT_EQ(n->number_terms(), 2u);
+  n->erase_term(a);
+  EXPECT_EQ(n->number_terms(), 1u);
+  n->erase_term(a); // not there
+  EXPECT_EQ(n->number_terms(), 1u);
+  n->erase_term(n->symbol_map().find(b));
+  EXPECT_EQ(n->number_terms(), 0u);
+  n->push_back(a);
+  n->push_back(b);
+
+  // A copy counts as its source; a move takes the count from an unsealed
+  // source, and a sealed one keeps its children and count.
+  scalar_add copy{*n};
+  EXPECT_EQ(copy.number_terms(), 2u);
+  scalar_add moved{std::move(copy)};
+  EXPECT_EQ(moved.number_terms(), 2u);
+  EXPECT_EQ(copy.number_terms(), 0u); // NOLINT(bugprone-use-after-move)
+  auto h = make_expression<scalar_add>(*n);
+  detail::mark_operand(h);
+  scalar_add from_sealed{std::move(h.get<scalar_add>())};
+  EXPECT_EQ(from_sealed.number_terms(), 2u);
+  EXPECT_EQ(h.get<scalar_add>().number_terms(), 2u);
+
+  auto terms = n->symbol_map();
+  n->clear_terms();
+  EXPECT_EQ(n->number_terms(), 0u);
+  n->set_terms(terms);
+  EXPECT_EQ(n->number_terms(), 2u);
+
+  // A product does not count; a t2s sum counts wrapped and negated numbers.
+  auto const m = std::make_shared<scalar_mul>();
+  m->push_back(c(inf));
+  EXPECT_EQ(m->number_terms(), 0u);
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = std::make_shared<tensor_to_scalar_add>();
+  t->push_back(trace(A));
+  t->push_back(domain_traits<tensor_to_scalar_expression>::from_scalar(a));
+  t->push_back(-domain_traits<tensor_to_scalar_expression>::from_scalar(
+      c(rational_t{1, 3}) * c(inf)));
+  EXPECT_EQ(t->number_terms(), 1u);
+  t->push_back(make_expression<tensor_to_scalar_negative>(
+      domain_traits<tensor_to_scalar_expression>::from_scalar(c(1e300))));
+  EXPECT_EQ(t->number_terms(), 2u);
+
+  // The count is not part of the form.
+  auto const with = make_expression<scalar_add>(*n);
+  auto plain = make_expression<scalar_add>();
+  plain.get<scalar_add>().set_terms(terms);
+  EXPECT_EQ(with, plain);
+  EXPECT_EQ(with.get().hash_value(), plain.get().hash_value());
+}
+
+// The number terms a sum holds are found exactly, also for rationals, whose
+// sum can leave the 64-bit range in the denominator where twice one of them
+// does not: (x + a) + t holds the term t.
+TEST(NonFiniteNumber, RationalNumberTermsAreFound) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  std::int64_t const p31 = std::int64_t{1} << 31;
+  auto const a = c(rational_t{-1, p31});
+  auto const t = c(rational_t{-1, 4 * p31 + 1});
+  auto const s = (x + a) + t;
+  ASSERT_TRUE(is_same<scalar_add>(s)) << str(s);
+  EXPECT_EQ(s.get<scalar_add>().number_terms(), 1u) << str(s);
+  EXPECT_EQ(s + (-a), x + t) << str(s + (-a)) << " | " << str(x + t);
+  EXPECT_EQ((s + (-a)).get().hash_value(), (x + t).get().hash_value());
+  auto const u = trace(A);
+  EXPECT_EQ(((u + a) + t) + (-a), u + t);
+}
+
+// A sum whose coefficient does not fold with itself, such as -1e308, and that
+// holds negated terms is not searched for a number term on `sum + 1`, so
+// building it takes linear time. Counted, not timed.
+TEST(NonFiniteNumber, ALargeCoefficientDoesNotOpenTheSearch) {
+  using namespace nonfinite_test;
+  constexpr int n = 2000;
+  scalar_holder s = c(-1e308);
+  for (int i = 0; i < n; ++i)
+    s = std::move(s) - make_expression<scalar>("x" + std::to_string(i));
+  ASSERT_TRUE(is_same<scalar_add>(s));
+  EXPECT_TRUE(s.get<scalar_add>().may_hold<scalar_negative>());
+  counting_scalar_traits::lookups = 0;
+  for (int i = 0; i < n; ++i)
+    s = detail::fold_constant_into_add_coeff<counting_scalar_traits>(
+        std::move(s), scalar_number{1});
+  EXPECT_EQ(s.get<scalar_add>().size(), std::size_t(n));
+  EXPECT_LE(counting_scalar_traits::lookups, std::size_t(4 * n));
+}
+
+// Kept numbers that come one at a time join with a number of tries linear in
+// how many are kept, not quadratic: the kept ones do not join with each other.
+// Counted, not timed.
+TEST(NonFiniteNumber, ManyKeptNumbersJoinInQuadraticTotal) {
+  using namespace nonfinite_test;
+  constexpr std::size_t n = 800;
+  std::size_t tries = 0;
+  auto const counted = [&tries](auto join) {
+    return [&tries, join](scalar_number const &a, scalar_number const &b) {
+      ++tries;
+      return join(a, b);
+    };
+  };
+  // Distinct exact integers past 2^62, whose sums leave the 64-bit range.
+  detail::counted_numbers sum;
+  for (std::size_t i = 0; i < n; ++i) {
+    auto const clean = sum.size();
+    sum.emplace_back(scalar_number{(std::int64_t{1} << 62) + std::int64_t(i)},
+                     1);
+    detail::join_all(sum, counted(detail::sum_join{}), clean);
+  }
+  EXPECT_EQ(sum.size(), n);
+  EXPECT_LE(tries, n * n);
+  // Distinct magnitudes near 1e200, whose products overflow.
+  tries = 0;
+  detail::counted_numbers product;
+  for (std::size_t i = 0; i < n; ++i) {
+    auto const clean = product.size();
+    product.emplace_back(scalar_number{1e200 * (1.0 + double(i) / n)}, 1);
+    detail::join_all(product, counted(detail::product_join{}), clean);
+  }
+  EXPECT_EQ(product.size(), n);
+  EXPECT_LE(tries, n * n);
+
+  // The same sum built by the operators, as a check of the result.
+  scalar_holder e = c((std::int64_t{1} << 62));
+  for (std::size_t i = 1; i < 200; ++i)
+    e = std::move(e) + c((std::int64_t{1} << 62) + std::int64_t(i));
+  ASSERT_TRUE(is_same<scalar_add>(e)) << str(e);
+  EXPECT_EQ(e.get<scalar_add>().number_terms(), 199u);
+}
+
+// A kept zero product has no sign: unary minus leaves it as the product with
+// a negated operand does, in every domain.
+TEST(NonFiniteNumber, NegatedZeroProductsHaveNoSign) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const r = pow(c(-0.5), c(rational_t{1, 2}));
+  auto const z = c(0.0) * r;
+  EXPECT_EQ(-z, z * c(-1)) << str(-z) << " | " << str(z * c(-1));
+  EXPECT_EQ(-(c(0.0) * (r * x)), (c(0.0) * r) * (-x));
+  EXPECT_EQ(-(-z), z);
+  expect_ieee(eval(-z), nan, "-(0.0*r): " + str(-z));
+  EXPECT_EQ(-(c(0) * c(inf)), (c(0) * c(inf)) * c(-1));
+  auto const u = trace(A);
+  EXPECT_EQ(-(c(0.0) * (r * u)), (c(0.0) * r) * (-u))
+      << str(-(c(0.0) * (r * u)));
+  EXPECT_EQ(-(c(0.0) * (r * u)), c(-1) * (c(0.0) * (r * u)));
+  EXPECT_EQ(-(c(0) * (c(inf) * u)), (c(0) * c(inf)) * (-u))
+      << str(-(c(0) * (c(inf) * u)));
+  tensor_holder const T = -(c(0.0) * (r * A));
+  tensor_holder const S = (c(0.0) * r) * (-A);
+  EXPECT_EQ(str(T), str(S));
+  EXPECT_EQ(T, S);
+  expect_ieee(T, A, [](double) { return nan; }, "-(0.0*(r*A))");
+}
+
 // Commuted numbers that do not fold give one kept form, in every domain.
 TEST(NonFiniteNumber, KeptFormsDoNotDependOnOperandOrder) {
   using namespace nonfinite_test;
@@ -343,7 +523,7 @@ struct grouping_sweep {
           using R = std::decay_t<decltype(r)>;
           constexpr int tensors = std::is_same_v<L, tensor_holder> +
                                   std::is_same_v<R, tensor_holder>;
-          if constexpr (tensors == 0) {
+          if constexpr (tensors != 1) {
             if (op == '+')
               return l + r;
           }
@@ -355,20 +535,46 @@ struct grouping_sweep {
         a, b);
   }
 
+  // An operand with the double value of the expression it was built as.
+  using valued = std::pair<operand, double>;
+
   // Every bracketing of ops in their order.
-  static std::vector<operand> bracketings(std::vector<operand> const &ops,
-                                          char op) {
+  static std::vector<valued> bracketings(std::vector<valued> const &ops,
+                                         char op) {
     if (ops.size() == 1)
       return ops;
-    std::vector<operand> out;
+    std::vector<valued> out;
     for (std::size_t k = 1; k < ops.size(); ++k) {
       auto const left = bracketings({ops.begin(), ops.begin() + long(k)}, op);
       auto const right = bracketings({ops.begin() + long(k), ops.end()}, op);
-      for (auto const &l : left)
-        for (auto const &r : right)
-          out.push_back(apply(op, l, r));
+      for (auto const &[l, lv] : left)
+        for (auto const &[r, rv] : right)
+          out.emplace_back(apply(op, l, r), op == '+' ? lv + rv : lv * rv);
     }
     return out;
+  }
+
+  // The value at x = 2 and A = I, so tr(A) = 3; a tensor is not evaluated.
+  scalar_holder x;
+  tensor_holder A;
+  std::optional<double> value(operand const &e) const {
+    if (auto const *s = std::get_if<scalar_holder>(&e))
+      return eval(*s, x, 2.0);
+    if (auto const *t = std::get_if<t2s_holder>(&e)) {
+      tensor_to_scalar_evaluator<double> ev;
+      ev.set(A, identity_data());
+      ev.set_scalar(x, 2.0);
+      return ev.apply(*t);
+    }
+    return std::nullopt;
+  }
+
+  // The value of the direct double evaluation, up to rounding that a kept
+  // exact number avoids: NaN where it is NaN, the same inf, else close.
+  static bool same_value(double got, double want) {
+    if (std::isnan(want) || std::isinf(want))
+      return std::isnan(want) ? std::isnan(got) : got == want;
+    return std::abs(got - want) <= 1e-12 * std::abs(want);
   }
 
   // NaN is not == to itself, so a form is its print and its hash.
@@ -380,49 +586,63 @@ struct grouping_sweep {
         e);
   }
 
-  // The forms of one set of operands over every order and bracketing.
-  static std::vector<std::string> forms(std::vector<operand> ops, char op,
-                                        auto const &wrap) {
+  // The forms of one set of operands over every order and bracketing; each
+  // built expression has its value when values is set.
+  std::vector<std::string> forms(std::vector<valued> ops, char op,
+                                 auto const &wrap, bool values) {
     std::vector<std::size_t> order(ops.size());
     for (std::size_t i = 0; i < order.size(); ++i)
       order[i] = i;
     std::vector<std::string> out;
     do {
-      std::vector<operand> ordered;
+      std::vector<valued> ordered;
       for (auto const i : order)
         ordered.push_back(ops[i]);
-      std::vector<operand> built;
+      std::vector<valued> built;
       try {
         built = bracketings(ordered, op);
       } catch (std::exception const &ex) {
         built.clear();
         out.push_back(std::string{"throws "} + ex.what());
       }
-      for (auto const &e : built)
+      for (auto const &[e, want] : built) {
+        if (auto const got = values ? value(e) : std::nullopt;
+            got && !same_value(*got, want)) {
+          ++wrong_values;
+          if (wrong.size() < 6)
+            wrong.push_back(form(e) + " is " + std::to_string(*got) + ", not " +
+                            std::to_string(want));
+        }
         if (auto const f = form(wrap(e));
             std::ranges::find(out, f) == out.end())
           out.push_back(f);
+      }
     } while (std::ranges::next_permutation(order).found);
     return out;
   }
 
   // sets of n operands drawn from pool, plus the symbol if it is valid; the
   // draw takes the raw output of the engine, so it is one on every platform.
-  int differing = 0, sets = 0;
+  int differing = 0, sets = 0, wrong_values = 0;
   std::map<std::string, int> by_family;
-  std::vector<std::string> first;
+  std::vector<std::string> first, wrong;
 
+  // A pool entry is lifted into the operand it stands for, n*A for a tensor
+  // sum; symbol_value is the value of the symbol.
   void run(std::string const &what, char op,
            std::vector<scalar_holder> const &pool, operand const &symbol,
-           int count, auto const &wrap) {
+           double symbol_value, int count, auto const &wrap, auto const &lift,
+           bool values) {
     std::mt19937 draw(741);
     for (int s = 0; s < count; ++s) {
-      std::vector<operand> ops;
-      for (int i = 0; i < 3; ++i)
-        ops.push_back(pool[draw() % pool.size()]);
+      std::vector<valued> ops;
+      for (int i = 0; i < 3; ++i) {
+        auto const &n = pool[draw() % pool.size()];
+        ops.emplace_back(lift(n), eval(n));
+      }
       if (std::visit([](auto const &e) { return e.is_valid(); }, symbol))
-        ops.push_back(symbol);
-      auto const f = forms(ops, op, wrap);
+        ops.emplace_back(symbol, symbol_value);
+      auto const f = forms(ops, op, wrap, values);
       ++sets;
       if (f.size() > 1) {
         ++differing;
@@ -430,7 +650,7 @@ struct grouping_sweep {
         if (first.size() < 6) {
           std::string set;
           for (auto const &o : ops)
-            set += std::visit([](auto e) { return str(e); }, o) + ", ";
+            set += std::visit([](auto e) { return str(e); }, o.first) + ", ";
           first.push_back(what + " of " + set + f[0] + " | " + f[1]);
         }
       }
@@ -461,30 +681,68 @@ TEST(NonFiniteNumber, KeptFormsDoNotDependOnGrouping) {
   auto const root = pow(c(-0.5), c(rational_t{1, 2}));
   std::vector<scalar_holder> const zeros{c(0),  c(0.0), root,    c(2),
                                          c(-2), c(inf), c(1e308)};
+  // Values where they do not round (powers of two), a zero of each sign, and
+  // exact rationals whose sums can leave the 64-bit range.
+  double const tiny = std::ldexp(1.0, -530);
+  std::vector<scalar_holder> const tiny_products{
+      c(tiny), c(-tiny), c(-0.0), c(inf), c(nan), c(2), c(-1)};
+  std::vector<scalar_holder> const tiny_sums{c(tiny), c(-tiny), c(-0.0),
+                                             c(inf),  c(nan),   c(1e308)};
+  std::int64_t const p31 = std::int64_t{1} << 31;
+  std::vector<scalar_holder> const rationals{c(rational_t{-1, p31}),
+                                             c(rational_t{-1, 4 * p31 + 1}),
+                                             c(rational_t{1, p31})};
+  // Negated zero products, kept or not, and the -1 that negates them.
+  std::vector<scalar_holder> const negated_zeros{
+      -(c(0.0) * root), -(c(0) * c(inf)), c(0), root, c(-1), c(inf)};
   auto const same = [](operand const &e) { return e; };
   auto const of_sign = [](operand const &e) -> operand {
     return sign(std::get<scalar_holder>(e));
   };
+  auto const as_is = [](scalar_holder const &n) -> operand { return n; };
+  auto const times_A = [&A](scalar_holder const &n) -> operand {
+    return n * A;
+  };
+  auto const wx = domain_traits<tensor_to_scalar_expression>::from_scalar(x);
   grouping_sweep g;
+  g.x = x;
+  g.A = A;
   for (auto const &[what, pool, op] :
        {std::tuple{"product", products, '*'}, std::tuple{"sum", sums, '+'},
-        std::tuple{"zero product", zeros, '*'}}) {
-    g.run(std::string{"scalar "} + what, op, pool, scalar_holder{}, 40, same);
-    g.run(std::string{"scalar "} + what + " with x", op, pool, x, 40, same);
-    g.run(std::string{"t2s "} + what, op, pool, trace(A), 40, same);
+        std::tuple{"zero product", zeros, '*'},
+        std::tuple{"tiny product", tiny_products, '*'},
+        std::tuple{"tiny sum", tiny_sums, '+'},
+        std::tuple{"rational sum", rationals, '+'},
+        std::tuple{"negated zero product", negated_zeros, '*'}}) {
+    std::string const w = what;
+    g.run("scalar " + w, op, pool, scalar_holder{}, 0.0, 40, same, as_is, true);
+    g.run("scalar " + w + " with x", op, pool, x, 2.0, 40, same, as_is, true);
+    g.run("t2s " + w, op, pool, trace(A), 3.0, 40, same, as_is, true);
+    g.run("t2s " + w + " with wrapped x", op, pool, wx, 2.0, 40, same, as_is,
+          true);
     if (op == '*')
-      g.run(std::string{"tensor "} + what, op, pool, A, 40, same);
+      g.run("tensor " + w, op, pool, A, 0.0, 40, same, as_is, false);
+    else
+      g.run("tensor " + w, op, pool, tensor_holder{}, 0.0, 40, same, times_A,
+            false);
   }
-  g.run("sign of a zero product", '*', zeros, x, 40, of_sign);
-  EXPECT_EQ(g.differing, 0) << "of " << g.sets << " sets, first:\n"
-                            << [&] {
-                                 std::string s;
-                                 for (auto const &[w, n] : g.by_family)
-                                   s += w + ": " + std::to_string(n) + "\n";
-                                 for (auto const &f : g.first)
-                                   s += f + "\n";
-                                 return s;
-                               }();
+  g.run("sign of a zero product", '*', zeros, x, 2.0, 40, of_sign, as_is,
+        false);
+  auto const report = [&g] {
+    std::string s;
+    for (auto const &[w, n] : g.by_family)
+      s += w + ": " + std::to_string(n) + "\n";
+    for (auto const &f : g.first)
+      s += f + "\n";
+    return s;
+  };
+  EXPECT_EQ(g.differing, 0) << "of " << g.sets << " sets, first:\n" << report();
+  EXPECT_EQ(g.wrong_values, 0) << [&g] {
+    std::string s;
+    for (auto const &f : g.wrong)
+      s += f + "\n";
+    return s;
+  }();
 }
 
 // Like terms that hold a number that is not finite are kept apart, and T + T

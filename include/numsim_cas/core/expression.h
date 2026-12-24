@@ -98,6 +98,10 @@ public:
    */
   [[nodiscard]] virtual bool is_symbol() const noexcept { return false; }
 
+  // Whether the node is a number: 0, 1, a constant, a negated number, or a
+  // wrapped one; what a domain's try_numeric reads a value from.
+  [[nodiscard]] virtual bool is_number() const noexcept { return false; }
+
   inline auto &assumptions() noexcept { return m_assumption; }
 
   inline auto const &assumptions() const noexcept { return m_assumption; }

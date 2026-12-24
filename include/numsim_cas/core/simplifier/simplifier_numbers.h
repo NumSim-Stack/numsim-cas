@@ -97,46 +97,106 @@ inline bool acts_as(std::optional<scalar_number> const &v, int n,
 // Numbers, each with how often it occurs.
 using counted_numbers = std::vector<std::pair<scalar_number, std::uint64_t>>;
 
-// Sorted, each number once with its count.
-inline void merge_counts(counted_numbers &v) {
-  std::ranges::sort(v, number_before, &counted_numbers::value_type::first);
-  counted_numbers out;
-  for (auto const &[n, k] : v)
-    if (k == 0)
-      continue;
-    else if (!out.empty() && !number_before(out.back().first, n))
-      out.back().second += k;
-    else
-      out.emplace_back(n, k);
-  v = std::move(out);
-}
-
 // Joins two numbers of v as join (a fold of a sum or a product) says until no
 // two of them join: the first pair in order joins, as often as both occur.
 // The result depends only on the numbers, not on the order they came in.
-template <typename Join> void join_all(counted_numbers &v, Join const &join) {
-  merge_counts(v);
-  auto const join_one = [&v, &join] {
-    for (std::size_t i = 0; i < v.size(); ++i)
-      for (std::size_t j = i; j < v.size(); ++j) {
-        if (i == j && v[i].second < 2)
-          continue;
-        auto const r = join(v[i].first, v[j].first);
-        if (!r)
-          continue;
-        auto const m =
-            i == j ? v[i].second / 2 : std::min(v[i].second, v[j].second);
-        v[i].second -= m;
-        v[j].second -= m;
-        v.emplace_back(*r, m);
-        merge_counts(v);
-        return true;
+// No two of the first `clean` numbers of v join, as the numbers a join left
+// do not; since a pair that does not join never does, only pairs with a new
+// number, or one a join made, are tried. An exact 0 or 1 is always tried.
+template <typename Join>
+void join_all(counted_numbers &v, Join const &join, std::size_t clean = 0) {
+  struct entry {
+    scalar_number n;
+    std::uint64_t k;
+    bool fresh;
+  };
+  auto const special = [](scalar_number const &n) {
+    return is_exact(n) && (n == scalar_number{0} || n == scalar_number{1} ||
+                           n == scalar_number{-1});
+  };
+  std::vector<entry> e;
+  e.reserve(v.size() + 1);
+  for (std::size_t i = 0; i < v.size(); ++i)
+    e.push_back({v[i].first, v[i].second, i >= clean || special(v[i].first)});
+  // Sorted, each number once; a count that grew can pair with itself.
+  auto const merge = [&e] {
+    std::ranges::sort(e, number_before, &entry::n);
+    std::vector<entry> out;
+    out.reserve(e.size());
+    for (auto const &x : e)
+      if (x.k == 0)
+        continue;
+      else if (!out.empty() && !number_before(out.back().n, x.n)) {
+        out.back().k += x.k;
+        out.back().fresh = true;
+      } else
+        out.push_back(x);
+    e = std::move(out);
+  };
+  auto const try_pair = [&e, &join](std::size_t i, std::size_t j) {
+    if (i == j && e[i].k < 2)
+      return false;
+    auto const r = join(e[i].n, e[j].n);
+    if (!r)
+      return false;
+    auto const m = i == j ? e[i].k / 2 : std::min(e[i].k, e[j].k);
+    e[i].k -= m;
+    e[j].k -= m;
+    e.push_back({*r, m, true});
+    return true;
+  };
+  // The first pair (i, j), i <= j, that joins; one of them is fresh.
+  auto const join_one = [&e, &try_pair] {
+    std::vector<std::size_t> fresh;
+    for (std::size_t i = 0; i < e.size(); ++i)
+      if (e[i].fresh)
+        fresh.push_back(i);
+    for (std::size_t i = 0; i < e.size(); ++i)
+      if (e[i].fresh) {
+        for (std::size_t j = i; j < e.size(); ++j)
+          if (try_pair(i, j))
+            return true;
+      } else {
+        for (auto it = std::ranges::lower_bound(fresh, i); it != fresh.end();
+             ++it)
+          if (try_pair(i, *it))
+            return true;
       }
     return false;
   };
-  while (join_one()) {
-  }
+  merge();
+  while (join_one())
+    merge();
+  v.clear();
+  for (auto const &x : e)
+    v.emplace_back(x.n, x.k);
 }
+
+// The join of two magnitudes of a product: an exact 1, and an exact 0 next
+// to a finite number, act as they do next to a number (acts_as).
+struct product_join {
+  std::optional<scalar_number> operator()(scalar_number const &a,
+                                          scalar_number const &b) const {
+    if ((acts_as(a, 0, true) && is_finite(b)) || acts_as(b, 1, true))
+      return a;
+    if ((acts_as(b, 0, true) && is_finite(a)) || acts_as(a, 1, true))
+      return b;
+    return folded(a * b, a, b);
+  }
+};
+
+// The join of two numbers of a sum; an exact 0 acts as it does next to a
+// number.
+struct sum_join {
+  std::optional<scalar_number> operator()(scalar_number const &a,
+                                          scalar_number const &b) const {
+    if (acts_as(b, 0, true))
+      return a;
+    if (acts_as(a, 0, true))
+      return b;
+    return folded(a + b, a, b);
+  }
+};
 
 // The numbers of a product that do not all fold: whether the product is
 // negative, and the magnitudes that are left, none of them an exact 1.
@@ -145,7 +205,10 @@ struct kept_product {
   counted_numbers numbers;
 };
 
-[[nodiscard]] inline kept_product join_product(counted_numbers numbers) {
+// The first `clean` numbers are the numbers of one product, which do not
+// join (join_all).
+[[nodiscard]] inline kept_product join_product(counted_numbers numbers,
+                                               std::size_t clean = 0) {
   kept_product p;
   // A NaN with a sign is read back as -(nan), so its sign goes out too.
   for (auto &[v, k] : numbers) {
@@ -154,15 +217,7 @@ struct kept_product {
       p.negative = p.negative != (k % 2 == 1);
     }
   }
-  join_all(numbers, [](scalar_number const &a, scalar_number const &b) {
-    // An exact 1, and an exact 0 next to a finite number, act as they do
-    // next to a number (acts_as).
-    if ((acts_as(a, 0, true) && is_finite(b)) || acts_as(b, 1, true))
-      return std::optional{a};
-    if ((acts_as(b, 0, true) && is_finite(a)) || acts_as(a, 1, true))
-      return std::optional{b};
-    return folded(a * b, a, b);
-  });
+  join_all(numbers, product_join{}, clean);
   std::erase_if(numbers, [](auto const &n) {
     return is_exact(n.first) && n.first == scalar_number{1};
   });
@@ -171,26 +226,35 @@ struct kept_product {
 }
 
 // The numbers of a sum that do not all fold, an exact 0 left out; the same
-// inf, or a second NaN, adds once.
-[[nodiscard]] inline counted_numbers join_sum(counted_numbers numbers) {
-  merge_counts(numbers);
+// inf, or a second NaN, adds once. An inf or NaN joins only with an exact 0,
+// which leaves it as it is, so these are taken once after the join. The
+// first `clean` numbers are the numbers of one sum, which do not join.
+[[nodiscard]] inline counted_numbers join_sum(counted_numbers numbers,
+                                              std::size_t clean = 0) {
+  join_all(numbers, sum_join{}, clean);
   for (auto &[v, k] : numbers)
     if (!is_finite(v))
       k = 1;
   if (numbers.size() > 1 && is_nan(numbers.back().first) &&
       is_nan(numbers[numbers.size() - 2].first))
     numbers.pop_back();
-  join_all(numbers, [](scalar_number const &a, scalar_number const &b) {
-    if (acts_as(b, 0, true))
-      return std::optional{a};
-    if (acts_as(a, 0, true))
-      return std::optional{b};
-    return folded(a + b, a, b);
-  });
   std::erase_if(numbers, [](auto const &n) {
     return is_exact(n.first) && n.first == scalar_number{0};
   });
   return numbers;
+}
+
+// Whether e is a kept zero product: a product with a zero coefficient, kept
+// for a factor that holds inf, NaN or a power that is not real. Its value is
+// NaN, so it has no sign and negates to itself.
+template <typename Traits>
+[[nodiscard]] bool
+is_kept_zero_product(typename Traits::expr_holder_t const &e) {
+  using mul_type = typename Traits::mul_type;
+  if (!is_same<mul_type>(e))
+    return false;
+  auto const c = Traits::try_numeric(e.template get<mul_type>().coeff());
+  return c && *c == scalar_number{0} && holds_nonfinite(e);
 }
 
 // The kept numbers of a product as its coefficient, the first finite one
@@ -239,8 +303,7 @@ repeated_number(typename Traits::expr_holder_t const &f) {
 }
 
 // The kept numbers of a sum as its coefficient, the first of them, and its
-// other terms; a term below zero then needs a coefficient whose double does
-// not fold (may_hold_number).
+// other terms.
 template <typename Traits>
 std::pair<typename Traits::expr_holder_t,
           std::vector<typename Traits::expr_holder_t>>

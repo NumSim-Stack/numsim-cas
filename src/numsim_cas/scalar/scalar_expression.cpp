@@ -1,7 +1,9 @@
 #include <numsim_cas/basic_functions.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <numsim_cas/core/tag_invoke.h>
 #include <numsim_cas/scalar/scalar_assume.h>
 #include <numsim_cas/scalar/scalar_constant_recognition.h>
+#include <numsim_cas/scalar/scalar_domain_traits.h>
 #include <numsim_cas/scalar/scalar_expression.h>
 #include <numsim_cas/scalar/scalar_globals.h>
 #include <numsim_cas/scalar/scalar_negative.h>
@@ -16,6 +18,9 @@ tag_invoke(detail::neg_fn, std::type_identity<scalar_expression>,
   if (auto const v = detail::try_extract_scalar_number(e))
     return detail::tag_invoke(detail::make_constant_fn{},
                               std::type_identity<scalar_expression>{}, -*v);
+
+  if (detail::is_kept_zero_product<domain_traits<scalar_expression>>(e))
+    return e;
 
   // -(-x) = x — preserves x's existing assumptions automatically.
   if (is_same<scalar_negative>(e)) {

@@ -33,6 +33,7 @@ public:
   tensor_to_scalar_one(tensor_to_scalar_one const &data)
       : base(static_cast<base const &>(data)) {}
   ~tensor_to_scalar_one() override = default;
+  [[nodiscard]] bool is_number() const noexcept override { return true; }
   const tensor_to_scalar_one &operator=(tensor_to_scalar_one &&) = delete;
 
   friend inline bool
