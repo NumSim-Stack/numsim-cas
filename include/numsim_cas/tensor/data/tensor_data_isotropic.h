@@ -1,7 +1,6 @@
 #ifndef NUMSIM_CAS_TENSOR_DATA_ISOTROPIC_H
 #define NUMSIM_CAS_TENSOR_DATA_ISOTROPIC_H
 
-#include <cmath>
 #include <cstddef>
 #include <stdexcept>
 #include <utility>
@@ -10,6 +9,7 @@
 #include "spectral_decomposition_cache.h"
 #include "tensor_data.h"
 #include <numsim_cas/core/cas_error.h>
+#include <numsim_cas/core/piecewise_kernel.h>
 #include <numsim_cas/numsim_cas_type_traits.h>
 #include <numsim_cas/tensor/isotropic_kind.h>
 
@@ -81,7 +81,8 @@ public:
       tmech::tensor<ValueType, Dim, 2> out;
       for (std::size_t i = 0; i < Dim; ++i) {
         const ValueType value = iso_detail::apply_f(m_kind, d.eigenvalues[i]);
-        if (std::isnan(value) && !std::isnan(d.eigenvalues[i]))
+        if (piecewise_kernel<ValueType>::is_domain_error(value,
+                                                         d.eigenvalues[i]))
           return false;
         out += value * tmech::otimes(d.eigenvectors[i], d.eigenvectors[i]);
       }
@@ -93,11 +94,9 @@ public:
     }
   }
 
-  bool mismatch(std::size_t dim, std::size_t rank) {
-    if (dim > this->MaxDim_ || dim == 0 || rank > this->MaxRank_ || rank == 0)
-      throw evaluation_error(
-          "tensor_data_isotropic_value_wrapper: bad dim/rank");
-    return false;
+  bool mismatch([[maybe_unused]] std::size_t dim,
+                [[maybe_unused]] std::size_t rank) {
+    throw evaluation_error("tensor_data_isotropic_value_wrapper: bad dim/rank");
   }
 
 private:

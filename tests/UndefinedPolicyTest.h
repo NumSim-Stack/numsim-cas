@@ -951,6 +951,20 @@ TEST(UndefinedPolicy, KernelAsksThePolicyOutsideTheDomain) {
     EXPECT_TRUE(undefined_test::names_node(message, node))
         << node << ": " << message;
   }
+  // The domain boundaries are inside it; a negative subnormal is outside.
+  EXPECT_EQ(s.asin(1.0), std::asin(1.0));
+  EXPECT_EQ(s.asin(-1.0), std::asin(-1.0));
+  EXPECT_EQ(s.acos(1.0), 0.0);
+  EXPECT_EQ(s.acos(-1.0), std::acos(-1.0));
+  EXPECT_EQ(s.acosh(1.0), 0.0);
+  EXPECT_TRUE(std::signbit(s.sqrt(-0.0)));
+  EXPECT_EQ(s.log(-0.0), -inf);
+  EXPECT_EQ(s.pow(-0.0, -0.5), inf);
+  EXPECT_EQ(s.pow(-2.0, inf), inf);
+  EXPECT_TRUE(undefined_test::names_node(
+      undefined_test::error_of([&] { return s.sqrt(-5e-324); }), "sqrt"));
+  EXPECT_TRUE(undefined_test::names_node(
+      undefined_test::error_of([&] { return s.log(-5e-324); }), "log"));
   EXPECT_EQ(s.log(0.0), -inf);
   EXPECT_EQ(s.pow(0.0, -1.0), inf);
   EXPECT_EQ(s.pow(-2.0, 3.0), -8.0);
@@ -1033,6 +1047,47 @@ TEST(UndefinedPolicy, ScalarFunctionOutsideItsDomainGivesThePolicyValue) {
       EXPECT_TRUE(std::isnan(*value));
     }
   }
+}
+
+namespace undefined_test {
+
+// A policy written before on_domain_error: an undefined operand of a piecewise
+// node is 0. With `keep_nan`, a domain error is NaN as before #728.
+class zero_policy final : public undefined_policy<double> {
+public:
+  explicit zero_policy(bool keep_nan) : m_keep_nan(keep_nan) {}
+  [[nodiscard]] double
+  on_unordered([[maybe_unused]] std::string_view node) const override {
+    return 0.0;
+  }
+  [[nodiscard]] double on_domain_error(std::string_view node) const override {
+    return m_keep_nan ? nan : on_unordered(node);
+  }
+
+private:
+  bool m_keep_nan;
+};
+
+} // namespace undefined_test
+
+// A policy that decides only undefined operands is asked at domain errors too;
+// overriding on_domain_error to return NaN keeps its former values.
+TEST(UndefinedPolicy, OnUnorderedOnlyPolicyCanKeepNaNAtDomainErrors) {
+  using namespace undefined_test;
+  auto [x, y] = make_scalar_variable("x", "y");
+  const auto e = max(sqrt(x), y);
+  const paths at{{x, y}, {-1.0, 2.0}};
+  const zero_policy asked(false);
+  const zero_policy opted_out(true);
+  for (auto const &value :
+       {at.evaluator(e, asked), at.program(e, asked), at.t2s(e, asked)})
+    EXPECT_TRUE(same(value, outcome{2.0}));
+  for (auto const &value : {at.evaluator(e, opted_out),
+                            at.program(e, opted_out), at.t2s(e, opted_out)})
+    EXPECT_TRUE(same(value, outcome{0.0}));
+  const auto plain = at.evaluator(sqrt(x), opted_out);
+  ASSERT_TRUE(plain.has_value());
+  EXPECT_TRUE(std::isnan(*plain));
 }
 
 // acosh and atanh outside their domain ask the policy on every scalar path
@@ -1191,6 +1246,17 @@ template <std::size_t Dim> void check_tensor_function_domain() {
             << "entry " << i;
       }
     }
+  }
+  // A NaN entry propagates through log(A) without asking the policy.
+  {
+    const constant_domain_policy constant;
+    tensor_evaluator<double> ev(constant);
+    auto point = diagonal<Dim>(1.0);
+    point->data()(0, 0) = nan;
+    ev.set(A, point);
+    const auto value = ev.apply(log(A));
+    EXPECT_TRUE(std::isnan(value->raw_data()[0]));
+    EXPECT_TRUE(constant.names.empty());
   }
   // exp has no restricted domain.
   tensor_evaluator<double> strict_ev(strict);

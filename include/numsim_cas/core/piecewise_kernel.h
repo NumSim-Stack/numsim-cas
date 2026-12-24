@@ -95,9 +95,15 @@ public:
   [[nodiscard]] ValueType in_domain(std::string_view node,
                                     ValueType const &value,
                                     Operands const &...operands) const {
-    if (!unordered(value) || (unordered(operands) || ...))
-      return value;
-    return outside_domain(node);
+    return is_domain_error(value, operands...) ? outside_domain(node) : value;
+  }
+
+  /// True where `value` is NaN although no operand is: the operands are
+  /// outside the domain of the function that gave it.
+  template <typename... Operands>
+  [[nodiscard]] static bool is_domain_error(ValueType const &value,
+                                            Operands const &...operands) {
+    return unordered(value) && !(unordered(operands) || ...);
   }
 
   /// Indicators of the six comparisons: 1 if the relation holds, 0 if not.
