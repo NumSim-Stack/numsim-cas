@@ -371,4 +371,23 @@ limit_result limit_algebra::apply_asinh(limit_result a) {
   }
 }
 
+// acosh grows like log at +inf; a finite argument may lie below 1, where it
+// has no value.
+limit_result limit_algebra::apply_acosh(limit_result a) {
+  if (a.dir == dir::indeterminate)
+    return a;
+  if (a.dir == dir::pos_infinity)
+    return {dir::pos_infinity, {gtype::logarithmic, 1.0}};
+  return {dir::unknown};
+}
+
+// atanh(0) = 0; a finite argument may lie at or beyond ±1.
+limit_result limit_algebra::apply_atanh(limit_result a) {
+  if (a.dir == dir::indeterminate)
+    return a;
+  if (a.dir == dir::zero)
+    return {dir::zero};
+  return {dir::unknown};
+}
+
 } // namespace numsim::cas

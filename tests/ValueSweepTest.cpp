@@ -123,9 +123,9 @@ void allow_widening(budget_table &t, std::string const &domain,
 budget_table const &budgets() {
   static const budget_table table = [] {
     budget_table t;
-    allow_widening(t, sorts::scalar, {43, 366, 623, 0});
-    allow_widening(t, sorts::t2s, {1, 16, 14, 0});
-    allow_widening(t, sorts::tensor, {1, 2, 18, 0});
+    allow_widening(t, sorts::scalar, {43, 366, 595, 0});
+    allow_widening(t, sorts::t2s, {1, 16, 12, 0});
+    allow_widening(t, sorts::tensor, {1, 2, 17, 0});
     return t;
   }();
   return table;

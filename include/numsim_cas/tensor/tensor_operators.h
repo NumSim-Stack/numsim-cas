@@ -121,12 +121,14 @@ inline expression_holder<tensor_expression> tag_invoke(add_fn, L &&lhs,
     return std::forward<L>(lhs);
 
   if (is_same<tensor_negative>(rhs) &&
-      lhs == rhs.template get<tensor_negative>().expr()) {
+      lhs == rhs.template get<tensor_negative>().expr() &&
+      !detail::holds_nonfinite(lhs)) {
     return make_expression<tensor_zero>(lhs.get().dim(), lhs.get().rank());
   }
 
   if (is_same<tensor_negative>(lhs) &&
-      rhs == lhs.template get<tensor_negative>().expr()) {
+      rhs == lhs.template get<tensor_negative>().expr() &&
+      !detail::holds_nonfinite(rhs)) {
     return make_expression<tensor_zero>(lhs.get().dim(), lhs.get().rank());
   }
 
@@ -184,7 +186,7 @@ inline expression_holder<tensor_expression> tag_invoke(sub_fn, L &&lhs,
     return std::forward<L>(lhs);
   if (is_same<tensor_zero>(lhs))
     return -std::forward<R>(rhs);
-  if (lhs == rhs) {
+  if (lhs == rhs && !detail::holds_nonfinite(lhs)) {
     return make_expression<tensor_zero>(lhs.get().dim(), lhs.get().rank());
   }
   // trans(A) - A and A - trans(A) are skew-symmetric in any dimension by
@@ -219,6 +221,7 @@ requires std::same_as<std::remove_cvref_t<L>,
 inline expression_holder<tensor_expression>
 tag_invoke(mul_fn, L &&lhs, [[maybe_unused]] R &&rhs) {
   validate_same_dim("tensor operator*", lhs.get(), rhs.get());
+  validate_single_contraction("tensor operator*", lhs.get(), rhs.get());
   if (is_same<tensor_zero>(lhs) || is_same<tensor_zero>(rhs)) {
     const auto rank{rhs.get().rank() + lhs.get().rank() - 2};
     return make_expression<tensor_zero>(lhs.get().dim(), rank);
@@ -328,6 +331,9 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
       (is_same<scalar_zero>(lhs) ||
        (is_same<scalar_constant>(lhs) &&
         lhs.template get<scalar_constant>().value() == 0))) {
+    if (detail::holds_nonfinite(lhs) || detail::holds_nonfinite(rhs))
+      return make_expression<tensor_scalar_mul>(std::forward<L>(lhs),
+                                                std::forward<R>(rhs));
     return make_expression<tensor_zero>(rhs.get().dim(), rhs.get().rank());
   }
   if (is_same<scalar_one>(lhs) ||

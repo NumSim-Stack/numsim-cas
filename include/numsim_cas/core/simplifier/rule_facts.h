@@ -3,6 +3,7 @@
 
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/scalar_number.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
 
 #include <array>
 #include <concepts>
@@ -93,11 +94,12 @@ struct fact_invertible {
   }
 };
 
+// An inf or NaN number has no fact, so no rule rewrites with it.
 template <typename Fact, typename Traits>
 bool fact_holds(typename Traits::expr_holder_t const &e) {
   if constexpr (requires(scalar_number const &v) { Fact::admits(v); })
     if (auto const v = Traits::try_numeric(e))
-      return Fact::admits(*v);
+      return is_finite(*v) && Fact::admits(*v);
   return Fact::template known<Traits>(e);
 }
 

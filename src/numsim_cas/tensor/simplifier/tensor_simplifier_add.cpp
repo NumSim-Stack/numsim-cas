@@ -117,7 +117,8 @@ n_ary_add::dispatch(tensor_add const &rhs) {
 n_ary_add::dispatch(tensor_negative const &rhs) {
   const auto &expr_rhs{rhs.expr()};
   const auto pos{m_lhs_node.symbol_map().find(expr_rhs)};
-  if (pos != m_lhs_node.symbol_map().end()) {
+  if (pos != m_lhs_node.symbol_map().end() &&
+      !detail::holds_nonfinite(expr_rhs)) {
     auto expr{make_expression<tensor_add>(m_lhs_node)};
     auto &add{expr.template get<tensor_add>()};
     add.erase_term(expr_rhs);

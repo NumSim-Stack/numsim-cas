@@ -44,7 +44,9 @@
   APPLY(NEXT, scalar_sinh, 29)                                                 \
   APPLY(NEXT, scalar_cosh, 30)                                                 \
   APPLY(NEXT, scalar_tanh, 31)                                                 \
-  APPLY(NEXT, scalar_asinh, 32)
+  APPLY(NEXT, scalar_asinh, 32)                                                \
+  APPLY(NEXT, scalar_acosh, 33)                                                \
+  APPLY(NEXT, scalar_atanh, 34)
 
 #define NUMSIM_CAS_SCALAR_NODE_LIST(FIRST, NEXT)                               \
   NUMSIM_CAS_SCALAR_NODES(NUMSIM_CAS_NODE_TYPE, FIRST, NEXT)

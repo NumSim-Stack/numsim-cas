@@ -1656,6 +1656,18 @@ TEST(ParserGrammar, LeviCivitaAcceptsIntegerDivisionFold) {
   EXPECT_EQ(from_div.get().rank(), 2u);
 }
 
+TEST(ParserGrammar, VectorTimesVectorThrows) {
+  // The parser's `*` table has no (tensor, tensor) pair, so it refuses two
+  // vectors before the tensor operator* is reached.
+  symbol_table syms;
+  EXPECT_THROW(
+      {
+        [[maybe_unused]] auto e =
+            parse("a{rank=1, dim=3} * b{rank=1, dim=3}", syms);
+      },
+      type_mismatch_error);
+}
+
 TEST(ParserGrammar, PermuteIndicesFactoryBuildsPermutation) {
   // permute_indices(A{rank=2, dim=3}, [2, 1]) is the trans form.
   // Pass-1 review QA-4: hash-compare against trans(A) so the test
@@ -2985,6 +2997,171 @@ TEST(ParserT2sScalar, TensorMixesStayRefused) {
     SCOPED_TRACE(src);
     EXPECT_THROW(
         { [[maybe_unused]] auto e = parse(src, syms); }, type_mismatch_error);
+  }
+}
+
+// Products whose operands are sums or negations print with the brackets
+// they need: the printed string parses back to the same expression.
+namespace print_grouping_detail {
+using scalar_h = expression_holder<scalar_expression>;
+using t2s_h = expression_holder<tensor_to_scalar_expression>;
+using tensor_h = expression_holder<tensor_expression>;
+
+// Sums and negations of a and b, built alike in every domain; the last one
+// prints with a leading negative number.
+template <typename E> std::vector<E> grouped(E const &a, E const &b) {
+  return {a + b, a - b, -a, -(a + b), b - 3 * a};
+}
+
+// The parser reads no t2s*tensor or tensor*tensor product. Those strings are
+// read with the tensors A and B replaced by the scalars a and b, which bind
+// alike under + - *, and compared by value.
+inline std::string tensors_as_scalars(std::string s) {
+  for (std::size_t i = 0; i < s.size(); ++i) {
+    bool const word_start = i == 0 || !std::isalnum((unsigned char)s[i - 1]);
+    bool const word_end =
+        i + 1 == s.size() || !std::isalnum((unsigned char)s[i + 1]);
+    if (word_start && word_end && (s[i] == 'A' || s[i] == 'B'))
+      s[i] = static_cast<char>(s[i] - 'A' + 'a');
+  }
+  return s;
+}
+
+// The tensor to_string takes no const holder.
+template <typename Expr> std::string printed(Expr e) {
+  return numsim::cas::to_string(e);
+}
+
+template <typename Expr, typename Parse>
+void expect_reads_back(Expr const &e, symbol_table &syms, Parse parse_fn) {
+  SCOPED_TRACE(printed(e));
+  EXPECT_TRUE(*parse_fn(printed(e), syms) == *e);
+}
+} // namespace print_grouping_detail
+
+TEST(ParserPrintGrouping, ProductsOfSumsReadBackInEveryDomain) {
+  using namespace print_grouping_detail;
+  symbol_table syms;
+  auto x = syms.get_or_declare_scalar("x");
+  auto y = syms.get_or_declare_scalar("y");
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto A = syms.get_or_declare_tensor("A", 2, 3);
+  auto B = syms.get_or_declare_tensor("B", 2, 3);
+  auto ss = grouped(x, y);
+  ss.push_back(x - 3);
+  // Products with scalar factors, so that products of two operands repeat a
+  // scalar factor, x*y*(x*tr(C)), in every bracketing.
+  ss.push_back(x * y);
+  ss.push_back(x * (x + y));
+  auto qs = grouped(trace(C), det(C));
+  qs.push_back(trace(C) - 3);
+  qs.push_back(trace(C) + x);
+  qs.push_back(x * trace(C));
+  qs.push_back((x + y) * det(C));
+  auto const ts = grouped(A, B);
+  auto const ps = [](auto const &src, auto &sy) {
+    return parse_scalar(src, sy);
+  };
+  auto const pq = [](auto const &src, auto &sy) { return parse_t2s(src, sy); };
+  auto const pt = [](auto const &src, auto &sy) {
+    return parse_tensor(src, sy);
+  };
+  for (auto const &a : ss) {
+    for (auto const &b : ss) {
+      expect_reads_back(a * b, syms, ps);
+      expect_reads_back(a / b, syms, ps);
+    }
+    for (auto const &q : qs) {
+      for (auto const &e : {a * q, q * a, a / q, q / a})
+        expect_reads_back(e, syms, pq);
+    }
+    for (auto const &t : ts) {
+      for (auto const &e : {a * t, t * a, t / a})
+        expect_reads_back(e, syms, pt);
+    }
+  }
+  for (auto const &p : qs) {
+    for (auto const &q : qs) {
+      expect_reads_back(p * q, syms, pq);
+      expect_reads_back(p / q, syms, pq);
+    }
+  }
+  for (auto const &e : ss)
+    expect_reads_back(-e, syms, ps);
+  for (auto const &e : qs)
+    expect_reads_back(-e, syms, pq);
+  for (auto const &e : ts)
+    expect_reads_back(-e, syms, pt);
+}
+
+// A t2s product has one form whatever the bracketing: its scalar factors
+// merge into one wrapped scalar, like factors into powers, before the t2s
+// factors, so the printed string reads back to the same node.
+TEST(ParserPrintGrouping, RepeatedScalarFactorsOfT2sProductsReadBack) {
+  using namespace print_grouping_detail;
+  symbol_table syms;
+  auto x = syms.get_or_declare_scalar("x");
+  auto y = syms.get_or_declare_scalar("y");
+  auto A = syms.get_or_declare_tensor("A", 2, 3);
+  auto const pq = [](auto const &src, auto &sy) { return parse_t2s(src, sy); };
+
+  auto const merged = (x * y) * (x * trace(A));
+  EXPECT_EQ(printed(merged), "pow(x,2)*y*tr(A)");
+  EXPECT_TRUE(*merged == *(pow(x, 2) * y * trace(A)));
+  EXPECT_TRUE(*merged == *(x * (y * (x * trace(A)))));
+  EXPECT_TRUE(*parse_t2s("x*x*y*tr(A)", syms) == *merged);
+  expect_reads_back(merged, syms, pq);
+
+  auto const grouped_sum = x * (x + y) * trace(A);
+  for (auto const &e : {x * ((x + y) * trace(A)), (x + y) * (x * trace(A)),
+                        (x * trace(A)) * (x + y)})
+    EXPECT_TRUE(*e == *grouped_sum) << printed(e);
+  EXPECT_TRUE(*parse_t2s("x*(x+y)*tr(A)", syms) == *grouped_sum);
+  expect_reads_back(grouped_sum, syms, pq);
+}
+
+TEST(ParserPrintGrouping, TensorProductsOfSumsReadBackByValue) {
+  using namespace print_grouping_detail;
+  symbol_table syms;
+  auto x = syms.get_or_declare_scalar("x");
+  auto a = syms.get_or_declare_scalar("a");
+  auto b = syms.get_or_declare_scalar("b");
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto qs = grouped(trace(C), det(C));
+  qs.push_back(trace(C) - 3);
+  qs.push_back(trace(C) + x);
+  auto const ts = grouped(A, B);
+  auto const stand_ins = grouped(a, b);
+
+  tensor_to_scalar_evaluator<double> ev;
+  scalar_evaluator<double> sev;
+  ev.set(C, parser_test_detail::make_tensor_data<3, 2>(
+                {2.0, 0.5, 0.25, 0.5, 3.0, 0.75, 0.25, 0.75, 5.0}));
+  for (auto const &[s, v] : {std::pair{x, 0.7}, {a, 1.3}, {b, -0.4}}) {
+    ev.set_scalar(s, v);
+    sev.set(s, v);
+  }
+  auto const value = [&](auto const &e) { return ev.apply(e); };
+  auto const svalue = [&](auto const &e) { return sev.apply(e); };
+  auto const read = [&](auto const &e) {
+    return tensors_as_scalars(printed(e));
+  };
+  for (std::size_t i = 0; i < ts.size(); ++i) {
+    for (auto const &q : qs) {
+      for (auto const &[e, expected] : {std::pair{q * ts[i], q * stand_ins[i]},
+                                        {ts[i] * q, stand_ins[i] * q}}) {
+        SCOPED_TRACE(printed(e));
+        EXPECT_NEAR(value(parse_t2s(read(e), syms)), value(expected), 1e-9);
+      }
+    }
+    for (std::size_t j = 0; j < ts.size(); ++j) {
+      auto const e = ts[i] * ts[j];
+      SCOPED_TRACE(printed(e));
+      EXPECT_NEAR(svalue(parse_scalar(read(e), syms)),
+                  svalue(stand_ins[i] * stand_ins[j]), 1e-9);
+    }
   }
 }
 
