@@ -286,12 +286,15 @@ tensor-to-scalar factors of the operands move out (`B*(n*B) = n*pow(B,2)`,
 `(-A)*(g*B) = -((A*B)*g)`), and a tensor-to-scalar factor gives its sign,
 number and wrapped scalar to the scalar coefficient
 (`A*(2*y*tr(B)) = 2*y*(A*tr(B))`). The factors of a product operand join one
-at a time (`A*(B*C) = (A*B)*C`). `X*(Q*Y) = (X*Q)*Y` holds when `Q` has rank
->= 2, so a factor joins when the product of the factors before it has that
-rank: `P*(T*b*C) = ((P*T)*b)*C` for a rank-3 `T` and a vector `b`. A leading
-part whose product has a lower rank stays one factor and the factors after it
-join, `P*((b*F)*C) = (P*(b*F))*C`; `A*(b*C)` stays nested. A factor merges with the last one when both are
-powers of one base and the last has rank >= 2 (`(B*A)*pow(A,2) = B*pow(A,3)`).
+at a time (`A*(B*C) = (A*B)*C`) where they re-associate. `X*(Q*Y) = (X*Q)*Y`
+holds when `Q` has rank >= 2, so the prefixes `Y1*...*Yj` of the operand
+decide: the factors after the last prefix of rank < 2 join, and that prefix
+with the factor after it stays one factor. `P*(T*b*C) = ((P*T)*b)*C` for a
+rank-3 `T` and a vector `b`, and `P*((b*F)*C) = (P*(b*F))*C`; `T*b*c*D` and
+`A*(b*C)` stay one factor, as `T*b*c` and `b` have rank 1. `X*X` is
+`pow(X,2)` for a rank-2 `X` only, and a factor merges with the last one when
+both are powers of one base and the last has rank 2
+(`(B*A)*pow(A,2) = B*pow(A,3)`).
 Equal scaled operands keep their square, so they still have two forms:
 `(2*A)*(2*A)` is `pow(2*A,2)`, while `2*(A*(2*A))` is `4*pow(A,2)`.
 

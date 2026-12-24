@@ -394,6 +394,12 @@ void expect_value(tensor_evaluator<double> &ev, std::string const &name,
     EXPECT_NEAR(got.raw_data()[i], want.v[i], 1e-11) << Dim << ": " << name;
 }
 
+inline dense scaled(dense d, double f) {
+  for (auto &x : d.v)
+    x *= f;
+  return d;
+}
+
 inline std::size_t factor_count(tensor_t const &e) {
   return is_same<tensor_mul>(e) ? e.get<tensor_mul>().data().size() : 1u;
 }
@@ -409,13 +415,14 @@ template <std::size_t Dim> void check_prefix_rank_products() {
   auto const b = make_expression<tensor>("b", Dim, 1);
   auto const c = make_expression<tensor>("c", Dim, 1);
   auto const T = make_expression<tensor>("T", Dim, 3);
+  auto const S = make_expression<tensor>("S", Dim, 3);
   auto const F = make_expression<tensor>("F", Dim, 4);
   tensor_evaluator<double> ev;
   auto const Pv = filled<Dim, 2>(ev, P, 0.9), Qv = filled<Dim, 2>(ev, Q, -0.4),
              Cv = filled<Dim, 2>(ev, C, 0.3), Dv = filled<Dim, 2>(ev, D, 1.2),
              av = filled<Dim, 1>(ev, a, 0.5), bv = filled<Dim, 1>(ev, b, -0.8),
              cv = filled<Dim, 1>(ev, c, 0.6), Tv = filled<Dim, 3>(ev, T, 0.2),
-             Fv = filled<Dim, 4>(ev, F, -0.1);
+             Sv = filled<Dim, 3>(ev, S, 0.7), Fv = filled<Dim, 4>(ev, F, -0.1);
 
   // T*b has rank 2, so every factor of T*b*C joins.
   auto const PTbC = P * (T * b * C);
@@ -431,6 +438,10 @@ template <std::size_t Dim> void check_prefix_rank_products() {
   EXPECT_EQ(FTbC, ((F * T) * b) * C) << Dim;
   expect_value<Dim, 4>(ev, "F*(T*b*C)", FTbC,
                        contract({&Fv, &Tv, &bv, &Cv}, Dim));
+  auto const STbC = S * (T * b * C);
+  EXPECT_EQ(STbC, ((S * T) * b) * C) << Dim;
+  expect_value<Dim, 3>(ev, "S*(T*b*C)", STbC,
+                       contract({&Sv, &Tv, &bv, &Cv}, Dim));
   auto const PQTbC = (P * Q) * (T * b * C);
   EXPECT_EQ(PQTbC, (((P * Q) * T) * b) * C) << Dim;
   expect_value<Dim, 2>(ev, "(P*Q)*(T*b*C)", PQTbC,
@@ -453,6 +464,32 @@ template <std::size_t Dim> void check_prefix_rank_products() {
   EXPECT_EQ(PQbFC, ((P * Q) * bF) * C) << Dim;
   expect_value<Dim, 3>(ev, "(P*Q)*((b*F)*C)", PQbFC,
                        contract({&Pv, &Qv, &bFv, &Cv}, Dim));
+
+  // Scaled factors inside the operand move out and the rest regroups.
+  auto const PT2bC = P * (T * (make_scalar_constant(2) * b) * C);
+  EXPECT_EQ(PT2bC, make_scalar_constant(2) * (((P * T) * b) * C)) << Dim;
+  expect_value<Dim, 2>(ev, "P*(T*(2*b)*C)", PT2bC,
+                       scaled(contract({&Pv, &Tv, &bv, &Cv}, Dim), 2.0));
+  auto const PnbFC = P * ((-bF) * C);
+  EXPECT_EQ(PnbFC, -((P * bF) * C)) << Dim;
+  expect_value<Dim, 3>(ev, "P*(-(b*F)*C)", PnbFC,
+                       scaled(contract({&Pv, &bFv, &Cv}, Dim), -1.0));
+
+  // A repeated factor of rank 3 or 4 stays a product: pow takes rank 2 only.
+  auto const TT = T * T;
+  EXPECT_EQ(factor_count(TT), 2u) << Dim;
+  expect_value<Dim, 4>(ev, "T*T", TT, contract(Tv, Tv, Dim));
+  auto const FF = F * F;
+  EXPECT_EQ(factor_count(FF), 2u) << Dim;
+  expect_value<Dim, 6>(ev, "F*F", FF, contract(Fv, Fv, Dim));
+  auto const TTbC = T * (T * b * C);
+  EXPECT_EQ(TTbC, ((T * T) * b) * C) << Dim;
+  expect_value<Dim, 3>(ev, "T*(T*b*C)", TTbC,
+                       contract({&Tv, &Tv, &bv, &Cv}, Dim));
+  auto const FFbb = F * (F * b * b);
+  EXPECT_EQ(FFbb, ((F * F) * b) * b) << Dim;
+  expect_value<Dim, 4>(ev, "F*(F*b*b)", FFbb,
+                       contract({&Fv, &Fv, &bv, &bv}, Dim));
 
   // T*b*c has rank 1, so T*b*c*D stays one factor.
   auto const TbcD = T * b * c * D;

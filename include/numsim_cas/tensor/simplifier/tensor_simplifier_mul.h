@@ -40,7 +40,8 @@ public:
 
 protected:
   expr_holder_t get_default() {
-    if (m_lhs == m_rhs) {
+    // pow takes rank 2 only; X*X of another rank stays a product.
+    if (m_lhs.get().rank() == 2 && m_lhs == m_rhs) {
       return pow(std::move(m_lhs), 2);
     }
     // One index of each operand is contracted.
@@ -188,7 +189,8 @@ protected:
 // >= 2, so each prefix Y1*...*Yj with j >= k-1 needs that rank. n: none joins.
 [[nodiscard]] std::size_t nested_prefix(tensor_mul const &product);
 
-// Y1*...*Yk of product = Y1*...*Yn as one expression, Y1 itself for k = 1.
+// Y1*...*Yk of product = Y1*...*Yn for k < n as one expression, Y1 itself
+// for k = 1.
 [[nodiscard]] expression_holder<tensor_expression>
 leading_factors(tensor_mul const &product, std::size_t count);
 
