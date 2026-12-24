@@ -1,3 +1,4 @@
+#include "AcoshAtanhTest.h"
 #include "AsinhTest.h"
 #include "CoreBugFixTest.h"
 #include "DefinednessTest.h"
