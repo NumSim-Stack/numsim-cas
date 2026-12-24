@@ -41,6 +41,18 @@ is_trans_of(expression_holder<tensor_expression> const &a,
   return bc.expr() == inner_target;
 }
 
+// Annotates a sum of trans(A) and A with `space`. Symmetric and skew spaces
+// are closed under negation, so a sum stored as -(S) gets the tag on S too:
+// sym(-(S)) moves the sign out and then reads the tag of S.
+inline void annotate_linear_space(expression_holder<tensor_expression> &result,
+                                  tensor_space const &space) {
+  if (!result.is_valid())
+    return;
+  result.data()->set_space(space);
+  if (is_same<tensor_negative>(result))
+    result.template get<tensor_negative>().expr().data()->set_space(space);
+}
+
 // Congruence / quadratic-sandwich space inference for a 3-factor tensor_mul
 // of the form trans(X)*M*X or X*M*trans(X):
 //   - Orthogonal outer Q: Q^T M Q is an orthogonal similarity, so it preserves
@@ -123,10 +135,12 @@ inline expression_holder<tensor_expression> tag_invoke(add_fn, L &&lhs,
   // structural pattern fast-paths (e.g. skew(skew_expr) -> skew_expr) fire
   // regardless of which spelling the user wrote.
   if (lhs.get().rank() == 2) {
+    // also A + (-trans(A)), the form a sum -(A - trans(A)) is rebuilt in
     auto is_trans_of_neg = [](auto const &a, auto const &b) {
       if (!is_same<tensor_negative>(b))
         return false;
-      return is_trans_of(a, b.template get<tensor_negative>().expr());
+      auto const &inner{b.template get<tensor_negative>().expr()};
+      return is_trans_of(a, inner) || is_trans_of(inner, a);
     };
     if (is_trans_of_neg(lhs, rhs) || is_trans_of_neg(rhs, lhs)) {
       auto &_lhs{lhs.template get<tensor_visitable_t>()};
@@ -135,8 +149,7 @@ inline expression_holder<tensor_expression> tag_invoke(add_fn, L &&lhs,
       auto result = _lhs.accept(visitor);
       // See sub branch: set_space post-construction is safe today because the
       // n_ary_tree hash excludes the space annotation.
-      if (result.is_valid())
-        result.data()->set_space({Skew{}, AnyTraceTag{}});
+      annotate_linear_space(result, {Skew{}, AnyTraceTag{}});
       return result;
     }
     // trans(A) + A and A + trans(A) are symmetric in any dimension: the
@@ -148,8 +161,7 @@ inline expression_holder<tensor_expression> tag_invoke(add_fn, L &&lhs,
       simplifier::tensor_detail::add_base visitor(std::forward<L>(lhs),
                                                   std::forward<R>(rhs));
       auto result = _lhs.accept(visitor);
-      if (result.is_valid())
-        result.data()->set_space({Symmetric{}, AnyTraceTag{}});
+      annotate_linear_space(result, {Symmetric{}, AnyTraceTag{}});
       return result;
     }
   }
@@ -189,8 +201,7 @@ inline expression_holder<tensor_expression> tag_invoke(sub_fn, L &&lhs,
       // because the n_ary_tree hash excludes the space annotation; if that
       // ever changes, this must move before any operation that may finalize
       // the hash.
-      if (result.is_valid())
-        result.data()->set_space({Skew{}, AnyTraceTag{}});
+      annotate_linear_space(result, {Skew{}, AnyTraceTag{}});
       return result;
     }
   }

@@ -218,8 +218,8 @@ void add_form_gaps(budget_table &t) {
        {counts{sorts::scalar, 0, 30, 0, 0, 0, 50, 132, 17, 0, 0, 26, 42, 133,
                4},
         counts{sorts::t2s, 0, 1, 0, 0, 162, 2, 10, 18, 0, 162, 1, 3, 19, 25},
-        counts{sorts::tensor, 0, 3, 3, 1627, 407, 0, 3, 3, 1627, 407, 0, 1, 5,
-               3}}) {
+        counts{sorts::tensor, 0, 3, 3, 1627, 407, 0, 3, 1, 1627, 407, 0, 1, 5,
+               1}}) {
     // No entry where nothing is known: a failure there is not allowed on
     // any seed.
     for (auto const *form : {"order_independent", "grouping_independent"})
