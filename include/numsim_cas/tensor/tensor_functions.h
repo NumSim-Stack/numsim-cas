@@ -273,8 +273,10 @@ inline bool is_identity_permutation(sequence const &p) noexcept {
 }
 
 /// trans(X) in normal form when X carries a sign, a scalar or t2s factor, or
-/// is a product or power of matrices: the factors move out, trans(A*B) =
-/// trans(B)*trans(A), trans(pow(A,n)) = pow(trans(A),n). nullopt otherwise.
+/// is a product, power, inverse or sum of matrices: the transpose moves onto
+/// the operands, trans(A*B) = trans(B)*trans(A), trans(pow(A,n)) =
+/// pow(trans(A),n), trans(inv(A)) = inv(trans(A)), trans(A+B) =
+/// trans(A)+trans(B). nullopt otherwise.
 std::optional<expression_holder<tensor_expression>>
 try_transpose_form(expression_holder<tensor_expression> const &expr);
 } // namespace detail
