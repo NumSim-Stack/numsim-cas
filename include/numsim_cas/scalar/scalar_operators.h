@@ -107,16 +107,16 @@ inline expression_holder<scalar_expression> tag_invoke(div_fn, L &&lhs,
   if (is_same<scalar_zero>(lhs) && !holds_nonfinite(rhs)) {
     return lhs;
   }
-  // constant / constant → exact rational constant
+  // x / 1 → x for a one of any kind, which keeps the kind of x
   auto lhs_val = traits::try_numeric(lhs);
   auto rhs_val = traits::try_numeric(rhs);
-  if (lhs_val && rhs_val && !(*rhs_val == scalar_number{0}))
-    if (auto const v = folded(*lhs_val / *rhs_val, *lhs_val, *rhs_val))
-      return traits::make_constant(*v);
-  // x / 1 → x
   if (rhs_val && *rhs_val == scalar_number{1}) {
     return std::forward<L>(lhs);
   }
+  // constant / constant → exact rational constant
+  if (lhs_val && rhs_val && !(*rhs_val == scalar_number{0}))
+    if (auto const v = folded(*lhs_val / *rhs_val, *lhs_val, *rhs_val))
+      return traits::make_constant(*v);
   // General: x / y → x * y^(-1). binary_scalar_pow_simplify bypasses
   // pow()'s folding so pow(c, -1) stays structural (printer shows x/c).
   auto pow_result =

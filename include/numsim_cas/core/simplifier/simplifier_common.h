@@ -88,7 +88,7 @@ void join_numbers(typename Traits::add_type &add, scalar_number const &delta) {
     auto const repeats = [&v](holder const &k) {
       return same_nonfinite(*Traits::try_numeric(k), v);
     };
-    if (auto const s = folded(sum + v, sum, v))
+    if (auto const s = joined_sum(sum, v))
       sum = *s;
     else if (auto const k = std::ranges::find_if(kept, repeats);
              k == kept.end())
@@ -133,7 +133,7 @@ fold_constant_into_add_coeff(
     return finalize_add<Traits>(std::move(expr));
   }
   auto const coeff = get_coefficient<Traits>(add, 0);
-  auto const value = folded(coeff + delta, coeff, delta);
+  auto const value = joined_sum(coeff, delta);
   auto const numeric = [](auto const &t) {
     return Traits::try_numeric(t).has_value();
   };
