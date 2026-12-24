@@ -1425,6 +1425,30 @@ TEST(TensorAlgebraIdentityAssumptions, HashIsIndependentOfAlgebraAnnotation) {
          "content-addressed hash";
 }
 
+TEST(TensorAlgebraIdentityAssumptions, SetSpaceCannotChangeSpace) {
+  // The identity's space is its classification by rank: a set_space that
+  // changes it is rejected at every rank, one that keeps it is accepted.
+  auto I2 = make_expression<identity_tensor>(std::size_t{3}, std::size_t{2});
+  EXPECT_THROW(I2.data()->set_space({Skew{}, AnyTraceTag{}}),
+               invalid_assumption_error);
+  EXPECT_THROW(I2.data()->set_space({Symmetric{}, DeviatoricTag{}}),
+               invalid_assumption_error);
+  EXPECT_NO_THROW(I2.data()->set_space({Symmetric{}, AnyTraceTag{}}));
+  EXPECT_EQ(*I2.get().space(), (tensor_space{Symmetric{}, AnyTraceTag{}}));
+
+  auto I4 = make_expression<identity_tensor>(std::size_t{3}, std::size_t{4});
+  EXPECT_THROW(I4.data()->set_space({MinorMajor{}, AnyTraceTag{}}),
+               invalid_assumption_error);
+  EXPECT_NO_THROW(I4.data()->set_space({Major{}, AnyTraceTag{}}));
+  EXPECT_EQ(*I4.get().space(), (tensor_space{Major{}, AnyTraceTag{}}));
+
+  // Rank 6 has no classification, and none can be added.
+  auto I6 = make_expression<identity_tensor>(std::size_t{3}, std::size_t{6});
+  EXPECT_THROW(I6.data()->set_space({Major{}, AnyTraceTag{}}),
+               invalid_assumption_error);
+  EXPECT_FALSE(I6.get().space().has_value());
+}
+
 TEST(TensorAlgebraIdentityAssumptions, ClearSpaceIsNoOp) {
   // C1 lock-in: closed-form constants override clear_space() to a no-op
   // because the structural classification is intrinsic to the type. A
@@ -1536,6 +1560,22 @@ TEST(TensorAlgebraProjectorAssumptions, ClearSpaceIsNoOp) {
   ASSERT_TRUE(is_volumetric(P));
   P.data()->clear_space();
   EXPECT_TRUE(is_volumetric(P)) << "clear_space on projector must be a no-op";
+}
+
+TEST(TensorAlgebraProjectorAssumptions, SetSpaceCannotChangeSpace) {
+  // == and the cached hash read the projector's space, so a set_space that
+  // changes it is rejected; one that keeps it is accepted.
+  auto P = P_sym(std::size_t{3});
+  auto const hash = P.get().hash_value();
+  EXPECT_THROW(P.data()->set_space({Skew{}, AnyTraceTag{}}),
+               invalid_assumption_error);
+  EXPECT_THROW(P.data()->set_space({Symmetric{}, DeviatoricTag{}}),
+               invalid_assumption_error);
+  EXPECT_NO_THROW(P.data()->set_space({Symmetric{}, AnyTraceTag{}}));
+  EXPECT_EQ(*P.get().space(), (tensor_space{Symmetric{}, AnyTraceTag{}}));
+  EXPECT_EQ(P, P_sym(std::size_t{3}));
+  EXPECT_EQ(P.get().hash_value(), hash);
+  EXPECT_NE(P, P_skew(std::size_t{3}));
 }
 
 TEST(TensorAlgebraProjectorAssumptions, AssumeSkewOnPVolThrows) {

@@ -523,9 +523,9 @@ construction:
   is fully symmetric).
 - `tensor_projector` — pre-annotates its space at construction so
   `is_volumetric(P_vol(d))`, `is_deviatoric(P_dev(d))`, etc. answer
-  correctly. The `clear_space()` mutator is virtualized and overridden
-  to no-op on both `identity_tensor` and `tensor_projector` — the
-  classification is intrinsic to the type.
+  correctly. On both `identity_tensor` and `tensor_projector` the
+  classification is intrinsic to the type: `clear_space()` is a no-op and a
+  `set_space()` that changes the space throws `invalid_assumption_error`.
 
 ### Compound propagation
 
