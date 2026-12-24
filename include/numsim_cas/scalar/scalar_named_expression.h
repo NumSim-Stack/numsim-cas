@@ -19,7 +19,6 @@ public:
   scalar_named_expression(std::string const &name, expression const &expr)
       : base(expr), m_name(name) {}
 
-  auto &name() { return m_name; }
   const auto &name() const { return m_name; }
 
   [[nodiscard]] auto fields() const noexcept { return std::tie(m_name); }

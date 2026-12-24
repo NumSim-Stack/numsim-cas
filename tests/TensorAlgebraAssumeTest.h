@@ -2125,6 +2125,9 @@ TEST(TensorAlgebraAssumption, SkewImproperRotationIsRejectedInEitherOrder) {
     assume_improper_rotation(Q);
     EXPECT_THROW(Q.assumption(Skew{}), invalid_assumption_error);
     EXPECT_FALSE(is_skew(Q));
+    EXPECT_THROW(Q.data()->set_space({Skew{}, AnyTraceTag{}}),
+                 invalid_assumption_error);
+    EXPECT_FALSE(is_skew(Q));
   }
 }
 

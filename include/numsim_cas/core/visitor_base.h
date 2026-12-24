@@ -142,11 +142,11 @@ protected:
     assert(dynamic_cast<Derived const *>(&rhs) != nullptr);
     auto const &l = static_cast<Derived const &>(*this);
     auto const &r = static_cast<Derived const &>(rhs);
-    if (l < r)
-      return true;
-    if (r < l)
-      return false;
-    return detail::fields_less(l, r);
+    // Fields first, then operands: one pass compares each operand once, so
+    // a nested term costs linear time, not one doubling per level.
+    if (!detail::fields_equal(l, r))
+      return detail::fields_less(l, r);
+    return l < r;
   }
 
   // Folds the declared fields into a hash, after the id and operands.

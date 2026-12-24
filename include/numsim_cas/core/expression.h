@@ -3,9 +3,16 @@
 
 #include "assumptions.h"
 #include "hash_functions.h"
+#include <cstddef>
 #include <cstdlib>
 
 namespace numsim::cas {
+
+namespace detail {
+// Calls to expression's == and < on this thread so far; tests bound the
+// work of one comparison with it.
+[[nodiscard]] std::size_t comparison_count() noexcept;
+} // namespace detail
 
 /**
  * @class expression

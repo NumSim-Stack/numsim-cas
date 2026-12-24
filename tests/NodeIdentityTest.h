@@ -123,6 +123,59 @@ TEST(NodeIdentity, CrossDomainTieIsOrderedByDomain) {
   EXPECT_FALSE(t < s);
 }
 
+// Two equal terms built apart compare in linear work: each node compares
+// its fields and its operands once, so a nested term does not double the
+// work at every level.
+TEST(NodeIdentity, NestedComparisonWorkIsLinearInDepth) {
+  constexpr int depth = 16;
+  constexpr std::size_t budget = 20 * depth;
+  auto x = make_expression<scalar>("x");
+  auto y = make_expression<scalar>("y");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const sin_chain = [&] {
+    auto e = x;
+    for (int i = 0; i < depth; ++i)
+      e = sin(e);
+    return e;
+  };
+  auto const sum_nest = [&] {
+    auto e = x;
+    for (int i = 0; i < depth; ++i)
+      e = y + sin(e);
+    return e;
+  };
+  auto const exp_chain = [&] {
+    auto e = A;
+    for (int i = 0; i < depth; ++i)
+      e = make_expression<tensor_isotropic_function>(e, isotropic_kind::exp);
+    return e;
+  };
+  auto const work = [](auto const &f) {
+    auto const before = detail::comparison_count();
+    f();
+    return detail::comparison_count() - before;
+  };
+  auto const expect_linear = [&](auto const &a, auto const &b) {
+    ASSERT_NE(&a.get(), &b.get());
+    bool lt = true, gt = true;
+    EXPECT_LE(work([&] { lt = a < b; }), budget);
+    EXPECT_LE(work([&] { gt = b < a; }), budget);
+    EXPECT_FALSE(lt);
+    EXPECT_FALSE(gt);
+    EXPECT_TRUE(a == b);
+  };
+  expect_linear(sin_chain(), sin_chain());
+  expect_linear(sum_nest(), sum_nest());
+  expect_linear(exp_chain(), exp_chain());
+
+  // Like-term merge: the sum finds the equal term built apart.
+  auto const base = x + sin_chain();
+  auto const term = sin_chain();
+  auto merged = decltype(base){};
+  EXPECT_LE(work([&] { merged = base + term; }), budget);
+  EXPECT_TRUE(merged == x + 2 * sin_chain());
+}
+
 } // namespace numsim::cas
 
 #endif // NODEIDENTITYTEST_H

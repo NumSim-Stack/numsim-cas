@@ -482,6 +482,9 @@ bool operator<(n_ary_tree<BaseLHS> const &lhs, n_ary_tree<BaseRHS> const &rhs) {
   auto lit = lhs.symbol_map().begin();
   auto rit = rhs.symbol_map().begin();
   for (; lit != lhs.symbol_map().end(); ++lit, ++rit) {
+    // == skips an equal child in linear time; two < on it would recurse twice.
+    if (lit->second == rit->second)
+      continue;
     if (lit->second < rit->second)
       return true;
     if (rit->second < lit->second)

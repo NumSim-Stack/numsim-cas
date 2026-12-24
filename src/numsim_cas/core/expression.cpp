@@ -5,6 +5,12 @@
 
 namespace numsim::cas {
 
+namespace {
+thread_local std::size_t t_comparison_count = 0;
+} // namespace
+
+std::size_t detail::comparison_count() noexcept { return t_comparison_count; }
+
 expression::hash_type expression::value_hash() const {
   if (!m_value_hash) {
     m_value_hash = compute_value_hash();
@@ -20,6 +26,7 @@ expression::hash_type const &expression::hash_value() const {
 }
 
 bool expression::operator==(expression const &rhs) const {
+  ++t_comparison_count;
   if (this == &rhs)
     return true;
 
@@ -45,6 +52,9 @@ bool expression::operator!=(expression const &rhs) const {
 }
 
 bool expression::operator<(expression const &rhs) const {
+  ++t_comparison_count;
+  if (this == &rhs)
+    return false;
   if (hash_value() != rhs.hash_value())
     return hash_value() < rhs.hash_value();
   if (id() != rhs.id())
