@@ -15,9 +15,10 @@ namespace numsim::cas {
 /// first asks whether an operand it depends on is NaN and, if so, returns
 /// what the undefined_policy decides; all evaluation paths share it, so they
 /// agree on undefined points. It also gives the policy's value for a singular
-/// inverse. The node names given to the policy are spelled here only. Holds the
-/// policy by reference: it must outlive the kernel, so a temporary policy is
-/// rejected.
+/// inverse and for a function outside its real domain. The node names given to
+/// the policy are spelled here, or by callers of in_domain() and
+/// outside_domain(). Holds the policy by reference: it must outlive the kernel,
+/// so a temporary policy is rejected.
 template <typename ValueType> class piecewise_kernel {
 public:
   using policy_t = undefined_policy<ValueType>;
@@ -45,6 +46,64 @@ public:
   /// Value of each entry of an inverse whose operand is singular.
   [[nodiscard]] ValueType singular_inverse() const {
     return m_policy->on_singular("inv");
+  }
+
+  /// The real functions with a restricted domain. Outside it, where the
+  /// value is NaN although no operand is, the policy decides.
+  [[nodiscard]] ValueType log(ValueType const &u) const {
+    using std::log;
+    return in_domain("log", log(u), u);
+  }
+  [[nodiscard]] ValueType sqrt(ValueType const &u) const {
+    using std::sqrt;
+    return in_domain("sqrt", sqrt(u), u);
+  }
+  [[nodiscard]] ValueType asin(ValueType const &u) const {
+    using std::asin;
+    return in_domain("asin", asin(u), u);
+  }
+  [[nodiscard]] ValueType acos(ValueType const &u) const {
+    using std::acos;
+    return in_domain("acos", acos(u), u);
+  }
+  [[nodiscard]] ValueType acosh(ValueType const &u) const {
+    using std::acosh;
+    return in_domain("acosh", acosh(u), u);
+  }
+  /// The poles at ±1 are ±inf, not outside the domain.
+  [[nodiscard]] ValueType atanh(ValueType const &u) const {
+    using std::atanh;
+    return in_domain("atanh", atanh(u), u);
+  }
+  /// A negative base with a non-integer exponent.
+  [[nodiscard]] ValueType pow(ValueType const &a, ValueType const &b) const {
+    using std::pow;
+    return in_domain("pow", pow(a, b), a, b);
+  }
+
+  /// The policy's value of the function named `node` at an operand outside its
+  /// real domain.
+  [[nodiscard]] ValueType outside_domain(std::string_view node) const {
+    return m_policy->on_domain_error(node);
+  }
+
+  /// `value` of the function named `node` at `operands`, or the policy's
+  /// value if it is NaN although no operand is: the operands are outside the
+  /// domain. A NaN operand propagates. Other functions with a restricted
+  /// domain call this (or outside_domain() where the check differs).
+  template <typename... Operands>
+  [[nodiscard]] ValueType in_domain(std::string_view node,
+                                    ValueType const &value,
+                                    Operands const &...operands) const {
+    return is_domain_error(value, operands...) ? outside_domain(node) : value;
+  }
+
+  /// True where `value` is NaN although no operand is: the operands are
+  /// outside the domain of the function that gave it.
+  template <typename... Operands>
+  [[nodiscard]] static bool is_domain_error(ValueType const &value,
+                                            Operands const &...operands) {
+    return unordered(value) && !(unordered(operands) || ...);
   }
 
   /// Indicators of the six comparisons: 1 if the relation holds, 0 if not.
