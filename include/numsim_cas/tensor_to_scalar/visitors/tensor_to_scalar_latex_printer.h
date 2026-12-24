@@ -203,6 +203,12 @@ public:
     print_unary("\\operatorname{arsinh}", visitable);
   }
 
+  void operator()(tensor_to_scalar_hypot1 const &visitable) override {
+    m_out << "\\operatorname{hypot}\\left(";
+    apply(visitable.expr());
+    m_out << ", 1\\right)";
+  }
+
   void operator()(tensor_to_scalar_add const &visitable) override {
     constexpr auto precedence{Precedence::Addition};
     const auto parent_precedence{m_parent_precedence};

@@ -174,6 +174,11 @@ void scalar_printer<Stream>::operator()(scalar_asinh const &visitable) {
   print_unary("asinh", visitable);
 }
 
+template <typename Stream>
+void scalar_printer<Stream>::operator()(scalar_hypot1 const &visitable) {
+  print_unary("hypot1", visitable);
+}
+
 template<typename Stream>
   void scalar_printer<Stream>::operator()(scalar_sign const &visitable/*,
                    [[maybe_unused]] Precedence parent_precedence*/) {

@@ -266,6 +266,7 @@ public:
   void operator()(scalar_cosh const &visitable) override;
   void operator()(scalar_tanh const &visitable) override;
   void operator()(scalar_asinh const &visitable) override;
+  void operator()(scalar_hypot1 const &visitable) override;
 
   /**
    * @brief Derivative of \f$|u|\f$ (symbolic form).

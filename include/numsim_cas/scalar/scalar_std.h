@@ -23,6 +23,7 @@
 #include <numsim_cas/scalar/scalar_ge.h>
 #include <numsim_cas/scalar/scalar_globals.h>
 #include <numsim_cas/scalar/scalar_gt.h>
+#include <numsim_cas/scalar/scalar_hypot1.h>
 #include <numsim_cas/scalar/scalar_if_then_else.h>
 #include <numsim_cas/scalar/scalar_io.h>
 #include <numsim_cas/scalar/scalar_le.h>
@@ -487,6 +488,12 @@ template <scalar_expr_holder E> [[nodiscard]] auto tanh(E const &e) {
 // A node, not log(x + sqrt(x^2 + 1)): that sum cancels for x < 0.
 template <scalar_expr_holder E> [[nodiscard]] auto asinh(E &&e) {
   return scalar_rules::make_function<detail::fn_asinh>(std::forward<E>(e));
+}
+
+// sqrt(x^2 + 1) as a node evaluated by std::hypot(x, 1): x^2 overflows for
+// |x| > sqrt(DBL_MAX).
+template <scalar_expr_holder E> [[nodiscard]] auto hypot1(E &&e) {
+  return scalar_rules::make_function<detail::fn_hypot1>(std::forward<E>(e));
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto acosh(E const &e) {

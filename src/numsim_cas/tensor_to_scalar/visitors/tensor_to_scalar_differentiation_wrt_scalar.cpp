@@ -198,18 +198,26 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
   m_result = std::move(dg) * inv_2sqrt;
 }
 
-// asinh(g): d(asinh(g))/ds = dg/ds / sqrt(g^2 + 1); the factor is 0 above
-// sqrt(DBL_MAX), where g^2 overflows.
+// asinh(g): d(asinh(g))/ds = dg/ds / hypot1(g), hypot1(g) = sqrt(g^2 + 1).
 void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     tensor_to_scalar_asinh const &visitable) {
   auto dg = diff(visitable.expr(), m_arg);
   if (!dg.is_valid() || is_same<tensor_to_scalar_zero>(dg)) {
     return;
   }
-  auto root =
-      sqrt(pow(visitable.expr(), 2) + make_expression<tensor_to_scalar_one>());
-  m_result =
-      std::move(dg) * pow(std::move(root), -wrap_scalar(get_scalar_one()));
+  m_result = std::move(dg) *
+             pow(hypot1(visitable.expr()), -wrap_scalar(get_scalar_one()));
+}
+
+// hypot1(g): d(hypot1(g))/ds = g/hypot1(g) * dg/ds
+void tensor_to_scalar_differentiation_wrt_scalar::operator()(
+    tensor_to_scalar_hypot1 const &visitable) {
+  auto dg = diff(visitable.expr(), m_arg);
+  if (!dg.is_valid() || is_same<tensor_to_scalar_zero>(dg)) {
+    return;
+  }
+  m_result = std::move(dg) *
+             (visitable.expr() * pow(m_expr, -wrap_scalar(get_scalar_one())));
 }
 
 // trace(A): d(trace(A))/ds = trace(dA/ds)

@@ -80,6 +80,10 @@ public:
     m_result = asinh(apply(v.expr()));
   }
 
+  void operator()(tensor_to_scalar_hypot1 const &v) override {
+    m_result = hypot1(apply(v.expr()));
+  }
+
   // Unary scalar -> t2s (cross-domain!)
   void operator()(tensor_to_scalar_scalar_wrapper const &v) override {
     m_result = domain_traits<tensor_to_scalar_expression>::from_scalar(

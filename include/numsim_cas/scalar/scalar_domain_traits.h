@@ -31,6 +31,7 @@ template <> struct domain_traits<scalar_expression> {
   using acos_type = scalar_acos;
   using atan_type = scalar_atan;
   using asinh_type = scalar_asinh;
+  using hypot1_type = scalar_hypot1;
   using abs_type = scalar_abs;
   using sign_type = scalar_sign;
   using function_domains = scalar_function_domains;

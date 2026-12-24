@@ -436,6 +436,16 @@ void scalar_assumption_propagator::operator()(scalar_asinh const &v) {
   m_result = odd_increasing(apply(v.expr()));
 }
 
+// hypot1(x) = sqrt(x^2 + 1) >= 1, as cosh.
+void scalar_assumption_propagator::operator()(scalar_hypot1 const &v) {
+  apply(v.expr());
+  m_result = {};
+  m_result.insert(positive{});
+  m_result.insert(nonnegative{});
+  m_result.insert(nonzero{});
+  m_result.insert(real_tag{});
+}
+
 void scalar_assumption_propagator::operator()(
     [[maybe_unused]] scalar_cosh const &v) {
   apply(v.expr());
@@ -868,6 +878,14 @@ public:
   }
 
   void operator()([[maybe_unused]] scalar_cosh const &) override {
+    m_result = {};
+    m_result.insert(positive{});
+    m_result.insert(nonnegative{});
+    m_result.insert(nonzero{});
+    m_result.insert(real_tag{});
+  }
+
+  void operator()([[maybe_unused]] scalar_hypot1 const &) override {
     m_result = {};
     m_result.insert(positive{});
     m_result.insert(nonnegative{});

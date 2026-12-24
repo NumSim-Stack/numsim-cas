@@ -169,6 +169,10 @@ public:
     m_result = std::asinh(apply(visitable.expr()));
   }
 
+  void operator()(scalar_hypot1 const &visitable) override {
+    m_result = std::hypot(apply(visitable.expr()), ValueType{1});
+  }
+
   void operator()(scalar_sign const &visitable) override {
     m_result = m_kernel.sign(apply(visitable.expr()));
   }

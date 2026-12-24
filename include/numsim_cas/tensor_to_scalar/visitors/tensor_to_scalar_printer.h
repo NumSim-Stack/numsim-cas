@@ -153,6 +153,10 @@ public:
     print_unary("asinh", visitable);
   }
 
+  void operator()(tensor_to_scalar_hypot1 const &visitable) override {
+    print_unary("hypot1", visitable);
+  }
+
   void operator()(tensor_to_scalar_add const &visitable) override {
     constexpr auto precedence{Precedence::Addition};
     const auto parent_precedence{m_parent_precedence};
