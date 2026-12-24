@@ -69,7 +69,11 @@ inline void insert_signed(typename Traits::add_type &add,
 template <typename Traits>
 void join_numbers(typename Traits::add_type &add, scalar_number const &delta) {
   using holder = typename Traits::expr_holder_t;
-  std::vector<holder> numbers{Traits::make_constant(delta)};
+  // Reserved up front: GCC 14 reports a false -Warray-bounds when this grows
+  // from a one-element initializer list.
+  std::vector<holder> numbers;
+  numbers.reserve(add.symbol_map().size() + 2);
+  numbers.push_back(Traits::make_constant(delta));
   if (add.coeff().is_valid())
     numbers.push_back(add.coeff());
   for (auto const &t : add.symbol_map() | std::views::values)
