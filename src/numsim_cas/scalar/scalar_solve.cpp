@@ -278,27 +278,25 @@ discriminant_from_doubles(double a, double b, double c,
   return double_discriminant{1, std::ldexp(std::sqrt(disc), -k)};
 }
 
-// A numeric discriminant: an exact one is decided exactly, an inexact one
-// from the numeric coefficients in doubles, which also give its root.
+// A discriminant with numeric coefficients: decided exactly when it folds to
+// an exact number, else in doubles, which also give its root. A fold that
+// overflows or leaves the exact numbers is kept unfolded, so `disc` may be.
 struct numeric_discriminant {
   int sign;
   std::optional<double> root;
 };
 
 std::optional<numeric_discriminant>
-decide_discriminant(scalar_number const &disc,
-                    std::optional<scalar_number> const &a,
-                    std::optional<scalar_number> const &b,
-                    std::optional<scalar_number> const &c) {
+decide_discriminant(std::optional<scalar_number> const &disc,
+                    scalar_number const &a, scalar_number const &b,
+                    scalar_number const &c) {
   scalar_number const zero{std::int64_t{0}};
-  if (is_exact(disc))
+  if (disc && is_exact(*disc))
     return numeric_discriminant{
-        numeric_less(zero, disc) - numeric_less(disc, zero), std::nullopt};
-  if (!a || !b || !c)
-    return std::nullopt;
-  auto const [da, ea] = to_double_exact(*a);
-  auto const [db, eb] = to_double_exact(*b);
-  auto const [dc, ec] = to_double_exact(*c);
+        numeric_less(zero, *disc) - numeric_less(*disc, zero), std::nullopt};
+  auto const [da, ea] = to_double_exact(a);
+  auto const [db, eb] = to_double_exact(b);
+  auto const [dc, ec] = to_double_exact(c);
   auto const decided = discriminant_from_doubles(da, db, dc, ea && eb && ec);
   if (!decided)
     return std::nullopt;
@@ -354,11 +352,16 @@ scalar_result_t solve_quadratic(scalar_holder_t const &a,
   }
 
   auto const disc = b * b - make_scalar_constant(4) * a * c;
+  auto const double_root = [&]() -> scalar_result_t {
+    scalar_branch_t branch{-b / (two * a), {}};
+    need_nonzero(branch.conditions, a);
+    return solve_roots<scalar_expression>{{std::move(branch)}};
+  };
   bool disc_nonnegative = false;
   auto sqrt_disc = sqrt(disc);
-  if (auto const value = numeric(disc)) {
-    auto const decided =
-        decide_discriminant(*value, numeric(a), numeric(b), numeric(c));
+  auto const na = numeric(a), nb = numeric(b), nc = numeric(c);
+  if (na && nb && nc) {
+    auto const decided = decide_discriminant(numeric(disc), *na, *nb, *nc);
     if (!decided)
       return unsupported("the sign of the discriminant " + to_string(disc) +
                          " is not decided by floating-point arithmetic");
@@ -367,9 +370,18 @@ scalar_result_t solve_quadratic(scalar_holder_t const &a,
     if (decided->root)
       sqrt_disc = make_scalar_constant(*decided->root);
     if (decided->sign == 0) {
-      scalar_branch_t branch{-b / (two * a), {}};
-      need_nonzero(branch.conditions, a);
-      return solve_roots<scalar_expression>{{std::move(branch)}};
+      return double_root();
+    }
+    disc_nonnegative = true;
+  } else if (auto const value = numeric(disc); value && !is_exact(*value)) {
+    return unsupported("the discriminant " + to_string(disc) +
+                       " is a rounded number");
+  } else if (value) {
+    scalar_number const zero{std::int64_t{0}};
+    if (numeric_less(*value, zero))
+      return no_roots();
+    if (*value == zero) {
+      return double_root();
     }
     disc_nonnegative = true;
   } else if (is_negative(disc)) {
