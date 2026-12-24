@@ -261,13 +261,22 @@ std::vector<std::string> projectors(std::string const &text) {
   return matches(text, projector);
 }
 
+// Whether a print holds both projectors of a pair that sums to the whole.
+std::pair<bool, bool> projector_pairs(std::string const &text) {
+  auto const found = projectors(text);
+  auto const holds = [&](char const *name) {
+    return std::ranges::find(found, name) != found.end();
+  };
+  return {holds("sym(") && holds("skew("), holds("vol(") && holds("dev(")};
+}
+
 // A sum collects with a scaled or projected copy of itself in one order only
 // (#709).
 bool sum_and_copy_apart(failure const &f) {
   static const std::regex sum{R"(\*\([AB][+-][AB]\))"};
   auto const forms = two_forms::of(f);
   return forms && !reordered_only(f) &&
-         (differ_in(f, projectors) ||
+         (differ_in(f, projector_pairs) ||
           (!matches(forms->first, sum).empty() &&
            matches(forms->first, sum) == matches(forms->second, sum)));
 }
@@ -278,10 +287,43 @@ bool sign_factors(failure const &f) {
   return differ_in(f, [](auto const &t) { return matches(t, sign).size(); });
 }
 
+// A power and its base stand next to each other in one order on one side and
+// in the other order on the other.
+bool power_and_base_swapped(two_forms const &forms) {
+  auto const &[first, second] = forms;
+  auto const swapped = [&](std::string const &a, std::string const &b) {
+    auto const ab = a + "*" + b, ba = b + "*" + a;
+    return (has(first, ab.c_str()) && has(second, ba.c_str())) ||
+           (has(first, ba.c_str()) && has(second, ab.c_str()));
+  };
+  for (auto at = first.find("pow("); at != std::string::npos;
+       at = first.find("pow(", at + 1)) {
+    std::size_t depth = 1, comma = 0, i = at + 4;
+    for (; i < first.size() && depth > 0; ++i) {
+      if (first[i] == '(')
+        ++depth;
+      else if (first[i] == ')')
+        --depth;
+      else if (first[i] == ',' && depth == 1)
+        comma = i;
+    }
+    if (depth != 0 || comma == 0)
+      continue;
+    auto const power = first.substr(at, i - at);
+    auto const base = first.substr(at + 4, comma - at - 4);
+    for (auto const &factor : {base, "(" + base + ")"})
+      if (swapped(power, factor) ||
+          swapped("inv(" + power + ")", "inv(" + factor + ")"))
+        return true;
+  }
+  return false;
+}
+
 // Powers of one base that stay apart, or stand in another factor order.
 bool powers_of_one_base(failure const &f) {
   static const std::regex apart{R"(pow\((\w+),[^()]*\)\*pow\(\1,)"};
-  return (reordered_only(f) && has(f.detail, "pow(")) ||
+  auto const forms = two_forms::of(f);
+  return (forms && reordered_only(f) && power_and_base_swapped(*forms)) ||
          differ_in(f, [](auto const &t) { return matches(t, apart); });
 }
 
@@ -301,14 +343,24 @@ bool zero_base_or_divisor(failure const &f) {
   return has(f.detail, "pow(0,") || has(f.detail, "/0") || has(f.detail, "(0*");
 }
 
+// The prints differ only in "3.0" against "3": the number kind (#663).
+bool only_number_kind(failure const &f) {
+  static const std::regex fraction{R"((\d)\.0(?!\d))"};
+  auto const forms = two_forms::of(f);
+  return forms && number_kind(f) &&
+         std::regex_replace(forms->first, fraction, "$1") ==
+             std::regex_replace(forms->second, fraction, "$1");
+}
+
 // A zero kept next to a power that is not real, whose numbers then stay in
 // more than one form (#741).
 bool kept_zero(failure const &f) {
   // A zero leaf in the recipe, or one that folded out of it and is printed.
   static const std::regex leaf{R"([(, ]0(\.0)?[,)])"};
-  static const std::regex printed{R"(0\*|0/|/0|0\{|pow\(0,)"};
+  static const std::regex printed{
+      R"((^|[^\d.])0(\.0)?[*/]|/0(\.0)?([^\d.]|$)|(^|[^\d.])0\{|pow\(0,)"};
   static const std::regex not_real{R"(pow\(-\d[\d./]*,(pow\(|-?\d*[./]\d+))"};
-  return std::regex_search(f.detail, not_real) &&
+  return !only_number_kind(f) && std::regex_search(f.detail, not_real) &&
          (std::regex_search(f.detail, printed) ||
           std::regex_search(f.recipe.to_string(), leaf));
 }
@@ -335,9 +387,9 @@ struct form_budgets {
 // Measured counts on the fixed seed.
 std::array<form_budgets, 3> form_table() {
   return {{{.domain = sorts::scalar,
-            .grouping = {.number_kind = 27,
+            .grouping = {.number_kind = 28,
                          .negated_sum = 2,
-                         .kept_zero = 8,
+                         .kept_zero = 7,
                          .sign_factors = 0},
             .print = {.nested_power = 50,
                       .zero_base = 127,
@@ -413,7 +465,7 @@ void add_round_trip_gaps(budget_table &t, std::string const &domain,
   allow("#661", zero_base_or_divisor, n.zero_base);
   allow("#701", negated_sum, n.negated_sum);
   allow("#741", kept_zero, n.kept_zero);
-  allow("#554, same print", same_print_with_a_double, n.same_print);
+  allow("#754", same_print_with_a_double, n.same_print);
   allow("#554", any, n.rest);
 }
 
