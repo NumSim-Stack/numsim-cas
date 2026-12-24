@@ -1,10 +1,12 @@
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_limit_visitor.h>
 
 #include <numsim_cas/core/contains_expression.h>
+#include <numsim_cas/core/limit_sign.h>
 #include <numsim_cas/core/simplifier/rule_facts.h>
 #include <numsim_cas/scalar/scalar_assume.h>
 #include <numsim_cas/scalar/visitors/scalar_limit_visitor.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_domain_traits.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_positivity_propagation.h>
 #include <ranges>
 
 namespace numsim::cas {
@@ -23,45 +25,7 @@ limit_result constant_sign(tensor_to_scalar_expression const &e) {
   return {dir::unknown};
 }
 
-// Integer value of a constant t2s expression, if it is one.
-std::optional<std::int64_t>
-int_constant(expression_holder<tensor_to_scalar_expression> const &e) {
-  auto value = domain_traits<tensor_to_scalar_expression>::try_numeric(e);
-  if (!value)
-    return std::nullopt;
-  if (auto const *i = std::get_if<std::int64_t>(&value->raw()))
-    return *i;
-  if (auto const *r = std::get_if<rational_t>(&value->raw())) {
-    if (r->den == 1)
-      return r->num;
-  }
-  if (auto const *d = std::get_if<double>(&value->raw())) {
-    if (*d >= -9.2e18 && *d <= 9.2e18 &&
-        *d == static_cast<double>(static_cast<std::int64_t>(*d)))
-      return static_cast<std::int64_t>(*d);
-  }
-  return std::nullopt;
-}
-
-// Nonnegative by construction, so a limit of zero is approached from above.
-bool is_structurally_nonnegative(
-    expression_holder<tensor_to_scalar_expression> const &e) {
-  if (is_same<tensor_to_scalar_exp>(e))
-    return true;
-  if (is_same<tensor_to_scalar_pow>(e)) {
-    auto exponent = int_constant(e.get<tensor_to_scalar_pow>().expr_rhs());
-    return exponent && *exponent % 2 == 0;
-  }
-  return false;
-}
-
-// A positive value, by the domain's sign facts or as a finite number; a
-// wrapped scalar's facts count.
-bool is_provably_positive(
-    expression_holder<tensor_to_scalar_expression> const &e) {
-  return detail::fact_holds<detail::fact_positive,
-                            domain_traits<tensor_to_scalar_expression>>(e);
-}
+using traits = domain_traits<tensor_to_scalar_expression>;
 
 } // namespace
 
@@ -122,36 +86,55 @@ bool tensor_to_scalar_limit_visitor::depends_on_limit_var(
   return depends_on_tensor(expr, m_tensor_var);
 }
 
-bool tensor_to_scalar_limit_visitor::zero_from_above(
-    t2s_holder_t const &expr) const {
-  if (m_mode == dependency_mode::exact_match && expr == m_limit_var_t2s)
-    return m_target.target == limit_target::point::zero_plus;
-  // sqrt is nonnegative exactly where it is defined, so it reaches zero from
-  // above only if its operand does
-  if (is_same<tensor_to_scalar_sqrt>(expr))
-    return zero_from_above(expr.get<tensor_to_scalar_sqrt>().expr());
-  if (is_same<tensor_to_scalar_mul>(expr))
-    return product_from_above(expr);
-  return is_provably_positive(expr) || is_structurally_nonnegative(expr);
+// The limit variable and the t2s sign tags, for the generic sign queries.
+struct tensor_to_scalar_limit_visitor::limit_context {
+  tensor_to_scalar_limit_visitor &v;
+
+  bool is_limit_var(t2s_holder_t const &e) const {
+    return v.m_mode == dependency_mode::exact_match && e == v.m_limit_var_t2s;
+  }
+  int limit_var_sign() const { return limit_sign::target_side(v.m_target); }
+  bool target_is_zero() const {
+    return v.m_mode == dependency_mode::exact_match &&
+           limit_sign::target_is_zero(v.m_target);
+  }
+  bool depends(t2s_holder_t const &e) const {
+    if (v.m_mode == dependency_mode::exact_match)
+      return detail::contains_t2s_expression(e, v.m_limit_var_t2s);
+    return depends_on_tensor(e, v.m_tensor_var);
+  }
+  static int fact_sign(t2s_holder_t const &e) {
+    if (auto const value = traits::try_numeric(e)) {
+      if (!detail::is_finite(*value))
+        return 0;
+      if (detail::fact_nonnegative::admits(*value))
+        return 1;
+      return detail::fact_negative::admits(*value) ? -1 : 0;
+    }
+    auto const tags = positivity::read(e);
+    if (tags.contains(positive{}) || tags.contains(nonnegative{}))
+      return 1;
+    if (tags.contains(negative{}) || tags.contains(nonpositive{}))
+      return -1;
+    return 0;
+  }
+  static bool nonnegative_by_construction(t2s_holder_t const &e) {
+    return is_same<tensor_norm>(e);
+  }
+  bool finite_nonzero(t2s_holder_t const &e) const {
+    auto const d = v.apply(e).dir;
+    return d == dir::finite_positive || d == dir::finite_negative;
+  }
+};
+
+int tensor_to_scalar_limit_visitor::sign_near_target(t2s_holder_t const &expr) {
+  return limit_sign::near_target<traits>(expr, limit_context{*this});
 }
 
-// A product stays positive near the limit when every factor does.
-bool tensor_to_scalar_limit_visitor::product_from_above(
-    t2s_holder_t const &expr) const {
-  auto const &mul = expr.get<tensor_to_scalar_mul>();
-  auto factor_stays_positive = [this](t2s_holder_t const &factor) {
-    // the limit variable's side is the target's, whatever it is assumed to be
-    if (m_mode == dependency_mode::exact_match && factor == m_limit_var_t2s)
-      return m_target.target == limit_target::point::zero_plus;
-    return is_provably_positive(factor) || zero_from_above(factor);
-  };
-  if (mul.coeff().is_valid() && !factor_stays_positive(mul.coeff()))
-    return false;
-  for (auto const &child : mul.symbol_map() | std::views::values) {
-    if (!factor_stays_positive(child))
-      return false;
-  }
-  return true;
+bool tensor_to_scalar_limit_visitor::vanishes_like_power(
+    t2s_holder_t const &expr) {
+  limit_context ctx{*this};
+  return limit_sign::vanishes_like_power<traits>(expr, ctx);
 }
 
 // ─── T2S functions ────────────────────────────────────────────────
@@ -273,19 +256,16 @@ void tensor_to_scalar_limit_visitor::operator()(
 }
 
 void tensor_to_scalar_limit_visitor::operator()(tensor_to_scalar_pow const &v) {
-  // An even integer exponent makes the power nonnegative from either side.
-  auto exponent = int_constant(v.expr_rhs());
-  const bool base_from_above = zero_from_above(v.expr_lhs());
-  const bool from_above = base_from_above || (exponent && *exponent % 2 == 0);
-  auto base = apply(v.expr_lhs());
-  m_result = apply_pow(base, apply(v.expr_rhs()), from_above);
-  // a non-integer power of a base that may reach zero from below is NaN
-  if (base.dir == dir::zero && !base_from_above && !exponent)
-    m_result = {dir::unknown};
+  auto const base = apply(v.expr_lhs());
+  auto const exponent = apply(v.expr_rhs());
+  m_result = apply_real_pow(base, exponent, sign_near_target(v.expr_lhs()),
+                            limit_sign::int_exponent<traits>(v.expr_rhs()));
 }
 
 void tensor_to_scalar_limit_visitor::operator()(tensor_to_scalar_log const &v) {
-  m_result = apply_log(apply(v.expr()), zero_from_above(v.expr()));
+  auto const arg = apply(v.expr());
+  bool const from_above = sign_near_target(v.expr()) > 0;
+  m_result = apply_log(arg, from_above, vanishes_like_power(v.expr()));
 }
 
 void tensor_to_scalar_limit_visitor::operator()(tensor_to_scalar_exp const &v) {
@@ -294,7 +274,8 @@ void tensor_to_scalar_limit_visitor::operator()(tensor_to_scalar_exp const &v) {
 
 void tensor_to_scalar_limit_visitor::operator()(
     tensor_to_scalar_sqrt const &v) {
-  m_result = apply_sqrt(apply(v.expr()), zero_from_above(v.expr()));
+  auto const arg = apply(v.expr());
+  m_result = apply_sqrt(arg, sign_near_target(v.expr()) > 0);
 }
 
 void tensor_to_scalar_limit_visitor::operator()(

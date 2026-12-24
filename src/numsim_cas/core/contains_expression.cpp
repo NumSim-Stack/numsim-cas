@@ -283,6 +283,8 @@ private:
 
 // ─── T2S depends_on_tensor visitor ────────────────────────────────
 
+// Finds the tensor variable below a t2s expression, or, given a t2s needle,
+// that sub-expression itself.
 class t2s_depends_on_tensor_visitor final
     : public tensor_to_scalar_visitor_const_t {
 public:
@@ -293,9 +295,14 @@ public:
                                 absent_set &absent)
       : m_tensor_var(tensor_var), m_absent(absent) {}
 
+  t2s_depends_on_tensor_visitor(t2s_holder_t const &needle, absent_set &absent)
+      : m_t2s_needle(needle), m_absent(absent) {}
+
   bool apply(t2s_holder_t const &expr) {
     if (!expr.is_valid())
       return false;
+    if (m_t2s_needle.is_valid() && expr == m_t2s_needle)
+      return true;
     if (m_absent.known(expr.data().get()))
       return false;
     m_found = false;
@@ -388,7 +395,7 @@ public:
 
 private:
   void check_tensor(tensor_holder_t const &expr) {
-    if (m_found)
+    if (m_found || !m_tensor_var.is_valid())
       return;
     tensor_contains_visitor v(m_tensor_var, m_absent);
     m_found = v.apply(expr);
@@ -401,6 +408,7 @@ private:
   }
 
   tensor_holder_t m_tensor_var;
+  t2s_holder_t m_t2s_needle;
   absent_set &m_absent;
   bool m_found = false;
 };
@@ -440,6 +448,15 @@ bool contains_expression(expression_holder<tensor_expression> const &haystack,
   require_valid("contains_expression", haystack, needle);
   absent_set absent;
   tensor_contains_visitor v(needle, absent);
+  return v.apply(haystack);
+}
+
+bool detail::contains_t2s_expression(
+    expression_holder<tensor_to_scalar_expression> const &haystack,
+    expression_holder<tensor_to_scalar_expression> const &needle) {
+  require_valid("contains_expression", haystack, needle);
+  absent_set absent;
+  t2s_depends_on_tensor_visitor v(needle, absent);
   return v.apply(haystack);
 }
 

@@ -60,8 +60,10 @@ public:
 
 private:
   bool depends_on_limit_var(t2s_holder_t const &expr) const;
-  bool zero_from_above(t2s_holder_t const &expr) const;
-  bool product_from_above(t2s_holder_t const &expr) const;
+  struct limit_context;
+  // +1 where expr stays >= 0 on the approach to the target, -1 where <= 0
+  int sign_near_target(t2s_holder_t const &expr);
+  bool vanishes_like_power(t2s_holder_t const &expr);
 
   dependency_mode m_mode;
   t2s_holder_t m_limit_var_t2s;

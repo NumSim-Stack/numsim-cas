@@ -84,6 +84,21 @@ growth_rate faster_growth(growth_rate a, growth_rate b) {
   return compare_growth(a, b) >= 0 ? a : b;
 }
 
+// exp of a power grows exponentially; any other rate of the argument leaves
+// the growth unknown.
+growth_rate exp_rate(growth_rate arg) {
+  if (arg.rate == gtype::polynomial && arg.exponent > 0)
+    return {gtype::exponential, 1.0};
+  return {gtype::unknown, 0.0};
+}
+
+// log, asinh and acosh of a power grow logarithmically.
+growth_rate log_rate(growth_rate arg) {
+  if (arg.rate == gtype::polynomial && arg.exponent > 0)
+    return {gtype::logarithmic, 1.0};
+  return {gtype::unknown, 0.0};
+}
+
 } // namespace
 
 limit_result limit_algebra::combine_add(limit_result a, limit_result b) {
@@ -185,19 +200,21 @@ limit_result limit_algebra::apply_neg(limit_result a) {
   return {flip_sign(a.dir), a.rate};
 }
 
-limit_result limit_algebra::apply_log(limit_result a, bool zero_from_above) {
+limit_result limit_algebra::apply_log(limit_result a, bool zero_from_above,
+                                      bool vanishes_like_power) {
   if (a.dir == dir::indeterminate || a.dir == dir::unknown)
     return a;
 
   switch (a.dir) {
   case dir::zero:
-    // log(0+) = -inf (logarithmic); log is undefined when approached from below
+    // log(0+) = -inf; log is undefined when approached from below
     if (!zero_from_above)
       return {dir::unknown};
+    if (!vanishes_like_power)
+      return {dir::neg_infinity, {gtype::unknown, 0.0}};
     return {dir::neg_infinity, {gtype::logarithmic, 1.0}};
   case dir::pos_infinity:
-    // log(+inf) = +inf (logarithmic -- slower than any polynomial)
-    return {dir::pos_infinity, {gtype::logarithmic, 1.0}};
+    return {dir::pos_infinity, log_rate(a.rate)};
   default:
     // log(c) has no provable sign for finite positive c (negative below 1,
     // zero at 1); for a negative value or -inf it is undefined in the reals
@@ -269,6 +286,18 @@ limit_result limit_algebra::apply_pow(limit_result base, limit_result exponent,
 
   // inf^inf etc: complex
   return {dir::unknown};
+}
+
+limit_result
+limit_algebra::apply_real_pow(limit_result base, limit_result exponent,
+                              int base_sign,
+                              std::optional<std::int64_t> int_exponent) {
+  // an even integer power is nonnegative from either side
+  bool const even = int_exponent && *int_exponent % 2 == 0;
+  // a non-integer power of a base that may reach zero from below is NaN
+  if (base.dir == dir::zero && base_sign <= 0 && !int_exponent)
+    return {dir::unknown};
+  return apply_pow(base, exponent, base_sign > 0 || even);
 }
 
 limit_result limit_algebra::apply_sqrt(limit_result a, bool zero_from_above) {
@@ -355,11 +384,43 @@ limit_result limit_algebra::apply_exp(limit_result a) {
     // exp(finite) = finite positive
     return {dir::finite_positive};
   case dir::pos_infinity:
-    // exp(+inf) = +inf (exponential)
-    return {dir::pos_infinity, {gtype::exponential, 1.0}};
+    return {dir::pos_infinity, exp_rate(a.rate)};
   case dir::neg_infinity:
     // exp(-inf) = 0
     return {dir::zero};
+  default:
+    return {dir::unknown};
+  }
+}
+
+// sinh keeps the direction of its argument and grows like exp at ±inf.
+limit_result limit_algebra::apply_sinh(limit_result a) {
+  switch (a.dir) {
+  case dir::indeterminate:
+  case dir::zero:
+  case dir::finite_positive:
+  case dir::finite_negative:
+    return {a.dir};
+  case dir::pos_infinity:
+  case dir::neg_infinity:
+    return {a.dir, exp_rate(a.rate)};
+  default:
+    return {dir::unknown};
+  }
+}
+
+// cosh >= 1 is even and grows like exp at ±inf.
+limit_result limit_algebra::apply_cosh(limit_result a) {
+  switch (a.dir) {
+  case dir::indeterminate:
+    return a;
+  case dir::zero:
+  case dir::finite_positive:
+  case dir::finite_negative:
+    return {dir::finite_positive};
+  case dir::pos_infinity:
+  case dir::neg_infinity:
+    return {dir::pos_infinity, exp_rate(a.rate)};
   default:
     return {dir::unknown};
   }
@@ -374,7 +435,7 @@ limit_result limit_algebra::apply_asinh(limit_result a) {
     return {a.dir};
   case dir::pos_infinity:
   case dir::neg_infinity:
-    return {a.dir, {gtype::logarithmic, 1.0}};
+    return {a.dir, log_rate(a.rate)};
   default:
     return a;
   }
@@ -386,7 +447,7 @@ limit_result limit_algebra::apply_acosh(limit_result a) {
   if (a.dir == dir::indeterminate)
     return a;
   if (a.dir == dir::pos_infinity)
-    return {dir::pos_infinity, {gtype::logarithmic, 1.0}};
+    return {dir::pos_infinity, log_rate(a.rate)};
   return {dir::unknown};
 }
 
