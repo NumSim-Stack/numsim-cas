@@ -360,7 +360,7 @@ TEST(TensorSignedSum, NegatedSumHasOneForm) {
   EXPECT_EQ(-(-A - B), A + B);
   EXPECT_EQ(c(-1) * (A - B), B - A);
   EXPECT_EQ(-(A + B), -A - B);
-  EXPECT_TRUE(is_same<tensor_negative>(-(A + B)));
+  EXPECT_TRUE(is_same<tensor_add>(-(A + B)));
   EXPECT_EQ((A - B) - c(2) * A, -(A + B));
 }
 

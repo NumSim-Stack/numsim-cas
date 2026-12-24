@@ -5,6 +5,7 @@
 #include <numsim_cas/core/simplifier/rule_facts.h>
 #include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <numsim_cas/core/simplifier/simplifier_pow.h>
+#include <numsim_cas/functions.h>
 
 #include <cstdint>
 #include <limits>
@@ -122,7 +123,8 @@ template <typename Inner> struct inverse_of {
                                                 function_node<Traits, Inner>>>;
 };
 
-// f(-x) = sign·f(x) for a function the table gives a parity.
+// f(-x) = sign·f(x) for a function the table gives a parity; a sum gives
+// its sign by unsigned_operand, so f(S) and f(-S) have one form.
 template <typename Fn> struct parity {
   static constexpr int sign = function_properties<Fn>::parity::sign;
   static constexpr std::string_view name =
@@ -131,10 +133,10 @@ template <typename Fn> struct parity {
     using facts = needs<>;
     using holder = typename Traits::expr_holder_t;
     static std::optional<rule_match<holder>> match(holder const &e) {
-      auto const *negated = as<typename Traits::negative_type>(e);
-      if (!negated)
+      auto const arg = unsigned_operand<Traits>(e);
+      if (!arg)
         return std::nullopt;
-      auto r = Fn::call(negated->expr());
+      auto r = Fn::call(*arg);
       return folds_to(sign < 0 ? -std::move(r) : std::move(r));
     }
   };

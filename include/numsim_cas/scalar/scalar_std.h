@@ -6,6 +6,7 @@
 #include <type_traits>
 
 #include <numsim_cas/basic_functions.h>
+#include <numsim_cas/functions.h>
 #include <numsim_cas/scalar/scalar_abs.h>
 #include <numsim_cas/scalar/scalar_acos.h>
 #include <numsim_cas/scalar/scalar_acosh.h>
@@ -19,6 +20,7 @@
 #include <numsim_cas/scalar/scalar_constant_recognition.h>
 #include <numsim_cas/scalar/scalar_cos.h>
 #include <numsim_cas/scalar/scalar_cosh.h>
+#include <numsim_cas/scalar/scalar_domain_traits.h>
 #include <numsim_cas/scalar/scalar_eq.h>
 #include <numsim_cas/scalar/scalar_exp.h>
 #include <numsim_cas/scalar/scalar_expression.h>
