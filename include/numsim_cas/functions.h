@@ -87,7 +87,8 @@ make_empty_like(Tree const &tree) {
 }
 
 /// `sum` with its coefficient and every term negated, in a fresh tree: a copy
-/// would carry the facts of `sum`.
+/// would carry the facts of `sum`. Negation keeps a tensor space, so the
+/// flipped sum gets back the space of `sum` that its edits dropped.
 template <typename Tree>
 [[nodiscard]] expression_holder<typename Tree::expr_t>
 negate_terms(Tree const &sum) {
@@ -98,6 +99,11 @@ negate_terms(Tree const &sum) {
   for (auto const &term : sum.symbol_map() | std::views::values)
     tree.push_back(-term);
   tree.invalidate_hash();
+  if constexpr (requires { tree.recompute_space(); }) {
+    tree.recompute_space();
+    if (auto const &sp = sum.space())
+      tree.set_space(*sp);
+  }
   return flipped;
 }
 
@@ -129,6 +135,9 @@ add_insert_signed(n_ary_tree<Derived> &tree,
                   IsZero &&is_zero) {
   static_assert(n_ary_tree<Derived>::pairs_like_terms,
                 "a sum type must set is_sum_node_v");
+  // an invalid entry is a caller's bug; skipping it would drop the term
+  if (!entry.is_valid())
+    throw invalid_expression_error("add_insert_signed: invalid entry");
   // a sum (x - (-(y+z)) inserts y+z) adds its coefficient and each term;
   // pushed whole it would nest
   if (is_same<n_ary_tree<Derived>>(entry)) {
@@ -145,7 +154,7 @@ add_insert_signed(n_ary_tree<Derived> &tree,
       add_insert_signed(tree, term, is_zero);
     return;
   }
-  while (entry.is_valid() && !is_zero(entry)) {
+  while (!is_zero(entry)) {
     auto pos = tree.find_like(entry);
     if (pos == tree.symbol_map().end()) {
       auto neg{-entry};
@@ -190,6 +199,9 @@ add_insert_signed(n_ary_tree<Derived> &tree,
       return;
     }
     auto next = pos->second + entry;
+    if (!next.is_valid())
+      throw invalid_expression_error(
+          "add_insert_signed: adding a like term gave an invalid result");
     tree.erase_term(pos);
     entry = std::move(next);
   }

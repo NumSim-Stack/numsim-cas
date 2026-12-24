@@ -40,6 +40,10 @@ public:
             std::move(data.m_tensor_algebra_assumptions)) {}
   ~tensor_expression() override = default;
 
+protected:
+  [[nodiscard]] std::size_t domain_tag() const noexcept final { return 1; }
+
+public:
   const tensor_expression &operator=(tensor_expression const &) = delete;
 
   [[nodiscard]] constexpr inline const auto &dim() const noexcept {
@@ -59,6 +63,11 @@ public:
           m_tensor_algebra_assumptions.contains(positive_definite{}))
         throw invalid_assumption_error(
             "positive definite symbols cannot be deviatoric");
+      // No skew tensor has determinant -1, as in assume_skew.
+      if (std::holds_alternative<Skew>(s.perm) &&
+          m_tensor_algebra_assumptions.contains(improper_rotation{}))
+        throw invalid_assumption_error(
+            "improper rotation symbols cannot be skew");
       if (m_tensor_space) {
         auto refined = refine_tensor_space(*m_tensor_space, s);
         if (!refined)

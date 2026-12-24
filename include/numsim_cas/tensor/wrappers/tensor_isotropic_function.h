@@ -43,14 +43,7 @@ public:
 
   [[nodiscard]] isotropic_kind kind() const noexcept { return m_kind; }
 
-protected:
-  void update_hash_value() const override {
-    this->m_hash_value = 0;
-    hash_combine(this->m_hash_value, this->get_id());
-    if (this->expr().is_valid())
-      hash_combine(this->m_hash_value, this->expr().get().hash_value());
-    hash_combine(this->m_hash_value, static_cast<std::size_t>(m_kind));
-  }
+  [[nodiscard]] auto fields() const noexcept { return std::tie(m_kind); }
 
 private:
   isotropic_kind m_kind;

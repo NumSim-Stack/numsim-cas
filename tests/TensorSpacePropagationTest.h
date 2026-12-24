@@ -84,6 +84,56 @@ TEST_F(TensorSpacePropagationTest, SymOfScalarMulSymbolicCoeff) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
+// Space propagation through a tensor-to-scalar factor
+// ═══════════════════════════════════════════════════════════════════════════════
+
+TEST_F(TensorSpacePropagationTest, TensorToScalarFactorKeepsSpace) {
+  auto const g = trace(X);
+  EXPECT_TRUE(is_symmetric(C * g));
+  EXPECT_TRUE(is_skew(W * g));
+  EXPECT_TRUE(is_deviatoric(D * g));
+  EXPECT_TRUE(is_volumetric(V * g));
+  EXPECT_FALSE(is_symmetric(X * g));
+}
+
+TEST_F(TensorSpacePropagationTest, ProjectionsOfTensorToScalarFactor) {
+  auto const g = trace(X);
+  EXPECT_PRINT(sym(C * g), "tr(X)*C");
+  EXPECT_PRINT(skew(C * g), "0{2}");
+  EXPECT_PRINT(dev(D * g), "tr(X)*D");
+  EXPECT_PRINT(vol(D * g), "0{2}");
+}
+
+// A factor of unknown sign keeps the symmetry of PD/PSD but not definiteness,
+// and orthogonality needs |g| = 1.
+TEST_F(TensorSpacePropagationTest, TensorToScalarFactorDropsDefiniteness) {
+  auto const g = trace(X);
+  auto [P, Q, R] =
+      make_tensor_variable(std::tuple{"P", dim, 2}, std::tuple{"Q", dim, 2},
+                           std::tuple{"R", dim, 2});
+  P.assumption(positive_definite{});
+  Q.assumption(positive_semidefinite{});
+  R.assumption(orthogonal{});
+  EXPECT_TRUE(is_symmetric(P * g));
+  EXPECT_FALSE(is_positive_definite(P * g));
+  EXPECT_FALSE(is_positive_semidefinite(P * g));
+  EXPECT_TRUE(is_symmetric(Q * g));
+  EXPECT_FALSE(is_positive_semidefinite(Q * g));
+  EXPECT_FALSE(is_orthogonal(R * g));
+}
+
+TEST_F(TensorSpacePropagationTest, GramProductWithTensorToScalarFactor) {
+  auto const g = trace(C);
+  auto const gram = trans(X) * X;
+  ASSERT_TRUE(is_symmetric(gram));
+  ASSERT_TRUE(is_positive_semidefinite(gram));
+  EXPECT_TRUE(is_symmetric(gram * g));
+  EXPECT_TRUE(is_symmetric(g * gram));
+  EXPECT_FALSE(is_positive_semidefinite(gram * g));
+  EXPECT_FALSE(is_positive_semidefinite(x * gram));
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
 // Space propagation through negation
 // ═══════════════════════════════════════════════════════════════════════════════
 
@@ -630,7 +680,7 @@ TEST_F(TensorSpacePropagationTest, SandwichSymmetricKernelIsSymmetric) {
 TEST_F(TensorSpacePropagationTest, SandwichPSDKernelIsPSDNotPD) {
   // trans(A)*P*A is PSD (PD only if A invertible, which is unknown).
   auto P = std::get<0>(make_tensor_variable(std::tuple{"P", dim, 2}));
-  assume_positive_definite(P);
+  P.assumption(positive_definite{});
   auto s = trans(X) * P * X;
   EXPECT_TRUE(is_symmetric(s));
   EXPECT_TRUE(is_positive_semidefinite(s));
@@ -689,7 +739,7 @@ TEST_F(OrthoCongruenceFixture, PreservesVolumetric) {
 TEST_F(OrthoCongruenceFixture, PreservesPositiveDefinite) {
   // Orthogonal similarity preserves eigenvalues → PD stays PD.
   auto P = std::get<0>(make_tensor_variable(std::tuple{"P", dim, 2}));
-  assume_positive_definite(P);
+  P.assumption(positive_definite{});
   auto s = trans(Q) * P * Q;
   EXPECT_TRUE(is_positive_definite(s));
   EXPECT_TRUE(is_symmetric(s));
@@ -699,7 +749,7 @@ TEST_F(OrthoCongruenceFixture, GeneralOuterDoesNotPreserveTrace) {
   // Contrast with the orthogonal case: a non-orthogonal outer must drop the
   // trace tag and must not claim PD.
   auto P = std::get<0>(make_tensor_variable(std::tuple{"P2", dim, 2}));
-  assume_positive_definite(P);
+  P.assumption(positive_definite{});
   EXPECT_FALSE(is_deviatoric(trans(X) * D * X));
   EXPECT_FALSE(is_positive_definite(trans(X) * P * X));
 }

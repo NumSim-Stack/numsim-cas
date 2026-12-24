@@ -69,6 +69,9 @@ public:
   void operator()(tensor_to_scalar_exp const &visitable) override;
   void operator()(tensor_to_scalar_sqrt const &visitable) override;
   void operator()(tensor_to_scalar_asinh const &visitable) override;
+  void operator()(tensor_to_scalar_acosh const &visitable) override;
+  void operator()(tensor_to_scalar_atanh const &visitable) override;
+  void operator()(tensor_to_scalar_hypot1 const &visitable) override;
   void operator()(tensor_trace const &visitable) override;
   void operator()(tensor_dot const &visitable) override;
   void operator()(tensor_norm const &visitable) override;
@@ -80,6 +83,9 @@ public:
   void operator()(tensor_to_scalar_if_then_else const &visitable) override;
 
 private:
+  // dg * f'(g) for a hyperbolic node f(g).
+  template <typename Node> void chain_rule(Node const &visitable);
+
   scalar_holder_t const &m_arg;
   t2s_holder_t m_result;
   t2s_holder_t m_expr;

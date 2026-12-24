@@ -156,10 +156,33 @@ void scalar_differentiation::operator()(scalar_tanh const &visitable) {
   apply_inner_unary(visitable);
 }
 
-// asinh' = 1/sqrt(x^2 + 1); 0 above sqrt(DBL_MAX), where x^2 overflows.
+// asinh' = 1/hypot1(x) = 1/sqrt(x^2 + 1), without the overflow of x^2.
 void scalar_differentiation::operator()(scalar_asinh const &visitable) {
   auto &one{get_scalar_one()};
-  m_result = one / sqrt(pow(visitable.expr(), 2) + one);
+  m_result = one / hypot1(visitable.expr());
+  apply_inner_unary(visitable);
+}
+
+// hypot1' = x/hypot1(x).
+void scalar_differentiation::operator()(scalar_hypot1 const &visitable) {
+  m_result = visitable.expr() / m_expr;
+  apply_inner_unary(visitable);
+}
+
+// acosh' = 1/sqrt((x - 1)(x + 1)), as two roots: x - 1 is exact near 1 and the
+// product of the roots does not overflow.
+void scalar_differentiation::operator()(scalar_acosh const &visitable) {
+  auto &one{get_scalar_one()};
+  auto const &x{visitable.expr()};
+  m_result = one / (sqrt(x - one) * sqrt(x + one));
+  apply_inner_unary(visitable);
+}
+
+// atanh' = 1/((1 - x)(1 + x)): exact factors near ±1, where 1 - x^2 is not.
+void scalar_differentiation::operator()(scalar_atanh const &visitable) {
+  auto &one{get_scalar_one()};
+  auto const &x{visitable.expr()};
+  m_result = one / ((one - x) * (one + x));
   apply_inner_unary(visitable);
 }
 

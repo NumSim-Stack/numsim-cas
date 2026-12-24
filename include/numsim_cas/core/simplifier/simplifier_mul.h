@@ -29,8 +29,8 @@ public:
     using mul_type = typename Traits::mul_type;
     using pow_type = typename Traits::pow_type;
 
-    // Same expression: x * x → pow(x, 2)
-    if (m_lhs == m_rhs) {
+    // Same factor: x * x → pow(x, 2), also where NaN makes == false
+    if (same_term(m_lhs, m_rhs)) {
       return make_expression<pow_type>(m_lhs,
                                        Traits::make_constant(scalar_number{2}));
     }
@@ -40,7 +40,9 @@ public:
 
     // Both numeric: multiply directly
     if (lhs_val && rhs_val) {
-      return Traits::make_constant(*lhs_val * *rhs_val);
+      if (auto const v = folded(*lhs_val * *rhs_val, *lhs_val, *rhs_val))
+        return Traits::make_constant(*v);
+      return kept_operation<Traits, mul_type>(m_lhs, m_rhs);
     }
 
     // Identity: 1 * expr → expr

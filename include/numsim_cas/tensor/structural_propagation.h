@@ -34,6 +34,7 @@ namespace numsim::cas::structural_propagation {
 // Today's callers:
 //   tensor_negative      — −A has the same space as A
 //   tensor_scalar_mul    — α·A has the same space as A for any α
+//   tensor_to_scalar_with_tensor_mul — A·g has the same space as A for any g
 //
 // No-op if the child has no space classification. Today's callers
 // construct `out` immediately before calling this helper, so `out`

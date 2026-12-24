@@ -39,6 +39,9 @@ public:
   void operator()(scalar_cosh const &) override;
   void operator()(scalar_tanh const &) override;
   void operator()(scalar_asinh const &) override;
+  void operator()(scalar_acosh const &) override;
+  void operator()(scalar_atanh const &) override;
+  void operator()(scalar_hypot1 const &) override;
   void operator()(scalar_named_expression const &) override;
 
   // ─── Comparison nodes (#136) — evaluate to 0/1 (Real) ──────────────
@@ -57,6 +60,9 @@ public:
   void operator()(scalar_if_then_else const &) override;
 
 private:
+  // The range facts of a function node, from the function table.
+  template <typename Node> void from_table(Node const &v);
+
   // Shared body for all six comparison overrides — recurses into both
   // sides (to populate the inference cache) and writes the standard
   // indicator assumptions into m_result.

@@ -25,7 +25,7 @@ public:
       : m_lhs(std::move(lhs)), m_rhs(std::move(rhs)) {}
 
   expr_holder_t get_default() {
-    if (m_lhs == m_rhs) {
+    if (m_lhs == m_rhs && !holds_nonfinite(m_lhs)) {
       return Traits::zero();
     }
 
@@ -35,12 +35,8 @@ public:
     const auto rhs_val{Traits::try_numeric(m_rhs)};
 
     // Both numeric: compute directly
-    if (lhs_val && rhs_val) {
-      auto result = *lhs_val - *rhs_val;
-      if (result == scalar_number{0})
-        return Traits::zero();
-      return Traits::make_constant(result);
-    }
+    if (lhs_val && rhs_val)
+      return add_numbers<Traits>(m_lhs, Traits::make_constant(-*rhs_val));
 
     if (is_same<add_type>(m_lhs)) {
       // copy children — pushing the whole add would nest it (round-9)
@@ -157,12 +153,8 @@ public:
   expr_holder_t dispatch(typename Traits::constant_type const &) {
     auto lhs_val = Traits::try_numeric(base::m_lhs);
     auto rhs_val = Traits::try_numeric(base::m_rhs);
-    if (lhs_val && rhs_val) {
-      const auto value{*lhs_val - *rhs_val};
-      if (value == scalar_number{0})
-        return Traits::zero();
-      return Traits::make_constant(value);
-    }
+    if (lhs_val && rhs_val)
+      return add_numbers<Traits>(base::m_lhs, Traits::make_constant(-*rhs_val));
     return base::get_default();
   }
 
@@ -384,10 +376,14 @@ public:
   /// c1*expr - c2*expr --> (c1-c2)*expr
   expr_holder_t dispatch(typename Traits::mul_type const &rhs) {
     // hashes are coefficient-blind; like_term_of confirms the children match
-    if (lhs.like_term_of(rhs)) {
+    if (lhs.like_term_of(rhs) && !holds_nonfinite(m_lhs) &&
+        !holds_nonfinite(m_rhs)) {
       const auto fac_lhs{get_coefficient<Traits>(lhs, 1)};
       const auto fac_rhs{get_coefficient<Traits>(rhs, 1)};
-      const auto result{fac_lhs - fac_rhs};
+      const auto folded_result{folded(fac_lhs - fac_rhs, fac_lhs, fac_rhs)};
+      if (!folded_result)
+        return get_default();
+      const auto result{*folded_result};
       if (result == scalar_number{0})
         return Traits::zero();
       const auto abs_result{result.abs()};
@@ -415,7 +411,8 @@ private:
   expr_holder_t merge_single_child() {
     // deep-compare: a map find would alias e.g. child x+2 against x
     if (lhs.symbol_map().size() != 1 ||
-        !(lhs.symbol_map().begin()->second == base::m_rhs)) {
+        !(lhs.symbol_map().begin()->second == base::m_rhs) ||
+        holds_nonfinite(base::m_lhs)) {
       return expr_holder_t{};
     }
     // an invalid mul coefficient means 1, not 0 (round-2 review:
@@ -466,7 +463,8 @@ public:
   expr_holder_t dispatch(typename Traits::mul_type const &rhs) {
     // c*x is a like term of x only when its single child deep-equals x
     // (hash-based checks alias x against x+2 and never match cross-type)
-    if (rhs.size() == 1 && rhs.symbol_map().begin()->second == base::m_lhs) {
+    if (rhs.size() == 1 && rhs.symbol_map().begin()->second == base::m_lhs &&
+        !holds_nonfinite(base::m_rhs)) {
       const auto value{scalar_number{1} - get_coefficient<Traits>(rhs, 1)};
       if (value == scalar_number{0}) {
         return Traits::zero();

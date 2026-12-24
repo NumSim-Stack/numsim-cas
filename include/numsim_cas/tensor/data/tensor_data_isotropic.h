@@ -9,6 +9,7 @@
 #include "spectral_decomposition_cache.h"
 #include "tensor_data.h"
 #include <numsim_cas/core/cas_error.h>
+#include <numsim_cas/core/piecewise_kernel.h>
 #include <numsim_cas/numsim_cas_type_traits.h>
 #include <numsim_cas/tensor/isotropic_kind.h>
 
@@ -60,7 +61,8 @@ V confluent_dd(isotropic_kind kind, std::vector<V> points) {
 } // namespace iso_detail
 
 // f(A) = Σ_i f(λ_i) E_i for a symmetric rank-2 tensor (#227). Basis-invariant,
-// so robust at coincident eigenvalues.
+// so robust at coincident eigenvalues. evaluate(dim, rank) returns false where
+// an eigenvalue is outside the domain of f (f(λ) is NaN, λ is not).
 template <typename ValueType>
 class tensor_data_isotropic_value_wrapper final
     : public tensor_data_eval_up_unary<
@@ -71,26 +73,30 @@ public:
                                       isotropic_kind kind)
       : m_result(result), m_input(input), m_kind(kind) {}
 
-  template <std::size_t Dim, std::size_t Rank> void evaluate_imp() {
+  template <std::size_t Dim, std::size_t Rank> bool evaluate_imp() {
     if constexpr (Rank == 2 && (Dim == 2 || Dim == 3)) {
       using Tensor = tensor_data<ValueType, Dim, Rank>;
       auto const &in = static_cast<const Tensor &>(m_input).data();
       auto const &d = spectral::cached_decompose<ValueType, Dim>(in);
       tmech::tensor<ValueType, Dim, 2> out;
-      for (std::size_t i = 0; i < Dim; ++i)
-        out += iso_detail::apply_f(m_kind, d.eigenvalues[i]) *
-               tmech::otimes(d.eigenvectors[i], d.eigenvectors[i]);
+      for (std::size_t i = 0; i < Dim; ++i) {
+        const ValueType value = iso_detail::apply_f(m_kind, d.eigenvalues[i]);
+        if (piecewise_kernel<ValueType>::is_domain_error(value,
+                                                         d.eigenvalues[i]))
+          return false;
+        out += value * tmech::otimes(d.eigenvectors[i], d.eigenvectors[i]);
+      }
       static_cast<Tensor &>(m_result).data() = out;
+      return true;
     } else {
       throw evaluation_error(
           "tensor_data_isotropic_value_wrapper: requires rank-2 dim 2/3");
     }
   }
 
-  void mismatch(std::size_t dim, std::size_t rank) {
-    if (dim > this->MaxDim_ || dim == 0 || rank > this->MaxRank_ || rank == 0)
-      throw evaluation_error(
-          "tensor_data_isotropic_value_wrapper: bad dim/rank");
+  bool mismatch([[maybe_unused]] std::size_t dim,
+                [[maybe_unused]] std::size_t rank) {
+    throw evaluation_error("tensor_data_isotropic_value_wrapper: bad dim/rank");
   }
 
 private:

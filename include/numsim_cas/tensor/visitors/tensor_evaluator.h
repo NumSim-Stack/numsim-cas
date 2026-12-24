@@ -322,10 +322,9 @@ public:
     //     `-invM · dM · invM` via plain otimes / inner_product:
     //       * Minor only:  6×6 Voigt anisotropic (36 components);
     //         as a 9×9 it has rank 6 (kernel = 3-dim skew
-    //         subspace). invf returns the generalized inverse,
-    //         consistent with Magnus on the symmetric image.
-    //         Alignment unblocked seed-19
-    //         (`permute_indices(inv(M_min), {3,1,2,4})`).
+    //         subspace), so an exactly minor-symmetric value is
+    //         singular and gets the undefined_policy's value. An
+    //         inverse on the symmetric image is #727.
     //       * Major only: 9×9 symmetric (45 components), full
     //         rank — no Voigt collapse since the (i,j) pair lacks
     //         minor symmetry. invf inverts directly.
@@ -337,9 +336,8 @@ public:
       // inputs go through tmech::invf so the evaluator aligns with
       // the visitor's 9D Magnus kernel:
       //   - Minor only: 6×6 Voigt anisotropic. As a 9×9 it has
-      //     rank 6 (kernel = skew subspace); invf returns the
-      //     generalized inverse consistent with Magnus on the
-      //     symmetric image.
+      //     rank 6 (kernel = skew subspace): an exactly
+      //     minor-symmetric value is singular (policy value, #727).
       //   - Major only: 9×9 SYMMETRIC, full rank (45 independent
       //     components). invf inverts directly.
       //   - Unannotated / Skew: 9×9 general, full rank. invf
@@ -385,7 +383,10 @@ public:
     m_result = make_tensor_data<ValueType>(dim, 2);
     tensor_data_isotropic_value_wrapper<ValueType> op(*m_result, *temp,
                                                       v.kind());
-    op.evaluate(dim, 2);
+    // An eigenvalue outside the domain of f: every entry is the policy's.
+    if (!op.evaluate(dim, 2))
+      std::fill_n(m_result->raw_data(), compute_size(dim, 2),
+                  m_kernel.outside_domain(name(v.kind())));
   }
 
   // ─── Cross-domain ────────────────────────────────────────────

@@ -9,6 +9,7 @@
 #include <numsim_cas/tensor/tensor_definitions.h>
 #include <numsim_cas/tensor/tensor_expression.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_io.h>
+#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_printer.h>
 
 #include <algorithm>
 #include <string>
@@ -156,10 +157,12 @@ public:
       apply(visitable.coeff(), precedence);
       m_out << "*";
     }
+    // The stored grouping is printed: a factor that is a product keeps its
+    // brackets, P*(b*C) is not (P*b)*C.
     for (auto &child : visitable.data()) {
       if (!first)
         m_out << "*";
-      apply(child, precedence);
+      apply(child, nested_factor_precedence);
       first = false;
     }
     end(precedence, parent_precedence);
@@ -193,12 +196,10 @@ public:
   }
 
   // ─── if_then_else_t2s (#241) ────────────────────────────────────
-  // Sibling of the scalar-cond version. The cond is a t2s expression
-  // holder; route through its operator<< (same pattern as
-  // tensor_to_scalar_with_tensor_mul above).
+  // Sibling of the scalar-cond version; the cond is a t2s expression.
   void operator()(tensor_if_then_else_t2s const &v) override {
     m_out << "if_then_else(";
-    print(m_out, v.expr_cond(), m_order);
+    apply(v.expr_cond(), Precedence::None);
     m_out << ",";
     apply(v.expr_then(), Precedence::None);
     m_out << ",";
@@ -214,6 +215,7 @@ public:
    */
   void operator()(inner_product_wrapper const &visitable) override {
     constexpr auto precedence{Precedence::Multiplication};
+    const auto parent_precedence{m_parent_precedence};
 
     const auto &indices_lhs{visitable.indices_lhs()};
     const auto &indices_rhs{visitable.indices_rhs()};
@@ -258,18 +260,22 @@ public:
     // single contraction (LHS · RHS): requires rank_lhs >= 1.
     if (rank_lhs >= 1 && indices_lhs == sequence{rank_lhs} &&
         indices_rhs == sequence{1}) {
+      begin(precedence, parent_precedence);
       apply(visitable.expr_lhs(), precedence);
       m_out << "*";
-      apply(visitable.expr_rhs(), precedence);
+      apply(visitable.expr_rhs(), nested_factor_precedence);
+      end(precedence, parent_precedence);
       return;
     }
 
     // double contraction (LHS : RHS): requires rank_lhs >= 2.
     if (rank_lhs >= 2 && indices_lhs == sequence{rank_lhs - 1, rank_lhs} &&
         indices_rhs == sequence{1, 2}) {
+      begin(precedence, parent_precedence);
       apply(visitable.expr_lhs(), precedence);
       m_out << ":";
-      apply(visitable.expr_rhs(), precedence);
+      apply(visitable.expr_rhs(), nested_factor_precedence);
+      end(precedence, parent_precedence);
       return;
     }
 
@@ -278,9 +284,11 @@ public:
         indices_lhs ==
             sequence{rank_lhs - 3, rank_lhs - 2, rank_lhs - 1, rank_lhs} &&
         indices_rhs == sequence{1, 2, 3, 4}) {
+      begin(precedence, parent_precedence);
       apply(visitable.expr_lhs(), precedence);
       m_out << "::";
-      apply(visitable.expr_rhs(), precedence);
+      apply(visitable.expr_rhs(), nested_factor_precedence);
+      end(precedence, parent_precedence);
       return;
     }
 
@@ -363,12 +371,14 @@ public:
     constexpr auto precedence{Precedence::Multiplication};
     const auto parent_precedence{m_parent_precedence};
 
-    begin(precedence, parent_precedence);
-    bool first = true;
-    if (visitable.coeff().is_valid()) {
+    // Only a coefficient makes it a product; outer(...) alone is a call.
+    bool const product{visitable.coeff().is_valid()};
+    if (product) {
+      begin(precedence, parent_precedence);
       apply(visitable.coeff(), precedence);
       m_out << "*";
     }
+    bool first = true;
     m_out << "outer(";
     for (auto &child : visitable.data()) {
       if (!first)
@@ -377,7 +387,8 @@ public:
       first = false;
     }
     m_out << ")";
-    end(precedence, parent_precedence);
+    if (product)
+      end(precedence, parent_precedence);
   }
 
   //  /**
@@ -515,7 +526,7 @@ public:
     const auto parent_precedence{m_parent_precedence};
 
     begin(precedence, parent_precedence);
-    print(m_out, visitable.expr_rhs(), m_order);
+    apply(visitable.expr_rhs(), precedence);
     m_out << "*";
     apply(visitable.expr_lhs(), precedence);
     end(precedence, parent_precedence);
@@ -573,6 +584,14 @@ private:
   auto apply(expression_holder<scalar_expression> const &expr,
              [[maybe_unused]] Precedence parent_precedence = Precedence::None) {
     scalar_printer<StreamType> printer(m_out, m_order);
+    printer.apply(expr, parent_precedence);
+  }
+
+  // The t2s factor of a product keeps the product's precedence, so a sum
+  // there is bracketed.
+  auto apply(expression_holder<tensor_to_scalar_expression> const &expr,
+             Precedence parent_precedence = Precedence::None) {
+    tensor_to_scalar_printer<StreamType> printer(m_out, m_order);
     printer.apply(expr, parent_precedence);
   }
 

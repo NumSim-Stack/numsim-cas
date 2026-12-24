@@ -286,10 +286,15 @@ tensor-to-scalar factors of the operands move out (`B*(n*B) = n*pow(B,2)`,
 `(-A)*(g*B) = -((A*B)*g)`), and a tensor-to-scalar factor gives its sign,
 number and wrapped scalar to the scalar coefficient
 (`A*(2*y*tr(B)) = 2*y*(A*tr(B))`). The factors of a product operand join one
-at a time (`A*(B*C) = (A*B)*C`) when every factor but its last has rank >= 2;
-a contraction re-associates only across such a factor, so `A*(b*C)` with a
-vector `b` stays nested. A factor merges with the last one when both are
-powers of one base and the last has rank >= 2 (`(B*A)*pow(A,2) = B*pow(A,3)`).
+at a time (`A*(B*C) = (A*B)*C`) where they re-associate. `X*(Q*Y) = (X*Q)*Y`
+holds when `Q` has rank >= 2, so the prefixes `Y1*...*Yj` of the operand
+decide: the factors after the last prefix of rank < 2 join, and that prefix
+with the factor after it stays one factor. `P*(T*b*C) = ((P*T)*b)*C` for a
+rank-3 `T` and a vector `b`, and `P*((b*F)*C) = (P*(b*F))*C`; `T*b*c*D` and
+`A*(b*C)` stay one factor, as `T*b*c` and `b` have rank 1. `X*X` is
+`pow(X,2)` for a rank-2 `X` only, and a factor merges with the last one when
+both are powers of one base and the last has rank 2
+(`(B*A)*pow(A,2) = B*pow(A,3)`).
 Equal scaled operands keep their square, so they still have two forms:
 `(2*A)*(2*A)` is `pow(2*A,2)`, while `2*(A*(2*A))` is `4*pow(A,2)`.
 
@@ -359,8 +364,21 @@ sub-expressions (e.g., coefficients in `tensor_scalar_mul`).
 determinant). There the evaluator does not call tmech; its `undefined_policy`
 (see `docs/scalar.md`) decides every entry: NaN with the default
 `propagate_undefined`, an `evaluation_error` with `throw_on_undefined`. Debug and
-Release builds agree. A singular rank-4 inverse does not ask the policy yet: it
-gives inf/NaN entries under every policy, also under `throw_on_undefined`.
+Release builds agree. A rank-4 inverse asks the policy the same way where the
+matrix tmech inverts is singular in floating point: the 6×6 Voigt matrix (3×3
+in 2D) for a `MinorMajor` operand, the 9×9 matrix (4×4 in 2D) for every other
+one. Singular means that the LU factorization tmech runs meets a pivot that is
+zero or so small that its reciprocal overflows. On the 9×9 path an operand
+that is exactly minor-symmetric (entry-wise equal under a minor index swap,
+which makes two rows or two columns of the matrix equal) is singular by
+construction and always goes to the policy, also where rounding leaves a
+nonzero pivot; a Minor-only operand thus has no inverse yet (#727). An operand
+that is singular only up to rounding, such as `S⊗S`, is not detected: it gives
+large finite entries.
+
+`log(A)` and `sqrt(A)` have no value where an eigenvalue of `A` is negative;
+there the policy decides every entry as well (`on_domain_error`, named `log` or
+`sqrt`).
 
 ### Differentiator (`tensor/visitors/tensor_differentiation.h`)
 

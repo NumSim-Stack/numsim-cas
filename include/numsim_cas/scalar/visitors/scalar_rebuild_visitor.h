@@ -122,6 +122,18 @@ public:
     m_result = asinh(apply(v.expr()));
   }
 
+  void operator()(scalar_acosh const &v) override {
+    m_result = acosh(apply(v.expr()));
+  }
+
+  void operator()(scalar_atanh const &v) override {
+    m_result = atanh(apply(v.expr()));
+  }
+
+  void operator()(scalar_hypot1 const &v) override {
+    m_result = hypot1(apply(v.expr()));
+  }
+
   void operator()(scalar_sign const &v) override {
     m_result = sign(apply(v.expr()));
   }

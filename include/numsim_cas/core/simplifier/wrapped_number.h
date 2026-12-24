@@ -115,8 +115,8 @@ public:
   }
 
   // Joins the numbers of the terms of `tree` into c and puts each rest back
-  // with put(tree, rest). A rest can combine into a term that holds a number
-  // again, so this repeats until no term holds one; each pass takes one out.
+  // with put(tree, rest), until no term holds one whose join folds; a rest can
+  // combine into a term that holds a number again, so each pass takes one.
   template <typename Tree, typename Put>
   static scalar_number collect(Tree &tree, scalar_number c, Put &&put) {
     for (bool moved = true; moved;) {
@@ -126,9 +126,13 @@ public:
           continue;
         auto const v = Traits::try_numeric(f);
         auto const s = v ? std::nullopt : std::optional{split(f)};
+        auto const n = v ? *v : s->first;
+        auto const joined = folded(Number::join(c, n), c, n);
+        if (!joined)
+          continue;
         auto const k = key;
         tree.erase_term(k);
-        c = Number::join(c, v ? *v : s->first);
+        c = *joined;
         if (s)
           put(tree, s->second);
         moved = true;
