@@ -390,4 +390,19 @@ limit_result limit_algebra::apply_atanh(limit_result a) {
   return {dir::unknown};
 }
 
+// hypot1(a) = sqrt(a^2 + 1) >= 1, even; it grows like |a| at ±inf.
+limit_result limit_algebra::apply_hypot1(limit_result a) {
+  switch (a.dir) {
+  case dir::zero:
+  case dir::finite_positive:
+  case dir::finite_negative:
+    return {dir::finite_positive};
+  case dir::pos_infinity:
+  case dir::neg_infinity:
+    return {dir::pos_infinity, a.rate};
+  default:
+    return a;
+  }
+}
+
 } // namespace numsim::cas

@@ -81,6 +81,7 @@ public:
     asinh,
     acosh,
     atanh,
+    hypot1,
     sign,
     abs,
     lt,

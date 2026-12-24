@@ -88,7 +88,7 @@ public:
   }
 
   void operator()(tensor_to_scalar_log const &v) override {
-    m_result = std::log(apply(v.expr()));
+    m_result = m_kernel.log(apply(v.expr()));
   }
 
   void operator()(tensor_to_scalar_exp const &v) override {
@@ -96,7 +96,7 @@ public:
   }
 
   void operator()(tensor_to_scalar_sqrt const &v) override {
-    m_result = std::sqrt(apply(v.expr()));
+    m_result = m_kernel.sqrt(apply(v.expr()));
   }
 
   void operator()(tensor_to_scalar_asinh const &v) override {
@@ -104,11 +104,15 @@ public:
   }
 
   void operator()(tensor_to_scalar_acosh const &v) override {
-    m_result = std::acosh(apply(v.expr()));
+    m_result = m_kernel.acosh(apply(v.expr()));
   }
 
   void operator()(tensor_to_scalar_atanh const &v) override {
-    m_result = std::atanh(apply(v.expr()));
+    m_result = m_kernel.atanh(apply(v.expr()));
+  }
+
+  void operator()(tensor_to_scalar_hypot1 const &v) override {
+    m_result = std::hypot(apply(v.expr()), ValueType{1});
   }
 
   void operator()(tensor_to_scalar_add const &v) override {
@@ -134,7 +138,8 @@ public:
   }
 
   void operator()(tensor_to_scalar_pow const &v) override {
-    m_result = std::pow(apply(v.expr_lhs()), apply(v.expr_rhs()));
+    const ValueType base{apply(v.expr_lhs())};
+    m_result = m_kernel.pow(base, apply(v.expr_rhs()));
   }
 
   // ─── Tensor → scalar operations ─────────────────────────────

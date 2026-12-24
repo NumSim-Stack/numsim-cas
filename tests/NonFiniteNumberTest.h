@@ -15,6 +15,7 @@
 #include <memory>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace numsim::cas {
@@ -320,6 +321,178 @@ TEST(NonFiniteNumber, KeptFormsDoNotDependOnOperandOrder) {
   EXPECT_EQ((two * t) * big, (big * t) * two);
   EXPECT_EQ((two * big) * A, (big * two) * A);
   EXPECT_EQ(two * (big * A), big * (two * A));
+}
+
+// Like terms that hold a number that is not finite are kept apart, and T + T
+// is 2*T, in a sum and in a derivative (#749). NaN is never equal to NaN, so
+// forms are compared as printed.
+TEST(NonFiniteNumber, KeptLikeTermsAddInEveryDomain) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  std::vector<std::pair<scalar_holder, double>> const numbers{
+      {pow(c(-1), c(1) / c(2)), std::pow(-1.0, 0.5)},
+      {c(inf), inf},
+      {c(-inf), -inf},
+      {c(nan), nan}};
+  for (auto const &[k, v] : numbers) {
+    std::string const at = " at k = " + str(k);
+    auto const T = k * x;
+    double const tv = v * 2.0;
+    std::vector<std::tuple<std::string, scalar_holder, double>> const scalars{
+        {"k*x+k*x", T + T, tv + tv},
+        {"3*k*x+5*k*x", c(3) * T + c(5) * T, 3.0 * tv + 5.0 * tv},
+        {"-(k*x)+-(k*x)", -T + -T, -tv + -tv},
+        {"(k*x+sin(x))+k*x", (T + sin(x)) + T, (tv + std::sin(2.0)) + tv},
+        {"k*x+(k*x+sin(x))", T + (T + sin(x)), tv + (tv + std::sin(2.0))},
+        {"d(k/x/abs(x))", diff(k / x / abs(x), x), -2.0 * v / 8.0}};
+    for (auto const &[name, e, want] : scalars) {
+      ASSERT_TRUE(e.is_valid()) << name << at;
+      expect_ieee(eval(e, x, 2.0), want, name + at + ": " + str(e));
+    }
+    EXPECT_EQ(str(T + T), str(c(2) * T)) << at;
+
+    auto const U = k * t;
+    double const uv = v * 3.0;
+    std::vector<std::tuple<std::string, t2s_holder, double>> const t2s{
+        {"k*tr(A)+k*tr(A)", U + U, uv + uv},
+        {"3*k*tr(A)+5*k*tr(A)", c(3) * U + c(5) * U, 3.0 * uv + 5.0 * uv},
+        {"-(k*tr(A))+-(k*tr(A))", -U + -U, -uv + -uv},
+        {"(k*tr(A)+det(A))+k*tr(A)", (U + det(A)) + U, (uv + 1.0) + uv}};
+    for (auto const &[name, e, want] : t2s) {
+      ASSERT_TRUE(e.is_valid()) << name << at;
+      expect_ieee(eval(e, A), want, name + at + ": " + str(e));
+    }
+    EXPECT_EQ(str(U + U), str(c(2) * U)) << at;
+
+    auto const s = k * sin(c(1));
+    double const sv = v * std::sin(1.0);
+    expect_ieee(
+        s * A + s * A, A, [&](double a) { return sv * a + sv * a; },
+        "k*sin(1)*A+k*sin(1)*A" + at);
+  }
+}
+
+// Two NaN built apart are one key of a sum, which orders its terms by <,
+// though == never holds for NaN: like terms holding them add without a
+// duplicate key, to a sum with the IEEE value NaN (#755).
+TEST(NonFiniteNumber, SeparatelyBuiltNaNTermsAddInEveryDomain) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  for (double const second : {nan, -nan}) {
+    auto const n1 = c(nan);
+    auto const n2 = c(second);
+    std::string const at = " at n2 = " + str(n2);
+    auto const check = [&](std::string const &name, auto const &build,
+                           auto const &expect_nan) {
+      decltype(build()) e;
+      ASSERT_NO_THROW(e = build()) << name << at;
+      ASSERT_TRUE(e.is_valid()) << name << at;
+      expect_nan(e, name + at);
+    };
+    auto const at_x = [&](scalar_holder const &e, std::string const &where) {
+      expect_ieee(eval(e, x, 2.0), nan, where + ": " + str(e));
+    };
+    std::vector<std::pair<std::string, std::function<scalar_holder()>>> const
+        scalars{
+            {"sin(n1)+sin(n2)", [&] { return sin(n1) + sin(n2); }},
+            {"pow(x,n1)+pow(x,n2)", [&] { return pow(x, n1) + pow(x, n2); }},
+            {"(n1*x+sin(x))+n2*x", [&] { return (n1 * x + sin(x)) + n2 * x; }},
+            {"(sin(n1)+x)+sin(n2)", [&] { return (sin(n1) + x) + sin(n2); }},
+            {"(sin(n1)+x)+(sin(n2)+cos(x))",
+             [&] { return (sin(n1) + x) + (sin(n2) + cos(x)); }},
+            {"3*sin(n1)+3*sin(n2)",
+             [&] { return c(3) * sin(n1) + c(3) * sin(n2); }},
+            {"(3*sin(n1)+x)+5*sin(n2)",
+             [&] { return (c(3) * sin(n1) + x) + c(5) * sin(n2); }},
+            {"-sin(n1)+-sin(n2)", [&] { return -sin(n1) + -sin(n2); }},
+            {"sin(n1)-(-sin(n2))", [&] { return sin(n1) - (-sin(n2)); }},
+            {"(sin(n1)+x)-(-sin(n2))",
+             [&] { return (sin(n1) + x) - (-sin(n2)); }}};
+    for (auto const &[name, build] : scalars)
+      check(name, build, at_x);
+    // NaN is never equal to NaN, so forms are compared as printed
+    EXPECT_EQ(str(sin(n1) + sin(n2)), str(c(2) * sin(n2))) << at;
+    EXPECT_EQ(str(pow(t, n1) + pow(t, n2)), str(c(2) * pow(t, n2))) << at;
+
+    auto const at_A = [&](t2s_holder const &e, std::string const &where) {
+      expect_ieee(eval(e, A), nan, where + ": " + str(e));
+    };
+    std::vector<std::pair<std::string, std::function<t2s_holder()>>> const t2s{
+        {"pow(tr(A),n1)+pow(tr(A),n2)",
+         [&] { return pow(t, n1) + pow(t, n2); }},
+        {"(n1*tr(A)+det(A))+n2*tr(A)",
+         [&] { return (n1 * t + det(A)) + n2 * t; }},
+        {"(tr(A)+sin(n1))+sin(n2)", [&] { return (t + sin(n1)) + sin(n2); }},
+        {"sin(n1)*tr(A)+sin(n2)*tr(A)",
+         [&] { return sin(n1) * t + sin(n2) * t; }},
+        {"(pow(tr(A),n1)+det(A))+pow(tr(A),n2)",
+         [&] { return (pow(t, n1) + det(A)) + pow(t, n2); }},
+        {"(pow(tr(A),n1)+det(A))+(pow(tr(A),n2)+tr(A))",
+         [&] { return (pow(t, n1) + det(A)) + (pow(t, n2) + t); }}};
+    for (auto const &[name, build] : t2s)
+      check(name, build, at_A);
+
+    auto const tensors =
+        std::vector<std::pair<std::string, std::function<tensor_holder()>>>{
+            {"sin(n1)*A+sin(n2)*A", [&] { return sin(n1) * A + sin(n2) * A; }},
+            {"pow(tr(A),n1)*A+pow(tr(A),n2)*A",
+             [&] { return pow(t, n1) * A + pow(t, n2) * A; }},
+            {"(n1*A+trans(A))+n2*A",
+             [&] { return (n1 * A + trans(A)) + n2 * A; }},
+            {"(pow(tr(A),n1)*A+trans(A))+pow(tr(A),n2)*A",
+             [&] { return (pow(t, n1) * A + trans(A)) + pow(t, n2) * A; }}};
+    auto const entries_at_A = [&](tensor_holder const &e,
+                                  std::string const &where) {
+      expect_ieee(e, A, [](double) { return nan; }, where);
+    };
+    for (auto const &[name, build] : tensors)
+      check(name, build, entries_at_A);
+  }
+}
+
+// The factors of a product are keyed by < too: two NaN built apart are one
+// factor of it (#755).
+TEST(NonFiniteNumber, SeparatelyBuiltNaNFactorsMultiply) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  auto const n1 = c(nan);
+  auto const n2 = c(nan);
+  std::vector<std::pair<std::string, std::function<scalar_holder()>>> const
+      scalars{{"sin(n1)*sin(n2)", [&] { return sin(n1) * sin(n2); }},
+              {"(x*sin(n1))*sin(n2)", [&] { return (x * sin(n1)) * sin(n2); }},
+              {"(x*sin(n1))*(cos(x)*sin(n2))",
+               [&] { return (x * sin(n1)) * (cos(x) * sin(n2)); }},
+              {"(x+n1)*(x+n2)", [&] { return (x + n1) * (x + n2); }},
+              {"(sin(x)*(x+n1))*(x+n2)",
+               [&] { return (sin(x) * (x + n1)) * (x + n2); }}};
+  for (auto const &[name, build] : scalars) {
+    scalar_holder e;
+    EXPECT_NO_THROW(e = build()) << name;
+    if (e.is_valid())
+      expect_ieee(eval(e, x, 2.0), nan, name + ": " + str(e));
+  }
+  // no factor is lost: NaN is never equal to NaN, so compared as printed
+  EXPECT_EQ(str(sin(n1) * sin(n2)), str(pow(sin(n1), c(2))));
+  EXPECT_EQ(str((x * sin(n1)) * sin(n2)), str(x * pow(sin(n1), c(2))));
+  EXPECT_EQ(str((x + n1) * (x + n2)), str(pow(x + n1, c(2))));
+  std::vector<std::pair<std::string, std::function<t2s_holder()>>> const t2s{
+      {"(tr(A)+n1)*(tr(A)+n2)", [&] { return (t + n1) * (t + n2); }},
+      {"(det(A)*(tr(A)+n1))*(tr(A)+n2)",
+       [&] { return (det(A) * (t + n1)) * (t + n2); }},
+      {"pow(tr(A),n1)*pow(tr(A),n2)", [&] { return pow(t, n1) * pow(t, n2); }}};
+  for (auto const &[name, build] : t2s) {
+    t2s_holder e;
+    EXPECT_NO_THROW(e = build()) << name;
+    if (e.is_valid())
+      expect_ieee(eval(e, A), nan, name + ": " + str(e));
+  }
+  EXPECT_EQ(str((t + n1) * (t + n2)), str(pow(t + n1, c(2))));
 }
 
 } // namespace numsim::cas

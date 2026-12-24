@@ -114,6 +114,11 @@ public:
   }
 
   void operator()(permute_indices_wrapper const &v) override {
+    // a transpose is rebuilt through trans(), which keeps its normal form
+    if (v.rank() == 2 && v.indices() == sequence{2, 1}) {
+      m_result = trans(apply(v.expr()));
+      return;
+    }
     m_result =
         make_expression<permute_indices_wrapper>(apply(v.expr()), v.indices());
   }

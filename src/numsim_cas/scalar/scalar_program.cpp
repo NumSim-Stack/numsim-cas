@@ -119,6 +119,9 @@ public:
   void operator()(scalar_atanh const &v) override {
     unary(op::atanh, v.expr());
   }
+  void operator()(scalar_hypot1 const &v) override {
+    unary(op::hypot1, v.expr());
+  }
   void operator()(scalar_sign const &v) override { unary(op::sign, v.expr()); }
   void operator()(scalar_abs const &v) override { unary(op::abs, v.expr()); }
 
@@ -200,7 +203,8 @@ namespace {
 
 constexpr std::size_t block = 256;
 
-// Piecewise instructions go through the kernel, as in scalar_evaluator.
+// Piecewise instructions and the functions with a restricted domain go
+// through the kernel, as in scalar_evaluator.
 void run(scalar_program::instruction const &in, double *w, std::size_t stride,
          std::size_t m, piecewise_kernel<double> const &kernel) {
   using op = scalar_program::op;
@@ -223,7 +227,7 @@ void run(scalar_program::instruction const &in, double *w, std::size_t stride,
     break;
   case op::pow:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = std::pow(a[i], b[i]);
+      d[i] = kernel.pow(a[i], b[i]);
     break;
   case op::sin:
     for (std::size_t i = 0; i < m; ++i)
@@ -239,11 +243,11 @@ void run(scalar_program::instruction const &in, double *w, std::size_t stride,
     break;
   case op::asin:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = std::asin(a[i]);
+      d[i] = kernel.asin(a[i]);
     break;
   case op::acos:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = std::acos(a[i]);
+      d[i] = kernel.acos(a[i]);
     break;
   case op::atan:
     for (std::size_t i = 0; i < m; ++i)
@@ -251,11 +255,11 @@ void run(scalar_program::instruction const &in, double *w, std::size_t stride,
     break;
   case op::sqrt:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = std::sqrt(a[i]);
+      d[i] = kernel.sqrt(a[i]);
     break;
   case op::log:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = std::log(a[i]);
+      d[i] = kernel.log(a[i]);
     break;
   case op::exp:
     for (std::size_t i = 0; i < m; ++i)
@@ -279,11 +283,15 @@ void run(scalar_program::instruction const &in, double *w, std::size_t stride,
     break;
   case op::acosh:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = std::acosh(a[i]);
+      d[i] = kernel.acosh(a[i]);
     break;
   case op::atanh:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = std::atanh(a[i]);
+      d[i] = kernel.atanh(a[i]);
+    break;
+  case op::hypot1:
+    for (std::size_t i = 0; i < m; ++i)
+      d[i] = std::hypot(a[i], 1.0);
     break;
   case op::sign:
     for (std::size_t i = 0; i < m; ++i)
@@ -367,6 +375,7 @@ constexpr int operand_count(scalar_program::op code) noexcept {
   case op::asinh:
   case op::acosh:
   case op::atanh:
+  case op::hypot1:
   case op::sign:
   case op::abs:
     return 1;

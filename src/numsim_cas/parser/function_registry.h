@@ -431,6 +431,7 @@ function_registry() {
     m.emplace("cosh", scalar_unary([](auto x) { return cosh(x); }));
     m.emplace("tanh", scalar_unary([](auto x) { return tanh(x); }));
     m.emplace("asinh", scalar_unary([](auto x) { return asinh(x); }));
+    m.emplace("hypot1", scalar_unary([](auto x) { return hypot1(x); }));
     m.emplace("acosh", scalar_unary([](auto x) { return acosh(x); }));
     m.emplace("atanh", scalar_unary([](auto x) { return atanh(x); }));
     m.emplace("exp", scalar_unary([](auto x) { return exp(x); }));
@@ -511,6 +512,7 @@ function_registry() {
     m.emplace("asinh", t2s_unary([](auto t) { return asinh(t); }));
     m.emplace("acosh", t2s_unary([](auto t) { return acosh(t); }));
     m.emplace("atanh", t2s_unary([](auto t) { return atanh(t); }));
+    m.emplace("hypot1", t2s_unary([](auto t) { return hypot1(t); }));
 
     // Spectral accessors: eigenvalue(A, i) → λ_i (t2s), eigenvector(A, i) → n_i
     // (rank-1 tensor), eigenprojection(A, i) → E_i = n_i⊗n_i (rank-2 tensor).
