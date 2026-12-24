@@ -341,7 +341,9 @@ bool same_print_with_a_double(failure const &f) {
 }
 
 bool zero_base_or_divisor(failure const &f) {
-  return has(f.detail, "pow(0,") || has(f.detail, "/0") || has(f.detail, "(0*");
+  // A zero factor keeps its kind, so the zero may print as 0.0.
+  return has(f.detail, "pow(0,") || has(f.detail, "pow(0.0,") ||
+         has(f.detail, "/0") || has(f.detail, "(0*") || has(f.detail, "(0.0*");
 }
 
 // The prints differ only in "3.0" against "3": the number kind (#663).
@@ -483,15 +485,15 @@ std::array<form_budgets, 3> form_table() {
                          .kept_zero = 7,
                          .sign_factors = 0},
             .print = {.nested_power = 50,
-                      .zero_base = 127,
-                      .negated_sum = 16,
-                      .kept_zero = 4,
+                      .zero_base = 129,
+                      .negated_sum = 12,
+                      .kept_zero = 3,
                       .rest = 1},
             .equal = {.nested_power = 50,
-                      .zero_base = 129,
-                      .negated_sum = 16,
-                      .kept_zero = 4,
-                      .same_print = 3,
+                      .zero_base = 131,
+                      .negated_sum = 12,
+                      .kept_zero = 3,
+                      .same_print = 1,
                       .rest = 1}},
            {.domain = sorts::t2s,
             .grouping = {.rounding = 0,
