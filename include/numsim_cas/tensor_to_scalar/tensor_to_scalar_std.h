@@ -141,8 +141,8 @@ t2s_constant(scalar_number v) {
 }
 } // namespace tensor_to_scalar_detail
 
-// log10, sinh, cosh, tanh, acosh, atanh are compositions of log/exp/sqrt/pow
-// and differentiate through them.
+// log10, sinh, cosh and tanh are compositions of log/exp and differentiate
+// through them.
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto log10(Expr &&expr) {
   auto log_ten = make_expression<tensor_to_scalar_log>(
@@ -185,32 +185,21 @@ template <tensor_to_scalar_expr_holder Expr>
          make_expression<tensor_to_scalar_one>();
 }
 
-// A node, not log(x + sqrt(x^2 + 1)): that sum cancels for x < 0.
+// asinh, acosh and atanh are nodes: the compositions of log and sqrt lose
+// digits near their zero, and acosh overflows above 1e154.
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto asinh(Expr &&expr) {
   return t2s_rules::make_function<detail::fn_asinh>(std::forward<Expr>(expr));
 }
 
 template <tensor_to_scalar_expr_holder Expr>
-[[nodiscard]] auto acosh(Expr const &expr) {
-  using traits = domain_traits<tensor_to_scalar_expression>;
-  if (is_same<tensor_to_scalar_one>(expr))
-    return make_expression<tensor_to_scalar_zero>();
-  if (auto val = traits::try_numeric(expr); val && *val == scalar_number{1})
-    return make_expression<tensor_to_scalar_zero>();
-  return log(expr +
-             sqrt(pow(expr, 2) - make_expression<tensor_to_scalar_one>()));
+[[nodiscard]] auto acosh(Expr &&expr) {
+  return t2s_rules::make_function<detail::fn_acosh>(std::forward<Expr>(expr));
 }
 
 template <tensor_to_scalar_expr_holder Expr>
-[[nodiscard]] auto atanh(Expr const &expr) {
-  if (auto r = t2s_rules::try_value_at_zero(expr, 0))
-    return *r;
-  // operator/'s operand evaluation order is unspecified; bind both first.
-  auto num = make_expression<tensor_to_scalar_one>() + expr;
-  auto den = make_expression<tensor_to_scalar_one>() - expr;
-  auto two = tensor_to_scalar_detail::t2s_constant(scalar_number{2});
-  return log(std::move(num) / std::move(den)) / std::move(two);
+[[nodiscard]] auto atanh(Expr &&expr) {
+  return t2s_rules::make_function<detail::fn_atanh>(std::forward<Expr>(expr));
 }
 
 // ─── if_then_else (#135 / #210) ────────────────────────────────────────

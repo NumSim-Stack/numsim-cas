@@ -121,12 +121,14 @@ inline expression_holder<tensor_expression> tag_invoke(add_fn, L &&lhs,
     return std::forward<L>(lhs);
 
   if (is_same<tensor_negative>(rhs) &&
-      lhs == rhs.template get<tensor_negative>().expr()) {
+      lhs == rhs.template get<tensor_negative>().expr() &&
+      !detail::holds_nonfinite(lhs)) {
     return make_expression<tensor_zero>(lhs.get().dim(), lhs.get().rank());
   }
 
   if (is_same<tensor_negative>(lhs) &&
-      rhs == lhs.template get<tensor_negative>().expr()) {
+      rhs == lhs.template get<tensor_negative>().expr() &&
+      !detail::holds_nonfinite(rhs)) {
     return make_expression<tensor_zero>(lhs.get().dim(), lhs.get().rank());
   }
 
@@ -184,7 +186,7 @@ inline expression_holder<tensor_expression> tag_invoke(sub_fn, L &&lhs,
     return std::forward<L>(lhs);
   if (is_same<tensor_zero>(lhs))
     return -std::forward<R>(rhs);
-  if (lhs == rhs) {
+  if (lhs == rhs && !detail::holds_nonfinite(lhs)) {
     return make_expression<tensor_zero>(lhs.get().dim(), lhs.get().rank());
   }
   // trans(A) - A and A - trans(A) are skew-symmetric in any dimension by
@@ -286,23 +288,24 @@ tag_invoke(mul_fn, L &&lhs, [[maybe_unused]] R &&rhs) {
   return result;
 }
 
-// #256 — a positive scalar preserves PD/PSD: pos·PD → PD, pos·PSD → PSD.
-// A negative scalar flips to negative-definite (not modelled) and
-// unknown-sign destroys the annotation. Orthogonality needs |α| = 1,
-// which isn't symbolically checkable, so it is NOT propagated.
+// #256 — a positive scalar preserves PD/PSD: pos·PD → PD, pos·PSD → PSD;
+// a nonnegative one keeps PSD only, as it may be zero. A negative scalar
+// flips to negative-definite (not modelled) and unknown-sign destroys the
+// annotation. Orthogonality needs |α| = 1, which isn't symbolically
+// checkable, so it is NOT propagated.
 inline void propagate_pd_psd_scalar_mul(
-    bool scalar_positive, bool tensor_pd, bool tensor_psd,
-    expression_holder<tensor_expression> const &result) {
+    bool scalar_positive, bool scalar_nonnegative, bool tensor_pd,
+    bool tensor_psd, expression_holder<tensor_expression> const &result) {
   // only a new c*T or -(c*T) node: a folded coefficient can return a shared
   // operand, which must not be mutated
   const bool fresh =
       is_same<tensor_scalar_mul>(result) ||
       (is_same<tensor_negative>(result) &&
        is_same<tensor_scalar_mul>(result.get<tensor_negative>().expr()));
-  if (!scalar_positive || !tensor_psd || !fresh)
+  if (!(scalar_positive || scalar_nonnegative) || !tensor_psd || !fresh)
     return;
   auto &out = result.data()->tensor_algebra_assumptions();
-  if (tensor_pd)
+  if (scalar_positive && tensor_pd)
     out.insert_derived(positive_definite{});
   out.insert_derived(positive_semidefinite{}); // PD ⇒ PSD (#245 convention)
 }
@@ -329,6 +332,9 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
       (is_same<scalar_zero>(lhs) ||
        (is_same<scalar_constant>(lhs) &&
         lhs.template get<scalar_constant>().value() == 0))) {
+    if (detail::holds_nonfinite(lhs) || detail::holds_nonfinite(rhs))
+      return make_expression<tensor_scalar_mul>(std::forward<L>(lhs),
+                                                std::forward<R>(rhs));
     return make_expression<tensor_zero>(rhs.get().dim(), rhs.get().rank());
   }
   if (is_same<scalar_one>(lhs) ||
@@ -338,6 +344,7 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
   }
   // #256 — capture positivity/PD BEFORE forwarding consumes the operands.
   const bool sp = is_positive(lhs);
+  const bool snn = is_nonnegative(lhs);
   const bool t_pd =
       rhs.get().tensor_algebra_assumptions().contains(positive_definite{});
   const bool t_psd = t_pd || rhs.get().tensor_algebra_assumptions().contains(
@@ -347,7 +354,7 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
   if (is_same<scalar_negative>(lhs)) {
     auto result =
         -(lhs.template get<scalar_negative>().expr() * std::forward<R>(rhs));
-    propagate_pd_psd_scalar_mul(sp, t_pd, t_psd, result);
+    propagate_pd_psd_scalar_mul(sp, snn, t_pd, t_psd, result);
     return result;
   }
 
@@ -355,7 +362,7 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
   tensor_with_scalar_detail::simplifier::mul_base visitor(std::forward<L>(lhs),
                                                           std::forward<R>(rhs));
   auto result = _rhs.accept(visitor);
-  propagate_pd_psd_scalar_mul(sp, t_pd, t_psd, result);
+  propagate_pd_psd_scalar_mul(sp, snn, t_pd, t_psd, result);
   return result;
 }
 

@@ -1,0 +1,327 @@
+#ifndef NONFINITENUMBERTEST_H
+#define NONFINITENUMBERTEST_H
+
+#include "numsim_cas/numsim_cas.h"
+#include "numsim_cas/scalar/visitors/scalar_evaluator.h"
+#include "numsim_cas/tensor/visitors/tensor_evaluator.h"
+#include "numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
+#include "gtest/gtest.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <functional>
+#include <limits>
+#include <memory>
+#include <string>
+#include <tuple>
+#include <vector>
+
+namespace numsim::cas {
+
+namespace nonfinite_test {
+
+using scalar_holder = expression_holder<scalar_expression>;
+using t2s_holder = expression_holder<tensor_to_scalar_expression>;
+using tensor_holder = expression_holder<tensor_expression>;
+
+constexpr double inf = std::numeric_limits<double>::infinity();
+constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+
+inline auto c(auto v) { return make_scalar_constant(v); }
+
+// The kept form has the value of the direct double evaluation: NaN where it
+// is NaN, else the same value.
+inline void expect_ieee(double got, double want, std::string const &where) {
+  if (std::isnan(want))
+    EXPECT_TRUE(std::isnan(got)) << where << " gave " << got;
+  else
+    EXPECT_EQ(got, want) << where;
+}
+
+inline bool is_number(scalar_holder const &e) {
+  return domain_traits<scalar_expression>::try_numeric(e).has_value();
+}
+
+inline double eval(scalar_holder const &e, scalar_holder const &x = {},
+                   double xv = 0.0) {
+  scalar_evaluator<double> ev;
+  if (x.is_valid())
+    ev.set(x, xv);
+  return ev.apply(e);
+}
+
+// A = I in three dimensions, so tr(A) = 3.
+inline auto identity_data() {
+  auto data = std::make_shared<tensor_data<double, 3, 2>>();
+  for (std::size_t i = 0; i < 9; ++i)
+    data->raw_data()[i] = i % 4 == 0 ? 1.0 : 0.0;
+  return data;
+}
+
+inline double eval(t2s_holder const &e, tensor_holder const &A) {
+  tensor_to_scalar_evaluator<double> ev;
+  ev.set(A, identity_data());
+  return ev.apply(e);
+}
+
+// Each entry of e at A = I against f of the entry of A.
+inline void expect_ieee(tensor_holder const &e, tensor_holder const &A,
+                        std::function<double(double)> const &f,
+                        std::string const &where) {
+  tensor_evaluator<double> ev;
+  ev.set(A, identity_data());
+  auto const value = ev.apply(e);
+  ASSERT_NE(value, nullptr) << where;
+  for (std::size_t i = 0; i < 9; ++i)
+    expect_ieee(value->raw_data()[i], f(i % 4 == 0 ? 1.0 : 0.0),
+                where + " entry " + std::to_string(i));
+}
+
+// The printed form; to_string of a tensor takes a mutable holder.
+inline std::string str(auto e) { return to_string(e); }
+
+inline bool shows_nonfinite(auto const &e) {
+  auto const s = str(e);
+  return s.find("inf") != std::string::npos ||
+         s.find("nan") != std::string::npos;
+}
+
+// The scalar domain, counting the expressions asked for their numeric value.
+struct counting_scalar_traits : domain_traits<scalar_expression> {
+  static inline std::size_t lookups = 0;
+  static auto try_numeric(expr_holder_t const &e) {
+    ++lookups;
+    return domain_traits<scalar_expression>::try_numeric(e);
+  }
+};
+
+} // namespace nonfinite_test
+
+// A fold whose result is not finite is not done; the kept operation has the
+// IEEE value of the expression.
+TEST(NonFiniteNumber, OverflowingFoldsStaySymbolic) {
+  using namespace nonfinite_test;
+  auto const power = pow(c(10), c(400));
+  auto const square = c(1e300) * c(1e300);
+  auto const cancelled = c(1e300) * c(1e300) - c(1e300) * c(1e300);
+  auto const quotient = c(1e300) / c(1e-300);
+  auto const sum = c(1e308) + c(1e308);
+  auto const dropped = c(0.0) * asin(pow(c(-1), c(-1) / c(2)));
+  for (auto const &[name, e, want] :
+       std::vector<std::tuple<std::string, scalar_holder, double>>{
+           {"pow(10,400)", power, std::pow(10.0, 400.0)},
+           {"1e300*1e300", square, 1e300 * 1e300},
+           {"1e300*1e300-1e300*1e300", cancelled,
+            1e300 * 1e300 - 1e300 * 1e300},
+           {"1e300/1e-300", quotient, 1e300 / 1e-300},
+           {"1e308+1e308", sum, 1e308 + 1e308},
+           {"0.0*asin(pow(-1,-1/2))", dropped,
+            0.0 * std::asin(std::pow(-1.0, -0.5))}}) {
+    EXPECT_FALSE(is_number(e)) << name << " gave " << str(e);
+    EXPECT_FALSE(shows_nonfinite(e)) << name;
+    expect_ieee(eval(e), want, name);
+  }
+}
+
+// An exact value that a double cannot hold is not folded to 0 or inf.
+TEST(NonFiniteNumber, ExactValuesAreNotLostToADouble) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  EXPECT_TRUE(is_same<scalar_one>(pow(c(10), c(400)) * pow(c(10), c(-400))));
+  auto const small = pow(c(10), c(-400)) * x;
+  EXPECT_TRUE(contains_expression(small, x)) << str(small);
+  EXPECT_FALSE(is_same<scalar_zero>(small));
+  std::int64_t const big = std::int64_t{1} << 62;
+  auto const difference = c(rational_t{1, big}) - c(rational_t{1, big + 1});
+  EXPECT_FALSE(is_number(difference)) << str(difference);
+
+  // A kept exact fold is the real number it stands for.
+  auto const p = pow(c(10), c(400));
+  EXPECT_TRUE(is_same<scalar_zero>(c(0) * p)) << str(c(0) * p);
+  EXPECT_TRUE(is_same<scalar_zero>(p - p)) << str(p - p);
+  EXPECT_EQ((x + p) - p, x) << str((x + p) - p);
+  EXPECT_EQ((x + p) + (-p), x) << str((x + p) + (-p));
+  EXPECT_TRUE(is_same<scalar_one>(p / p)) << str(p / p);
+
+  // A double times a kept exact fold is judged by its real value, 1e100.
+  auto const q = c(1e-300) * p;
+  EXPECT_TRUE(is_same<scalar_zero>(c(0) * q)) << str(c(0) * q);
+  EXPECT_TRUE(is_same<scalar_zero>(q - q)) << str(q - q);
+
+  // An exact product past the 64-bit range stays exact, so a + 1 - a is 1.
+  auto const a = c(std::int64_t{1} << 62) * c(4);
+  EXPECT_FALSE(is_number(a)) << str(a);
+  EXPECT_TRUE(is_same<scalar_one>((a + c(1)) - a)) << str((a + c(1)) - a);
+  EXPECT_EQ(((a + c(1)) - a) * x, x) << str(((a + c(1)) - a) * x);
+}
+
+// (1e300*1e300)*T keeps its factors in the scalar, the tensor-to-scalar and
+// the tensor domain.
+TEST(NonFiniteNumber, OverflowingCoefficientsStaySymbolic) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const k = c(1e300) * c(1e300);
+  double const kv = 1e300 * 1e300;
+
+  auto const s = k * x;
+  EXPECT_FALSE(shows_nonfinite(s)) << str(s);
+  expect_ieee(eval(s, x, 2.0), kv * 2.0, "k*x");
+  auto const s2 = c(1e200) * (c(1e200) * x);
+  EXPECT_FALSE(shows_nonfinite(s2)) << str(s2);
+
+  auto const t = k * trace(A);
+  EXPECT_FALSE(shows_nonfinite(t)) << str(t);
+  expect_ieee(eval(t, A), kv * 3.0, "k*tr(A)");
+  auto const t2 = (c(1e200) * trace(A)) * c(1e200);
+  EXPECT_FALSE(shows_nonfinite(t2)) << str(t2);
+  expect_ieee(eval(t2, A), 1e200 * 3.0 * 1e200, "(1e200*tr(A))*1e200");
+
+  auto const T = k * A;
+  EXPECT_FALSE(shows_nonfinite(T)) << str(T);
+  expect_ieee(T, A, [&](double a) { return kv * a; }, "k*A");
+
+  // Kept number terms join again once they fold.
+  auto const joined = (((x + c(1e308)) + c(1e308)) - c(1e308)) - c(1e308);
+  EXPECT_EQ(joined, x) << str(joined);
+
+  // The kept factor is not cancelled either.
+  expect_ieee(eval(s - s, x, 2.0), kv * 2.0 - kv * 2.0, "k*x-k*x");
+  expect_ieee(eval(t - t, A), kv * 3.0 - kv * 3.0, "k*tr(A)-k*tr(A)");
+  expect_ieee(T - T, A, [&](double a) { return kv * a - kv * a; }, "k*A-k*A");
+}
+
+// An inf or NaN constant is kept: 0*c, c-c and c/c do not turn it into a
+// finite value, in any domain.
+TEST(NonFiniteNumber, InfAndNaNConstantsAreNotDroppedOrCancelled) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  for (double const v : {inf, -inf, nan}) {
+    auto const k = c(v);
+    std::string const at = " at c = " + std::to_string(v);
+    std::vector<std::tuple<std::string, scalar_holder, double>> const scalars{
+        {"0*c", c(0) * k, 0.0 * v},
+        {"c*0", k * c(0), v * 0.0},
+        {"0.0*c", c(0.0) * k, 0.0 * v},
+        {"c-c", k - k, v - v},
+        {"c+(-c)", k + (-k), v + (-v)},
+        {"c/c", k / k, v / v},
+        {"0/c", c(0) / k, 0.0 / v},
+        {"(x+c)-c", (x + k) - k, (2.0 + v) - v},
+        {"c*x-c*x", k * x - k * x, v * 2.0 - v * 2.0},
+        {"(c*x)*0", (k * x) * c(0), (v * 2.0) * 0.0},
+        {"(c*x)/c", (k * x) / k, (v * 2.0) / v},
+        {"exp(c)-exp(c)", exp(k) - exp(k), std::exp(v) - std::exp(v)},
+        {"0*sin(c)", c(0) * sin(k), 0.0 * std::sin(v)},
+        {"0*exp(c)", c(0) * exp(k), 0.0 * std::exp(v)},
+        {"(x+exp(c))+(-exp(c))", (x + exp(k)) + (-exp(k)),
+         (2.0 + std::exp(v)) + (-std::exp(v))},
+        {"(x+sin(x)+exp(c))+(-exp(c))", (x + sin(x) + exp(k)) + (-exp(k)),
+         (2.0 + std::sin(2.0) + std::exp(v)) + (-std::exp(v))},
+        {"(1+c)+(-c)", (c(1) + k) + (-k), (1.0 + v) + (-v)}};
+    for (auto const &[name, e, want] : scalars)
+      expect_ieee(eval(e, x, 2.0), want, name + at + ": " + str(e));
+
+    auto const t = trace(A);
+    std::vector<std::tuple<std::string, t2s_holder, double>> const t2s{
+        {"c*tr(A)-c*tr(A)", k * t - k * t, v * 3.0 - v * 3.0},
+        {"(c*tr(A))*0", (k * t) * c(0), (v * 3.0) * 0.0},
+        {"(tr(A)+c)-c", (t + k) - k, (3.0 + v) - v},
+        {"(c*tr(A))/c", (k * t) / k, (v * 3.0) / v},
+        {"dot(c*A)-dot(c*A)", dot(k * A) - dot(k * A),
+         3.0 * v * v - 3.0 * v * v}};
+    for (auto const &[name, e, want] : t2s)
+      expect_ieee(eval(e, A), want, name + at + ": " + str(e));
+
+    expect_ieee(
+        k * A - k * A, A, [&](double a) { return v * a - v * a; },
+        "c*A-c*A" + at);
+    expect_ieee((k * A) * c(0), A, [&](double a) { return (v * a) * 0.0; },
+                "(c*A)*0" + at);
+    expect_ieee((k * A) / k, A, [&](double a) { return (v * a) / v; },
+                "(c*A)/c" + at);
+    expect_ieee((A + k * trans(A)) + (-(k * trans(A))), A,
+                [&](double a) { return (a + v * a) + (-(v * a)); },
+                "(A+c*trans(A))+(-(c*trans(A)))" + at);
+    expect_ieee((c(1) + k) * A - k * A, A,
+                [&](double a) { return (1.0 + v) * a - v * a; },
+                "(1+c)*A-c*A" + at);
+    expect_ieee(
+        trans(k * A) - trans(k * A), A, [&](double a) { return v * a - v * a; },
+        "trans(c*A)-trans(c*A)" + at);
+    expect_ieee(
+        k * make_expression<tensor_zero>(3, 2), A,
+        [&](double) { return v * 0.0; }, "c*0{2}" + at);
+  }
+}
+
+// The same inf or two NaN in a sum count once, whichever way they come in;
+// inf and -inf both stay.
+TEST(NonFiniteNumber, RepeatedInfOrNaNTermsCollapse) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  EXPECT_EQ((x + c(inf)) + c(inf), x + (c(inf) + c(inf)));
+  EXPECT_EQ((x + c(inf)) + c(inf), x + c(inf));
+  expect_ieee(eval((x + c(inf)) + c(inf), x, 2.0), inf, "(x+inf)+inf");
+  // NaN is never equal to NaN, so these forms are compared as printed.
+  EXPECT_EQ(str((x + c(nan)) + c(-nan)), str(x + (c(nan) + c(-nan))));
+  EXPECT_EQ(str((x + c(-nan)) + c(nan)), str(x + c(nan)));
+  EXPECT_EQ(str((x + c(nan)) + c(nan)), str(x + c(nan)));
+  expect_ieee(eval((x + c(nan)) + c(nan), x, 2.0), nan, "(x+nan)+nan");
+  auto const both = (x + c(inf)) + c(-inf);
+  expect_ieee(eval(both, x, 2.0), nan, "(x+inf)+(-inf): " + str(both));
+}
+
+// A constant joins a sum without number terms without a search of its terms,
+// so building x1 + 1 + x2 + 2 + ... takes linear time. Counted, not timed.
+TEST(NonFiniteNumber, ConstantsJoinALongSumInLinearTime) {
+  using namespace nonfinite_test;
+  constexpr int n = 2000;
+  std::vector<scalar_holder> xs;
+  for (int i = 0; i < n; ++i)
+    xs.push_back(make_expression<scalar>("x" + std::to_string(i)));
+
+  // The operators keep one node and never open the gate to the search.
+  scalar_holder s = xs[0] + xs[1];
+  auto const *node = &s.get<scalar_add>();
+  for (int i = 2; i < n; ++i) {
+    s = std::move(s) + c(i);
+    s = std::move(s) + xs[i];
+    ASSERT_EQ(&s.get<scalar_add>(), node) << "sum copied at term " << i;
+  }
+  EXPECT_FALSE(s.get<scalar_add>().may_hold<scalar_constant>());
+
+  // The fold behind `sum + c` looks at a fixed number of expressions per call,
+  // where a search of the terms would look at about n * n / 2 in total.
+  counting_scalar_traits::lookups = 0;
+  for (int i = 0; i < n; ++i)
+    s = detail::fold_constant_into_add_coeff<counting_scalar_traits>(
+        std::move(s), scalar_number{1});
+  EXPECT_EQ(s.get<scalar_add>().size(), std::size_t(n));
+  EXPECT_GT(counting_scalar_traits::lookups, 0u);
+  EXPECT_LE(counting_scalar_traits::lookups, std::size_t(4 * n));
+}
+
+// Commuted numbers that do not fold give one kept form, in every domain.
+TEST(NonFiniteNumber, KeptFormsDoNotDependOnOperandOrder) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const two = c(2);
+  auto const big = c(1e308);
+  EXPECT_EQ(two * big, big * two);
+  EXPECT_EQ(c(1) + c(inf), c(inf) + c(1));
+  EXPECT_EQ((two * big) * x, x * (big * two));
+  EXPECT_EQ((two * x) * big, (big * x) * two);
+  auto const t = trace(A);
+  EXPECT_EQ((two * big) * t, t * (big * two));
+  EXPECT_EQ((two * t) * big, (big * t) * two);
+  EXPECT_EQ((two * big) * A, (big * two) * A);
+  EXPECT_EQ(two * (big * A), big * (two * A));
+}
+
+} // namespace numsim::cas
+
+#endif // NONFINITENUMBERTEST_H

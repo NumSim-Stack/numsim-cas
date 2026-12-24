@@ -1924,6 +1924,26 @@ TEST(TensorAlgebraScalarMul, UnknownSignScalarDropsPD) {
   EXPECT_FALSE(is_positive_definite(a * C));
 }
 
+// A nonnegative scalar may be zero, so it keeps PSD but not PD.
+TEST(TensorAlgebraScalarMul, NonnegativeScalarKeepsPSD) {
+  auto [C, X] =
+      make_tensor_variable(std::tuple{"C", 3, 2}, std::tuple{"X", 3, 2});
+  auto [a, k] = make_scalar_variable("a", "k"); // a has no sign assumption
+  C.assumption(positive_definite{});
+  k.assumption(nonnegative{});
+  auto const gram = trans(X) * X;
+  ASSERT_TRUE(is_positive_semidefinite(gram));
+  for (auto const &f : {k, pow(a, 2), abs(a)}) {
+    EXPECT_TRUE(is_positive_semidefinite(f * gram)) << f;
+    EXPECT_TRUE(is_positive_semidefinite(gram * f)) << f;
+    EXPECT_TRUE(is_symmetric(f * gram)) << f;
+    EXPECT_TRUE(is_positive_semidefinite(f * C)) << f;
+    EXPECT_FALSE(is_positive_definite(f * C)) << f;
+  }
+  EXPECT_FALSE(is_positive_semidefinite(a * gram));
+  EXPECT_FALSE(is_positive_semidefinite((-k) * gram));
+}
+
 // ─── Contradictory space facts are rejected ─────────────────────────
 
 TEST(TensorAlgebraAssumption, SkewContradictsSymmetricFamily) {
