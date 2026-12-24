@@ -54,6 +54,14 @@ operand of any domain. Numbers that do not fold are kept in term order, so `2*1e
 `1e308*2` give one form. `core/simplifier/simplifier_numbers.h` states the
 folds (`is_finite`, `folded`) and `core/holds_nonfinite.h` the check.
 
+An exact power that no exact number holds is kept as one power node, whatever
+builds it: `pow(10,81/2)`, `pow(10,1/2)*pow(10,40)` and `10^18*pow(10,45/2)` are
+all `pow(10,81/2)`, and `10*pow(10,40)` is `pow(10,41)`. Such a power takes the
+powers of its base out of the numbers of a product, smallest base first, and
+folds again once its value is back in the exact range: `pow(10,20)/100` is
+`10^18`. The base keeps the number it is written with, so `pow(4,81/2)` and
+`pow(2,81)` stay two forms, as `pow(2,62)*2` and `pow(2,63)` do.
+
 ## The statements behind it
 
 Real powers are taken as evaluated: `x^a` is defined for `x > 0`; for `x = 0`

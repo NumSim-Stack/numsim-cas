@@ -12,6 +12,7 @@
 #include <limits>
 #include <optional>
 #include <ranges>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -220,6 +221,23 @@ typename Traits::expr_holder_t signed_product(scalar_number const &c,
              : body;
 }
 
+// pow(c, e) of exact numbers that is kept for its size: c > 0, c != 1 and e
+// outside (0, 1), so not the pow(c, r) that the split of a power leaves.
+template <typename Traits>
+std::optional<std::pair<scalar_number, scalar_number>>
+kept_numeric_power(typename Traits::expr_holder_t const &f) {
+  auto const *p = as<typename Traits::pow_type>(f);
+  if (!p)
+    return std::nullopt;
+  auto const c = Traits::try_numeric(p->expr_lhs());
+  auto const e = Traits::try_numeric(p->expr_rhs());
+  scalar_number const zero{0}, one{1};
+  if (!c || !e || !is_exact(*c) || !is_exact(*e) || !numeric_less(zero, *c) ||
+      *c == one || (numeric_less(zero, *e) && numeric_less(*e, one)))
+    return std::nullopt;
+  return std::pair{*c, *e};
+}
+
 // A product in normal form: a number times the factors of each base, merged
 // as a power_group. Operands are flattened into it; rebuild() makes the node.
 template <typename Traits> class product_form {
@@ -290,6 +308,7 @@ public:
   // Zero, a number, a single factor or a product; the sign stays outside.
   [[nodiscard]] expr_holder_t rebuild() {
     settle_numbers();
+    rejoin_kept_powers();
     normalize_signs();
     if (m_factors.empty())
       return Traits::make_constant(m_number);
@@ -352,6 +371,65 @@ private:
     for (auto const &v : numbers)
       keep_number(v);
     m_settling = false;
+  }
+
+  // Moves the powers of c in the number n into the exponent e.
+  static void take_powers(scalar_number &n, scalar_number const &c,
+                          scalar_number &e) {
+    bool const negative = numeric_less(n, scalar_number{0});
+    auto const taken = base_multiplicity::of(negative ? -n : n, c);
+    if (!taken || taken->exponent() == 0)
+      return;
+    auto const exponent = scalar_number{taken->exponent()} + e;
+    if (!is_exact(exponent))
+      return;
+    e = exponent;
+    n = negative ? -taken->rest() : taken->rest();
+  }
+
+  // Each power kept for its size, smallest base first, takes the powers of
+  // its base out of the numbers, so c^k * pow(c,e) is pow(c,k+e) as built.
+  // One that folds or splits gives numbers back: the pass runs again.
+  void rejoin_kept_powers() {
+    for (bool again = true; again;) {
+      again = false;
+      std::vector<std::tuple<scalar_number, scalar_number, expr_holder_t>> kept;
+      std::vector<scalar_number> numbers{m_number};
+      for (auto const &[key, f] : m_factors) {
+        if (auto const p = kept_numeric_power<Traits>(f))
+          kept.emplace_back(p->first, p->second, key);
+        else if (auto const v = Traits::try_numeric(f))
+          numbers.push_back(*v);
+      }
+      std::ranges::sort(kept, [](auto const &a, auto const &b) {
+        return numeric_less(std::get<0>(a), std::get<0>(b));
+      });
+      std::vector<expr_holder_t> powers;
+      for (auto const &[c, e, key] : kept) {
+        auto exponent = e;
+        for (auto &n : numbers)
+          take_powers(n, c, exponent);
+        if (exponent == e)
+          continue;
+        m_factors.erase(key);
+        powers.push_back(
+            pow(Traits::make_constant(c), Traits::make_constant(exponent)));
+        again = again || !kept_numeric_power<Traits>(powers.back());
+      }
+      if (powers.empty())
+        return;
+      for (auto it = m_factors.begin(); it != m_factors.end();)
+        it = Traits::try_numeric(it->second) ? m_factors.erase(it)
+                                             : std::next(it);
+      m_number = scalar_number{1};
+      m_numbers.clear();
+      m_refused = false;
+      for (auto const &n : numbers)
+        absorb_number(n);
+      for (auto const &p : powers)
+        absorb(p);
+      settle_numbers();
+    }
   }
 
   // v folded into the number, or a factor of its own with its sign outside.

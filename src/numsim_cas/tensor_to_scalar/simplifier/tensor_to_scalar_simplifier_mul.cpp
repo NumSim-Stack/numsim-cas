@@ -374,6 +374,48 @@ struct scalar_product {
   }
 };
 
+// The coefficient and a wrapped scalar that holds a power kept for its size
+// multiply as scalars, so 10*w(pow(10,40)) is w(pow(10,41)) as built.
+struct wrapped_kept_power {
+  static bool holds(holder_t const &f) {
+    auto const *w = detail::as<tensor_to_scalar_scalar_wrapper>(f);
+    if (!w)
+      return false;
+    auto const &s = w->expr();
+    if (detail::kept_numeric_power<scalar_traits>(s))
+      return true;
+    auto const *mul = detail::as<scalar_mul>(s);
+    return mul &&
+           std::ranges::any_of(
+               mul->symbol_map() | std::views::values, [](auto const &g) {
+                 return detail::kept_numeric_power<scalar_traits>(g)
+                     .has_value();
+               });
+  }
+
+  // The coefficient c joined with the first such factor of terms.
+  static void apply(scalar_number &c, tensor_to_scalar_mul &terms) {
+    if (c == scalar_number{1})
+      return;
+    auto const &map = terms.symbol_map();
+    auto const it = std::ranges::find_if(
+        map, [](auto const &kv) { return holds(kv.second); });
+    if (it == map.end())
+      return;
+    auto const s =
+        scalar_traits::make_constant(c) *
+        it->second.template get<tensor_to_scalar_scalar_wrapper>().expr();
+    terms.erase_term(it);
+    if (auto const v = scalar_traits::try_numeric(s)) {
+      c = *v;
+      return;
+    }
+    auto [n, rest] = detail::product_number<scalar_traits>::split(s);
+    c = n;
+    push_or_combine(terms, t2s_traits::from_scalar(std::move(rest)));
+  }
+};
+
 // The one form of a product: the numbers of its wrapped scalars join the
 // coefficient, and the sign of the coefficient goes outside.
 static holder_t product_normal_form(holder_t result) {
@@ -382,7 +424,10 @@ static holder_t product_normal_form(holder_t result) {
       (mul->coeff().is_valid() && !t2s_traits::try_numeric(mul->coeff())))
     return result;
   auto c = get_coefficient<t2s_traits>(*mul, scalar_number{1});
-  if (!wrapped_number::any(*mul)) {
+  if (!wrapped_number::any(*mul) &&
+      (c == scalar_number{1} ||
+       std::ranges::none_of(mul->symbol_map() | std::views::values,
+                            wrapped_kept_power::holds))) {
     if (auto s = scalar_product::apply(c, *mul))
       return std::move(*s);
     if (!numeric_less(c, scalar_number{0}))
@@ -395,6 +440,7 @@ static holder_t product_normal_form(holder_t result) {
   c = wrapped_number::collect(terms, c, [](auto &m, holder_t const &rest) {
     push_or_combine(m, rest);
   });
+  wrapped_kept_power::apply(c, terms);
   if (terms.size() == 0)
     return t2s_traits::make_constant(c);
   if (auto s = scalar_product::apply(c, terms))
