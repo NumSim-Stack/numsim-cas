@@ -267,6 +267,7 @@ public:
     if (Traits::try_numeric(r) || numeric_power(r) || group::restricted(f) ||
         group::reciprocal(f) || group::base_of(r) != group::base_of(f))
       return false;
+    note_base(r);
     m_factors.emplace(r, r);
     return true;
   }
@@ -302,6 +303,7 @@ public:
     product_form p;
     p.m_factors = mul.symbol_map();
     p.m_factors.erase(key);
+    p.m_may_keep = mul.template may_hold<pow_type>();
     return p.rebuild();
   }
 
@@ -335,6 +337,7 @@ private:
     if (m_factors.empty() &&
         std::ranges::none_of(mul.symbol_map() | std::views::values, numeric)) {
       m_factors = mul.symbol_map();
+      m_may_keep = m_may_keep || mul.template may_hold<pow_type>();
       return;
     }
     for (auto const &f : mul.symbol_map() | std::views::values)
@@ -373,11 +376,16 @@ private:
     m_settling = false;
   }
 
-  // Moves the powers of c in the number n into the exponent e.
+  void note_base(expr_holder_t const &f) {
+    m_may_keep =
+        m_may_keep || Traits::try_numeric(group::base_of(f)).has_value();
+  }
+
+  // Moves the shift of the number n against the base c into the exponent e.
   static void take_powers(scalar_number &n, scalar_number const &c,
                           scalar_number &e) {
     bool const negative = numeric_less(n, scalar_number{0});
-    auto const taken = base_multiplicity::of(negative ? -n : n, c);
+    auto const taken = base_shift::of(negative ? -n : n, c);
     if (!taken || taken->exponent() == 0)
       return;
     auto const exponent = scalar_number{taken->exponent()} + e;
@@ -387,36 +395,76 @@ private:
     n = negative ? -taken->rest() : taken->rest();
   }
 
-  // Each power kept for its size, smallest base first, takes the powers of
-  // its base out of the numbers, so c^k * pow(c,e) is pow(c,k+e) as built.
-  // One that folds or splits gives numbers back: the pass runs again.
+  // The number pow(c, e) gives the product when it folds or splits, as
+  // pow() builds it: c^e, or c^k of c^k * pow(c, r).
+  static std::optional<scalar_number> folded_part(expr_holder_t const &r) {
+    if (auto const v = Traits::try_numeric(r))
+      return v;
+    if (is_same<pow_type>(r))
+      return scalar_number{1};
+    auto const *mul = as<mul_type>(r);
+    if (!mul || !mul->coeff().is_valid() || mul->size() != 1)
+      return std::nullopt;
+    return Traits::try_numeric(mul->coeff());
+  }
+
+  // Each power kept for its size, smallest base first, takes its shift out
+  // of the numbers, so c^k * pow(c,e) is pow(c,k+e) as built. It folds or
+  // splits again only if what it gives joins the numbers exactly; else the
+  // power is kept as it is. A product holds one factor per numeric base, so
+  // with K kept powers and M numbers, a pass that runs again lowers
+  // 2K + M: a release takes one power and gives at most one number back.
   void rejoin_kept_powers() {
-    for (bool again = true; again;) {
+    for (bool again = m_may_keep; again;) {
       again = false;
       std::vector<std::tuple<scalar_number, scalar_number, expr_holder_t>> kept;
-      std::vector<scalar_number> numbers{m_number};
-      for (auto const &[key, f] : m_factors) {
+      for (auto const &[key, f] : m_factors)
         if (auto const p = kept_numeric_power<Traits>(f))
           kept.emplace_back(p->first, p->second, key);
-        else if (auto const v = Traits::try_numeric(f))
-          numbers.push_back(*v);
-      }
+      if (kept.empty())
+        return;
       std::ranges::sort(kept, [](auto const &a, auto const &b) {
         return numeric_less(std::get<0>(a), std::get<0>(b));
       });
-      std::vector<expr_holder_t> powers;
-      for (auto const &[c, e, key] : kept) {
+      std::vector<scalar_number> numbers{m_number};
+      for (auto const &f : m_factors | std::views::values)
+        if (auto const v = Traits::try_numeric(f))
+          numbers.push_back(*v);
+      bool changed = false;
+      std::vector<expr_holder_t> released;
+      for (auto &[c, e, key] : kept) {
         auto exponent = e;
         for (auto &n : numbers)
           take_powers(n, c, exponent);
-        if (exponent == e)
+        changed = changed || exponent != e;
+        e = exponent;
+      }
+      std::optional<scalar_number> joined{scalar_number{1}};
+      for (auto const &n : numbers)
+        joined = joined ? folded(*joined * n, *joined, n) : std::nullopt;
+      for (auto const &[c, e, key] : kept) {
+        auto const base = Traits::make_constant(c);
+        auto const exponent = Traits::make_constant(e);
+        auto r = pow(base, exponent);
+        bool const stays = kept_numeric_power<Traits>(r).has_value();
+        auto const part = stays ? std::nullopt : folded_part(r);
+        auto const j = joined && part ? folded(*joined * *part, *joined, *part)
+                                      : std::nullopt;
+        if (!stays && !j)
+          r = make_expression<pow_type>(base, exponent);
+        if (r == key)
           continue;
         m_factors.erase(key);
-        powers.push_back(
-            pow(Traits::make_constant(c), Traits::make_constant(exponent)));
-        again = again || !kept_numeric_power<Traits>(powers.back());
+        changed = true;
+        if (j) {
+          joined = j;
+          released.push_back(std::move(r));
+          again = true;
+        } else {
+          m_factors.emplace(r, r);
+        }
       }
-      if (powers.empty())
+      if (!changed)
         return;
       for (auto it = m_factors.begin(); it != m_factors.end();)
         it = Traits::try_numeric(it->second) ? m_factors.erase(it)
@@ -426,7 +474,7 @@ private:
       m_refused = false;
       for (auto const &n : numbers)
         absorb_number(n);
-      for (auto const &p : powers)
+      for (auto const &p : released)
         absorb(p);
       settle_numbers();
     }
@@ -603,6 +651,7 @@ private:
   // depends only on these factors; a factor alone is kept as it is.
   void merge_same_base(expr_holder_t const &f) {
     auto const &base = group::base_of(f);
+    note_base(f);
     group g;
     if (!g.collect(m_factors, base,
                    [this](auto const &key) { m_factors.erase(key); })) {
@@ -619,6 +668,8 @@ private:
   std::vector<scalar_number> m_numbers;
   bool m_refused = false;
   bool m_settling = false;
+  // Whether a factor with a numeric base was stored, so one may be kept.
+  bool m_may_keep = false;
   factor_map m_factors;
 };
 

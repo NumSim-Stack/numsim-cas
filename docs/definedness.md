@@ -59,11 +59,16 @@ folds (`is_finite`, `folded`) and `core/holds_nonfinite.h` the check.
 
 An exact power that no exact number holds is kept as one power node, whatever
 builds it: `pow(10,81/2)`, `pow(10,1/2)*pow(10,40)` and `10^18*pow(10,45/2)` are
-all `pow(10,81/2)`, and `10*pow(10,40)` is `pow(10,41)`. Such a power takes the
-powers of its base out of the numbers of a product, smallest base first, and
-folds again once its value is back in the exact range: `pow(10,20)/100` is
-`10^18`. The base keeps the number it is written with, so `pow(4,81/2)` and
-`pow(2,81)` stay two forms, as `pow(2,62)*2` and `pow(2,63)` do.
+all `pow(10,81/2)`, and `10*pow(10,40)` is `pow(10,41)`. Such a power `pow(c,e)`
+takes its shift out of each number `n` of a product: the one `k` for which
+`n*c^-k` has no prime of the base in its denominator and is no multiple of the
+base, so `pow(10,-70)*(1/2)` is `5*pow(10,-71)` in any order. It folds again
+only if the product's number then holds it exactly: `pow(10,20)/20` is
+`5000000000000000000`, while `(25/9)*pow(3,40)` is `25*pow(3,38)`, as
+`25*3^38` is past the range. The base keeps the number it is written with, so
+`pow(4,81/2)` and `pow(2,81)` stay two forms, as `pow(2,62)*2` and `pow(2,63)`
+do, and bases that only share a prime are not one form yet:
+`10*pow(2,70)*pow(10,30)` is `5*pow(2,71)*pow(10,30)`.
 
 ## The statements behind it
 

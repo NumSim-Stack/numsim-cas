@@ -393,18 +393,21 @@ struct wrapped_kept_power {
                });
   }
 
-  // The coefficient c joined with the first such factor of terms.
+  // The coefficient c joined with the first such factor of terms; with c = 1
+  // the factor is built again, as a kept power may fold once alone.
   static void apply(scalar_number &c, tensor_to_scalar_mul &terms) {
-    if (c == scalar_number{1})
-      return;
     auto const &map = terms.symbol_map();
     auto const it = std::ranges::find_if(
         map, [](auto const &kv) { return holds(kv.second); });
     if (it == map.end())
       return;
-    auto const s =
-        scalar_traits::make_constant(c) *
+    auto const &wrapped =
         it->second.template get<tensor_to_scalar_scalar_wrapper>().expr();
+    auto const s = c == scalar_number{1}
+                       ? rebuilt(wrapped)
+                       : scalar_traits::make_constant(c) * wrapped;
+    if (c == scalar_number{1} && s == wrapped)
+      return;
     terms.erase_term(it);
     if (auto const v = scalar_traits::try_numeric(s)) {
       c = *v;
@@ -413,6 +416,19 @@ struct wrapped_kept_power {
     auto [n, rest] = detail::product_number<scalar_traits>::split(s);
     c = n;
     push_or_combine(terms, t2s_traits::from_scalar(std::move(rest)));
+  }
+
+private:
+  // A power or a product of scalars built again from its operands.
+  static expression_holder<scalar_expression>
+  rebuilt(expression_holder<scalar_expression> const &s) {
+    if (auto const *p = detail::as<scalar_pow>(s))
+      return pow(p->expr_lhs(), p->expr_rhs());
+    auto const &mul = s.template get<scalar_mul>();
+    auto r = mul.coeff().is_valid() ? mul.coeff() : scalar_traits::one();
+    for (auto const &f : mul.symbol_map() | std::views::values)
+      r = r * f;
+    return r;
   }
 };
 
@@ -425,9 +441,8 @@ static holder_t product_normal_form(holder_t result) {
     return result;
   auto c = get_coefficient<t2s_traits>(*mul, scalar_number{1});
   if (!wrapped_number::any(*mul) &&
-      (c == scalar_number{1} ||
-       std::ranges::none_of(mul->symbol_map() | std::views::values,
-                            wrapped_kept_power::holds))) {
+      std::ranges::none_of(mul->symbol_map() | std::views::values,
+                           wrapped_kept_power::holds)) {
     if (auto s = scalar_product::apply(c, *mul))
       return std::move(*s);
     if (!numeric_less(c, scalar_number{0}))

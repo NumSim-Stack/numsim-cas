@@ -2,6 +2,8 @@
 #define SIMPLIFIER_POW_H
 
 #include <cmath>
+#include <cstdint>
+#include <numeric>
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/scalar_number.h>
@@ -9,6 +11,7 @@
 #include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <optional>
 #include <ranges>
+#include <utility>
 #include <variant>
 
 namespace numsim::cas {
@@ -242,6 +245,61 @@ private:
   };
 
   base_multiplicity(std::int64_t exponent, scalar_number const &rest)
+      : m_exponent(exponent), m_rest(rest) {}
+
+  std::int64_t m_exponent;
+  scalar_number m_rest;
+};
+
+// The shift k of an exact n > 0 against an exact base c > 0, c != 1, and the
+// rest n*c^-k. With c or 1/c written as p/q > 1, the rest is the one number
+// n*c^j whose denominator is coprime to p and whose numerator p does not
+// divide, so k(n*c^j) = k(n) + j and a product takes one shift in any order.
+// Only gcd, no factoring; nothing when a step leaves the exact range.
+class base_shift {
+public:
+  static std::optional<base_shift> of(scalar_number const &n,
+                                      scalar_number const &c) {
+    auto const base = parts(c);
+    if (!parts(n) || !base || base->first == base->second)
+      return std::nullopt;
+    bool const below = base->first < base->second;
+    auto const p = below ? base->second : base->first;
+    scalar_number const up{p, below ? base->first : base->second};
+    scalar_number rest = n;
+    std::int64_t k = 0;
+    while (std::gcd(parts(rest)->second, p) > 1) {
+      rest = rest * up;
+      if (!parts(rest))
+        return std::nullopt;
+      --k;
+    }
+    while (parts(rest)->first % p == 0) {
+      rest = rest / up;
+      if (!parts(rest))
+        return std::nullopt;
+      ++k;
+    }
+    return base_shift{below ? -k : k, rest};
+  }
+
+  [[nodiscard]] std::int64_t exponent() const { return m_exponent; }
+  [[nodiscard]] scalar_number const &rest() const { return m_rest; }
+
+private:
+  // Numerator and denominator of an exact number > 0.
+  static std::optional<std::pair<std::int64_t, std::int64_t>>
+  parts(scalar_number const &v) {
+    if (!numeric_less(scalar_number{0}, v))
+      return std::nullopt;
+    if (auto const *i = std::get_if<std::int64_t>(&v.raw()))
+      return std::pair{*i, std::int64_t{1}};
+    if (auto const *r = std::get_if<rational_t>(&v.raw()))
+      return std::pair{r->num, r->den};
+    return std::nullopt;
+  }
+
+  base_shift(std::int64_t exponent, scalar_number const &rest)
       : m_exponent(exponent), m_rest(rest) {}
 
   std::int64_t m_exponent;
