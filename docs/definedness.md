@@ -42,14 +42,17 @@ same factors gives this one form.
 ## Numbers that are not finite
 
 Numbers fold as real numbers. A fold whose result is not finite, or that turns
-a non-zero exact value into a double 0, is not done, and the operation stays
-as written, as `1/0` does: `pow(10,400)` and `1e300*1e300` are kept. A
-constant that is `inf` or `nan` is kept as built: no fold computes with it, it
-has no fact, and `0*e`, `e-e`, `e+(-e)`, `e/e` and the merge of like terms do
-not drop or cancel an operand that holds one, also in a function argument, or
-that holds a kept fold whose value is not finite.
-`core/simplifier/simplifier_numbers.h` states this once: `is_finite`, `folded`
-and `holds_nonfinite`.
+exact values into a double, is not done, and the operation stays as written,
+as `1/0` does: `pow(10,400)`, `2^62*4` and `1e300*1e300` are kept. A kept fold
+of exact numbers is the real number it stands for, so `0*pow(10,400)` and
+`pow(10,400)-pow(10,400)` are 0. A constant that is `inf` or `nan`, a kept fold
+with a double in it whose value is not finite, and an exact power that is not
+real, such as `pow(-1,-1/2)`, are kept as built: no fold computes with them,
+an `inf` or `nan` constant has no fact, and `0*e`, `e-e`, `e+(-e)`, `e/e` and
+the merge of like terms do not drop or cancel an operand that holds one, in any
+operand of any domain. Numbers that do not fold are kept in term order, so `2*1e308` and
+`1e308*2` give one form. `core/simplifier/simplifier_numbers.h` states the
+folds (`is_finite`, `folded`) and `core/holds_nonfinite.h` the check.
 
 ## The statements behind it
 

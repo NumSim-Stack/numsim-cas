@@ -24,12 +24,6 @@ namespace tensor_detail {
 try_merge_like_terms(expression_holder<tensor_expression> const &a,
                      expression_holder<tensor_expression> const &b);
 
-// Whether a tensor holds an inf or NaN scalar factor, as detail::
-// holds_nonfinite says of a scalar: a rewrite that drops or cancels it does not
-// fire.
-[[nodiscard]] bool
-tensor_holds_nonfinite(expression_holder<tensor_expression> const &e);
-
 // A sum built in place, in normal form: no term gives 0, one term gives the
 // term, and the sign rule of sign_normal picks between S and -(flipped S).
 [[nodiscard]] expression_holder<tensor_expression>
@@ -69,7 +63,7 @@ public:
   }
 
   [[nodiscard]] expr_holder_t dispatch(tensor_negative const &expr) {
-    if (algo::m_lhs == expr.expr() && !tensor_holds_nonfinite(algo::m_lhs)) {
+    if (algo::m_lhs == expr.expr() && !detail::holds_nonfinite(algo::m_lhs)) {
       return tensor_traits::zero(algo::m_lhs);
     }
     return get_default();

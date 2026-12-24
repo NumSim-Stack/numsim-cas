@@ -125,6 +125,20 @@ TEST(NonFiniteNumber, ExactValuesAreNotLostToADouble) {
   std::int64_t const big = std::int64_t{1} << 62;
   auto const difference = c(rational_t{1, big}) - c(rational_t{1, big + 1});
   EXPECT_FALSE(is_number(difference)) << str(difference);
+
+  // A kept exact fold is the real number it stands for.
+  auto const p = pow(c(10), c(400));
+  EXPECT_TRUE(is_same<scalar_zero>(c(0) * p)) << str(c(0) * p);
+  EXPECT_TRUE(is_same<scalar_zero>(p - p)) << str(p - p);
+  EXPECT_EQ((x + p) - p, x) << str((x + p) - p);
+  EXPECT_EQ((x + p) + (-p), x) << str((x + p) + (-p));
+  EXPECT_TRUE(is_same<scalar_one>(p / p)) << str(p / p);
+
+  // An exact product past the 64-bit range stays exact, so a + 1 - a is 1.
+  auto const a = c(std::int64_t{1} << 62) * c(4);
+  EXPECT_FALSE(is_number(a)) << str(a);
+  EXPECT_TRUE(is_same<scalar_one>((a + c(1)) - a)) << str((a + c(1)) - a);
+  EXPECT_EQ(((a + c(1)) - a) * x, x) << str(((a + c(1)) - a) * x);
 }
 
 // (1e300*1e300)*T keeps its factors in the scalar, the tensor-to-scalar and
@@ -152,6 +166,10 @@ TEST(NonFiniteNumber, OverflowingCoefficientsStaySymbolic) {
   auto const T = k * A;
   EXPECT_FALSE(shows_nonfinite(T)) << str(T);
   expect_ieee(T, A, [&](double a) { return kv * a; }, "k*A");
+
+  // Kept number terms join again once they fold.
+  auto const joined = (((x + c(1e308)) + c(1e308)) - c(1e308)) - c(1e308);
+  EXPECT_EQ(joined, x) << str(joined);
 
   // The kept factor is not cancelled either.
   expect_ieee(eval(s - s, x, 2.0), kv * 2.0 - kv * 2.0, "k*x-k*x");
@@ -181,7 +199,13 @@ TEST(NonFiniteNumber, InfAndNaNConstantsAreNotDroppedOrCancelled) {
         {"(c*x)*0", (k * x) * c(0), (v * 2.0) * 0.0},
         {"(c*x)/c", (k * x) / k, (v * 2.0) / v},
         {"exp(c)-exp(c)", exp(k) - exp(k), std::exp(v) - std::exp(v)},
-        {"0*sin(c)", c(0) * sin(k), 0.0 * std::sin(v)}};
+        {"0*sin(c)", c(0) * sin(k), 0.0 * std::sin(v)},
+        {"0*exp(c)", c(0) * exp(k), 0.0 * std::exp(v)},
+        {"(x+exp(c))+(-exp(c))", (x + exp(k)) + (-exp(k)),
+         (2.0 + std::exp(v)) + (-std::exp(v))},
+        {"(x+sin(x)+exp(c))+(-exp(c))", (x + sin(x) + exp(k)) + (-exp(k)),
+         (2.0 + std::sin(2.0) + std::exp(v)) + (-std::exp(v))},
+        {"(1+c)+(-c)", (c(1) + k) + (-k), (1.0 + v) + (-v)}};
     for (auto const &[name, e, want] : scalars)
       expect_ieee(eval(e, x, 2.0), want, name + at + ": " + str(e));
 
@@ -190,7 +214,9 @@ TEST(NonFiniteNumber, InfAndNaNConstantsAreNotDroppedOrCancelled) {
         {"c*tr(A)-c*tr(A)", k * t - k * t, v * 3.0 - v * 3.0},
         {"(c*tr(A))*0", (k * t) * c(0), (v * 3.0) * 0.0},
         {"(tr(A)+c)-c", (t + k) - k, (3.0 + v) - v},
-        {"(c*tr(A))/c", (k * t) / k, (v * 3.0) / v}};
+        {"(c*tr(A))/c", (k * t) / k, (v * 3.0) / v},
+        {"dot(c*A)-dot(c*A)", dot(k * A) - dot(k * A),
+         3.0 * v * v - 3.0 * v * v}};
     for (auto const &[name, e, want] : t2s)
       expect_ieee(eval(e, A), want, name + at + ": " + str(e));
 
@@ -201,7 +227,37 @@ TEST(NonFiniteNumber, InfAndNaNConstantsAreNotDroppedOrCancelled) {
                 "(c*A)*0" + at);
     expect_ieee((k * A) / k, A, [&](double a) { return (v * a) / v; },
                 "(c*A)/c" + at);
+    expect_ieee((A + k * trans(A)) + (-(k * trans(A))), A,
+                [&](double a) { return (a + v * a) + (-(v * a)); },
+                "(A+c*trans(A))+(-(c*trans(A)))" + at);
+    expect_ieee((c(1) + k) * A - k * A, A,
+                [&](double a) { return (1.0 + v) * a - v * a; },
+                "(1+c)*A-c*A" + at);
+    expect_ieee(
+        trans(k * A) - trans(k * A), A, [&](double a) { return v * a - v * a; },
+        "trans(c*A)-trans(c*A)" + at);
+    expect_ieee(
+        k * make_expression<tensor_zero>(3, 2), A,
+        [&](double) { return v * 0.0; }, "c*0{2}" + at);
   }
+}
+
+// Commuted numbers that do not fold give one kept form, in every domain.
+TEST(NonFiniteNumber, KeptFormsDoNotDependOnOperandOrder) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const two = c(2);
+  auto const big = c(1e308);
+  EXPECT_EQ(two * big, big * two);
+  EXPECT_EQ(c(1) + c(inf), c(inf) + c(1));
+  EXPECT_EQ((two * big) * x, x * (big * two));
+  EXPECT_EQ((two * x) * big, (big * x) * two);
+  auto const t = trace(A);
+  EXPECT_EQ((two * big) * t, t * (big * two));
+  EXPECT_EQ((two * t) * big, (big * t) * two);
+  EXPECT_EQ((two * big) * A, (big * two) * A);
+  EXPECT_EQ(two * (big * A), big * (two * A));
 }
 
 } // namespace numsim::cas

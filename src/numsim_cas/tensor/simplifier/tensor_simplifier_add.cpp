@@ -5,8 +5,6 @@
 #include <numsim_cas/tensor/tensor_functions.h>
 #include <numsim_cas/tensor/tensor_operators.h>
 
-#include <algorithm>
-#include <ranges>
 #include <utility>
 
 namespace numsim::cas {
@@ -45,19 +43,6 @@ tensor_holder_t scale(scalar_holder_t const &factor,
 }
 
 } // namespace
-
-bool tensor_holds_nonfinite(expression_holder<tensor_expression> const &e) {
-  if (auto const *m = detail::as<tensor_scalar_mul>(e))
-    return detail::holds_nonfinite<domain_traits<scalar_expression>>(
-               m->expr_lhs()) ||
-           tensor_holds_nonfinite(m->expr_rhs());
-  if (auto const *n = detail::as<tensor_negative>(e))
-    return tensor_holds_nonfinite(n->expr());
-  if (auto const *a = detail::as<tensor_add>(e))
-    return std::ranges::any_of(a->symbol_map() | std::views::values,
-                               tensor_holds_nonfinite);
-  return false;
-}
 
 [[nodiscard]] expression_holder<tensor_expression>
 try_merge_like_terms(expression_holder<tensor_expression> const &a,
@@ -132,7 +117,8 @@ n_ary_add::dispatch(tensor_add const &rhs) {
 n_ary_add::dispatch(tensor_negative const &rhs) {
   const auto &expr_rhs{rhs.expr()};
   const auto pos{m_lhs_node.symbol_map().find(expr_rhs)};
-  if (pos != m_lhs_node.symbol_map().end()) {
+  if (pos != m_lhs_node.symbol_map().end() &&
+      !detail::holds_nonfinite(expr_rhs)) {
     auto expr{make_expression<tensor_add>(m_lhs_node)};
     auto &add{expr.template get<tensor_add>()};
     add.erase_term(expr_rhs);

@@ -120,16 +120,15 @@ inline expression_holder<tensor_expression> tag_invoke(add_fn, L &&lhs,
   if (is_same<tensor_zero>(rhs))
     return std::forward<L>(lhs);
 
-  using simplifier::tensor_detail::tensor_holds_nonfinite;
   if (is_same<tensor_negative>(rhs) &&
       lhs == rhs.template get<tensor_negative>().expr() &&
-      !tensor_holds_nonfinite(lhs)) {
+      !detail::holds_nonfinite(lhs)) {
     return make_expression<tensor_zero>(lhs.get().dim(), lhs.get().rank());
   }
 
   if (is_same<tensor_negative>(lhs) &&
       rhs == lhs.template get<tensor_negative>().expr() &&
-      !tensor_holds_nonfinite(rhs)) {
+      !detail::holds_nonfinite(rhs)) {
     return make_expression<tensor_zero>(lhs.get().dim(), lhs.get().rank());
   }
 
@@ -187,7 +186,7 @@ inline expression_holder<tensor_expression> tag_invoke(sub_fn, L &&lhs,
     return std::forward<L>(lhs);
   if (is_same<tensor_zero>(lhs))
     return -std::forward<R>(rhs);
-  if (lhs == rhs && !simplifier::tensor_detail::tensor_holds_nonfinite(lhs)) {
+  if (lhs == rhs && !detail::holds_nonfinite(lhs)) {
     return make_expression<tensor_zero>(lhs.get().dim(), lhs.get().rank());
   }
   // trans(A) - A and A - trans(A) are skew-symmetric in any dimension by
@@ -331,8 +330,7 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
       (is_same<scalar_zero>(lhs) ||
        (is_same<scalar_constant>(lhs) &&
         lhs.template get<scalar_constant>().value() == 0))) {
-    if (!is_same<tensor_zero>(rhs) &&
-        simplifier::tensor_detail::tensor_holds_nonfinite(rhs))
+    if (detail::holds_nonfinite(lhs) || detail::holds_nonfinite(rhs))
       return make_expression<tensor_scalar_mul>(std::forward<L>(lhs),
                                                 std::forward<R>(rhs));
     return make_expression<tensor_zero>(rhs.get().dim(), rhs.get().rank());

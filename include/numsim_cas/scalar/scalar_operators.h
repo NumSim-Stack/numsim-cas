@@ -40,16 +40,15 @@ inline expression_holder<scalar_expression> tag_invoke(add_fn, L &&lhs,
   if (auto folded =
           fold_numbers_add<domain_traits<scalar_expression>>(lhs, rhs))
     return *folded;
-  using traits = domain_traits<scalar_expression>;
   if (is_same<scalar_negative>(rhs) &&
       lhs == rhs.template get<scalar_negative>().expr() &&
-      !holds_nonfinite<traits>(lhs)) {
+      !holds_nonfinite(lhs)) {
     return get_scalar_zero();
   }
 
   if (is_same<scalar_negative>(lhs) &&
       rhs == lhs.template get<scalar_negative>().expr() &&
-      !holds_nonfinite<traits>(rhs)) {
+      !holds_nonfinite(rhs)) {
     return get_scalar_zero();
   }
 
@@ -105,7 +104,7 @@ requires std::same_as<std::remove_cvref_t<L>,
 inline expression_holder<scalar_expression> tag_invoke(div_fn, L &&lhs,
                                                        R &&rhs) {
   using traits = domain_traits<scalar_expression>;
-  if (is_same<scalar_zero>(lhs) && !holds_nonfinite<traits>(rhs)) {
+  if (is_same<scalar_zero>(lhs) && !holds_nonfinite(rhs)) {
     return lhs;
   }
   // constant / constant → exact rational constant

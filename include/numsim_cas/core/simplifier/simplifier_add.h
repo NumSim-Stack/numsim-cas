@@ -35,11 +35,8 @@ public:
       const auto rhs_numeric{is_numeric_expr(m_rhs)};
 
       // Both numeric: combine directly (must precede same-expression check)
-      if (lhs_numeric && rhs_numeric) {
-        auto lhs_val = Traits::try_numeric(m_lhs);
-        auto rhs_val = Traits::try_numeric(m_rhs);
-        return Traits::make_constant(*lhs_val + *rhs_val);
-      }
+      if (lhs_numeric && rhs_numeric)
+        return add_numbers<Traits>(m_lhs, m_rhs);
 
       // Like terms first: (c1*T)+(c2*T) → (c1+c2)*T, T+(c*T) → (1+c)*T
       // (also covers c*T + c*T without nesting muls)
@@ -123,15 +120,14 @@ public:
       if (a_mul && b_mul) {
         auto const &am{a.template get<mul_type>()};
         auto const &bm{b.template get<mul_type>()};
-        if (!am.like_term_of(bm) || holds_nonfinite<Traits>(a) ||
-            holds_nonfinite<Traits>(b))
+        if (!am.like_term_of(bm) || holds_nonfinite(a) || holds_nonfinite(b))
           return expr_holder_t{};
         return scaled_copy(am, coeff_or_one(am) + coeff_or_one(bm));
       }
       auto const &m{(a_mul ? a : b).template get<mul_type>()};
       auto const &other{a_mul ? b : a};
       if (!(m.size() == 1 && m.symbol_map().begin()->second == other) ||
-          holds_nonfinite<Traits>(a) || holds_nonfinite<Traits>(b))
+          holds_nonfinite(a) || holds_nonfinite(b))
         return expr_holder_t{};
       return scaled_copy(m, coeff_or_one(m) +
                                 Traits::make_constant(scalar_number{1}));
@@ -169,8 +165,7 @@ public:
                                   expr_holder_t const &b) {
     auto [factor_a, core_a] = split_factor(a);
     auto [factor_b, core_b] = split_factor(b);
-    if (core_a != core_b || holds_nonfinite<Traits>(a) ||
-        holds_nonfinite<Traits>(b)) {
+    if (core_a != core_b || holds_nonfinite(a) || holds_nonfinite(b)) {
       return expr_holder_t{};
     }
     auto factor{factor_a + factor_b};
@@ -218,7 +213,7 @@ public:
 
   // expr + (-expr) --> 0
   expr_holder_t dispatch(typename Traits::negative_type const &neg_node) {
-    if (m_lhs == neg_node.expr() && !holds_nonfinite<Traits>(m_lhs)) {
+    if (m_lhs == neg_node.expr() && !holds_nonfinite(m_lhs)) {
       return Traits::zero(m_lhs);
     }
     return get_default();
@@ -258,12 +253,8 @@ public:
   expr_holder_t dispatch(typename Traits::constant_type const &) {
     auto lhs_val = Traits::try_numeric(base::m_lhs);
     auto rhs_val = Traits::try_numeric(base::m_rhs);
-    if (lhs_val && rhs_val) {
-      const auto value{*lhs_val + *rhs_val};
-      if (value == scalar_number{0})
-        return Traits::zero();
-      return Traits::make_constant(value);
-    }
+    if (lhs_val && rhs_val)
+      return add_numbers<Traits>(base::m_lhs, base::m_rhs);
     return base::get_default();
   }
 
@@ -282,12 +273,8 @@ public:
   // constant + 1
   expr_holder_t dispatch(typename Traits::one_type const &) {
     auto lhs_val = Traits::try_numeric(base::m_lhs);
-    if (lhs_val) {
-      const auto value{*lhs_val + scalar_number{1}};
-      if (value == scalar_number{0})
-        return Traits::zero();
-      return Traits::make_constant(value);
-    }
+    if (lhs_val)
+      return add_numbers<Traits>(base::m_lhs, base::m_rhs);
     return base::get_default();
   }
 
@@ -295,12 +282,8 @@ public:
   expr_holder_t dispatch(typename Traits::negative_type const &) {
     auto lhs_val = Traits::try_numeric(base::m_lhs);
     auto rhs_val = Traits::try_numeric(base::m_rhs);
-    if (lhs_val && rhs_val) {
-      auto value = *lhs_val + *rhs_val;
-      if (value == scalar_number{0})
-        return Traits::zero();
-      return Traits::make_constant(value);
-    }
+    if (lhs_val && rhs_val)
+      return add_numbers<Traits>(base::m_lhs, base::m_rhs);
     return base::get_default();
   }
 };
@@ -468,7 +451,8 @@ public:
   expr_holder_t dispatch(typename Traits::negative_type const &rhs) {
     // map keys compare by hash; confirm deep equality before cancelling
     const auto pos{lhs.symbol_map().find(rhs.expr())};
-    if (pos != lhs.symbol_map().end() && pos->second == rhs.expr()) {
+    if (pos != lhs.symbol_map().end() && pos->second == rhs.expr() &&
+        !holds_nonfinite(rhs.expr())) {
       auto expr{make_expression<typename Traits::add_type>(lhs)};
       auto &add{expr.template get<typename Traits::add_type>()};
       add.erase_term(rhs.expr());
@@ -533,7 +517,7 @@ public:
   expr_holder_t dispatch(SymbolType const &) {
     // deep single-child check: a map find would alias child x+2 against x
     if (lhs.size() == 1 && lhs.symbol_map().begin()->second == base::m_rhs &&
-        !holds_nonfinite<Traits>(base::m_lhs)) {
+        !holds_nonfinite(base::m_lhs)) {
       return base::scaled_copy(
           lhs, Traits::make_constant(get_coefficient<Traits>(lhs, 1) + 1));
     }
@@ -589,7 +573,7 @@ public:
   expr_holder_t dispatch(typename Traits::mul_type const &rhs) {
     // deep single-child check: a map find would alias child x+2 against x
     if (rhs.size() == 1 && rhs.symbol_map().begin()->second == base::m_lhs &&
-        !holds_nonfinite<Traits>(base::m_rhs)) {
+        !holds_nonfinite(base::m_rhs)) {
       return base::scaled_copy(
           rhs, Traits::make_constant(get_coefficient<Traits>(rhs, 1) + 1));
     }
@@ -646,18 +630,14 @@ public:
   expr_holder_t dispatch(typename Traits::constant_type const &) {
     auto lhs_val = Traits::try_numeric(base::m_lhs);
     auto rhs_val = Traits::try_numeric(base::m_rhs);
-    if (lhs_val && rhs_val) {
-      auto value = *lhs_val + *rhs_val;
-      if (value == scalar_number{0})
-        return Traits::zero();
-      return Traits::make_constant(value);
-    }
+    if (lhs_val && rhs_val)
+      return add_numbers<Traits>(base::m_lhs, base::m_rhs);
     return base::get_default();
   }
 
   // -expr + expr --> 0 (generic fallback)
   template <typename Expr> expr_holder_t dispatch(Expr const &) {
-    if (lhs.expr() == base::m_rhs && !holds_nonfinite<Traits>(base::m_rhs)) {
+    if (lhs.expr() == base::m_rhs && !holds_nonfinite(base::m_rhs)) {
       return Traits::zero();
     }
     return base::get_default();

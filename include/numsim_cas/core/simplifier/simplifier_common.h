@@ -7,6 +7,10 @@
 #include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <numsim_cas/functions.h>
 
+#include <algorithm>
+#include <ranges>
+#include <vector>
+
 namespace numsim::cas::detail {
 
 // finalize_add: collapses an `n_ary_tree`-backed add expression to a simpler
@@ -58,6 +62,45 @@ inline void insert_signed(typename Traits::add_type &add,
                     });
 }
 
+// The numbers of add, its coefficient and its terms, and delta, joined in
+// term order into the coefficient; a number that does not join stays a term
+// of its own, so the form does not depend on the order they came in.
+template <typename Traits>
+void join_numbers(typename Traits::add_type &add, scalar_number const &delta) {
+  using holder = typename Traits::expr_holder_t;
+  std::vector<holder> numbers{Traits::make_constant(delta)};
+  if (add.coeff().is_valid())
+    numbers.push_back(add.coeff());
+  for (auto const &t : add.symbol_map() | std::views::values)
+    if (Traits::try_numeric(t))
+      numbers.push_back(t);
+  add.set_coeff({});
+  for (auto const &n : numbers | std::views::drop(1))
+    if (add.symbol_map().find(n) != add.symbol_map().end())
+      add.erase_term(n);
+  std::sort(numbers.begin(), numbers.end());
+  // nan and -nan share a hash; an inf or NaN beside one of the same hash adds
+  // nothing to the value of the sum.
+  auto const collides = [&add](holder const &n) {
+    return std::ranges::any_of(
+        add.symbol_map() | std::views::values, [&n](holder const &t) {
+          return t.get().hash_value() == n.get().hash_value();
+        });
+  };
+  scalar_number sum{0};
+  for (auto const &n : numbers) {
+    auto const v = *Traits::try_numeric(n);
+    if (auto const s = folded(sum + v, sum, v))
+      sum = *s;
+    else if (!collides(n))
+      add.push_back(n);
+    else if (is_finite(v))
+      insert_signed<Traits>(add, n);
+  }
+  if (sum != scalar_number{0})
+    add.set_coeff(Traits::make_constant(sum));
+}
+
 // Fold a numeric delta into the coefficient of `expr` (an add node).
 // A valid-but-non-numeric coefficient (symbolic, t2s) is combined as an
 // expression — get_coefficient reports 0 for it, and the old free()/
@@ -76,9 +119,12 @@ fold_constant_into_add_coeff(
   }
   auto const coeff = get_coefficient<Traits>(add, 0);
   auto const value = folded(coeff + delta, coeff, delta);
-  if (!value) {
-    // kept as a term of its own
-    insert_signed<Traits>(add, Traits::make_constant(delta));
+  auto const numeric = [](auto const &t) {
+    return Traits::try_numeric(t).has_value();
+  };
+  if (!value ||
+      std::ranges::any_of(add.symbol_map() | std::views::values, numeric)) {
+    join_numbers<Traits>(add, delta);
     return finalize_add<Traits>(std::move(expr));
   }
   add.set_coeff({});
