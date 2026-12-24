@@ -241,6 +241,15 @@ bool operator!=(expression_holder<ExprBaseT> const &lhs,
   return !(lhs == rhs);
 }
 
+// Whether a and b are one key of the terms of a sum or the factors of a
+// product, which order them by <: neither comes first. Unlike ==, this holds
+// for two NaN.
+template <typename ExprBaseT>
+[[nodiscard]] bool same_term(expression_holder<ExprBaseT> const &a,
+                             expression_holder<ExprBaseT> const &b) {
+  return !(a < b) && !(b < a);
+}
+
 } // namespace numsim::cas
 
 // Hashes the value (coefficients included), consistent with operator==.

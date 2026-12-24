@@ -52,8 +52,8 @@ public:
         return m_rhs - inner;
       }
 
-      // Same expression: expr + expr → 2*expr
-      if (m_lhs == m_rhs) {
+      // Same term: expr + expr → 2*expr, also where NaN makes == false
+      if (same_term(m_lhs, m_rhs)) {
         auto mul_expr{make_expression<mul_type>()};
         auto &m{mul_expr.template get<mul_type>()};
         m.set_coeff(Traits::make_constant(scalar_number(2)));
@@ -551,8 +551,7 @@ public:
       if (auto merged = base::try_merge_like(base::m_lhs, base::m_rhs);
           merged.is_valid())
         return merged;
-    // T + T by the order that keys a sum's terms: NaN makes T == T false
-    if (!(base::m_lhs < base::m_rhs) && !(base::m_rhs < base::m_lhs))
+    if (same_term(base::m_lhs, base::m_rhs))
       return Traits::make_constant(scalar_number{2}) * base::m_rhs;
     return get_default();
   }

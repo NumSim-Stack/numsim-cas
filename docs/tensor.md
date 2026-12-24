@@ -371,6 +371,10 @@ nonzero pivot; a Minor-only operand thus has no inverse yet (#727). An operand
 that is singular only up to rounding, such as `S⊗S`, is not detected: it gives
 large finite entries.
 
+`log(A)` and `sqrt(A)` have no value where an eigenvalue of `A` is negative;
+there the policy decides every entry as well (`on_domain_error`, named `log` or
+`sqrt`).
+
 ### Differentiator (`tensor/visitors/tensor_differentiation.h`)
 
 Implements symbolic differentiation of tensor expressions with respect to tensor

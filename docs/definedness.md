@@ -143,7 +143,7 @@ adds a fact type and one traits query.
 
 ## Derivatives
 
-A derivative is the derivative of the function's real extension, so its domain can be wider than the function's: `log'(x) = 1/x` is the derivative of `log|x|` and is finite for `x < 0`, and `atanh'(x) = -1/(x^2-1)` is the derivative of `(1/2)*log|(1+x)/(1-x)|` and is finite for `|x| > 1`. Where the extension is not real, as for `acosh` below `-1`, the derivative is `NaN`. Evaluate the function itself to see whether a point is in its domain.
+A derivative is the derivative of the function's real extension, so its domain can be wider than the function's: `log'(x) = 1/x` is the derivative of `log|x|` and is finite for `x < 0`, and `atanh'(x) = -1/(x^2-1)` is the derivative of `(1/2)*log|(1+x)/(1-x)|` and is finite for `|x| > 1`. Where the extension is not real, as for `acosh` below `-1`, the derivative evaluates a function outside its domain, and the evaluator's `undefined_policy` decides (NaN by default). Evaluate the function itself to see whether a point is in its domain.
 
 ## Not covered yet
 
@@ -155,5 +155,8 @@ A derivative is the derivative of the function's real extension, so its domain c
   tensor-to-scalar), the tensor `pow(A, 0) -> I`, `if_then_else(c, a, a) -> a`, and `exp(a) * exp(-a) -> 1`.
 - The scalar evaluator computes `pow(0, -1)` as `inf` and `pow(inf, -1)` as
   `0`, so the kept `pow(pow(x,-1),-1)` evaluates to `0` at `x = 0`.
+- The evaluators give ±inf at poles (`log(0)`, `atanh(±1)`, `pow(0, a)` with
+  `a < 0`) without asking the `undefined_policy` (#758).
 - The evaluators decide what a piecewise node returns for an undefined
-  operand; this page is about construction only.
+  operand and what a function returns outside its domain (the
+  `undefined_policy`); this page is about construction only.

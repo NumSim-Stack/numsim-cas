@@ -81,12 +81,13 @@ public:
   }
 
   // Adds the factors of base in a factor map and takes them out through
-  // erase(key); false if the map has none.
+  // erase(key); false if the map has none. A base is matched as the map keys
+  // it, so a factor whose NaN makes == false still meets its partner.
   template <typename Map, typename Erase>
   bool collect(Map const &map, expr_holder_t const &base, Erase erase) {
     std::vector<expr_holder_t> keys;
     for (auto const &[key, factor] : map)
-      if (base_of(factor) == base)
+      if (same_term(base_of(factor), base))
         keys.push_back(key);
     for (auto const &key : keys) {
       add(map.find(key)->second);

@@ -170,7 +170,7 @@ public:
   }
 
   [[nodiscard]] auto find_like(expression_holder<expr_t> const &entry) const {
-    if (auto it = find_like_by_hash(entry); it != m_symbol_map.end())
+    if (auto it = find_like_by_hash(entry, true); it != m_symbol_map.end())
       return it;
     if constexpr (pairs_like_terms) {
       if (!m_like_terms.empty()) {
@@ -409,11 +409,15 @@ private:
 
 private:
   // Exact or like term of the same node type: the equal-hash run around
-  // lower_bound.
+  // lower_bound. With `own_key`, the term with entry's key counts even where
+  // like_term_of misses it, as == does for NaN.
   [[nodiscard]] const_iterator
-  find_like_by_hash(expression_holder<expr_t> const &entry) const {
+  find_like_by_hash(expression_holder<expr_t> const &entry,
+                    bool own_key = false) const {
     const auto h = entry.get().hash_value();
     const auto pos = m_symbol_map.lower_bound(entry);
+    if (own_key && pos != m_symbol_map.end() && same_term(pos->second, entry))
+      return pos;
     for (auto it = pos;
          it != m_symbol_map.end() && it->second.get().hash_value() == h; ++it) {
       if (is_like(it->second, entry))
