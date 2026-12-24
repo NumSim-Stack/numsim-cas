@@ -109,7 +109,8 @@ ctest --test-dir build
   copy, 1.11 or newer, with `-DNUMSIM_USE_INSTALLED_GTEST=ON`)
 - [Boost.Multiprecision](https://github.com/boostorg/multiprecision) -- header-only, for exact
   numbers past int64; an installed Boost 1.79 or newer when found, otherwise the pinned
-  `boost-1.93.0` tag of the standalone repository is fetched. Only the library's sources use
+  `boost-1.93.0` tag of the standalone repository and of Boost.Config (the one Boost library
+  it requires) are fetched. Only the library's sources use
   it, so the installed package and its consumers need no Boost
 
 Without `CMAKE_BUILD_TYPE` a top-level build is `Release`.

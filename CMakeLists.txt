@@ -79,28 +79,40 @@ endif()
 # Exact numbers past int64 are cpp_int/cpp_rational. Only the library's .cpp
 # files include it, so it is linked BUILD-only and the installed package needs
 # no Boost. An installed Boost (1.79 or newer) is used when found; otherwise
-# the pinned standalone repository (BOOST_MP_STANDALONE, no other Boost part).
+# the pinned standalone repository (BOOST_MP_STANDALONE) and the one Boost
+# library it requires, the header-only Boost.Config.
 find_package(Boost 1.79 CONFIG QUIET)
 if(TARGET Boost::headers AND Boost_INCLUDE_DIRS
    AND EXISTS "${Boost_INCLUDE_DIRS}/boost/multiprecision/cpp_int.hpp")
   set(NUMSIM_CAS_MULTIPRECISION_TARGET Boost::headers)
   message(STATUS "NumSim_CAS: Boost.Multiprecision (installed Boost ${Boost_VERSION})")
 else()
+  set(NUMSIM_CAS_BOOST_TAG boost-1.93.0)
   FetchContent_Declare(
-    boost_multiprecision
-    GIT_REPOSITORY https://github.com/boostorg/multiprecision.git
-    GIT_TAG        boost-1.93.0
+    boost_config
+    GIT_REPOSITORY https://github.com/boostorg/config.git
+    GIT_TAG        ${NUMSIM_CAS_BOOST_TAG}
     GIT_SHALLOW    TRUE
     SYSTEM
   )
-  # Its tests are added when BUILD_TESTING is on; keep that out of our build
+  FetchContent_Declare(
+    boost_multiprecision
+    GIT_REPOSITORY https://github.com/boostorg/multiprecision.git
+    GIT_TAG        ${NUMSIM_CAS_BOOST_TAG}
+    GIT_SHALLOW    TRUE
+    SYSTEM
+  )
+  # Their tests are added when BUILD_TESTING is on; keep them out of our build
   # without touching a parent project's cache entry.
   block(SCOPE_FOR VARIABLES)
     set(BUILD_TESTING OFF)
-    FetchContent_MakeAvailable(boost_multiprecision)
+    FetchContent_MakeAvailable(boost_config boost_multiprecision)
   endblock()
-  set(NUMSIM_CAS_MULTIPRECISION_TARGET Boost::multiprecision)
-  message(STATUS "NumSim_CAS: Boost.Multiprecision (fetched boost-1.93.0, standalone)")
+  add_library(numsim_cas_multiprecision INTERFACE)
+  target_link_libraries(numsim_cas_multiprecision
+    INTERFACE Boost::multiprecision Boost::config)
+  set(NUMSIM_CAS_MULTIPRECISION_TARGET numsim_cas_multiprecision)
+  message(STATUS "NumSim_CAS: Boost.Multiprecision (fetched ${NUMSIM_CAS_BOOST_TAG}, standalone)")
 endif()
 
 # -----------------------------
