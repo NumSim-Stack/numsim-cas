@@ -280,6 +280,14 @@ void scalar_limit_visitor::operator()(scalar_asinh const &v) {
   m_result = limit_algebra::apply_asinh(apply(v.expr()));
 }
 
+void scalar_limit_visitor::operator()(scalar_acosh const &v) {
+  m_result = limit_algebra::apply_acosh(apply(v.expr()));
+}
+
+void scalar_limit_visitor::operator()(scalar_atanh const &v) {
+  m_result = limit_algebra::apply_atanh(apply(v.expr()));
+}
+
 void scalar_limit_visitor::operator()(scalar_log const &v) {
   m_result = apply_log(apply(v.expr()), zero_from_above(v.expr()));
 }

@@ -55,7 +55,7 @@
 // Round-trip (β-2d) caveat: several registered names construct
 // compound expressions out of existing AST nodes rather than
 // producing a dedicated node of their own. Those are:
-//   acosh, atanh, log10 (pre-existing),
+//   log10 (pre-existing),
 //   macauley_plus, macauley_minus, heaviside, smoothed_macauley,
 //   first_invariant (= trace), second_invariant, third_invariant (= det),
 //   eigenvalue/eigenvector/eigenprojection (print as eig_i/E_i/…, not the
@@ -509,6 +509,8 @@ function_registry() {
     m.emplace("exp", t2s_unary([](auto t) { return exp(t); }));
     m.emplace("sqrt", t2s_unary([](auto t) { return sqrt(t); }));
     m.emplace("asinh", t2s_unary([](auto t) { return asinh(t); }));
+    m.emplace("acosh", t2s_unary([](auto t) { return acosh(t); }));
+    m.emplace("atanh", t2s_unary([](auto t) { return atanh(t); }));
 
     // Spectral accessors: eigenvalue(A, i) → λ_i (t2s), eigenvector(A, i) → n_i
     // (rank-1 tensor), eigenprojection(A, i) → E_i = n_i⊗n_i (rank-2 tensor).
