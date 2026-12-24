@@ -1,5 +1,6 @@
 #include <numsim_cas/core/expression.h>
 
+#include <cassert>
 #include <typeinfo>
 
 namespace numsim::cas {
@@ -48,10 +49,11 @@ bool expression::operator<(expression const &rhs) const {
     return hash_value() < rhs.hash_value();
   if (id() != rhs.id())
     return id() < rhs.id();
-  // Cross-domain ties need an order before the same-type downcast. before()
-  // is arbitrary but consistent within a run, which is all a key needs.
-  if (typeid(*this) != typeid(rhs))
-    return typeid(*this).before(typeid(rhs));
+  // Cross-domain ties need an order before the same-type downcast; within
+  // one domain the id fixes the type.
+  if (domain_tag() != rhs.domain_tag())
+    return domain_tag() < rhs.domain_tag();
+  assert(typeid(*this) == typeid(rhs));
   return less_than_same_type(rhs);
 }
 

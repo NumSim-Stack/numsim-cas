@@ -22,6 +22,8 @@ public:
   auto &name() { return m_name; }
   const auto &name() const { return m_name; }
 
+  [[nodiscard]] auto fields() const noexcept { return std::tie(m_name); }
+
 private:
   std::string m_name;
 };

@@ -122,6 +122,10 @@ protected:
   virtual bool equals_same_type(expression const &rhs) const = 0;
   virtual bool less_than_same_type(expression const &rhs) const = 0;
 
+  // A fixed number per domain (scalar 0, tensor 1, tensor-to-scalar 2): it
+  // orders nodes of two domains that share a hash and a node id.
+  [[nodiscard]] virtual std::size_t domain_tag() const noexcept = 0;
+
   virtual void update_hash_value() const = 0;
 
   /// value_hash() of this node; hash_value() holds all of a leaf's payload.

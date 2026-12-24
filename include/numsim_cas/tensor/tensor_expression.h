@@ -40,6 +40,10 @@ public:
             std::move(data.m_tensor_algebra_assumptions)) {}
   ~tensor_expression() override = default;
 
+protected:
+  [[nodiscard]] std::size_t domain_tag() const noexcept final { return 1; }
+
+public:
   const tensor_expression &operator=(tensor_expression const &) = delete;
 
   [[nodiscard]] constexpr inline const auto &dim() const noexcept {

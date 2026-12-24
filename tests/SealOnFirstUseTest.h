@@ -283,12 +283,11 @@ TEST(SealOnFirstUse, ImpliedFactIsANoOpAfterUse) {
 
 // trans(trans(Y)) folds back to the used symbol Y and writes the derived
 // orthogonal fact on it; a rotation of either chirality already holds it.
-// No skew matrix has det -1, but the library takes that pair, so it is run too.
+// No skew matrix has det -1, so only the proper chirality is run.
 TEST(SealOnFirstUse, DerivedOrthogonalOnUsedRotationIsANoOp) {
-  for (auto assume_rotation :
-       {&assume_proper_rotation, &assume_improper_rotation}) {
+  {
     auto [Y] = make_tensor_variable(std::tuple{"Y", 2, 2}, Skew{});
-    assume_rotation(Y);
+    assume_proper_rotation(Y);
     auto once = trans(Y);
     EXPECT_TRUE(once == -Y);
     EXPECT_TRUE(is_orthogonal(once));

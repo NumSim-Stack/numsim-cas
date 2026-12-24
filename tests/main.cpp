@@ -12,6 +12,7 @@
 #include "NaryAppendTest.h"
 #include "NegatedLikeTermsTest.h"
 #include "NegatedSumTest.h"
+#include "NodeIdentityTest.h"
 #include "NonFiniteNumberTest.h"
 #include "NumberKindTest.h"
 #include "NumericExponentTest.h"
