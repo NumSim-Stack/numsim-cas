@@ -151,7 +151,11 @@ public:
       for (auto &entry : denom) {
         if (!dfirst)
           m_out << " \\cdot ";
-        if (entry.pos_exponent != scalar_number{1}) {
+        if (is_root_exponent(entry.pos_exponent)) {
+          m_out << "\\sqrt{";
+          apply(entry.base, Precedence::None);
+          m_out << "}";
+        } else if (entry.pos_exponent != scalar_number{1}) {
           m_out << "{";
           apply(entry.base, Precedence::Unary);
           m_out << "}^{";

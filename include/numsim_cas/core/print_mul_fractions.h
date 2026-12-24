@@ -44,7 +44,14 @@ auto partition_mul_fractions(Factors const &factors)
   return {std::move(numerator), std::move(denominator)};
 }
 
-// Prints the denominator of a product: b, pow(b,k) or (b1*pow(b2,k)).
+// The exponent 1/2 of a denominator, printed as sqrt(b) as the node is
+// spelled (docs/canonical-spellings.md).
+inline bool is_root_exponent(scalar_number const &k) {
+  return is_exact(k) && k == scalar_number{1, 2};
+}
+
+// Prints the denominator of a product: b, sqrt(b), pow(b,k) or
+// (b1*pow(b2,k)).
 template <typename Stream, typename ExprHolder, typename Apply>
 void print_denominator(Stream &out,
                        std::vector<fraction_entry<ExprHolder>> const &denom,
@@ -55,7 +62,11 @@ void print_denominator(Stream &out,
   for (std::size_t i = 0; i < denom.size(); ++i) {
     if (i > 0)
       out << "*";
-    if (denom[i].pos_exponent != scalar_number{1}) {
+    if (is_root_exponent(denom[i].pos_exponent)) {
+      out << "sqrt(";
+      apply(denom[i].base, Precedence::None);
+      out << ")";
+    } else if (denom[i].pos_exponent != scalar_number{1}) {
       out << "pow(";
       apply(denom[i].base, Precedence::None);
       out << "," << denom[i].pos_exponent << ")";

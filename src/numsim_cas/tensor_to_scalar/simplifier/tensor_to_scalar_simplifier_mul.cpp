@@ -161,19 +161,18 @@ constant_mul::dispatch(tensor_to_scalar_mul const &rhs) {
 // Returns true if folded, false if caller should push_back normally.
 static bool try_fold_numeric_pow(tensor_to_scalar_mul &mul,
                                  mul_base::expr_holder_t const &child) {
-  if (!is_same<tensor_to_scalar_pow>(child))
+  using view = detail::power_view<t2s_traits>;
+  if (!view::is_power(child))
     return false;
-  auto const &pow_node = child.template get<tensor_to_scalar_pow>();
-  auto child_base_val = t2s_traits::try_numeric(pow_node.expr_lhs());
-  auto child_exp_val = t2s_traits::try_numeric(pow_node.expr_rhs());
+  auto child_base_val = t2s_traits::try_numeric(view::base(child));
+  auto child_exp_val = view::numeric_exponent(child);
   if (!child_base_val || !child_exp_val)
     return false;
   for (auto it = mul.symbol_map().begin(); it != mul.symbol_map().end(); ++it) {
-    if (!is_same<tensor_to_scalar_pow>(it->second))
+    if (!view::is_power(it->second))
       continue;
-    auto const &existing = it->second.template get<tensor_to_scalar_pow>();
-    auto existing_base_val = t2s_traits::try_numeric(existing.expr_lhs());
-    auto existing_exp_val = t2s_traits::try_numeric(existing.expr_rhs());
+    auto existing_base_val = t2s_traits::try_numeric(view::base(it->second));
+    auto existing_exp_val = view::numeric_exponent(it->second);
     // (c1^e)*(c2^e) --> (c1*c2)^e: sound for integer e or nonneg bases (#345)
     auto is_int = [](scalar_number const &v) {
       if (std::get_if<std::int64_t>(&v.raw()))
@@ -192,9 +191,8 @@ static bool try_fold_numeric_pow(tensor_to_scalar_mul &mul,
                                           *existing_base_val, *child_base_val);
       if (!product)
         return false;
-      auto combined_base = t2s_traits::make_constant(*product);
-      auto combined = make_expression<tensor_to_scalar_pow>(
-          std::move(combined_base), pow_node.expr_rhs());
+      auto combined = view::node(t2s_traits::make_constant(*product),
+                                 view::exponent(child));
       mul.erase_term(it);
       mul.push_back(std::move(combined));
       return true;

@@ -286,9 +286,10 @@ TEST_F(ScalarFixture, PRINT_Functions) {
               acos(x) * asin(x) * atan(x) * abs(x) * sign(x) * pow(x, x) *
               (two / x);
 
-  // the factor 1/x stays: x may be zero; abs(x)*sign(x) is x
-  EXPECT_PRINT(expr, "2*pow(x,2+x)*sin(x)*cos(x)*tan(x)*asin(x)*acos(x)*"
-                     "atan(x)*sqrt(x)*log(x)*exp(x)/x");
+  // the factor 1/x stays: x may be zero; sqrt(x) is a power of x, and with
+  // it the powers of x stay apart and abs(x)*sign(x) stays: x may be negative
+  EXPECT_PRINT(expr, "2*pow(x,x)*pow(x,3/2)*sin(x)*cos(x)*tan(x)*asin(x)*"
+                     "acos(x)*atan(x)*log(x)*exp(x)*sign(x)*abs(x)/x");
 }
 
 //
@@ -833,7 +834,8 @@ TEST_F(ScalarFixture, Scalar_PowSqrtSimplification) {
   // sqrt(x) is real only for x >= 0, so an unknown-sign radicand keeps the
   // nesting: pow(sqrt(x), 2) would otherwise give x where sqrt(x) is NaN.
   EXPECT_PRINT(pow(sqrt(x), _2), "pow(sqrt(x),2)");
-  EXPECT_PRINT(pow(sqrt(x), _3), "pow(sqrt(x),3)");
+  // An odd power is undefined for x < 0 on both sides, so it composes.
+  EXPECT_PRINT(pow(sqrt(x), _3), "pow(x,3/2)");
 
   // pow(sqrt(p), n) → pow(p, n/2) once p >= 0 is known
   auto p = make_expression<scalar>("p");

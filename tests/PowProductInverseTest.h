@@ -182,7 +182,7 @@ TEST(PowProductInverse, UnrelatedExpressionsUseProductNormalForm) {
   EXPECT_PRINT(x / y, "x/y");
   EXPECT_PRINT(x * y / z, "x*y/z");
   EXPECT_PRINT(pow(x, exact_number(-1)), "pow(x,-1)");
-  EXPECT_PRINT(pow(x * y, exact_number(1, 2)), "pow(x*y,1/2)");
+  EXPECT_PRINT(pow(x * y, exact_number(1, 2)), "sqrt(x*y)");
   EXPECT_PRINT(z / (x + y), "z/(x+y)");
   EXPECT_PRINT(pow(x + y, exact_number(-2)) * x, "x/pow(x+y,2)");
   EXPECT_PRINT(pow(x * y, exact_number(-1)), "1/(x*y)");

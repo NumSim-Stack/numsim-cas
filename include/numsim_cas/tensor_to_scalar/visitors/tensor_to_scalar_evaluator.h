@@ -96,7 +96,7 @@ public:
   }
 
   void operator()(tensor_to_scalar_sqrt const &v) override {
-    m_result = m_kernel.sqrt(apply(v.expr()));
+    m_result = m_kernel.principal_sqrt(apply(v.expr()));
   }
 
   void operator()(tensor_to_scalar_asinh const &v) override {

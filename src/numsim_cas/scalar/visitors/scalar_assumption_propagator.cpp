@@ -356,6 +356,11 @@ void scalar_assumption_propagator::operator()(scalar_sqrt const &v) {
     return;
   m_result.insert(nonnegative{});
   m_result.insert(real_tag{});
+  // sqrt(b) is pow(b,1/2), positive as the power is for b > 0.
+  if (ca.contains(positive{})) {
+    m_result.insert(positive{});
+    m_result.insert(nonzero{});
+  }
 }
 
 void scalar_assumption_propagator::operator()(
@@ -814,6 +819,11 @@ public:
       return;
     m_result.insert(nonnegative{});
     m_result.insert(real_tag{});
+    // sqrt(b) is pow(b,1/2), positive as the power is for b > 0.
+    if (ca.contains(positive{})) {
+      m_result.insert(positive{});
+      m_result.insert(nonzero{});
+    }
   }
 
   void operator()([[maybe_unused]] scalar_exp const &) override {
