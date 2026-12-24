@@ -49,7 +49,8 @@ inline bool has_unfolded_trans(holder const &e) {
     if (is_same<permute_indices_wrapper>(x) || is_same<tensor_negative>(x) ||
         is_same<tensor_scalar_mul>(x) ||
         is_same<tensor_to_scalar_with_tensor_mul>(x) ||
-        is_same<tensor_pow>(x) || matrix_product)
+        is_same<tensor_pow>(x) || is_same<tensor_inv>(x) ||
+        is_same<tensor_add>(x) || matrix_product)
       return true;
     return has_unfolded_trans(x);
   }
@@ -61,6 +62,8 @@ inline bool has_unfolded_trans(holder const &e) {
     return has_unfolded_trans(m->expr_lhs());
   if (auto const *p = detail::as<tensor_pow>(e))
     return has_unfolded_trans(p->expr_lhs());
+  if (auto const *v = detail::as<tensor_inv>(e))
+    return has_unfolded_trans(v->expr());
   if (auto const *m = detail::as<tensor_mul>(e))
     return std::ranges::any_of(m->data(), has_unfolded_trans);
   if (auto const *a = detail::as<tensor_add>(e))
@@ -146,18 +149,27 @@ protected:
   // of two matrices.
   std::vector<holder> operands() const {
     auto const two = make_scalar_constant(2);
-    return {two * A,
-            -A,
-            s * A,
-            -(s * A),
-            trace(B) * A,
-            s * (trace(B) * A),
-            B * A,
-            (two * A) * B,
-            A * (-B),
-            trans(A) * B,
-            -(s * trans(A) * B),
-            pow(A, 2)};
+    std::vector<holder> v{two * A,
+                          -A,
+                          s * A,
+                          -(s * A),
+                          trace(B) * A,
+                          s * (trace(B) * A),
+                          B * A,
+                          (two * A) * B,
+                          A * (-B),
+                          trans(A) * B,
+                          -(s * trans(A) * B),
+                          pow(A, 2),
+                          A + trans(B),
+                          two * A - B,
+                          A * B + C,
+                          -(A + s * trans(B))};
+    // the evaluator has no inverse in dim 1
+    if constexpr (dim >= 2)
+      for (auto const &x : {inv(A), inv(A * B), inv(two * A) + B})
+        v.push_back(x);
+    return v;
   }
 
   // Products of three or more matrices and pow(A,n) for n >= 3: the normal
@@ -244,6 +256,25 @@ TYPED_TEST(TensorTransposeFormTest, TraceAndNormOfATransposedProduct) {
   EXPECT_EQ(trace(trans(C) * trans(B) * A), trace(trans(A) * B * C));
   EXPECT_EQ(norm(trans(A * B * C)), norm(A * B * C));
   EXPECT_EQ(norm(trans(C) * (trans(B) * trans(A))), norm(A * B * C));
+}
+
+// The transpose moves onto the terms of a sum and the operand of an inverse.
+TYPED_TEST(TensorTransposeFormTest, SumsAndInversesHaveOneForm) {
+  auto const &[A, B, C, X] = std::tie(this->A, this->B, this->C, this->X);
+  auto const two = make_scalar_constant(2);
+  EXPECT_EQ(trans(A + B), trans(A) + trans(B));
+  EXPECT_EQ(trans(two * A - B + C), two * trans(A) - trans(B) + trans(C));
+  EXPECT_EQ(trans(A * B + C), trans(B) * trans(A) + trans(C));
+  EXPECT_EQ(trans(trans(A) + B), A + trans(B));
+  EXPECT_EQ(trans(-(A + B)), -(trans(A) + trans(B)));
+  EXPECT_EQ(trans(inv(A)), inv(trans(A)));
+  EXPECT_EQ(trans(inv(A * B)), inv(trans(B) * trans(A)));
+  EXPECT_EQ(trans(inv(trans(A))), inv(A));
+  EXPECT_EQ(trans(inv(A) + trans(B)), inv(trans(A)) + B);
+  EXPECT_EQ(substitute(trans(X), X, A + B), trans(A) + trans(B));
+  EXPECT_EQ(substitute(trans(X), X, inv(A)), inv(trans(A)));
+  EXPECT_EQ(norm(trans(A) + trans(B)), norm(A + B));
+  EXPECT_EQ(det(inv(trans(A))), det(inv(A)));
 }
 
 TYPED_TEST(TensorTransposeFormTest, InnerProductPullsOutFactors) {

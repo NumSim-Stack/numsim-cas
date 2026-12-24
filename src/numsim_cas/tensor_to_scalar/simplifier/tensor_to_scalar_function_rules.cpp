@@ -27,8 +27,8 @@ bool is_transpose(tensor_holder const &e) {
          e.get<permute_indices_wrapper>().indices() == sequence{2, 1};
 }
 
-// The transposes in e, through the signs, factors, powers and products that
-// trans() rewrites.
+// The transposes in e, through the signs, factors, powers, inverses, products
+// and sums that trans() rewrites.
 std::size_t transposed_atoms(tensor_holder const &e) {
   if (is_transpose(e))
     return 1 + transposed_atoms(e.get<permute_indices_wrapper>().expr());
@@ -40,10 +40,18 @@ std::size_t transposed_atoms(tensor_holder const &e) {
     return transposed_atoms(m->expr_lhs());
   if (auto const *p = detail::as<tensor_pow>(e))
     return transposed_atoms(p->expr_lhs());
+  if (auto const *v = detail::as<tensor_inv>(e))
+    return transposed_atoms(v->expr());
   if (auto const *m = detail::as<tensor_mul>(e)) {
     std::size_t n{0};
     for (auto const &f : m->data())
       n += transposed_atoms(f);
+    return n;
+  }
+  if (auto const *a = detail::as<tensor_add>(e)) {
+    std::size_t n{a->coeff().is_valid() ? transposed_atoms(a->coeff()) : 0};
+    for (auto const &t : a->symbol_map() | std::views::values)
+      n += transposed_atoms(t);
     return n;
   }
   return 0;
@@ -53,7 +61,8 @@ bool rewritten_by_trans(tensor_holder const &e) {
   return is_transpose(e) || is_same<tensor_negative>(e) ||
          is_same<tensor_scalar_mul>(e) ||
          is_same<tensor_to_scalar_with_tensor_mul>(e) ||
-         is_same<tensor_pow>(e) || is_same<tensor_mul>(e);
+         is_same<tensor_pow>(e) || is_same<tensor_mul>(e) ||
+         is_same<tensor_add>(e) || is_same<tensor_inv>(e);
 }
 
 // tr, norm and det do not change under transposition, so they read e or
