@@ -19,7 +19,12 @@ protected:
   static limit_result apply_abs(limit_result a);
   static limit_result apply_reciprocal(limit_result a, bool zero_from_above);
   static limit_result apply_exp(limit_result a);
+  static limit_result apply_sinh(limit_result a);
+  static limit_result apply_cosh(limit_result a);
+  static limit_result apply_tanh(limit_result a);
   static limit_result apply_asinh(limit_result a);
+  static limit_result apply_acosh(limit_result a);
+  static limit_result apply_atanh(limit_result a);
 };
 
 } // namespace numsim::cas

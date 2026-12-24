@@ -153,6 +153,26 @@ public:
     print_unary("asinh", visitable);
   }
 
+  void operator()(tensor_to_scalar_sinh const &visitable) override {
+    print_unary("sinh", visitable);
+  }
+
+  void operator()(tensor_to_scalar_cosh const &visitable) override {
+    print_unary("cosh", visitable);
+  }
+
+  void operator()(tensor_to_scalar_tanh const &visitable) override {
+    print_unary("tanh", visitable);
+  }
+
+  void operator()(tensor_to_scalar_acosh const &visitable) override {
+    print_unary("acosh", visitable);
+  }
+
+  void operator()(tensor_to_scalar_atanh const &visitable) override {
+    print_unary("atanh", visitable);
+  }
+
   void operator()(tensor_to_scalar_add const &visitable) override {
     constexpr auto precedence{Precedence::Addition};
     const auto parent_precedence{m_parent_precedence};

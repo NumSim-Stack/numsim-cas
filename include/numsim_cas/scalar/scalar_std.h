@@ -8,10 +8,12 @@
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/scalar/scalar_abs.h>
 #include <numsim_cas/scalar/scalar_acos.h>
+#include <numsim_cas/scalar/scalar_acosh.h>
 #include <numsim_cas/scalar/scalar_asin.h>
 #include <numsim_cas/scalar/scalar_asinh.h>
 #include <numsim_cas/scalar/scalar_assume.h>
 #include <numsim_cas/scalar/scalar_atan.h>
+#include <numsim_cas/scalar/scalar_atanh.h>
 #include <numsim_cas/scalar/scalar_binary_simplify_fwd.h>
 #include <numsim_cas/scalar/scalar_constant.h>
 #include <numsim_cas/scalar/scalar_constant_recognition.h>
@@ -451,64 +453,31 @@ template <scalar_expr_holder E> [[nodiscard]] auto log10(E &&e) {
   return log(std::forward<E>(e)) / std::move(log_ten);
 }
 
-template <scalar_expr_holder E> [[nodiscard]] auto sinh(E const &e) {
-  require_valid("sinh", e);
-  using holder = expression_holder<scalar_expression>;
-  if (auto r = scalar_rules::try_value_at_zero(e, 0))
-    return holder{*r};
-  // sinh(-x) = -sinh(x)
-  if (is_same<scalar_negative>(e))
-    return holder{-sinh(e.template get<scalar_negative>().expr())};
-  return holder{make_expression<scalar_sinh>(e)};
+template <scalar_expr_holder E> [[nodiscard]] auto sinh(E &&e) {
+  return scalar_rules::make_function<detail::fn_sinh>(std::forward<E>(e));
 }
 
-template <scalar_expr_holder E> [[nodiscard]] auto cosh(E const &e) {
-  require_valid("cosh", e);
-  using holder = expression_holder<scalar_expression>;
-  if (auto r = scalar_rules::try_value_at_zero(e, 1))
-    return holder{*r};
-  // cosh(-x) = cosh(x)
-  if (is_same<scalar_negative>(e))
-    return holder{cosh(e.template get<scalar_negative>().expr())};
-  return holder{make_expression<scalar_cosh>(e)};
+template <scalar_expr_holder E> [[nodiscard]] auto cosh(E &&e) {
+  return scalar_rules::make_function<detail::fn_cosh>(std::forward<E>(e));
 }
 
-template <scalar_expr_holder E> [[nodiscard]] auto tanh(E const &e) {
-  require_valid("tanh", e);
-  using holder = expression_holder<scalar_expression>;
-  if (auto r = scalar_rules::try_value_at_zero(e, 0))
-    return holder{*r};
-  // tanh(-x) = -tanh(x)
-  if (is_same<scalar_negative>(e))
-    return holder{-tanh(e.template get<scalar_negative>().expr())};
-  return holder{make_expression<scalar_tanh>(e)};
+template <scalar_expr_holder E> [[nodiscard]] auto tanh(E &&e) {
+  return scalar_rules::make_function<detail::fn_tanh>(std::forward<E>(e));
 }
 
-// A node, not log(x + sqrt(x^2 + 1)): that sum cancels for x < 0.
+// asinh, acosh and atanh are nodes: log(x + sqrt(x^2 + 1)) cancels for x < 0,
+// log(x + sqrt(x^2 - 1)) loses digits near 1 and overflows above 1e154, and
+// log((1 + x)/(1 - x))/2 loses digits near 0.
 template <scalar_expr_holder E> [[nodiscard]] auto asinh(E &&e) {
   return scalar_rules::make_function<detail::fn_asinh>(std::forward<E>(e));
 }
 
-template <scalar_expr_holder E> [[nodiscard]] auto acosh(E const &e) {
-  // acosh(1) = 0 — covers scalar_one and scalar_constant{1}.
-  if (is_constant_one(e))
-    return get_scalar_zero();
-  expression_holder<scalar_expression> one = get_scalar_one();
-  return log(e + sqrt(pow(e, 2) - std::move(one)));
+template <scalar_expr_holder E> [[nodiscard]] auto acosh(E &&e) {
+  return scalar_rules::make_function<detail::fn_acosh>(std::forward<E>(e));
 }
 
-template <scalar_expr_holder E> [[nodiscard]] auto atanh(E const &e) {
-  if (auto r = scalar_rules::try_value_at_zero(e, 0))
-    return *r;
-  // The C++ standard does not specify evaluation order of operator/'s
-  // operands. Build numerator and denominator as separate named statements
-  // so the moves are unambiguously ordered before the division consumes
-  // them. (gcc/MSVC evaluate RHS first; clang evaluates LHS first.)
-  auto num = get_scalar_one() + e;
-  auto den = get_scalar_one() - e;
-  expression_holder<scalar_expression> two =
-      make_expression<scalar_constant>(scalar_number{2});
-  return log(std::move(num) / std::move(den)) / std::move(two);
+template <scalar_expr_holder E> [[nodiscard]] auto atanh(E &&e) {
+  return scalar_rules::make_function<detail::fn_atanh>(std::forward<E>(e));
 }
 
 // ─── if_then_else (#135) ─────────────────────────────────────────────

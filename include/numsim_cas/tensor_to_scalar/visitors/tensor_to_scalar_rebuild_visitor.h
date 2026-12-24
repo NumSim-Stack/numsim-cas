@@ -80,6 +80,26 @@ public:
     m_result = asinh(apply(v.expr()));
   }
 
+  void operator()(tensor_to_scalar_sinh const &v) override {
+    m_result = sinh(apply(v.expr()));
+  }
+
+  void operator()(tensor_to_scalar_cosh const &v) override {
+    m_result = cosh(apply(v.expr()));
+  }
+
+  void operator()(tensor_to_scalar_tanh const &v) override {
+    m_result = tanh(apply(v.expr()));
+  }
+
+  void operator()(tensor_to_scalar_acosh const &v) override {
+    m_result = acosh(apply(v.expr()));
+  }
+
+  void operator()(tensor_to_scalar_atanh const &v) override {
+    m_result = atanh(apply(v.expr()));
+  }
+
   // Unary scalar -> t2s (cross-domain!)
   void operator()(tensor_to_scalar_scalar_wrapper const &v) override {
     m_result = domain_traits<tensor_to_scalar_expression>::from_scalar(

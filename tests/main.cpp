@@ -3,6 +3,7 @@
 #include "DefinednessTest.h"
 #include "DiffVariableTest.h"
 #include "FunctionRuleTest.h"
+#include "HyperbolicAccuracyTest.h"
 #include "InvalidHolderTest.h"
 #include "IsotropicTensorFunctionTest.h"
 #include "LeviCivitaTest.h"

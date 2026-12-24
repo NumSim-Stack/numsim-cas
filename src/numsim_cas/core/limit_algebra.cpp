@@ -356,6 +356,54 @@ limit_result limit_algebra::apply_exp(limit_result a) {
   }
 }
 
+// sinh keeps the direction of its argument, infinities included.
+limit_result limit_algebra::apply_sinh(limit_result a) {
+  switch (a.dir) {
+  case dir::indeterminate:
+  case dir::zero:
+  case dir::finite_positive:
+  case dir::finite_negative:
+  case dir::pos_infinity:
+  case dir::neg_infinity:
+    return {a.dir};
+  default:
+    return {dir::unknown};
+  }
+}
+
+limit_result limit_algebra::apply_cosh(limit_result a) {
+  switch (a.dir) {
+  case dir::indeterminate:
+    return a;
+  case dir::zero:
+  case dir::finite_positive:
+  case dir::finite_negative:
+    return {dir::finite_positive};
+  case dir::pos_infinity:
+  case dir::neg_infinity:
+    return {dir::pos_infinity};
+  default:
+    return {dir::unknown};
+  }
+}
+
+limit_result limit_algebra::apply_tanh(limit_result a) {
+  switch (a.dir) {
+  case dir::indeterminate:
+    return a;
+  case dir::zero:
+    return {dir::zero};
+  case dir::finite_positive:
+  case dir::pos_infinity:
+    return {dir::finite_positive};
+  case dir::finite_negative:
+  case dir::neg_infinity:
+    return {dir::finite_negative};
+  default:
+    return {dir::unknown};
+  }
+}
+
 // asinh is odd and increasing; it keeps the sign and grows like log at ±inf.
 limit_result limit_algebra::apply_asinh(limit_result a) {
   switch (a.dir) {
@@ -369,6 +417,25 @@ limit_result limit_algebra::apply_asinh(limit_result a) {
   default:
     return a;
   }
+}
+
+// acosh grows like log at +inf; a finite argument may lie below 1, where it
+// has no value.
+limit_result limit_algebra::apply_acosh(limit_result a) {
+  if (a.dir == dir::indeterminate)
+    return a;
+  if (a.dir == dir::pos_infinity)
+    return {dir::pos_infinity, {gtype::logarithmic, 1.0}};
+  return {dir::unknown};
+}
+
+// atanh(0) = 0; a finite argument may lie at or beyond ±1.
+limit_result limit_algebra::apply_atanh(limit_result a) {
+  if (a.dir == dir::indeterminate)
+    return a;
+  if (a.dir == dir::zero)
+    return {dir::zero};
+  return {dir::unknown};
 }
 
 } // namespace numsim::cas

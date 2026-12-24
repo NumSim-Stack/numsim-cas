@@ -1,5 +1,6 @@
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_differentiation_wrt_scalar.h>
 
+#include "tensor_to_scalar_hyperbolic_slope.h"
 #include <numeric>
 #include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/core/diff.h>
@@ -210,6 +211,41 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
       sqrt(pow(visitable.expr(), 2) + make_expression<tensor_to_scalar_one>());
   m_result =
       std::move(dg) * pow(std::move(root), -wrap_scalar(get_scalar_one()));
+}
+
+template <typename Node>
+void tensor_to_scalar_differentiation_wrt_scalar::chain_rule(
+    Node const &visitable) {
+  auto dg = diff(visitable.expr(), m_arg);
+  if (!dg.is_valid() || is_same<tensor_to_scalar_zero>(dg)) {
+    return;
+  }
+  m_result = std::move(dg) * detail::slope(visitable);
+}
+
+void tensor_to_scalar_differentiation_wrt_scalar::operator()(
+    tensor_to_scalar_sinh const &visitable) {
+  chain_rule(visitable);
+}
+
+void tensor_to_scalar_differentiation_wrt_scalar::operator()(
+    tensor_to_scalar_cosh const &visitable) {
+  chain_rule(visitable);
+}
+
+void tensor_to_scalar_differentiation_wrt_scalar::operator()(
+    tensor_to_scalar_tanh const &visitable) {
+  chain_rule(visitable);
+}
+
+void tensor_to_scalar_differentiation_wrt_scalar::operator()(
+    tensor_to_scalar_acosh const &visitable) {
+  chain_rule(visitable);
+}
+
+void tensor_to_scalar_differentiation_wrt_scalar::operator()(
+    tensor_to_scalar_atanh const &visitable) {
+  chain_rule(visitable);
 }
 
 // trace(A): d(trace(A))/ds = trace(dA/ds)

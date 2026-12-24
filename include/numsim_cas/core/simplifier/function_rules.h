@@ -37,7 +37,12 @@ NUMSIM_CAS_FUNCTION_TAG(tan)
 NUMSIM_CAS_FUNCTION_TAG(asin)
 NUMSIM_CAS_FUNCTION_TAG(acos)
 NUMSIM_CAS_FUNCTION_TAG(atan)
+NUMSIM_CAS_FUNCTION_TAG(sinh)
+NUMSIM_CAS_FUNCTION_TAG(cosh)
+NUMSIM_CAS_FUNCTION_TAG(tanh)
 NUMSIM_CAS_FUNCTION_TAG(asinh)
+NUMSIM_CAS_FUNCTION_TAG(acosh)
+NUMSIM_CAS_FUNCTION_TAG(atanh)
 NUMSIM_CAS_FUNCTION_TAG(abs)
 NUMSIM_CAS_FUNCTION_TAG(sign)
 #undef NUMSIM_CAS_FUNCTION_TAG
@@ -116,9 +121,8 @@ template <int Value> struct value_at_zero {
   };
 };
 
-// f(1) = Value at an exact 1. A double 1 would have to give a double Value,
-// and in tensor-to-scalar log((1+e)/(1-e)) of atanh(e) rounds to log(1.0) and
-// would fold to a number; one rule for both domains leaves an exact 1 only.
+// f(1) = Value at an exact 1. A double 1 would have to give a double Value, so
+// it is left to the evaluator.
 template <int Value> struct value_at_one {
   static constexpr std::string_view name = "f(1)";
   template <typename Traits> struct rule {
@@ -459,7 +463,8 @@ constexpr bool listed<Fn, rule_list<Fns...>> = (std::is_same_v<Fn, Fns> || ...);
 // not compile, so the coverage table sees every rule.
 using all_functions =
     rule_list<fn_exp, fn_log, fn_sqrt, fn_sin, fn_cos, fn_tan, fn_asin, fn_acos,
-              fn_atan, fn_asinh, fn_abs, fn_sign, fn_pow, fn_product>;
+              fn_atan, fn_sinh, fn_cosh, fn_tanh, fn_asinh, fn_acosh, fn_atanh,
+              fn_abs, fn_sign, fn_pow, fn_product>;
 
 template <typename Fn>
 requires listed<Fn, all_functions>
@@ -497,8 +502,23 @@ template <> struct function_rules<fn_acos> {
 template <> struct function_rules<fn_atan> {
   using type = rule_list<value_at_zero<0>, parity<fn_atan, -1>>;
 };
+template <> struct function_rules<fn_sinh> {
+  using type = rule_list<value_at_zero<0>, parity<fn_sinh, -1>>;
+};
+template <> struct function_rules<fn_cosh> {
+  using type = rule_list<value_at_zero<1>, parity<fn_cosh, 1>>;
+};
+template <> struct function_rules<fn_tanh> {
+  using type = rule_list<value_at_zero<0>, parity<fn_tanh, -1>>;
+};
 template <> struct function_rules<fn_asinh> {
   using type = rule_list<value_at_zero<0>, parity<fn_asinh, -1>>;
+};
+template <> struct function_rules<fn_acosh> {
+  using type = rule_list<value_at_one<0>>;
+};
+template <> struct function_rules<fn_atanh> {
+  using type = rule_list<value_at_zero<0>, parity<fn_atanh, -1>>;
 };
 template <> struct function_rules<fn_abs> {
   using type = rule_list<abs_of_signed<fact_nonnegative, 1>,

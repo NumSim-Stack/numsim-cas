@@ -141,8 +141,7 @@ t2s_constant(scalar_number v) {
 }
 } // namespace tensor_to_scalar_detail
 
-// log10, sinh, cosh, tanh, acosh, atanh are compositions of log/exp/sqrt/pow
-// and differentiate through them.
+// log10 is a composition and differentiates through log.
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto log10(Expr &&expr) {
   auto log_ten = make_expression<tensor_to_scalar_log>(
@@ -150,67 +149,36 @@ template <tensor_to_scalar_expr_holder Expr>
   return log(std::forward<Expr>(expr)) / std::move(log_ten);
 }
 
+// The hyperbolic functions and their inverses are nodes: the compositions of
+// exp and log lose digits near their zero and overflow early.
 template <tensor_to_scalar_expr_holder Expr>
-[[nodiscard]] auto sinh(Expr const &expr) {
-  if (auto r = t2s_rules::try_value_at_zero(expr, 0))
-    return *r;
-  auto two = tensor_to_scalar_detail::t2s_constant(scalar_number{2});
-  return (exp(expr) - exp(-expr)) / std::move(two);
+[[nodiscard]] auto sinh(Expr &&expr) {
+  return t2s_rules::make_function<detail::fn_sinh>(std::forward<Expr>(expr));
 }
 
 template <tensor_to_scalar_expr_holder Expr>
-[[nodiscard]] auto cosh(Expr const &expr) {
-  if (auto r = t2s_rules::try_value_at_zero(expr, 1))
-    return *r;
-  if (is_same<tensor_to_scalar_negative>(expr))
-    return cosh(expr.template get<tensor_to_scalar_negative>().expr());
-  auto two = tensor_to_scalar_detail::t2s_constant(scalar_number{2});
-  return (exp(expr) + exp(-expr)) / std::move(two);
+[[nodiscard]] auto cosh(Expr &&expr) {
+  return t2s_rules::make_function<detail::fn_cosh>(std::forward<Expr>(expr));
 }
 
 template <tensor_to_scalar_expr_holder Expr>
-[[nodiscard]] auto tanh(Expr const &expr) {
-  if (auto r = t2s_rules::try_value_at_zero(expr, 0))
-    return *r;
-  if (is_same<tensor_to_scalar_negative>(expr))
-    return -tanh(expr.template get<tensor_to_scalar_negative>().expr());
-  // 2 / (1 + exp(-2x)) - 1: a single exp term, so diff() never inserts a
-  // shared exp child twice into one add, and the derivative is one product
-  // that saturates for large x instead of cancelling two big terms.
-  auto two = tensor_to_scalar_detail::t2s_constant(scalar_number{2});
-  auto minus_two = tensor_to_scalar_detail::t2s_constant(scalar_number{-2});
-  auto den = make_expression<tensor_to_scalar_one>() +
-             exp(std::move(minus_two) * expr);
-  return std::move(two) / std::move(den) -
-         make_expression<tensor_to_scalar_one>();
+[[nodiscard]] auto tanh(Expr &&expr) {
+  return t2s_rules::make_function<detail::fn_tanh>(std::forward<Expr>(expr));
 }
 
-// A node, not log(x + sqrt(x^2 + 1)): that sum cancels for x < 0.
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto asinh(Expr &&expr) {
   return t2s_rules::make_function<detail::fn_asinh>(std::forward<Expr>(expr));
 }
 
 template <tensor_to_scalar_expr_holder Expr>
-[[nodiscard]] auto acosh(Expr const &expr) {
-  using traits = domain_traits<tensor_to_scalar_expression>;
-  if (is_same<tensor_to_scalar_one>(expr))
-    return make_expression<tensor_to_scalar_zero>();
-  if (auto val = traits::try_numeric(expr); val && *val == scalar_number{1})
-    return make_expression<tensor_to_scalar_zero>();
-  return log(expr +
-             sqrt(pow(expr, 2) - make_expression<tensor_to_scalar_one>()));
+[[nodiscard]] auto acosh(Expr &&expr) {
+  return t2s_rules::make_function<detail::fn_acosh>(std::forward<Expr>(expr));
 }
 
 template <tensor_to_scalar_expr_holder Expr>
-[[nodiscard]] auto atanh(Expr const &expr) {
-  if (auto r = t2s_rules::try_value_at_zero(expr, 0))
-    return *r;
-  // operator/'s operand evaluation order is unspecified; bind both first.
-  auto num = make_expression<tensor_to_scalar_one>() + expr;
-  auto den = make_expression<tensor_to_scalar_one>() - expr;
-  auto two = tensor_to_scalar_detail::t2s_constant(scalar_number{2});
-  return log(std::move(num) / std::move(den)) / std::move(two);
+[[nodiscard]] auto atanh(Expr &&expr) {
+  return t2s_rules::make_function<detail::fn_atanh>(std::forward<Expr>(expr));
 }
 
 // ─── if_then_else (#135 / #210) ────────────────────────────────────────
