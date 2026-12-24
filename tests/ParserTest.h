@@ -1657,14 +1657,15 @@ TEST(ParserGrammar, LeviCivitaAcceptsIntegerDivisionFold) {
 }
 
 TEST(ParserGrammar, VectorTimesVectorThrows) {
-  // `*` forwards to the tensor operator*, which rejects two vectors.
+  // The parser's `*` table has no (tensor, tensor) pair, so it refuses two
+  // vectors before the tensor operator* is reached.
   symbol_table syms;
   EXPECT_THROW(
       {
         [[maybe_unused]] auto e =
             parse("a{rank=1, dim=3} * b{rank=1, dim=3}", syms);
       },
-      invalid_expression_error);
+      type_mismatch_error);
 }
 
 TEST(ParserGrammar, PermuteIndicesFactoryBuildsPermutation) {
