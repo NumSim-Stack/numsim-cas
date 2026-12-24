@@ -252,20 +252,42 @@ When an operand they depend on is undefined (NaN), an `undefined_policy`
 ```cpp
 throw_on_undefined<double> strict;
 scalar_evaluator<double> ev(strict);   // must outlive ev; a temporary is rejected
-ev.set(x, -1.0);
-ev.apply(max(sqrt(x), y));             // throws; NaN with the default policy
+ev.set(x, std::numeric_limits<double>::quiet_NaN());
+ev.apply(max(x, y));                   // throws from max; NaN with the default policy
 ```
 
 `if_then_else` stays lazy: an undefined arm that the condition does not select
 does not matter. `tensor_evaluator`, `tensor_to_scalar_evaluator` and
 `scalar_program` take the same policy; all of them compare through one
 `piecewise_kernel` (`core/piecewise_kernel.h`) and agree on undefined points.
+The fast pass of `scalar_program` computes both arms, so it also asks the
+policy about an arm that no point selects: a policy that records its calls
+sees them from the program but not from the evaluator, and under a throwing
+policy a block with such a point is evaluated point by point.
 `scalar_program` computes both arms of `if_then_else`; where the policy
 throws, it evaluates that block again point by point with the selected arms
 only, so it throws exactly where the evaluator does.
 
 The same policy decides the inverse of a singular tensor in `tensor_evaluator`
-(`undefined_policy::on_singular`, which defaults to `on_unordered`).
+(`undefined_policy::on_singular`, which defaults to `on_unordered`), and a
+function outside its real domain (`undefined_policy::on_domain_error`, which
+also defaults to `on_unordered`): `log` and `sqrt` of a negative operand,
+`asin` and `acos` beyond ±1, `acosh` below 1, `atanh` beyond ±1, and `pow` of
+a negative base with a non-integer exponent, in the scalar, tensor-to-scalar and tensor (`log(A)`, `sqrt(A)` with
+a negative eigenvalue; every entry) evaluators and in `scalar_program`. There
+the value is NaN although no operand is; `propagate_undefined` keeps that NaN,
+`throw_on_undefined` throws `evaluation_error` naming the function. A NaN
+operand propagates through these functions without asking the policy, and a
+pole such as `log(0) = -inf` or `atanh(1) = inf` is not a domain error (#758).
+Further functions with a restricted domain use `piecewise_kernel::in_domain`.
+`ev.apply(max(sqrt(x), y))` at `x = -1` thus throws from `sqrt` under
+`throw_on_undefined`, before `max` sees an undefined operand.
+
+A custom policy that overrides only `on_unordered` is asked at domain errors
+as well, and its value flows into the nodes above: with `on_unordered`
+returning 0, `max(sqrt(x), y)` at `x = -1`, `y = 2` is `max(0, 2) = 2`, where
+it was 0 (`max` saw NaN and asked the policy). To keep the former values,
+override `on_domain_error` to return NaN.
 
 ### Differentiator (`scalar/visitors/scalar_differentiation.h`)
 

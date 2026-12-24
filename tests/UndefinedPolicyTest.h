@@ -885,6 +885,394 @@ TEST(UndefinedPolicy, ExactlyMinorSymmetricRank4InverseIsSingular) {
   undefined_test::check_minor_symmetric_inverse<3>();
 }
 
+namespace undefined_test {
+
+// Decides a function outside its domain with a fixed number and records the
+// function's name; an undefined operand is NaN.
+class constant_domain_policy final : public undefined_policy<double> {
+public:
+  static constexpr double value = 7.0;
+  [[nodiscard]] double
+  on_unordered([[maybe_unused]] std::string_view node) const override {
+    return nan;
+  }
+  [[nodiscard]] double on_domain_error(std::string_view node) const override {
+    names.emplace_back(node);
+    return value;
+  }
+  mutable std::vector<std::string> names;
+};
+
+// The message of the evaluation_error that `evaluate` throws, or "" if it
+// returns.
+template <typename Evaluate> std::string error_of(Evaluate &&evaluate) {
+  try {
+    [[maybe_unused]] const auto v = evaluate();
+  } catch (evaluation_error const &e) {
+    return e.what();
+  }
+  return "";
+}
+
+inline bool names_node(std::string const &message, std::string const &node) {
+  return message.find(node) != std::string::npos;
+}
+
+} // namespace undefined_test
+
+// NaN from ordered operands is outside the domain and goes to the policy; NaN
+// from a NaN operand propagates. Poles and integer powers are not domain
+// errors.
+TEST(UndefinedPolicy, KernelAsksThePolicyOutsideTheDomain) {
+  using undefined_test::inf;
+  using undefined_test::nan;
+  const piecewise_kernel<double> k;
+  EXPECT_TRUE(std::isnan(k.log(-1.0)));
+  EXPECT_EQ(k.log(0.0), -inf);
+  EXPECT_EQ(k.log(1.0), 0.0);
+  EXPECT_TRUE(std::isnan(k.sqrt(-1.0)));
+  EXPECT_TRUE(std::signbit(k.sqrt(-0.0)));
+  EXPECT_TRUE(std::isnan(k.asin(1.5)));
+  EXPECT_TRUE(std::isnan(k.acos(-1.5)));
+  EXPECT_TRUE(std::isnan(k.pow(-8.0, 0.5)));
+  EXPECT_EQ(k.pow(-2.0, 3.0), -8.0);
+
+  const throw_on_undefined<double> strict;
+  const piecewise_kernel<double> s(strict);
+  for (auto const &[node, f] :
+       std::vector<std::pair<std::string, std::function<double()>>>{
+           {"log", [&] { return s.log(-1.0); }},
+           {"log", [&] { return s.log(-inf); }},
+           {"sqrt", [&] { return s.sqrt(-1e-300); }},
+           {"asin", [&] { return s.asin(1.5); }},
+           {"acos", [&] { return s.acos(-inf); }},
+           {"pow", [&] { return s.pow(-8.0, 1.0 / 3.0); }}}) {
+    const auto message = undefined_test::error_of(f);
+    EXPECT_TRUE(undefined_test::names_node(message, node))
+        << node << ": " << message;
+  }
+  // The domain boundaries are inside it; a negative subnormal is outside.
+  EXPECT_EQ(s.asin(1.0), std::asin(1.0));
+  EXPECT_EQ(s.asin(-1.0), std::asin(-1.0));
+  EXPECT_EQ(s.acos(1.0), 0.0);
+  EXPECT_EQ(s.acos(-1.0), std::acos(-1.0));
+  EXPECT_EQ(s.acosh(1.0), 0.0);
+  EXPECT_TRUE(std::signbit(s.sqrt(-0.0)));
+  EXPECT_EQ(s.log(-0.0), -inf);
+  EXPECT_EQ(s.pow(-0.0, -0.5), inf);
+  EXPECT_EQ(s.pow(-2.0, inf), inf);
+  EXPECT_TRUE(undefined_test::names_node(
+      undefined_test::error_of([&] { return s.sqrt(-5e-324); }), "sqrt"));
+  EXPECT_TRUE(undefined_test::names_node(
+      undefined_test::error_of([&] { return s.log(-5e-324); }), "log"));
+  EXPECT_EQ(s.log(0.0), -inf);
+  EXPECT_EQ(s.pow(0.0, -1.0), inf);
+  EXPECT_EQ(s.pow(-2.0, 3.0), -8.0);
+  EXPECT_EQ(s.pow(-inf, 0.5), inf);
+  EXPECT_EQ(s.pow(nan, 0.0), 1.0);
+  EXPECT_TRUE(std::isnan(s.log(nan)));
+  EXPECT_TRUE(std::isnan(s.pow(-8.0, nan)));
+
+  const undefined_test::constant_domain_policy constant;
+  const piecewise_kernel<double> c(constant);
+  EXPECT_EQ(c.sqrt(-4.0), undefined_test::constant_domain_policy::value);
+  EXPECT_EQ(c.sqrt(4.0), 2.0);
+  EXPECT_TRUE(std::isnan(c.sqrt(nan)));
+  EXPECT_EQ(constant.names, std::vector<std::string>{"sqrt"});
+  EXPECT_TRUE(std::isnan(propagate_undefined<double>{}.on_domain_error("log")));
+}
+
+// log, sqrt, asin, acos and pow outside their real domain ask the policy on
+// every scalar evaluation path; inside it every policy gives the plain value.
+TEST(UndefinedPolicy, ScalarFunctionOutsideItsDomainGivesThePolicyValue) {
+  using namespace undefined_test;
+  auto [x, y] = make_scalar_variable("x", "y");
+  const std::vector<std::pair<std::string, expr_t>> functions{
+      {"log", log(x)},
+      {"sqrt", sqrt(x)},
+      {"asin", asin(x)},
+      {"acos", acos(x)},
+      {"pow", pow(x, y)}};
+  const paths outside{{x, y}, {-2.0, 0.5}};
+  const paths inside{{x, y}, {0.25, 0.5}};
+  const paths undefined{{x, y}, {nan, 0.5}};
+  const propagate_undefined<double> propagate;
+  const throw_on_undefined<double> strict;
+  for (auto const &[node, e] : functions) {
+    SCOPED_TRACE(to_string(e));
+    const constant_domain_policy constant;
+    const counting_policy counting;
+    for (auto const &value :
+         {outside.evaluator(e, propagate), outside.program(e, propagate),
+          outside.t2s(e, propagate), outside.evaluator(e, counting)}) {
+      ASSERT_TRUE(value.has_value());
+      EXPECT_TRUE(std::isnan(*value));
+    }
+    EXPECT_EQ(counting.calls(), 1u);
+    for (auto const &value :
+         {outside.evaluator(e, strict), outside.program(e, strict),
+          outside.t2s(e, strict)})
+      EXPECT_FALSE(value.has_value());
+    const std::vector<std::string> messages{
+        error_of([&] {
+          scalar_evaluator<double> ev(strict);
+          ev.set(x, -2.0);
+          ev.set(y, 0.5);
+          return ev.apply(e);
+        }),
+        error_of([&] {
+          return scalar_program({e}, {x, y}, {}, strict)(outside.point)[0];
+        })};
+    for (auto const &message : messages)
+      EXPECT_TRUE(names_node(message, node)) << message;
+    for (auto const &value :
+         {outside.evaluator(e, constant), outside.program(e, constant),
+          outside.t2s(e, constant)})
+      EXPECT_TRUE(same(value, outcome{constant_domain_policy::value}));
+    EXPECT_EQ(constant.names, std::vector<std::string>(3, node));
+
+    // Inside the domain every policy gives the plain value; an undefined
+    // operand propagates under every policy.
+    const auto plain = inside.evaluator(e, propagate);
+    ASSERT_TRUE(plain.has_value());
+    EXPECT_TRUE(std::isfinite(*plain));
+    for (auto const *policy :
+         {static_cast<undefined_policy<double> const *>(&strict),
+          static_cast<undefined_policy<double> const *>(&constant)}) {
+      EXPECT_TRUE(same(inside.evaluator(e, *policy), plain));
+      EXPECT_TRUE(same(inside.program(e, *policy), plain));
+      EXPECT_TRUE(same(inside.t2s(e, *policy), plain));
+      const auto value = undefined.evaluator(e, *policy);
+      ASSERT_TRUE(value.has_value());
+      EXPECT_TRUE(std::isnan(*value));
+    }
+  }
+}
+
+namespace undefined_test {
+
+// A policy written before on_domain_error: an undefined operand of a piecewise
+// node is 0. With `keep_nan`, a domain error is NaN as before #728.
+class zero_policy final : public undefined_policy<double> {
+public:
+  explicit zero_policy(bool keep_nan) : m_keep_nan(keep_nan) {}
+  [[nodiscard]] double
+  on_unordered([[maybe_unused]] std::string_view node) const override {
+    return 0.0;
+  }
+  [[nodiscard]] double on_domain_error(std::string_view node) const override {
+    return m_keep_nan ? nan : on_unordered(node);
+  }
+
+private:
+  bool m_keep_nan;
+};
+
+} // namespace undefined_test
+
+// A policy that decides only undefined operands is asked at domain errors too;
+// overriding on_domain_error to return NaN keeps its former values.
+TEST(UndefinedPolicy, OnUnorderedOnlyPolicyCanKeepNaNAtDomainErrors) {
+  using namespace undefined_test;
+  auto [x, y] = make_scalar_variable("x", "y");
+  const auto e = max(sqrt(x), y);
+  const paths at{{x, y}, {-1.0, 2.0}};
+  const zero_policy asked(false);
+  const zero_policy opted_out(true);
+  for (auto const &value :
+       {at.evaluator(e, asked), at.program(e, asked), at.t2s(e, asked)})
+    EXPECT_TRUE(same(value, outcome{2.0}));
+  for (auto const &value : {at.evaluator(e, opted_out),
+                            at.program(e, opted_out), at.t2s(e, opted_out)})
+    EXPECT_TRUE(same(value, outcome{0.0}));
+  const auto plain = at.evaluator(sqrt(x), opted_out);
+  ASSERT_TRUE(plain.has_value());
+  EXPECT_TRUE(std::isnan(*plain));
+}
+
+// acosh and atanh outside their domain ask the policy on every scalar path
+// and as tensor-to-scalar nodes; the poles of atanh are not domain errors.
+TEST(UndefinedPolicy, InverseHyperbolicFunctionOutsideItsDomainIsUndefined) {
+  using namespace undefined_test;
+  auto x = make_expression<scalar>("x");
+  auto const A = make_expression<tensor>("A", 2, 2);
+  const propagate_undefined<double> propagate;
+  const throw_on_undefined<double> strict;
+  struct function_case {
+    std::string node;
+    expr_t scalar_form;
+    expression_holder<tensor_to_scalar_expression> t2s_form;
+    double outside, inside;
+  };
+  for (auto const &c : std::vector<function_case>{
+           {"acosh", acosh(x), acosh(trace(A)), 0.5, 2.0},
+           {"atanh", atanh(x), atanh(trace(A)), 2.0, 0.5}}) {
+    SCOPED_TRACE(c.node);
+    const constant_domain_policy constant;
+    const paths at{{x}, {c.outside}};
+    for (auto const &value : {at.evaluator(c.scalar_form, propagate),
+                              at.program(c.scalar_form, propagate),
+                              at.t2s(c.scalar_form, propagate)}) {
+      ASSERT_TRUE(value.has_value());
+      EXPECT_TRUE(std::isnan(*value));
+    }
+    const std::vector<std::string> messages{
+        error_of([&] {
+          scalar_evaluator<double> ev(strict);
+          ev.set(x, c.outside);
+          return ev.apply(c.scalar_form);
+        }),
+        error_of([&] {
+          return scalar_program({c.scalar_form}, {x}, {}, strict)(at.point)[0];
+        })};
+    for (auto const &message : messages)
+      EXPECT_TRUE(names_node(message, c.node)) << message;
+    EXPECT_FALSE(at.t2s(c.scalar_form, strict).has_value());
+    for (auto const &value :
+         {at.evaluator(c.scalar_form, constant),
+          at.program(c.scalar_form, constant), at.t2s(c.scalar_form, constant)})
+      EXPECT_TRUE(same(value, outcome{constant_domain_policy::value}));
+
+    // The tensor-to-scalar node: trace(A) is the argument.
+    auto value_at = [&](double argument, undefined_policy<double> const &p) {
+      tensor_to_scalar_evaluator<double> ev(p);
+      ev.set(A, matrix<2>({argument / 2, 0, 0, argument / 2}));
+      return ev.apply(c.t2s_form);
+    };
+    EXPECT_TRUE(std::isnan(value_at(c.outside, propagate)));
+    const auto message = error_of([&] { return value_at(c.outside, strict); });
+    EXPECT_TRUE(names_node(message, c.node)) << message;
+    EXPECT_EQ(value_at(c.outside, constant), constant_domain_policy::value);
+    EXPECT_EQ(constant.names, std::vector<std::string>(4, c.node));
+    const double plain = value_at(c.inside, propagate);
+    EXPECT_TRUE(std::isfinite(plain));
+    EXPECT_EQ(value_at(c.inside, strict), plain);
+    EXPECT_TRUE(
+        same(*paths{{x}, {c.inside}}.program(c.scalar_form, strict),
+             *paths{{x}, {c.inside}}.evaluator(c.scalar_form, propagate)));
+  }
+  const piecewise_kernel<double> s(strict);
+  EXPECT_EQ(s.atanh(1.0), inf);
+  EXPECT_EQ(s.atanh(-1.0), -inf);
+  EXPECT_EQ(s.acosh(1.0), 0.0);
+}
+
+// Tensor-to-scalar log, sqrt and pow outside their domain ask the policy.
+TEST(UndefinedPolicy,
+     TensorToScalarFunctionOutsideItsDomainGivesThePolicyValue) {
+  using namespace undefined_test;
+  auto const A = make_expression<tensor>("A", 2, 2);
+  auto const y = make_expression<scalar>("y");
+  const std::vector<
+      std::pair<std::string, expression_holder<tensor_to_scalar_expression>>>
+      functions{{"log", log(trace(A))},
+                {"sqrt", sqrt(trace(A))},
+                {"pow", pow(trace(A), y)}};
+  const propagate_undefined<double> propagate;
+  const throw_on_undefined<double> strict;
+  for (auto const &[node, e] : functions) {
+    SCOPED_TRACE(to_string(e));
+    const constant_domain_policy constant;
+    auto value_at = [&](double diagonal, undefined_policy<double> const &p) {
+      tensor_to_scalar_evaluator<double> ev(p);
+      ev.set(A, matrix<2>({diagonal, 0, 0, diagonal}));
+      ev.set_scalar(y, 0.5);
+      return ev.apply(e);
+    };
+    EXPECT_TRUE(std::isnan(value_at(-1.0, propagate)));
+    const auto message = error_of([&] { return value_at(-1.0, strict); });
+    EXPECT_TRUE(names_node(message, node)) << message;
+    EXPECT_EQ(value_at(-1.0, constant), constant_domain_policy::value);
+    EXPECT_EQ(constant.names, std::vector<std::string>{node});
+    const double plain = value_at(2.0, propagate);
+    EXPECT_TRUE(std::isfinite(plain));
+    EXPECT_EQ(value_at(2.0, strict), plain);
+    EXPECT_EQ(value_at(2.0, constant), plain);
+  }
+}
+
+namespace undefined_test {
+
+// diag(-1, 2[, 3]) has an eigenvalue outside the domain of log and sqrt,
+// diag(1, 2[, 3]) none.
+template <std::size_t Dim>
+std::shared_ptr<tensor_data<double, Dim, 2>> diagonal(double first) {
+  auto d = std::make_shared<tensor_data<double, Dim, 2>>();
+  for (std::size_t i = 0; i < Dim; ++i)
+    d->data()(i, i) = i == 0 ? first : static_cast<double>(i + 1);
+  return d;
+}
+
+template <std::size_t Dim> void check_tensor_function_domain() {
+  constexpr std::size_t size = Dim * Dim;
+  auto A = make_expression<tensor>("A", Dim, 2);
+  A.assumption(Symmetric{});
+  const propagate_undefined<double> propagate;
+  const throw_on_undefined<double> strict;
+  for (auto const &[node, e] : std::vector<
+           std::pair<std::string, expression_holder<tensor_expression>>>{
+           {"log", log(A)}, {"sqrt", sqrt(A)}}) {
+    SCOPED_TRACE(node);
+    const constant_domain_policy constant;
+    auto value_at = [&](double first, undefined_policy<double> const &p) {
+      tensor_evaluator<double> ev(p);
+      ev.set(A, diagonal<Dim>(first));
+      return ev.apply(e);
+    };
+    const auto undefined = value_at(-1.0, propagate);
+    for (std::size_t i = 0; i < size; ++i)
+      EXPECT_TRUE(std::isnan(undefined->raw_data()[i])) << "entry " << i;
+    const auto message = error_of([&] { return value_at(-1.0, strict); });
+    EXPECT_TRUE(names_node(message, node)) << message;
+    const auto decided = value_at(-1.0, constant);
+    for (std::size_t i = 0; i < size; ++i)
+      EXPECT_EQ(decided->raw_data()[i], constant_domain_policy::value)
+          << "entry " << i;
+    EXPECT_EQ(constant.names, std::vector<std::string>{node});
+
+    // Below a tensor-to-scalar node.
+    tensor_to_scalar_evaluator<double> strict_t2s(strict);
+    strict_t2s.set(A, diagonal<Dim>(-1.0));
+    EXPECT_THROW(strict_t2s.apply(trace(e)), evaluation_error);
+
+    const auto plain = value_at(1.0, propagate);
+    for (auto const *policy :
+         {static_cast<undefined_policy<double> const *>(&strict),
+          static_cast<undefined_policy<double> const *>(&constant)}) {
+      const auto value = value_at(1.0, *policy);
+      for (std::size_t i = 0; i < size; ++i) {
+        EXPECT_TRUE(std::isfinite(value->raw_data()[i])) << "entry " << i;
+        EXPECT_TRUE(same(value->raw_data()[i], plain->raw_data()[i]))
+            << "entry " << i;
+      }
+    }
+  }
+  // A NaN entry propagates through log(A) without asking the policy.
+  {
+    const constant_domain_policy constant;
+    tensor_evaluator<double> ev(constant);
+    auto point = diagonal<Dim>(1.0);
+    point->data()(0, 0) = nan;
+    ev.set(A, point);
+    const auto value = ev.apply(log(A));
+    EXPECT_TRUE(std::isnan(value->raw_data()[0]));
+    EXPECT_TRUE(constant.names.empty());
+  }
+  // exp has no restricted domain.
+  tensor_evaluator<double> strict_ev(strict);
+  strict_ev.set(A, diagonal<Dim>(-1.0));
+  EXPECT_TRUE(std::isfinite(strict_ev.apply(exp(A))->raw_data()[0]));
+}
+
+} // namespace undefined_test
+
+// A tensor log or sqrt with an eigenvalue outside the domain has the policy's
+// value in every entry, as a singular inverse.
+TEST(UndefinedPolicy, TensorFunctionOutsideItsDomainGivesThePolicyValue) {
+  undefined_test::check_tensor_function_domain<2>();
+  undefined_test::check_tensor_function_domain<3>();
+}
+
 } // namespace numsim::cas
 
 #endif // UNDEFINEDPOLICYTEST_H
