@@ -23,6 +23,7 @@
 #include <numsim_cas/tensor/tensor_negative.h>
 #include <numsim_cas/tensor/tensor_shape_validation.h>
 #include <numsim_cas/tensor/tensor_zero.h>
+#include <numsim_cas/tensor/wrappers/tensor_inv.h>
 #include <numsim_cas/tensor/wrappers/tensor_pow.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_one.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_scalar_wrapper.h>
@@ -41,6 +42,11 @@ inline bool is_transpose_node(expression_holder<tensor_expression> const &e) {
 inline std::optional<bool>
 transpose_parity(expression_holder<tensor_expression> const &a,
                  expression_holder<tensor_expression> const &x);
+
+/// transpose_parity of two sums: each term of a the transpose of a term of x,
+/// all with one sign. Stops at the first term that has no partner.
+std::optional<bool> sum_transpose_parity(tensor_add const &a,
+                                         tensor_add const &x);
 
 // transpose_parity of two operands without an outer sign.
 inline std::optional<bool>
@@ -80,6 +86,15 @@ unsigned_transpose_parity(expression_holder<tensor_expression> const &a,
       return std::nullopt;
     auto const p = transpose_parity(m->expr_lhs(), n->expr_lhs());
     return p == std::optional<bool>{false} ? p : std::nullopt;
+  }
+  if (auto const *n = as<tensor_add>(x)) {
+    auto const *m = as<tensor_add>(a);
+    return m ? sum_transpose_parity(*m, *n) : std::nullopt;
+  }
+  if (auto const *n = as<tensor_inv>(x)) {
+    // inv(-B) = -inv(B), so the sign of the operand carries over
+    auto const *m = as<tensor_inv>(a);
+    return m ? transpose_parity(m->expr(), n->expr()) : std::nullopt;
   }
   if (auto const *n = as<tensor_mul>(x)) {
     // trans() reverses the factors; each skew factor moves a sign out
@@ -352,16 +367,20 @@ tag_invoke(mul_fn, L &&lhs, [[maybe_unused]] R &&rhs) {
       annotate_gram(*product);
     return std::move(*product);
   }
-  // A*(B*C) = (A*B)*C: the factors of a product join one at a time, where
-  // they re-associate.
-  if (is_same<tensor_mul>(rhs) &&
-      tensor_detail::simplifier::regroups(rhs.template get<tensor_mul>())) {
-    expression_holder<tensor_expression> product{std::forward<L>(lhs)};
-    for (auto const &factor : rhs.template get<tensor_mul>().data())
-      product = std::move(product) * factor;
-    if (gram)
-      annotate_gram(product);
-    return product;
+  // A*(B*C) = (A*B)*C: the factors of a product after its nested leading
+  // part join one at a time, where they re-associate.
+  if (is_same<tensor_mul>(rhs)) {
+    auto const &mul{rhs.template get<tensor_mul>()};
+    auto const lead{tensor_detail::simplifier::nested_prefix(mul)};
+    if (lead < mul.data().size()) {
+      auto product{std::forward<L>(lhs) *
+                   tensor_detail::simplifier::leading_factors(mul, lead)};
+      for (auto i = lead; i < mul.data().size(); ++i)
+        product = std::move(product) * mul.data()[i];
+      if (gram)
+        annotate_gram(product);
+      return product;
+    }
   }
   // R · trans(R) = I and trans(R) · R = I for orthogonal R (#246 α-2c).
   // Orthogonality is a rank-2 concept (R^T R = I assumes square R) and

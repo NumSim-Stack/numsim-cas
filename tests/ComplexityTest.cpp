@@ -186,6 +186,26 @@ TEST(Complexity, TransposePairsOfAChainAreLinear) {
   EXPECT_LT(cost(40, gram) / cost(20, gram), linear_growth);
 }
 
+// trans of a sum transposes each term once, and X - trans(X) pairs the terms
+// of the two sums by lookup: allocations linear in the number of terms.
+TEST(Complexity, TransposeOfASumIsLinear) {
+  using tensor_holder = expression_holder<tensor_expression>;
+  auto const cost = [](std::size_t n) {
+    auto const [B] =
+        make_tensor_variable(std::tuple{"B", std::size_t{3}, std::size_t{2}});
+    tensor_holder x = make_expression<tensor>("T0", std::size_t{3}, 2);
+    for (std::size_t i = 1; i < n; ++i)
+      x = x + make_expression<tensor>("T" + std::to_string(i), std::size_t{3},
+                                      std::size_t{2}) *
+                  B;
+    return static_cast<double>(allocations([&] {
+      auto const t = trans(x);
+      EXPECT_TRUE(is_skew(x - t));
+    }));
+  };
+  EXPECT_LT(cost(40) / cost(20), linear_growth);
+}
+
 // p *= f either completes or leaves p as it was, whichever allocation fails:
 // sin(z) is appended to p's node in place, pow(x, 2) goes through the
 // product form.
