@@ -135,6 +135,9 @@ add_insert_signed(n_ary_tree<Derived> &tree,
                   IsZero &&is_zero) {
   static_assert(n_ary_tree<Derived>::pairs_like_terms,
                 "a sum type must set is_sum_node_v");
+  // an invalid entry is a caller's bug; skipping it would drop the term
+  if (!entry.is_valid())
+    throw invalid_expression_error("add_insert_signed: invalid entry");
   // a sum (x - (-(y+z)) inserts y+z) adds its coefficient and each term;
   // pushed whole it would nest
   if (is_same<n_ary_tree<Derived>>(entry)) {
@@ -151,7 +154,7 @@ add_insert_signed(n_ary_tree<Derived> &tree,
       add_insert_signed(tree, term, is_zero);
     return;
   }
-  while (entry.is_valid() && !is_zero(entry)) {
+  while (!is_zero(entry)) {
     auto pos = tree.find_like(entry);
     if (pos == tree.symbol_map().end()) {
       auto neg{-entry};
@@ -196,6 +199,9 @@ add_insert_signed(n_ary_tree<Derived> &tree,
       return;
     }
     auto next = pos->second + entry;
+    if (!next.is_valid())
+      throw invalid_expression_error(
+          "add_insert_signed: adding a like term gave an invalid result");
     tree.erase_term(pos);
     entry = std::move(next);
   }
