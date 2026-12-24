@@ -181,8 +181,8 @@ TEST(TensorLatexPrinter, TensorToScalarSumFactorIsBracketed) {
   auto x = make_expression<scalar>("x");
   auto lambda = make_expression<scalar>("lambda");
   EXPECT_EQ(to_latex(diff(lambda / 2 * pow(trace((C - I) / 2), 2), C)),
-            "\\frac{1}{4} \\cdot lambda \\cdot "
-            "\\left(-3+\\operatorname{tr}\\left(\\boldsymbol{C}\\right)"
+            "-\\frac{1}{4} \\cdot lambda \\cdot "
+            "\\left(3-\\operatorname{tr}\\left(\\boldsymbol{C}\\right)"
             "\\right) \\cdot \\boldsymbol{I}");
   EXPECT_EQ(to_latex((x + trace(A)) * (A + B)),
             "\\left(x+\\operatorname{tr}\\left(\\boldsymbol{A}\\right)"

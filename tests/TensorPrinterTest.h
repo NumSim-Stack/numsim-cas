@@ -203,7 +203,7 @@ TEST(TensorPrinter, TensorToScalarSumFactorIsBracketed) {
   auto x = make_expression<scalar>("x");
   auto lambda = make_expression<scalar>("lambda");
   EXPECT_EQ(print(diff(lambda / 2 * pow(trace((C - I) / 2), 2), C)),
-            "(1/4)*lambda*(-3+tr(C))*I");
+            "-(1/4)*lambda*(3-tr(C))*I");
   EXPECT_EQ(print((x + trace(A)) * (A + B)), "(x+tr(A))*(A+B)");
   EXPECT_EQ(print((trace(A) - 3) * (A * B)), "(-3+tr(A))*A*B");
   EXPECT_EQ(print(-(trace(A) + det(A)) * A), "-(tr(A)+det(A))*A");
