@@ -19,6 +19,7 @@
 #include <numsim_cas/tensor/wrappers/tensor_pow.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_one.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_zero.h>
+#include <optional>
 #include <sstream>
 
 // namespace std {
@@ -49,6 +50,15 @@ to_string(expression_holder<tensor_expression> const &expr,
   printer.apply(expr);
   return ss.str();
 }
+
+namespace tensor_detail::simplifier {
+// pow(B,n) with the sign, scalar and tensor-to-scalar factors of B moved out,
+// pow(s*A,n) = pow(s,n)*pow(A,n) and pow(-A,2) = pow(A,2), for a positive
+// integer constant n; nullopt otherwise or if B has none.
+[[nodiscard]] std::optional<expression_holder<tensor_expression>>
+factor_out_of_power(expression_holder<tensor_expression> const &base,
+                    expression_holder<scalar_expression> const &exponent);
+} // namespace tensor_detail::simplifier
 
 template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
 [[nodiscard]] auto pow(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs) {
@@ -104,6 +114,10 @@ template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
   if (is_constant_one(expr_rhs)) {
     return std::forward<ExprLHS>(expr_lhs);
   }
+
+  if (auto power =
+          tensor_detail::simplifier::factor_out_of_power(expr_lhs, expr_rhs))
+    return std::move(*power);
 
   // pow(I, n) → I. The rank-2 identity is its own n-th power under
   // tensor multiplication for any n. Closes part of #96.

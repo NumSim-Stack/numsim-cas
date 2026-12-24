@@ -72,6 +72,13 @@ inline std::vector<bracketings<tensor_t>> tensor_pairs(symbols const &s) {
        c({-1, 2}) * (trace(B) * C)},
       {"(B*C)*(C*C)", (B * C) * (C * C), B * (C * (C * C))},
       {"(B*(C*C))*C", (B * (C * C)) * C, (B * C) * (C * C)},
+      {"(B+B)*(B+B)", (B + B) * (B + B), c(4) * pow(B, 2)},
+      {"pow(2*B,2)", pow(c(2) * B, 2), (c(2) * B) * (B * c(2))},
+      {"(-B)*(-B)", (-B) * (-B), pow(-B, 2)},
+      {"pow(-B,3)", pow(-B, 3), -(B * (B * B))},
+      {"pow(tr(C)*B,2)", pow(trace(C) * B, 2), (trace(C) * B) * (B * trace(C))},
+      {"dev(C')*((B+B)*(B+B))", dev(trans(C)) * ((B + B) * (B + B)),
+       (dev(trans(C)) * (B + B)) * (B + B)},
   };
 }
 
@@ -121,6 +128,17 @@ std::vector<tmech::tensor<double, Dim, 2>> tensor_values() {
   auto const B = point<Dim>();
   auto const C = other<Dim>();
   tmech::tensor<double, Dim, 2> const BB = B * B, BC = B * C;
+  tmech::tensor<double, Dim, 2> const BBB = BB * B;
+  // 4*dev(trans(C))*B*B in index loops; dev is the symmetric deviator.
+  tmech::tensor<double, Dim, 2> devCtBB;
+  devCtBB.fill(0.0);
+  for (std::size_t i = 0; i < Dim; ++i)
+    for (std::size_t k = 0; k < Dim; ++k)
+      for (std::size_t j = 0; j < Dim; ++j)
+        devCtBB(i, j) += 4.0 *
+                         (0.5 * (C(k, i) + C(i, k)) -
+                          (i == k ? tmech::trace(C) / double(Dim) : 0.0)) *
+                         BB(k, j);
   return {n_value * BB,
           2.0 * BB,
           BB / 3.0,
@@ -132,7 +150,13 @@ std::vector<tmech::tensor<double, Dim, 2>> tensor_values() {
           tmech::det(B) * y_value * C,
           -0.5 * tmech::trace(B) * C,
           tmech::tensor<double, Dim, 2>(BC * C * C),
-          tmech::tensor<double, Dim, 2>(BC * C * C)};
+          tmech::tensor<double, Dim, 2>(BC * C * C),
+          4.0 * BB,
+          4.0 * BB,
+          BB,
+          -1.0 * BBB,
+          tmech::trace(C) * tmech::trace(C) * BB,
+          devCtBB};
 }
 
 // diff(e, B) at the point against a central difference of e.
@@ -391,6 +415,33 @@ TEST(ProductScalarFactor, PinnedForms) {
   ASSERT_TRUE(is_same<tensor_mul>(apart));
   EXPECT_EQ(apart.get<tensor_mul>().data().size(), 3u);
   EXPECT_EQ((C * B) * pow(B, 2), C * pow(B, 3));
+}
+
+// A power of a scaled or negated operand has the factors outside, so a square
+// is one form whatever bracketing built it.
+TEST(ProductScalarFactor, PowerOfAScaledOperand) {
+  using product_scalar_factor_test::c;
+  auto [y, n] = make_scalar_variable("y", "n");
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto C = make_expression<tensor>("C", 3, 2);
+  auto const twoB = B + B;
+  EXPECT_EQ(to_string(dev(trans(C)) * (twoB * twoB)),
+            to_string((dev(trans(C)) * twoB) * twoB));
+  EXPECT_EQ(dev(trans(C)) * (twoB * twoB), c(4) * (dev(trans(C)) * pow(B, 2)));
+  EXPECT_EQ(pow(c(2) * B, 2), c(4) * pow(B, 2));
+  EXPECT_EQ((c(2) * B) * (c(2) * B), c(4) * pow(B, 2));
+  EXPECT_EQ(pow(y * B, 3), pow(y, 3) * pow(B, 3));
+  EXPECT_EQ(pow(norm(C) * B, 2), pow(B, 2) * pow(norm(C), 2));
+  EXPECT_EQ((norm(C) * B) * (norm(C) * B), pow(B, 2) * pow(norm(C), 2));
+  EXPECT_EQ(pow(-B, 2), pow(B, 2));
+  EXPECT_EQ((-B) * (-B), pow(B, 2));
+  EXPECT_EQ(pow(-B, 3), -pow(B, 3));
+  EXPECT_EQ((c(2) * B) * pow(c(2) * B, 2), c(8) * pow(B, 3));
+  // The sign of pow(-B,n) needs n, so a symbolic exponent keeps the factor;
+  // so does a negative power.
+  EXPECT_TRUE(is_same<tensor_pow>(pow(-B, n)));
+  EXPECT_TRUE(is_same<tensor_pow>(pow(-(y * B), -1)));
+  EXPECT_TRUE(is_same<tensor_pow>(pow(c(2) * B, n)));
 }
 
 } // namespace numsim::cas

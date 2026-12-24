@@ -234,9 +234,6 @@ bool regroups(tensor_mul const &product) {
 
 std::optional<tensor_holder_t> factor_out_scalars(tensor_holder_t const &lhs,
                                                   tensor_holder_t const &rhs) {
-  // Powers of one base merge as they are, (s*A)*(s*A) = pow(s*A,2).
-  if (power_base(lhs) == power_base(rhs))
-    return std::nullopt;
   product_operand const l{lhs};
   product_operand const r{rhs};
   if (!l.has_factor() && !r.has_factor())
@@ -250,6 +247,28 @@ std::optional<tensor_holder_t> factor_out_scalars(tensor_holder_t const &lhs,
   if (auto const s = product_operand::times(l.scalar, r.scalar); s.is_valid())
     product = s * std::move(product);
   return l.negative != r.negative ? -std::move(product) : product;
+}
+
+std::optional<tensor_holder_t>
+factor_out_of_power(tensor_holder_t const &base,
+                    expression_holder<scalar_expression> const &exponent) {
+  // Positive powers only: a negative one keeps its base whole for the inverse
+  // rules, and -n of the most negative exponent overflows.
+  auto const n = try_int_constant(exponent);
+  if (!n || *n < 1)
+    return std::nullopt;
+  product_operand const b{base};
+  if (!b.has_factor())
+    return std::nullopt;
+  auto power = pow(b.bare, exponent);
+  // As in a product, a zero power would drop factors undefined somewhere.
+  if (is_same<tensor_zero>(power))
+    return std::nullopt;
+  if (b.t2s.is_valid())
+    power = std::move(power) * pow(b.t2s, exponent);
+  if (b.scalar.is_valid())
+    power = pow(b.scalar, exponent) * std::move(power);
+  return b.negative && *n % 2 != 0 ? -std::move(power) : power;
 }
 
 } // namespace simplifier
