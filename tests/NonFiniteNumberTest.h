@@ -8,7 +8,6 @@
 #include "gtest/gtest.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -16,6 +15,7 @@
 #include <memory>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace numsim::cas {
@@ -87,6 +87,15 @@ inline bool shows_nonfinite(auto const &e) {
   return s.find("inf") != std::string::npos ||
          s.find("nan") != std::string::npos;
 }
+
+// The scalar domain, counting the expressions asked for their numeric value.
+struct counting_scalar_traits : domain_traits<scalar_expression> {
+  static inline std::size_t lookups = 0;
+  static auto try_numeric(expr_holder_t const &e) {
+    ++lookups;
+    return domain_traits<scalar_expression>::try_numeric(e);
+  }
+};
 
 } // namespace nonfinite_test
 
@@ -267,30 +276,33 @@ TEST(NonFiniteNumber, RepeatedInfOrNaNTermsCollapse) {
 }
 
 // A constant joins a sum without number terms without a search of its terms,
-// so building x1 + 1 + x2 + 2 + ... takes linear time: four times the terms
-// take about four times as long, not sixteen.
+// so building x1 + 1 + x2 + 2 + ... takes linear time. Counted, not timed.
 TEST(NonFiniteNumber, ConstantsJoinALongSumInLinearTime) {
   using namespace nonfinite_test;
-  auto const build = [](int n) {
-    std::vector<scalar_holder> xs;
-    for (int i = 0; i < n; ++i)
-      xs.push_back(make_expression<scalar>("x" + std::to_string(i)));
-    auto best = std::chrono::steady_clock::duration::max();
-    for (int run = 0; run < 3; ++run) {
-      auto const start = std::chrono::steady_clock::now();
-      scalar_holder s = xs[0];
-      for (int i = 1; i < n; ++i) {
-        s = std::move(s) + xs[i];
-        s = std::move(s) + c(i);
-      }
-      best = std::min(best, std::chrono::steady_clock::now() - start);
-      EXPECT_EQ(s.get<scalar_add>().size(), std::size_t(n));
-    }
-    return std::chrono::duration<double>(best).count();
-  };
-  auto const small = build(2000);
-  auto const large = build(8000);
-  EXPECT_LT(large, 8 * small) << small << " s, then " << large << " s";
+  constexpr int n = 2000;
+  std::vector<scalar_holder> xs;
+  for (int i = 0; i < n; ++i)
+    xs.push_back(make_expression<scalar>("x" + std::to_string(i)));
+
+  // The operators keep one node and never open the gate to the search.
+  scalar_holder s = xs[0] + xs[1];
+  auto const *node = &s.get<scalar_add>();
+  for (int i = 2; i < n; ++i) {
+    s = std::move(s) + c(i);
+    s = std::move(s) + xs[i];
+    ASSERT_EQ(&s.get<scalar_add>(), node) << "sum copied at term " << i;
+  }
+  EXPECT_FALSE(s.get<scalar_add>().may_hold<scalar_constant>());
+
+  // The fold behind `sum + c` looks at a fixed number of expressions per call,
+  // where a search of the terms would look at about n * n / 2 in total.
+  counting_scalar_traits::lookups = 0;
+  for (int i = 0; i < n; ++i)
+    s = detail::fold_constant_into_add_coeff<counting_scalar_traits>(
+        std::move(s), scalar_number{1});
+  EXPECT_EQ(s.get<scalar_add>().size(), std::size_t(n));
+  EXPECT_GT(counting_scalar_traits::lookups, 0u);
+  EXPECT_LE(counting_scalar_traits::lookups, std::size_t(4 * n));
 }
 
 // Commuted numbers that do not fold give one kept form, in every domain.
@@ -309,6 +321,57 @@ TEST(NonFiniteNumber, KeptFormsDoNotDependOnOperandOrder) {
   EXPECT_EQ((two * t) * big, (big * t) * two);
   EXPECT_EQ((two * big) * A, (big * two) * A);
   EXPECT_EQ(two * (big * A), big * (two * A));
+}
+
+// Like terms that hold a number that is not finite are kept apart, and T + T
+// is 2*T, in a sum and in a derivative (#749). NaN is never equal to NaN, so
+// forms are compared as printed.
+TEST(NonFiniteNumber, KeptLikeTermsAddInEveryDomain) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  std::vector<std::pair<scalar_holder, double>> const numbers{
+      {pow(c(-1), c(1) / c(2)), std::pow(-1.0, 0.5)},
+      {c(inf), inf},
+      {c(-inf), -inf},
+      {c(nan), nan}};
+  for (auto const &[k, v] : numbers) {
+    std::string const at = " at k = " + str(k);
+    auto const T = k * x;
+    double const tv = v * 2.0;
+    std::vector<std::tuple<std::string, scalar_holder, double>> const scalars{
+        {"k*x+k*x", T + T, tv + tv},
+        {"3*k*x+5*k*x", c(3) * T + c(5) * T, 3.0 * tv + 5.0 * tv},
+        {"-(k*x)+-(k*x)", -T + -T, -tv + -tv},
+        {"(k*x+sin(x))+k*x", (T + sin(x)) + T, (tv + std::sin(2.0)) + tv},
+        {"k*x+(k*x+sin(x))", T + (T + sin(x)), tv + (tv + std::sin(2.0))},
+        {"d(k/x/abs(x))", diff(k / x / abs(x), x), -2.0 * v / 8.0}};
+    for (auto const &[name, e, want] : scalars) {
+      ASSERT_TRUE(e.is_valid()) << name << at;
+      expect_ieee(eval(e, x, 2.0), want, name + at + ": " + str(e));
+    }
+    EXPECT_EQ(str(T + T), str(c(2) * T)) << at;
+
+    auto const U = k * t;
+    double const uv = v * 3.0;
+    std::vector<std::tuple<std::string, t2s_holder, double>> const t2s{
+        {"k*tr(A)+k*tr(A)", U + U, uv + uv},
+        {"3*k*tr(A)+5*k*tr(A)", c(3) * U + c(5) * U, 3.0 * uv + 5.0 * uv},
+        {"-(k*tr(A))+-(k*tr(A))", -U + -U, -uv + -uv},
+        {"(k*tr(A)+det(A))+k*tr(A)", (U + det(A)) + U, (uv + 1.0) + uv}};
+    for (auto const &[name, e, want] : t2s) {
+      ASSERT_TRUE(e.is_valid()) << name << at;
+      expect_ieee(eval(e, A), want, name + at + ": " + str(e));
+    }
+    EXPECT_EQ(str(U + U), str(c(2) * U)) << at;
+
+    auto const s = k * sin(c(1));
+    double const sv = v * std::sin(1.0);
+    expect_ieee(
+        s * A + s * A, A, [&](double a) { return sv * a + sv * a; },
+        "k*sin(1)*A+k*sin(1)*A" + at);
+  }
 }
 
 } // namespace numsim::cas
