@@ -248,8 +248,11 @@ tensor_holder_t leading_factors(tensor_mul const &product, std::size_t count) {
 
 std::optional<tensor_holder_t> factor_out_scalars(tensor_holder_t const &lhs,
                                                   tensor_holder_t const &rhs) {
-  // Powers of one base merge as they are, (s*A)*(s*A) = pow(s*A,2).
-  if (power_base(lhs) == power_base(rhs))
+  // Powers of one base that merge stay as they are, (s*A)*(s*A) = pow(s*A,2)
+  // and pow(s*A,a)*pow(s*A,b); s*A next to a power of itself does not merge,
+  // so its scalar moves out as in any other product.
+  if (power_base(lhs) == power_base(rhs) &&
+      (lhs == rhs || (is_same<tensor_pow>(lhs) && is_same<tensor_pow>(rhs))))
     return std::nullopt;
   product_operand const l{lhs};
   product_operand const r{rhs};
