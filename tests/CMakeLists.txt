@@ -21,14 +21,34 @@ macro(add_numsim_cas_test TARGET_NAME)
     gtest_discover_tests(${TARGET_NAME} DISCOVERY_TIMEOUT 30)
 endmacro()
 
-# Globbed so a new test header cannot silently drop out of the IDE listing;
-# the headers are pulled in by main.cpp, which is what actually compiles them.
+# The test headers are compiled in a few units grouped by area: fewer than one
+# per header for the clean build, more than one for the rebuild after an edit.
+# A new test header is one #include line in the matching units/*.cpp.
 file(GLOB NUMSIM_CAS_TEST_HEADERS CONFIGURE_DEPENDS "*.h")
+file(GLOB NUMSIM_CAS_TEST_UNITS CONFIGURE_DEPENDS "units/*.cpp")
+# Headers without tests of their own; the fuzz headers belong to another binary.
+set(NUMSIM_CAS_TEST_HELPERS
+    cas_test_helpers.h
+    NumericalDiffHelpers.h
+    ScalarFixture.h
+    ScalarProgramHelpers.h
+    SealTestHelpers.h
+    TensorDataHelpers.h
+)
+include(${CMAKE_CURRENT_SOURCE_DIR}/CheckTestUnits.cmake)
+numsim_cas_check_test_units("${NUMSIM_CAS_TEST_HEADERS}"
+    "${NUMSIM_CAS_TEST_HELPERS}"
+    "${NUMSIM_CAS_TEST_UNITS};${CMAKE_CURRENT_SOURCE_DIR}/main.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    ${NUMSIM_CAS_TEST_UNITS} ${CMAKE_CURRENT_SOURCE_DIR}/main.cpp)
 
 add_numsim_cas_test(numsim_cas_test
     main.cpp
+    ${NUMSIM_CAS_TEST_UNITS}
     ${NUMSIM_CAS_TEST_HEADERS}
 )
+target_include_directories(numsim_cas_test
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
 add_numsim_cas_test(numsim_cas_fuzz_test
     FuzzyTensorDiffTest.cpp
