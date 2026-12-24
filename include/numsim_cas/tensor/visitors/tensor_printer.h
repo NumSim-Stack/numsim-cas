@@ -538,7 +538,10 @@ public:
   }
 
   void operator()(tensor_isotropic_function const &visitable) override {
-    m_out << name(visitable.kind()) << "(";
+    m_out << name(visitable.kind());
+    if (visitable.derivative_order() != 0)
+      m_out << "_derivative<" << visitable.derivative_order() << ">";
+    m_out << "(";
     apply(visitable.expr(), Precedence::None);
     m_out << ")";
   }

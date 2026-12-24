@@ -109,8 +109,8 @@ public:
   }
 
   void operator()(tensor_isotropic_function const &v) override {
-    m_result =
-        make_expression<tensor_isotropic_function>(apply(v.expr()), v.kind());
+    m_result = make_expression<tensor_isotropic_function>(
+        apply(v.expr()), v.kind(), v.derivative_order());
   }
 
   void operator()(permute_indices_wrapper const &v) override {

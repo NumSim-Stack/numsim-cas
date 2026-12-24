@@ -291,16 +291,17 @@ void tensor_differentiation_wrt_scalar::operator()(
       "implemented");
 }
 
-// d(f(B))/ds = (∂f/∂B) : (dB/ds), rank-4 : rank-2 → rank-2. ∂f/∂B is the
-// symbolic Daleckii–Krein tangent.
+// Chain the next Frechet derivative with dB over its final direction pair.
 void tensor_differentiation_wrt_scalar::operator()(
     tensor_isotropic_function const &visitable) {
   auto dB = diff(visitable.expr(), m_arg);
   if (!dB.is_valid() || is_same<tensor_zero>(dB))
     return;
-  auto tangent = isotropic_tangent(visitable.expr(), visitable.kind());
-  m_result = inner_product(std::move(tangent), sequence{3, 4}, std::move(dB),
-                           sequence{1, 2});
+  auto tangent = make_expression<tensor_isotropic_function>(
+      visitable.expr(), visitable.kind(), visitable.derivative_order() + 1);
+  const auto rank = tangent.get().rank();
+  m_result = inner_product(std::move(tangent), sequence{rank - 1, rank},
+                           std::move(dB), sequence{1, 2});
 }
 
 void tensor_differentiation_wrt_scalar::operator()(
