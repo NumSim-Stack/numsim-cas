@@ -183,27 +183,6 @@ void tensor_to_scalar_differentiation::operator()(
   m_result = std::move(dg) * inv_2sqrt;
 }
 
-// Asinh: d(asinh(g))/dX = 1/hypot1(g) * dg/dX, hypot1(g) = sqrt(g^2 + 1).
-void tensor_to_scalar_differentiation::operator()(
-    tensor_to_scalar_asinh const &visitable) {
-  auto dg = diff(visitable.expr(), m_arg);
-  if (is_same<tensor_zero>(dg)) {
-    return;
-  }
-  m_result = std::move(dg) * pow(hypot1(visitable.expr()), -get_scalar_one());
-}
-
-// Hypot1: d(hypot1(g))/dX = g/hypot1(g) * dg/dX
-void tensor_to_scalar_differentiation::operator()(
-    tensor_to_scalar_hypot1 const &visitable) {
-  auto dg = diff(visitable.expr(), m_arg);
-  if (is_same<tensor_zero>(dg)) {
-    return;
-  }
-  m_result =
-      std::move(dg) * (visitable.expr() * pow(m_expr, -get_scalar_one()));
-}
-
 template <typename Node>
 void tensor_to_scalar_differentiation::chain_rule(Node const &visitable) {
   auto dg = diff(visitable.expr(), m_arg);
@@ -211,6 +190,16 @@ void tensor_to_scalar_differentiation::chain_rule(Node const &visitable) {
     return;
   }
   m_result = std::move(dg) * detail::slope(visitable);
+}
+
+void tensor_to_scalar_differentiation::operator()(
+    tensor_to_scalar_asinh const &visitable) {
+  chain_rule(visitable);
+}
+
+void tensor_to_scalar_differentiation::operator()(
+    tensor_to_scalar_hypot1 const &visitable) {
+  chain_rule(visitable);
 }
 
 void tensor_to_scalar_differentiation::operator()(

@@ -268,6 +268,28 @@ TEST(ScalarHypot1, IsANode) {
   EXPECT_EQ(diff(h, x), x / h);
 }
 
+// Both forms stay: sqrt(x^2 + 1) is not rewritten into hypot1(x).
+TEST(ScalarHypot1, IsNotTheSquareRootForm) {
+  auto x = make_expression<scalar>("x");
+  EXPECT_NE(hypot1(x), sqrt(pow(x, 2) + 1));
+}
+
+// pow(hypot1(b), 2k) = pow(1 + b^2, k) for k >= 1; negative and odd powers
+// stay, so pow(hypot1(x), -2) keeps the values pow(1 + x^2, -1) underflows.
+TEST(ScalarHypot1, EvenPowersFold) {
+  auto x = make_expression<scalar>("x");
+  auto const h = hypot1(x);
+  auto const one_plus_sq = 1 + pow(x, 2);
+  EXPECT_EQ(pow(h, 2), one_plus_sq);
+  EXPECT_EQ(pow(h, 4), pow(one_plus_sq, 2));
+  EXPECT_EQ(pow(diff(asinh(x), x), -2), one_plus_sq);
+  EXPECT_EQ(to_string(pow(h, -2)), "pow(hypot1(x),-2)");
+  EXPECT_EQ(to_string(pow(h, 3)), "pow(hypot1(x),3)");
+  EXPECT_EQ(to_string(pow(h, -4)), "pow(hypot1(x),-4)");
+  EXPECT_TRUE(asinh_test::near_ulps(asinh_test::at(pow(h, -2), x, 1.5e154),
+                                    4.444444444444445e-309));
+}
+
 TEST(ScalarHypot1, ValueAndSlopeOnTheWholeLine) {
   using namespace asinh_test;
   constexpr double inf = std::numeric_limits<double>::infinity();

@@ -358,6 +358,33 @@ struct abs_power {
   };
 };
 
+// hypot1(b)^(2k) = (1 + b^2)^k for an integer k >= 1; both overflow at the same
+// |b|. A negative power stays: hypot1(b)^-2 keeps values (1 + b^2)^-1 loses.
+// Scalar only, like the other pow rules: the tensor-to-scalar pow folds
+// pow(sqrt(1 + g^2), 2) neither.
+struct hypot1_even_power {
+  static constexpr std::string_view name = "pow(hypot1(b), 2k), integer k >= 1";
+  template <typename Traits>
+  requires has_function<Traits, fn_hypot1> && has_function<Traits, fn_abs>
+  struct rule {
+    using facts = needs<>;
+    using holder = typename Traits::expr_holder_t;
+    static std::optional<rule_match<holder>> match(holder const &b,
+                                                   holder const &n) {
+      auto const *h = as<function_node<Traits, fn_hypot1>>(b);
+      auto const k = integer_exponent<Traits>(n);
+      if (!h || !k || *k < 2 || *k % 2 != 0)
+        return std::nullopt;
+      auto sum = Traits::make_constant(scalar_number{1}) +
+                 pow(h->expr(), Traits::make_constant(scalar_number{2}));
+      if (*k == 2)
+        return folds_to(std::move(sum));
+      return folds_to(
+          pow(std::move(sum), Traits::make_constant(scalar_number{*k / 2})));
+    }
+  };
+};
+
 // sign(b)^n = sign(b) for an odd n >= 3, and sign(b)^2 for an even n >= 4.
 struct sign_power {
   static constexpr std::string_view name = "pow(sign(b), n), integer n";
@@ -524,7 +551,8 @@ template <> struct function_rules<fn_sign> {
                          of_sign<fn_sign>, sign_of_abs>;
 };
 template <> struct function_rules<fn_pow> {
-  using type = rule_list<abs_power, sign_power, indicator_power>;
+  using type =
+      rule_list<abs_power, sign_power, indicator_power, hypot1_even_power>;
 };
 template <> struct function_rules<fn_product> {
   using type = rule_list<sign_abs_product>;
