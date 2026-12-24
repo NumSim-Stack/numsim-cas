@@ -109,6 +109,8 @@ public:
   void operator()(scalar_cosh const &v) override { check(v.expr()); }
   void operator()(scalar_tanh const &v) override { check(v.expr()); }
   void operator()(scalar_asinh const &v) override { check(v.expr()); }
+  void operator()(scalar_acosh const &v) override { check(v.expr()); }
+  void operator()(scalar_atanh const &v) override { check(v.expr()); }
   void operator()(scalar_sign const &v) override { check(v.expr()); }
   void operator()(scalar_abs const &v) override { check(v.expr()); }
   void operator()(scalar_named_expression const &v) override {
@@ -355,6 +357,12 @@ public:
     check_t2s(v.expr());
   }
   void operator()(tensor_to_scalar_asinh const &v) override {
+    check_t2s(v.expr());
+  }
+  void operator()(tensor_to_scalar_acosh const &v) override {
+    check_t2s(v.expr());
+  }
+  void operator()(tensor_to_scalar_atanh const &v) override {
     check_t2s(v.expr());
   }
 
