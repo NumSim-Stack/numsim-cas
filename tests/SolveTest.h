@@ -320,8 +320,10 @@ TEST_F(ScalarSolveFixture, Solve_QuadraticExtremeMagnitudes) {
       numsim::cas::solve(k(1e-300) * pow(x, _2) + k(1.0) * x + k(1e300), x)
           .no_solution());
   std::vector<quadratic_case> const cases{
-      {k(1e-200), k(3e-200), k(1e-200), 1e-200, 3e-200, 1e-200},
-      {k(1e200), k(3e200), k(1e200), 1e200, 3e200, 1e200},
+      // the reference divides by 1e-200 or 1e200, since long double may be
+      // double, where b^2 - 4ac itself under- or overflows
+      {k(1e-200), k(3e-200), k(1e-200), 1, 3, 1},
+      {k(1e200), k(3e200), k(1e200), 1, 3, 1},
       {k(1e-300), k(3.0), k(1e300), 1e-300, 3, 1e300},
       {k(1.0), k(1e-300), k(-1.0), 1, 1e-300, -1},
       {k(1e-300), k(1.0), k(1e-300), 1e-300, 1, 1e-300},
