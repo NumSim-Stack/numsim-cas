@@ -192,6 +192,12 @@ template <tensor_to_scalar_expr_holder Expr>
   return t2s_rules::make_function<detail::fn_asinh>(std::forward<Expr>(expr));
 }
 
+// sqrt(g^2 + 1) as a node evaluated by std::hypot(g, 1); see scalar hypot1.
+template <tensor_to_scalar_expr_holder Expr>
+[[nodiscard]] auto hypot1(Expr &&expr) {
+  return t2s_rules::make_function<detail::fn_hypot1>(std::forward<Expr>(expr));
+}
+
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto acosh(Expr &&expr) {
   return t2s_rules::make_function<detail::fn_acosh>(std::forward<Expr>(expr));

@@ -26,6 +26,7 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
   using asinh_type = tensor_to_scalar_asinh;
   using acosh_type = tensor_to_scalar_acosh;
   using atanh_type = tensor_to_scalar_atanh;
+  using hypot1_type = tensor_to_scalar_hypot1;
   using function_domains = tensor_to_scalar_function_domains;
   using symbol_type = void; // no single symbol type
   using visitable_t = tensor_to_scalar_visitable_t;

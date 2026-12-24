@@ -219,6 +219,13 @@ void scalar_latex_printer<Stream>::operator()(scalar_atanh const &visitable) {
 }
 
 template <typename Stream>
+void scalar_latex_printer<Stream>::operator()(scalar_hypot1 const &visitable) {
+  m_out << "\\operatorname{hypot}\\left(";
+  apply(visitable.expr());
+  m_out << ", 1\\right)";
+}
+
+template <typename Stream>
 void scalar_latex_printer<Stream>::operator()(scalar_sign const &visitable) {
   print_unary("\\operatorname{sgn}", visitable);
 }

@@ -38,6 +38,7 @@ public:
   void operator()(scalar_asinh const &) override;
   void operator()(scalar_acosh const &) override;
   void operator()(scalar_atanh const &) override;
+  void operator()(scalar_hypot1 const &) override;
   void operator()(scalar_log const &) override;
   void operator()(scalar_sqrt const &) override;
   void operator()(scalar_abs const &) override;

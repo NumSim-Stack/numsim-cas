@@ -12,11 +12,64 @@
 #include <numsim_cas/tensor/skew_classification.h>
 #include <numsim_cas/tensor/tensor_assume.h>
 #include <numsim_cas/tensor/tensor_definitions.h>
+#include <numsim_cas/tensor/tensor_functions.h>
 #include <numsim_cas/tensor/tensor_operators.h>
+#include <numsim_cas/term_order.h>
 
+#include <algorithm>
 #include <ranges>
 
 namespace numsim::cas::t2s_rules {
+
+namespace {
+bool is_transpose(tensor_holder const &e) {
+  return is_same<permute_indices_wrapper>(e) &&
+         e.get<permute_indices_wrapper>().indices() == sequence{2, 1};
+}
+
+// The transposes in e, through the signs, factors, powers and products that
+// trans() rewrites.
+std::size_t transposed_atoms(tensor_holder const &e) {
+  if (is_transpose(e))
+    return 1 + transposed_atoms(e.get<permute_indices_wrapper>().expr());
+  if (auto const *n = detail::as<tensor_negative>(e))
+    return transposed_atoms(n->expr());
+  if (auto const *m = detail::as<tensor_scalar_mul>(e))
+    return transposed_atoms(m->expr_rhs());
+  if (auto const *m = detail::as<tensor_to_scalar_with_tensor_mul>(e))
+    return transposed_atoms(m->expr_lhs());
+  if (auto const *p = detail::as<tensor_pow>(e))
+    return transposed_atoms(p->expr_lhs());
+  if (auto const *m = detail::as<tensor_mul>(e)) {
+    std::size_t n{0};
+    for (auto const &f : m->data())
+      n += transposed_atoms(f);
+    return n;
+  }
+  return 0;
+}
+
+bool rewritten_by_trans(tensor_holder const &e) {
+  return is_transpose(e) || is_same<tensor_negative>(e) ||
+         is_same<tensor_scalar_mul>(e) ||
+         is_same<tensor_to_scalar_with_tensor_mul>(e) ||
+         is_same<tensor_pow>(e) || is_same<tensor_mul>(e);
+}
+
+// tr, norm and det do not change under transposition, so they read e or
+// trans(e), whichever has fewer transposes, the first in the structural
+// order on a tie. A strict order: the choice of trans(e) keeps it.
+std::optional<tensor_holder> transpose_if_simpler(tensor_holder const &e) {
+  if (e.get().rank() != 2 || !rewritten_by_trans(e))
+    return {};
+  auto t = trans(e);
+  auto const ne = transposed_atoms(e);
+  auto const nt = transposed_atoms(t);
+  if (nt < ne || (nt == ne && structural_term_order{}.less(t, e)))
+    return t;
+  return {};
+}
+} // namespace
 
 // ── dot / dot_product ────────────────────────────────────────────────
 std::optional<t2s_holder> try_dot_product_zero(tensor_holder const &lhs,
@@ -52,12 +105,8 @@ std::optional<t2s_holder> try_trace_identity(tensor_holder const &e) {
   return {};
 }
 std::optional<t2s_holder> try_trace_of_trans(tensor_holder const &e) {
-  // only the {2,1} permutation is a transpose
-  if (is_same<permute_indices_wrapper>(e)) {
-    auto const &perm = e.get<permute_indices_wrapper>();
-    if (perm.indices() == sequence{2, 1})
-      return trace(perm.expr());
-  }
+  if (auto t = transpose_if_simpler(e))
+    return trace(*t);
   return {};
 }
 std::optional<t2s_holder> try_trace_scalar_mul(tensor_holder const &e) {
@@ -105,11 +154,8 @@ std::optional<t2s_holder> try_norm_zero(tensor_holder const &e) {
   return {};
 }
 std::optional<t2s_holder> try_norm_of_trans(tensor_holder const &e) {
-  if (is_same<permute_indices_wrapper>(e)) {
-    auto const &perm = e.get<permute_indices_wrapper>();
-    if (perm.indices() == sequence{2, 1})
-      return norm(perm.expr());
-  }
+  if (auto t = transpose_if_simpler(e))
+    return norm(*t);
   return {};
 }
 std::optional<t2s_holder> try_norm_scalar_mul(tensor_holder const &e) {
@@ -159,11 +205,8 @@ std::optional<t2s_holder> try_det_inv(tensor_holder const &e) {
   return {};
 }
 std::optional<t2s_holder> try_det_trans(tensor_holder const &e) {
-  if (is_same<permute_indices_wrapper>(e)) {
-    auto const &perm = e.get<permute_indices_wrapper>();
-    if (perm.indices() == sequence{2, 1})
-      return det(perm.expr());
-  }
+  if (auto t = transpose_if_simpler(e))
+    return det(*t);
   return {};
 }
 std::optional<t2s_holder> try_det_outer_product(tensor_holder const &e) {
@@ -222,6 +265,7 @@ template std::optional<t2s_holder> fold<detail::fn_sqrt>(t2s_holder const &);
 template std::optional<t2s_holder> fold<detail::fn_asinh>(t2s_holder const &);
 template std::optional<t2s_holder> fold<detail::fn_acosh>(t2s_holder const &);
 template std::optional<t2s_holder> fold<detail::fn_atanh>(t2s_holder const &);
+template std::optional<t2s_holder> fold<detail::fn_hypot1>(t2s_holder const &);
 
 namespace {
 template <typename Entry> std::optional<t2s_holder> apply(t2s_holder const &e) {

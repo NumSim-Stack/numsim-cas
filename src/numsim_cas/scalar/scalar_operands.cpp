@@ -47,6 +47,7 @@ public:
   void operator()(scalar_asinh const &v) override { unary(v); }
   void operator()(scalar_acosh const &v) override { unary(v); }
   void operator()(scalar_atanh const &v) override { unary(v); }
+  void operator()(scalar_hypot1 const &v) override { unary(v); }
   void operator()(scalar_pow const &v) override { binary(v); }
   void operator()(scalar_lt const &v) override { binary(v); }
   void operator()(scalar_gt const &v) override { binary(v); }
@@ -114,6 +115,7 @@ public:
   void operator()(scalar_asinh const &) override { result = asinh(m_ops[0]); }
   void operator()(scalar_acosh const &) override { result = acosh(m_ops[0]); }
   void operator()(scalar_atanh const &) override { result = atanh(m_ops[0]); }
+  void operator()(scalar_hypot1 const &) override { result = hypot1(m_ops[0]); }
   void operator()(scalar_pow const &) override {
     result = pow(m_ops[0], m_ops[1]);
   }
