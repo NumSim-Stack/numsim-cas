@@ -111,6 +111,10 @@ public:
     m_result = m_kernel.atanh(apply(v.expr()));
   }
 
+  void operator()(tensor_to_scalar_hypot1 const &v) override {
+    m_result = std::hypot(apply(v.expr()), ValueType{1});
+  }
+
   void operator()(tensor_to_scalar_add const &v) override {
     ValueType result{0};
     if (v.coeff().is_valid()) {

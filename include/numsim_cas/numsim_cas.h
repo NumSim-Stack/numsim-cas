@@ -21,6 +21,7 @@
 #include <numsim_cas/scalar/scalar_expression.h>
 #include <numsim_cas/scalar/scalar_functions.h>
 #include <numsim_cas/scalar/scalar_globals.h>
+#include <numsim_cas/scalar/scalar_hypot1.h>
 #include <numsim_cas/scalar/scalar_log.h>
 #include <numsim_cas/scalar/scalar_mul.h>
 #include <numsim_cas/scalar/scalar_named_expression.h>

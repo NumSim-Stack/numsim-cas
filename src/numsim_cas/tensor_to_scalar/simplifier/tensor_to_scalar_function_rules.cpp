@@ -265,6 +265,7 @@ template std::optional<t2s_holder> fold<detail::fn_sqrt>(t2s_holder const &);
 template std::optional<t2s_holder> fold<detail::fn_asinh>(t2s_holder const &);
 template std::optional<t2s_holder> fold<detail::fn_acosh>(t2s_holder const &);
 template std::optional<t2s_holder> fold<detail::fn_atanh>(t2s_holder const &);
+template std::optional<t2s_holder> fold<detail::fn_hypot1>(t2s_holder const &);
 
 namespace {
 template <typename Entry> std::optional<t2s_holder> apply(t2s_holder const &e) {

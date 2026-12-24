@@ -288,6 +288,10 @@ void scalar_limit_visitor::operator()(scalar_atanh const &v) {
   m_result = limit_algebra::apply_atanh(apply(v.expr()));
 }
 
+void scalar_limit_visitor::operator()(scalar_hypot1 const &v) {
+  m_result = limit_algebra::apply_hypot1(apply(v.expr()));
+}
+
 void scalar_limit_visitor::operator()(scalar_log const &v) {
   m_result = apply_log(apply(v.expr()), zero_from_above(v.expr()));
 }
