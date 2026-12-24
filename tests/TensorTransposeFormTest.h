@@ -16,6 +16,7 @@
 #include <tmech/tmech.h>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace numsim::cas {
@@ -289,6 +290,49 @@ TYPED_TEST(TensorTransposeFormTest, SumsAndGramProductsKeepTheirSpace) {
                         -(this->s * trans(A) * B), A * B * C, pow(A, 2)}) {
     EXPECT_TRUE(is_symmetric(trans(x) * x)) << x;
     EXPECT_TRUE(is_symmetric(x * trans(x))) << x;
+  }
+  // trans() keeps a symmetric factor and negates a skew one; a sign of a
+  // Gram product moves out
+  auto const S = B + trans(B);
+  auto const W = B - trans(B);
+  ASSERT_TRUE(is_symmetric(S));
+  ASSERT_TRUE(is_skew(W));
+  for (auto const &x :
+       {A * S, A * W, S * A * B, two * W, A * (two * W), W * A * W,
+        trans(A) * W * A, -(A * W), this->s * (S * A), pow(W, 2) * A}) {
+    EXPECT_TRUE(is_symmetric(x + trans(x))) << x;
+    EXPECT_TRUE(is_skew(x - trans(x))) << x;
+    EXPECT_TRUE(is_skew(trans(x) - x)) << x;
+    // a skew X is its own transpose up to the sign, not a Gram pair
+    if (!is_skew(x)) {
+      EXPECT_TRUE(is_positive_semidefinite(x * trans(x))) << x;
+      EXPECT_TRUE(is_positive_semidefinite(trans(x) * x)) << x;
+    }
+    // a skew matrix of odd size is singular
+    if constexpr (TestFixture::dim == 3) {
+      EXPECT_TRUE(is_same<tensor_to_scalar_zero>(det(x - trans(x))))
+          << det(x - trans(x));
+    }
+  }
+  // not a transpose pair: no definiteness claimed
+  using pair =
+      std::pair<transpose_form_test::holder, transpose_form_test::holder>;
+  auto const m2 = make_scalar_constant(-2);
+  for (auto const &[l, r] : std::vector<pair>{{m2 * trans(A), A},
+                                              {-trans(A), A},
+                                              {trans(A), -A},
+                                              {this->s * trans(A), A},
+                                              {trans(A), this->s * A},
+                                              {trans(A), B},
+                                              {trans(A * B), B * A},
+                                              {trace(C) * trans(A), A},
+                                              {trans(A) * W, A}})
+    EXPECT_FALSE(is_positive_semidefinite(l * r)) << l * r;
+  EXPECT_FALSE(is_symmetric(trans(A) * W * A));
+  // transpose pairs, a sign or factor moved out of them included
+  for (auto const &x : {-A, A * B, pow(A, 2), this->s * A, trace(C) * A}) {
+    EXPECT_TRUE(is_positive_semidefinite(trans(x) * x)) << x;
+    EXPECT_TRUE(is_positive_semidefinite(x * trans(x))) << x;
   }
   // definiteness is kept where the scalar factor is known to be positive
   for (auto const &x : {two * A, B * A, (two * A) * B, A * B * C, pow(A, 2)}) {

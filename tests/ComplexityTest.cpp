@@ -157,6 +157,35 @@ TEST(Complexity, TransposedMatrixChainIsLinear) {
   EXPECT_LT(large / small, linear_growth);
 }
 
+// X - trans(X) and trans(X)*X recognise the transpose pair by reading the
+// structure of X once: allocations linear in the length of X.
+TEST(Complexity, TransposePairsOfAChainAreLinear) {
+  using tensor_holder = expression_holder<tensor_expression>;
+  auto const chain = [](std::size_t n) {
+    auto const [B, C] =
+        make_tensor_variable(std::tuple{"B", std::size_t{3}, std::size_t{2}},
+                             std::tuple{"C", std::size_t{3}, std::size_t{2}});
+    std::vector<tensor_holder> const f{C, trans(B), B};
+    tensor_holder p = f[0];
+    for (std::size_t i = 1; i < n; ++i)
+      p = p * f[i % f.size()];
+    return p;
+  };
+  auto const cost = [&](std::size_t n, auto op) {
+    auto const x = chain(n);
+    auto const t = trans(x);
+    return static_cast<double>(allocations([&] { op(x, t); }));
+  };
+  auto const difference = [](tensor_holder const &x, tensor_holder const &t) {
+    EXPECT_TRUE(is_skew(x - t));
+  };
+  auto const gram = [](tensor_holder const &x, tensor_holder const &t) {
+    EXPECT_TRUE(is_positive_semidefinite(t * x));
+  };
+  EXPECT_LT(cost(40, difference) / cost(20, difference), linear_growth);
+  EXPECT_LT(cost(40, gram) / cost(20, gram), linear_growth);
+}
+
 // p *= f either completes or leaves p as it was, whichever allocation fails:
 // sin(z) is appended to p's node in place, pow(x, 2) goes through the
 // product form.

@@ -28,61 +28,119 @@
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_scalar_wrapper.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_std.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_zero.h>
+#include <optional>
+#include <variant>
 
 namespace numsim::cas::detail {
 
-// True iff `a` is trans(inner_target), read off the structure without
-// building the transpose: a {2,1} permutation over it, or the normal form of
-// trans(): the same sign, scalar, t2s factor or exponent over a transposed
-// operand, or the reversed product of transposed factors. Used by the add,
-// sub and mul operators to annotate trans(A) ± A and trans(A)*A.
-inline bool
-is_trans_of(expression_holder<tensor_expression> const &a,
-            expression_holder<tensor_expression> const &inner_target) {
-  auto const is_transpose = [](expression_holder<tensor_expression> const &e) {
-    return is_same<permute_indices_wrapper>(e) &&
-           e.template get<permute_indices_wrapper>().indices() ==
-               sequence{2, 1};
-  };
-  if (is_transpose(a))
-    return a.template get<permute_indices_wrapper>().expr() == inner_target;
-  if (a.get().rank() != 2 || inner_target.get().rank() != 2)
+inline bool is_transpose_node(expression_holder<tensor_expression> const &e) {
+  return is_same<permute_indices_wrapper>(e) &&
+         e.template get<permute_indices_wrapper>().indices() == sequence{2, 1};
+}
+
+inline std::optional<bool>
+transpose_parity(expression_holder<tensor_expression> const &a,
+                 expression_holder<tensor_expression> const &x);
+
+// transpose_parity of two operands without an outer sign.
+inline std::optional<bool>
+unsigned_transpose_parity(expression_holder<tensor_expression> const &a,
+                          expression_holder<tensor_expression> const &x) {
+  if (is_transpose_node(a) &&
+      a.template get<permute_indices_wrapper>().expr() == x)
     return false;
-  if (is_transpose(inner_target))
-    return inner_target.template get<permute_indices_wrapper>().expr() == a;
-  auto const &x = inner_target;
-  if (auto const *n = as<tensor_negative>(x)) {
-    auto const *m = as<tensor_negative>(a);
-    return m && is_trans_of(m->expr(), n->expr());
+  if (a.get().rank() != 2 || x.get().rank() != 2)
+    return std::nullopt;
+  if (is_transpose_node(x) &&
+      x.template get<permute_indices_wrapper>().expr() == a)
+    return false;
+  // trans() keeps a symmetric operand and negates a skew one
+  if (auto const &sp = x.get().space()) {
+    if (std::holds_alternative<Symmetric>(sp->perm))
+      return a == x ? std::optional<bool>{false} : std::nullopt;
+    if (std::holds_alternative<Skew>(sp->perm))
+      return a == x ? std::optional<bool>{true} : std::nullopt;
   }
   if (auto const *n = as<tensor_scalar_mul>(x)) {
     auto const *m = as<tensor_scalar_mul>(a);
-    return m && m->expr_lhs() == n->expr_lhs() &&
-           is_trans_of(m->expr_rhs(), n->expr_rhs());
+    if (!m || !(m->expr_lhs() == n->expr_lhs()))
+      return std::nullopt;
+    return transpose_parity(m->expr_rhs(), n->expr_rhs());
   }
   if (auto const *n = as<tensor_to_scalar_with_tensor_mul>(x)) {
     auto const *m = as<tensor_to_scalar_with_tensor_mul>(a);
-    return m && m->expr_rhs() == n->expr_rhs() &&
-           is_trans_of(m->expr_lhs(), n->expr_lhs());
+    if (!m || !(m->expr_rhs() == n->expr_rhs()))
+      return std::nullopt;
+    return transpose_parity(m->expr_lhs(), n->expr_lhs());
   }
   if (auto const *n = as<tensor_pow>(x)) {
+    // pow(-B, n) has no sign of its own for a symbolic n
     auto const *m = as<tensor_pow>(a);
-    return m && m->expr_rhs() == n->expr_rhs() &&
-           is_trans_of(m->expr_lhs(), n->expr_lhs());
+    if (!m || !(m->expr_rhs() == n->expr_rhs()))
+      return std::nullopt;
+    auto const p = transpose_parity(m->expr_lhs(), n->expr_lhs());
+    return p == std::optional<bool>{false} ? p : std::nullopt;
   }
   if (auto const *n = as<tensor_mul>(x)) {
+    // trans() reverses the factors; each skew factor moves a sign out
     auto const *m = as<tensor_mul>(a);
     if (!m || m->data().size() != n->data().size())
-      return false;
+      return std::nullopt;
     auto const &xs = n->data();
     auto const &as_ = m->data();
-    for (std::size_t i = 0; i < xs.size(); ++i)
-      if (xs[i].get().rank() != 2 ||
-          !is_trans_of(as_[i], xs[xs.size() - 1 - i]))
-        return false;
-    return true;
+    bool odd{false};
+    for (std::size_t i = 0; i < xs.size(); ++i) {
+      if (xs[i].get().rank() != 2)
+        return std::nullopt;
+      auto const p = transpose_parity(as_[i], xs[xs.size() - 1 - i]);
+      if (!p)
+        return std::nullopt;
+      odd = odd != *p;
+    }
+    return odd;
   }
-  return false;
+  return std::nullopt;
+}
+
+// Whether a is trans(x) (false) or -trans(x) (true), read off the structure
+// of trans()'s normal form without building it; nullopt when neither is seen.
+// Linear in the size of x.
+inline std::optional<bool>
+transpose_parity(expression_holder<tensor_expression> const &a,
+                 expression_holder<tensor_expression> const &x) {
+  bool sign{false};
+  auto const *pa = &a;
+  auto const *px = &x;
+  while (auto const *n = as<tensor_negative>(*pa)) {
+    sign = !sign;
+    pa = &n->expr();
+  }
+  while (auto const *n = as<tensor_negative>(*px)) {
+    sign = !sign;
+    px = &n->expr();
+  }
+  auto const p = unsigned_transpose_parity(*pa, *px);
+  if (!p)
+    return std::nullopt;
+  return *p != sign;
+}
+
+// True iff `a` is trans(inner_target), read off the structure without
+// building the transpose (see transpose_parity). Used by the add, sub and mul
+// operators to annotate trans(A) ± A and trans(A)*A.
+inline bool
+is_trans_of(expression_holder<tensor_expression> const &a,
+            expression_holder<tensor_expression> const &inner_target) {
+  // a symmetric or skew operand is its own transpose up to the sign, and its
+  // sums and products keep their finer tags (Dev, Vol) through the operators
+  auto const *core = &inner_target;
+  while (auto const *n = as<tensor_negative>(*core))
+    core = &n->expr();
+  if (auto const &sp = core->get().space())
+    if (std::holds_alternative<Symmetric>(sp->perm) ||
+        std::holds_alternative<Skew>(sp->perm))
+      return false;
+  return transpose_parity(a, inner_target) == std::optional<bool>{false};
 }
 
 // Annotates a sum of trans(A) and A with `space`. Symmetric and skew spaces
@@ -286,13 +344,18 @@ tag_invoke(mul_fn, L &&lhs, [[maybe_unused]] R &&rhs) {
     const auto rank{rhs.get().rank() + lhs.get().rank() - 2};
     return make_expression<tensor_zero>(lhs.get().dim(), rank);
   }
-  if (auto product = tensor_detail::simplifier::factor_out_scalars(lhs, rhs))
+  // trans(X)*X and X*trans(X) are symmetric and PSD however they are built,
+  // also when a sign or scalar factor moves out of them below.
+  bool const gram = is_gram_pair(lhs, rhs);
+  if (auto product = tensor_detail::simplifier::factor_out_scalars(lhs, rhs)) {
+    if (gram)
+      annotate_gram(*product);
     return std::move(*product);
+  }
   // A*(B*C) = (A*B)*C: the factors of a product join one at a time, where
   // they re-associate.
   if (is_same<tensor_mul>(rhs) &&
       tensor_detail::simplifier::regroups(rhs.template get<tensor_mul>())) {
-    bool const gram = is_gram_pair(lhs, rhs);
     expression_holder<tensor_expression> product{std::forward<L>(lhs)};
     for (auto const &factor : rhs.template get<tensor_mul>().data())
       product = std::move(product) * factor;
@@ -329,7 +392,7 @@ tag_invoke(mul_fn, L &&lhs, [[maybe_unused]] R &&rhs) {
     // semidefinite for any X (x . (F^T F) . x = ||F x||^2 >= 0). Orthogonal X
     // already returned I above; X invertibility is unknown, so PSD only (not
     // PD). Closes #389.
-    if (is_gram_pair(lhs, rhs)) {
+    if (gram) {
       auto &_lhs{lhs.template get<tensor_visitable_t>()};
       tensor_detail::simplifier::mul_base visitor(std::forward<L>(lhs),
                                                   std::forward<R>(rhs));
