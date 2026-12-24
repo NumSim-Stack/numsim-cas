@@ -258,6 +258,65 @@ TEST(UndefinedPolicy, MaxAndMinBreakSignedZeroTiesBySign) {
   }
 }
 
+// IEEE gives pow(-inf, 1.5) = inf and pow(-inf, -1.5) = 0, although a
+// negative base with a non-integer exponent has no value.
+TEST(UndefinedPolicy, NonIntegerPowOfMinusInfinityIsOutsideTheDomain) {
+  using namespace undefined_test;
+  auto [x, y] = make_scalar_variable("x", "y");
+  const auto half = make_scalar_constant(1) / make_scalar_constant(2);
+  const auto three_halves = make_scalar_constant(3) / make_scalar_constant(2);
+  const std::vector<expr_t> exprs{pow(x, three_halves), pow(x, -three_halves),
+                                  pow(pow(x, half), make_scalar_constant(-3)),
+                                  diff(pow(x, three_halves), x), pow(x, y)};
+  const paths at{{x, y}, {-inf, 1.5}};
+  const propagate_undefined<double> propagate;
+  const throw_on_undefined<double> strict;
+  for (auto const &e : exprs) {
+    SCOPED_TRACE(to_string(e));
+    for (auto const &value : {at.evaluator(e, propagate),
+                              at.program(e, propagate), at.t2s(e, propagate)}) {
+      ASSERT_TRUE(value.has_value());
+      EXPECT_TRUE(std::isnan(*value));
+    }
+    EXPECT_FALSE(at.evaluator(e, strict).has_value());
+    EXPECT_FALSE(at.program(e, strict).has_value());
+    EXPECT_FALSE(at.t2s(e, strict).has_value());
+  }
+
+  for (const double n : {2.0, 3.0, -2.0, -3.0}) {
+    const paths integer{{x, y}, {-inf, n}};
+    const auto e = pow(x, y);
+    for (auto const &value :
+         {integer.evaluator(e, strict), integer.program(e, strict),
+          integer.t2s(e, strict)}) {
+      ASSERT_TRUE(value.has_value()) << n;
+      EXPECT_EQ(*value, std::pow(-inf, n)) << n;
+      EXPECT_EQ(std::signbit(*value), std::signbit(std::pow(-inf, n))) << n;
+    }
+  }
+}
+
+// The same for the tensor-to-scalar pow node, with tr(A) = -inf.
+TEST(UndefinedPolicy, NonIntegerPowOfAMinusInfiniteTraceIsOutsideTheDomain) {
+  using namespace undefined_test;
+  auto const A = make_expression<tensor>("A", 2, 2);
+  auto data = std::make_shared<tensor_data<double, 2, 2>>();
+  std::fill_n(data->raw_data(), 4, -inf);
+  const auto three_halves = make_scalar_constant(3) / make_scalar_constant(2);
+  const throw_on_undefined<double> strict;
+  tensor_to_scalar_evaluator<double> ev;
+  tensor_to_scalar_evaluator<double> strict_ev(strict);
+  ev.set(A, data);
+  strict_ev.set(A, data);
+  for (auto const &c : {three_halves, -three_halves}) {
+    const auto e = pow(trace(A), c);
+    SCOPED_TRACE(to_string(e));
+    EXPECT_TRUE(std::isnan(ev.apply(e)));
+    EXPECT_THROW(strict_ev.apply(e), evaluation_error);
+  }
+  EXPECT_EQ(strict_ev.apply(pow(trace(A), make_scalar_constant(2))), inf);
+}
+
 // A policy that does not outlive its evaluator cannot be given as a temporary.
 TEST(UndefinedPolicy, TemporaryPolicyIsRejected) {
   using strict = throw_on_undefined<double>;
@@ -946,7 +1005,8 @@ TEST(UndefinedPolicy, KernelAsksThePolicyOutsideTheDomain) {
            {"sqrt", [&] { return s.sqrt(-1e-300); }},
            {"asin", [&] { return s.asin(1.5); }},
            {"acos", [&] { return s.acos(-inf); }},
-           {"pow", [&] { return s.pow(-8.0, 1.0 / 3.0); }}}) {
+           {"pow", [&] { return s.pow(-8.0, 1.0 / 3.0); }},
+           {"pow", [&] { return s.pow(-inf, 0.5); }}}) {
     const auto message = undefined_test::error_of(f);
     EXPECT_TRUE(undefined_test::names_node(message, node))
         << node << ": " << message;
@@ -968,7 +1028,7 @@ TEST(UndefinedPolicy, KernelAsksThePolicyOutsideTheDomain) {
   EXPECT_EQ(s.log(0.0), -inf);
   EXPECT_EQ(s.pow(0.0, -1.0), inf);
   EXPECT_EQ(s.pow(-2.0, 3.0), -8.0);
-  EXPECT_EQ(s.pow(-inf, 0.5), inf);
+  EXPECT_TRUE(std::isnan(k.pow(-inf, 0.5)));
   EXPECT_EQ(s.pow(nan, 0.0), 1.0);
   EXPECT_TRUE(std::isnan(s.log(nan)));
   EXPECT_TRUE(std::isnan(s.pow(-8.0, nan)));
