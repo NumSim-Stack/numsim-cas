@@ -9,6 +9,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <random>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -670,6 +671,218 @@ TEST(UndefinedPolicy, SingularInverseInTensorToScalarAndUnselectedArm) {
     EXPECT_EQ(value->raw_data()[i], regular->raw_data()[i]);
   strict_ev.set_scalar(x, 1.0);
   EXPECT_THROW(strict_ev.apply(e), evaluation_error);
+}
+
+namespace undefined_test {
+
+// Decides a singular inverse with a fixed number; an undefined operand is NaN.
+class constant_singular_policy final : public undefined_policy<double> {
+public:
+  static constexpr double value = 7.0;
+  [[nodiscard]] double
+  on_unordered([[maybe_unused]] std::string_view node) const override {
+    return nan;
+  }
+  [[nodiscard]] double
+  on_singular([[maybe_unused]] std::string_view node) const override {
+    return value;
+  }
+};
+
+template <std::size_t Dim>
+std::shared_ptr<tensor_data<double, Dim, 4>>
+rank4(tmech::tensor<double, Dim, 4> const &t) {
+  auto d = std::make_shared<tensor_data<double, Dim, 4>>();
+  d->data() = t;
+  return d;
+}
+
+// An annotation of a rank-4 symbol, the points at which its inverse is
+// singular, and invertible points with the value tmech gives there.
+template <std::size_t Dim> struct rank4_inverse_case {
+  using tensor4 = tmech::tensor<double, Dim, 4>;
+  std::string name;
+  std::function<void(expression_holder<tensor_expression> const &)> annotate;
+  std::vector<tensor4> singular;
+  std::vector<std::pair<tensor4, tensor4>> invertible;
+};
+
+// MinorMajor operands go through tmech::inv (Voigt), all others through
+// tmech::invf (full matrix). I⊗I has rank one in both; I_sym and a stiffness
+// with a minor-symmetric, not major-symmetric perturbation are singular as a
+// full matrix only. A subnormal-scaled identity has a pivot whose reciprocal
+// overflows. An eps-scaled identity is invertible although the product of its
+// pivots underflows.
+template <std::size_t Dim> std::vector<rank4_inverse_case<Dim>> rank4_cases() {
+  using tensor4 = tmech::tensor<double, Dim, 4>;
+  const tmech::tensor<double, Dim, 2> I = tmech::eye<double, Dim, 2>();
+  const tensor4 zero{};
+  const tensor4 IxI = tmech::otimes(I, I);
+  const tensor4 Iu = tmech::otimesu(I, I);
+  const tensor4 Isym = 0.5 * (tmech::otimesu(I, I) + tmech::otimesl(I, I));
+  constexpr double eps = 1e-150;
+  auto with_inv = [](tensor4 const &t) {
+    return std::pair<tensor4, tensor4>{t, tmech::inv(t)};
+  };
+  auto with_invf = [](tensor4 const &t) {
+    return std::pair<tensor4, tensor4>{t, tmech::invf(t)};
+  };
+  const tensor4 stiffness = 2.0 * Isym + IxI;
+  const tensor4 tiny_sym = eps * Isym;
+  const tensor4 general = Iu + IxI;
+  const tensor4 tiny_general = eps * Iu;
+  constexpr double subnormal = 1e-310;
+  tensor4 perturbed = stiffness;
+  perturbed(0, 0, 1, 1) += 0.1;
+  const tensor4 scaled_IxI = 0.1 * IxI;
+  const tensor4 scaled_Isym = 0.3 * Isym;
+  const tensor4 subnormal_sym = subnormal * Isym;
+  const tensor4 subnormal_general = subnormal * Iu;
+  const std::vector<tensor4> full_singular{
+      zero, IxI, Isym, scaled_Isym, perturbed, subnormal_general};
+  return {
+      {"MinorMajor",
+       [](auto const &C) { assume_minor_major(C); },
+       {zero, IxI, scaled_IxI, subnormal_sym},
+       {with_inv(stiffness), with_inv(tiny_sym)}},
+      {"Minor", [](auto const &C) { assume_minor(C); }, full_singular, {}},
+      {"Major",
+       [](auto const &C) { assume_major(C); },
+       full_singular,
+       {with_invf(general), with_invf(tiny_general)}},
+      {"none",
+       [](auto const &) {},
+       full_singular,
+       {with_invf(general), with_invf(tiny_general)}},
+  };
+}
+
+template <std::size_t Dim> void check_singular_rank4_inverse() {
+  constexpr std::size_t size = Dim * Dim * Dim * Dim;
+  const propagate_undefined<double> propagate;
+  const throw_on_undefined<double> strict;
+  const constant_singular_policy constant;
+  for (auto const &c : rank4_cases<Dim>()) {
+    SCOPED_TRACE(c.name);
+    auto const C = make_expression<tensor>("C", Dim, 4);
+    c.annotate(C);
+    const std::vector<expression_holder<tensor_expression>> exprs{
+        inv(C), inv(C) + C,
+        inner_product(inv(C), sequence{3, 4}, C, sequence{1, 2})};
+    for (std::size_t p = 0; p < c.singular.size(); ++p) {
+      SCOPED_TRACE("singular point " + std::to_string(p));
+      for (auto e : exprs) {
+        SCOPED_TRACE(to_string(e));
+        for (auto const *policy :
+             {static_cast<undefined_policy<double> const *>(
+                  &default_undefined_policy<double>()),
+              static_cast<undefined_policy<double> const *>(&propagate)}) {
+          tensor_evaluator<double> ev(*policy);
+          ev.set(C, rank4<Dim>(c.singular[p]));
+          const auto value = ev.apply(e);
+          ASSERT_NE(value, nullptr);
+          for (std::size_t i = 0; i < size; ++i)
+            EXPECT_TRUE(std::isnan(value->raw_data()[i])) << "entry " << i;
+        }
+        tensor_evaluator<double> strict_ev(strict);
+        strict_ev.set(C, rank4<Dim>(c.singular[p]));
+        try {
+          [[maybe_unused]] const auto v = strict_ev.apply(e);
+          ADD_FAILURE() << "throw_on_undefined returned";
+        } catch (evaluation_error const &error) {
+          EXPECT_NE(std::string(error.what()).find("inv"), std::string::npos)
+              << error.what();
+        }
+      }
+      tensor_evaluator<double> constant_ev(constant);
+      constant_ev.set(C, rank4<Dim>(c.singular[p]));
+      const auto value = constant_ev.apply(inv(C));
+      for (std::size_t i = 0; i < size; ++i)
+        EXPECT_EQ(value->raw_data()[i], constant_singular_policy::value)
+            << "entry " << i;
+    }
+
+    // At an invertible point every policy gives tmech's inverse.
+    for (std::size_t p = 0; p < c.invertible.size(); ++p) {
+      SCOPED_TRACE("invertible point " + std::to_string(p));
+      auto const &[point, expected] = c.invertible[p];
+      for (auto const *policy :
+           {static_cast<undefined_policy<double> const *>(&propagate),
+            static_cast<undefined_policy<double> const *>(&strict),
+            static_cast<undefined_policy<double> const *>(&constant)}) {
+        tensor_evaluator<double> ev(*policy);
+        ev.set(C, rank4<Dim>(point));
+        const auto value = ev.apply(inv(C));
+        for (std::size_t i = 0; i < size; ++i) {
+          EXPECT_TRUE(std::isfinite(value->raw_data()[i])) << "entry " << i;
+          EXPECT_TRUE(same(value->raw_data()[i], expected.raw_data()[i]))
+              << "entry " << i;
+        }
+      }
+    }
+  }
+}
+
+} // namespace undefined_test
+
+// A singular rank-4 operand has no inverse either: every policy decides it as
+// for rank 2, on the tmech::inv (MinorMajor) and the tmech::invf path alike.
+TEST(UndefinedPolicy, SingularRank4InverseGivesThePolicyValue) {
+  undefined_test::check_singular_rank4_inverse<2>();
+  undefined_test::check_singular_rank4_inverse<3>();
+}
+
+namespace undefined_test {
+
+// Seeded, exactly minor-symmetric rank-4 values, not major-symmetric; entries
+// from the raw mt19937 output, so they are the same on every platform.
+template <std::size_t Dim>
+std::vector<tmech::tensor<double, Dim, 4>> minor_symmetric_draws() {
+  std::mt19937 rng(669);
+  std::vector<tmech::tensor<double, Dim, 4>> draws(50);
+  for (auto &t : draws)
+    for (std::size_t i = 0; i < Dim; ++i)
+      for (std::size_t j = i; j < Dim; ++j)
+        for (std::size_t k = 0; k < Dim; ++k)
+          for (std::size_t l = k; l < Dim; ++l) {
+            const double v = static_cast<double>(rng() % 2001) / 100.0 - 10.0;
+            t(i, j, k, l) = t(j, i, k, l) = t(i, j, l, k) = t(j, i, l, k) = v;
+          }
+  return draws;
+}
+
+template <std::size_t Dim> void check_minor_symmetric_inverse() {
+  constexpr std::size_t n = Dim * Dim;
+  auto const C = make_expression<tensor>("C", Dim, 4);
+  assume_minor(C);
+  const throw_on_undefined<double> strict;
+  std::size_t nonzero_pivots = 0;
+  for (auto const &draw : minor_symmetric_draws<Dim>()) {
+    std::array<double, n * n> matrix{};
+    std::copy_n(draw.raw_data(), n * n, matrix.begin());
+    nonzero_pivots += !tmech_ops::detail::lu_has_zero_pivot<n>(matrix);
+    tensor_evaluator<double> ev;
+    ev.set(C, rank4<Dim>(draw));
+    const auto value = ev.apply(inv(C));
+    for (std::size_t i = 0; i < n * n; ++i)
+      EXPECT_TRUE(std::isnan(value->raw_data()[i])) << "entry " << i;
+    tensor_evaluator<double> strict_ev(strict);
+    strict_ev.set(C, rank4<Dim>(draw));
+    EXPECT_THROW(strict_ev.apply(inv(C)), evaluation_error);
+  }
+  if constexpr (Dim == 2) {
+    EXPECT_GT(nonzero_pivots, 0u) << "no draw where rounding hides the zero "
+                                     "pivot; the test does not discriminate";
+  }
+}
+
+} // namespace undefined_test
+
+// An exactly minor-symmetric operand is singular as a full matrix by
+// construction, also where rounding in the factorization leaves no zero pivot.
+TEST(UndefinedPolicy, ExactlyMinorSymmetricRank4InverseIsSingular) {
+  undefined_test::check_minor_symmetric_inverse<2>();
+  undefined_test::check_minor_symmetric_inverse<3>();
 }
 
 } // namespace numsim::cas
