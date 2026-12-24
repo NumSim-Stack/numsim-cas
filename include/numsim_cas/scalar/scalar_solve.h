@@ -21,13 +21,16 @@ public:
   solve_result<scalar_expression> solve() const;
 
 private:
-  std::optional<poly_map> classify_term(expr_holder_t const &expr) const;
+  // `exact` turns false where a sum or product of doubles rounded.
+  std::optional<poly_map> classify_term(expr_holder_t const &expr,
+                                        bool &exact) const;
 
   static void merge_into(poly_map &pm, long long degree,
-                         expr_holder_t const &coeff);
+                         expr_holder_t const &coeff, bool &exact);
   static poly_map negate_poly(poly_map const &pm);
-  static poly_map multiply_poly(poly_map const &a, poly_map const &b);
-  static poly_map add_poly(poly_map const &a, poly_map const &b);
+  static poly_map multiply_poly(poly_map const &a, poly_map const &b,
+                                bool &exact);
+  static poly_map add_poly(poly_map const &a, poly_map const &b, bool &exact);
 
   expr_holder_t m_expr;
   expr_holder_t m_x;

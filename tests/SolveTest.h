@@ -11,7 +11,12 @@
 #include <numsim_cas/tensor/visitors/tensor_evaluator.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstdint>
+#include <limits>
+#include <random>
+#include <string>
 #include <tuple>
 #include <variant>
 #include <vector>
@@ -409,6 +414,246 @@ TEST_F(ScalarSolveFixture, Solve_RoundedZeroCoefficientIsUnsupported) {
           .is<numsim::cas::solve_unsupported>());
 }
 
+TEST_F(ScalarSolveFixture, Solve_RoundedExpansionIsUnsupported) {
+  // 1e16 + 1.0 rounds in the expansion: the first equation is x^2 + 3x + 2,
+  // the second 3x + 6, exactly.
+  auto const k = [](double v) { return numsim::cas::make_scalar_constant(v); };
+  auto const product = (x + k(1e16)) * (x + k(1.0));
+  auto const m = k(9999999999999998.0);
+  EXPECT_TRUE(numsim::cas::solve(product - m * x - m, x)
+                  .is<numsim::cas::solve_unsupported>());
+  EXPECT_TRUE(numsim::cas::solve(
+                  product - pow(x, _2) - m * x - k(9999999999999994.0), x)
+                  .is<numsim::cas::solve_unsupported>());
+}
+
+TEST_F(ScalarSolveFixture, Solve_ExactDoubleZeroCoefficients) {
+  using numsim::cas::solve;
+  using numsim::cas::solve_all_values;
+  auto const k = [](double v) { return numsim::cas::make_scalar_constant(v); };
+  numsim::cas::scalar_evaluator<double> ev;
+  // 0.5 - 0.5 and 1.0 - 1 are exactly 0.0
+  EXPECT_TRUE(solve(k(0.0), x).is<solve_all_values>());
+  EXPECT_TRUE(solve(x * (y * x + k(1.0)) - x - y * pow(x, _2), x)
+                  .is<solve_all_values>());
+  EXPECT_TRUE(
+      solve(x * (x - k(1.0)) - pow(x, _2) + x, x).is<solve_all_values>());
+  auto const roots = solve(x * (x + k(0.5)) - k(0.5) * x - _4, x).roots();
+  EXPECT_EQ(root_values(roots, ev), (std::vector<double>{2.0, -2.0}));
+  auto const zero = solve(x * (x + k(0.5)) - k(0.5) * x, x).roots();
+  ASSERT_EQ(zero.size(), 1u);
+  EXPECT_PRINT(zero[0].root, "0.0");
+}
+
+TEST_F(ScalarSolveFixture, Solve_RootsFormedInTheScaledRange) {
+  auto const k = [](double v) { return numsim::cas::make_scalar_constant(v); };
+  numsim::cas::scalar_evaluator<double> ev;
+  auto const roots = [&](solve_test_expr const &eq) {
+    auto const result = numsim::cas::solve(eq, x);
+    EXPECT_TRUE(result.solved()) << numsim::cas::to_string(eq);
+    return result.solved() ? root_values(result.roots(), ev)
+                           : std::vector<double>{};
+  };
+  auto const near = [](std::vector<double> const &got,
+                       std::vector<long double> const &want) {
+    ASSERT_EQ(got.size(), want.size());
+    for (std::size_t i = 0; i < got.size(); ++i)
+      EXPECT_LE(std::abs((got[i] - want[i]) / want[i]), 1e-14L) << got[i];
+  };
+  // 2a, b^2, 4ac or q overflow, and c/q is below the normal range
+  EXPECT_EQ(roots(k(1.7e308) * pow(x, _2) - k(1.7e308)),
+            (std::vector<double>{1.0, -1.0}));
+  long double const phi = (1 + std::sqrt(5.0L)) / 2;
+  near(roots(k(1e308) * pow(x, _2) + k(1e308) * x - k(1e308)), {phi - 1, -phi});
+  near(roots(pow(x, _2) + k(1e308) * x + k(1.0)), {-1e-308L, -1e308L});
+  near(roots(pow(x, _2) + k(1.5e308) * x + k(1e10)),
+       {-1e10L / 1.5e308L, -1.5e308L});
+  // b^2 and 4ac are both 4e400: the double root -1, decided exactly
+  auto const twice =
+      numsim::cas::solve(k(1e200) * pow(x, _2) + k(2e200) * x + k(1e200), x);
+  ASSERT_TRUE(twice.solved());
+  EXPECT_EQ(root_values(twice.roots(), ev), (std::vector<double>{-1.0}));
+}
+
+TEST_F(ScalarSolveFixture, Solve_RootOutsideDoubleRangeIsUnsupported) {
+  using numsim::cas::solve_unsupported;
+  auto const k = [](double v) { return numsim::cas::make_scalar_constant(v); };
+  // the roots -1e310, 1e600 and -1e300/y with a kept fold 1e300*1e300
+  EXPECT_TRUE(numsim::cas::solve(k(1e-310) * pow(x, _2) + x + k(1.0), x)
+                  .is<solve_unsupported>());
+  EXPECT_TRUE(
+      numsim::cas::solve(k(1e-300) * x - k(1e300), x).is<solve_unsupported>());
+  EXPECT_TRUE(numsim::cas::solve(y * pow(x, _2) + k(1e300) * x + _1, x)
+                  .is<solve_unsupported>());
+  // 5e-324 / 1e300 underflows to 0, which is not a root
+  EXPECT_TRUE(
+      numsim::cas::solve(k(1e300) * x + k(5e-324), x).is<solve_unsupported>());
+}
+
+TEST_F(ScalarSolveFixture, Solve_ExactCoefficientsKeepTheKind) {
+  // b^2 = 10^20 overflows int64; the roots stay exact, not doubles.
+  auto const result = numsim::cas::solve(
+      pow(x, _2) + numsim::cas::make_scalar_constant(10000000000) * x + _2, x);
+  ASSERT_TRUE(result.solved());
+  ASSERT_EQ(result.roots().size(), 2u);
+  for (auto const &branch : result.roots())
+    EXPECT_EQ(numsim::cas::to_string(branch.root).find('.'), std::string::npos)
+        << numsim::cas::to_string(branch.root);
+}
+
+namespace {
+
+// b^2 - 4ac of doubles without rounding: each product is an integer below
+// 2^108 times a power of two, held in two 64-bit words.
+struct wide_uint {
+  std::uint64_t hi, lo;
+
+  static wide_uint product(std::uint64_t a, std::uint64_t b) {
+    std::uint64_t const a0 = a & 0xffffffffu, a1 = a >> 32;
+    std::uint64_t const b0 = b & 0xffffffffu, b1 = b >> 32;
+    std::uint64_t const p00 = a0 * b0, p01 = a0 * b1, p10 = a1 * b0;
+    std::uint64_t const mid =
+        (p00 >> 32) + (p01 & 0xffffffffu) + (p10 & 0xffffffffu);
+    return {a1 * b1 + (p01 >> 32) + (p10 >> 32) + (mid >> 32),
+            (mid << 32) | (p00 & 0xffffffffu)};
+  }
+  [[nodiscard]] int bits() const {
+    return hi ? 64 + std::bit_width(hi) : static_cast<int>(std::bit_width(lo));
+  }
+  [[nodiscard]] wide_uint shifted(int s) const {
+    if (s == 0)
+      return *this;
+    if (s >= 64)
+      return {lo << (s - 64), 0};
+    return {(hi << s) | (lo >> (64 - s)), lo << s};
+  }
+  [[nodiscard]] long double value(int exponent) const {
+    return std::ldexp(std::ldexp(static_cast<long double>(hi), 64) +
+                          static_cast<long double>(lo),
+                      exponent);
+  }
+};
+
+// |v| = mantissa * 2^exponent with an integer mantissa below 2^53.
+std::uint64_t integer_mantissa(double v, int &exponent) {
+  int e = 0;
+  double const f = std::frexp(std::abs(v), &e);
+  exponent = e - 53;
+  return static_cast<std::uint64_t>(std::ldexp(f, 53));
+}
+
+// The sign of b^2 - 4ac, exactly, and its value in long double.
+std::pair<int, long double> reference_discriminant(double a, double b,
+                                                   double c) {
+  int ea = 0, eb = 0, ec = 0;
+  auto const ma = integer_mantissa(a, ea), mb = integer_mantissa(b, eb),
+             mc = integer_mantissa(c, ec);
+  auto const sq = wide_uint::product(mb, mb);
+  auto const ac = wide_uint::product(ma, mc);
+  int const e1 = 2 * eb, e2 = ea + ec + 2;
+  if ((a < 0) != (c < 0))
+    return {1, sq.value(e1) + ac.value(e2)};
+  if (b == 0)
+    return {-1, -ac.value(e2)};
+  int const t1 = sq.bits() + e1, t2 = ac.bits() + e2;
+  if (std::abs(t1 - t2) >= 2)
+    return {t1 > t2 ? 1 : -1, sq.value(e1) - ac.value(e2)};
+  // Leading bits within one place: aligned, both fit in 128 bits.
+  int const e = std::min(e1, e2);
+  auto const p = sq.shifted(e1 - e), q = ac.shifted(e2 - e);
+  if (p.hi == q.hi && p.lo == q.lo)
+    return {0, 0.0L};
+  bool const positive = p.hi > q.hi || (p.hi == q.hi && p.lo > q.lo);
+  auto const &big = positive ? p : q;
+  auto const &small = positive ? q : p;
+  wide_uint const diff{big.hi - small.hi - (big.lo < small.lo ? 1u : 0u),
+                       big.lo - small.lo};
+  return {positive ? 1 : -1, (positive ? 1 : -1) * diff.value(e)};
+}
+
+// A double m * 2^e, |m| in [1, 2), e drawn from [lo, hi].
+double random_double(std::mt19937_64 &gen, int lo, int hi) {
+  double const m = 1 + std::ldexp(static_cast<double>(gen() >> 11), -53);
+  auto const span = static_cast<std::uint64_t>(hi - lo + 1);
+  int const e = lo + static_cast<int>(gen() % span);
+  return (gen() & 1 ? -1 : 1) * std::ldexp(m, std::min(e, 1022));
+}
+
+} // namespace
+
+TEST_F(ScalarSolveFixture, Solve_QuadraticFuzzAgainstExactDiscriminant) {
+  if constexpr (std::numeric_limits<long double>::max_exponent < 16000)
+    GTEST_SKIP() << "the reference needs a long double exponent range";
+  auto const k = [](double v) { return numsim::cas::make_scalar_constant(v); };
+  numsim::cas::scalar_evaluator<double> ev;
+  std::mt19937_64 gen(488);
+  int refused = 0, cases = 0;
+  for (int i = 0; i < 3000; ++i) {
+    double a = 0, b = 0, c = 0;
+    auto const kind = gen() % 10;
+    if (kind < 3) {
+      // anywhere in the double range
+      a = random_double(gen, -1074, 1023);
+      b = random_double(gen, -1074, 1023);
+      c = random_double(gen, -1074, 1023);
+    } else if (kind < 7) {
+      // b within a few ulps of 2 sqrt(ac): the sign is decided by the tail
+      a = random_double(gen, -1074, 1020);
+      c = std::copysign(random_double(gen, -1074, 1020), a);
+      b = 2 * std::sqrt(std::abs(a)) * std::sqrt(std::abs(c));
+      for (auto steps = gen() % 4; steps > 0; --steps)
+        b = std::nextafter(b, gen() & 1 ? 0.0 : HUGE_VAL);
+      b = gen() & 1 ? b : -b;
+    } else {
+      // (p x + q)^2 scaled by powers of two, the middle one ulp off or not
+      auto const p = static_cast<double>(gen() % (1u << 26) + 1);
+      auto const q = static_cast<double>(gen() % (1u << 26) + 1);
+      int const s = static_cast<int>(gen() % 491) - 250;
+      int const t = static_cast<int>(gen() % 491) - 250;
+      a = std::ldexp(p * p, 2 * s);
+      b = std::ldexp(2 * p * q, s + t) * (gen() & 1 ? 1 : -1);
+      c = std::ldexp(q * q, 2 * t);
+      if (auto const off = gen() % 4; off >= 2)
+        b = std::nextafter(b, off == 2 ? 0.0 : std::copysign(HUGE_VAL, b));
+    }
+    if (a == 0 || b == 0 || c == 0 || !std::isfinite(a) || !std::isfinite(b) ||
+        !std::isfinite(c))
+      continue;
+    ++cases;
+    auto const result =
+        numsim::cas::solve(k(a) * pow(x, _2) + k(b) * x + k(c), x);
+    auto const [sign, d] = reference_discriminant(a, b, c);
+    std::vector<long double> want;
+    if (sign == 0)
+      want = {-static_cast<long double>(b) / (2.0L * a)};
+    else if (sign > 0)
+      want = reference_roots(a, b, c, d);
+    if (result.is<numsim::cas::solve_unsupported>()) {
+      // Exact coefficients decide every sign; only a root out of range or
+      // rounding to 0 is refused.
+      ++refused;
+      EXPECT_TRUE(std::ranges::any_of(
+          want,
+          [](long double w) {
+            return std::abs(w) > 0.99L * std::numeric_limits<double>::max() ||
+                   std::abs(w) < 0x1p-1073L;
+          }))
+          << std::hexfloat << a << " " << b << " " << c;
+      continue;
+    }
+    ASSERT_TRUE(result.solved());
+    auto const got = root_values(result.roots(), ev);
+    ASSERT_EQ(got.size(), want.size())
+        << std::hexfloat << a << " " << b << " " << c << " sign " << sign;
+    for (std::size_t j = 0; j < got.size(); ++j)
+      EXPECT_LE(std::abs(got[j] - want[j]),
+                1e-13L * std::abs(want[j]) + 0x1p-1073L)
+          << std::hexfloat << a << " " << b << " " << c << " root " << j;
+  }
+  EXPECT_GT(cases, 2500);
+  EXPECT_LE(refused, cases / 10) << refused << " of " << cases;
+}
+
 TEST_F(ScalarSolveFixture, Solve_TemporaryResultIsNotDangling) {
   std::size_t count = 0;
   for (auto const &branch : numsim::cas::solve(pow(x, _2) - _4, x).roots())
@@ -711,6 +956,20 @@ TEST(TensorSolve, ScalarFactorNeedsToBeNonzero) {
   EXPECT_EQ(cond->expr,
             numsim::cas::domain_traits<
                 numsim::cas::tensor_to_scalar_expression>::from_scalar(c));
+}
+
+TEST(TensorSolve, ZeroEquationsAgreeWithScalar) {
+  // 0.0*I = 0 holds for every X, as 0.0 = 0 does; c*X = 0 at X = 0 for all c
+  auto X = make_expression<tensor>("X", 2, 2);
+  auto const I = make_expression<numsim::cas::identity_tensor>(2, 2);
+  auto [c] = numsim::cas::make_scalar_variable("c");
+  auto const zero = numsim::cas::make_scalar_constant(0.0);
+  EXPECT_TRUE(
+      numsim::cas::solve(zero * I, X).is<numsim::cas::solve_all_values>());
+  auto const solutions = numsim::cas::solve(c * X, X).roots();
+  ASSERT_EQ(solutions.size(), 1u);
+  EXPECT_TRUE(solutions[0].conditions.empty());
+  EXPECT_TRUE(is_same<tensor_zero>(solutions[0].root));
 }
 
 #endif // SOLVETEST_H

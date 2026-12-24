@@ -58,8 +58,9 @@ solve_result<tensor_expression> tensor_solver::solve() const {
       return solve_all_values{};
     if (auto const factor = try_identity_factor(m_expr)) {
       auto const value = domain_traits<scalar_expression>::try_numeric(*factor);
-      if ((value && is_exact(*value) && !(*value == scalar_number{0})) ||
-          is_nonzero(*factor))
+      if (value && *value == scalar_number{0})
+        return solve_all_values{};
+      if (value || is_nonzero(*factor))
         return solve_roots<tensor_expression>{};
     }
     return solve_independent{};
@@ -97,7 +98,8 @@ solve_result<tensor_expression> tensor_solver::solve() const {
       return solve_unsupported{"the derivative by the unknown is zero"};
     solve_branch<tensor_expression> branch{(get_scalar_one() / *factor) * neg_b,
                                            {}};
-    if (!value && !is_nonzero(*factor))
+    // c*X = 0 holds at X = 0 for every c, as in the scalar domain.
+    if (!value && !is_nonzero(*factor) && !is_same<tensor_zero>(b))
       branch.conditions.emplace_back(
           nonzero_condition<tensor_to_scalar_expression>{
               domain_traits<tensor_to_scalar_expression>::from_scalar(
