@@ -346,12 +346,143 @@ template <std::size_t Dim> void check_rank4_products() {
   }
 }
 
+// A dense tensor in row-major order, the layout of tmech's raw_data, and the
+// contraction of the last index of x with the first index of y by loops.
+struct dense {
+  std::size_t rank;
+  std::vector<double> v;
+};
+
+inline dense contract(dense const &x, dense const &y, std::size_t dim) {
+  std::size_t const outer = x.v.size() / dim, inner = y.v.size() / dim;
+  dense r{x.rank + y.rank - 2, std::vector<double>(outer * inner, 0.0)};
+  for (std::size_t o = 0; o < outer; ++o)
+    for (std::size_t k = 0; k < dim; ++k)
+      for (std::size_t i = 0; i < inner; ++i)
+        r.v[o * inner + i] += x.v[o * dim + k] * y.v[k * inner + i];
+  return r;
+}
+
+inline dense contract(std::vector<dense const *> const &factors,
+                      std::size_t dim) {
+  dense r{*factors.front()};
+  for (std::size_t k = 1; k < factors.size(); ++k)
+    r = contract(r, *factors[k], dim);
+  return r;
+}
+
+template <std::size_t Dim, std::size_t Rank>
+dense filled(tensor_evaluator<double> &ev, tensor_t const &symbol,
+             double seed) {
+  tmech::tensor<double, Dim, Rank> t;
+  dense d{Rank, std::vector<double>(t.size())};
+  for (std::size_t i = 0; i < d.v.size(); ++i)
+    d.v[i] = t.raw_data()[i] = seed + 0.1 * double(i % 7) - 0.07 * double(i);
+  ev.set(symbol, std::make_shared<tensor_data<double, Dim, Rank>>(t));
+  return d;
+}
+
+template <std::size_t Dim, std::size_t Rank>
+void expect_value(tensor_evaluator<double> &ev, std::string const &name,
+                  tensor_t const &e, dense const &want) {
+  ASSERT_EQ(e.get().rank(), Rank) << Dim << ": " << name;
+  ASSERT_EQ(want.rank, Rank) << Dim << ": " << name;
+  auto const r = ev.apply(e);
+  auto const &got =
+      static_cast<tensor_data<double, Dim, Rank> const &>(*r).data();
+  for (std::size_t i = 0; i < want.v.size(); ++i)
+    EXPECT_NEAR(got.raw_data()[i], want.v[i], 1e-11) << Dim << ": " << name;
+}
+
+inline std::size_t factor_count(tensor_t const &e) {
+  return is_same<tensor_mul>(e) ? e.get<tensor_mul>().data().size() : 1u;
+}
+
+// P*(Y1*...*Yn) joins the factors after the leading part whose prefixes have
+// rank < 2: X*(Q*Y) = (X*Q)*Y needs rank(Q) >= 2, not each factor.
+template <std::size_t Dim> void check_prefix_rank_products() {
+  auto const P = make_expression<tensor>("P", Dim, 2);
+  auto const Q = make_expression<tensor>("Q", Dim, 2);
+  auto const C = make_expression<tensor>("C", Dim, 2);
+  auto const D = make_expression<tensor>("D", Dim, 2);
+  auto const a = make_expression<tensor>("a", Dim, 1);
+  auto const b = make_expression<tensor>("b", Dim, 1);
+  auto const c = make_expression<tensor>("c", Dim, 1);
+  auto const T = make_expression<tensor>("T", Dim, 3);
+  auto const F = make_expression<tensor>("F", Dim, 4);
+  tensor_evaluator<double> ev;
+  auto const Pv = filled<Dim, 2>(ev, P, 0.9), Qv = filled<Dim, 2>(ev, Q, -0.4),
+             Cv = filled<Dim, 2>(ev, C, 0.3), Dv = filled<Dim, 2>(ev, D, 1.2),
+             av = filled<Dim, 1>(ev, a, 0.5), bv = filled<Dim, 1>(ev, b, -0.8),
+             cv = filled<Dim, 1>(ev, c, 0.6), Tv = filled<Dim, 3>(ev, T, 0.2),
+             Fv = filled<Dim, 4>(ev, F, -0.1);
+
+  // T*b has rank 2, so every factor of T*b*C joins.
+  auto const PTbC = P * (T * b * C);
+  EXPECT_EQ(PTbC, ((P * T) * b) * C) << Dim;
+  EXPECT_EQ(factor_count(PTbC), 4u) << Dim;
+  expect_value<Dim, 2>(ev, "P*(T*b*C)", PTbC,
+                       contract({&Pv, &Tv, &bv, &Cv}, Dim));
+  auto const aTbC = a * (T * b * C);
+  EXPECT_EQ(aTbC, ((a * T) * b) * C) << Dim;
+  expect_value<Dim, 1>(ev, "a*(T*b*C)", aTbC,
+                       contract({&av, &Tv, &bv, &Cv}, Dim));
+  auto const FTbC = F * (T * b * C);
+  EXPECT_EQ(FTbC, ((F * T) * b) * C) << Dim;
+  expect_value<Dim, 4>(ev, "F*(T*b*C)", FTbC,
+                       contract({&Fv, &Tv, &bv, &Cv}, Dim));
+  auto const PQTbC = (P * Q) * (T * b * C);
+  EXPECT_EQ(PQTbC, (((P * Q) * T) * b) * C) << Dim;
+  expect_value<Dim, 2>(ev, "(P*Q)*(T*b*C)", PQTbC,
+                       contract({&Pv, &Qv, &Tv, &bv, &Cv}, Dim));
+
+  // b has rank 1, so b*F stays one factor and the factors after it join.
+  auto const bF = b * F;
+  auto const bFv = contract(bv, Fv, Dim);
+  auto const PbFC = P * (bF * C);
+  EXPECT_EQ(PbFC, (P * bF) * C) << Dim;
+  EXPECT_EQ(factor_count(PbFC), 3u) << Dim;
+  expect_value<Dim, 3>(ev, "P*((b*F)*C)", PbFC,
+                       contract({&Pv, &bFv, &Cv}, Dim));
+  auto const PbFcC = P * (bF * c * C);
+  EXPECT_EQ(PbFcC, ((P * bF) * c) * C) << Dim;
+  EXPECT_EQ(factor_count(PbFcC), 4u) << Dim;
+  expect_value<Dim, 2>(ev, "P*((b*F)*c*C)", PbFcC,
+                       contract({&Pv, &bFv, &cv, &Cv}, Dim));
+  auto const PQbFC = (P * Q) * (bF * C);
+  EXPECT_EQ(PQbFC, ((P * Q) * bF) * C) << Dim;
+  expect_value<Dim, 3>(ev, "(P*Q)*((b*F)*C)", PQbFC,
+                       contract({&Pv, &Qv, &bFv, &Cv}, Dim));
+
+  // T*b*c has rank 1, so T*b*c*D stays one factor.
+  auto const TbcD = T * b * c * D;
+  auto const TbcDv = contract({&Tv, &bv, &cv, &Dv}, Dim);
+  auto const PTbcD = P * TbcD;
+  EXPECT_EQ(factor_count(PTbcD), 2u) << Dim;
+  expect_value<Dim, 1>(ev, "P*(T*b*c*D)", PTbcD, contract(Pv, TbcDv, Dim));
+  auto const PQTbcD = (P * Q) * TbcD;
+  EXPECT_EQ(factor_count(PQTbcD), 3u) << Dim;
+  expect_value<Dim, 1>(ev, "(P*Q)*(T*b*c*D)", PQTbcD,
+                       contract({&Pv, &Qv, &TbcDv}, Dim));
+
+  // The vector cases keep their forms: A*(b*C) nested, A*(B*b) flat.
+  EXPECT_EQ(factor_count(P * (b * C)), 2u) << Dim;
+  EXPECT_EQ(factor_count(P * (Q * b)), 3u) << Dim;
+  EXPECT_EQ(P * (Q * b), (P * Q) * b) << Dim;
+}
+
 } // namespace product_scalar_factor_test
 
 // A vector inside a product keeps its contraction, whatever the bracketing.
 TEST(ProductScalarFactor, VectorFactorsKeepTheirContraction) {
   product_scalar_factor_test::check_vector_products<2>();
   product_scalar_factor_test::check_vector_products<3>();
+}
+
+TEST(ProductScalarFactor, PrefixRankRegroups) {
+  product_scalar_factor_test::check_prefix_rank_products<1>();
+  product_scalar_factor_test::check_prefix_rank_products<2>();
+  product_scalar_factor_test::check_prefix_rank_products<3>();
 }
 
 TEST(ProductScalarFactor, RankFourFactorsRegroup) {

@@ -183,9 +183,14 @@ protected:
   expr_holder_t m_rhs;
 };
 
-// Whether P*(Y1*...*Yn) is P*Y1*...*Yn. A contraction re-associates only across
-// a factor of rank >= 2, so every factor but the last needs that rank.
-[[nodiscard]] bool regroups(tensor_mul const &product);
+// The number of leading factors of Y1*...*Yn that stay one factor Q when
+// P*(Y1*...*Yn) becomes P*Q*Yk*...*Yn: X*(Q*Y) = (X*Q)*Y only when Q has rank
+// >= 2, so each prefix Y1*...*Yj with j >= k-1 needs that rank. n: none joins.
+[[nodiscard]] std::size_t nested_prefix(tensor_mul const &product);
+
+// Y1*...*Yk of product = Y1*...*Yn as one expression, Y1 itself for k = 1.
+[[nodiscard]] expression_holder<tensor_expression>
+leading_factors(tensor_mul const &product, std::size_t count);
 
 // A*B with the signs, scalars and tensor-to-scalar factors of A and B moved
 // out, (s*A)*(B*g) = s*((A*B)*g) and (-A)*B = -(A*B), so a product has one
