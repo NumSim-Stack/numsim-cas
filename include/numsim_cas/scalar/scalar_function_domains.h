@@ -15,6 +15,7 @@ using scalar_function_domains = detail::domain_table<
     detail::argument_domain<scalar_abs>, detail::argument_domain<scalar_sign>,
     detail::argument_domain<scalar_sinh>, detail::argument_domain<scalar_cosh>,
     detail::argument_domain<scalar_tanh>, detail::argument_domain<scalar_asinh>,
+    detail::argument_domain<scalar_hypot1>,
     detail::argument_domain<scalar_log, detail::fact_positive>,
     detail::argument_domain<scalar_sqrt, detail::fact_nonnegative>,
     detail::argument_domain<scalar_asin, detail::fact_unit_interval>,
