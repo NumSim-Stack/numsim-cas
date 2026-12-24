@@ -8,7 +8,6 @@
 #include "gtest/gtest.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -87,6 +86,15 @@ inline bool shows_nonfinite(auto const &e) {
   return s.find("inf") != std::string::npos ||
          s.find("nan") != std::string::npos;
 }
+
+// The scalar domain, counting the expressions asked for their numeric value.
+struct counting_scalar_traits : domain_traits<scalar_expression> {
+  static inline std::size_t lookups = 0;
+  static auto try_numeric(expr_holder_t const &e) {
+    ++lookups;
+    return domain_traits<scalar_expression>::try_numeric(e);
+  }
+};
 
 } // namespace nonfinite_test
 
@@ -267,30 +275,33 @@ TEST(NonFiniteNumber, RepeatedInfOrNaNTermsCollapse) {
 }
 
 // A constant joins a sum without number terms without a search of its terms,
-// so building x1 + 1 + x2 + 2 + ... takes linear time: four times the terms
-// take about four times as long, not sixteen.
+// so building x1 + 1 + x2 + 2 + ... takes linear time. Counted, not timed.
 TEST(NonFiniteNumber, ConstantsJoinALongSumInLinearTime) {
   using namespace nonfinite_test;
-  auto const build = [](int n) {
-    std::vector<scalar_holder> xs;
-    for (int i = 0; i < n; ++i)
-      xs.push_back(make_expression<scalar>("x" + std::to_string(i)));
-    auto best = std::chrono::steady_clock::duration::max();
-    for (int run = 0; run < 3; ++run) {
-      auto const start = std::chrono::steady_clock::now();
-      scalar_holder s = xs[0];
-      for (int i = 1; i < n; ++i) {
-        s = std::move(s) + xs[i];
-        s = std::move(s) + c(i);
-      }
-      best = std::min(best, std::chrono::steady_clock::now() - start);
-      EXPECT_EQ(s.get<scalar_add>().size(), std::size_t(n));
-    }
-    return std::chrono::duration<double>(best).count();
-  };
-  auto const small = build(2000);
-  auto const large = build(8000);
-  EXPECT_LT(large, 8 * small) << small << " s, then " << large << " s";
+  constexpr int n = 2000;
+  std::vector<scalar_holder> xs;
+  for (int i = 0; i < n; ++i)
+    xs.push_back(make_expression<scalar>("x" + std::to_string(i)));
+
+  // The operators keep one node and never open the gate to the search.
+  scalar_holder s = xs[0] + xs[1];
+  auto const *node = &s.get<scalar_add>();
+  for (int i = 2; i < n; ++i) {
+    s = std::move(s) + c(i);
+    s = std::move(s) + xs[i];
+    ASSERT_EQ(&s.get<scalar_add>(), node) << "sum copied at term " << i;
+  }
+  EXPECT_FALSE(s.get<scalar_add>().may_hold<scalar_constant>());
+
+  // The fold behind `sum + c` looks at a fixed number of expressions per call,
+  // where a search of the terms would look at about n * n / 2 in total.
+  counting_scalar_traits::lookups = 0;
+  for (int i = 0; i < n; ++i)
+    s = detail::fold_constant_into_add_coeff<counting_scalar_traits>(
+        std::move(s), scalar_number{1});
+  EXPECT_EQ(s.get<scalar_add>().size(), std::size_t(n));
+  EXPECT_GT(counting_scalar_traits::lookups, 0u);
+  EXPECT_LE(counting_scalar_traits::lookups, std::size_t(4 * n));
 }
 
 // Commuted numbers that do not fold give one kept form, in every domain.
