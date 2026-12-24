@@ -41,31 +41,34 @@ same factors gives this one form.
 
 ## Numbers that are not finite
 
-Numbers fold as real numbers. A fold whose result is not finite, or that turns
-exact values into a double, is not done, and the operation stays as written,
-as `1/0` does: `pow(10,400)`, `2^62*4` and `1e300*1e300` are kept. A kept fold
-of exact numbers is the real number it stands for, so `0*pow(10,400)` and
-`pow(10,400)-pow(10,400)` are 0. A constant that is `inf` or `nan`, a kept fold
-with a double in it whose real value is not finite in a double (so
-`1e-300*pow(10,400)`, which is 1e100, is finite), and an exact power that is not
-real, such as `pow(-1,-1/2)`, are kept as built: no fold computes with them,
-an `inf` or `nan` constant has no fact, and `0*e`, `e-e`, `e+(-e)`, `e/e` and
-the merge of like terms do not drop or cancel an operand that holds one, in any
-operand of any domain. Numbers that do not fold are kept in term order, so `2*1e308` and
-`1e308*2` give one form, and the same `inf`, or a second `nan`, adds once to
-a sum. With three or more numbers the form can still depend on the grouping
-(#741). `core/simplifier/simplifier_numbers.h` states the
-folds (`is_finite`, `folded`) and `core/holds_nonfinite.h` the check.
+Numbers fold as real numbers. Exact numbers (integers and rationals) are
+unbounded, so a fold of exact numbers is exact: `2^62*4` is
+`18446744073709551616`, `pow(10,400)` is the integer it stands for, and
+`0*pow(10,400)` and `pow(10,400)-pow(10,400)` are 0. Only an exact power whose
+numerator or denominator would need more than 65536 bits stays a power node,
+such as `pow(3,100000)`. A fold whose result is not finite is not done, and
+the operation stays as written, as `1/0` does: `1e300*1e300` is kept, and so is
+`1e-300*10^400`, whose exact factor is inf as a double. A constant
+that is `inf` or `nan`, a kept fold with a double in it whose real value is not
+finite in a double (so `1e-300*10^400`, which is 1e100, is finite), and an
+exact power that is not real, such as `pow(-1,-1/2)`, are kept as built: no
+fold computes with them, an `inf` or `nan` constant has no fact, and `0*e`,
+`e-e`, `e+(-e)`, `e/e` and the merge of like terms do not drop or cancel an
+operand that holds one, in any operand of any domain. Numbers that do not fold
+are kept in term order, so `2*1e308` and `1e308*2` give one form, and the same
+`inf`, or a second `nan`, adds once to a sum. With three or more numbers the
+form can still depend on the grouping (#741).
+`core/simplifier/simplifier_numbers.h` states the folds (`is_finite`,
+`folded`) and `core/holds_nonfinite.h` the check.
 
-An exact power that no exact number holds is kept as one power node: a double
-never stands in for it. The powers of its base merge into it whatever builds
-them, so `pow(10,81/2)`, `pow(10,1/2)*pow(10,40)`, `pow(pow(10,81),1/2)` and
-`pow(pow(10,1/2),81)` are one form, and so are `pow(10,41)` and
-`pow(10,20)*pow(10,21)`. A number of the product stays the coefficient and is
-not taken into the power, so `10*pow(10,40)` and `pow(10,41)` are two forms
-for now, as are a power and a kept product of numbers (`pow(2,62)*2` and
-`pow(2,63)`) and bases written as different numbers (`pow(4,81/2)` and
-`pow(2,81)`); one canonical base for these is #737.
+A non-integer exact power is one power node with an exponent between 0 and 1,
+and its whole powers are a number in the coefficient. The powers of its base
+merge into it whatever builds them, so `pow(10,81/2)`, `pow(10,1/2)*pow(10,40)`,
+`pow(pow(10,81),1/2)` and `pow(pow(10,1/2),81)` are one form, and an integer
+power is the number it stands for, so `pow(2,62)*2` and `pow(2,63)`, and
+`pow(1/10,41)` and `pow(10,-41)`, are one number each (#737). Bases written as
+different numbers still give two forms when the power is not a number
+(`pow(4,81/2)` and `pow(2,81)`); one canonical base for these is #737.
 
 ## The statements behind it
 

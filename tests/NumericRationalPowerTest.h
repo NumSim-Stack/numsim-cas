@@ -314,16 +314,20 @@ TEST(BaseMultiplicity, CountsWholePowersOfTheBase) {
   EXPECT_FALSE(base_multiplicity::of(scalar_number{4}, scalar_number{-2}));
 }
 
-// 2 + 1/2^62 is no exact number: the factor is not read as one power, and
-// the product does not turn into the double 2.
-TEST(NumericRationalPower, ExponentLeavingTheExactRangeIsNotRejoined) {
+// 2 + 1/2^62 is an exact number past int64: the factor is read as one power,
+// and the product does not turn into the double 2.
+TEST(NumericRationalPower, ExponentPastInt64IsRejoined) {
   using namespace rational_power_test;
   auto const tiny = scalar_number{1, std::int64_t{1} << 62};
   auto const product = num(4) * pow(num(2), make_scalar_constant(tiny));
   ASSERT_TRUE(is_same<scalar_mul>(product));
-  EXPECT_FALSE(detail::rejoined_powers<domain_traits<scalar_expression>>::of(
-                   product.get<scalar_mul>())
-                   .has_value());
+  auto const rejoined =
+      detail::rejoined_powers<domain_traits<scalar_expression>>::of(
+          product.get<scalar_mul>());
+  ASSERT_TRUE(rejoined.has_value());
+  ASSERT_TRUE(is_same<scalar_pow>(*rejoined));
+  EXPECT_EQ(rejoined->get<scalar_pow>().expr_rhs(),
+            make_scalar_constant(scalar_number{2} + tiny));
   auto const root = pow(product, num(1, 2));
   EXPECT_FALSE(domain_traits<scalar_expression>::try_numeric(root).has_value())
       << to_string(root);
@@ -368,34 +372,38 @@ TEST(NumericRationalPower, DoublesKeepTheNumberKindRule) {
   EXPECT_FALSE(is_same<scalar_mul>(pow(make_scalar_constant(2.0), num(5, 2))));
 }
 
+// A whole part past int64 is a number; one past the size bound of exact
+// powers (65536 bits) leaves the power whole.
 TEST(NumericRationalPower, WholePartTooLargeForAnExactNumberIsKept) {
   using namespace rational_power_test;
-  auto const p = pow(num(10), num(81, 2));
+  expect_one_form(pow(num(10), num(81, 2)),
+                  pow(num(10), num(40)) * pow(num(10), num(1, 2)));
+  auto const p = pow(num(2), num(140001, 2));
   ASSERT_TRUE(is_same<scalar_pow>(p));
-  EXPECT_EQ(p.get<scalar_pow>().expr_rhs(), num(81, 2));
+  EXPECT_EQ(p.get<scalar_pow>().expr_rhs(), num(140001, 2));
 }
 
-// A power whose value no exact number holds stays one power node, and the
-// powers of its base merge into it in any order.
+// A power past the size bound stays one power node, and the powers of its
+// base merge into it in any order.
 TEST(NumericRationalPower, PowerPastTheExactRangeHasOneForm) {
   using namespace rational_power_test;
   auto [x] = make_scalar_variable("x");
-  auto const p = pow(num(10), num(81, 2));
+  auto const p = pow(num(2), num(140001, 2));
   ASSERT_TRUE(is_same<scalar_pow>(p));
-  EXPECT_EQ(p.get<scalar_pow>().expr_lhs(), num(10));
-  EXPECT_EQ(p.get<scalar_pow>().expr_rhs(), num(81, 2));
-  auto const root = pow(num(10), num(1, 2));
-  expect_every_order({root, pow(num(10), num(40))}, p);
-  expect_every_order({root, pow(num(10), num(20)), pow(num(10), num(20))}, p);
-  expect_every_order({x, root, pow(num(10), num(40))}, p * x);
-  expect_one_form(pow(pow(num(10), num(81)), num(1, 2)), p);
-  expect_one_form(pow(root, num(81)), p);
-  expect_one_form(pow(p, num(2)), pow(num(10), num(81)));
+  EXPECT_EQ(p.get<scalar_pow>().expr_lhs(), num(2));
+  EXPECT_EQ(p.get<scalar_pow>().expr_rhs(), num(140001, 2));
+  auto const root = pow(num(2), num(1, 2));
+  expect_every_order({root, pow(num(2), num(70000))}, p);
+  expect_every_order({x, root, pow(num(2), num(70000))}, p * x);
+  expect_one_form(pow(pow(num(2), num(140001)), num(1, 2)), p);
+  expect_one_form(pow(root, num(140001)), p);
+  expect_one_form(pow(p, num(2)), pow(num(2), num(140001)));
 
-  auto const q = pow(num(10), num(41));
+  auto const q = pow(num(2), num(140001));
   ASSERT_TRUE(is_same<scalar_pow>(q));
-  expect_every_order({pow(num(10), num(20)), pow(num(10), num(21))}, q);
-  expect_every_order({x, pow(num(10), num(20)), pow(num(10), num(21))}, q * x);
+  expect_every_order({pow(num(2), num(70000)), pow(num(2), num(70001))}, q);
+  expect_every_order({x, pow(num(2), num(70000)), pow(num(2), num(70001))},
+                     q * x);
 }
 
 TEST(NumericRationalPower, ValueIsUnchanged) {

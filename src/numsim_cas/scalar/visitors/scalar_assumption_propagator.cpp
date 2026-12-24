@@ -80,8 +80,8 @@ void scalar_assumption_propagator::operator()(
 void scalar_assumption_propagator::operator()(scalar_constant const &v) {
   m_result = {};
 
-  bool is_int = std::holds_alternative<std::int64_t>(v.value().raw());
-  bool is_rational = std::holds_alternative<rational_t>(v.value().raw());
+  bool is_int = is_integer(v.value());
+  bool is_rational = is_exact(v.value()) && !is_int;
   bool is_complex =
       std::holds_alternative<std::complex<double>>(v.value().raw());
   double val = std::visit(
@@ -91,6 +91,8 @@ void scalar_assumption_propagator::operator()(scalar_constant const &v) {
           return x.real();
         } else if constexpr (std::is_same_v<V, rational_t>) {
           return static_cast<double>(x.num) / static_cast<double>(x.den);
+        } else if constexpr (std::is_same_v<V, big_exact>) {
+          return x.sign(); // only the sign is read
         } else {
           return static_cast<double>(x);
         }
@@ -280,6 +282,8 @@ is_provably_integer(expression_holder<scalar_expression> const &exponent,
   auto value = domain_traits<scalar_expression>::try_numeric(exponent);
   if (!value)
     return false;
+  if (is_integer(*value))
+    return true;
   return std::visit(
       [](auto const &x) {
         using V = std::decay_t<decltype(x)>;
@@ -680,8 +684,8 @@ public:
   void operator()(scalar_constant const &v) override {
     m_result = {};
     auto const &cv = v.value();
-    bool is_int = std::holds_alternative<std::int64_t>(cv.raw());
-    bool is_rational = std::holds_alternative<rational_t>(cv.raw());
+    bool is_int = is_integer(cv);
+    bool is_rational = is_exact(cv) && !is_int;
     bool is_complex = std::holds_alternative<std::complex<double>>(cv.raw());
     double val = std::visit(
         [](auto const &x) -> double {
@@ -690,6 +694,8 @@ public:
             return x.real();
           else if constexpr (std::is_same_v<V, rational_t>)
             return static_cast<double>(x.num) / static_cast<double>(x.den);
+          else if constexpr (std::is_same_v<V, big_exact>)
+            return x.sign(); // only the sign is read
           else
             return static_cast<double>(x);
         },

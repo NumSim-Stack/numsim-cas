@@ -34,7 +34,7 @@ bool power_defined(scalar_pow const &p) {
   if (!a)
     return false;
   bool const nonneg = !numeric_less(*a, scalar_number{0});
-  if (detail::pow_integer_exponent(*a))
+  if (detail::is_integer_exponent_number(*a))
     return nonneg || traits::nonzero(b);
   return nonneg && traits::nonnegative(b);
 }

@@ -44,6 +44,8 @@ bool is_within_unit_interval(expression_holder<scalar_expression> const &e) {
         } else if constexpr (std::is_same_v<V, rational_t>) {
           return std::abs(static_cast<double>(x.num) /
                           static_cast<double>(x.den));
+        } else if constexpr (std::is_same_v<V, big_exact>) {
+          return std::abs(x.to_double());
         } else {
           return std::abs(static_cast<double>(x));
         }
@@ -125,6 +127,8 @@ void scalar_limit_visitor::operator()(scalar_constant const &v) {
           return x.real();
         } else if constexpr (std::is_same_v<V, rational_t>) {
           return static_cast<double>(x.num) / static_cast<double>(x.den);
+        } else if constexpr (std::is_same_v<V, big_exact>) {
+          return x.sign(); // only the sign is read
         } else {
           return static_cast<double>(x);
         }

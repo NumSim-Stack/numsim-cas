@@ -91,6 +91,8 @@ double as_double(scalar_number const &v) {
         using T = std::decay_t<decltype(x)>;
         if constexpr (std::is_same_v<T, rational_t>)
           return static_cast<double>(x.num) / static_cast<double>(x.den);
+        else if constexpr (std::is_same_v<T, big_exact>)
+          return x.to_double();
         else if constexpr (std::is_same_v<T, std::complex<double>>)
           return x.real();
         else
@@ -192,6 +194,11 @@ private:
     using traits = domain_traits<Expr>;
     if (auto const v = traits::try_numeric(e)) {
       found = found || !is_finite(*v);
+      if (auto const *big = std::get_if<big_exact>(&v->raw())) {
+        std::int64_t exponent = 0;
+        double const m = big->frexp(exponent);
+        return number_value{wide::normal(m, exponent), false};
+      }
       return number_value{wide::of(as_double(*v)), !is_exact(*v)};
     }
     if (auto const *n = as<typename traits::negative_type>(e)) {

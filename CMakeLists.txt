@@ -74,6 +74,36 @@ if(_tmech_inc)
 endif()
 
 # -----------------------------
+# Dependencies: Boost.Multiprecision (header-only, private)
+# -----------------------------
+# Exact numbers past int64 are cpp_int/cpp_rational. Only the library's .cpp
+# files include it, so it is linked BUILD-only and the installed package needs
+# no Boost. An installed Boost (1.79 or newer) is used when found; otherwise
+# the pinned standalone repository (BOOST_MP_STANDALONE, no other Boost part).
+find_package(Boost 1.79 CONFIG QUIET)
+if(TARGET Boost::headers AND Boost_INCLUDE_DIRS
+   AND EXISTS "${Boost_INCLUDE_DIRS}/boost/multiprecision/cpp_int.hpp")
+  set(NUMSIM_CAS_MULTIPRECISION_TARGET Boost::headers)
+  message(STATUS "NumSim_CAS: Boost.Multiprecision (installed Boost ${Boost_VERSION})")
+else()
+  FetchContent_Declare(
+    boost_multiprecision
+    GIT_REPOSITORY https://github.com/boostorg/multiprecision.git
+    GIT_TAG        boost-1.93.0
+    GIT_SHALLOW    TRUE
+    SYSTEM
+  )
+  # Its tests are added when BUILD_TESTING is on; keep that out of our build
+  # without touching a parent project's cache entry.
+  block(SCOPE_FOR VARIABLES)
+    set(BUILD_TESTING OFF)
+    FetchContent_MakeAvailable(boost_multiprecision)
+  endblock()
+  set(NUMSIM_CAS_MULTIPRECISION_TARGET Boost::multiprecision)
+  message(STATUS "NumSim_CAS: Boost.Multiprecision (fetched boost-1.93.0, standalone)")
+endif()
+
+# -----------------------------
 # Collect headers and sources
 # -----------------------------
 file(GLOB_RECURSE NUMSIM_CAS_HEADERS CONFIGURE_DEPENDS
@@ -132,6 +162,9 @@ target_link_libraries(${PROJECT_NAME}
     # interface. Link it BUILD-only; the installed package re-attaches the
     # consumer's find_dependency(tmech) target in NumSim_CASConfig.cmake.in.
     $<BUILD_INTERFACE:tmech::tmech>
+  PRIVATE
+    # Header-only and absent from every installed header: nothing to export.
+    $<BUILD_INTERFACE:${NUMSIM_CAS_MULTIPRECISION_TARGET}>
 )
 
 set_target_properties(${PROJECT_NAME} PROPERTIES

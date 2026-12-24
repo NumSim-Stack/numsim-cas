@@ -79,6 +79,8 @@ public:
           } else if constexpr (std::is_same_v<V, rational_t>) {
             return static_cast<ValueType>(v.num) /
                    static_cast<ValueType>(v.den);
+          } else if constexpr (std::is_same_v<V, big_exact>) {
+            return static_cast<ValueType>(v.to_double());
           } else {
             return static_cast<ValueType>(v);
           }

@@ -15,8 +15,8 @@
 namespace numsim::cas::detail {
 
 // Numbers fold as reals: an inf or NaN constant is kept as built, and a fold
-// to inf or NaN, or one that turns exact values into a double, is not done;
-// the operation stays as written, as 1/0 does (docs/definedness.md).
+// to inf or NaN is not done; the operation stays as written, as 1/0 does
+// (docs/definedness.md). Exact numbers are unbounded, so their folds are exact.
 [[nodiscard]] inline bool is_finite(scalar_number const &v) {
   return std::visit(
       [](auto const &x) {
@@ -36,8 +36,6 @@ template <typename... Operands>
 [[nodiscard]] std::optional<scalar_number> folded(scalar_number const &result,
                                                   Operands const &...operands) {
   if (!is_finite(result) || !(is_finite(operands) && ...))
-    return std::nullopt;
-  if ((is_exact(operands) && ...) && !is_exact(result))
     return std::nullopt;
   return result;
 }

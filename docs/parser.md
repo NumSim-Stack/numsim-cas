@@ -275,7 +275,7 @@ which itself inherits from `cas_error`. Each carries `position()`,
 
 | Subclass | When fired | Extra fields |
 |----------|-----------|--------------|
-| `lexical_error` | malformed literal: `[0, …]` (1-based index), bracket-list overflow, integer or decimal literal out of range | — |
+| `lexical_error` | malformed literal: `[0, …]` (1-based index), bracket-list overflow, decimal literal out of range | — |
 | `syntax_error` | unexpected token, missing `)` / `}` / `]`, premature EOF, zero rank/dim in tensor decl, duplicate `rank=` / `dim=` keyword, PEGTL `must<>` failure | — |
 | `unknown_function_error` | identifier in call position not in the registry | `name()` |
 | `arity_error` | function called with wrong number of arguments | `function()`, `expected_arity()` (smallest), `expected_arities()` (all registered), `actual_arity()` |

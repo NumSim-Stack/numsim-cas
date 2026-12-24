@@ -6,8 +6,10 @@
 #include <complex>
 #include <cstdint>
 #include <iosfwd>
+#include <memory>
 #include <numeric>
 #include <optional>
+#include <string_view>
 #include <type_traits>
 #include <variant>
 
@@ -24,10 +26,42 @@ inline void hash_combine(hash_t &seed, rational_t const &value) {
   hash_combine(seed, value.den);
 }
 
+namespace detail {
+struct big_rational;
+} // namespace detail
+
+/// An exact rational whose numerator or denominator does not fit int64. The
+/// value is immutable and shared between copies; its type stays out of the
+/// headers.
+class big_exact {
+public:
+  explicit big_exact(std::shared_ptr<detail::big_rational const> value) noexcept
+      : m_value(std::move(value)) {}
+
+  [[nodiscard]] detail::big_rational const &value() const noexcept {
+    return *m_value;
+  }
+  /// The nearest double; +-inf past the double range.
+  [[nodiscard]] double to_double() const;
+  /// m with |m| in [0.5, 1) and exponent e such that the value is m * 2^e.
+  [[nodiscard]] double frexp(std::int64_t &exponent) const;
+  [[nodiscard]] bool is_integer() const;
+  [[nodiscard]] int sign() const;
+
+private:
+  std::shared_ptr<detail::big_rational const> m_value;
+};
+
+/// Portable: the same value hashes the same on every target.
+void hash_combine(hash_t &seed, big_exact const &value);
+
+/// A real or complex number. Exact numbers (integers and rationals) are
+/// unbounded: an int64 or rational_t while they fit, a big_exact past that,
+/// so every value has one representation.
 class scalar_number {
 public:
-  using variant_t =
-      std::variant<std::int64_t, double, std::complex<double>, rational_t>;
+  using variant_t = std::variant<std::int64_t, double, std::complex<double>,
+                                 rational_t, big_exact>;
 
   scalar_number() : v_(double{0}) {}
   scalar_number(std::int64_t v) : v_(v) {}
@@ -40,7 +74,20 @@ public:
 
   template <class T>
   requires(std::is_integral_v<T> && !std::is_same_v<T, bool>)
-  scalar_number(T v) : v_(static_cast<std::int64_t>(v)) {}
+  scalar_number(T v) : v_(std::int64_t{0}) {
+    if constexpr (std::is_unsigned_v<T> && sizeof(T) >= sizeof(std::int64_t)) {
+      if (v > static_cast<std::uint64_t>(INT64_MAX)) {
+        *this = from_unsigned(static_cast<std::uint64_t>(v));
+        return;
+      }
+    }
+    v_ = static_cast<std::int64_t>(v);
+  }
+
+  /// The exact integer written in decimal digits, with an optional leading
+  /// '-'; nothing if the text is not such a number.
+  static std::optional<scalar_number>
+  from_decimal_integer(std::string_view digits);
 
   template <class T>
   requires(std::is_floating_point_v<T>)
@@ -63,13 +110,11 @@ public:
 
   /// Numeric strict-less for comparison-operator folding.
   ///
-  /// Compares values numerically after cross-rank promotion, so
-  /// `int(3) < double(3.0)` is `false`. `operator<` shares these semantics;
-  /// this name states the intent at call sites that fold comparisons.
-  ///
-  /// Cross-representation comparison promotes to the wider type, so a
-  /// rational and a double are compared as doubles. Values beyond 2^53 can
-  /// therefore compare equal after rounding while their exact values differ.
+  /// Compares the exact values, so `int(3) < double(3.0)` is `false` and a
+  /// double is never rounded onto an exact number: 1/3 and double(1/3)
+  /// differ, as do 2^62 + 1 and double(2^62). `operator==` compares the same
+  /// way; `operator<` shares these semantics and orders NaN last; this name
+  /// states the intent at call sites that fold comparisons.
   ///
   /// **Known limitations** (locked in by tests in ScalarComparisonTest.h):
   ///
@@ -99,12 +144,18 @@ public:
                                           scalar_number const &exp);
 
 private:
-  explicit scalar_number(variant_t vv) : v_(vv) {
+  explicit scalar_number(variant_t vv) : v_(std::move(vv)) {
     if (auto *r = std::get_if<rational_t>(&v_)) {
       if (r->den == 1)
         v_ = r->num;
     }
   }
+  static scalar_number from_unsigned(std::uint64_t v);
+  friend std::optional<scalar_number>
+  exact_numerator(scalar_number const &value);
+  friend std::optional<scalar_number>
+  exact_denominator(scalar_number const &value);
+  friend std::optional<scalar_number> exact_floor(scalar_number const &value);
 
   variant_t v_;
 };
@@ -126,8 +177,22 @@ std::ostream &write_number(std::ostream &os, scalar_number const &value,
 /// different constants even at equal value.
 [[nodiscard]] inline bool is_exact(scalar_number const &value) noexcept {
   return std::holds_alternative<std::int64_t>(value.raw()) ||
-         std::holds_alternative<rational_t>(value.raw());
+         std::holds_alternative<rational_t>(value.raw()) ||
+         std::holds_alternative<big_exact>(value.raw());
 }
+
+/// True for an exact integer of any size.
+[[nodiscard]] bool is_integer(scalar_number const &value) noexcept;
+
+/// The reduced numerator and the denominator (> 0) of an exact number;
+/// nothing for a double or a complex number.
+[[nodiscard]] std::optional<scalar_number>
+exact_numerator(scalar_number const &value);
+[[nodiscard]] std::optional<scalar_number>
+exact_denominator(scalar_number const &value);
+/// The largest integer not above an exact number.
+[[nodiscard]] std::optional<scalar_number>
+exact_floor(scalar_number const &value);
 
 // Consistent with scalar_constant ==: exact numbers hash by value, doubles by
 // bit pattern with +-0 together, and an integral double apart from the integer.

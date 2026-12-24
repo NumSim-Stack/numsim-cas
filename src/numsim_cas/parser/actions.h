@@ -261,8 +261,8 @@ template <typename Rule> struct action : pegtl::nothing<Rule> {};
 
 // ─── Operand actions ──────────────────────────────────────────────
 
-// number_literal: parse the matched range with std::from_chars (locale-
-// independent) and push a scalar_constant.
+// number_literal: parse the matched range locale-independently (std::from_chars
+// for a decimal) and push a scalar_constant.
 template <> struct action<grammar::number_literal> {
   template <typename Input>
   static void apply(Input const &in, parser_state &state) {
@@ -282,17 +282,13 @@ template <> struct action<grammar::number_literal> {
       }
       state.values.emplace_back(make_scalar_constant(value));
     } else {
-      std::int64_t value = 0;
-      auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), value);
-      if (ec == std::errc::result_out_of_range) {
-        throw lexical_error("integer literal exceeds representable range",
-                            in.position().byte, state.source);
-      }
-      if (ec != std::errc{} || ptr != sv.data() + sv.size()) {
+      // Exact numbers are unbounded, so every integer literal is read.
+      auto const value = scalar_number::from_decimal_integer(sv);
+      if (!value) {
         throw lexical_error("malformed integer literal", in.position().byte,
                             state.source);
       }
-      state.values.emplace_back(make_scalar_constant(value));
+      state.values.emplace_back(make_scalar_constant(*value));
     }
   }
 };

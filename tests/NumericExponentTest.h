@@ -235,8 +235,7 @@ TEST(NumericPrinting, WholeDoublesFromTwoPow53AreShortestRoundTrip) {
   EXPECT_EQ(printed(scalar_number{0x1p63}), "9223372036854775808.0");
   EXPECT_EQ(printed(scalar_number{0x1p64}), "18446744073709551616.0");
   EXPECT_EQ(printed(scalar_number{DBL_MAX}), "1.7976931348623157e+308");
-  EXPECT_EQ(to_string(make_scalar_constant(LLONG_MIN)),
-            "-9223372036854775808.0");
+  EXPECT_EQ(to_string(make_scalar_constant(LLONG_MIN)), "-9223372036854775808");
   // below 2^53 the same shortest form holds, with every digit
   EXPECT_EQ(printed(scalar_number{0x1p53 - 1}), "9007199254740991.0");
 }
@@ -260,7 +259,7 @@ TEST(NumericExponentLimits, MostNegativeIntegersNegateWithoutOverflow) {
   EXPECT_TRUE(
       constant_value(make_scalar_constant(std::numeric_limits<int>::min())) ==
       scalar_number{std::int64_t{std::numeric_limits<int>::min()}});
-  // -2^63 fits a long long but its magnitude does not; it is the exact double.
+  // -2^63 fits a long long and its magnitude is exact too.
   EXPECT_TRUE(constant_value(make_scalar_constant(
                   std::numeric_limits<long long>::min())) ==
               scalar_number{-9223372036854775808.0});

@@ -69,6 +69,7 @@
 #include "TensorTransposeFormTest.h"
 #include "TermOrderTest.h"
 #include "UmbrellaHeaderTest.h"
+#include "UnboundedExactNumberTest.h"
 #include "UndefinedPolicyTest.h"
 #include "ValueHashTest.h"
 #include "gtest/gtest.h"

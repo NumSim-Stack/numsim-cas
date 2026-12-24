@@ -65,6 +65,8 @@ public:
             return x.real();
           else if constexpr (std::is_same_v<V, rational_t>)
             return static_cast<double>(x.num) / static_cast<double>(x.den);
+          else if constexpr (std::is_same_v<V, big_exact>)
+            return x.to_double();
           else
             return static_cast<double>(x);
         },
