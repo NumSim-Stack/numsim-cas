@@ -387,7 +387,9 @@ struct form_budgets {
 // Measured counts on the fixed seed.
 std::array<form_budgets, 3> form_table() {
   return {{{.domain = sorts::scalar,
-            .grouping = {.number_kind = 28,
+            // one #663 set was hidden by the negated sum -(1-2/y), which
+            // dropped an added 0.0; the flat -1+2/y turns -1 into -1.0
+            .grouping = {.number_kind = 29,
                          .negated_sum = 0,
                          .kept_zero = 7,
                          .sign_factors = 0},
