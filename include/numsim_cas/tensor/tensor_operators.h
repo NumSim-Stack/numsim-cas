@@ -7,7 +7,10 @@
 #include <numsim_cas/core/promote_expr.h>
 #include <numsim_cas/core/simplifier/function_rules.h>
 
+#include <numsim_cas/functions.h>
 #include <numsim_cas/scalar/scalar_assume.h>
+#include <numsim_cas/scalar/scalar_domain_traits.h>
+#include <numsim_cas/scalar/scalar_functions.h>
 #include <numsim_cas/scalar/scalar_globals.h>
 #include <numsim_cas/tensor/identity_tensor.h>
 #include <numsim_cas/tensor/operators/scalar/tensor_scalar_mul.h>
@@ -20,6 +23,7 @@
 #include <numsim_cas/tensor/simplifier/tensor_with_scalar_simplifier_mul.h>
 #include <numsim_cas/tensor/simplifier/tensor_with_tensor_to_scalar_simplifier_mul.h>
 #include <numsim_cas/tensor/tensor_assume.h>
+#include <numsim_cas/tensor/tensor_domain_traits.h>
 #include <numsim_cas/tensor/tensor_negative.h>
 #include <numsim_cas/tensor/tensor_shape_validation.h>
 #include <numsim_cas/tensor/tensor_zero.h>
@@ -80,12 +84,16 @@ unsigned_transpose_parity(expression_holder<tensor_expression> const &a,
     return transpose_parity(m->expr_lhs(), n->expr_lhs());
   }
   if (auto const *n = as<tensor_pow>(x)) {
-    // pow(-B, n) has no sign of its own for a symbolic n
+    // pow(-B, k) is pow(B, k) for an even k and -pow(B, k) for an odd one;
+    // it has no sign of its own for a symbolic k
     auto const *m = as<tensor_pow>(a);
     if (!m || !(m->expr_rhs() == n->expr_rhs()))
       return std::nullopt;
     auto const p = transpose_parity(m->expr_lhs(), n->expr_lhs());
-    return p == std::optional<bool>{false} ? p : std::nullopt;
+    if (p != std::optional<bool>{true})
+      return p;
+    auto const k = try_int_constant(n->expr_rhs());
+    return k ? std::optional<bool>{*k % 2 != 0} : std::nullopt;
   }
   if (auto const *n = as<tensor_add>(x)) {
     auto const *m = as<tensor_add>(a);
@@ -158,16 +166,13 @@ is_trans_of(expression_holder<tensor_expression> const &a,
   return transpose_parity(a, inner_target) == std::optional<bool>{false};
 }
 
-// Annotates a sum of trans(A) and A with `space`. Symmetric and skew spaces
-// are closed under negation, so a sum stored as -(S) gets the tag on S too:
-// sym(-(S)) moves the sign out and then reads the tag of S.
+// Annotates a sum of trans(A) and A with `space`; a sum is stored flat, so
+// the tag sits on the sum itself.
 inline void annotate_linear_space(expression_holder<tensor_expression> &result,
                                   tensor_space const &space) {
   if (!result.is_valid())
     return;
   result.data()->set_space(space);
-  if (is_same<tensor_negative>(result))
-    result.template get<tensor_negative>().expr().data()->set_space(space);
 }
 
 // trans(X)*X or X*trans(X) for a rank-2 X.
@@ -491,13 +496,15 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
   const bool t_psd = t_pd || rhs.get().tensor_algebra_assumptions().contains(
                                  positive_semidefinite{});
   // (-c)*T -> -(c*T): a negative coefficient moves out as in scalar products,
-  // so c(-1)*A is -A and c(-3)*A is -(3*A).
-  if (is_same<scalar_negative>(lhs)) {
-    auto result =
-        -(lhs.template get<scalar_negative>().expr() * std::forward<R>(rhs));
+  // so c(-1)*A is -A and c(-3)*A is -(3*A); a sum on either side gives its
+  // sign as a product's factor does.
+  if (auto const c = unsigned_operand<domain_traits<scalar_expression>>(lhs)) {
+    auto result = -(*c * std::forward<R>(rhs));
     propagate_pd_psd_scalar_mul(sp, snn, t_pd, t_psd, result);
     return result;
   }
+  if (auto const t = flipped_sum<domain_traits<tensor_expression>>(rhs))
+    return -(std::forward<L>(lhs) * *t);
 
   auto &_rhs{rhs.template get<tensor_visitable_t>()};
   tensor_with_scalar_detail::simplifier::mul_base visitor(std::forward<L>(lhs),
@@ -544,6 +551,9 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
           tensor_with_tensor_to_scalar_detail::simplifier::scalar_factor_out(
               lhs, rhs))
     return std::move(*product);
+  // a sum gives its sign as a product's factor does: (B-A)*g is -((A-B)*g)
+  if (auto const t = flipped_sum<domain_traits<tensor_expression>>(lhs))
+    return -(*t * std::forward<R>(rhs));
 
   // `_lhs` references the object owned by `lhs`'s shared_ptr; we then
   // forward `lhs` into the visitor's constructor, which moves the
