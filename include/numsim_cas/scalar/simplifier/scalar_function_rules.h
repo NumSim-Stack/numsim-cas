@@ -39,6 +39,10 @@ using sign_of_positive =
 using sign_of_negative =
     detail::sign_of_signed<detail::fact_negative, -1>::rule<traits>;
 
+// f(-x) = ±f(x) by the parity the function table gives Fn: sinh, cosh and
+// tanh, whose factories have no rule list.
+template <typename Fn> std::optional<holder> try_parity(holder const &e);
+
 // f(0) = value for a function with that value at a zero of any kind; the
 // result has the argument's number kind (a double 0 gives a double).
 std::optional<holder> try_value_at_zero(holder const &e, int value);

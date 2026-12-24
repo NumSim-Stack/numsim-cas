@@ -461,10 +461,8 @@ template <scalar_expr_holder E> [[nodiscard]] auto sinh(E const &e) {
   using holder = expression_holder<scalar_expression>;
   if (auto r = scalar_rules::try_value_at_zero(e, 0))
     return holder{*r};
-  // sinh(-x) = -sinh(x), also for a sum whose sign is taken out
-  if (auto const arg =
-          detail::unsigned_operand<domain_traits<scalar_expression>>(e))
-    return holder{-sinh(*arg)};
+  if (auto r = scalar_rules::try_parity<detail::fn_sinh>(e))
+    return holder{*r};
   return holder{make_expression<scalar_sinh>(e)};
 }
 
@@ -473,10 +471,8 @@ template <scalar_expr_holder E> [[nodiscard]] auto cosh(E const &e) {
   using holder = expression_holder<scalar_expression>;
   if (auto r = scalar_rules::try_value_at_zero(e, 1))
     return holder{*r};
-  // cosh(-x) = cosh(x), also for a sum whose sign is taken out
-  if (auto const arg =
-          detail::unsigned_operand<domain_traits<scalar_expression>>(e))
-    return holder{cosh(*arg)};
+  if (auto r = scalar_rules::try_parity<detail::fn_cosh>(e))
+    return holder{*r};
   return holder{make_expression<scalar_cosh>(e)};
 }
 
@@ -485,10 +481,8 @@ template <scalar_expr_holder E> [[nodiscard]] auto tanh(E const &e) {
   using holder = expression_holder<scalar_expression>;
   if (auto r = scalar_rules::try_value_at_zero(e, 0))
     return holder{*r};
-  // tanh(-x) = -tanh(x), also for a sum whose sign is taken out
-  if (auto const arg =
-          detail::unsigned_operand<domain_traits<scalar_expression>>(e))
-    return holder{-tanh(*arg)};
+  if (auto r = scalar_rules::try_parity<detail::fn_tanh>(e))
+    return holder{*r};
   return holder{make_expression<scalar_tanh>(e)};
 }
 

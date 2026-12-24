@@ -2114,6 +2114,23 @@ TEST(TensorAlgebraAssumption, OppositeChiralitiesAreRejected) {
   EXPECT_FALSE(is_proper_rotation(R));
 }
 
+// No skew tensor has determinant -1: it is singular in 3D, det >= 0 in 2D.
+TEST(TensorAlgebraAssumption, SkewImproperRotationIsRejectedInEitherOrder) {
+  for (std::size_t dim : {std::size_t{2}, std::size_t{3}}) {
+    auto [W, Q] = make_tensor_variable(std::tuple{"W", dim, std::size_t{2}},
+                                       std::tuple{"Q", dim, std::size_t{2}});
+    W.assumption(Skew{});
+    EXPECT_THROW(assume_improper_rotation(W), invalid_assumption_error);
+    EXPECT_FALSE(is_improper_rotation(W));
+    assume_improper_rotation(Q);
+    EXPECT_THROW(Q.assumption(Skew{}), invalid_assumption_error);
+    EXPECT_FALSE(is_skew(Q));
+    EXPECT_THROW(Q.data()->set_space({Skew{}, AnyTraceTag{}}),
+                 invalid_assumption_error);
+    EXPECT_FALSE(is_skew(Q));
+  }
+}
+
 TEST(TensorAlgebraOperatorPropagation, DerivedSignsSurviveRejectedRefinements) {
   auto [A, B] =
       make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},

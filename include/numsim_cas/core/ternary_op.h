@@ -103,6 +103,7 @@ protected:
     base::m_hash_value =
         update_hash<ternary_op<ThisBase, BaseCond, BaseThen, BaseElse>>()(
             *this);
+    this->hash_fields(base::m_hash_value);
   }
 
   [[nodiscard]] hash_t compute_value_hash() const override {
