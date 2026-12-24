@@ -105,6 +105,10 @@ the tensor-to-scalar `exp` and `log`.
 A new widening rewrite adds a rule with its facts; a new kind of precondition
 adds a fact type and one traits query.
 
+## Derivatives
+
+A derivative is the derivative of the function's real extension, so its domain can be wider than the function's: `log'(x) = 1/x` is the derivative of `log|x|` and is finite for `x < 0`, and `atanh'(x) = -1/(x^2-1)` is the derivative of `(1/2)*log|(1+x)/(1-x)|` and is finite for `|x| > 1`. Where the extension is not real, as for `acosh` below `-1`, the derivative is `NaN`. Evaluate the function itself to see whether a point is in its domain.
+
 ## Not covered yet
 
 - A symbolic exponent counts as nonnegative when powers of one base merge:
