@@ -8,6 +8,7 @@
 #include <numsim_cas/core/simplifier/simplifier_numbers.h>
 
 #include <numsim_cas/scalar/scalar_globals.h>
+#include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/scalar/scalar_std.h>
 #include <numsim_cas/tensor/operators/tensor/tensor_add.h>
 #include <numsim_cas/tensor/tensor_zero.h>
@@ -97,6 +98,13 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<tensor_to_scalar_expression>>
 inline expression_holder<tensor_to_scalar_expression>
 tag_invoke(mul_fn, [[maybe_unused]] L &&lhs, [[maybe_unused]] R &&rhs) {
+  using traits = domain_traits<tensor_to_scalar_expression>;
+  using scalar_traits = domain_traits<scalar_expression>;
+  // Two numbers multiply as scalars, so a kept product has the scalar form.
+  if (auto const a = traits::try_numeric(lhs), b = traits::try_numeric(rhs);
+      a && b)
+    return traits::from_scalar(scalar_traits::make_constant(*a) *
+                               scalar_traits::make_constant(*b));
   if (auto folded =
           fold_numbers_mul<domain_traits<tensor_to_scalar_expression>>(lhs,
                                                                        rhs))

@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <ranges>
-#include <span>
 #include <vector>
 
 namespace numsim::cas::detail {
@@ -63,47 +62,28 @@ inline void insert_signed(typename Traits::add_type &add,
                     });
 }
 
-// The numbers of add, its coefficient and its terms, and delta, joined in
-// term order into the coefficient; a number that does not join stays a term
-// of its own, so the form does not depend on the order they came in.
+// The numbers of add, its coefficient and its terms, and delta, joined
+// (join_sum) into the coefficient; numbers that do not join stay terms of
+// their own, so the form does not depend on the order they came in.
 template <typename Traits>
-void join_numbers(typename Traits::add_type &add, scalar_number const &delta) {
+void join_numbers(typename Traits::add_type &add, counted_numbers numbers) {
   using holder = typename Traits::expr_holder_t;
-  std::vector<holder> numbers{Traits::make_constant(delta)};
+  std::vector<holder> found;
   if (add.coeff().is_valid())
-    numbers.push_back(add.coeff());
+    numbers.emplace_back(*Traits::try_numeric(add.coeff()), 1);
   for (auto const &t : add.symbol_map() | std::views::values)
-    if (Traits::try_numeric(t))
-      numbers.push_back(t);
+    if (auto const v = Traits::try_numeric(t)) {
+      numbers.emplace_back(*v, 1);
+      found.push_back(t);
+    }
   add.set_coeff({});
-  for (auto const &n : numbers | std::views::drop(1))
-    if (add.symbol_map().find(n) != add.symbol_map().end())
-      add.erase_term(n);
-  std::sort(numbers.begin(), numbers.end());
-  scalar_number sum{0};
-  std::vector<holder> kept;
-  for (auto const &n : numbers) {
-    auto const v = *Traits::try_numeric(n);
-    // The same inf or a second NaN adds nothing to the value of the sum.
-    auto const repeats = [&v](holder const &k) {
-      return same_nonfinite(*Traits::try_numeric(k), v);
-    };
-    if (auto const s = folded(sum + v, sum, v))
-      sum = *s;
-    else if (auto const k = std::ranges::find_if(kept, repeats);
-             k == kept.end())
-      kept.push_back(n);
-    else if (kept_instead(*Traits::try_numeric(*k), v))
-      *k = n;
-  }
-  // Without a sum the first kept number is the coefficient, as in x + inf.
-  std::span<holder const> rest{kept};
-  if (sum != scalar_number{0}) {
-    add.set_coeff(Traits::make_constant(sum));
-  } else if (!kept.empty()) {
-    add.set_coeff(kept.front());
-    rest = rest.subspan(1);
-  }
+  for (auto const &n : found)
+    add.erase_term(n);
+  auto const kept = join_sum(std::move(numbers));
+  if (kept.empty())
+    return;
+  auto [coeff, rest] = kept_terms<Traits>(kept);
+  add.set_coeff(std::move(coeff));
   for (auto const &n : rest) {
     auto const shares_hash = [&n](holder const &t) {
       return t.get().hash_value() == n.get().hash_value();
@@ -114,6 +94,66 @@ void join_numbers(typename Traits::add_type &add, scalar_number const &delta) {
     else
       insert_signed<Traits>(add, n);
   }
+}
+
+template <typename Traits>
+void join_numbers(typename Traits::add_type &add, scalar_number const &delta) {
+  join_numbers<Traits>(add, counted_numbers{{delta, 1}});
+}
+
+// Whether add may hold a number as a term, checked without a search: a term
+// above zero is a constant, and a term below zero follows the coefficient,
+// the least of the kept numbers (kept_terms), so twice it does not fold.
+template <typename Traits>
+bool may_hold_number(typename Traits::add_type const &add) {
+  if (add.template may_hold<typename Traits::constant_type>())
+    return true;
+  auto const c = Traits::try_numeric(add.coeff());
+  return c && add.template may_hold<typename Traits::negative_type>() &&
+         !folded(*c + *c, *c, *c);
+}
+
+// Whether add holds a number as a term.
+template <typename Traits>
+bool holds_number_term(typename Traits::add_type const &add) {
+  return may_hold_number<Traits>(add) &&
+         std::ranges::any_of(
+             add.symbol_map() | std::views::values,
+             [](auto const &t) { return Traits::try_numeric(t).has_value(); });
+}
+
+// Whether the numbers of two sums do not join as their coefficients do: a
+// number is kept as a term, or the coefficients do not fold.
+template <typename Traits>
+bool keeps_numbers(typename Traits::add_type const &a,
+                   typename Traits::add_type const &b) {
+  if (holds_number_term<Traits>(a) || holds_number_term<Traits>(b))
+    return true;
+  auto const x = Traits::try_numeric(a.coeff());
+  auto const y = Traits::try_numeric(b.coeff());
+  return x && y && !folded(*x + *y, *x, *y);
+}
+
+// A copy of add without its numbers, which go to numbers.
+template <typename Traits>
+typename Traits::expr_holder_t
+numbers_apart(typename Traits::add_type const &add, counted_numbers &numbers) {
+  using add_type = typename Traits::add_type;
+  auto e = make_expression<add_type>(add);
+  auto &copy = e.template get<add_type>();
+  if (auto const c = Traits::try_numeric(copy.coeff())) {
+    numbers.emplace_back(*c, 1);
+    copy.set_coeff({});
+  }
+  std::vector<typename Traits::expr_holder_t> found;
+  for (auto const &t : copy.symbol_map() | std::views::values)
+    if (auto const v = Traits::try_numeric(t)) {
+      numbers.emplace_back(*v, 1);
+      found.push_back(t);
+    }
+  for (auto const &t : found)
+    copy.erase_term(t);
+  return e;
 }
 
 // Fold a numeric delta into the coefficient of `expr` (an add node).
@@ -134,13 +174,8 @@ fold_constant_into_add_coeff(
   }
   auto const coeff = get_coefficient<Traits>(add, 0);
   auto const value = folded(coeff + delta, coeff, delta);
-  auto const numeric = [](auto const &t) {
-    return Traits::try_numeric(t).has_value();
-  };
-  // Only a sum that ever held a constant term is searched for one.
-  if (!value ||
-      (add.template may_hold<typename Traits::constant_type>() &&
-       std::ranges::any_of(add.symbol_map() | std::views::values, numeric))) {
+  // Only a sum that may hold a number term is searched for one.
+  if (!value || holds_number_term<Traits>(add)) {
     join_numbers<Traits>(add, delta);
     return finalize_add<Traits>(std::move(expr));
   }

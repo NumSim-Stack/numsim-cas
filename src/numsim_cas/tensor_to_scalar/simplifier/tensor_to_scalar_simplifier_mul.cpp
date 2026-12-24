@@ -348,43 +348,49 @@ private:
   }
 };
 
-// A wrapped scalar factor w(c*s) or w(-s) gives c or -1 to the coefficient.
-using wrapped_number =
-    detail::wrapped_number<t2s_traits, scalar_traits,
-                           detail::product_number<scalar_traits>>;
-
-// A product of wrapped scalars alone is one wrapped scalar, c*w(s)*w(t) =
-// w(c*s*t), the form a product of scalars has when it enters the domain.
-struct scalar_product {
-  static std::optional<holder_t> apply(scalar_number const &c,
-                                       tensor_to_scalar_mul const &mul) {
-    // A zero coefficient stays on the product: 0*w(s) would fold to 0 and
-    // drop s, which may be undefined.
-    if (c == scalar_number{0})
-      return std::nullopt;
-    if (!std::ranges::all_of(
-            mul.symbol_map() | std::views::values, [](holder_t const &f) {
-              return is_same<tensor_to_scalar_scalar_wrapper>(f);
-            }))
-      return std::nullopt;
-    auto s = scalar_traits::make_constant(c);
-    for (auto const &f : mul.symbol_map() | std::views::values)
-      s = s * f.template get<tensor_to_scalar_scalar_wrapper>().expr();
-    return t2s_traits::from_scalar(std::move(s));
+// A product with a zero coefficient keeps the factors that hold inf, NaN or
+// a power that is not real next to an exact 0, as the scalar product does;
+// with scalars alone left it is their product.
+static holder_t zero_product(tensor_to_scalar_mul const &mul) {
+  auto s = scalar_traits::make_constant(scalar_number{0});
+  if (auto const c = t2s_traits::try_numeric(mul.coeff()))
+    s = s * scalar_traits::make_constant(*c);
+  auto product{make_expression<tensor_to_scalar_mul>()};
+  auto &terms{product.template get<tensor_to_scalar_mul>()};
+  for (auto const &f : mul.symbol_map() | std::views::values) {
+    if (!detail::holds_nonfinite(f))
+      continue;
+    if (is_same<tensor_to_scalar_scalar_wrapper>(f))
+      s = s * f.get<tensor_to_scalar_scalar_wrapper>().expr();
+    else
+      terms.push_back(f);
   }
-};
+  if (terms.size() == 0)
+    return t2s_traits::from_scalar(std::move(s));
+  if (!scalar_traits::try_numeric(s))
+    terms.push_back(t2s_traits::from_scalar(
+        detail::product_number<scalar_traits>::split(s).second));
+  return detail::signed_product<t2s_traits>(scalar_number{0},
+                                            terms.symbol_map());
+}
 
-// The one form of a product: the numbers of its wrapped scalars join the
-// coefficient, and the sign of the coefficient goes outside.
+// The one form of a product: its coefficient and wrapped scalars multiply as
+// one scalar, in the scalar form whatever their grouping; its number is the
+// coefficient, the rest the one wrapped factor, and the sign goes outside.
+// Without other factors the product is that scalar, as a product of scalars
+// entering the domain is.
 static holder_t product_normal_form(holder_t result) {
   auto const *mul = detail::as<tensor_to_scalar_mul>(result);
   if (!mul ||
       (mul->coeff().is_valid() && !t2s_traits::try_numeric(mul->coeff())))
     return result;
-  auto c = get_coefficient<t2s_traits>(*mul, scalar_number{1});
-  if (!wrapped_number::any(*mul)) {
-    if (auto s = scalar_product::apply(c, *mul))
-      return std::move(*s);
+  auto const c = get_coefficient<t2s_traits>(*mul, scalar_number{1});
+  auto const wrapped = [](holder_t const &f) {
+    return is_same<tensor_to_scalar_scalar_wrapper>(f);
+  };
+  if (std::ranges::none_of(mul->symbol_map() | std::views::values, wrapped)) {
+    if (c == scalar_number{0} && detail::holds_nonfinite(result))
+      return zero_product(*mul);
     if (!numeric_less(c, scalar_number{0}))
       return result;
     return detail::signed_product<t2s_traits>(c, mul->symbol_map());
@@ -392,19 +398,81 @@ static holder_t product_normal_form(holder_t result) {
   auto product{make_expression<tensor_to_scalar_mul>(*mul)};
   auto &terms{product.template get<tensor_to_scalar_mul>()};
   terms.set_coeff({});
-  c = wrapped_number::collect(terms, c, [](auto &m, holder_t const &rest) {
-    push_or_combine(m, rest);
-  });
+  auto number = scalar_traits::make_constant(c);
+  expression_holder<scalar_expression> rest;
+  for (auto const &f : get_all<tensor_to_scalar_scalar_wrapper>(*mul)) {
+    auto [n, r] = detail::product_number<scalar_traits>::split(
+        f.get<tensor_to_scalar_scalar_wrapper>().expr());
+    number = number * scalar_traits::make_constant(n);
+    if (!scalar_traits::try_numeric(r))
+      rest = rest.is_valid() ? rest * r : r;
+    else
+      number = number * r;
+    terms.erase_term(f);
+  }
+  // Numbers that fold to zero (an underflow) keep the factors, as a zero
+  // coefficient does, unless one of them holds inf or NaN (zero_product).
+  auto const z = scalar_traits::try_numeric(number);
+  if (z && *z == scalar_number{0} && (terms.size() != 0 || rest.is_valid()) &&
+      !(rest.is_valid() && detail::holds_nonfinite(rest)) &&
+      std::ranges::none_of(
+          terms.symbol_map() | std::views::values,
+          [](auto const &f) { return detail::holds_nonfinite(f); })) {
+    if (rest.is_valid())
+      terms.push_back(t2s_traits::from_scalar(std::move(rest)));
+    return detail::signed_product<t2s_traits>(*z, terms.symbol_map());
+  }
+  auto s = rest.is_valid() ? number * rest : number;
   if (terms.size() == 0)
-    return t2s_traits::make_constant(c);
-  if (auto s = scalar_product::apply(c, terms))
-    return std::move(*s);
-  return detail::signed_product<t2s_traits>(c, terms.symbol_map());
+    return t2s_traits::from_scalar(std::move(s));
+  auto k = scalar_traits::try_numeric(s);
+  if (!k) {
+    auto [n, rest] = detail::product_number<scalar_traits>::split(s);
+    k = n;
+    terms.push_back(t2s_traits::from_scalar(std::move(rest)));
+  }
+  if (*k == scalar_number{0})
+    return zero_product(terms);
+  return detail::signed_product<t2s_traits>(*k, terms.symbol_map());
 }
 
 holder_t multiply(holder_t lhs, holder_t rhs) {
-  if (auto r = negated_operand::apply(lhs, rhs))
+  // A zero next to an operand that holds inf, NaN or a power that is not
+  // real: what is kept does not depend on the operand's sign or grouping.
+  auto const zero = [](holder_t const &e) {
+    auto const v = t2s_traits::try_numeric(e);
+    return v && *v == scalar_number{0};
+  };
+  if (zero(lhs) != zero(rhs)) {
+    auto other = zero(lhs) ? rhs : lhs;
+    while (auto const *n = detail::as<tensor_to_scalar_negative>(other))
+      other = holder_t{n->expr()};
+    auto product{is_same<tensor_to_scalar_mul>(other)
+                     ? make_expression<tensor_to_scalar_mul>(
+                           other.get<tensor_to_scalar_mul>())
+                     : make_expression<tensor_to_scalar_mul>()};
+    auto &terms{product.template get<tensor_to_scalar_mul>()};
+    if (!is_same<tensor_to_scalar_mul>(other))
+      terms.push_back(other);
+    return zero_product(terms);
+  }
+  // A kept zero product has no sign: a negated operand loses it.
+  auto const zero_scale = [](holder_t const &e) {
+    auto const *w = detail::as<tensor_to_scalar_scalar_wrapper>(e);
+    auto const *s = w ? detail::as<scalar_mul>(w->expr()) : nullptr;
+    auto const *m = detail::as<tensor_to_scalar_mul>(e);
+    auto const c = s   ? scalar_traits::try_numeric(s->coeff())
+                   : m ? t2s_traits::try_numeric(m->coeff())
+                       : std::nullopt;
+    return c && *c == scalar_number{0};
+  };
+  if (zero_scale(lhs) || zero_scale(rhs)) {
+    for (auto *e : {&lhs, &rhs})
+      while (auto const *n = detail::as<tensor_to_scalar_negative>(*e))
+        *e = holder_t{n->expr()};
+  } else if (auto r = negated_operand::apply(lhs, rhs)) {
     return std::move(*r);
+  }
   auto &_lhs{lhs.template get<tensor_to_scalar_visitable_t>()};
   mul_base visitor(std::move(lhs), std::move(rhs));
   return product_normal_form(_lhs.accept(visitor));

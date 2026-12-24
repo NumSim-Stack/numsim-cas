@@ -327,14 +327,31 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<tensor_expression>>
 inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
                                                        R &&rhs) {
-  if (is_same<tensor_zero>(rhs) ||
-      (is_same<scalar_zero>(lhs) ||
-       (is_same<scalar_constant>(lhs) &&
-        lhs.template get<scalar_constant>().value() == 0))) {
-    if (detail::holds_nonfinite(lhs) || detail::holds_nonfinite(rhs))
-      return make_expression<tensor_scalar_mul>(std::forward<L>(lhs),
-                                                std::forward<R>(rhs));
-    return make_expression<tensor_zero>(rhs.get().dim(), rhs.get().rank());
+  // A zero product is kept as s*0 for s, the scalar times an exact 0, that
+  // holds inf, NaN or a power that is not real, as in the scalar product;
+  // a scaled or negated tensor first takes the scalar in.
+  auto const zero = [](expression_holder<scalar_expression> const &s) {
+    auto const v = domain_traits<scalar_expression>::try_numeric(
+        is_same<scalar_mul>(s) ? s.template get<scalar_mul>().coeff() : s);
+    return v && *v == scalar_number{0};
+  };
+  if (zero(lhs) && is_same<tensor_negative>(rhs))
+    return lhs * rhs.template get<tensor_negative>().expr();
+  if (is_same<tensor_scalar_mul>(rhs) &&
+      zero(rhs.template get<tensor_scalar_mul>().expr_lhs())) {
+    auto const &z = rhs.template get<tensor_scalar_mul>();
+    return (z.expr_lhs() * lhs) * z.expr_rhs();
+  }
+  if ((is_same<tensor_zero>(rhs) || zero(lhs)) &&
+      !is_same<tensor_scalar_mul>(rhs)) {
+    auto s = get_scalar_zero() * lhs;
+    auto t =
+        detail::holds_nonfinite(rhs)
+            ? rhs
+            : make_expression<tensor_zero>(rhs.get().dim(), rhs.get().rank());
+    if (!detail::holds_nonfinite(s) && !detail::holds_nonfinite(t))
+      return make_expression<tensor_zero>(rhs.get().dim(), rhs.get().rank());
+    return make_expression<tensor_scalar_mul>(std::move(s), std::move(t));
   }
   if (is_same<scalar_one>(lhs) ||
       (is_same<scalar_constant>(lhs) &&

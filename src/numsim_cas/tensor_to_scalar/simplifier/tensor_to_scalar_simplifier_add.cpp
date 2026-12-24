@@ -10,6 +10,9 @@
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_scalar_wrapper.h>
 
+#include <tuple>
+#include <vector>
+
 namespace numsim::cas {
 namespace tensor_to_scalar_detail {
 namespace simplifier {
@@ -187,83 +190,52 @@ using holder_t = add_base::expr_holder_t;
 using t2s_traits = domain_traits<tensor_to_scalar_expression>;
 using scalar_traits = domain_traits<scalar_expression>;
 
-// A wrapped scalar sum w(c+s) gives c to the coefficient of the sum.
-using wrapped_number =
-    detail::wrapped_number<t2s_traits, scalar_traits,
-                           detail::sum_number<scalar_traits>>;
-
 static void insert_term(tensor_to_scalar_add &sum, holder_t const &term) {
   detail::insert_signed<t2s_traits>(sum, term);
 }
 
-// The wrapped scalars of a sum are one wrapped scalar, w(s) + w(t) = w(s+t),
-// as a sum of scalars entering the domain is; a symbolic coefficient is a
-// term like any other.
-struct wrapped_terms {
-  static bool holds(tensor_to_scalar_add const &sum) {
-    if (sum.coeff().is_valid() && !t2s_traits::try_numeric(sum.coeff()))
-      return true;
-    return std::ranges::count_if(sum.symbol_map() | std::views::values,
-                                 is_wrapped) > 1;
-  }
+// A number or a wrapped scalar: the scalar part of a sum.
+static bool scalar_term(holder_t const &t) {
+  return is_same<tensor_to_scalar_scalar_wrapper>(t) ||
+         t2s_traits::try_numeric(t).has_value();
+}
 
-  static void apply(tensor_to_scalar_add &sum) {
-    if (sum.coeff().is_valid() && !t2s_traits::try_numeric(sum.coeff())) {
-      auto const coeff = sum.coeff();
-      sum.set_coeff({});
-      insert_term(sum, coeff);
-    }
-    expression_holder<scalar_expression> s;
-    for (auto const &w : get_all<tensor_to_scalar_scalar_wrapper>(sum)) {
-      if (!is_wrapped(w))
-        continue;
-      auto const &e = w.get<tensor_to_scalar_scalar_wrapper>().expr();
-      s = s.is_valid() ? s + e : e;
-      sum.erase_term(w);
-    }
-    if (s.is_valid())
-      insert_term(sum, t2s_traits::from_scalar(std::move(s)));
-  }
-
-private:
-  static bool is_wrapped(holder_t const &f) {
-    return is_same<tensor_to_scalar_scalar_wrapper>(f) &&
-           !t2s_traits::try_numeric(f);
-  }
-};
-
-// A sum left with wrapped scalars alone is one wrapped scalar, c + w(s) =
-// w(c+s), the form a sum of scalars has when it enters the domain.
-struct scalar_sum {
-  static bool holds(tensor_to_scalar_add const &sum) {
-    return std::ranges::all_of(
-        sum.symbol_map() | std::views::values, [](holder_t const &f) {
-          return is_same<tensor_to_scalar_scalar_wrapper>(f);
-        });
-  }
-
-  static std::optional<holder_t> apply(scalar_number const &c,
-                                       tensor_to_scalar_add const &sum) {
-    if (!holds(sum))
-      return std::nullopt;
-    auto s = scalar_traits::make_constant(c);
-    for (auto const &f : sum.symbol_map() | std::views::values)
-      s = s + f.template get<tensor_to_scalar_scalar_wrapper>().expr();
-    return t2s_traits::from_scalar(std::move(s));
-  }
-};
-
+// The one form of a sum: its numbers and wrapped scalars add as one scalar,
+// in the scalar form whatever their grouping; its number is the coefficient
+// and the rest the one wrapped term. Without other terms the sum is that
+// scalar, as a sum of scalars entering the domain is.
 static holder_t sum_form(tensor_to_scalar_add const &sum) {
   auto expr{make_expression<tensor_to_scalar_add>(sum)};
   auto &terms{expr.template get<tensor_to_scalar_add>()};
-  wrapped_terms::apply(terms);
-  auto c = get_coefficient<t2s_traits>(terms, scalar_number{0});
+  if (terms.coeff().is_valid() && !t2s_traits::try_numeric(terms.coeff())) {
+    auto const coeff = terms.coeff();
+    terms.set_coeff({});
+    insert_term(terms, coeff);
+  }
+  auto s = scalar_traits::make_constant(
+      get_coefficient<t2s_traits>(terms, scalar_number{0}));
   terms.set_coeff({});
-  c = wrapped_number::collect(terms, c, insert_term);
-  if (auto s = scalar_sum::apply(c, terms))
-    return std::move(*s);
-  if (c != scalar_number{0})
-    terms.set_coeff(t2s_traits::make_constant(c));
+  std::vector<holder_t> found;
+  for (auto const &t : terms.symbol_map() | std::views::values)
+    if (scalar_term(t))
+      found.push_back(t);
+  for (auto const &t : found) {
+    auto const v = t2s_traits::try_numeric(t);
+    s = s + (v ? scalar_traits::make_constant(*v)
+               : t.get<tensor_to_scalar_scalar_wrapper>().expr());
+    terms.erase_term(t);
+  }
+  if (terms.size() == 0)
+    return t2s_traits::from_scalar(std::move(s));
+  auto c = scalar_traits::try_numeric(s);
+  if (!c) {
+    c = scalar_number{0};
+    if (detail::sum_number<scalar_traits>::holds(s))
+      std::tie(*c, s) = detail::sum_number<scalar_traits>::split(s);
+    insert_term(terms, t2s_traits::from_scalar(std::move(s)));
+  }
+  if (*c != scalar_number{0})
+    terms.set_coeff(t2s_traits::make_constant(*c));
   return detail::finalize_add<t2s_traits>(std::move(expr));
 }
 
@@ -274,13 +246,22 @@ holder_t sum_normal_form(holder_t result) {
     return &inner.get() == &n->expr().get() ? result : -inner;
   }
   auto const *sum = detail::as<tensor_to_scalar_add>(result);
-  if (!sum || !(wrapped_terms::holds(*sum) || wrapped_number::any(*sum) ||
-                scalar_sum::holds(*sum)))
+  if (!sum ||
+      !((sum->coeff().is_valid() && !t2s_traits::try_numeric(sum->coeff())) ||
+        std::ranges::any_of(sum->symbol_map() | std::views::values,
+                            scalar_term)))
     return result;
   return sum_form(*sum);
 }
 
 holder_t add(holder_t lhs, holder_t rhs) {
+  using scalar = domain_traits<scalar_expression>;
+  // Two numbers add as scalars, so a kept result has the scalar form.
+  if (auto const a = t2s_traits::try_numeric(lhs),
+      b = t2s_traits::try_numeric(rhs);
+      a && b)
+    return t2s_traits::from_scalar(scalar::make_constant(*a) +
+                                   scalar::make_constant(*b));
   if (auto folded = detail::fold_numbers_add<t2s_traits>(lhs, rhs))
     return std::move(*folded);
   auto &_lhs{lhs.template get<tensor_to_scalar_visitable_t>()};

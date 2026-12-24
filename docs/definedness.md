@@ -51,11 +51,19 @@ with a double in it whose real value is not finite in a double (so
 real, such as `pow(-1,-1/2)`, are kept as built: no fold computes with them,
 an `inf` or `nan` constant has no fact, and `0*e`, `e-e`, `e+(-e)`, `e/e` and
 the merge of like terms do not drop or cancel an operand that holds one, in any
-operand of any domain. Numbers that do not fold are kept in term order, so `2*1e308` and
-`1e308*2` give one form, and the same `inf`, or a second `nan`, adds once to
-a sum. With three or more numbers the form can still depend on the grouping
-(#741). `core/simplifier/simplifier_numbers.h` states the
-folds (`is_finite`, `folded`) and `core/holds_nonfinite.h` the check.
+operand of any domain. Numbers that do not fold have one form whatever their
+order and grouping, in a sum or a product of any domain: all the numbers of
+the node join again (`join_sum`, `join_product`), two of them at a time in
+order until no two fold, with the sign of a product outside and a number that
+occurs n times in a product as `pow(v,n)`. So `(2*2)*(-1e308)` and
+`2*(2*(-1e308))` are both `-(4*1e308)`, and the same `inf`, or a second `nan`,
+adds once to a sum. The form is one for the numbers a node holds; two
+groupings whose folds leave different numbers, such as `(2*1e300)*(3*1e300)`
+and `(2*3)*(1e300*1e300)`, still give two forms. A zero product kept for an
+operand that holds `inf`, `nan` or a power that is not real keeps only such
+operands next to an exact 0, so `0.0*pow(-0.5,1/2)*x` is
+`0*pow(-0.5,1/2)`. `core/simplifier/simplifier_numbers.h` states the folds
+(`is_finite`, `folded`) and `core/holds_nonfinite.h` the check.
 
 An exact power that no exact number holds is kept as one power node: a double
 never stands in for it. The powers of its base merge into it whatever builds

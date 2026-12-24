@@ -439,11 +439,25 @@ public:
 
   // merge two add expressions; zero-filter + collapse since childwise
   // combines may fully cancel ((3+x)+(1-x) -> 4), round-7 review
+  // Numbers that do not join stay apart and join again with all the numbers
+  // of both sums, so the kept form does not depend on the grouping.
   expr_holder_t dispatch(typename Traits::add_type const &rhs) {
-    auto expr{make_expression<typename Traits::add_type>()};
-    auto &add{expr.template get<typename Traits::add_type>()};
-    merge_add(lhs, rhs, add,
-              [](expr_holder_t const &e) { return is_zero_number<Traits>(e); });
+    using add_type = typename Traits::add_type;
+    auto const is_zero = [](expr_holder_t const &e) {
+      return is_zero_number<Traits>(e);
+    };
+    auto expr{make_expression<add_type>()};
+    auto &add{expr.template get<add_type>()};
+    if (!keeps_numbers<Traits>(lhs, rhs)) {
+      merge_add(lhs, rhs, add, is_zero);
+      return finalize_add<Traits>(std::move(expr));
+    }
+    counted_numbers numbers;
+    auto const l = numbers_apart<Traits>(lhs, numbers);
+    auto const r = numbers_apart<Traits>(rhs, numbers);
+    merge_add(l.template get<add_type>(), r.template get<add_type>(), add,
+              is_zero);
+    join_numbers<Traits>(add, std::move(numbers));
     return finalize_add<Traits>(std::move(expr));
   }
 

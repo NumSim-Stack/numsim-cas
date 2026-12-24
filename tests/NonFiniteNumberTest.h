@@ -13,9 +13,14 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <map>
 #include <memory>
+#include <random>
+#include <stdexcept>
 #include <string>
 #include <tuple>
+#include <type_traits>
+#include <variant>
 #include <vector>
 
 namespace numsim::cas {
@@ -124,7 +129,8 @@ TEST(NonFiniteNumber, ExactValuesAreNotLostToADouble) {
   auto const small = pow(c(10), c(-400)) * x;
   EXPECT_TRUE(contains_expression(small, x)) << str(small);
   EXPECT_FALSE(is_same<scalar_zero>(small));
-  std::int64_t const big = std::int64_t{1} << 62;
+  // 3*2^61: its sums and products leave the 64-bit range in both signs.
+  std::int64_t const big = std::int64_t{3} << 61;
   auto const difference = c(rational_t{1, big}) - c(rational_t{1, big + 1});
   EXPECT_FALSE(is_number(difference)) << str(difference);
 
@@ -309,6 +315,164 @@ TEST(NonFiniteNumber, KeptFormsDoNotDependOnOperandOrder) {
   EXPECT_EQ((two * t) * big, (big * t) * two);
   EXPECT_EQ((two * big) * A, (big * two) * A);
   EXPECT_EQ(two * (big * A), big * (two * A));
+}
+
+namespace nonfinite_test {
+
+// Sums and products of a few numbers that do not all fold, with at most one
+// symbol, built in every order and every bracketing.
+struct grouping_sweep {
+  using operand = std::variant<scalar_holder, t2s_holder, tensor_holder>;
+
+  static operand apply(char op, operand const &a, operand const &b) {
+    return std::visit(
+        [op](auto const &l, auto const &r) -> operand {
+          using L = std::decay_t<decltype(l)>;
+          using R = std::decay_t<decltype(r)>;
+          constexpr int tensors = std::is_same_v<L, tensor_holder> +
+                                  std::is_same_v<R, tensor_holder>;
+          if constexpr (tensors == 0) {
+            if (op == '+')
+              return l + r;
+          }
+          if constexpr (tensors < 2)
+            if (op == '*')
+              return l * r;
+          throw std::logic_error("no such operation of these operands");
+        },
+        a, b);
+  }
+
+  // Every bracketing of ops in their order.
+  static std::vector<operand> bracketings(std::vector<operand> const &ops,
+                                          char op) {
+    if (ops.size() == 1)
+      return ops;
+    std::vector<operand> out;
+    for (std::size_t k = 1; k < ops.size(); ++k) {
+      auto const left = bracketings({ops.begin(), ops.begin() + long(k)}, op);
+      auto const right = bracketings({ops.begin() + long(k), ops.end()}, op);
+      for (auto const &l : left)
+        for (auto const &r : right)
+          out.push_back(apply(op, l, r));
+    }
+    return out;
+  }
+
+  // NaN is not == to itself, so a form is its print and its hash.
+  static std::string form(operand const &e) {
+    return std::visit(
+        [](auto e) {
+          return str(e) + " #" + std::to_string(e.get().hash_value());
+        },
+        e);
+  }
+
+  // The forms of one set of operands over every order and bracketing.
+  static std::vector<std::string> forms(std::vector<operand> ops, char op,
+                                        auto const &wrap) {
+    std::vector<std::size_t> order(ops.size());
+    for (std::size_t i = 0; i < order.size(); ++i)
+      order[i] = i;
+    std::vector<std::string> out;
+    do {
+      std::vector<operand> ordered;
+      for (auto const i : order)
+        ordered.push_back(ops[i]);
+      std::vector<operand> built;
+      try {
+        built = bracketings(ordered, op);
+      } catch (std::exception const &ex) {
+        built.clear();
+        out.push_back(std::string{"throws "} + ex.what());
+      }
+      for (auto const &e : built)
+        if (auto const f = form(wrap(e));
+            std::ranges::find(out, f) == out.end())
+          out.push_back(f);
+    } while (std::ranges::next_permutation(order).found);
+    return out;
+  }
+
+  // sets of n operands drawn from pool, plus the symbol if it is valid; the
+  // draw takes the raw output of the engine, so it is one on every platform.
+  int differing = 0, sets = 0;
+  std::map<std::string, int> by_family;
+  std::vector<std::string> first;
+
+  void run(std::string const &what, char op,
+           std::vector<scalar_holder> const &pool, operand const &symbol,
+           int count, auto const &wrap) {
+    std::mt19937 draw(741);
+    for (int s = 0; s < count; ++s) {
+      std::vector<operand> ops;
+      for (int i = 0; i < 3; ++i)
+        ops.push_back(pool[draw() % pool.size()]);
+      if (std::visit([](auto const &e) { return e.is_valid(); }, symbol))
+        ops.push_back(symbol);
+      auto const f = forms(ops, op, wrap);
+      ++sets;
+      if (f.size() > 1) {
+        ++differing;
+        ++by_family[what];
+        if (first.size() < 6) {
+          std::string set;
+          for (auto const &o : ops)
+            set += std::visit([](auto e) { return str(e); }, o) + ", ";
+          first.push_back(what + " of " + set + f[0] + " | " + f[1]);
+        }
+      }
+    }
+  }
+};
+
+} // namespace nonfinite_test
+
+// Kept numbers have one form whatever the order and bracketing they come in,
+// in a sum and in a product of each domain. The pools leave out sets whose
+// partial folds differ in value (rounding, or two large numbers that each
+// fold with a third but not with each other): their forms differ by value.
+TEST(NonFiniteNumber, KeptFormsDoNotDependOnGrouping) {
+  using namespace nonfinite_test;
+  using operand = grouping_sweep::operand;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  // 3*2^61: its sums and products leave the 64-bit range in both signs.
+  std::int64_t const big = std::int64_t{3} << 61;
+  std::vector<scalar_holder> const products{
+      c(inf),   c(-inf), c(nan), c(1e308), c(-1e308),
+      c(1e300), c(2),    c(-2),  c(-1),    c(big)};
+  std::vector<scalar_holder> const sums{c(inf), c(-inf), c(nan), c(1e308),
+                                        c(big), c(-big), c(2),   c(-2),
+                                        c(3),   c(-1)};
+  // A zero next to a power that is not real is kept, and so is its product.
+  auto const root = pow(c(-0.5), c(rational_t{1, 2}));
+  std::vector<scalar_holder> const zeros{c(0),  c(0.0), root,    c(2),
+                                         c(-2), c(inf), c(1e308)};
+  auto const same = [](operand const &e) { return e; };
+  auto const of_sign = [](operand const &e) -> operand {
+    return sign(std::get<scalar_holder>(e));
+  };
+  grouping_sweep g;
+  for (auto const &[what, pool, op] :
+       {std::tuple{"product", products, '*'}, std::tuple{"sum", sums, '+'},
+        std::tuple{"zero product", zeros, '*'}}) {
+    g.run(std::string{"scalar "} + what, op, pool, scalar_holder{}, 40, same);
+    g.run(std::string{"scalar "} + what + " with x", op, pool, x, 40, same);
+    g.run(std::string{"t2s "} + what, op, pool, trace(A), 40, same);
+    if (op == '*')
+      g.run(std::string{"tensor "} + what, op, pool, A, 40, same);
+  }
+  g.run("sign of a zero product", '*', zeros, x, 40, of_sign);
+  EXPECT_EQ(g.differing, 0) << "of " << g.sets << " sets, first:\n"
+                            << [&] {
+                                 std::string s;
+                                 for (auto const &[w, n] : g.by_family)
+                                   s += w + ": " + std::to_string(n) + "\n";
+                                 for (auto const &f : g.first)
+                                   s += f + "\n";
+                                 return s;
+                               }();
 }
 
 } // namespace numsim::cas

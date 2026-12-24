@@ -159,6 +159,12 @@ expression_holder<tensor_to_scalar_expression>
 subtract(expression_holder<tensor_to_scalar_expression> lhs,
          expression_holder<tensor_to_scalar_expression> rhs) {
   using traits = domain_traits<tensor_to_scalar_expression>;
+  using scalar = domain_traits<scalar_expression>;
+  // Two numbers subtract as scalars, so a kept result has the scalar form.
+  if (auto const a = traits::try_numeric(lhs), b = traits::try_numeric(rhs);
+      a && b)
+    return traits::from_scalar(scalar::make_constant(*a) -
+                               scalar::make_constant(*b));
   if (auto folded = detail::fold_numbers_sub<traits>(lhs, rhs))
     return std::move(*folded);
   auto &_lhs{lhs.template get<tensor_to_scalar_visitable_t>()};

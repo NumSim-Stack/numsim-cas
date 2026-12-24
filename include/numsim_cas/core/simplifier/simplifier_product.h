@@ -293,15 +293,30 @@ public:
     normalize_signs();
     if (m_factors.empty())
       return Traits::make_constant(m_number);
-    if (m_number == scalar_number{0} &&
-        std::ranges::none_of(m_factors | std::views::values,
-                             [](auto const &f) { return holds_nonfinite(f); }))
+    if (m_number == scalar_number{0} && !keep_zero_product())
       return Traits::zero();
     return signed_product<Traits>(m_number, std::move(m_factors));
   }
 
 private:
   using group = power_group<Traits>;
+
+  // A zero product is kept for its factors that hold inf, NaN or a power
+  // that is not real; next to a factor that is not a number the zero acts as
+  // an exact 0 and the other factors go, as 0*x is 0.
+  bool keep_zero_product() {
+    auto const kept = [](auto const &kv) { return holds_nonfinite(kv.second); };
+    if (std::ranges::none_of(m_factors, kept))
+      return false;
+    if (std::ranges::all_of(m_factors, [](auto const &kv) {
+          return Traits::try_numeric(kv.second) ||
+                 repeated_number<Traits>(kv.second);
+        }))
+      return true;
+    m_number = scalar_number{0};
+    std::erase_if(m_factors, [&kept](auto const &kv) { return !kept(kv); });
+    return true;
+  }
   using factor_map = std::remove_cvref_t<
       decltype(std::declval<mul_type const &>().symbol_map())>;
 
@@ -311,7 +326,7 @@ private:
     if (mul.coeff().is_valid())
       absorb(mul.coeff());
     auto const numeric = [](auto const &f) {
-      return Traits::try_numeric(f).has_value();
+      return Traits::try_numeric(f) || repeated_number<Traits>(f);
     };
     if (m_factors.empty() &&
         std::ranges::none_of(mul.symbol_map() | std::views::values, numeric)) {
@@ -322,18 +337,18 @@ private:
       absorb(f);
   }
 
-  // Numbers fold as they come; once one does not fold, all of them fold
-  // again in term order when the product is rebuilt, so the kept form does
-  // not depend on the order of the operands.
-  void absorb_number(scalar_number const &v) {
+  // Numbers fold as they come; once one does not fold, all of them join
+  // again when the product is rebuilt (join_product), so the kept form does
+  // not depend on the order or grouping of the operands.
+  void absorb_number(scalar_number const &v, std::uint64_t count = 1) {
     if (m_settling) {
       keep_number(v);
       return;
     }
-    m_numbers.push_back(v);
+    m_numbers.emplace_back(v, count);
     if (m_refused)
       return;
-    if (auto const n = folded(m_number * v, m_number, v))
+    if (auto const n = folded(m_number * v, m_number, v); n && count == 1)
       m_number = *n;
     else
       m_refused = true;
@@ -342,15 +357,15 @@ private:
   void settle_numbers() {
     if (!m_refused)
       return;
-    auto numbers = std::exchange(m_numbers, {});
-    std::sort(numbers.begin(), numbers.end(), [](auto const &a, auto const &b) {
-      return Traits::make_constant(a) < Traits::make_constant(b);
-    });
-    m_number = scalar_number{1};
+    kept_factors<Traits> const kept{join_product(std::exchange(m_numbers, {}))};
+    m_number = kept.coefficient;
     m_refused = false;
     m_settling = true;
-    for (auto const &v : numbers)
-      keep_number(v);
+    for (auto const &f : kept.factors)
+      if (!m_factors.contains(f))
+        m_factors.emplace(f, f);
+      else
+        merge_same_base(f);
     m_settling = false;
   }
 
@@ -373,14 +388,10 @@ private:
   }
 
   void absorb_factor(expr_holder_t const &f) {
-    if (auto const v = numeric_power(f)) {
-      if (auto const n = folded(m_number * *v, m_number, *v); n && !m_refused) {
-        m_number = *n;
-        if (!m_settling)
-          m_numbers.push_back(*v);
-        return;
-      }
-    }
+    if (auto const v = numeric_power(f))
+      return absorb_number(*v);
+    if (auto const r = repeated_number<Traits>(f); r && !m_settling)
+      return absorb_number(r->first, r->second);
     if (auto merged = merge_exp(f))
       absorb(*merged);
     else
@@ -538,7 +549,7 @@ private:
   }
 
   scalar_number m_number{1};
-  std::vector<scalar_number> m_numbers;
+  counted_numbers m_numbers;
   bool m_refused = false;
   bool m_settling = false;
   factor_map m_factors;

@@ -5,12 +5,15 @@
 #include <numsim_cas/core/holds_nonfinite.h>
 #include <numsim_cas/core/scalar_number.h>
 
+#include <algorithm>
 #include <cmath>
 #include <complex>
+#include <cstdint>
 #include <optional>
 #include <type_traits>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace numsim::cas::detail {
 
@@ -42,23 +45,33 @@ template <typename... Operands>
   return result;
 }
 
+// Whether a number acts as the identity or annihilator n at the merge step:
+// next to a non-number a 0 or 1 of any kind does; next to a number it can fold
+// into only an exact one does, so numbers keep their kind (a double stays a
+// double).
+inline bool acts_as(std::optional<scalar_number> const &v, int n,
+                    bool next_to_number) {
+  return v && *v == scalar_number{n} && (is_exact(*v) || !next_to_number);
+}
+
+[[nodiscard]] inline bool is_nan(scalar_number const &v) {
+  return std::visit(
+      [](auto const &x) {
+        using T = std::decay_t<decltype(x)>;
+        if constexpr (std::is_same_v<T, double>)
+          return std::isnan(x);
+        else if constexpr (std::is_same_v<T, std::complex<double>>)
+          return std::isnan(x.real()) || std::isnan(x.imag());
+        else
+          return false;
+      },
+      v.raw());
+}
+
 // Whether a and b are the same inf, or both NaN: a + b is then a.
 [[nodiscard]] inline bool same_nonfinite(scalar_number const &a,
                                          scalar_number const &b) {
-  auto const nan = [](scalar_number const &v) {
-    return std::visit(
-        [](auto const &x) {
-          using T = std::decay_t<decltype(x)>;
-          if constexpr (std::is_same_v<T, double>)
-            return std::isnan(x);
-          else if constexpr (std::is_same_v<T, std::complex<double>>)
-            return std::isnan(x.real()) || std::isnan(x.imag());
-          else
-            return false;
-        },
-        v.raw());
-  };
-  return !is_finite(a) && !is_finite(b) && (nan(a) ? nan(b) : a == b);
+  return !is_finite(a) && !is_finite(b) && (is_nan(a) ? is_nan(b) : a == b);
 }
 
 // Whether b and not a is kept of two that are the same_nonfinite: of nan and
@@ -70,26 +83,227 @@ template <typename... Operands>
   return x && y && std::signbit(*x) && !std::signbit(*y);
 }
 
-// a op b kept as written: the n-ary node of op with the number a and the
-// term b. Two numbers go in term order, so b op a gives the same node, and
-// a sum of the same inf or of two NaN is the first of them.
+// The order kept numbers are stored in: by value, an exact number before a
+// double of the same value, NaN last and a NaN without a sign first of them.
+[[nodiscard]] inline bool number_before(scalar_number const &a,
+                                        scalar_number const &b) {
+  if (is_nan(a) || is_nan(b))
+    return is_nan(a) != is_nan(b) ? is_nan(b) : kept_instead(b, a);
+  if (numeric_less(a, b) || numeric_less(b, a))
+    return numeric_less(a, b);
+  return is_exact(a) && !is_exact(b);
+}
+
+// Numbers, each with how often it occurs.
+using counted_numbers = std::vector<std::pair<scalar_number, std::uint64_t>>;
+
+// Sorted, each number once with its count.
+inline void merge_counts(counted_numbers &v) {
+  std::ranges::sort(v, number_before, &counted_numbers::value_type::first);
+  counted_numbers out;
+  for (auto const &[n, k] : v)
+    if (k == 0)
+      continue;
+    else if (!out.empty() && !number_before(out.back().first, n))
+      out.back().second += k;
+    else
+      out.emplace_back(n, k);
+  v = std::move(out);
+}
+
+// Joins two numbers of v as join (a fold of a sum or a product) says until no
+// two of them join: the first pair in order joins, as often as both occur.
+// The result depends only on the numbers, not on the order they came in.
+template <typename Join> void join_all(counted_numbers &v, Join const &join) {
+  merge_counts(v);
+  auto const join_one = [&v, &join] {
+    for (std::size_t i = 0; i < v.size(); ++i)
+      for (std::size_t j = i; j < v.size(); ++j) {
+        if (i == j && v[i].second < 2)
+          continue;
+        auto const r = join(v[i].first, v[j].first);
+        if (!r)
+          continue;
+        auto const m =
+            i == j ? v[i].second / 2 : std::min(v[i].second, v[j].second);
+        v[i].second -= m;
+        v[j].second -= m;
+        v.emplace_back(*r, m);
+        merge_counts(v);
+        return true;
+      }
+    return false;
+  };
+  while (join_one()) {
+  }
+}
+
+// The numbers of a product that do not all fold: whether the product is
+// negative, and the magnitudes that are left, none of them an exact 1.
+struct kept_product {
+  bool negative = false;
+  counted_numbers numbers;
+};
+
+[[nodiscard]] inline kept_product join_product(counted_numbers numbers) {
+  kept_product p;
+  // A NaN with a sign is read back as -(nan), so its sign goes out too.
+  for (auto &[v, k] : numbers) {
+    if (is_nan(v) ? kept_instead(v, -v) : numeric_less(v, scalar_number{0})) {
+      v = -v;
+      p.negative = p.negative != (k % 2 == 1);
+    }
+  }
+  join_all(numbers, [](scalar_number const &a, scalar_number const &b) {
+    // An exact 1, and an exact 0 next to a finite number, act as they do
+    // next to a number (acts_as).
+    if ((acts_as(a, 0, true) && is_finite(b)) || acts_as(b, 1, true))
+      return std::optional{a};
+    if ((acts_as(b, 0, true) && is_finite(a)) || acts_as(a, 1, true))
+      return std::optional{b};
+    return folded(a * b, a, b);
+  });
+  std::erase_if(numbers, [](auto const &n) {
+    return is_exact(n.first) && n.first == scalar_number{1};
+  });
+  p.numbers = std::move(numbers);
+  return p;
+}
+
+// The numbers of a sum that do not all fold, an exact 0 left out; the same
+// inf, or a second NaN, adds once.
+[[nodiscard]] inline counted_numbers join_sum(counted_numbers numbers) {
+  merge_counts(numbers);
+  for (auto &[v, k] : numbers)
+    if (!is_finite(v))
+      k = 1;
+  if (numbers.size() > 1 && is_nan(numbers.back().first) &&
+      is_nan(numbers[numbers.size() - 2].first))
+    numbers.pop_back();
+  join_all(numbers, [](scalar_number const &a, scalar_number const &b) {
+    if (acts_as(b, 0, true))
+      return std::optional{a};
+    if (acts_as(a, 0, true))
+      return std::optional{b};
+    return folded(a + b, a, b);
+  });
+  std::erase_if(numbers, [](auto const &n) {
+    return is_exact(n.first) && n.first == scalar_number{0};
+  });
+  return numbers;
+}
+
+// The kept numbers of a product as its coefficient, the first finite one
+// with the sign, and its other factors; a number that occurs n times is one
+// factor pow(v, n).
+template <typename Traits> struct kept_factors {
+  scalar_number coefficient{1};
+  std::vector<typename Traits::expr_holder_t> factors;
+
+  explicit kept_factors(kept_product const &p) {
+    bool first = true;
+    for (auto [v, k] : p.numbers) {
+      if (first && is_finite(v)) {
+        coefficient = v;
+        first = false;
+        if (--k == 0)
+          continue;
+      }
+      auto f = Traits::make_constant(v);
+      factors.push_back(
+          k == 1 ? f
+                 : make_expression<typename Traits::pow_type>(
+                       std::move(f),
+                       Traits::make_constant(scalar_number{std::int64_t(k)})));
+    }
+    if (p.negative)
+      coefficient = -coefficient;
+  }
+};
+
+// The number v and count n of a factor pow(v, n) that kept_factors builds: v
+// does not fold with itself and n is an integer of at least 2.
+template <typename Traits>
+std::optional<std::pair<scalar_number, std::uint64_t>>
+repeated_number(typename Traits::expr_holder_t const &f) {
+  using pow_type = typename Traits::pow_type;
+  if (!is_same<pow_type>(f))
+    return std::nullopt;
+  auto const &p = f.template get<pow_type>();
+  auto const v = Traits::try_numeric(p.expr_lhs());
+  auto const n = Traits::try_numeric(p.expr_rhs());
+  auto const *k = n ? std::get_if<std::int64_t>(&n->raw()) : nullptr;
+  if (!v || !k || *k < 2 || folded(*v * *v, *v, *v))
+    return std::nullopt;
+  return std::pair{*v, std::uint64_t(*k)};
+}
+
+// The kept numbers of a sum as its coefficient, the first of them, and its
+// other terms; a term below zero then needs a coefficient whose double does
+// not fold (may_hold_number).
+template <typename Traits>
+std::pair<typename Traits::expr_holder_t,
+          std::vector<typename Traits::expr_holder_t>>
+kept_terms(counted_numbers const &numbers) {
+  auto const first = numbers.begin();
+  std::vector<typename Traits::expr_holder_t> terms;
+  for (auto it = numbers.begin(); it != numbers.end(); ++it)
+    for (auto k = it->second - (it == first ? 1 : 0); k > 0; --k)
+      terms.push_back(Traits::make_constant(it->first));
+  return {Traits::make_constant(first->first), std::move(terms)};
+}
+
+// The kept numbers of a product as a number or a product node, its sign
+// outside and a coefficient of magnitude 1 left out, as product_form builds.
+template <typename Traits>
+[[nodiscard]] typename Traits::expr_holder_t
+kept_product_node(kept_product const &p) {
+  using mul_type = typename Traits::mul_type;
+  kept_factors<Traits> k{p};
+  if (k.factors.empty())
+    return Traits::make_constant(k.coefficient);
+  bool const negative = numeric_less(k.coefficient, scalar_number{0});
+  auto const magnitude = negative ? -k.coefficient : k.coefficient;
+  typename Traits::expr_holder_t body;
+  if (magnitude == scalar_number{1} && k.factors.size() == 1) {
+    body = k.factors.front();
+  } else {
+    body = make_expression<mul_type>();
+    auto &mul = body.template get<mul_type>();
+    if (magnitude != scalar_number{1})
+      mul.set_coeff(Traits::make_constant(magnitude));
+    for (auto &f : k.factors)
+      mul.push_back(std::move(f));
+  }
+  return negative
+             ? make_expression<typename Traits::negative_type>(std::move(body))
+             : body;
+}
+
+// a op b of two numbers that do not fold: the n-ary node of op in the one
+// form of its numbers, so b op a and every grouping of more numbers give it.
 template <typename Traits, typename Nary>
 [[nodiscard]] typename Traits::expr_holder_t
-kept_operation(typename Traits::expr_holder_t a,
-               typename Traits::expr_holder_t b) {
-  auto const x = Traits::try_numeric(a);
-  auto const y = Traits::try_numeric(b);
-  if (x && y && b < a)
-    std::swap(a, b);
-  if constexpr (std::is_same_v<Nary, typename Traits::add_type>)
-    if (x && y && same_nonfinite(*x, *y))
-      return kept_instead(*Traits::try_numeric(a), *Traits::try_numeric(b)) ? b
-                                                                            : a;
-  auto e = make_expression<Nary>();
-  auto &n = e.template get<Nary>();
-  n.set_coeff(std::move(a));
-  n.push_back(std::move(b));
-  return e;
+kept_operation(typename Traits::expr_holder_t const &a,
+               typename Traits::expr_holder_t const &b) {
+  counted_numbers numbers{{*Traits::try_numeric(a), 1},
+                          {*Traits::try_numeric(b), 1}};
+  if constexpr (std::is_same_v<Nary, typename Traits::mul_type>) {
+    return kept_product_node<Traits>(join_product(std::move(numbers)));
+  } else {
+    auto const kept = join_sum(std::move(numbers));
+    if (kept.empty())
+      return Traits::zero();
+    auto [coeff, terms] = kept_terms<Traits>(kept);
+    if (terms.empty())
+      return coeff;
+    auto e = make_expression<Nary>();
+    auto &n = e.template get<Nary>();
+    n.set_coeff(std::move(coeff));
+    for (auto &t : terms)
+      n.push_back(std::move(t));
+    return e;
+  }
 }
 
 // The numbers of lhs and rhs added, as a number, zero if they cancel, or the
@@ -123,15 +337,6 @@ fold_function_at_zero(typename Traits::expr_holder_t const &e, int v) {
     return std::nullopt;
   return Traits::make_constant(is_exact(*a) ? scalar_number{v}
                                             : scalar_number{double(v)});
-}
-
-// Whether a number acts as the identity or annihilator n at the merge step:
-// next to a non-number a 0 or 1 of any kind does; next to a number it can fold
-// into only an exact one does, so numbers keep their kind (a double stays a
-// double).
-inline bool acts_as(std::optional<scalar_number> const &v, int n,
-                    bool next_to_number) {
-  return v && *v == scalar_number{n} && (is_exact(*v) || !next_to_number);
 }
 
 // A number, or a sum or product (Nary) holding a number that one folds into.
@@ -190,12 +395,12 @@ fold_numbers_mul(typename Traits::expr_holder_t const &lhs,
   using mul_type = typename Traits::mul_type;
   auto const a = Traits::try_numeric(lhs);
   auto const b = Traits::try_numeric(rhs);
-  if (acts_as(a, 0, b.has_value()))
-    return holds_nonfinite(rhs) ? kept_operation<Traits, mul_type>(lhs, rhs)
-                                : Traits::zero();
-  if (acts_as(b, 0, a.has_value()))
-    return holds_nonfinite(lhs) ? kept_operation<Traits, mul_type>(rhs, lhs)
-                                : Traits::zero();
+  // A zero next to an operand holding inf, NaN or a power that is not real
+  // is kept, by the product of the domain.
+  if (acts_as(a, 0, b.has_value()) && !holds_nonfinite(rhs))
+    return Traits::zero();
+  if (acts_as(b, 0, a.has_value()) && !holds_nonfinite(lhs))
+    return Traits::zero();
   if (acts_as(a, 1, holds_number<Traits, mul_type>(b, rhs)))
     return rhs;
   if (acts_as(b, 1, holds_number<Traits, mul_type>(a, lhs)))
