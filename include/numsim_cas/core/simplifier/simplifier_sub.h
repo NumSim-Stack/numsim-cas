@@ -119,12 +119,12 @@ public:
       : base(std::move(lhs_in), std::move(rhs)),
         lhs{base::m_lhs.template get<typename Traits::negative_type>()} {}
 
-  //-expr - (coeff + x) --> -(expr + coeff + x)
+  //-expr - (coeff + x) --> -(expr + coeff + x), stored flat by unary minus
   expr_holder_t dispatch(typename Traits::add_type const &rhs) {
     auto add_expr{make_expression<typename Traits::add_type>(rhs)};
     auto &add{add_expr.template get<typename Traits::add_type>()};
     insert_signed<Traits>(add, lhs.expr());
-    return make_expression<typename Traits::negative_type>(std::move(add_expr));
+    return -std::move(add_expr);
   }
 
 private:
@@ -389,10 +389,10 @@ public:
       const auto abs_result{result.abs()};
       const bool is_negative{numeric_less(result, scalar_number{0})};
       if (abs_result == scalar_number{1} && lhs.size() == 1) {
+        // unary minus flips a sum child term by term
         auto child = lhs.symbol_map().begin()->second;
         if (is_negative)
-          return make_expression<typename Traits::negative_type>(
-              std::move(child));
+          return -std::move(child);
         return child;
       }
       auto expr{make_expression<typename Traits::mul_type>(lhs)};
@@ -473,7 +473,7 @@ public:
       const bool is_negative{numeric_less(value, scalar_number{0})};
       if (abs_value == scalar_number{1} && rhs.size() == 1) {
         if (is_negative)
-          return make_expression<typename Traits::negative_type>(base::m_lhs);
+          return -base::m_lhs;
         return base::m_lhs;
       }
       auto expr{make_expression<typename Traits::mul_type>(rhs)};

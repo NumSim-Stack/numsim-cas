@@ -1,6 +1,7 @@
 #include <numsim_cas/scalar/visitors/scalar_assumption_propagator.h>
 
 #include <numsim_cas/scalar/scalar_assume.h>
+#include <numsim_cas/scalar/scalar_function_domains.h>
 #include <numsim_cas/scalar/scalar_functions.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/scalar/scalar_std.h>
@@ -10,27 +11,6 @@
 #include <variant>
 
 namespace numsim::cas {
-
-namespace {
-// An odd, increasing function of a real argument has the argument's sign.
-numeric_assumption_manager odd_increasing(numeric_assumption_manager const &a) {
-  numeric_assumption_manager r;
-  if (!a.contains(real_tag{}))
-    return r;
-  r.insert(real_tag{});
-  if (a.contains(positive{}))
-    r.insert(positive{});
-  if (a.contains(negative{}))
-    r.insert(negative{});
-  if (a.contains(nonnegative{}))
-    r.insert(nonnegative{});
-  if (a.contains(nonpositive{}))
-    r.insert(nonpositive{});
-  if (a.contains(nonzero{}))
-    r.insert(nonzero{});
-  return r;
-}
-} // namespace
 
 numeric_assumption_manager
 scalar_assumption_propagator::apply(expr_holder_t const &expr) {
@@ -243,33 +223,7 @@ void scalar_assumption_propagator::operator()(scalar_mul const &v) {
 }
 
 void scalar_assumption_propagator::operator()(scalar_negative const &v) {
-  auto ca = apply(v.expr());
-  m_result = {};
-
-  // flip: pos<->neg, nonneg<->nonpos
-  if (ca.contains(positive{}))
-    m_result.insert(negative{});
-  if (ca.contains(negative{}))
-    m_result.insert(positive{});
-  if (ca.contains(nonnegative{}))
-    m_result.insert(nonpositive{});
-  if (ca.contains(nonpositive{}))
-    m_result.insert(nonnegative{});
-  // preserve nonzero, real, integer
-  if (ca.contains(nonzero{}))
-    m_result.insert(nonzero{});
-  if (ca.contains(real_tag{}))
-    m_result.insert(real_tag{});
-  if (ca.contains(integer{}))
-    m_result.insert(integer{});
-}
-
-// sqrt and a fractional power are NaN on a negative argument, so a provably
-// negative operand carries no real-domain facts. An unknown-sign operand keeps
-// them: unassumed symbols are real-by-default here.
-static bool is_provably_negative(numeric_assumption_manager const &a) {
-  return a.contains(negative{}) ||
-         (a.contains(nonpositive{}) && a.contains(nonzero{}));
+  from_table(v);
 }
 
 // A negative base has a real power only for an integer exponent, so anything
@@ -331,7 +285,8 @@ pow_assumptions(numeric_assumption_manager const &base_a,
       base_a.contains(nonnegative{}) || base_a.contains(positive{});
   if ((base_a.contains(real_tag{}) || nonneg_base) &&
       exp_a.contains(real_tag{}) &&
-      !(is_provably_negative(base_a) && !is_provably_integer(exponent, exp_a)))
+      !(detail::provably_negative(base_a) &&
+        !is_provably_integer(exponent, exp_a)))
     m.insert(real_tag{});
   return m;
 }
@@ -342,136 +297,68 @@ void scalar_assumption_propagator::operator()(scalar_pow const &v) {
   m_result = pow_assumptions(base_a, exp_a, v.expr_rhs());
 }
 
-// ─── Functions ─────────────────────────────────────────────────────
+// ─── Functions: their range facts, from the function table ────────
+
+template <typename Node>
+void scalar_assumption_propagator::from_table(Node const &v) {
+  using range =
+      typename detail::function_entry_of<scalar_function_table, Node>::range;
+  m_result = range::of(apply(v.expr()));
+}
 
 void scalar_assumption_propagator::operator()(scalar_abs const &v) {
-  auto ca = apply(v.expr());
-  m_result = {};
-  m_result.insert(nonnegative{});
-  m_result.insert(real_tag{});
-  if (ca.contains(nonzero{}))
-    m_result.insert(positive{});
+  from_table(v);
 }
-
 void scalar_assumption_propagator::operator()(scalar_sqrt const &v) {
-  auto ca = apply(v.expr());
-  m_result = {};
-  if (is_provably_negative(ca))
-    return;
-  m_result.insert(nonnegative{});
-  m_result.insert(real_tag{});
+  from_table(v);
 }
-
-void scalar_assumption_propagator::operator()(
-    [[maybe_unused]] scalar_exp const &v) {
-  apply(v.expr());
-  m_result = {};
-  m_result.insert(positive{});
-  m_result.insert(nonnegative{});
-  m_result.insert(nonzero{});
-  m_result.insert(real_tag{});
+void scalar_assumption_propagator::operator()(scalar_exp const &v) {
+  from_table(v);
 }
-
 void scalar_assumption_propagator::operator()(scalar_sign const &v) {
-  apply(v.expr());
-  m_result = {};
-  m_result.insert(integer{});
-  m_result.insert(real_tag{});
+  from_table(v);
 }
-
 void scalar_assumption_propagator::operator()(scalar_log const &v) {
-  auto ca = apply(v.expr());
-  m_result = {};
-  if (ca.contains(positive{}))
-    m_result.insert(real_tag{});
+  from_table(v);
 }
-
 void scalar_assumption_propagator::operator()(scalar_sin const &v) {
-  auto ca = apply(v.expr());
-  m_result = {};
-  if (ca.contains(real_tag{}))
-    m_result.insert(real_tag{});
+  from_table(v);
 }
-
 void scalar_assumption_propagator::operator()(scalar_cos const &v) {
-  auto ca = apply(v.expr());
-  m_result = {};
-  if (ca.contains(real_tag{}))
-    m_result.insert(real_tag{});
+  from_table(v);
 }
-
 void scalar_assumption_propagator::operator()(scalar_tan const &v) {
-  auto ca = apply(v.expr());
-  m_result = {};
-  if (ca.contains(real_tag{}))
-    m_result.insert(real_tag{});
+  from_table(v);
 }
-
 void scalar_assumption_propagator::operator()(scalar_asin const &v) {
-  auto ca = apply(v.expr());
-  m_result = {};
-  if (ca.contains(real_tag{}))
-    m_result.insert(real_tag{});
+  from_table(v);
 }
-
 void scalar_assumption_propagator::operator()(scalar_acos const &v) {
-  auto ca = apply(v.expr());
-  m_result = {};
-  if (ca.contains(real_tag{}))
-    m_result.insert(real_tag{});
+  from_table(v);
 }
-
 void scalar_assumption_propagator::operator()(scalar_atan const &v) {
-  auto ca = apply(v.expr());
-  m_result = {};
-  if (ca.contains(real_tag{}))
-    m_result.insert(real_tag{});
+  from_table(v);
 }
-
 void scalar_assumption_propagator::operator()(scalar_sinh const &v) {
-  m_result = odd_increasing(apply(v.expr()));
+  from_table(v);
 }
-
+void scalar_assumption_propagator::operator()(scalar_cosh const &v) {
+  from_table(v);
+}
 void scalar_assumption_propagator::operator()(scalar_tanh const &v) {
-  m_result = odd_increasing(apply(v.expr()));
+  from_table(v);
 }
-
 void scalar_assumption_propagator::operator()(scalar_asinh const &v) {
-  m_result = odd_increasing(apply(v.expr()));
+  from_table(v);
 }
-
-void scalar_assumption_propagator::operator()(scalar_atanh const &v) {
-  m_result = odd_increasing(apply(v.expr()));
-}
-
-// hypot1(x) = sqrt(x^2 + 1) >= 1, as cosh.
-void scalar_assumption_propagator::operator()(scalar_hypot1 const &v) {
-  apply(v.expr());
-  m_result = {};
-  m_result.insert(positive{});
-  m_result.insert(nonnegative{});
-  m_result.insert(nonzero{});
-  m_result.insert(real_tag{});
-}
-
-// acosh is nonnegative where it has a value; it has none for x <= 0.
 void scalar_assumption_propagator::operator()(scalar_acosh const &v) {
-  auto ca = apply(v.expr());
-  m_result = {};
-  if (ca.contains(nonpositive{}) || is_provably_negative(ca))
-    return;
-  m_result.insert(nonnegative{});
-  m_result.insert(real_tag{});
+  from_table(v);
 }
-
-void scalar_assumption_propagator::operator()(
-    [[maybe_unused]] scalar_cosh const &v) {
-  apply(v.expr());
-  m_result = {};
-  m_result.insert(positive{});
-  m_result.insert(nonnegative{});
-  m_result.insert(nonzero{});
-  m_result.insert(real_tag{});
+void scalar_assumption_propagator::operator()(scalar_atanh const &v) {
+  from_table(v);
+}
+void scalar_assumption_propagator::operator()(scalar_hypot1 const &v) {
+  from_table(v);
 }
 
 void scalar_assumption_propagator::operator()(
@@ -777,24 +664,7 @@ public:
     }
   }
 
-  void operator()(scalar_negative const &v) override {
-    auto const &ca = ensure_assumptions(v.expr());
-    m_result = {};
-    if (ca.contains(positive{}))
-      m_result.insert(negative{});
-    if (ca.contains(negative{}))
-      m_result.insert(positive{});
-    if (ca.contains(nonnegative{}))
-      m_result.insert(nonpositive{});
-    if (ca.contains(nonpositive{}))
-      m_result.insert(nonnegative{});
-    if (ca.contains(nonzero{}))
-      m_result.insert(nonzero{});
-    if (ca.contains(real_tag{}))
-      m_result.insert(real_tag{});
-    if (ca.contains(integer{}))
-      m_result.insert(integer{});
-  }
+  void operator()(scalar_negative const &v) override { from_table(v); }
 
   void operator()(scalar_pow const &v) override {
     // #311 — shared rule with the eager propagator (pow_assumptions).
@@ -803,128 +673,25 @@ public:
     m_result = pow_assumptions(base_a, exp_a, v.expr_rhs());
   }
 
-  // Functions
-  void operator()(scalar_abs const &v) override {
-    auto const &ca = ensure_assumptions(v.expr());
-    m_result = {};
-    m_result.insert(nonnegative{});
-    m_result.insert(real_tag{});
-    if (ca.contains(nonzero{}))
-      m_result.insert(positive{});
-  }
-
-  void operator()(scalar_sqrt const &v) override {
-    auto const &ca = ensure_assumptions(v.expr());
-    m_result = {};
-    if (is_provably_negative(ca))
-      return;
-    m_result.insert(nonnegative{});
-    m_result.insert(real_tag{});
-  }
-
-  void operator()([[maybe_unused]] scalar_exp const &) override {
-    m_result = {};
-    m_result.insert(positive{});
-    m_result.insert(nonnegative{});
-    m_result.insert(nonzero{});
-    m_result.insert(real_tag{});
-  }
-
-  void operator()([[maybe_unused]] scalar_sign const &) override {
-    m_result = {};
-    m_result.insert(integer{});
-    m_result.insert(real_tag{});
-  }
-
-  void operator()(scalar_log const &v) override {
-    auto const &ca = ensure_assumptions(v.expr());
-    m_result = {};
-    if (ca.contains(positive{}))
-      m_result.insert(real_tag{});
-  }
-
-  void operator()(scalar_sin const &v) override {
-    auto const &ca = ensure_assumptions(v.expr());
-    m_result = {};
-    if (ca.contains(real_tag{}))
-      m_result.insert(real_tag{});
-  }
-
-  void operator()(scalar_cos const &v) override {
-    auto const &ca = ensure_assumptions(v.expr());
-    m_result = {};
-    if (ca.contains(real_tag{}))
-      m_result.insert(real_tag{});
-  }
-
-  void operator()(scalar_tan const &v) override {
-    auto const &ca = ensure_assumptions(v.expr());
-    m_result = {};
-    if (ca.contains(real_tag{}))
-      m_result.insert(real_tag{});
-  }
-
-  void operator()(scalar_asin const &v) override {
-    auto const &ca = ensure_assumptions(v.expr());
-    m_result = {};
-    if (ca.contains(real_tag{}))
-      m_result.insert(real_tag{});
-  }
-
-  void operator()(scalar_acos const &v) override {
-    auto const &ca = ensure_assumptions(v.expr());
-    m_result = {};
-    if (ca.contains(real_tag{}))
-      m_result.insert(real_tag{});
-  }
-
-  void operator()(scalar_atan const &v) override {
-    auto const &ca = ensure_assumptions(v.expr());
-    m_result = {};
-    if (ca.contains(real_tag{}))
-      m_result.insert(real_tag{});
-  }
-
-  void operator()(scalar_sinh const &v) override {
-    m_result = odd_increasing(ensure_assumptions(v.expr()));
-  }
-
-  void operator()(scalar_tanh const &v) override {
-    m_result = odd_increasing(ensure_assumptions(v.expr()));
-  }
-
-  void operator()(scalar_asinh const &v) override {
-    m_result = odd_increasing(ensure_assumptions(v.expr()));
-  }
-
-  void operator()(scalar_atanh const &v) override {
-    m_result = odd_increasing(ensure_assumptions(v.expr()));
-  }
-
-  void operator()(scalar_acosh const &v) override {
-    auto const &ca = ensure_assumptions(v.expr());
-    m_result = {};
-    if (ca.contains(nonpositive{}) || is_provably_negative(ca))
-      return;
-    m_result.insert(nonnegative{});
-    m_result.insert(real_tag{});
-  }
-
-  void operator()([[maybe_unused]] scalar_cosh const &) override {
-    m_result = {};
-    m_result.insert(positive{});
-    m_result.insert(nonnegative{});
-    m_result.insert(nonzero{});
-    m_result.insert(real_tag{});
-  }
-
-  void operator()([[maybe_unused]] scalar_hypot1 const &) override {
-    m_result = {};
-    m_result.insert(positive{});
-    m_result.insert(nonnegative{});
-    m_result.insert(nonzero{});
-    m_result.insert(real_tag{});
-  }
+  // Functions: their range facts, from the function table
+  void operator()(scalar_abs const &v) override { from_table(v); }
+  void operator()(scalar_sqrt const &v) override { from_table(v); }
+  void operator()(scalar_exp const &v) override { from_table(v); }
+  void operator()(scalar_sign const &v) override { from_table(v); }
+  void operator()(scalar_log const &v) override { from_table(v); }
+  void operator()(scalar_sin const &v) override { from_table(v); }
+  void operator()(scalar_cos const &v) override { from_table(v); }
+  void operator()(scalar_tan const &v) override { from_table(v); }
+  void operator()(scalar_asin const &v) override { from_table(v); }
+  void operator()(scalar_acos const &v) override { from_table(v); }
+  void operator()(scalar_atan const &v) override { from_table(v); }
+  void operator()(scalar_sinh const &v) override { from_table(v); }
+  void operator()(scalar_cosh const &v) override { from_table(v); }
+  void operator()(scalar_tanh const &v) override { from_table(v); }
+  void operator()(scalar_asinh const &v) override { from_table(v); }
+  void operator()(scalar_acosh const &v) override { from_table(v); }
+  void operator()(scalar_atanh const &v) override { from_table(v); }
+  void operator()(scalar_hypot1 const &v) override { from_table(v); }
 
   // ─── Comparison nodes (#136) ─────────────────────────────────────
   // Indicator values: {0, 1} ⇒ real, integer, nonnegative.
@@ -965,6 +732,16 @@ public:
   }
 
 private:
+  // A range that does not read its argument leaves the argument uninferred.
+  template <typename Node> void from_table(Node const &v) {
+    using range =
+        typename detail::function_entry_of<scalar_function_table, Node>::range;
+    if constexpr (range::reads_argument)
+      m_result = range::of(ensure_assumptions(v.expr()));
+    else
+      m_result = range::of({});
+  }
+
   template <typename BinaryNode> void handle_comparison(BinaryNode const &v) {
     ensure_assumptions(v.expr_lhs());
     ensure_assumptions(v.expr_rhs());

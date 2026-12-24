@@ -68,6 +68,12 @@ template <tensor_to_scalar_expr_holder ExprLHS,
     auto lhs_val = traits::try_numeric(expr_lhs);
     if (lhs_val && *lhs_val == scalar_number{1})
       return make_expression<tensor_to_scalar_one>();
+    // an integer power is even or odd in a sum whose sign is taken out
+    if (auto const n = detail::integer_exponent<traits>(expr_rhs))
+      if (auto const s = detail::flipped_sum<traits>(expr_lhs)) {
+        auto p = pow(*s, expr_rhs);
+        return *n % 2 == 0 ? p : -p;
+      }
   }
 
   // #260 — snapshot sign tags before forwarding (visitor may move them).

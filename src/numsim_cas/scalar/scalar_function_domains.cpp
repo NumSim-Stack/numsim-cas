@@ -52,7 +52,7 @@ bool defined_everywhere(holder const &e) {
     return power_defined(p) && defined_everywhere(p.expr_lhs()) &&
            defined_everywhere(p.expr_rhs());
   }
-  if (scalar_function_domains::defined<traits>(e, defined_everywhere))
+  if (scalar_function_table::defined<traits>(e, defined_everywhere))
     return true;
   // Piecewise nodes and named expressions are not followed.
   return binary_operands_defined<scalar_lt, scalar_gt, scalar_le, scalar_ge,

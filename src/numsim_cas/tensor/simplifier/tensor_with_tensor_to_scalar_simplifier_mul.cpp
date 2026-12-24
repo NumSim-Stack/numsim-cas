@@ -1,9 +1,11 @@
 #include <numsim_cas/core/operators.h>
+#include <numsim_cas/functions.h>
 #include <numsim_cas/tensor/operators/scalar/tensor_scalar_mul.h>
 #include <numsim_cas/tensor/simplifier/tensor_with_tensor_to_scalar_simplifier_mul.h>
 #include <numsim_cas/tensor/tensor_negative.h>
 #include <numsim_cas/tensor/tensor_operators.h>
 #include <numsim_cas/tensor_to_scalar/simplifier/tensor_to_scalar_simplifier_mul.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_domain_traits.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_negative.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
 
@@ -49,9 +51,12 @@ mul_base::expr_holder_tensor_t mul_base::dispatch(tensor_negative const &lhs) {
 std::optional<mul_base::expr_holder_tensor_t>
 scalar_factor_out(mul_base::expr_holder_tensor_t const &lhs,
                   mul_base::expr_holder_t2s_t const &rhs) {
-  // T*(-g) is -(T*g), as (-c)*T is -(c*T): the sign rule of a sum reads it
-  if (is_same<tensor_to_scalar_negative>(rhs))
-    return -(lhs * rhs.get<tensor_to_scalar_negative>().expr());
+  // T*(-g) is -(T*g), as (-c)*T is -(c*T), also for a sum g whose sign is
+  // taken out
+  if (auto const g =
+          detail::unsigned_operand<domain_traits<tensor_to_scalar_expression>>(
+              rhs))
+    return -(lhs * *g);
   auto [s, rest] = tensor_to_scalar_detail::simplifier::scalar_factor(rhs);
   if (!s.is_valid())
     return std::nullopt;
