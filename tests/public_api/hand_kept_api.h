@@ -90,6 +90,8 @@ template <typename Variant, typename F> void for_each_tag(F &&f) {
   CALL(function, isotropic_tangent, tensor, (s.A, isotropic_kind::log)) \
   CALL(function, default_undefined_policy, any, <double>().on_unordered("x")) \
   CALL(function, solve, scalar, (s.y - make_scalar_constant(3), s.y)) \
+  CALL(function, solve, tensor, (s.R - s.A, s.R)) \
+  USE(type, solve_result, any, solve(s.y * s.y + s.x, s.y).no_solution()) \
   CALL(function, deep_copy, scalar, (s.x * s.y)) \
   CALL(function, to_string, scalar, (s.x)) \
   CALL(function, to_string, tensor, (s.A)) \
