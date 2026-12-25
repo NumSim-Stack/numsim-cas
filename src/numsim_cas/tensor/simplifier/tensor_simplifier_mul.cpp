@@ -1,3 +1,4 @@
+#include <numsim_cas/core/holds_nonfinite.h>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/tensor/operators/scalar/tensor_scalar_mul.h>
@@ -7,6 +8,10 @@
 #include <numsim_cas/tensor/tensor_negative.h>
 #include <numsim_cas/tensor/tensor_operators.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
+
+#include <cmath>
+#include <cstdint>
+#include <limits>
 
 namespace numsim::cas {
 namespace tensor_detail {
@@ -215,6 +220,24 @@ struct product_operand {
   expression_holder<tensor_to_scalar_expression> t2s;
   tensor_holder_t bare;
 };
+
+// Whether a factor folded of the operands may move out of a product or power:
+// a fold of finite numbers to 0 or inf, also as a double, changes the value,
+// as 1e-200^2 = 0 does in pow(1e-200*A,2). An invalid factor is 1.
+template <typename Expr, typename... Operands>
+bool movable_factor(expression_holder<Expr> const &f,
+                    Operands const &...operands) {
+  auto const infinite = [](auto const &e) {
+    auto const v = e.is_valid() ? detail::numbers_value(e) : std::nullopt;
+    return v && std::isinf(*v);
+  };
+  if (!f.is_valid() || (infinite(operands) || ...))
+    return true;
+  if (is_same<typename domain_traits<Expr>::zero_type>(f))
+    return false;
+  auto const v = detail::numbers_value(f);
+  return !v || (*v != 0.0 && !std::isinf(*v));
+}
 } // namespace
 
 std::size_t nested_prefix(tensor_mul const &product) {
@@ -250,22 +273,55 @@ tensor_holder_t leading_factors(tensor_mul const &product, std::size_t count) {
 
 std::optional<tensor_holder_t> factor_out_scalars(tensor_holder_t const &lhs,
                                                   tensor_holder_t const &rhs) {
-  // Powers of one base merge as they are, (s*A)*(s*A) = pow(s*A,2).
-  if (power_base(lhs) == power_base(rhs))
-    return std::nullopt;
   product_operand const l{lhs};
   product_operand const r{rhs};
   if (!l.has_factor() && !r.has_factor())
+    return std::nullopt;
+  auto const g = product_operand::times(l.t2s, r.t2s);
+  auto const s = product_operand::times(l.scalar, r.scalar);
+  if (!movable_factor(g, l.t2s, r.t2s) ||
+      !movable_factor(s, l.scalar, r.scalar))
     return std::nullopt;
   auto product = l.bare * r.bare;
   // A zero product would drop factors that may be undefined somewhere.
   if (is_same<tensor_zero>(product))
     return std::nullopt;
-  if (auto const g = product_operand::times(l.t2s, r.t2s); g.is_valid())
+  if (g.is_valid())
     product = std::move(product) * g;
-  if (auto const s = product_operand::times(l.scalar, r.scalar); s.is_valid())
+  if (s.is_valid())
     product = s * std::move(product);
   return l.negative != r.negative ? -std::move(product) : product;
+}
+
+std::optional<tensor_holder_t>
+factor_out_of_power(tensor_holder_t const &base,
+                    expression_holder<scalar_expression> const &exponent) {
+  // An integer constant n of either sign: pow(s*A,-n) = pow(s,-n)*pow(A,-n)
+  // needs s and A invertible, as pow(s*A,-n) does. The most negative n keeps
+  // the base whole: the derivative rules negate n and refuse that one.
+  auto const n = try_int_constant(exponent);
+  if (!n || *n == std::numeric_limits<std::int64_t>::min())
+    return std::nullopt;
+  product_operand const b{base};
+  if (!b.has_factor())
+    return std::nullopt;
+  expression_holder<tensor_to_scalar_expression> g;
+  expression_holder<scalar_expression> s;
+  if (b.t2s.is_valid())
+    g = pow(b.t2s, exponent);
+  if (b.scalar.is_valid())
+    s = pow(b.scalar, exponent);
+  if (!movable_factor(g, b.t2s) || !movable_factor(s, b.scalar))
+    return std::nullopt;
+  auto power = pow(b.bare, exponent);
+  // As in a product, a zero power would drop factors undefined somewhere.
+  if (is_same<tensor_zero>(power))
+    return std::nullopt;
+  if (g.is_valid())
+    power = std::move(power) * g;
+  if (s.is_valid())
+    power = s * std::move(power);
+  return b.negative && *n % 2 != 0 ? -std::move(power) : power;
 }
 
 } // namespace simplifier

@@ -421,7 +421,7 @@ std::array<form_budgets, 3> form_table() {
                       .same_print = 5,
                       .rest = 27}},
            {.domain = sorts::tensor,
-            .grouping = {.scaled_power = 3,
+            .grouping = {.scaled_power = 0,
                          .number_kind = 3,
                          .negated_sum = 0,
                          .kept_zero = 0,
