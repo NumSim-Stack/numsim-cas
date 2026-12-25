@@ -494,7 +494,7 @@ std::array<form_budgets, 3> form_table() {
                       .kept_zero = 3,
                       .rest = 1},
             .equal = {.nested_power = 48,
-                      .zero_base = 2,
+                      .zero_base = 0,
                       .negated_sum = 0,
                       .kept_zero = 3,
                       .same_print = 1,
@@ -524,10 +524,10 @@ std::array<form_budgets, 3> form_table() {
                          .kept_zero = 0,
                          .sum_and_copy = 0,
                          .one_base = 0},
-            .print = {.no_tensor_parse = 1621, .zero = 413, .zero_base = 1},
+            .print = {.no_tensor_parse = 1621, .zero = 413, .zero_base = 0},
             .equal = {.no_tensor_parse = 1621,
                       .zero = 413,
-                      .zero_base = 1,
+                      .zero_base = 0,
                       .same_print = 3}}}};
 }
 

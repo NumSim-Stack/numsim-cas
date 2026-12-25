@@ -47,15 +47,16 @@ auto partition_mul_fractions(Factors const &factors)
             {child, fraction_entry<expr_holder_t>{base, -(*num)}, zero});
         ++divisors;
         zeros += zero ? 1 : 0;
-        first_power = *num == scalar_number{-1};
+        first_power = is_exact(*num) && *num == scalar_number{-1};
         continue;
       }
     }
     split.push_back({child, std::nullopt});
   }
 
-  // A zero base is read back as the divisor only alone and to the first
-  // power: 0*x or pow(0,2) in a denominator folds. Else it stays a power.
+  // A zero base is read back as the divisor only alone and to the exact power
+  // -1: 0*x, pow(0,2) or pow(0,1.0) in a denominator folds. Else it stays a
+  // power.
   bool const zero_stays = zeros > 0 && (divisors > 1 || !first_power);
   std::vector<expr_holder_t> numerator;
   std::vector<fraction_entry<expr_holder_t>> denominator;
