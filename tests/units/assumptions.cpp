@@ -5,5 +5,6 @@
 #include "MonotoneAssumptionTest.h"
 #include "ScalarAssumeHelperTest.h"
 #include "ScalarAssumptionTest.h"
+#include "SignRulesAgreementTest.h"
 #include "SolveTest.h"
 #include "UndefinedPolicyTest.h"
