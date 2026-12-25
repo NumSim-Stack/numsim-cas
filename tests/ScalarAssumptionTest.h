@@ -185,6 +185,28 @@ TEST_F(AssumptionFixture, PowRealByDefaultConventionPreserved) {
       << "pow(positive, 3) must remain positive";
 }
 
+// An exact exponent past int64 has its parity read: an even one makes the
+// power nonnegative, an odd one or a non-whole big rational does not.
+TEST_F(AssumptionFixture, BigExactExponentParity) {
+  using numsim::cas::scalar_number;
+  auto constant = [](scalar_number const &v) {
+    return numsim::cas::make_expression<numsim::cas::scalar_constant>(v);
+  };
+  auto const two_64 =
+      *scalar_number::from_decimal_integer("18446744073709551616");
+  auto const nonneg = [](auto const &e) {
+    return numsim::cas::propagate_assumptions(e).contains(
+        numsim::cas::nonnegative{});
+  };
+  EXPECT_TRUE(nonneg(pow(x, constant(two_64))));
+  EXPECT_FALSE(nonneg(pow(x, constant(two_64 + scalar_number{1}))));
+  // a whole big rational: 2^65 / 2 reduces to 2^64
+  auto const whole = two_64 * scalar_number{2} / scalar_number{2};
+  EXPECT_TRUE(nonneg(pow(x, constant(whole))));
+  EXPECT_FALSE(
+      nonneg(pow(x, constant((two_64 + scalar_number{1}) / scalar_number{2}))));
+}
+
 // sqrt and a fractional power of a provably negative argument are NaN, so
 // they carry no nonnegativity or realness.
 TEST_F(AssumptionFixture, NoDomainClaimsForNegativeRadicand) {
