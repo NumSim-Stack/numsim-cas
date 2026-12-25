@@ -109,24 +109,17 @@ TEST(ScalarComparison, ConstantFolding_Rationals) {
   EXPECT_TRUE(is_same<scalar_one>(gt(half, make_scalar_constant(0))));
 }
 
-// Locks in #143: NaN handling. The structural-identity fold treats
-// hash-equal nodes as equal, so two scalar_constant(NaN) compare as
-// equal — folding `eq(NaN, NaN)` to 1, `ne(NaN, NaN)` to 0,
-// `lt(NaN, NaN)` to 0. IEEE-754 says NaN compares not-equal to
-// anything including itself, so this is a deliberate-but-non-IEEE
-// contract. Tests pin the current behaviour; tightening would be
-// an API change.
+// NaN handling (#143, #792): a NaN constant is not defined, so no comparison of
+// it folds, not even against itself: NaN == NaN is false in IEEE-754.
 TEST(ScalarComparison, EdgeCase_NaN_StructuralIdentity) {
   auto nan_const =
       make_scalar_constant(std::numeric_limits<double>::quiet_NaN());
-  // Both eq/le/ge fold to 1 via identity (lhs == rhs structurally).
-  EXPECT_TRUE(is_same<scalar_one>(eq(nan_const, nan_const)));
-  EXPECT_TRUE(is_same<scalar_one>(le(nan_const, nan_const)));
-  EXPECT_TRUE(is_same<scalar_one>(ge(nan_const, nan_const)));
-  // lt/gt/ne fold to 0.
-  EXPECT_TRUE(is_same<scalar_zero>(lt(nan_const, nan_const)));
-  EXPECT_TRUE(is_same<scalar_zero>(gt(nan_const, nan_const)));
-  EXPECT_TRUE(is_same<scalar_zero>(ne(nan_const, nan_const)));
+  EXPECT_TRUE(is_same<scalar_eq>(eq(nan_const, nan_const)));
+  EXPECT_TRUE(is_same<scalar_le>(le(nan_const, nan_const)));
+  EXPECT_TRUE(is_same<scalar_ge>(ge(nan_const, nan_const)));
+  EXPECT_TRUE(is_same<scalar_lt>(lt(nan_const, nan_const)));
+  EXPECT_TRUE(is_same<scalar_gt>(gt(nan_const, nan_const)));
+  EXPECT_TRUE(is_same<scalar_ne>(ne(nan_const, nan_const)));
 }
 
 // Real-valued CAS: building a complex scalar_constant throws, so complex

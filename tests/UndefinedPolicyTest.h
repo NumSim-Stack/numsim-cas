@@ -20,7 +20,9 @@
 #include <numsim_cas/core/undefined_policy.h>
 #include <numsim_cas/numsim_cas.h>
 #include <numsim_cas/scalar/scalar_program.h>
+#include <numsim_cas/tensor/data/tensor_data_isotropic.h>
 #include <numsim_cas/tensor/visitors/tensor_evaluator.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_divided_difference.h>
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
 
 #include "ScalarProgramHelpers.h"
@@ -1406,6 +1408,264 @@ TEST(UndefinedPolicy, PoleAsksThePolicyOnEveryPath) {
   EXPECT_EQ(ev.apply(log(S))->raw_data()[0], -inf);
   const auto message = error_of([&] { return strict_ev.apply(log(S)); });
   EXPECT_TRUE(names_node(message, "pole")) << message;
+}
+
+namespace undefined_test {
+
+// Decides outside the domain with 7 and at a pole with 9, recording each call.
+class deciding_policy final : public undefined_policy<double> {
+public:
+  [[nodiscard]] double
+  on_unordered([[maybe_unused]] std::string_view node) const override {
+    return nan;
+  }
+  [[nodiscard]] double on_domain_error(std::string_view node) const override {
+    calls.push_back("domain:" + std::string(node));
+    return 7.0;
+  }
+  [[nodiscard]] double on_pole(std::string_view node,
+                               double const &) const override {
+    calls.push_back("pole:" + std::string(node));
+    return 9.0;
+  }
+  mutable std::vector<std::string> calls;
+};
+
+inline std::string kind_name(isotropic_kind kind) {
+  return kind == isotropic_kind::log ? "log" : "sqrt";
+}
+
+// [f; λ_i...] of the symmetric A at `point`, under `policy`.
+template <std::size_t Dim>
+double divided_difference_at(isotropic_kind kind,
+                             std::vector<std::size_t> const &indices,
+                             std::array<double, Dim * Dim> const &point,
+                             undefined_policy<double> const &policy) {
+  auto A = make_expression<tensor>("A", Dim, 2);
+  A.assumption(Symmetric{});
+  tensor_to_scalar_evaluator<double> ev(policy);
+  ev.set(A, matrix<Dim>(point));
+  return ev.apply(
+      make_expression<tensor_to_scalar_divided_difference>(A, kind, indices));
+}
+
+// The IEEE divided difference at the eigenvalues of a diagonal point.
+inline double ieee_divided_difference(isotropic_kind kind,
+                                      std::vector<double> points) {
+  return iso_detail::confluent_dd(kind, std::move(points));
+}
+
+struct divided_difference_case {
+  isotropic_kind kind;
+  std::vector<std::size_t> indices;
+  std::array<double, 4> point;
+};
+
+} // namespace undefined_test
+
+// A divided difference with a point outside dom f has the policy's value:
+// NaN by default (the log tangent [log; -1, -1] was -1 before), an error
+// under throw_on_undefined, the decided value otherwise.
+TEST(UndefinedPolicy, DividedDifferenceOutsideTheDomainGivesThePolicyValue) {
+  using namespace undefined_test;
+  const propagate_undefined<double> propagate;
+  const throw_on_undefined<double> strict;
+  for (auto const &c : std::vector<divided_difference_case>{
+           // A repeated negative eigenvalue: confluent points.
+           {isotropic_kind::log, {0, 0}, {-1, 0, 0, -1}},
+           {isotropic_kind::log, {0, 0, 0}, {-1, 0, 0, -1}},
+           {isotropic_kind::log, {0, 1, 1}, {-1, 0, 0, -1}},
+           {isotropic_kind::sqrt, {0, 0}, {-1, 0, 0, -1}},
+           {isotropic_kind::sqrt, {0, 0, 1}, {-1, 0, 0, -1}},
+           // A negative and a positive eigenvalue.
+           {isotropic_kind::log, {0, 1}, {-1, 0, 0, 2}},
+           {isotropic_kind::sqrt, {0, 1}, {-1, 0, 0, 2}},
+           // Just outside the domain, repeated.
+           {isotropic_kind::log, {0, 0}, {-5e-324, 0, 0, -5e-324}},
+           {isotropic_kind::sqrt, {0, 0}, {-5e-324, 0, 0, -5e-324}},
+           // Outside the domain wins over the pole of log at 0.
+           {isotropic_kind::log, {0, 1}, {-1, 0, 0, 0}}}) {
+    const auto node = kind_name(c.kind);
+    SCOPED_TRACE(node + " at diag(" + std::to_string(c.point[0]) + ", " +
+                 std::to_string(c.point[3]) + "), " +
+                 std::to_string(c.indices.size()) + " points");
+    EXPECT_TRUE(std::isnan(
+        divided_difference_at<2>(c.kind, c.indices, c.point, propagate)));
+    const auto message = error_of([&] {
+      return divided_difference_at<2>(c.kind, c.indices, c.point, strict);
+    });
+    EXPECT_TRUE(names_node(message, node)) << message;
+    EXPECT_TRUE(names_node(message, "domain")) << message;
+    const deciding_policy deciding;
+    EXPECT_EQ(divided_difference_at<2>(c.kind, c.indices, c.point, deciding),
+              7.0);
+    EXPECT_EQ(deciding.calls, std::vector<std::string>{"domain:" + node});
+  }
+
+  // A triple negative eigenvalue in 3D.
+  const std::array<double, 9> triple{-2, 0, 0, 0, -2, 0, 0, 0, -2};
+  for (auto const kind : {isotropic_kind::log, isotropic_kind::sqrt}) {
+    SCOPED_TRACE(kind_name(kind));
+    EXPECT_TRUE(std::isnan(
+        divided_difference_at<3>(kind, {0, 1, 2}, triple, propagate)));
+    EXPECT_THROW([[maybe_unused]] auto v =
+                     divided_difference_at<3>(kind, {0, 1, 2}, triple, strict),
+                 evaluation_error);
+  }
+
+  // Inside the domain no policy is asked, whatever it is.
+  for (auto const kind : {isotropic_kind::log, isotropic_kind::sqrt}) {
+    SCOPED_TRACE(kind_name(kind));
+    for (auto const &indices :
+         std::vector<std::vector<std::size_t>>{{0, 0}, {0, 1}, {0, 0, 1}}) {
+      const std::array<double, 4> point{1, 0, 0, 2};
+      const double plain =
+          divided_difference_at<2>(kind, indices, point, propagate);
+      EXPECT_TRUE(std::isfinite(plain));
+      const deciding_policy deciding;
+      EXPECT_TRUE(same(divided_difference_at<2>(kind, indices, point, deciding),
+                       plain));
+      EXPECT_TRUE(
+          same(divided_difference_at<2>(kind, indices, point, strict), plain));
+      EXPECT_TRUE(deciding.calls.empty());
+    }
+  }
+}
+
+// A divided difference with a point at a pole of f (log at a zero
+// eigenvalue) asks on_pole: the IEEE value by default, an error under
+// throw_on_undefined. sqrt has no pole at the edge of its domain: there the
+// IEEE value holds under every policy.
+TEST(UndefinedPolicy, DividedDifferenceAtAPoleAsksOnPole) {
+  using namespace undefined_test;
+  const propagate_undefined<double> propagate;
+  const throw_on_undefined<double> strict;
+  struct pole_case {
+    std::vector<std::size_t> indices;
+    std::array<double, 4> point;
+    std::vector<double> eigenvalues;
+  };
+  for (auto const &c :
+       std::vector<pole_case>{{{0, 0}, {0, 0, 0, 0}, {0, 0}},
+                              {{0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0}},
+                              {{0, 1}, {0, 0, 0, 2}, {0, 2}}}) {
+    SCOPED_TRACE(std::to_string(c.indices.size()) + " points at diag(" +
+                 std::to_string(c.point[0]) + ", " +
+                 std::to_string(c.point[3]) + ")");
+    const double ieee =
+        ieee_divided_difference(isotropic_kind::log, c.eigenvalues);
+    EXPECT_FALSE(std::isfinite(ieee));
+    EXPECT_TRUE(same(divided_difference_at<2>(isotropic_kind::log, c.indices,
+                                              c.point, propagate),
+                     ieee));
+    const auto message = error_of([&] {
+      return divided_difference_at<2>(isotropic_kind::log, c.indices, c.point,
+                                      strict);
+    });
+    EXPECT_TRUE(names_node(message, "log")) << message;
+    EXPECT_TRUE(names_node(message, "pole")) << message;
+    const deciding_policy deciding;
+    EXPECT_EQ(divided_difference_at<2>(isotropic_kind::log, c.indices, c.point,
+                                       deciding),
+              9.0);
+    EXPECT_EQ(deciding.calls, std::vector<std::string>{"pole:log"});
+  }
+
+  // sqrt at a repeated zero eigenvalue: sqrt'(0) = inf and sqrt''(0)/2 = -inf
+  // are its IEEE values; 0 is in the domain and no pole.
+  for (auto const &indices :
+       std::vector<std::vector<std::size_t>>{{0, 0}, {0, 0, 0}, {0, 0, 1}}) {
+    SCOPED_TRACE(std::to_string(indices.size()) + " points");
+    const std::array<double, 4> zero{0, 0, 0, 0};
+    const double ieee = ieee_divided_difference(
+        isotropic_kind::sqrt, std::vector<double>(indices.size(), 0.0));
+    EXPECT_TRUE(std::isinf(ieee));
+    const deciding_policy deciding;
+    for (auto const *policy :
+         {static_cast<undefined_policy<double> const *>(&propagate),
+          static_cast<undefined_policy<double> const *>(&strict),
+          static_cast<undefined_policy<double> const *>(&deciding)})
+      EXPECT_TRUE(same(divided_difference_at<2>(isotropic_kind::sqrt, indices,
+                                                zero, *policy),
+                       ieee));
+    EXPECT_TRUE(deciding.calls.empty());
+  }
+}
+
+namespace undefined_test {
+
+// The spectral tangent d f(A)/dA of the symmetric A at `point`, under
+// `policy`.
+template <std::size_t Dim>
+std::vector<double> tangent_at(isotropic_kind kind,
+                               std::array<double, Dim * Dim> const &point,
+                               undefined_policy<double> const &policy) {
+  auto A = make_expression<tensor>("A", Dim, 2);
+  A.assumption(Symmetric{});
+  const auto f = kind == isotropic_kind::log ? log(A) : sqrt(A);
+  tensor_evaluator<double> ev(policy);
+  ev.set(A, matrix<Dim>(point));
+  const auto value = ev.apply(diff(f, A));
+  const auto *entries = value->raw_data();
+  return {entries, entries + Dim * Dim * Dim * Dim};
+}
+
+template <std::size_t Dim> void check_tangent_policy() {
+  const propagate_undefined<double> propagate;
+  const throw_on_undefined<double> strict;
+  std::array<double, Dim * Dim> negative{}, zero{}, positive{};
+  for (std::size_t i = 0; i < Dim; ++i) {
+    negative[i * Dim + i] = -1.0;
+    positive[i * Dim + i] = static_cast<double>(i + 1);
+  }
+  for (auto const kind : {isotropic_kind::log, isotropic_kind::sqrt}) {
+    const auto node = kind_name(kind);
+    SCOPED_TRACE(node);
+    // A repeated negative eigenvalue: every entry is the policy's NaN (the
+    // log tangent was -1 on the symmetric identity before).
+    for (double entry : tangent_at<Dim>(kind, negative, propagate))
+      EXPECT_TRUE(std::isnan(entry));
+    const auto message =
+        error_of([&] { return tangent_at<Dim>(kind, negative, strict); });
+    EXPECT_TRUE(names_node(message, node)) << message;
+    EXPECT_TRUE(names_node(message, "domain")) << message;
+    const deciding_policy deciding;
+    [[maybe_unused]] const auto decided =
+        tangent_at<Dim>(kind, negative, deciding);
+    EXPECT_FALSE(deciding.calls.empty());
+    for (auto const &call : deciding.calls)
+      EXPECT_EQ(call, "domain:" + node);
+
+    // Inside the domain every policy gives the same finite tangent.
+    const auto plain = tangent_at<Dim>(kind, positive, propagate);
+    const auto checked = tangent_at<Dim>(kind, positive, strict);
+    ASSERT_EQ(plain.size(), checked.size());
+    for (std::size_t i = 0; i < plain.size(); ++i) {
+      EXPECT_TRUE(std::isfinite(plain[i])) << "entry " << i;
+      EXPECT_TRUE(same(plain[i], checked[i])) << "entry " << i;
+    }
+  }
+  // A repeated zero eigenvalue: a pole of log, the edge of the domain of
+  // sqrt, whose tangent keeps its IEEE values under every policy.
+  EXPECT_TRUE(names_node(error_of([&] {
+                           return tangent_at<Dim>(isotropic_kind::log, zero,
+                                                  strict);
+                         }),
+                         "pole"));
+  const auto sqrt_default =
+      tangent_at<Dim>(isotropic_kind::sqrt, zero, propagate);
+  const auto sqrt_strict = tangent_at<Dim>(isotropic_kind::sqrt, zero, strict);
+  for (std::size_t i = 0; i < sqrt_default.size(); ++i)
+    EXPECT_TRUE(same(sqrt_default[i], sqrt_strict[i])) << "entry " << i;
+}
+
+} // namespace undefined_test
+
+// The log and sqrt tangents built from divided differences take the policy
+// at negative and zero eigenvalues as the divided differences do.
+TEST(UndefinedPolicy, SpectralTangentOutsideTheDomainGivesThePolicyValue) {
+  undefined_test::check_tangent_policy<2>();
+  undefined_test::check_tangent_policy<3>();
 }
 
 } // namespace numsim::cas
