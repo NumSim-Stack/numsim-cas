@@ -224,7 +224,8 @@ void tensor_to_scalar_limit_visitor::operator()(tensor_to_scalar_pow const &v) {
   auto const base = apply(v.expr_lhs());
   auto const exponent = apply(v.expr_rhs());
   m_result = apply_real_pow(base, exponent, sign_near_target(v.expr_lhs()),
-                            limit_sign::int_exponent<traits>(v.expr_rhs()));
+                            limit_sign::int_exponent<traits>(v.expr_rhs()),
+                            limit_sign::real_value<traits>(v.expr_rhs()));
 }
 
 void tensor_to_scalar_limit_visitor::operator()(tensor_to_scalar_log const &v) {

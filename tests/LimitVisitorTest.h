@@ -1185,6 +1185,93 @@ TEST(T2sLimit, NestedLogsEvaluateEachNodeOnce) {
   EXPECT_LT(evaluations(16) / evaluations(8), 2.6);
 }
 
+// x^n at +inf grows like a polynomial of degree n; sums and products follow.
+TEST(GrowthRate, ConstantPowerOfAPowerLikeBaseIsPolynomial) {
+  auto x = make_expression<scalar>("x");
+  auto a = make_expression<scalar>("a");
+  a.assumption(positive{});
+  auto half = make_scalar_constant(0.5);
+  auto two = make_scalar_constant(2);
+  auto three_halves = make_scalar_constant(3) / two;
+  scalar_limit_visitor v(x, {pt::pos_infinity});
+  auto degree = [](auto &visitor, auto const &e, double expected) {
+    auto r = visitor.apply(e);
+    EXPECT_EQ(r.dir, dir::pos_infinity) << e;
+    EXPECT_EQ(r.rate.rate, gtype::polynomial) << e;
+    EXPECT_EQ(r.rate.exponent, expected) << e;
+  };
+  degree(v, pow(x, two), 2.0);
+  degree(v, pow(x, half), 0.5);
+  degree(v, pow(x, three_halves), 1.5);
+  degree(v, pow(x, two) + x, 2.0);
+  degree(v, pow(x, half) + pow(x, three_halves), 1.5);
+  degree(v, two * pow(x, three_halves), 1.5);
+  degree(v, pow(x, two) * sqrt(x), 2.5);
+  degree(v, pow(x, two) * pow(1 + x, half), 2.5);
+  degree(v, pow(pow(x, two) + x, half), 1.0);
+
+  // an exponent without a known value sets no degree, nor does a log base
+  for (auto const &e :
+       {pow(x, a), pow(log(x), two), pow(x, two) * log(x), exp(pow(x, two))}) {
+    auto r = v.apply(e);
+    EXPECT_EQ(r.dir, dir::pos_infinity) << e;
+    EXPECT_EQ(r.rate.rate, gtype::unknown) << e;
+  }
+
+  auto F = make_expression<tensor>("F", 3, 2);
+  auto J = det(F);
+  auto w = [](auto s) {
+    return make_expression<tensor_to_scalar_scalar_wrapper>(s);
+  };
+  tensor_to_scalar_limit_visitor t(J, {pt::pos_infinity});
+  degree(t, pow(J, w(two)), 2.0);
+  degree(t, pow(J, w(half)), 0.5);
+  degree(t, pow(J, w(three_halves)), 1.5);
+  degree(t, pow(J, w(two)) * sqrt(J) + J, 2.5);
+}
+
+// 1/x and x^-3 diverge with the sign of x, x^-2 upwards from both sides.
+TEST(ScalarLimit, NegativeIntegerPowersAtZero) {
+  auto x = make_expression<scalar>("x");
+  auto y = make_expression<scalar>("y");
+  auto inv = [](auto const &e, int n) {
+    return pow(e, make_scalar_constant(-n));
+  };
+  scalar_limit_visitor right(x, {pt::zero_plus});
+  scalar_limit_visitor left(x, {pt::zero_minus});
+  for (int n : {1, 3}) {
+    EXPECT_EQ(right.apply(inv(x, n)).dir, dir::pos_infinity) << n;
+    EXPECT_EQ(left.apply(inv(x, n)).dir, dir::neg_infinity) << n;
+  }
+  EXPECT_EQ(right.apply(inv(x, 2)).dir, dir::pos_infinity);
+  EXPECT_EQ(left.apply(inv(x, 2)).dir, dir::pos_infinity);
+  EXPECT_EQ(left.apply(inv(-x, 1)).dir, dir::pos_infinity);
+  EXPECT_EQ(left.apply(exp(inv(x, 1))).dir, dir::zero);
+  // a base of unknown side, or one that may be zero, has no signed limit
+  for (auto const &e :
+       {inv(sin(x), 1), inv(x * y, 1),
+        inv(x + pow(x, make_scalar_constant(2)), 1), inv(x + abs(x), 1)}) {
+    EXPECT_EQ(left.apply(e).dir, dir::unknown) << e;
+  }
+}
+
+TEST(T2sLimit, NegativeIntegerPowersAtZero) {
+  auto F = make_expression<tensor>("F", 3, 2);
+  auto J = det(F);
+  auto inv = [&](int n) {
+    return pow(J, make_expression<tensor_to_scalar_scalar_wrapper>(
+                      make_scalar_constant(-n)));
+  };
+  tensor_to_scalar_limit_visitor right(J, {pt::zero_plus});
+  tensor_to_scalar_limit_visitor left(J, {pt::zero_minus});
+  for (int n : {1, 3}) {
+    EXPECT_EQ(right.apply(inv(n)).dir, dir::pos_infinity) << n;
+    EXPECT_EQ(left.apply(inv(n)).dir, dir::neg_infinity) << n;
+  }
+  EXPECT_EQ(right.apply(inv(2)).dir, dir::pos_infinity);
+  EXPECT_EQ(left.apply(inv(2)).dir, dir::pos_infinity);
+}
+
 } // namespace numsim::cas
 
 #endif // LIMITVISITORTEST_H
