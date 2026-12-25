@@ -10,19 +10,27 @@ namespace numsim::cas {
 expression_holder<scalar_expression>
 binary_scalar_pow_simplify(expression_holder<scalar_expression> lhs,
                            expression_holder<scalar_expression> rhs) {
-  if (auto r = scalar_rules::fold_power(lhs, rhs))
-    return *r;
-  // an integer power is even or odd in a sum whose sign is taken out; here,
-  // so that x/S (built as x*pow(S,-1)) gets it too
-  using traits = domain_traits<scalar_expression>;
-  if (auto const n = detail::integer_exponent<traits>(rhs))
-    if (auto const s = detail::flipped_sum<traits>(lhs)) {
-      auto p = binary_scalar_pow_simplify(*s, std::move(rhs));
-      return *n % 2 == 0 ? p : -p;
-    }
-  auto &_lhs{lhs.template get<scalar_visitable_t>()};
-  simplifier::pow_base visitor(std::move(lhs), std::move(rhs));
-  return _lhs.accept(visitor);
+  auto result = [&] {
+    if (auto r = scalar_rules::fold_power(lhs, rhs))
+      return std::move(*r);
+    // an integer power is even or odd in a sum whose sign is taken out; here,
+    // so that x/S (built as x*pow(S,-1)) gets it too
+    using traits = domain_traits<scalar_expression>;
+    if (auto const n = detail::integer_exponent<traits>(rhs))
+      if (auto const s = detail::flipped_sum<traits>(lhs)) {
+        auto p = binary_scalar_pow_simplify(*s, std::move(rhs));
+        return *n % 2 == 0 ? p : -p;
+      }
+    auto &_lhs{lhs.template get<scalar_visitable_t>()};
+    simplifier::pow_base visitor(std::move(lhs), std::move(rhs));
+    return _lhs.accept(visitor);
+  }();
+  // pow(e, 1/2) is spelled sqrt(e) (docs/canonical-spellings.md).
+  using view = detail::power_view<domain_traits<scalar_expression>>;
+  if (auto const *p = detail::as<scalar_pow>(result);
+      p && view::is_half(p->expr_rhs()))
+    return scalar_rules::make_function<detail::fn_sqrt>(p->expr_lhs());
+  return result;
 }
 
 std::optional<expression_holder<scalar_expression>>

@@ -92,6 +92,7 @@ auto dd = diff(d, X);    // det(X) * inv(trans(X))
 | [Tensor Domain](tensor.md) | 19 node types, index/sequence system, tensor functions, visitors |
 | [Tensor-to-Scalar Domain](tensor-to-scalar.md) | 13 node types, trace/det/norm functions, simplifiers |
 | [Definedness of rewrites](definedness.md) | Which facts a rewrite needs so that it does not add points to the domain |
+| [Canonical spellings](canonical-spellings.md) | Which node is the one spelling of a value that several nodes can build |
 | [Public API](public-api.md) | Generated list of nodes, facts, parser functions, entry points and errors; machine-readable in `public_api.json` |
 | [Cross-Domain Interactions](cross-domain.md) | Cross-domain nodes, expression lifecycle, build system |
 | [Differentiation](differentiation.md) | Symbolic differentiation rules with mathematical notation |

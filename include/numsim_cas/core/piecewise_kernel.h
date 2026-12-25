@@ -58,6 +58,14 @@ public:
   [[nodiscard]] ValueType sqrt(ValueType const &u) const {
     return checked_apply<detail::fn_sqrt>(u);
   }
+  /// The value of a sqrt node: sqrt(u), but +0 at u = -0. The node is the
+  /// power u^(1/2), and a power of -0 with a non-integer exponent is +0 or
+  /// +inf, so all spellings of u^(k/2) agree there
+  /// (docs/canonical-spellings.md).
+  [[nodiscard]] ValueType principal_sqrt(ValueType const &u) const {
+    auto const root = sqrt(u);
+    return root == ValueType{0} ? ValueType{0} : root;
+  }
   [[nodiscard]] ValueType asin(ValueType const &u) const {
     return checked_apply<detail::fn_asin>(u);
   }

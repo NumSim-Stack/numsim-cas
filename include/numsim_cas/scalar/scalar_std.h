@@ -134,8 +134,14 @@ template <scalar_expr_holder E> [[nodiscard]] auto abs(E &&e) {
   return scalar_rules::make_function<detail::fn_abs>(std::forward<E>(e));
 }
 
+// sqrt(e) is pow(e,1/2): the power is simplified, and a power that stays is
+// the sqrt node (docs/canonical-spellings.md). A double radicand keeps the
+// function rules: a double argument gives no exact result.
 template <scalar_expr_holder E> [[nodiscard]] auto sqrt(E &&e) {
-  return scalar_rules::make_function<detail::fn_sqrt>(std::forward<E>(e));
+  require_valid("sqrt", e);
+  if (auto const v = detail::try_extract_scalar_number(e); v && !is_exact(*v))
+    return scalar_rules::make_function<detail::fn_sqrt>(std::forward<E>(e));
+  return pow(std::forward<E>(e), make_scalar_constant(scalar_number{1, 2}));
 }
 
 template <scalar_expr_holder E> [[nodiscard]] auto sign(E &&e) {
