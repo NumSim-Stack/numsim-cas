@@ -3,6 +3,7 @@
 #include "TensorAnnotationMatrixTest.h"
 #include "TensorCoefficientTest.h"
 #include "TensorExpressionTest.h"
+#include "TensorFactInferenceTest.h"
 #include "TensorLikeTermsTest.h"
 #include "TensorSpacePropagationTest.h"
 #include "TensorSubstitutionTest.h"

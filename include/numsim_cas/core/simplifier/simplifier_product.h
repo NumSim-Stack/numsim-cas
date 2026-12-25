@@ -161,7 +161,7 @@ public:
 
 private:
   static bool integer(scalar_number const &v) {
-    return pow_integer_exponent(v).has_value();
+    return is_integer_exponent_number(v);
   }
 
   static bool negative(scalar_number const &v) {
@@ -608,7 +608,7 @@ distribute_pow(typename Traits::mul_type const &mul,
   auto const v = Traits::try_numeric(n);
   if (!v)
     return std::nullopt;
-  if (!pow_integer_exponent(*v)) {
+  if (!is_integer_exponent_number(*v)) {
     auto const c = Traits::try_numeric(mul.coeff());
     if (mul.coeff().is_valid() && (!c || !numeric_less(scalar_number{0}, *c)))
       return std::nullopt;

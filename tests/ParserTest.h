@@ -311,11 +311,15 @@ TEST(ParserDiagnostics, MustFailuresAreHumanReadable) {
   }
 }
 
-// An out-of-range literal is well-formed input, not garbage.
+// An out-of-range literal is well-formed input, not garbage. Integers have
+// no range: they are exact numbers of any size.
 TEST(ParserDiagnostics, OutOfRangeLiteralsReportRange) {
-  auto integer_what = parse_failure_message("99999999999999999999");
-  EXPECT_EQ(integer_what.find("malformed"), std::string::npos) << integer_what;
-  EXPECT_NE(integer_what.find("range"), std::string::npos) << integer_what;
+  symbol_table syms;
+  auto const integer = parse_scalar("99999999999999999999", syms);
+  EXPECT_EQ(to_string(integer), "99999999999999999999");
+  EXPECT_EQ(integer, make_scalar_constant(
+                         *numsim::cas::scalar_number::from_decimal_integer(
+                             "99999999999999999999")));
 
   auto decimal_what = parse_failure_message(std::string(400, '9') + ".0");
   EXPECT_EQ(decimal_what.find("malformed"), std::string::npos) << decimal_what;

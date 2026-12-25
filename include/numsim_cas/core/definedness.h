@@ -86,7 +86,7 @@ template <typename Traits, typename Pow> bool power_defined(Pow const &p) {
   if (!a)
     return false;
   bool const nonneg = !numeric_less(*a, scalar_number{0});
-  if (pow_integer_exponent(*a)) {
+  if (is_integer_exponent_number(*a)) {
     if constexpr (signed_base)
       return nonneg || Traits::nonzero(x);
     else
