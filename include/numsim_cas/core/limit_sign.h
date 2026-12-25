@@ -30,6 +30,15 @@ inline bool target_is_zero(limit_target t) {
   return t.target == pt::zero_plus || t.target == pt::zero_minus;
 }
 
+// The target lies on a side the limit variable's facts exclude, such as 0- for
+// a nonnegative variable: no expression has a limit along that path.
+template <typename Holder, typename Context>
+bool target_side_excluded(Holder const &limit_var, Context const &ctx) {
+  int const fact =
+      ctx.nonnegative_by_construction(limit_var) ? 1 : ctx.fact_sign(limit_var);
+  return fact * ctx.limit_var_sign() < 0;
+}
+
 // Integer value of a constant: an integer, n/1 or an integral double.
 template <typename Traits>
 std::optional<std::int64_t>

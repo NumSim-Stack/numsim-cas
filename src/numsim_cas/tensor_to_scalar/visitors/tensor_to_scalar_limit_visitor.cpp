@@ -41,37 +41,6 @@ tensor_to_scalar_limit_visitor::tensor_to_scalar_limit_visitor(
     : m_mode(dependency_mode::tensor_dependency), m_tensor_var(tensor_var),
       m_target(target) {}
 
-// ─── Apply ────────────────────────────────────────────────────────
-
-limit_result tensor_to_scalar_limit_visitor::apply(t2s_holder_t const &expr) {
-  require_valid("tensor_to_scalar_limit_visitor::apply", expr);
-
-  // In exact match mode, check if this IS the limit variable
-  if (m_mode == dependency_mode::exact_match && expr == m_limit_var_t2s) {
-    using pt = limit_target::point;
-    switch (m_target.target) {
-    case pt::zero_plus:
-      [[fallthrough]];
-    case pt::zero_minus:
-      m_result = {dir::zero};
-      break;
-    case pt::pos_infinity:
-      m_result = {dir::pos_infinity, {growth_rate::type::polynomial, 1.0}};
-      break;
-    case pt::neg_infinity:
-      m_result = {dir::neg_infinity, {growth_rate::type::polynomial, 1.0}};
-      break;
-    }
-    return m_result;
-  }
-
-  m_result = m_memo.get(expr, [&] {
-    expr.template get<tensor_to_scalar_visitable_t>().accept(*this);
-    return m_result.normalized();
-  });
-  return m_result;
-}
-
 // ─── Dependency check ─────────────────────────────────────────────
 
 // Whether a tensor operand holds the limit variable: the tensor variable
@@ -127,6 +96,42 @@ struct tensor_to_scalar_limit_visitor::limit_context {
     return d == dir::finite_positive || d == dir::finite_negative;
   }
 };
+
+// ─── Apply ────────────────────────────────────────────────────────
+
+limit_result tensor_to_scalar_limit_visitor::apply(t2s_holder_t const &expr) {
+  require_valid("tensor_to_scalar_limit_visitor::apply", expr);
+  if (m_mode == dependency_mode::exact_match && m_memo.idle() &&
+      limit_sign::target_side_excluded(m_limit_var_t2s, limit_context{*this})) {
+    m_result = limit_result{dir::unknown}.normalized();
+    return m_result;
+  }
+
+  // In exact match mode, check if this IS the limit variable
+  if (m_mode == dependency_mode::exact_match && expr == m_limit_var_t2s) {
+    using pt = limit_target::point;
+    switch (m_target.target) {
+    case pt::zero_plus:
+      [[fallthrough]];
+    case pt::zero_minus:
+      m_result = {dir::zero};
+      break;
+    case pt::pos_infinity:
+      m_result = {dir::pos_infinity, {growth_rate::type::polynomial, 1.0}};
+      break;
+    case pt::neg_infinity:
+      m_result = {dir::neg_infinity, {growth_rate::type::polynomial, 1.0}};
+      break;
+    }
+    return m_result;
+  }
+
+  m_result = m_memo.get(expr, [&] {
+    expr.template get<tensor_to_scalar_visitable_t>().accept(*this);
+    return m_result.normalized();
+  });
+  return m_result;
+}
 
 int tensor_to_scalar_limit_visitor::sign_near_target(t2s_holder_t const &expr) {
   return limit_sign::near_target<traits>(expr, limit_context{*this});
