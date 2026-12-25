@@ -74,6 +74,9 @@ public:
   void operator()(tensor_to_scalar_exp const &visitable) override;
   void operator()(tensor_to_scalar_sqrt const &visitable) override;
   void operator()(tensor_to_scalar_asinh const &visitable) override;
+  void operator()(tensor_to_scalar_acosh const &visitable) override;
+  void operator()(tensor_to_scalar_atanh const &visitable) override;
+  void operator()(tensor_to_scalar_hypot1 const &visitable) override;
   void operator()(tensor_to_scalar_sinh const &visitable) override;
   void operator()(tensor_to_scalar_cosh const &visitable) override;
   void operator()(tensor_to_scalar_tanh const &visitable) override;

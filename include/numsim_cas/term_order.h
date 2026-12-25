@@ -1,6 +1,7 @@
 #ifndef TERM_ORDER_H
 #define TERM_ORDER_H
 
+#include <cstddef>
 #include <numsim_cas/core/expression_holder.h>
 #include <vector>
 
@@ -126,6 +127,20 @@ public:
 
 /// The order printers use when none is given: a structural_term_order.
 [[nodiscard]] print_order const &default_print_order() noexcept;
+
+namespace detail {
+
+/// The index of the first of `terms` in the structural term order; each key
+/// is built once and a shared subexpression is read once.
+template <typename ExprBase>
+[[nodiscard]] std::size_t first_in_structural_order(
+    std::vector<expression_holder<ExprBase>> const &terms);
+
+/// How many nodes the structural order has read the degree of on this thread,
+/// for tests that bound its work.
+[[nodiscard]] std::size_t structural_degree_visits() noexcept;
+
+} // namespace detail
 
 } // namespace numsim::cas
 

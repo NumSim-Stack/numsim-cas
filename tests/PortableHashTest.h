@@ -104,14 +104,20 @@ TEST(PortableHash, NodeIdsArePinned) {
   EXPECT_EQ(scalar_sin::get_id(), 8u);
   EXPECT_EQ(scalar_tanh::get_id(), 31u);
   EXPECT_EQ(scalar_asinh::get_id(), 32u);
+  EXPECT_EQ(scalar_acosh::get_id(), 33u);
+  EXPECT_EQ(scalar_atanh::get_id(), 34u);
+  EXPECT_EQ(scalar_hypot1::get_id(), 35u);
   EXPECT_EQ(tensor_add::get_id(), 1u);
   EXPECT_EQ(tensor_if_then_else_t2s::get_id(), 20u);
   EXPECT_EQ(tensor_trace::get_id(), 0u);
   EXPECT_EQ(tensor_to_scalar_if_then_else::get_id(), 17u);
   EXPECT_EQ(tensor_to_scalar_asinh::get_id(), 18u);
+  EXPECT_EQ(tensor_to_scalar_acosh::get_id(), 19u);
+  EXPECT_EQ(tensor_to_scalar_atanh::get_id(), 20u);
   EXPECT_EQ(tensor_to_scalar_sinh::get_id(), 21u);
   EXPECT_EQ(tensor_to_scalar_cosh::get_id(), 22u);
   EXPECT_EQ(tensor_to_scalar_tanh::get_id(), 23u);
+  EXPECT_EQ(tensor_to_scalar_hypot1::get_id(), 24u);
 }
 
 } // namespace numsim::cas

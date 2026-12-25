@@ -27,7 +27,10 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
   using cosh_type = tensor_to_scalar_cosh;
   using tanh_type = tensor_to_scalar_tanh;
   using asinh_type = tensor_to_scalar_asinh;
-  using function_domains = tensor_to_scalar_function_domains;
+  using acosh_type = tensor_to_scalar_acosh;
+  using atanh_type = tensor_to_scalar_atanh;
+  using hypot1_type = tensor_to_scalar_hypot1;
+  using function_table = tensor_to_scalar_function_table;
   using symbol_type = void; // no single symbol type
   using visitable_t = tensor_to_scalar_visitable_t;
   using visitor_return_expr_t = tensor_to_scalar_visitor_return_expr_t;
@@ -41,6 +44,10 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
   static bool nonnegative(expr_holder_t const &base);
   static bool positive(expr_holder_t const &e);
   static bool nonzero(expr_holder_t const &e);
+
+  // A term without its outer sign, for the sign rule of a sum: -u gives u,
+  // and a wrapped negative w(-s) gives w(s).
+  static std::optional<expr_holder_t> negated_core(expr_holder_t const &e);
 
   static std::optional<scalar_number> try_numeric(expr_holder_t const &expr) {
     if (!expr.is_valid())

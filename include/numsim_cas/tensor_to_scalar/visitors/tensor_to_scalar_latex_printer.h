@@ -203,6 +203,20 @@ public:
     print_unary("\\operatorname{arsinh}", visitable);
   }
 
+  void operator()(tensor_to_scalar_acosh const &visitable) override {
+    print_unary("\\operatorname{arcosh}", visitable);
+  }
+
+  void operator()(tensor_to_scalar_atanh const &visitable) override {
+    print_unary("\\operatorname{artanh}", visitable);
+  }
+
+  void operator()(tensor_to_scalar_hypot1 const &visitable) override {
+    m_out << "\\operatorname{hypot}\\left(";
+    apply(visitable.expr());
+    m_out << ", 1\\right)";
+  }
+
   void operator()(tensor_to_scalar_sinh const &visitable) override {
     print_unary("\\sinh", visitable);
   }
@@ -256,14 +270,14 @@ public:
       begin(Precedence::Multiplication, parent_precedence);
       apply(visitable.expr_lhs(), Precedence::Multiplication);
       m_out << " : ";
-      apply(visitable.expr_rhs(), Precedence::Multiplication);
+      apply(visitable.expr_rhs(), nested_factor_precedence);
       end(Precedence::Multiplication, parent_precedence);
     } else if (indices_lhs == sequence{1, 2, 3, 4} &&
                indices_rhs == sequence{1, 2, 3, 4}) {
       begin(Precedence::Multiplication, parent_precedence);
       apply(visitable.expr_lhs(), Precedence::Multiplication);
       m_out << " :: ";
-      apply(visitable.expr_rhs(), Precedence::Multiplication);
+      apply(visitable.expr_rhs(), nested_factor_precedence);
       end(Precedence::Multiplication, parent_precedence);
     } else {
       m_out << "\\operatorname{dot}\\left(";

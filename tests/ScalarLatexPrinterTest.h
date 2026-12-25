@@ -87,8 +87,7 @@ TEST_F(ScalarLatexFixture, LATEX_NegativePowerBase) {
   auto const c = [](double v) { return numsim::cas::make_scalar_constant(v); };
   EXPECT_LATEX(pow(c(-3.5), x), "{\\left(-3.5\\right)}^{x}");
   EXPECT_LATEX(pow(-x, c(2.5)), "{\\left(-x\\right)}^{2.5}");
-  EXPECT_LATEX(pow(-(x + y), c(2.5)),
-               "{\\left(-\\left(x+y\\right)\\right)}^{2.5}");
+  EXPECT_LATEX(pow(-(x + y), c(2.5)), "{\\left(-x-y\\right)}^{2.5}");
   EXPECT_LATEX(-x * y, "-x \\cdot y");
 }
 

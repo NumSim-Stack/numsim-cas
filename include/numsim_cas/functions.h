@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <optional>
 #include <ranges>
+#include <vector>
 
 namespace numsim::cas {
 
@@ -36,41 +37,57 @@ fold_into_term(n_ary_tree<Derived> const &,
 
 namespace detail {
 
-/// The sign rule of a sum, which picks one of S and -S: the sign is pulled
-/// out, giving -(sum of the flipped terms), iff the negated terms outnumber
-/// the positive ones; on a tie the leading term in sign-blind term order
-/// decides. A numeric coefficient counts as a term and leads.
+/// The term `t` without its outer sign, if it has one: -u gives u. A domain
+/// with more negated forms names them in `traits::negated_core`.
+template <typename Traits>
+[[nodiscard]] std::optional<typename Traits::expr_holder_t>
+negated_core(typename Traits::expr_holder_t const &t) {
+  if constexpr (requires { Traits::negated_core(t); }) {
+    return Traits::negated_core(t);
+  } else {
+    using negative_t = typename Traits::negative_type;
+    if (is_same<negative_t>(t))
+      return t.template get<negative_t>().expr();
+    return std::nullopt;
+  }
+}
+
+/// Whether the sign of a sum is taken out where a sign matters, as for the
+/// argument of an odd or even function: S is read as -(sum of the flipped
+/// terms) iff its negated terms outnumber the positive ones; on a tie the
+/// leading term in sign-blind term order decides. A numeric coefficient
+/// counts as a term and leads. Sums are stored flat; this only reads them.
 template <typename Derived>
 [[nodiscard]] bool pulls_sign_out(n_ary_tree<Derived> const &sum) {
   using expr_t = typename Derived::expr_t;
   using traits = domain_traits<expr_t>;
-  using negative_t = typename traits::negative_type;
   using holder_t = expression_holder<expr_t>;
-  auto const negated = [](holder_t const &t) { return is_same<negative_t>(t); };
-  auto const unsigned_term = [&](holder_t const &t) -> holder_t const & {
-    return negated(t) ? t.template get<negative_t>().expr() : t;
-  };
   std::ptrdiff_t balance{0};
-  std::optional<bool> lead_negated;
+  std::optional<bool> coeff_negated;
   if (sum.coeff().is_valid()) {
     if (auto const v = traits::try_numeric(sum.coeff())) {
-      bool const neg{*v < scalar_number{0}};
-      balance += neg ? 1 : -1;
-      lead_negated = neg;
+      coeff_negated = *v < scalar_number{0};
+      balance += *coeff_negated ? 1 : -1;
     }
   }
-  structural_term_order const order;
-  holder_t const *lead{nullptr};
+  // the cores wait for a tie, where each gets one key of the term order
+  std::vector<holder_t> unsigned_terms;
+  std::vector<bool> negated_terms;
+  unsigned_terms.reserve(sum.size());
+  negated_terms.reserve(sum.size());
   for (auto const &t : sum.symbol_map() | std::views::values) {
-    balance += negated(t) ? 1 : -1;
-    if (!lead || order.less(unsigned_term(t), unsigned_term(*lead)))
-      lead = &t;
+    auto core = negated_core<traits>(t);
+    balance += core ? 1 : -1;
+    negated_terms.push_back(core.has_value());
+    unsigned_terms.push_back(core ? std::move(*core) : t);
   }
   if (balance != 0)
     return balance > 0;
-  if (lead_negated)
-    return *lead_negated;
-  return lead != nullptr && negated(*lead);
+  if (coeff_negated)
+    return *coeff_negated;
+  if (unsigned_terms.empty())
+    return false;
+  return negated_terms[first_in_structural_order(unsigned_terms)];
 }
 
 /// An empty tree of the kind of `tree`, with its shape but none of its facts.
@@ -87,7 +104,8 @@ make_empty_like(Tree const &tree) {
 }
 
 /// `sum` with its coefficient and every term negated, in a fresh tree: a copy
-/// would carry the facts of `sum`.
+/// would carry the facts of `sum`. Negation keeps a tensor space, so the
+/// flipped sum gets back the space of `sum` that its edits dropped.
 template <typename Tree>
 [[nodiscard]] expression_holder<typename Tree::expr_t>
 negate_terms(Tree const &sum) {
@@ -98,19 +116,34 @@ negate_terms(Tree const &sum) {
   for (auto const &term : sum.symbol_map() | std::views::values)
     tree.push_back(-term);
   tree.invalidate_hash();
+  if constexpr (requires { tree.recompute_space(); }) {
+    tree.recompute_space();
+    if (auto const &sp = sum.space())
+      tree.set_space(*sp);
+  }
   return flipped;
 }
 
-/// `sum` (held by `expr`) under the sign rule: itself, or -(flipped terms).
-template <typename Tree>
-[[nodiscard]] expression_holder<typename Tree::expr_t>
-sign_normal(expression_holder<typename Tree::expr_t> expr) {
-  using negative_t =
-      typename domain_traits<typename Tree::expr_t>::negative_type;
-  auto const &sum{expr.template get<Tree>()};
-  if (!pulls_sign_out(sum))
-    return expr;
-  return make_expression<negative_t>(negate_terms(sum));
+/// -S for a sum S for which pulls_sign_out holds, else nothing.
+template <typename Traits>
+[[nodiscard]] std::optional<typename Traits::expr_holder_t>
+flipped_sum(typename Traits::expr_holder_t const &e) {
+  using add_t = typename Traits::add_type;
+  if (is_same<add_t>(e) && pulls_sign_out(e.template get<add_t>()))
+    return negate_terms(e.template get<add_t>());
+  return std::nullopt;
+}
+
+/// The operand `e` without its sign, if the sign is taken out: u for -u, and
+/// -S for a sum S for which pulls_sign_out holds. An odd or even function, or
+/// a product, takes it out, so f(S) and f(-S) get one form.
+template <typename Traits>
+[[nodiscard]] std::optional<typename Traits::expr_holder_t>
+unsigned_operand(typename Traits::expr_holder_t const &e) {
+  using negative_t = typename Traits::negative_type;
+  if (is_same<negative_t>(e))
+    return e.template get<negative_t>().expr();
+  return flipped_sum<Traits>(e);
 }
 
 } // namespace detail
@@ -129,6 +162,9 @@ add_insert_signed(n_ary_tree<Derived> &tree,
                   IsZero &&is_zero) {
   static_assert(n_ary_tree<Derived>::pairs_like_terms,
                 "a sum type must set is_sum_node_v");
+  // an invalid entry is a caller's bug; skipping it would drop the term
+  if (!entry.is_valid())
+    throw invalid_expression_error("add_insert_signed: invalid entry");
   // a sum (x - (-(y+z)) inserts y+z) adds its coefficient and each term;
   // pushed whole it would nest
   if (is_same<n_ary_tree<Derived>>(entry)) {
@@ -145,7 +181,7 @@ add_insert_signed(n_ary_tree<Derived> &tree,
       add_insert_signed(tree, term, is_zero);
     return;
   }
-  while (entry.is_valid() && !is_zero(entry)) {
+  while (!is_zero(entry)) {
     auto pos = tree.find_like(entry);
     if (pos == tree.symbol_map().end()) {
       auto neg{-entry};
@@ -190,6 +226,9 @@ add_insert_signed(n_ary_tree<Derived> &tree,
       return;
     }
     auto next = pos->second + entry;
+    if (!next.is_valid())
+      throw invalid_expression_error(
+          "add_insert_signed: adding a like term gave an invalid result");
     tree.erase_term(pos);
     entry = std::move(next);
   }

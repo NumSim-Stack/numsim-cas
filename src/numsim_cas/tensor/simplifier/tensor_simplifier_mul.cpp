@@ -1,5 +1,3 @@
-#include <algorithm>
-#include <iterator>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/tensor/operators/scalar/tensor_scalar_mul.h>
@@ -87,9 +85,9 @@ symbol_mul::symbol_mul(expr_holder_t lhs, expr_holder_t rhs)
     : base(std::move(lhs), std::move(rhs)),
       m_lhs_node{base::m_lhs.template get<tensor>()} {}
 
-/// X*X --> pow(X,2)
+/// X*X --> pow(X,2); pow takes rank 2 only, so X*X stays a product otherwise.
 symbol_mul::expr_holder_t symbol_mul::dispatch(tensor const &rhs) {
-  if (&m_lhs_node == &rhs) {
+  if (&m_lhs_node == &rhs && m_lhs_node.rank() == 2) {
     return pow(std::move(m_lhs), 2);
   }
   return get_default();
@@ -110,12 +108,12 @@ n_ary_mul::n_ary_mul(expr_holder_t lhs, expr_holder_t rhs)
       m_lhs_node{base::m_lhs.template get<tensor_mul>()} {}
 
 // rhs merges with the last factor if both are powers of one base, as
-// A*pow(A,2) is pow(A,3), and the last factor re-associates (rank >= 2);
-// otherwise it is appended.
+// A*pow(A,2) is pow(A,3), and the last factor has rank 2, the rank of a power
+// (it then re-associates); otherwise it is appended.
 template <typename Expr>
 n_ary_mul::expr_holder_t n_ary_mul::dispatch([[maybe_unused]] Expr const &rhs) {
   auto const &factors = m_lhs_node.data();
-  if (!factors.empty() && factors.back().get().rank() >= 2 &&
+  if (!factors.empty() && factors.back().get().rank() == 2 &&
       power_base(factors.back()) == power_base(m_rhs)) {
     auto merged{factors.back() * m_rhs};
     if (!is_same<tensor_mul>(merged)) {
@@ -132,20 +130,13 @@ n_ary_mul::expr_holder_t n_ary_mul::dispatch([[maybe_unused]] Expr const &rhs) {
   return expr_mul;
 }
 
-// The factors of rhs join the product where they re-associate; otherwise rhs
-// stays one factor.
+// operator* joins the factors of a product operand that re-associate before
+// it gets here, so rhs is appended as one factor.
 n_ary_mul::expr_holder_t
 n_ary_mul::dispatch([[maybe_unused]] tensor_mul const &rhs) {
   auto expr_mul{
       with_rank(m_lhs_node, m_lhs_node.rank() + m_rhs.get().rank() - 2)};
-  auto &mul{expr_mul.template get<tensor_mul>()};
-  if (!regroups(rhs)) {
-    mul.push_back(m_rhs);
-    return expr_mul;
-  }
-  for (const auto &expr : rhs.data()) {
-    mul.push_back(expr);
-  }
+  expr_mul.template get<tensor_mul>().push_back(m_rhs);
   return expr_mul;
 }
 
@@ -189,9 +180,11 @@ struct product_operand {
   explicit product_operand(tensor_holder_t e) : bare(std::move(e)) {
     for (;;) {
       tensor_holder_t next;
-      if (auto const *n = detail::as<tensor_negative>(bare)) {
+      if (auto const n =
+              detail::unsigned_operand<domain_traits<tensor_expression>>(
+                  bare)) {
         negative = !negative;
-        next = n->expr();
+        next = *n;
       } else if (auto const *m = detail::as<tensor_scalar_mul>(bare)) {
         scalar = times(scalar, m->expr_lhs());
         next = m->expr_rhs();
@@ -224,12 +217,35 @@ struct product_operand {
 };
 } // namespace
 
-bool regroups(tensor_mul const &product) {
+std::size_t nested_prefix(tensor_mul const &product) {
   auto const &factors = product.data();
-  return std::all_of(
-      factors.begin(),
-      factors.empty() ? factors.end() : std::prev(factors.end()),
-      [](tensor_holder_t const &f) { return f.get().rank() >= 2; });
+  if (factors.empty())
+    return 0;
+  // The rank of f0*...*fk; a prefix below rank 2 keeps it and all earlier
+  // factors in the nested part.
+  std::size_t rank{0};
+  std::size_t lead{1};
+  for (std::size_t k = 0; k + 1 < factors.size(); ++k) {
+    rank =
+        k == 0 ? factors[0].get().rank() : rank + factors[k].get().rank() - 2;
+    if (rank < 2)
+      lead = k + 2;
+  }
+  return lead;
+}
+
+tensor_holder_t leading_factors(tensor_mul const &product, std::size_t count) {
+  auto const &factors = product.data();
+  if (count == 1)
+    return factors.front();
+  std::size_t rank{factors.front().get().rank()};
+  for (std::size_t k = 1; k < count; ++k)
+    rank = rank + factors[k].get().rank() - 2;
+  auto lead{make_expression<tensor_mul>(product.dim(), rank)};
+  auto &mul{lead.template get<tensor_mul>()};
+  for (std::size_t k = 0; k < count; ++k)
+    mul.push_back(factors[k]);
+  return lead;
 }
 
 std::optional<tensor_holder_t> factor_out_scalars(tensor_holder_t const &lhs,

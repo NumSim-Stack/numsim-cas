@@ -383,7 +383,10 @@ public:
     m_result = make_tensor_data<ValueType>(dim, 2);
     tensor_data_isotropic_value_wrapper<ValueType> op(*m_result, *temp,
                                                       v.kind());
-    op.evaluate(dim, 2);
+    // An eigenvalue outside the domain of f: every entry is the policy's.
+    if (!op.evaluate(dim, 2))
+      std::fill_n(m_result->raw_data(), compute_size(dim, 2),
+                  m_kernel.outside_domain(name(v.kind())));
   }
 
   // ─── Cross-domain ────────────────────────────────────────────

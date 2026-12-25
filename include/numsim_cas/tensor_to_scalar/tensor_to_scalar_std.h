@@ -68,6 +68,12 @@ template <tensor_to_scalar_expr_holder ExprLHS,
     auto lhs_val = traits::try_numeric(expr_lhs);
     if (lhs_val && *lhs_val == scalar_number{1})
       return make_expression<tensor_to_scalar_one>();
+    // an integer power is even or odd in a sum whose sign is taken out
+    if (auto const n = detail::integer_exponent<traits>(expr_rhs))
+      if (auto const s = detail::flipped_sum<traits>(expr_lhs)) {
+        auto p = pow(*s, expr_rhs);
+        return *n % 2 == 0 ? p : -p;
+      }
   }
 
   // #260 — snapshot sign tags before forwarding (visitor may move them).
@@ -141,8 +147,7 @@ t2s_constant(scalar_number v) {
 }
 } // namespace tensor_to_scalar_detail
 
-// log10, acosh and atanh are compositions of log/sqrt/pow and differentiate
-// through them.
+// log10 is a composition of log and differentiates through it.
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto log10(Expr &&expr) {
   auto log_ten = make_expression<tensor_to_scalar_log>(
@@ -150,8 +155,8 @@ template <tensor_to_scalar_expr_holder Expr>
   return log(std::forward<Expr>(expr)) / std::move(log_ten);
 }
 
-// sinh, cosh, tanh and asinh are nodes: the compositions of exp and log lose
-// digits near their zero and overflow early.
+// sinh, cosh and tanh are nodes: the compositions of exp lose digits near
+// their zero and overflow early.
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto sinh(Expr &&expr) {
   return t2s_rules::make_function<detail::fn_sinh>(std::forward<Expr>(expr));
@@ -167,31 +172,27 @@ template <tensor_to_scalar_expr_holder Expr>
   return t2s_rules::make_function<detail::fn_tanh>(std::forward<Expr>(expr));
 }
 
+// asinh, acosh and atanh are nodes: the compositions of log and sqrt lose
+// digits near their zero, and acosh overflows above 1e154.
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto asinh(Expr &&expr) {
   return t2s_rules::make_function<detail::fn_asinh>(std::forward<Expr>(expr));
 }
 
+// sqrt(g^2 + 1) as a node evaluated by std::hypot(g, 1); see scalar hypot1.
 template <tensor_to_scalar_expr_holder Expr>
-[[nodiscard]] auto acosh(Expr const &expr) {
-  using traits = domain_traits<tensor_to_scalar_expression>;
-  if (is_same<tensor_to_scalar_one>(expr))
-    return make_expression<tensor_to_scalar_zero>();
-  if (auto val = traits::try_numeric(expr); val && *val == scalar_number{1})
-    return make_expression<tensor_to_scalar_zero>();
-  return log(expr +
-             sqrt(pow(expr, 2) - make_expression<tensor_to_scalar_one>()));
+[[nodiscard]] auto hypot1(Expr &&expr) {
+  return t2s_rules::make_function<detail::fn_hypot1>(std::forward<Expr>(expr));
 }
 
 template <tensor_to_scalar_expr_holder Expr>
-[[nodiscard]] auto atanh(Expr const &expr) {
-  if (auto r = t2s_rules::try_value_at_zero(expr, 0))
-    return *r;
-  // operator/'s operand evaluation order is unspecified; bind both first.
-  auto num = make_expression<tensor_to_scalar_one>() + expr;
-  auto den = make_expression<tensor_to_scalar_one>() - expr;
-  auto two = tensor_to_scalar_detail::t2s_constant(scalar_number{2});
-  return log(std::move(num) / std::move(den)) / std::move(two);
+[[nodiscard]] auto acosh(Expr &&expr) {
+  return t2s_rules::make_function<detail::fn_acosh>(std::forward<Expr>(expr));
+}
+
+template <tensor_to_scalar_expr_holder Expr>
+[[nodiscard]] auto atanh(Expr &&expr) {
+  return t2s_rules::make_function<detail::fn_atanh>(std::forward<Expr>(expr));
 }
 
 // ─── if_then_else (#135 / #210) ────────────────────────────────────────

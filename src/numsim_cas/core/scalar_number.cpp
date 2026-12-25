@@ -180,6 +180,8 @@ inline double rat_to_double(rational_t const &r) {
 
 // Rational arithmetic helpers. Overflowing intermediates demote to double
 // instead of wrapping (UB) — value stays correct, exactness is lost (#349).
+// The simplifier does not keep such a double for exact operands; see
+// "Numbers that are not finite" in docs/definedness.md.
 scalar_number::variant_t rat_add(rational_t a, rational_t b) {
   // a.num/a.den + b.num/b.den = (a.num*b.den + b.num*a.den) / (a.den*b.den)
   std::int64_t t1, t2, num, den;
