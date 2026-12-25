@@ -62,7 +62,9 @@
 
 // limits
 #include <numsim_cas/core/limit_algebra.h>
+#include <numsim_cas/core/limit_memo.h>
 #include <numsim_cas/core/limit_result.h>
+#include <numsim_cas/core/limit_sign.h>
 #include <numsim_cas/scalar/visitors/scalar_limit_visitor.h>
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_limit_visitor.h>
 
