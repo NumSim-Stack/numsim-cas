@@ -151,8 +151,9 @@ A derivative is the derivative of the function's real extension, so its domain c
   tensor-to-scalar), the tensor `pow(A, 0) -> I`, `if_then_else(c, a, a) -> a`, and `exp(a) * exp(-a) -> 1`.
 - The scalar evaluator computes `pow(0, -1)` as `inf` and `pow(inf, -1)` as
   `0`, so the kept `pow(pow(x,-1),-1)` evaluates to `0` at `x = 0`.
-- The evaluators give ±inf at poles (`log(0)`, `atanh(±1)`, `pow(0, a)` with
-  `a < 0`) without asking the `undefined_policy` (#758).
+- At poles (`log(0)`, `atanh(±1)`, `pow(0, a)` with `a < 0`) the evaluators
+  give ±inf under the default `undefined_policy`; `throw_on_undefined` throws
+  (`on_pole`, #758).
 - The evaluators decide what a piecewise node returns for an undefined
   operand and what a function returns outside its domain (the
   `undefined_policy`); this page is about construction only.
