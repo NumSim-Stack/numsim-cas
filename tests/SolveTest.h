@@ -342,6 +342,7 @@ TEST_F(ScalarSolveFixture, Solve_QuadraticExtremeMagnitudes) {
                              make_scalar_constant(2305843009250062500),
                          x);
   ASSERT_TRUE(overflow.solved());
+  numsim::cas::scalar_evaluator<double> ev;
   EXPECT_EQ(root_values(overflow.roots(), ev),
             (std::vector<double>{-1518500250.0}));
 }
