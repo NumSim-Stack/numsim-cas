@@ -6,6 +6,7 @@
 #include <vector>
 
 #include <numsim_cas/scalar/scalar_expression.h>
+#include <numsim_cas/solve_result.h>
 
 namespace numsim::cas {
 
@@ -17,17 +18,19 @@ public:
   polynomial_solver(expr_holder_t const &expr, expr_holder_t const &x);
 
   std::optional<poly_map> polynomial_coefficients() const;
-  std::vector<expr_holder_t> solve() const;
+  solve_result<scalar_expression> solve() const;
 
 private:
-  std::optional<poly_map> classify_term(expr_holder_t const &expr) const;
+  // `exact` turns false where a sum or product of doubles rounded.
+  std::optional<poly_map> classify_term(expr_holder_t const &expr,
+                                        bool &exact) const;
 
   static void merge_into(poly_map &pm, long long degree,
-                         expr_holder_t const &coeff);
+                         expr_holder_t const &coeff, bool &exact);
   static poly_map negate_poly(poly_map const &pm);
-  static poly_map multiply_poly(poly_map const &a, poly_map const &b);
-  static poly_map add_poly(poly_map const &a, poly_map const &b);
-  static bool is_numeric_zero(expr_holder_t const &expr);
+  static poly_map multiply_poly(poly_map const &a, poly_map const &b,
+                                bool &exact);
+  static poly_map add_poly(poly_map const &a, poly_map const &b, bool &exact);
 
   expr_holder_t m_expr;
   expr_holder_t m_x;
@@ -39,9 +42,13 @@ std::optional<std::map<long long, expression_holder<scalar_expression>>>
 polynomial_coefficients(expression_holder<scalar_expression> const &expr,
                         expression_holder<scalar_expression> const &x);
 
-// Solve expr == 0 for x. Returns solutions (empty if unsolvable).
-// Supports: linear (degree 1), quadratic (degree 2).
-std::vector<expression_holder<scalar_expression>>
+// Solve expr == 0 for x over the reals: linear and quadratic polynomials in
+// x. Each root carries the conditions under which it is real and defined; a
+// quadratic with a known sign of b uses the cancellation-free roots q/a and
+// c/q, q = -(b + sign(b)*sqrt(b^2 - 4ac))/2. Other shapes are unsupported.
+// A subnormal root in doubles is returned as it rounds to the subnormal
+// spacing, so its relative error can be large.
+solve_result<scalar_expression>
 solve(expression_holder<scalar_expression> const &expr,
       expression_holder<scalar_expression> const &x);
 
