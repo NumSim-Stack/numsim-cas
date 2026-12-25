@@ -11,8 +11,8 @@ namespace numsim::cas {
 
 /// What a node evaluates to where it has no value: a piecewise node (sign,
 /// abs, a comparison, max, min, if_then_else) with an undefined (NaN) operand
-/// it depends on, an inverse of a singular operand, or a function (log, sqrt,
-/// ...) of an operand outside its real domain.
+/// it depends on, an inverse of a singular operand, a function (log, sqrt,
+/// ...) of an operand outside its real domain, or a function at a pole.
 template <typename ValueType> class undefined_policy {
 public:
   virtual ~undefined_policy() = default;
@@ -32,10 +32,19 @@ public:
   [[nodiscard]] virtual ValueType on_domain_error(std::string_view node) const {
     return on_unordered(node);
   }
+
+  /// Value of the function named `node` at a pole, such as log(0), where
+  /// `value` is its IEEE value (±inf); may throw. By default `value`.
+  [[nodiscard]] virtual ValueType
+  on_pole([[maybe_unused]] std::string_view node,
+          ValueType const &value) const {
+    return value;
+  }
 };
 
 /// The undefined operand makes the node undefined: NaN reaches the result.
-/// A singular inverse is NaN in every entry, a function outside its domain NaN.
+/// A singular inverse is NaN in every entry, a function outside its domain NaN,
+/// a pole its IEEE value (±inf).
 template <typename ValueType>
 class propagate_undefined final : public undefined_policy<ValueType> {
 public:
@@ -45,8 +54,8 @@ public:
   }
 };
 
-/// The undefined operand, the singular one or one outside the domain is an
-/// error: throws evaluation_error naming the node.
+/// The undefined operand, the singular one, one outside the domain or at a
+/// pole is an error: throws evaluation_error naming the node.
 template <typename ValueType>
 class throw_on_undefined final : public undefined_policy<ValueType> {
 public:
@@ -60,6 +69,10 @@ public:
   on_domain_error(std::string_view node) const override {
     throw evaluation_error("operand outside the domain of " +
                            std::string(node));
+  }
+  [[nodiscard]] ValueType on_pole(std::string_view node,
+                                  ValueType const &) const override {
+    throw evaluation_error("operand at a pole of " + std::string(node));
   }
 };
 

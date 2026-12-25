@@ -7,6 +7,7 @@
 #include <type_traits>
 #include <utility>
 
+#include <numsim_cas/core/simplifier/function_domains.h>
 #include <numsim_cas/core/undefined_policy.h>
 
 namespace numsim::cas {
@@ -83,6 +84,32 @@ public:
       if (std::isinf(a) && a < 0 && std::isfinite(b) && b != std::trunc(b))
         return outside_domain("pow");
     return in_domain("pow", pow(a, b), a, b);
+  }
+
+  /// The function Fn of the function table (detail::fn_log, ...) at
+  /// `operands`: its IEEE value, except at a pole the table names, where the
+  /// policy's on_pole decides given that value, and outside the values the
+  /// table admits, where its on_domain_error decides. A NaN operand
+  /// propagates without asking the policy.
+  template <typename Fn, typename... Operands>
+  [[nodiscard]] ValueType checked_apply(Operands const &...operands) const {
+    using properties = detail::function_properties<Fn>;
+    if (!(unordered(operands) || ...)) {
+      if (properties::poles::at(operands...))
+        return m_policy->on_pole(Fn::name, Fn::value(operands...));
+      if (!properties::values::admit_value(operands...))
+        return outside_domain(Fn::name);
+    }
+    return Fn::value(operands...);
+  }
+
+  /// Whether checked_apply<Fn> asks on_domain_error at `operands`.
+  template <typename Fn, typename... Operands>
+  [[nodiscard]] static bool outside_domain_of(Operands const &...operands) {
+    using properties = detail::function_properties<Fn>;
+    return !(unordered(operands) || ...) &&
+           !properties::poles::at(operands...) &&
+           !properties::values::admit_value(operands...);
   }
 
   /// The policy's value of the function named `node` at an operand outside its
