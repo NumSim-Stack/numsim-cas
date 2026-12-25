@@ -64,9 +64,16 @@ bool number_has(numeric_assumption const &fact, double v) {
           return v != 0.0;
         else if constexpr (std::is_same_v<Fact, integer>)
           return std::isfinite(v) && v == std::round(v);
-        else if constexpr (std::is_same_v<Fact, rational>)
-          return std::isfinite(v);
-        else if constexpr (std::is_same_v<Fact, real_tag>)
+        else if constexpr (std::is_same_v<Fact, rational>) {
+          // A small denominator: a double alone cannot show rationality, and
+          // the range values that may claim it are small fractions.
+          if (!std::isfinite(v))
+            return false;
+          for (int d = 1; d <= 64; ++d)
+            if (std::abs(v * d - std::round(v * d)) <= 1e-12 * d)
+              return true;
+          return false;
+        } else if constexpr (std::is_same_v<Fact, real_tag>)
           return !std::isnan(v);
         else
           return false;

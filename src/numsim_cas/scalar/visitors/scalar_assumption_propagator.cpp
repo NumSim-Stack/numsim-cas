@@ -420,9 +420,9 @@ public:
   void operator()(scalar_ne const &v) override { handle_comparison(v); }
 
   // ─── Min / max (#137) ────────────────────────────────────────────
-  // The result is real iff both operands are real (real numbers are
-  // totally ordered, so min/max is well-defined). Conservatively
-  // assume nothing beyond that.
+  // Facts from sign_rules::maximum/minimum: real when both operands are
+  // real, and also when one operand's sign fixes the result's (max(x,1) is
+  // positive and real).
   void operator()(scalar_max const &v) override {
     auto const &cl = ensure_assumptions(v.expr_lhs());
     auto const &cr = ensure_assumptions(v.expr_rhs());
