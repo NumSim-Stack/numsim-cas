@@ -6,9 +6,10 @@
 #include <numsim_cas/scalar/scalar_negative.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/tensor_to_scalar/operators/tensor_to_scalar_add.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_assumption_inference.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_definitions.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_domain_traits.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_expression.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_positivity_propagation.h>
 
 namespace numsim::cas {
 
@@ -51,13 +52,12 @@ tag_invoke(detail::neg_fn, std::type_identity<tensor_to_scalar_expression>,
         -e.get<tensor_to_scalar_scalar_wrapper>().expr());
   }
 
-  // #260 — capture operand sign before building the node, then flip it.
-  const auto operand_tags = positivity::read(e);
   // a sum is stored flat: -S flips each term
   auto result = is_same<tensor_to_scalar_add>(e)
                     ? detail::negate_terms(e.get<tensor_to_scalar_add>())
                     : make_expression<tensor_to_scalar_negative>(e);
-  positivity::propagate_neg(operand_tags, result);
+  // stored for direct reads of the facts
+  infer_assumptions(result);
   return result;
 }
 

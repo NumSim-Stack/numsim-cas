@@ -375,10 +375,10 @@ its facts can grow but cannot be withdrawn. The wrapper's own cache contains
 derived information; editing that cache does not remove the inner symbol's
 assertions.
 
-`positivity::read(expr)` returns a snapshot of sign facts and re-reads the
-sources of scalar wrappers and determinants. It therefore sees PD/PSD facts
-added to a determinant's tensor after construction. General t2s products and
-powers still use eager sign propagation and can miss later additions.
+`positivity::read(expr)` returns the sign facts of `expr`, inferred on first
+query from its operands (`infer_assumptions(expr)`) and cached on the node
+with the assumption epoch. Direct reads of `expr.get().assumptions()` see what
+construction or an earlier query stored; call `infer_assumptions(expr)` first.
 
 ### Closed-form constants
 

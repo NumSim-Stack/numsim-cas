@@ -15,7 +15,6 @@
 #include <array>
 #include <cmath>
 #include <functional>
-#include <iostream>
 #include <map>
 #include <memory>
 #include <set>
@@ -312,12 +311,13 @@ unsound_facts(numeric_assumption_manager const &m, double v) {
 
 struct fact_report {
   std::size_t checked{0};
-  std::vector<std::string> inferred_more, unsound, eager_unsound, eager_more;
+  std::vector<std::string> unsound, differ;
 };
 
 // Checks every inferred fact at a few sample points where the node and its
 // operands have finite values (a fact holds where the node is defined), and
-// compares the inferred facts with the eager ones, once per distinct node.
+// compares the facts stored on the node with the ones derived afresh, once
+// per distinct node.
 inline fact_report check_facts(fact_corpus const &c) {
   fact_report r;
   sampler s;
@@ -342,22 +342,22 @@ inline fact_report check_facts(fact_corpus const &c) {
     return to_string(copy);
   };
   std::set<void const *> seen;
-  std::set<std::string> more, unsound, eager_unsound, less;
+  std::set<std::string> unsound, differ;
   for (auto const &e : c.expressions)
     for_each_node(e, [&](t2s const &n) {
       // each node once: one form built two ways may carry other facts
       if (!seen.insert(n.data().get()).second)
         return;
       auto const text = text_of(n);
-      auto const eager = sign_rules::closed(positivity::read(n));
+      auto const stored = positivity::read(n);
       auto const inferred = detail::derived_t2s_facts(n);
-      auto const fe = names(eager), fi = names(inferred);
+      auto const fs = names(stored), fi = names(inferred);
       for (auto const &f : fi)
-        if (!fe.contains(f))
-          more.insert(text + ": inferred " + f);
-      for (auto const &f : fe)
+        if (!fs.contains(f))
+          differ.insert(text + ": derived " + f);
+      for (auto const &f : fs)
         if (!fi.contains(f))
-          less.insert(text + ": eager " + f);
+          differ.insert(text + ": stored " + f);
       for (std::size_t k = 0; k < points.size(); ++k) {
         if (finite[k].contains(text))
           continue;
@@ -375,14 +375,10 @@ inline fact_report check_facts(fact_corpus const &c) {
         ++r.checked;
         for (auto const &f : unsound_facts(inferred, v))
           unsound.insert(text + ": " + f);
-        for (auto const &f : unsound_facts(eager, v))
-          eager_unsound.insert(text + ": " + f);
       }
     });
-  r.inferred_more = {more.begin(), more.end()};
   r.unsound = {unsound.begin(), unsound.end()};
-  r.eager_unsound = {eager_unsound.begin(), eager_unsound.end()};
-  r.eager_more = {less.begin(), less.end()};
+  r.differ = {differ.begin(), differ.end()};
   return r;
 }
 
@@ -393,28 +389,85 @@ inline std::string all_lines(std::vector<std::string> const &lines) {
   return s;
 }
 
-// Inferred facts must hold, and every eager fact must be inferred too.
+// Inferred facts must hold, and the stored facts do not depend on how or in
+// which order the forms were built.
 inline void expect_report(fact_report const &r) {
   EXPECT_GT(r.checked, 0u);
   EXPECT_TRUE(r.unsound.empty()) << all_lines(r.unsound);
-  EXPECT_TRUE(r.eager_more.empty()) << all_lines(r.eager_more);
-  std::cout << "[ facts    ] " << r.checked << " values checked; inferred more "
-            << r.inferred_more.size() << ", eager more " << r.eager_more.size()
-            << ", eager unsound " << r.eager_unsound.size() << "\n"
-            << all_lines(r.eager_unsound);
+  EXPECT_TRUE(r.differ.empty()) << all_lines(r.differ);
 }
 
 } // namespace t2s_fact_inference_test
 
-TEST(TensorToScalarFactInference, AnnotatedFormsAreSoundAndKeepTheEagerFacts) {
+TEST(TensorToScalarFactInference, AnnotatedFormsAreSoundOnEveryBuildPath) {
   using namespace t2s_fact_inference_test;
   expect_report(check_facts(annotated_corpus()));
 }
 
-TEST(TensorToScalarFactInference, SweepPoolsAreSoundAndKeepTheEagerFacts) {
+TEST(TensorToScalarFactInference, SweepPoolsAreSoundOnEveryBuildPath) {
   using namespace t2s_fact_inference_test;
   expect_report(check_facts(
       sweep_corpus({609, 12000, 12001, 12002, 12003, 12004, 12005}, 4000)));
+}
+
+// #587: facts are derived when asked, whatever the build path.
+TEST(TensorToScalarFactInference, QueriesLearnFactsOnEveryBuildPath) {
+  using namespace t2s_fact_inference_test;
+  auto [A, P, Q] = make_tensor_variable(
+      std::tuple{"A", 3, 2}, std::tuple{"P", 3, 2}, std::tuple{"Q", 3, 2});
+  P.assumption(positive_definite{});
+  Q.assumption(positive_definite{});
+  auto [x] = make_scalar_variable("x");
+  auto [p] = make_scalar_variable("p", positive{});
+  auto const w = [](auto const &s) {
+    return domain_traits<tensor_to_scalar_expression>::from_scalar(s);
+  };
+  auto const positive_ = [](t2s const &e) {
+    return positivity::read(e).contains(positive{});
+  };
+  auto const nested = pow(det(P) * w(p), 3) + norm(A);
+  EXPECT_TRUE(positive_(nested));
+  EXPECT_TRUE(positive_(det(P) + det(Q)));
+  EXPECT_TRUE(positive_(exp(trace(A)) * hypot1(det(A))));
+  EXPECT_TRUE(positivity::read(sqrt(det(P)) * norm(A)).contains(nonnegative{}));
+  EXPECT_TRUE(positivity::read(-det(P) - det(Q)).contains(negative{}));
+  // rebuilt by substitution and differentiation
+  EXPECT_TRUE(positive_(substitute(det(A) * w(p), A, P)));
+  EXPECT_TRUE(positive_(substitute(det(P) * w(x), x, p)));
+  EXPECT_TRUE(positive_(diff(w(x) * det(P) * trace(Q), x)));
+  // unknown signs stay unknown
+  EXPECT_FALSE(positive_(det(A) * det(P)));
+  EXPECT_FALSE(positivity::read(det(P) - det(Q)).contains(nonnegative{}));
+  EXPECT_FALSE(positivity::read(trace(A) + det(P)).contains(nonzero{}));
+}
+
+TEST(TensorToScalarFactInference, RepeatedQueriesKeepTheEpochAndTheFacts) {
+  using namespace t2s_fact_inference_test;
+  auto [P] = make_tensor_variable(std::tuple{"P", 3, 2});
+  P.assumption(positive_definite{});
+  auto const g = pow(det(P), 2) * trace(P);
+  auto const before = detail::current_assumption_epoch();
+  auto const first = positivity::read(g);
+  EXPECT_TRUE(first.contains(positive{}));
+  for (int i = 0; i < 3; ++i)
+    EXPECT_EQ(names(positivity::read(g)), names(first));
+  EXPECT_EQ(detail::current_assumption_epoch(), before);
+  // a new symbol fact makes the cache due again; the proof stays
+  auto [y] = make_scalar_variable("y", positive{});
+  EXPECT_NE(detail::current_assumption_epoch(), before);
+  EXPECT_TRUE(positivity::read(g).contains(positive{}));
+  EXPECT_TRUE(is_positive(y));
+}
+
+// #548: a base negative by construction no longer meets a written tag.
+TEST(TensorToScalarFactInference, NegativeBaseByConstructionBuilds) {
+  using namespace t2s_fact_inference_test;
+  auto [F] = make_tensor_variable(std::tuple{"F", 3, 2});
+  auto const I = make_expression<identity_tensor>(3, 2);
+  t2s e;
+  ASSERT_NO_THROW(e = pow(pow(trace(I) / 10, 10) / -trace(F), trace(F)));
+  auto const facts = positivity::read(e);
+  EXPECT_FALSE(facts.contains(positive{}) && facts.contains(negative{}));
 }
 
 } // namespace numsim::cas

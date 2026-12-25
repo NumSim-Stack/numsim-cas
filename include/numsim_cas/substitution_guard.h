@@ -9,6 +9,7 @@
 #include <numsim_cas/core/substitute.h>
 #include <numsim_cas/scalar/scalar_assume.h>
 #include <numsim_cas/tensor/tensor_assume.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_assumption_inference.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_scalar_wrapper.h>
 
 namespace numsim::cas {
@@ -146,7 +147,7 @@ inline void validate_substitution(
   auto old_inner = unwrap(old_val);
   if (!old_inner.is_valid()) {
     detail::require_numeric_facts(old_val.get().assumptions().data(),
-                                  new_val.get().assumptions());
+                                  detail::inferred_facts(new_val));
     return;
   }
   if (auto new_inner = unwrap(new_val); new_inner.is_valid()) {
@@ -154,7 +155,7 @@ inline void validate_substitution(
     return;
   }
   detail::require_numeric_facts(old_inner.get().assumptions().data(),
-                                new_val.get().assumptions());
+                                detail::inferred_facts(new_val));
 }
 
 } // namespace numsim::cas

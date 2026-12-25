@@ -107,13 +107,18 @@ before publishing its completion epoch. This supports concurrent inference on
 an unchanged tree. It does not make concurrent symbol annotation or structural
 mutation supported, nor change the separate lazy-hash threading contract.
 
-`positivity::read` snapshots eager t2s facts and re-reads scalar wrappers and
-determinants. Since a used symbol takes no new facts, these re-reads find what
-construction already saw; the re-reading machinery is kept for now.
+Tensor-to-scalar facts are inferred like scalar ones: `infer_assumptions(t2s)`
+derives a node's sign facts from its operands with the shared sign rules
+(`core/sign_rules.h`), the function table's ranges and the tensor facts of
+`det`, `trace`, `norm` and `dot`. `positivity::read` and the simplifier's sign
+queries call it. Products, negations, powers and determinants store their
+inferred facts when built, for direct reads of the fact set; no operator
+writes facts of its own, so they do not depend on the build path (operators,
+rebuild, differentiation or substitution).
 
 ## Current completeness limits
 
-Tensor compound annotations and general t2s sign propagation remain eager.
+Tensor compound annotations remain eager.
 They see the final facts of the symbols they are built from, because a used
 symbol takes no new facts. Construction-time folds are never revisited.
 Substitution changes the expression and must separately check that replacements
