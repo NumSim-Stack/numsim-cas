@@ -13,6 +13,7 @@
 #include <cmath>
 #include <concepts>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <string>
 #include <thread>
@@ -439,6 +440,94 @@ TEST(Definedness, EveryDomainAnswersWhetherAnExpressionIsDefined) {
   EXPECT_FALSE(tt::defined(inv(A)));
   EXPECT_FALSE(tt::defined(pow(A, -1)));
   EXPECT_FALSE(tt::defined(B + sqrt(x) * A));
+}
+
+// An inf or NaN number has no value, so neither has an expression holding
+// one, in any domain: inf*x is NaN at x = 0, and a fold that drops it is kept.
+TEST(Definedness, NonFiniteNumbersAreNotDefined) {
+  using st = domain_traits<scalar_expression>;
+  using t2st = domain_traits<tensor_to_scalar_expression>;
+  using tt = domain_traits<tensor_expression>;
+  auto [x, p] = make_scalar_variable("x", "p");
+  p.assumption(positive{});
+  auto const A = make_expression<tensor>("A", 3, 2);
+  t2s_definedness_holder const tr = trace(A);
+  constexpr double inf = std::numeric_limits<double>::infinity();
+  constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+
+  for (double const k : {inf, -inf, nan}) {
+    auto const K = make_scalar_constant(k);
+    auto const kx = K * x;
+    std::string const at = "k = " + std::to_string(k);
+    EXPECT_FALSE(st::defined(K)) << at;
+    EXPECT_FALSE(st::defined(kx)) << at;
+    EXPECT_FALSE(st::defined(exp(kx) + p)) << at;
+    EXPECT_FALSE(t2st::defined(K * tr)) << at;
+    EXPECT_FALSE(t2st::defined(trace(K * A))) << at;
+    EXPECT_FALSE(tt::defined(K * A)) << at;
+    EXPECT_FALSE(tt::defined(A + tr * (K * A))) << at;
+
+    EXPECT_TRUE(is_same<scalar_ge>(ge(kx, kx))) << at;
+    EXPECT_TRUE(is_same<scalar_le>(le(kx, kx))) << at;
+    EXPECT_TRUE(is_same<scalar_eq>(eq(kx, kx))) << at;
+    EXPECT_TRUE(is_same<scalar_gt>(gt(kx, kx))) << at;
+    EXPECT_TRUE(is_same<scalar_lt>(lt(kx, kx))) << at;
+    EXPECT_TRUE(is_same<scalar_ne>(ne(kx, kx))) << at;
+    EXPECT_TRUE(is_same<scalar_ge>(heaviside(exp(kx)))) << at;
+    EXPECT_TRUE(is_same<scalar_sign>(sign(exp(kx)))) << at;
+    EXPECT_FALSE(st::try_numeric(sign(p + K))) << at;
+  }
+
+  // Finite numbers still are defined, and the same folds still happen.
+  auto const big = make_scalar_constant(1e308);
+  EXPECT_TRUE(st::defined(big * x));
+  EXPECT_TRUE(t2st::defined(big * tr));
+  EXPECT_TRUE(tt::defined(big * A));
+  EXPECT_EQ(ge(big * x, big * x), get_scalar_one());
+  EXPECT_EQ(sign(exp(big * x)), get_scalar_one());
+
+  // The kept forms have the values of the comparison at each point.
+  auto const ix = make_scalar_constant(inf) * x;
+  auto const nx = make_scalar_constant(nan) * x;
+  scalar_evaluator<double> ev;
+  for (double const v : definedness_grid) {
+    ev.set(x, v);
+    double const ge_inf = ev.apply(ge(ix, ix));
+    double const sign_inf = ev.apply(sign(exp(ix)));
+    if (v == 0.0) {
+      EXPECT_TRUE(std::isnan(ge_inf));
+      EXPECT_TRUE(std::isnan(sign_inf));
+    } else {
+      EXPECT_EQ(ge_inf, 1.0) << "at " << v;
+      EXPECT_EQ(sign_inf, v < 0.0 ? 0.0 : 1.0) << "at " << v;
+    }
+    EXPECT_TRUE(std::isnan(ev.apply(ge(nx, nx)))) << "at " << v;
+    EXPECT_TRUE(std::isnan(ev.apply(sign(exp(nx))))) << "at " << v;
+  }
+
+  // inf*tr(A), tr(inf*A) and inf*A have no value at A = 0.
+  auto const data = std::make_shared<tensor_data<double, 3, 2>>();
+  auto const K = make_scalar_constant(inf);
+  for (double const v : definedness_grid) {
+    for (std::size_t i = 0; i < 9; ++i)
+      data->raw_data()[i] = i % 4 == 0 ? v : 0.0;
+    tensor_to_scalar_evaluator<double> t2s_ev;
+    t2s_ev.set(A, data);
+    tensor_evaluator<double> tensor_ev;
+    tensor_ev.set(A, data);
+    double const scaled = t2s_ev.apply(K * tr);
+    double const traced = t2s_ev.apply(trace(K * A));
+    double const entry = tensor_ev.apply(K * A)->raw_data()[0];
+    if (v == 0.0) {
+      EXPECT_TRUE(std::isnan(scaled));
+      EXPECT_TRUE(std::isnan(traced));
+      EXPECT_TRUE(std::isnan(entry));
+    } else {
+      EXPECT_EQ(scaled, v * inf) << "at " << v;
+      EXPECT_EQ(traced, v * inf) << "at " << v;
+      EXPECT_EQ(entry, v * inf) << "at " << v;
+    }
+  }
 }
 
 // The answer is kept on the node, dropped by an edit and not copied.
