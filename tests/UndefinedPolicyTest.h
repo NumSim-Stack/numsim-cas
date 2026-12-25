@@ -11,6 +11,7 @@
 #include <optional>
 #include <random>
 #include <string>
+#include <tuple>
 #include <type_traits>
 #include <vector>
 
@@ -981,8 +982,8 @@ inline bool names_node(std::string const &message, std::string const &node) {
 } // namespace undefined_test
 
 // NaN from ordered operands is outside the domain and goes to the policy; NaN
-// from a NaN operand propagates. Poles and integer powers are not domain
-// errors.
+// from a NaN operand propagates. Integer powers are not domain errors; poles
+// are not either, but throw_on_undefined throws at them too.
 TEST(UndefinedPolicy, KernelAsksThePolicyOutsideTheDomain) {
   using undefined_test::inf;
   using undefined_test::nan;
@@ -1019,15 +1020,19 @@ TEST(UndefinedPolicy, KernelAsksThePolicyOutsideTheDomain) {
   EXPECT_EQ(s.acos(-1.0), std::acos(-1.0));
   EXPECT_EQ(s.acosh(1.0), 0.0);
   EXPECT_TRUE(std::signbit(s.sqrt(-0.0)));
-  EXPECT_EQ(s.log(-0.0), -inf);
-  EXPECT_EQ(s.pow(-0.0, -0.5), inf);
+  EXPECT_TRUE(undefined_test::names_node(
+      undefined_test::error_of([&] { return s.log(-0.0); }), "log"));
+  EXPECT_TRUE(undefined_test::names_node(
+      undefined_test::error_of([&] { return s.pow(-0.0, -0.5); }), "pow"));
   EXPECT_EQ(s.pow(-2.0, inf), inf);
   EXPECT_TRUE(undefined_test::names_node(
       undefined_test::error_of([&] { return s.sqrt(-5e-324); }), "sqrt"));
   EXPECT_TRUE(undefined_test::names_node(
       undefined_test::error_of([&] { return s.log(-5e-324); }), "log"));
-  EXPECT_EQ(s.log(0.0), -inf);
-  EXPECT_EQ(s.pow(0.0, -1.0), inf);
+  EXPECT_TRUE(undefined_test::names_node(
+      undefined_test::error_of([&] { return s.log(0.0); }), "log"));
+  EXPECT_TRUE(undefined_test::names_node(
+      undefined_test::error_of([&] { return s.pow(0.0, -1.0); }), "pow"));
   EXPECT_EQ(s.pow(-2.0, 3.0), -8.0);
   EXPECT_TRUE(std::isnan(k.pow(-inf, 0.5)));
   EXPECT_EQ(s.pow(nan, 0.0), 1.0);
@@ -1152,7 +1157,8 @@ TEST(UndefinedPolicy, OnUnorderedOnlyPolicyCanKeepNaNAtDomainErrors) {
 }
 
 // acosh and atanh outside their domain ask the policy on every scalar path
-// and as tensor-to-scalar nodes; the poles of atanh are not domain errors.
+// and as tensor-to-scalar nodes; the poles of atanh are not domain errors,
+// but throw_on_undefined throws at them too.
 TEST(UndefinedPolicy, InverseHyperbolicFunctionOutsideItsDomainIsUndefined) {
   using namespace undefined_test;
   auto x = make_expression<scalar>("x");
@@ -1213,8 +1219,10 @@ TEST(UndefinedPolicy, InverseHyperbolicFunctionOutsideItsDomainIsUndefined) {
              *paths{{x}, {c.inside}}.evaluator(c.scalar_form, propagate)));
   }
   const piecewise_kernel<double> s(strict);
-  EXPECT_EQ(s.atanh(1.0), inf);
-  EXPECT_EQ(s.atanh(-1.0), -inf);
+  EXPECT_TRUE(undefined_test::names_node(
+      undefined_test::error_of([&] { return s.atanh(1.0); }), "atanh"));
+  EXPECT_TRUE(undefined_test::names_node(
+      undefined_test::error_of([&] { return s.atanh(-1.0); }), "atanh"));
   EXPECT_EQ(s.acosh(1.0), 0.0);
 }
 
@@ -1332,6 +1340,72 @@ template <std::size_t Dim> void check_tensor_function_domain() {
 TEST(UndefinedPolicy, TensorFunctionOutsideItsDomainGivesThePolicyValue) {
   undefined_test::check_tensor_function_domain<2>();
   undefined_test::check_tensor_function_domain<3>();
+}
+
+// A pole keeps its IEEE value under the default policy and throws under
+// throw_on_undefined, naming the function, on every evaluation path.
+TEST(UndefinedPolicy, PoleAsksThePolicyOnEveryPath) {
+  using namespace undefined_test;
+  auto [x, y] = make_scalar_variable("x", "y");
+  auto const A = make_expression<tensor>("A", 2, 2);
+  const propagate_undefined<double> propagate;
+  const throw_on_undefined<double> strict;
+  struct pole_case {
+    std::string node;
+    expr_t e;
+    std::vector<double> point;
+    double value;
+  };
+  for (auto const &c :
+       std::vector<pole_case>{{"log", log(x), {0.0, 0.0}, -inf},
+                              {"log", log(x), {-0.0, 0.0}, -inf},
+                              {"atanh", atanh(x), {1.0, 0.0}, inf},
+                              {"atanh", atanh(x), {-1.0, 0.0}, -inf},
+                              {"pow", pow(x, y), {0.0, -1.0}, inf},
+                              {"pow", pow(x, y), {-0.0, -0.5}, inf}}) {
+    SCOPED_TRACE(to_string(c.e));
+    const paths at{{x, y}, c.point};
+    for (auto const &value :
+         {at.evaluator(c.e, propagate), at.program(c.e, propagate),
+          at.t2s(c.e, propagate)})
+      EXPECT_TRUE(same(value, outcome{c.value}));
+    EXPECT_FALSE(at.evaluator(c.e, strict).has_value());
+    EXPECT_FALSE(at.program(c.e, strict).has_value());
+    EXPECT_FALSE(at.t2s(c.e, strict).has_value());
+    const auto message = error_of([&] {
+      scalar_evaluator<double> ev(strict);
+      ev.set(x, c.point[0]);
+      ev.set(y, c.point[1]);
+      return ev.apply(c.e);
+    });
+    EXPECT_TRUE(names_node(message, c.node)) << message;
+    EXPECT_TRUE(names_node(message, "pole")) << message;
+  }
+
+  // Tensor-to-scalar nodes, with tr(A) the argument.
+  for (auto const &[e, argument, value] :
+       std::vector<std::tuple<expression_holder<tensor_to_scalar_expression>,
+                              double, double>>{{log(trace(A)), 0.0, -inf},
+                                               {atanh(trace(A)), 1.0, inf}}) {
+    SCOPED_TRACE(to_string(e));
+    tensor_to_scalar_evaluator<double> ev;
+    tensor_to_scalar_evaluator<double> strict_ev(strict);
+    ev.set(A, matrix<2>({argument / 2, 0, 0, argument / 2}));
+    strict_ev.set(A, matrix<2>({argument / 2, 0, 0, argument / 2}));
+    EXPECT_EQ(ev.apply(e), value);
+    EXPECT_THROW(strict_ev.apply(e), evaluation_error);
+  }
+
+  // The tensor log at a zero eigenvalue.
+  auto S = make_expression<tensor>("S", 2, 2);
+  S.assumption(Symmetric{});
+  tensor_evaluator<double> ev;
+  tensor_evaluator<double> strict_ev(strict);
+  ev.set(S, matrix<2>({0, 0, 0, 1}));
+  strict_ev.set(S, matrix<2>({0, 0, 0, 1}));
+  EXPECT_EQ(ev.apply(log(S))->raw_data()[0], -inf);
+  const auto message = error_of([&] { return strict_ev.apply(log(S)); });
+  EXPECT_TRUE(names_node(message, "pole")) << message;
 }
 
 } // namespace numsim::cas
