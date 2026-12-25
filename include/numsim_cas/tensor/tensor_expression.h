@@ -1,6 +1,7 @@
 #ifndef TENSOR_EXPRESSION_H
 #define TENSOR_EXPRESSION_H
 
+#include <atomic>
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/expression.h>
 #include <numsim_cas/core/expression_holder.h>
@@ -9,6 +10,50 @@
 #include <optional>
 
 namespace numsim::cas {
+
+namespace detail {
+// What infer_tensor_facts derived for a node.
+struct inferred_tensor_facts {
+  std::optional<tensor_space> space;
+  tensor_algebra_assumption_manager algebra;
+};
+
+// The facts infer_tensor_facts derived for a node, computed once. One atomic
+// pointer publishes them, so threads that share the node read them without
+// locks; they are never changed in place.
+class inferred_facts_cache {
+public:
+  inferred_facts_cache() = default;
+  // A copy is a new node, which infers its own facts.
+  inferred_facts_cache(inferred_facts_cache const &) noexcept {}
+  inferred_facts_cache &operator=(inferred_facts_cache const &) = delete;
+  ~inferred_facts_cache() { reset(); }
+
+  // nullptr until facts are published.
+  [[nodiscard]] inferred_tensor_facts const *find() const noexcept {
+    return m_value.load(std::memory_order_acquire);
+  }
+  // Publishes facts unless another thread was first; returns the published
+  // ones either way.
+  inferred_tensor_facts const &publish(inferred_tensor_facts facts) const {
+    auto const *fresh = new inferred_tensor_facts(std::move(facts));
+    inferred_tensor_facts const *expected{nullptr};
+    if (m_value.compare_exchange_strong(expected, fresh,
+                                        std::memory_order_acq_rel,
+                                        std::memory_order_acquire))
+      return *fresh;
+    delete fresh;
+    return *expected;
+  }
+  // Only an edit, which no other thread sees, resets the cache.
+  void reset() noexcept {
+    delete m_value.exchange(nullptr, std::memory_order_acq_rel);
+  }
+
+private:
+  mutable std::atomic<inferred_tensor_facts const *> m_value{nullptr};
+};
+} // namespace detail
 
 class tensor_expression : public expression {
 public:
@@ -119,6 +164,12 @@ public:
     return m_tensor_algebra_assumptions;
   }
 
+  // The facts infer_tensor_facts derived; fact reads use tensor_facts().
+  [[nodiscard]] detail::inferred_facts_cache const &
+  inferred_facts() const noexcept {
+    return m_inferred_facts;
+  }
+
 protected:
   // True on closed-form constants (identity_tensor, tensor_projector), whose
   // space is fixed by their type and constructor arguments.
@@ -130,6 +181,7 @@ protected:
   void drop_derived_facts() noexcept override {
     expression::drop_derived_facts();
     m_tensor_algebra_assumptions.reset_derived();
+    m_inferred_facts.reset();
     clear_space();
   }
 
@@ -137,6 +189,7 @@ protected:
   std::size_t m_rank;
   std::optional<tensor_space> m_tensor_space{};
   tensor_algebra_assumption_manager m_tensor_algebra_assumptions{};
+  detail::inferred_facts_cache m_inferred_facts{};
 };
 
 // std::ostream &operator<<(std::ostream &os,
