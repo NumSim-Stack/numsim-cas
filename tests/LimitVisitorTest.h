@@ -443,11 +443,11 @@ TEST(ScalarLimit, ReciprocalOfSinAtZeroIsNotFinite) {
   EXPECT_NE(r, dir::zero);
 }
 
-TEST(ScalarLimit, ZeroFromBelowHasNoLogOrReciprocal) {
+TEST(ScalarLimit, ZeroFromBelowHasNoLogButASignedReciprocal) {
   auto x = make_expression<scalar>("x");
   scalar_limit_visitor v(x, {pt::zero_minus});
   EXPECT_EQ(v.apply(log(x)).dir, dir::unknown);
-  EXPECT_EQ(v.apply(pow(x, make_scalar_constant(-1))).dir, dir::unknown);
+  EXPECT_EQ(v.apply(pow(x, make_scalar_constant(-1))).dir, dir::neg_infinity);
 }
 
 TEST(ScalarLimit, SignAtZeroFollowsApproachSide) {
@@ -557,11 +557,11 @@ TEST(ScalarLimit, NonnegativeArgumentsKeepTheirZeroSide) {
             dir::pos_infinity);
   EXPECT_EQ(v.apply(log(abs(x))).dir, dir::neg_infinity);
   EXPECT_EQ(v.apply(log(sqrt(abs(x)))).dir, dir::neg_infinity);
-  // an odd power keeps the sign of x, so the side stays unknown
+  // an odd power keeps the sign of x, so its reciprocal diverges downwards
   EXPECT_EQ(
       v.apply(pow(pow(x, make_scalar_constant(3)), make_scalar_constant(-1)))
           .dir,
-      dir::unknown);
+      dir::neg_infinity);
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -695,14 +695,14 @@ TEST(T2sLimit, ConstantSignsComeFromValuesAndAssumptions) {
   EXPECT_EQ(v.apply(det(P)).dir, dir::finite_positive);
 }
 
-TEST(T2sLimit, ExactMatchReciprocalNeedsApproachSide) {
+TEST(T2sLimit, ExactMatchReciprocalFollowsApproachSide) {
   auto F = make_expression<tensor>("F", 3, 2);
   auto J = det(F);
   auto inv_J = pow(J, make_scalar_constant(-1));
   tensor_to_scalar_limit_visitor right(J, {pt::zero_plus});
   tensor_to_scalar_limit_visitor left(J, {pt::zero_minus});
   EXPECT_EQ(right.apply(inv_J).dir, dir::pos_infinity);
-  EXPECT_EQ(left.apply(inv_J).dir, dir::unknown);
+  EXPECT_EQ(left.apply(inv_J).dir, dir::neg_infinity);
   EXPECT_EQ(left.apply(log(J)).dir, dir::unknown);
 }
 
@@ -988,14 +988,15 @@ TEST(T2sLimit, TwoNegativeFactorsReachZeroFromAbove) {
   EXPECT_EQ(left.apply(sqrt(wn * J)).dir, dir::zero);
 }
 
-// A power's growth rate depends on its exponent, so a rate is never invented
-// for it: the old fixed polynomial rate is gone on both infinite branches.
-TEST(GrowthRate, PowerOfInfiniteOrZeroBaseHasUnknownRate) {
+// A power's growth rate follows its exponent at +inf; a blow-up at zero has no
+// known rate.
+TEST(GrowthRate, PowerRateIsPolynomialAtInfinityUnknownAtZero) {
   auto x = make_expression<scalar>("x");
   scalar_limit_visitor to_inf(x, {pt::pos_infinity});
   auto grown = to_inf.apply(pow(x, make_scalar_constant(3)));
   ASSERT_EQ(grown.dir, dir::pos_infinity);
-  EXPECT_EQ(grown.rate.rate, gtype::unknown);
+  EXPECT_EQ(grown.rate.rate, gtype::polynomial);
+  EXPECT_EQ(grown.rate.exponent, 3.0);
 
   scalar_limit_visitor to_zero(x, {pt::zero_plus});
   auto blown = to_zero.apply(pow(x, make_scalar_constant(-2)));
