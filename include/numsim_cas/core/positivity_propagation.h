@@ -4,10 +4,11 @@
 #include <numsim_cas/core/assumptions.h>
 #include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/core/expression_holder.h>
+#include <numsim_cas/core/sign_rules.h>
 
-// Domain-agnostic positivity-tag propagation for mul/neg/pow (#260 t2s,
-// #305 scalar). Each domain supplies its own `read(expr)` returning a
-// normalized numeric_assumption_manager snapshot; the rules live here.
+// Eager sign facts written onto tensor-to-scalar results of mul/neg/pow.
+// Its rules are narrower than the pure ones in sign_rules.h, which the scalar
+// inference reads; the domain supplies `read(expr)`.
 //
 // read() returns a value COPY of the operand's manager, taken BEFORE the
 // simplifier moves the operand (it reuses refcount-1 temporaries, so the
@@ -23,16 +24,8 @@
 
 namespace numsim::cas::positivity {
 
-// "positive OR nonnegative" / "negative OR nonpositive". Robust to
-// callers who set `positive` without the joint `nonnegative`.
-inline bool at_least_nonneg(numeric_assumption_manager const &m) {
-  return m.contains(numsim::cas::positive{}) ||
-         m.contains(numsim::cas::nonnegative{});
-}
-inline bool at_least_nonpos(numeric_assumption_manager const &m) {
-  return m.contains(numsim::cas::negative{}) ||
-         m.contains(numsim::cas::nonpositive{});
-}
+using sign_rules::at_least_nonneg;
+using sign_rules::at_least_nonpos;
 
 // A rule must not set a tag contradicting the operand's state: the result
 // may alias the operand, so the node would carry both signs. Checked in

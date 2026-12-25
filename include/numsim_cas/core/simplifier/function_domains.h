@@ -2,6 +2,7 @@
 #define NUMSIM_CAS_CORE_SIMPLIFIER_FUNCTION_DOMAINS_H
 
 #include <numsim_cas/core/assumptions.h>
+#include <numsim_cas/core/sign_rules.h>
 #include <numsim_cas/core/simplifier/rule_facts.h>
 
 #include <cmath>
@@ -135,11 +136,6 @@ kept_facts(numeric_assumption_manager const &u,
   return r;
 }
 
-inline bool provably_negative(numeric_assumption_manager const &a) {
-  return a.contains(negative{}) ||
-         (a.contains(nonpositive{}) && a.contains(nonzero{}));
-}
-
 // Positive for every u: exp, cosh, hypot1.
 struct range_positive {
   static constexpr bool reads_argument = false;
@@ -189,7 +185,7 @@ struct range_magnitude {
 struct range_nonnegative_unless_negative {
   static constexpr bool reads_argument = true;
   static numeric_assumption_manager of(numeric_assumption_manager const &u) {
-    if (provably_negative(u))
+    if (sign_rules::provably_negative(u))
       return {};
     return facts_of({nonnegative{}, real_tag{}});
   }
@@ -199,7 +195,7 @@ struct range_nonnegative_unless_negative {
 struct range_nonnegative_unless_nonpositive {
   static constexpr bool reads_argument = true;
   static numeric_assumption_manager of(numeric_assumption_manager const &u) {
-    if (u.contains(nonpositive{}) || provably_negative(u))
+    if (u.contains(nonpositive{}) || sign_rules::provably_negative(u))
       return {};
     return facts_of({nonnegative{}, real_tag{}});
   }
@@ -221,16 +217,7 @@ struct range_odd_increasing {
 struct range_negated {
   static constexpr bool reads_argument = true;
   static numeric_assumption_manager of(numeric_assumption_manager const &u) {
-    auto r = kept_facts(u, {nonzero{}, real_tag{}, integer{}});
-    if (u.contains(positive{}))
-      r.insert(negative{});
-    if (u.contains(negative{}))
-      r.insert(positive{});
-    if (u.contains(nonnegative{}))
-      r.insert(nonpositive{});
-    if (u.contains(nonpositive{}))
-      r.insert(nonnegative{});
-    return r;
+    return sign_rules::negated(u);
   }
 };
 
