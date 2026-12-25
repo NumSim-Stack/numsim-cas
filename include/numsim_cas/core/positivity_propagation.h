@@ -6,9 +6,10 @@
 #include <numsim_cas/core/expression_holder.h>
 #include <numsim_cas/core/sign_rules.h>
 
-// Eager sign facts written onto tensor-to-scalar results of mul/neg/pow.
-// Its rules are narrower than the pure ones in sign_rules.h, which the scalar
-// inference reads; the domain supplies `read(expr)`.
+// Eager sign facts written onto tensor-to-scalar results of mul/neg/pow; the
+// domain supplies `read(expr)`. These rules differ from the pure ones in
+// sign_rules.h: they lack neg·neg and pow(neg, even), and pow(pos, ·) needs
+// a real exponent here.
 //
 // read() returns a value COPY of the operand's manager, taken BEFORE the
 // simplifier moves the operand (it reuses refcount-1 temporaries, so the
