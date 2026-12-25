@@ -3,8 +3,11 @@
 
 #include "assumptions.h"
 #include "hash_functions.h"
+#include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
+#include <optional>
 
 namespace numsim::cas {
 
@@ -112,6 +115,19 @@ public:
   // Closed when this node is stored as an operand of another node.
   [[nodiscard]] symbol_seal const &seal() const noexcept { return m_seal; }
 
+  // What defined_everywhere (core/definedness.h) found for this node, if it
+  // ran. Facts of operands are frozen, so the answer never goes stale.
+  [[nodiscard]] std::optional<bool> cached_definedness() const noexcept {
+    auto const state = m_definedness.load(std::memory_order_relaxed);
+    if (state == definedness_unknown)
+      return std::nullopt;
+    return state == definedness_everywhere;
+  }
+  void cache_definedness(bool defined) const noexcept {
+    m_definedness.store(defined ? definedness_everywhere : definedness_partial,
+                        std::memory_order_relaxed);
+  }
+
   bool operator==(expression const &rhs) const;
 
   bool operator!=(expression const &rhs) const;
@@ -158,11 +174,20 @@ protected:
     drop_derived_facts();
   }
   // Facts inferred from the previous form; a domain adds its own.
-  virtual void drop_derived_facts() noexcept { m_assumption.reset_derived(); }
+  virtual void drop_derived_facts() noexcept {
+    m_assumption.reset_derived();
+    m_definedness.store(definedness_unknown, std::memory_order_relaxed);
+  }
 
   numeric_assumption_manager m_assumption{};
   // Not copied: a copy is a new node that nothing uses yet.
   symbol_seal m_seal{};
+  static constexpr std::uint8_t definedness_unknown = 0;
+  static constexpr std::uint8_t definedness_partial = 1;
+  static constexpr std::uint8_t definedness_everywhere = 2;
+  // Atomic: threads that share a node may fill it at once, with one answer,
+  // and publish nothing else through it. Not hashed, compared or copied.
+  mutable std::atomic<std::uint8_t> m_definedness{definedness_unknown};
   // NOTE: lazy hash caching (both caches) is not thread-safe. If
   // multithreading is introduced, protect both with synchronization.
   mutable hash_type m_hash_value{0};
