@@ -2,6 +2,7 @@
 // and compared with an independent double evaluation of the same recipe.
 
 #include "sweep/library_tables.h"
+#include "sweep/number_policy.h"
 #include "sweep/order_properties.h"
 #include "sweep/recipe_pools.h"
 #include "sweep/shadow_tables.h"
@@ -391,13 +392,16 @@ expression_recipe with_exact_leaves(expression_recipe r) {
 // Policy of #772: a double 0 or 1 drops whatever its neighbour, so where a
 // double fold lands on 0.0 or 1.0 the kind of the result depends on the
 // bracketing. Such a failure goes away once every double leaf of both
-// bracketings is replaced by its exact value.
+// bracketings is replaced by its exact value, and neither print keeps a
+// double 0 or 1 that should have dropped.
 bool number_kind_of_a_double_fold(failure const &f) {
   static const library_leaves leaves = make_library_leaves();
   static const library_operations operations = make_library_operations();
   static const library_builder builder{leaves, operations};
+  auto const forms = two_forms::of(f);
   auto const from = f.detail.find(" from ");
-  if (from == std::string::npos)
+  if (!forms || keeps_a_double_identity(forms->first) ||
+      keeps_a_double_identity(forms->second) || from == std::string::npos)
     return false;
   auto const line = f.detail.substr(from + 6, f.detail.find('\n') - from - 6);
   std::size_t at = 0;
@@ -411,8 +415,8 @@ bool number_kind_of_a_double_fold(failure const &f) {
 }
 
 // Policy of #772: doubles fold in the order they meet, so the two prints
-// may differ only by rounding: they agree once every number is read as a
-// double rounded to 12 significant digits.
+// of a recipe with a double leaf may differ only by rounding: they agree
+// once every number is read as a double rounded to 12 significant digits.
 bool rounding_only(failure const &f) {
   static const std::regex number{
       R"(\(?(\d+)/(\d+)\)?|\d+\.\d+(e[+-]?\d+)?|\d+)"};
@@ -438,7 +442,7 @@ bool rounding_only(failure const &f) {
     return out;
   };
   auto const forms = two_forms::of(f);
-  return forms && forms->first != forms->second &&
+  return forms && has_double_leaf(f) && forms->first != forms->second &&
          rounded(forms->first) == rounded(forms->second);
 }
 

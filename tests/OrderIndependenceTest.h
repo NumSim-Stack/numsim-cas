@@ -6,6 +6,7 @@
 #include "numsim_cas/tensor/data/tensor_data.h"
 #include "numsim_cas/tensor/visitors/tensor_evaluator.h"
 #include "numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
+#include "sweep/number_policy.h"
 #include "gtest/gtest.h"
 
 #include <algorithm>
@@ -264,8 +265,18 @@ struct checker {
       else if (hashes(*rep) != hashes(e))
         hard.push_back(set + ": " + spelling + " is == but hashes differ");
     }
+    // Only the number kind may differ: no structure keeps a double 0 or 1
+    // that should have dropped.
+    auto const kept_identity = [](V const &e) {
+      std::ostringstream out;
+      std::visit([&](auto const &x) { out << x; }, e);
+      return sweep::keeps_a_double_identity(out.str());
+    };
     if (reps.size() > 1)
-      ++(one_with_exact_numbers(operands, spellings) ? kind : not_independent);
+      ++(std::ranges::none_of(reps, kept_identity) &&
+                 one_with_exact_numbers(operands, spellings)
+             ? kind
+             : not_independent);
   }
 
   // Ratchet: budgets record today's counts and may only go down.
