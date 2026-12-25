@@ -67,6 +67,27 @@ int_exponent(typename Traits::expr_holder_t const &e) {
       value->raw());
 }
 
+// Value of a real constant as a double.
+template <typename Traits>
+std::optional<double> real_value(typename Traits::expr_holder_t const &e) {
+  auto const value = Traits::try_numeric(e);
+  if (!value)
+    return std::nullopt;
+  return std::visit(
+      [](auto const &x) -> std::optional<double> {
+        using V = std::decay_t<decltype(x)>;
+        if constexpr (std::is_same_v<V, rational_t>) {
+          return static_cast<double>(x.num) / static_cast<double>(x.den);
+        } else if constexpr (std::is_same_v<V, std::int64_t> ||
+                             std::is_same_v<V, double>) {
+          return static_cast<double>(x);
+        } else {
+          return std::nullopt;
+        }
+      },
+      value->raw());
+}
+
 template <typename Mul, typename F> void for_each_factor(Mul const &m, F f) {
   if (m.coeff().is_valid())
     f(m.coeff());
