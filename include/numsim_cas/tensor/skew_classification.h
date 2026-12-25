@@ -10,6 +10,7 @@
 #include <numsim_cas/tensor/projector_algebra.h>
 #include <numsim_cas/tensor/sequence.h>
 #include <numsim_cas/tensor/tensor_expression.h>
+#include <numsim_cas/tensor/tensor_fact_inference.h>
 #include <numsim_cas/tensor/tensor_negative.h>
 #include <numsim_cas/tensor/wrappers/inner_product_wrapper.h>
 #include <numsim_cas/tensor/wrappers/permute_indices_wrapper.h>
@@ -34,7 +35,7 @@ namespace numsim::cas {
 is_provably_skew(expression_holder<tensor_expression> const &e) {
   if (!e.is_valid())
     return false;
-  if (auto const &sp = e.get().space()) {
+  if (auto const &sp = tensor_facts(e).space) {
     if (std::holds_alternative<Skew>(sp->perm))
       return true;
   }
