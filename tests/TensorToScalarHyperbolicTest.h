@@ -180,6 +180,12 @@ TEST(TensorToScalarHyperbolic, NodesFoldsAndPrinting) {
   EXPECT_EQ(v.apply(sinh(tr)).dir, dir::pos_infinity);
   EXPECT_EQ(v.apply(cosh(tr)).dir, dir::pos_infinity);
   EXPECT_EQ(v.apply(tanh(tr)).dir, dir::finite_positive);
+  // sinh and cosh grow exponentially only for an argument growing like x^1
+  using gtype = growth_rate::type;
+  EXPECT_EQ(v.apply(sinh(tr)).rate.rate, gtype::exponential);
+  EXPECT_EQ(v.apply(cosh(tr)).rate.rate, gtype::exponential);
+  EXPECT_EQ(v.apply(sinh(sqrt(tr))).rate.rate, gtype::unknown);
+  EXPECT_EQ(v.apply(cosh(tr * sqrt(tr))).rate.rate, gtype::unknown);
 }
 
 #ifdef NUMSIM_CAS_PARSER_ENABLED
