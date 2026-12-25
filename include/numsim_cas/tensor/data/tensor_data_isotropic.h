@@ -92,11 +92,9 @@ public:
       tmech::tensor<ValueType, Dim, 2> out;
       for (std::size_t i = 0; i < Dim; ++i) {
         const ValueType lambda = d.eigenvalues[i];
-        const auto value = iso_detail::with_table_function(
-            m_kind, [&]<typename Fn>(Fn) -> std::optional<ValueType> {
-              if (kernel_t::template outside_domain_of<Fn>(lambda))
-                return std::nullopt;
-              return m_kernel.template checked_apply<Fn>(lambda);
+        const auto value =
+            iso_detail::with_table_function(m_kind, [&]<typename Fn>(Fn) {
+              return m_kernel.template apply_inside_domain<Fn>(lambda);
             });
         if (!value)
           return false;
@@ -128,7 +126,9 @@ private:
 // multiset of eigenvalues of a symmetric rank-2 tensor (#326). Scalar-valued.
 // The building block of the symbolic spectral tangent: it evaluates safely at
 // coincident eigenvalues and differentiates to a higher divided difference,
-// so the isotropic tensor function is differentiable to any order.
+// so the isotropic tensor function is differentiable to any order. The kernel
+// checks the points as it checks f: the policy decides outside dom f and at
+// a pole.
 template <typename ValueType>
 class tensor_data_divided_difference_wrapper final
     : public tensor_data_eval_up_unary<
@@ -136,8 +136,9 @@ class tensor_data_divided_difference_wrapper final
 public:
   tensor_data_divided_difference_wrapper(
       tensor_data_base<ValueType> const &input, isotropic_kind kind,
-      std::vector<std::size_t> const &indices)
-      : m_input(input), m_kind(kind), m_indices(indices) {}
+      std::vector<std::size_t> const &indices,
+      piecewise_kernel<ValueType> const &kernel)
+      : m_input(input), m_kind(kind), m_indices(indices), m_kernel(kernel) {}
 
   template <std::size_t Dim, std::size_t Rank> ValueType evaluate_imp() {
     if constexpr (Rank == 2 && (Dim == 2 || Dim == 3)) {
@@ -153,7 +154,10 @@ public:
               "tensor_data_divided_difference_wrapper: index out of range");
         points.push_back(lam[idx]);
       }
-      return iso_detail::confluent_dd(m_kind, std::move(points));
+      return iso_detail::with_table_function(m_kind, [&]<typename Fn>(Fn) {
+        return m_kernel.template checked_divided_difference<Fn>(
+            points, [&] { return iso_detail::confluent_dd(m_kind, points); });
+      });
     } else {
       throw evaluation_error(
           "tensor_data_divided_difference_wrapper: requires rank-2 dim 2/3");
@@ -171,6 +175,7 @@ private:
   tensor_data_base<ValueType> const &m_input;
   isotropic_kind m_kind;
   std::vector<std::size_t> m_indices;
+  piecewise_kernel<ValueType> const &m_kernel;
 };
 
 } // namespace numsim::cas
