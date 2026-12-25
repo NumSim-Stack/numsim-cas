@@ -257,7 +257,8 @@ void run(scalar_program::instruction const &in, double *w, std::size_t stride,
     function<detail::fn_atan>(d, a, m, kernel);
     break;
   case op::sqrt:
-    function<detail::fn_sqrt>(d, a, m, kernel);
+    for (std::size_t i = 0; i < m; ++i)
+      d[i] = kernel.principal_sqrt(a[i]);
     break;
   case op::log:
     function<detail::fn_log>(d, a, m, kernel);

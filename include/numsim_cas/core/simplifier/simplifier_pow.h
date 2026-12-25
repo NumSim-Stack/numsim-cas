@@ -1,7 +1,9 @@
 #ifndef SIMPLIFIER_POW_H
 #define SIMPLIFIER_POW_H
 
+#include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/scalar_number.h>
@@ -10,6 +12,7 @@
 #include <optional>
 #include <ranges>
 #include <variant>
+#include <vector>
 
 namespace numsim::cas {
 namespace detail {
@@ -25,6 +28,71 @@ pow_integer_exponent(scalar_number const &v) {
   }
   return std::nullopt;
 }
+
+// The canonical spelling of x^(1/2) is sqrt(x) (docs/canonical-spellings.md):
+// pow(x, 1/2) is built as sqrt(x), and the power rules read sqrt(x) as the
+// power (x, 1/2) through this view, without changing the node.
+template <typename Traits> struct power_view {
+  using holder = typename Traits::expr_holder_t;
+  using pow_type = typename Traits::pow_type;
+
+  static bool is_root(holder const &f) {
+    if constexpr (requires { typename Traits::sqrt_type; })
+      return is_same<typename Traits::sqrt_type>(f);
+    else
+      return false;
+  }
+
+  // pow(b, e) or sqrt(b).
+  static bool is_power(holder const &f) {
+    return is_same<pow_type>(f) || is_root(f);
+  }
+
+  // b of a power.
+  static holder const &base(holder const &f) {
+    if constexpr (requires { typename Traits::sqrt_type; })
+      if (is_root(f))
+        return f.template get<typename Traits::sqrt_type>().expr();
+    return f.template get<pow_type>().expr_lhs();
+  }
+
+  // The exponent of a power if it is a number.
+  static std::optional<scalar_number> numeric_exponent(holder const &f) {
+    if (is_root(f))
+      return scalar_number{1, 2};
+    return Traits::try_numeric(f.template get<pow_type>().expr_rhs());
+  }
+
+  // The exponent of a power.
+  static holder exponent(holder const &f) {
+    if (is_root(f))
+      return Traits::make_constant(scalar_number{1, 2});
+    return f.template get<pow_type>().expr_rhs();
+  }
+
+  // The powers among the factors of a product.
+  template <typename Product> static std::vector<holder> of(Product const &p) {
+    auto out = get_all<pow_type>(p);
+    if constexpr (requires { typename Traits::sqrt_type; })
+      std::ranges::copy(get_all<typename Traits::sqrt_type>(p),
+                        std::back_inserter(out));
+    return out;
+  }
+
+  // The exponent that is spelled as sqrt: exactly 1/2, not the double 0.5.
+  static bool is_half(holder const &e) {
+    auto const v = Traits::try_numeric(e);
+    return v && is_exact(*v) && *v == scalar_number{1, 2};
+  }
+
+  // pow(b, e) as a node in its canonical spelling.
+  static holder node(holder b, holder e) {
+    if constexpr (requires { typename Traits::sqrt_type; })
+      if (is_half(e))
+        return make_expression<typename Traits::sqrt_type>(std::move(b));
+    return make_expression<pow_type>(std::move(b), std::move(e));
+  }
+};
 
 // Whether a numeric exponent is an integer: pow_integer_exponent's values
 // and exact integers past int64.
@@ -121,16 +189,38 @@ bool pow_exponents_compose(typename Traits::expr_holder_t const &base,
   return a && n && integer_power_composes(*a, *n);
 }
 
+// pow(pow(x,a),n) that does not compose because a > 0 is a non-integer and
+// a*n an integer: x^(a*n) for x >= 0 and undefined for x < 0, spelled
+// pow(sqrt(x), 2*a*n) as the product normal form does (power_group). With
+// a < 0 the nesting stays, as in pow(pow(x,a),-n), the reciprocal it prints as.
+template <typename Traits>
+std::optional<typename Traits::expr_holder_t>
+root_power_normal_form(typename Traits::expr_holder_t const &base,
+                       typename Traits::expr_holder_t const &inner_exp,
+                       typename Traits::expr_holder_t const &outer_exp) {
+  auto const a = Traits::try_numeric(inner_exp);
+  auto const n = Traits::try_numeric(outer_exp);
+  if (!a || !n || !is_exact(*a) || !is_exact(*n) ||
+      numeric_less(*a, scalar_number{0}) || is_integer_exponent_number(*a) ||
+      !is_integer_exponent_number(*n) || !is_integer_exponent_number(*a * *n) ||
+      !rule_permits<compose_negative_powers<Traits>, Traits>(base, inner_exp,
+                                                             outer_exp))
+    return std::nullopt;
+  auto const half = Traits::make_constant(scalar_number{1, 2});
+  return pow(pow(base, half),
+             Traits::make_constant(*a * *n * scalar_number{2}));
+}
+
 // Extracting pow(z,c) out of pow(x*pow(z,c), n) composes c with n, so each
 // nested factor needs the same real-domain check.
 template <typename Traits, typename PowList>
 bool pow_factors_compose(PowList const &pows,
                          typename Traits::expr_holder_t const &outer_exp) {
-  for (auto const &entry : pows) {
-    auto const &p = entry.template get<typename Traits::pow_type>();
-    if (!pow_exponents_compose<Traits>(p.expr_lhs(), p.expr_rhs(), outer_exp))
+  using view = power_view<Traits>;
+  for (auto const &entry : pows)
+    if (!pow_exponents_compose<Traits>(view::base(entry), view::exponent(entry),
+                                       outer_exp))
       return false;
-  }
   return true;
 }
 
@@ -188,9 +278,8 @@ template <typename Traits> struct rational_power_fold {
     if (!factor || !is_exact(*factor))
       return std::nullopt;
     return Traits::make_constant(*factor) *
-           make_expression<typename Traits::pow_type>(
-               Traits::make_constant(base),
-               Traits::make_constant(split->remainder()));
+           power_view<Traits>::node(Traits::make_constant(base),
+                                    Traits::make_constant(split->remainder()));
   }
 };
 
@@ -290,11 +379,12 @@ private:
   // coefficient k != 0 times; the coefficient keeps the rest.
   static std::optional<expr_holder_t> joined(expr_holder_t const &f,
                                              scalar_number &coeff) {
-    if (!is_same<pow_type>(f))
+    using view = power_view<Traits>;
+    if (!view::is_power(f))
       return std::nullopt;
-    auto const &power = f.template get<pow_type>();
-    auto const c = Traits::try_numeric(power.expr_lhs());
-    auto const r = Traits::try_numeric(power.expr_rhs());
+    auto const &power_base = view::base(f);
+    auto const c = Traits::try_numeric(power_base);
+    auto const r = view::numeric_exponent(f);
     if (!c || !r)
       return std::nullopt;
     auto const split = rational_exponent_split::of(*r);
@@ -305,7 +395,7 @@ private:
       return std::nullopt;
     auto const exponent = scalar_number{taken->exponent()} + *r;
     coeff = taken->rest();
-    return make_expression<pow_type>(power.expr_lhs(),
+    return make_expression<pow_type>(power_base,
                                      Traits::make_constant(exponent));
   }
 };
@@ -408,10 +498,13 @@ public:
 
 protected:
   expr_holder_t compose() {
-    if (!pow_exponents_compose<Traits>(lhs.expr_lhs(), lhs.expr_rhs(),
-                                       this->m_rhs))
-      return this->get_default();
-    return pow(lhs.expr_lhs(), lhs.expr_rhs() * this->m_rhs);
+    if (pow_exponents_compose<Traits>(lhs.expr_lhs(), lhs.expr_rhs(),
+                                      this->m_rhs))
+      return pow(lhs.expr_lhs(), lhs.expr_rhs() * this->m_rhs);
+    if (auto root = root_power_normal_form<Traits>(lhs.expr_lhs(),
+                                                   lhs.expr_rhs(), this->m_rhs))
+      return std::move(*root);
+    return this->get_default();
   }
 
   typename Traits::pow_type const &lhs;
@@ -448,15 +541,15 @@ public:
     auto mul_expr{make_expression<typename Traits::mul_type>(lhs)};
     auto &mul{mul_expr.template get<typename Traits::mul_type>()};
     // pow(x*y*pow(z,base), rhs) --> pow(x*y, rhs) * pow(z,base*rhs)
-    const auto pows{get_all<typename Traits::pow_type>(lhs)};
+    const auto pows{power_view<Traits>::of(lhs)};
     if (!pows.empty() && int_exp &&
         pow_factors_compose<Traits>(pows, this->m_rhs)) {
       expr_holder_t result;
       for (const auto &expr : pows) {
-        const auto &pow_expr{expr.template get<typename Traits::pow_type>()};
         mul.erase_term(expr);
         mul.invalidate_hash();
-        auto pow_n{pow(pow_expr.expr_lhs(), pow_expr.expr_rhs() * this->m_rhs)};
+        auto pow_n{pow(power_view<Traits>::base(expr),
+                       power_view<Traits>::exponent(expr) * this->m_rhs)};
         if (!result.is_valid()) {
           result = std::move(pow_n);
         } else {
@@ -486,15 +579,15 @@ public:
     auto &mul{mul_expr.template get<typename Traits::mul_type>()};
 
     // pow(x*y*pow(z,base), rhs) --> pow(x*y, rhs) * pow(z,base*rhs)
-    const auto pows{get_all<typename Traits::pow_type>(lhs)};
+    const auto pows{power_view<Traits>::of(lhs)};
     if (!pows.empty() && integer_outer_exponent() &&
         pow_factors_compose<Traits>(pows, this->m_rhs)) {
       expr_holder_t result;
       for (const auto &expr : pows) {
-        const auto &pow_expr{expr.template get<typename Traits::pow_type>()};
         mul.erase_term(expr);
         mul.invalidate_hash();
-        auto pow_n{pow(pow_expr.expr_lhs(), pow_expr.expr_rhs() * this->m_rhs)};
+        auto pow_n{pow(power_view<Traits>::base(expr),
+                       power_view<Traits>::exponent(expr) * this->m_rhs)};
         if (!result.is_valid()) {
           result = std::move(pow_n);
         } else {

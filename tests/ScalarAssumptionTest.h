@@ -311,7 +311,7 @@ TEST_F(AssumptionFixture, PowOfPowKeepsFractionalExponentsForUnknownSign) {
   auto half = numsim::cas::make_expression<numsim::cas::scalar_constant>(
       numsim::cas::scalar_number{1, 2});
   EXPECT_PRINT(numsim::cas::pow(numsim::cas::pow(y, 2), half),
-               "pow(pow(y,2),1/2)");
+               "sqrt(pow(y,2))");
 }
 
 // ═══════════════════════════════════════════════════════════════════════

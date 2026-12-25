@@ -29,6 +29,11 @@ to_string(expression_holder<tensor_to_scalar_expression> const &expr,
   return ss.str();
 }
 
+namespace t2s_rules {
+template <typename Fn, tensor_to_scalar_expr_holder Expr>
+auto make_function(Expr &&expr);
+} // namespace t2s_rules
+
 // CONTRACT NOTE: `pow(x, -1)` is deliberately NOT short-circuited to a
 // dedicated reciprocal node. The tensor ÷ tensor_to_scalar operator
 // (tensor_operators.h, see #147) implements division as
@@ -81,6 +86,12 @@ template <tensor_to_scalar_expr_holder ExprLHS,
   tensor_to_scalar_detail::simplifier::pow_base visitor(
       std::forward<ExprLHS>(expr_lhs), std::forward<ExprRHS>(expr_rhs));
   auto result = _lhs.accept(visitor);
+  // pow(e, 1/2) is spelled sqrt(e) (docs/canonical-spellings.md).
+  using view = detail::power_view<domain_traits<tensor_to_scalar_expression>>;
+  if (is_same<tensor_to_scalar_pow>(result) &&
+      view::is_half(result.template get<tensor_to_scalar_pow>().expr_rhs()))
+    result = t2s_rules::make_function<detail::fn_sqrt>(
+        result.template get<tensor_to_scalar_pow>().expr_lhs());
   // stored for direct reads of the facts; the result may be an operand
   infer_assumptions(result);
   return result;
@@ -132,9 +143,18 @@ template <tensor_to_scalar_expr_holder Expr>
   return t2s_rules::make_function<detail::fn_exp>(std::forward<Expr>(expr));
 }
 
+// sqrt(e) is pow(e,1/2): the power is simplified, and a power that stays is
+// the sqrt node (docs/canonical-spellings.md). A double radicand keeps the
+// function rules: a double argument gives no exact result.
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto sqrt(Expr &&expr) {
-  return t2s_rules::make_function<detail::fn_sqrt>(std::forward<Expr>(expr));
+  require_valid("sqrt", expr);
+  if (auto const v =
+          domain_traits<tensor_to_scalar_expression>::try_numeric(expr);
+      v && !is_exact(*v))
+    return t2s_rules::make_function<detail::fn_sqrt>(std::forward<Expr>(expr));
+  return pow(std::forward<Expr>(expr),
+             make_scalar_constant(scalar_number{1, 2}));
 }
 
 namespace tensor_to_scalar_detail {

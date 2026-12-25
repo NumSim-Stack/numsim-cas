@@ -181,12 +181,15 @@ struct range_magnitude {
 };
 
 // Nonnegative, unless u is negative and f(u) has no value: sqrt. An unknown
-// sign keeps the facts: unassumed symbols are real by default here.
+// sign keeps the facts: unassumed symbols are real by default here. A positive
+// u gives a positive value, as the power u^(1/2) has.
 struct range_nonnegative_unless_negative {
   static constexpr bool reads_argument = true;
   static numeric_assumption_manager of(numeric_assumption_manager const &u) {
     if (sign_rules::provably_negative(u))
       return {};
+    if (u.contains(positive{}))
+      return facts_of({positive{}, nonnegative{}, nonzero{}, real_tag{}});
     return facts_of({nonnegative{}, real_tag{}});
   }
 };

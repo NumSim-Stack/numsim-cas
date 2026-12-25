@@ -92,7 +92,9 @@ public:
 
   void operator()(tensor_to_scalar_exp const &v) override { function(v); }
 
-  void operator()(tensor_to_scalar_sqrt const &v) override { function(v); }
+  void operator()(tensor_to_scalar_sqrt const &v) override {
+    m_result = m_kernel.principal_sqrt(apply(v.expr()));
+  }
 
   void operator()(tensor_to_scalar_asinh const &v) override { function(v); }
 

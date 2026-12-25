@@ -38,6 +38,19 @@ pow_base::expr_holder_t pow_base::dispatch(tensor_to_scalar_exp const &) {
   return exp(m_lhs.template get<tensor_to_scalar_exp>().expr() * m_rhs);
 }
 
+// pow(sqrt(x), n) is pow(pow(x,1/2), n): pow(x, n/2) where the exponents
+// compose (x >= 0, or an odd n, where both sides are undefined for x < 0).
+pow_base::expr_holder_t pow_base::dispatch(tensor_to_scalar_sqrt const &) {
+  using traits = domain_traits<tensor_to_scalar_expression>;
+  auto const &radicand{m_lhs.template get<tensor_to_scalar_sqrt>().expr()};
+  auto const half = traits::make_constant(scalar_number{1, 2});
+  if (detail::pow_exponents_compose<traits>(radicand, half, m_rhs))
+    return pow(radicand, m_rhs * half);
+  auto &_rhs{m_rhs.template get<tensor_to_scalar_visitable_t>()};
+  pow_default_visitor visitor(std::move(m_lhs), std::move(m_rhs));
+  return _rhs.accept(visitor);
+}
+
 pow_base::expr_holder_t pow_base::dispatch(tensor_to_scalar_mul const &) {
   auto &_rhs{m_rhs.template get<tensor_to_scalar_visitable_t>()};
   mul_pow_visitor visitor(std::move(m_lhs), std::move(m_rhs));
