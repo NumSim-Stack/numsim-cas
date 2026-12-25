@@ -2,6 +2,7 @@
 // and compared with an independent double evaluation of the same recipe.
 
 #include "sweep/library_tables.h"
+#include "sweep/number_policy.h"
 #include "sweep/order_properties.h"
 #include "sweep/recipe_pools.h"
 #include "sweep/shadow_tables.h"
@@ -16,6 +17,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstdio>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -133,7 +135,8 @@ bool has(std::string const &text, char const *part) {
   return text.find(part) != std::string::npos;
 }
 
-// The recipe holds a double leaf, which prints like an integer.
+// The recipe holds a double leaf, which prints like an integer. A 0.0 leaf
+// counts: pow(x,0.0) and cos(0.0) fold to 1.0, which rounds in a sum.
 bool has_double_leaf(failure const &f) {
   auto const r = f.recipe.to_string();
   return has(r, "2.0") || has(r, "0.5") || has(r, "0.0");
@@ -340,7 +343,9 @@ bool same_print_with_a_double(failure const &f) {
 }
 
 bool zero_base_or_divisor(failure const &f) {
-  return has(f.detail, "pow(0,") || has(f.detail, "/0") || has(f.detail, "(0*");
+  // A zero factor keeps its kind, so the zero may print as 0.0.
+  return has(f.detail, "pow(0,") || has(f.detail, "pow(0.0,") ||
+         has(f.detail, "/0") || has(f.detail, "(0*") || has(f.detail, "(0.0*");
 }
 
 // The prints differ only in "3.0" against "3": the number kind (#663).
@@ -352,6 +357,98 @@ bool only_number_kind(failure const &f) {
              std::regex_replace(forms->second, fraction, "$1");
 }
 
+// A recipe read back from its print: op(arg, ...) or a leaf id.
+expression_recipe parse_recipe(std::string const &text, std::size_t &at) {
+  auto const end = text.find_first_of("(,)", at);
+  expression_recipe out{text.substr(at, end - at), {}};
+  at = end;
+  if (at == std::string::npos || text[at] != '(')
+    return out;
+  do {
+    ++at;
+    while (text[at] == ' ')
+      ++at;
+    out.args.push_back(parse_recipe(text, at));
+  } while (text[at] == ',');
+  ++at;
+  return out;
+}
+
+// The recipe with each double leaf replaced by its exact value.
+expression_recipe with_exact_leaves(expression_recipe r) {
+  if (r.is_leaf()) {
+    if (r.op == "2.0")
+      return {"2", {}};
+    if (r.op == "0.0")
+      return {"0", {}};
+    if (r.op == "-0.5")
+      return {"neg", {{"1/2", {}}}};
+    return r;
+  }
+  for (auto &a : r.args)
+    a = with_exact_leaves(std::move(a));
+  return r;
+}
+
+// Policy of #772: a double 0 or 1 drops whatever its neighbour, so where a
+// double fold lands on 0.0 or 1.0 the kind of the result depends on the
+// bracketing. Such a failure goes away once every double leaf of both
+// bracketings is replaced by its exact value, and neither print keeps a
+// double 0 or 1 that should have dropped.
+bool number_kind_of_a_double_fold(failure const &f) {
+  static const library_leaves leaves = make_library_leaves();
+  static const library_operations operations = make_library_operations();
+  static const library_builder builder{leaves, operations};
+  auto const forms = two_forms::of(f);
+  auto const from = f.detail.find(" from ");
+  if (!forms || keeps_a_double_identity(forms->first) ||
+      keeps_a_double_identity(forms->second) || from == std::string::npos)
+    return false;
+  auto const line = f.detail.substr(from + 6, f.detail.find('\n') - from - 6);
+  std::size_t at = 0;
+  try {
+    auto const other = parse_recipe(line, at);
+    return builder.interpret(with_exact_leaves(f.recipe)) ==
+           builder.interpret(with_exact_leaves(other));
+  } catch (std::exception const &) {
+    return false;
+  }
+}
+
+// Policy of #772: doubles fold in the order they meet, so the two prints
+// of a recipe with a double leaf may differ only by rounding: they agree
+// once every number is read as a double rounded to 12 significant digits.
+// Prints that differ in the number kind alone (6.0 against 6) are no rounding.
+bool rounding_only(failure const &f) {
+  static const std::regex number{
+      R"(\(?(\d+)/(\d+)\)?|\d+\.\d+(e[+-]?\d+)?|\d+)"};
+  auto const rounded = [](std::string const &text) {
+    std::string out;
+    auto last = text.cbegin();
+    for (std::sregex_iterator it{text.begin(), text.end(), number}, end;
+         it != end; ++it) {
+      auto const &m = *it;
+      auto const before = m.position() > 0 ? text[m.position() - 1] : ' ';
+      if (std::isalpha(static_cast<unsigned char>(before)) != 0)
+        continue;
+      out.append(last, m[0].first);
+      double const v = m[1].matched
+                           ? std::stod(m[1].str()) / std::stod(m[2].str())
+                           : std::stod(m.str());
+      char buffer[32];
+      std::snprintf(buffer, sizeof buffer, "%.12g", v);
+      out += buffer;
+      last = m[0].second;
+    }
+    out.append(last, text.cend());
+    return out;
+  };
+  auto const forms = two_forms::of(f);
+  return forms && has_double_leaf(f) && !only_number_kind(f) &&
+         forms->first != forms->second &&
+         rounded(forms->first) == rounded(forms->second);
+}
+
 // A zero kept next to a power that is not real, whose numbers then stay in
 // more than one form (#741).
 bool kept_zero(failure const &f) {
@@ -359,7 +456,8 @@ bool kept_zero(failure const &f) {
   static const std::regex leaf{R"([(, ]0(\.0)?[,)])"};
   static const std::regex printed{
       R"((^|[^\d.])0(\.0)?[*/]|/0(\.0)?([^\d.]|$)|(^|[^\d.])0\{|pow\(0,)"};
-  static const std::regex not_real{R"(pow\(-\d[\d./]*,(pow\(|-?\d*[./]\d+))"};
+  static const std::regex not_real{
+      R"(pow\(-\d[\d./]*,(([\d./]+\*)?pow\(|-?\d*[./]\d+))"};
   return !only_number_kind(f) && std::regex_search(f.detail, not_real) &&
          (std::regex_search(f.detail, printed) ||
           std::regex_search(f.recipe.to_string(), leaf));
@@ -368,8 +466,9 @@ bool kept_zero(failure const &f) {
 // Budgets of the bracketing classes. Absent: the class is not known in the
 // domain; 0: it shows on further seeds only.
 struct grouping_budgets {
-  std::optional<long> scaled_power{}, number_kind{}, negated_sum{}, kept_zero{},
-      sum_and_copy{}, sign_factors{}, one_base{}, zero_coefficient{};
+  std::optional<long> scaled_power{}, rounding{}, kind{}, negated_sum{},
+      kept_zero{}, sum_and_copy{}, sign_factors{}, one_base{},
+      zero_coefficient{};
 };
 
 // Budgets of the round trip, by print or by ==.
@@ -387,50 +486,51 @@ struct form_budgets {
 // Measured counts on the fixed seed.
 std::array<form_budgets, 3> form_table() {
   return {{{.domain = sorts::scalar,
-            // one #663 set was hidden by the negated sum -(1-2/y), which
-            // dropped an added 0.0; the flat -1+2/y turns -1 into -1.0
-            .grouping = {.number_kind = 29,
+            .grouping = {.rounding = 12,
+                         .kind = 12,
                          .negated_sum = 0,
                          .kept_zero = 7,
                          .sign_factors = 0},
-            .print = {.nested_power = 50,
-                      .zero_base = 126,
+            .print = {.nested_power = 48,
+                      .zero_base = 0,
                       .negated_sum = 0,
-                      .kept_zero = 4,
+                      .kept_zero = 3,
                       .rest = 1},
-            .equal = {.nested_power = 50,
-                      .zero_base = 128,
+            .equal = {.nested_power = 48,
+                      .zero_base = 0,
                       .negated_sum = 0,
-                      .kept_zero = 4,
-                      .same_print = 3,
+                      .kept_zero = 3,
+                      .same_print = 1,
                       .rest = 1}},
            {.domain = sorts::t2s,
-            .grouping = {.number_kind = 1,
+            .grouping = {.rounding = 0,
+                         .kind = 0,
                          .negated_sum = 0,
                          .kept_zero = 1,
                          .zero_coefficient = 0},
             .print = {.zero = 160,
                       .nested_power = 2,
-                      .zero_base = 10,
+                      .zero_base = 0,
                       .negated_sum = 2,
                       .rest = 16},
             .equal = {.zero = 160,
                       .nested_power = 2,
-                      .zero_base = 10,
+                      .zero_base = 4,
                       .negated_sum = 2,
                       .same_print = 5,
                       .rest = 27}},
            {.domain = sorts::tensor,
             .grouping = {.scaled_power = 0,
-                         .number_kind = 3,
+                         .rounding = 0,
+                         .kind = 1,
                          .negated_sum = 0,
                          .kept_zero = 0,
                          .sum_and_copy = 0,
                          .one_base = 0},
-            .print = {.no_tensor_parse = 1621, .zero = 413, .zero_base = 3},
+            .print = {.no_tensor_parse = 1621, .zero = 413, .zero_base = 0},
             .equal = {.no_tensor_parse = 1621,
                       .zero = 413,
-                      .zero_base = 3,
+                      .zero_base = 0,
                       .same_print = 3}}}};
 }
 
@@ -445,7 +545,9 @@ void add_grouping_gaps(budget_table &t, std::string const &domain,
   allow("#701", negated_sum, n.negated_sum);
   allow("#741", kept_zero, n.kept_zero);
   allow("#731", scaled_power, n.scaled_power);
-  allow("#663", number_kind, n.number_kind);
+  allow("#772 policy, rounding only", rounding_only, n.rounding);
+  allow("#772 policy, number kind of a double fold",
+        number_kind_of_a_double_fold, n.kind);
   allow("#709", sum_and_copy_apart, n.sum_and_copy);
   allow("#683, sign and abs", sign_factors, n.sign_factors);
   allow("#554, powers of one base", powers_of_one_base, n.one_base);

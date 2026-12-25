@@ -417,7 +417,16 @@ public:
     if (auto pow_e = is_same_r<scalar_pow>(visitable.expr_lhs())) {
       const auto &p = pow_e->get();
 
-      if (auto neg_e = is_same_r<scalar_negative>(p.expr_rhs())) {
+      auto const neg_e = is_same_r<scalar_negative>(p.expr_rhs());
+      // A zero base reads back as the divisor only to an exact first power:
+      // A/pow(0,2) reads back as A/0, so such a power stays as it is.
+      auto const exact_one = [](auto const &n) {
+        return n && is_exact(*n) && *n == scalar_number{1};
+      };
+      bool const zero_stays =
+          neg_e && get_scalar_number(p.expr_lhs()) == scalar_number{0} &&
+          !exact_one(get_scalar_number(neg_e->get().expr()));
+      if (neg_e && !zero_stays) {
         const auto &neg = neg_e->get();
         const scalar_expr_t &exp_pos = neg.expr();
         // positive exponent expression
