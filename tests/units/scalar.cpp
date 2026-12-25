@@ -1,6 +1,7 @@
 // Scalar expressions, functions, evaluation and differentiation.
 #include "AcoshAtanhTest.h"
 #include "AsinhTest.h"
+#include "CheckedApplyTest.h"
 #include "FunctionRuleTest.h"
 #include "FunctionTableTest.h"
 #include "ScalarComparisonTest.h"

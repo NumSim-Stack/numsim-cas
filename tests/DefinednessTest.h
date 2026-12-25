@@ -9,11 +9,14 @@
 #include "gtest/gtest.h"
 
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <concepts>
 #include <functional>
 #include <memory>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
 
 namespace numsim::cas {
@@ -402,6 +405,97 @@ TEST(Definedness, TensorPowersNeedAnInvertibleBase) {
   EXPECT_EQ(A * pow(A, -2), pow(A, -1));
   EXPECT_EQ(pow(A, -1) * pow(A, -1), pow(A, -2));
   EXPECT_EQ(A * pow(A, 2), pow(A, 3));
+}
+
+// Every domain asks one walk; a node it does not follow is not defined.
+TEST(Definedness, EveryDomainAnswersWhetherAnExpressionIsDefined) {
+  using st = domain_traits<scalar_expression>;
+  using t2st = domain_traits<tensor_to_scalar_expression>;
+  using tt = domain_traits<tensor_expression>;
+  auto [x, p] = make_scalar_variable("x", "p");
+  p.assumption(positive{});
+  auto const A = make_expression<tensor>("A", 3, 2);
+  auto const B = make_expression<tensor>("B", 3, 2);
+  auto const C = make_expression<tensor>("C", 3, 2);
+  assume_positive_definite(C);
+
+  EXPECT_TRUE(st::defined(x * exp(x) + sin(x)));
+  EXPECT_TRUE(st::defined(log(p) + pow(p, 0.5)));
+  EXPECT_FALSE(st::defined(x + log(x)));
+  EXPECT_FALSE(st::defined(pow(x, -1)));
+
+  t2s_definedness_holder const tr = trace(A);
+  EXPECT_TRUE(t2st::defined(tr + det(A) * norm(B) + dot(A)));
+  EXPECT_TRUE(t2st::defined(
+      exp(tr) + make_expression<tensor_to_scalar_scalar_wrapper>(x)));
+  EXPECT_FALSE(t2st::defined(sqrt(tr)));
+  EXPECT_FALSE(t2st::defined(
+      tr + make_expression<tensor_to_scalar_scalar_wrapper>(log(x))));
+  EXPECT_FALSE(t2st::defined(trace(inv(A))));
+
+  EXPECT_TRUE(tt::defined(A + A * B + x * B + tr * A));
+  EXPECT_TRUE(tt::defined(pow(A, 2)));
+  EXPECT_TRUE(tt::defined(inv(C) + pow(C, -1)));
+  EXPECT_FALSE(tt::defined(inv(A)));
+  EXPECT_FALSE(tt::defined(pow(A, -1)));
+  EXPECT_FALSE(tt::defined(B + sqrt(x) * A));
+}
+
+// The answer is kept on the node, dropped by an edit and not copied.
+TEST(Definedness, NodesKeepTheirAnswerUntilAnEdit) {
+  using st = domain_traits<scalar_expression>;
+  auto [x, y] = make_scalar_variable("x", "y");
+  auto sum = make_expression<scalar_add>();
+  sum.get<scalar_add>().push_back(x);
+  EXPECT_FALSE(sum.get().cached_definedness());
+  EXPECT_TRUE(st::defined(sum));
+  EXPECT_EQ(sum.get().cached_definedness(), std::optional<bool>{true});
+  auto const copy =
+      make_expression<scalar_add>(std::as_const(sum).get<scalar_add>());
+  EXPECT_EQ(copy, sum);
+  EXPECT_FALSE(copy.get().cached_definedness());
+
+  sum.get<scalar_add>().push_back(sqrt(y));
+  EXPECT_FALSE(sum.get().cached_definedness());
+  EXPECT_FALSE(st::defined(sum));
+  EXPECT_EQ(sum.get().cached_definedness(), std::optional<bool>{false});
+}
+
+// Threads that share operands, each with its own copy of the root, fill the
+// cache at once and all read one answer.
+TEST(Definedness, ConcurrentQueriesShareOneAnswer) {
+  using st = domain_traits<scalar_expression>;
+  using tt = domain_traits<tensor_expression>;
+  auto [x, p] = make_scalar_variable("x", "p");
+  p.assumption(positive{});
+  auto const A = make_expression<tensor>("A", 3, 2);
+  definedness_holder defined_sum = exp(x) + log(p) * sin(x) + pow(p, -1);
+  definedness_holder partial_sum = exp(x) + sqrt(x) * sin(x);
+  for (int i = 0; i < 6; ++i) {
+    defined_sum = exp(defined_sum) * p + sin(defined_sum);
+    partial_sum = exp(partial_sum) * p + sin(partial_sum);
+  }
+  auto const tensor_sum = A + trace(A) * pow(A, 2) + x * A;
+  // Hashes are cached lazily and not for threads: fill them first.
+  [[maybe_unused]] auto const hashes = defined_sum.get().hash_value() +
+                                       partial_sum.get().hash_value() +
+                                       tensor_sum.get().hash_value();
+  std::atomic<unsigned> failures{0};
+  std::vector<std::thread> readers;
+  for (int i = 0; i < 4; ++i)
+    readers.emplace_back([&] {
+      auto const own = make_expression<scalar_add>(
+          std::as_const(defined_sum).get<scalar_add>());
+      for (int j = 0; j < 200; ++j)
+        if (!st::defined(own) || !st::defined(defined_sum) ||
+            st::defined(partial_sum) || !tt::defined(tensor_sum))
+          failures.fetch_add(1, std::memory_order_relaxed);
+      if (own != defined_sum)
+        failures.fetch_add(1, std::memory_order_relaxed);
+    });
+  for (auto &reader : readers)
+    reader.join();
+  EXPECT_EQ(failures.load(), 0u);
 }
 
 } // namespace numsim::cas

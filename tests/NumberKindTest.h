@@ -57,7 +57,7 @@ TEST(NumberKind, NeutralNumbersAreDroppedWhateverTheirKind) {
   EXPECT_EQ(x * c(1.0), x);
   EXPECT_EQ(x + c(0.0), x);
   EXPECT_EQ(pow(x, c(1.0)), x);
-  EXPECT_TRUE(is_same<scalar_zero>(c(0.0) * x));
+  EXPECT_EQ(number_kind(c(0.0) * x), "double");
   EXPECT_EQ(c(0.5) * x + c(0.5) * x, x);
   EXPECT_TRUE(is_same<scalar_zero>(x - x));
 }
@@ -95,6 +95,43 @@ TEST(NumberKind, TensorNeutralNumbersAreDroppedWhateverTheirKind) {
   EXPECT_EQ(pow(X, c(1.0)), X);
   EXPECT_TRUE(is_same<tensor_zero>(c(0.0) * X));
   EXPECT_TRUE(is_same<tensor_zero>(c(2) * X - c(2.0) * X));
+}
+
+// A double 0 or 1 never changes the kind of the other operand, so the
+// bracketing does not decide the kind; a zero factor keeps its own kind.
+TEST(NumberKind, ADoubleIdentityKeepsTheKindOfTheOtherOperand) {
+  auto [y] = make_scalar_variable("y");
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  EXPECT_EQ(number_kind(c(0.0) + c(3)), "int");
+  EXPECT_EQ(number_kind(c(3) + c(0.0)), "int");
+  EXPECT_EQ(number_kind(c(3) - c(0.0)), "int");
+  EXPECT_EQ(number_kind(c(0.0) - c(3)), "-int");
+  EXPECT_EQ(number_kind(c(1.0) * c(3)), "int");
+  EXPECT_EQ(number_kind(c(3) * c(1.0)), "int");
+  EXPECT_EQ(number_kind(c(3) / c(1.0)), "int");
+  EXPECT_EQ(number_kind(c(0) + c(0.0)), "double");
+  EXPECT_EQ(number_kind(c(0.0) + c(0)), "double");
+  EXPECT_EQ(number_kind(c(1) * c(1.0)), "double");
+  EXPECT_EQ(number_kind(c(1.0) * c(1)), "double");
+  EXPECT_EQ(number_kind(c(0.0) * c(3)), "double");
+  EXPECT_EQ(number_kind(c(3) * c(0.0)), "double");
+  EXPECT_EQ(number_kind(y * c(0.0)), "double");
+  EXPECT_TRUE(is_same<scalar_zero>(c(0) * c(3.0)));
+  EXPECT_EQ(number_kind(c(0) * c(0.0)), "double");
+  EXPECT_EQ(number_kind(c(0.0) * c(0)), "double");
+  EXPECT_EQ(y + (c(0.0) + c(3)), (y + c(0.0)) + c(3));
+  EXPECT_EQ(y + (c(0.0) + c(3)), c(3) + y);
+  EXPECT_EQ((c(3) + y) + c(0.0), c(3) + y);
+  EXPECT_EQ((c(3) * y) * c(1.0), c(3) * y);
+  EXPECT_EQ(y * (c(1.0) * c(3)), (y * c(1.0)) * c(3));
+  auto [X] =
+      make_tensor_variable(std::tuple{"X", std::size_t{3}, std::size_t{2}});
+  auto const tr = trace(X);
+  EXPECT_EQ(tr + (c(0.0) + c(3)), (tr + c(0.0)) + c(3));
+  EXPECT_EQ((c(3) + tr) + c(0.0), c(3) + tr);
+  EXPECT_EQ((c(3) * tr) * c(1.0), c(3) * tr);
+  EXPECT_EQ((c(0.0) + c(3)) * X, c(3) * X);
+  EXPECT_EQ(c(1.0) * (c(3) * X), c(3) * X);
 }
 
 TEST(NumberKind, ExactNumbersAndDoublesAreDifferentConstants) {
@@ -285,10 +322,8 @@ TEST(NumberKind, ScalarFunctionsAtZeroKeepTheArgumentKind) {
     auto const neg = f(-make_scalar_constant(0.0));
     ASSERT_EQ(number_kind(neg), "double");
     EXPECT_EQ(neg.get<scalar_constant>().value(), scalar_number{double(value)});
-    // asinh and atanh expand and sign decides by sign; they evaluate anyway
-    bool const stays_unevaluated = name != std::string{"asinh"} &&
-                                   name != std::string{"atanh"} &&
-                                   name != std::string{"sign"};
+    // sign decides by sign, so it evaluates anyway
+    bool const stays_unevaluated = name != std::string{"sign"};
     if (stays_unevaluated) {
       EXPECT_FALSE(domain_traits<scalar_expression>::try_numeric(
           f(make_scalar_constant(1e-300))));

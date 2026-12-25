@@ -1267,4 +1267,42 @@ TEST_F(AssumptionFixture, MutableCoefficientDropsDerivedFacts) {
   EXPECT_TRUE(is_negative(e));
 }
 
+// The sign rules close partial operand sets and return closed sets.
+TEST(SignRules, PartialOperandsAreClosed) {
+  using namespace numsim::cas;
+  numeric_assumption_manager pos, nonneg, none;
+  pos.insert(positive{});
+  nonneg.insert(nonnegative{});
+  sign_rules::product p;
+  p.account(pos);
+  p.account(nonneg);
+  auto const prod = p.result();
+  EXPECT_TRUE(prod.contains(nonnegative{}));
+  EXPECT_TRUE(prod.contains(real_tag{}));
+  auto const mx = sign_rules::maximum(none, pos);
+  EXPECT_TRUE(mx.contains(positive{}));
+  EXPECT_TRUE(mx.contains(real_tag{}));
+  auto const neg = sign_rules::negated(pos);
+  EXPECT_TRUE(neg.contains(negative{}));
+  EXPECT_TRUE(neg.contains(nonpositive{}));
+  EXPECT_TRUE(neg.contains(real_tag{}));
+}
+
+// nonnegative^nonnegative ≥ 0 (0^0 = 1); a negative, unsigned or unknown
+// exponent gives no sign.
+TEST_F(AssumptionFixture, NonnegativePowerOfNonnegativeBase) {
+  using namespace numsim::cas;
+  auto [b, e, n, r] = make_scalar_variable("b", "e", "n", "r");
+  b.assumption(nonnegative{});
+  e.assumption(nonnegative{});
+  n.assumption(negative{});
+  r.assumption(real_tag{});
+  EXPECT_TRUE(is_nonnegative(pow(b, e)));
+  EXPECT_TRUE(is_real(pow(b, e)));
+  EXPECT_FALSE(is_positive(pow(b, e)));
+  EXPECT_FALSE(is_nonnegative(pow(b, n)));
+  EXPECT_FALSE(is_nonnegative(pow(b, r)));
+  EXPECT_FALSE(is_nonnegative(pow(b, x)));
+}
+
 #endif // SCALARASSUMPTIONTEST_H

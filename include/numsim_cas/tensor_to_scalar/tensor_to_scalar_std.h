@@ -147,8 +147,7 @@ t2s_constant(scalar_number v) {
 }
 } // namespace tensor_to_scalar_detail
 
-// log10, sinh, cosh and tanh are compositions of log/exp and differentiate
-// through them.
+// log10 is a composition of log and differentiates through it.
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto log10(Expr &&expr) {
   auto log_ten = make_expression<tensor_to_scalar_log>(
@@ -156,39 +155,21 @@ template <tensor_to_scalar_expr_holder Expr>
   return log(std::forward<Expr>(expr)) / std::move(log_ten);
 }
 
+// sinh, cosh and tanh are nodes: the compositions of exp lose digits near
+// their zero and overflow early.
 template <tensor_to_scalar_expr_holder Expr>
-[[nodiscard]] auto sinh(Expr const &expr) {
-  if (auto r = t2s_rules::try_value_at_zero(expr, 0))
-    return *r;
-  auto two = tensor_to_scalar_detail::t2s_constant(scalar_number{2});
-  return (exp(expr) - exp(-expr)) / std::move(two);
+[[nodiscard]] auto sinh(Expr &&expr) {
+  return t2s_rules::make_function<detail::fn_sinh>(std::forward<Expr>(expr));
 }
 
 template <tensor_to_scalar_expr_holder Expr>
-[[nodiscard]] auto cosh(Expr const &expr) {
-  if (auto r = t2s_rules::try_value_at_zero(expr, 1))
-    return *r;
-  if (is_same<tensor_to_scalar_negative>(expr))
-    return cosh(expr.template get<tensor_to_scalar_negative>().expr());
-  auto two = tensor_to_scalar_detail::t2s_constant(scalar_number{2});
-  return (exp(expr) + exp(-expr)) / std::move(two);
+[[nodiscard]] auto cosh(Expr &&expr) {
+  return t2s_rules::make_function<detail::fn_cosh>(std::forward<Expr>(expr));
 }
 
 template <tensor_to_scalar_expr_holder Expr>
-[[nodiscard]] auto tanh(Expr const &expr) {
-  if (auto r = t2s_rules::try_value_at_zero(expr, 0))
-    return *r;
-  if (is_same<tensor_to_scalar_negative>(expr))
-    return -tanh(expr.template get<tensor_to_scalar_negative>().expr());
-  // 2 / (1 + exp(-2x)) - 1: a single exp term, so diff() never inserts a
-  // shared exp child twice into one add, and the derivative is one product
-  // that saturates for large x instead of cancelling two big terms.
-  auto two = tensor_to_scalar_detail::t2s_constant(scalar_number{2});
-  auto minus_two = tensor_to_scalar_detail::t2s_constant(scalar_number{-2});
-  auto den = make_expression<tensor_to_scalar_one>() +
-             exp(std::move(minus_two) * expr);
-  return std::move(two) / std::move(den) -
-         make_expression<tensor_to_scalar_one>();
+[[nodiscard]] auto tanh(Expr &&expr) {
+  return t2s_rules::make_function<detail::fn_tanh>(std::forward<Expr>(expr));
 }
 
 // asinh, acosh and atanh are nodes: the compositions of log and sqrt lose
