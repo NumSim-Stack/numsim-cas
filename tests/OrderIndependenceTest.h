@@ -6,16 +6,19 @@
 #include "numsim_cas/tensor/data/tensor_data.h"
 #include "numsim_cas/tensor/visitors/tensor_evaluator.h"
 #include "numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
+#include "sweep/number_policy.h"
 #include "gtest/gtest.h"
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <exception>
 #include <functional>
 #include <iostream>
 #include <map>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <variant>
@@ -169,12 +172,69 @@ inline sample &the_sample() {
   return s;
 }
 
+// A postfix token with a double number replaced by its exact value: 0.5 is
+// 1/2, 2.0 is 2.
+inline std::string exact_token(std::string const &t) {
+  bool const number =
+      !t.empty() && (std::isdigit(t[0]) != 0 ||
+                     (t.size() > 1 && t[0] == '-' && std::isdigit(t[1]) != 0));
+  if (!number || t.find('.') == std::string::npos)
+    return t;
+  double const d = std::stod(t);
+  long long q = 1;
+  while (d * static_cast<double>(q) != std::floor(d * static_cast<double>(q)))
+    q *= 2;
+  auto const p =
+      std::to_string(static_cast<long long>(d * static_cast<double>(q)));
+  return q == 1 ? p : p + "/" + std::to_string(q);
+}
+
+inline std::string with_exact_numbers(std::string const &src) {
+  std::istringstream in(src);
+  std::string out;
+  for (std::string t; in >> t;)
+    out += (out.empty() ? "" : " ") + exact_token(t);
+  return out;
+}
+
 // Hard failures (throw, wrong value, == with different hashes) are
 // collected; sets whose spellings give more than one structure are counted.
+// Policy of #772: a double 0 or 1 drops whatever its neighbour, so where a
+// double fold lands on 0.0 or 1.0 the kind of the result depends on the
+// order. A set that gives one structure once every double in its operands
+// and spellings is replaced by its exact value is counted apart (kind).
 struct checker {
   sample &s = the_sample();
   std::vector<std::string> hard;
-  int sets = 0, not_independent = 0;
+  int sets = 0, not_independent = 0, kind = 0;
+
+  // Whether the spellings give one structure with exact numbers only.
+  bool one_with_exact_numbers(std::vector<atom const *> const &operands,
+                              std::vector<std::string> const &spellings) {
+    auto args = s.leaves;
+    for (std::size_t i = 0; i < operands.size(); ++i) {
+      // Only an operand with a double is a postfix name to rebuild.
+      auto const &name = operands[i]->name;
+      args[std::string{char('a' + i)}] =
+          name.find('.') == std::string::npos
+              ? operands[i]->expr
+              : postfix(with_exact_numbers(name.substr(1, name.size() - 2)),
+                        s.leaves);
+    }
+    std::optional<V> first;
+    for (auto const &spelling : spellings) {
+      try {
+        auto const e = postfix(with_exact_numbers(spelling), args);
+        if (!first)
+          first = e;
+        else if (!(*first == e))
+          return false;
+      } catch (std::exception const &) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   void check(std::vector<atom const *> const &operands,
              std::vector<std::string> const &spellings, double ref) {
@@ -205,18 +265,30 @@ struct checker {
       else if (hashes(*rep) != hashes(e))
         hard.push_back(set + ": " + spelling + " is == but hashes differ");
     }
+    // Only the number kind may differ: no structure keeps a double 0 or 1
+    // that should have dropped.
+    auto const kept_identity = [](V const &e) {
+      std::ostringstream out;
+      std::visit([&](auto const &x) { out << x; }, e);
+      return sweep::keeps_a_double_identity(out.str());
+    };
     if (reps.size() > 1)
-      ++not_independent;
+      ++(std::ranges::none_of(reps, kept_identity) &&
+                 one_with_exact_numbers(operands, spellings)
+             ? kind
+             : not_independent);
   }
 
   // Ratchet: budgets record today's counts and may only go down.
-  void expect_within(char const *what, int budget) const {
+  void expect_within(char const *what, int budget, int kind_budget = 0) const {
     EXPECT_TRUE(hard.empty()) << what << ": " << hard.size()
                               << " hard failures, first: " << hard.front();
     EXPECT_LE(not_independent, budget) << what << ", of " << sets << " sets";
-    if (not_independent < budget)
+    EXPECT_LE(kind, kind_budget) << what << ", number kind, of " << sets;
+    if (not_independent < budget || kind < kind_budget)
       std::cout << "[ order    ] " << what << ": " << not_independent << " of "
                 << sets << " sets depend on the order, budget " << budget
+                << "; number kind " << kind << ", budget " << kind_budget
                 << "\n";
   }
 };
@@ -501,7 +573,7 @@ TEST(OrderIndependence, ProductsOfAbsAndSign) {
 TEST(OrderIndependence, SumsOfThree) {
   checker ck;
   check_triples(ck, '+', false);
-  ck.expect_within("scalar sums of three", 0);
+  ck.expect_within("scalar sums of three", 0, 10);
 }
 
 // Sums of three from bare, scaled and negated terms and sums of them, every
@@ -619,19 +691,19 @@ TEST(OrderIndependence, TensorSumsOfScaledLikeTerms) {
 TEST(OrderIndependence, ProductsOfThree) {
   checker ck;
   check_triples(ck, '*', false);
-  ck.expect_within("scalar products of three", 16);
+  ck.expect_within("scalar products of three", 0, 27);
 }
 
 TEST(OrderIndependence, TensorToScalarSumsOfThree) {
   checker ck;
   check_triples(ck, '+', true);
-  ck.expect_within("tensor-to-scalar sums of three", 0);
+  ck.expect_within("tensor-to-scalar sums of three", 0, 2);
 }
 
 TEST(OrderIndependence, TensorToScalarProductsOfThree) {
   checker ck;
   check_triples(ck, '*', true);
-  ck.expect_within("tensor-to-scalar products of three", 12);
+  ck.expect_within("tensor-to-scalar products of three", 0, 12);
 }
 
 TEST(OrderIndependence, Subtraction) {
@@ -648,7 +720,7 @@ TEST(OrderIndependence, Negation) {
                   [](double a, double b) { return -(a + b); });
   check_spellings(ck, {"a b * neg", "a neg b *", "a b neg *", "-1 a b * *"},
                   [](double a, double b) { return -(a * b); });
-  ck.expect_within("negation spellings", 0);
+  ck.expect_within("negation spellings", 0, 6);
 }
 
 // The sign and the numbers of a product, wherever they enter: on either
@@ -667,9 +739,9 @@ TEST(OrderIndependence, SignAndCoefficientOfProducts) {
                   {"-0.5 a * b *", "a b * -0.5 *", "a -0.5 b * *",
                    "a b * 0.5 * neg", "a 0.5 * b neg *"},
                   [](double a, double b) { return -0.5 * a * b; });
-  // The sets left mix an exact number with a double, whose kind depends on
-  // the order the numbers meet (#663).
-  ck.expect_within("sign and coefficient of products", 35);
+  // The sets left mix an exact number with a double: where a double fold
+  // lands on 1.0, the kind depends on the order (number kind).
+  ck.expect_within("sign and coefficient of products", 0, 62);
 }
 
 // A negated tensor sum against its terms negated one by one.
@@ -722,7 +794,7 @@ TEST(OrderIndependence, NumbersOfSums) {
                   {"a b - 1 +", "a 1 + b -", "a b 1 - -", "1 b - a +",
                    "a 2 + b 1 + -", "b a - neg 1 +"},
                   [](double a, double b) { return a - b + 1; });
-  ck.expect_within("numbers of sums", 0);
+  ck.expect_within("numbers of sums", 0, 11);
 }
 
 TEST(OrderIndependence, Division) {

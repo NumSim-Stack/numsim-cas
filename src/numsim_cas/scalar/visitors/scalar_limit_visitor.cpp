@@ -1,6 +1,8 @@
 #include <numsim_cas/scalar/visitors/scalar_limit_visitor.h>
 
+#include <numsim_cas/core/limit_sign.h>
 #include <numsim_cas/scalar/scalar_assume.h>
+#include <numsim_cas/scalar/scalar_domain_traits.h>
 #include <numsim_cas/scalar/scalar_functions.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/scalar/scalar_std.h>
@@ -10,23 +12,17 @@ namespace numsim::cas {
 
 using dir = limit_result::direction;
 
+// Only the scalar overload: contains_expression.h pulls in tensor headers.
+bool contains_expression(expression_holder<scalar_expression> const &haystack,
+                         expression_holder<scalar_expression> const &needle);
+
 scalar_limit_visitor::scalar_limit_visitor(expr_holder_t const &limit_var,
                                            limit_target target)
     : m_limit_var(limit_var), m_target(target) {}
 
 namespace {
 
-// Nonnegative by construction, so a limit of zero is approached from above.
-bool is_structurally_nonnegative(
-    expression_holder<scalar_expression> const &e) {
-  if (is_same<scalar_abs>(e) || is_same<scalar_exp>(e))
-    return true;
-  if (is_same<scalar_pow>(e)) {
-    auto exponent = try_int_constant(e.get<scalar_pow>().expr_rhs());
-    return exponent && *exponent % 2 == 0;
-  }
-  return false;
-}
+using traits = domain_traits<scalar_expression>;
 
 // asin and acos are real only on [-1, 1]; outside it the value is NaN.
 bool is_within_unit_interval(expression_holder<scalar_expression> const &e) {
@@ -68,31 +64,61 @@ limit_result target_to_limit(limit_target target) {
 
 } // namespace
 
-bool scalar_limit_visitor::zero_from_above(expr_holder_t const &expr) const {
-  if (expr == m_limit_var)
-    return m_target.target == limit_target::point::zero_plus;
-  // sqrt is nonnegative exactly where it is defined, so it reaches zero from
-  // above only if its operand does.
-  if (is_same<scalar_sqrt>(expr))
-    return zero_from_above(expr.get<scalar_sqrt>().expr());
-  return is_positive(expr) || is_nonnegative(expr) ||
-         is_structurally_nonnegative(expr);
+// The limit variable and the scalar facts, for the generic sign queries.
+struct scalar_limit_visitor::limit_context {
+  scalar_limit_visitor &v;
+
+  bool is_limit_var(expr_holder_t const &e) const { return e == v.m_limit_var; }
+  int limit_var_sign() const { return limit_sign::target_side(v.m_target); }
+  bool target_is_zero() const { return limit_sign::target_is_zero(v.m_target); }
+  bool depends(expr_holder_t const &e) const {
+    return contains_expression(e, v.m_limit_var);
+  }
+  static int fact_sign(expr_holder_t const &e) {
+    if (is_positive(e))
+      return limit_sign::strictly;
+    if (is_negative(e))
+      return -limit_sign::strictly;
+    if (is_nonnegative(e))
+      return 1;
+    return is_nonpositive(e) ? -1 : 0;
+  }
+  // abs is handled by the generic query
+  static bool
+  nonnegative_by_construction([[maybe_unused]] expr_holder_t const &e) {
+    return false;
+  }
+  bool finite_nonzero(expr_holder_t const &e) const {
+    auto const d = v.apply(e).dir;
+    return d == dir::finite_positive || d == dir::finite_negative;
+  }
+};
+
+int scalar_limit_visitor::sign_near_target(expr_holder_t const &expr) {
+  return limit_sign::near_target<traits>(expr, limit_context{*this});
 }
 
-bool scalar_limit_visitor::zero_from_below(expr_holder_t const &expr) const {
-  if (expr == m_limit_var)
-    return m_target.target == limit_target::point::zero_minus;
-  return is_negative(expr);
+bool scalar_limit_visitor::vanishes_like_power(expr_holder_t const &expr) {
+  limit_context ctx{*this};
+  return limit_sign::vanishes_like_power<traits>(expr, ctx);
 }
 
 limit_result scalar_limit_visitor::apply(expr_holder_t const &expr) {
   require_valid("scalar_limit_visitor::apply", expr);
+  if (m_memo.idle() &&
+      limit_sign::target_side_excluded(m_limit_var, limit_context{*this})) {
+    m_result = limit_result{dir::unknown}.normalized();
+    return m_result;
+  }
   // If this expression IS the limit variable, return target behavior
   if (expr == m_limit_var) {
     m_result = target_to_limit(m_target);
     return m_result;
   }
-  expr.template get<scalar_visitable_t>().accept(*this);
+  m_result = m_memo.get(expr, [&] {
+    expr.template get<scalar_visitable_t>().accept(*this);
+    return m_result.normalized();
+  });
   return m_result;
 }
 
@@ -168,15 +194,10 @@ void scalar_limit_visitor::operator()(scalar_negative const &v) {
 }
 
 void scalar_limit_visitor::operator()(scalar_pow const &v) {
-  // An even integer exponent makes the power nonnegative from either side.
-  auto exponent = try_int_constant(v.expr_rhs());
-  bool base_from_above = zero_from_above(v.expr_lhs());
-  bool from_above = base_from_above || (exponent && *exponent % 2 == 0);
-  auto base = apply(v.expr_lhs());
-  m_result = apply_pow(base, apply(v.expr_rhs()), from_above);
-  // a non-integer power of a base that may reach zero from below is NaN
-  if (base.dir == dir::zero && !base_from_above && !exponent)
-    m_result = {dir::unknown};
+  auto const base = apply(v.expr_lhs());
+  auto const exponent = apply(v.expr_rhs());
+  m_result = apply_real_pow(base, exponent, sign_near_target(v.expr_lhs()),
+                            limit_sign::int_exponent<traits>(v.expr_rhs()));
 }
 
 // ─── Functions ────────────────────────────────────────────────────
@@ -217,63 +238,16 @@ void scalar_limit_visitor::operator()(scalar_exp const &v) {
   m_result = limit_algebra::apply_exp(apply(v.expr()));
 }
 
-// sinh keeps the direction of its argument, infinities included.
 void scalar_limit_visitor::operator()(scalar_sinh const &v) {
-  auto child = apply(v.expr());
-  switch (child.dir) {
-  case dir::indeterminate:
-  case dir::zero:
-  case dir::finite_positive:
-  case dir::finite_negative:
-  case dir::pos_infinity:
-  case dir::neg_infinity:
-    m_result = {child.dir};
-    break;
-  default:
-    m_result = {dir::unknown};
-  }
+  m_result = apply_sinh(apply(v.expr()));
 }
 
 void scalar_limit_visitor::operator()(scalar_cosh const &v) {
-  auto child = apply(v.expr());
-  switch (child.dir) {
-  case dir::indeterminate:
-    m_result = child;
-    break;
-  case dir::zero:
-  case dir::finite_positive:
-  case dir::finite_negative:
-    m_result = {dir::finite_positive};
-    break;
-  case dir::pos_infinity:
-  case dir::neg_infinity:
-    m_result = {dir::pos_infinity};
-    break;
-  default:
-    m_result = {dir::unknown};
-  }
+  m_result = apply_cosh(apply(v.expr()));
 }
 
 void scalar_limit_visitor::operator()(scalar_tanh const &v) {
-  auto child = apply(v.expr());
-  switch (child.dir) {
-  case dir::indeterminate:
-    m_result = child;
-    break;
-  case dir::zero:
-    m_result = {dir::zero};
-    break;
-  case dir::finite_positive:
-  case dir::pos_infinity:
-    m_result = {dir::finite_positive};
-    break;
-  case dir::finite_negative:
-  case dir::neg_infinity:
-    m_result = {dir::finite_negative};
-    break;
-  default:
-    m_result = {dir::unknown};
-  }
+  m_result = limit_algebra::apply_tanh(apply(v.expr()));
 }
 
 void scalar_limit_visitor::operator()(scalar_asinh const &v) {
@@ -293,11 +267,14 @@ void scalar_limit_visitor::operator()(scalar_hypot1 const &v) {
 }
 
 void scalar_limit_visitor::operator()(scalar_log const &v) {
-  m_result = apply_log(apply(v.expr()), zero_from_above(v.expr()));
+  auto const arg = apply(v.expr());
+  bool const from_above = sign_near_target(v.expr()) > 0;
+  m_result = apply_log(arg, from_above, vanishes_like_power(v.expr()));
 }
 
 void scalar_limit_visitor::operator()(scalar_sqrt const &v) {
-  m_result = apply_sqrt(apply(v.expr()), zero_from_above(v.expr()));
+  auto const arg = apply(v.expr());
+  m_result = apply_sqrt(arg, sign_near_target(v.expr()) > 0);
 }
 
 void scalar_limit_visitor::operator()(scalar_abs const &v) {
@@ -311,13 +288,17 @@ void scalar_limit_visitor::operator()(scalar_sign const &v) {
     m_result = child;
     break;
   case dir::zero:
-    // sign jumps at 0: the limit is 1 only when the argument stays positive
-    if (zero_from_above(v.expr()))
+    // sign jumps at 0: the limit is 1 only when the argument stays > 0
+    switch (sign_near_target(v.expr())) {
+    case limit_sign::strictly:
       m_result = {dir::finite_positive};
-    else if (zero_from_below(v.expr()))
+      break;
+    case -limit_sign::strictly:
       m_result = {dir::finite_negative};
-    else
+      break;
+    default:
       m_result = {dir::unknown};
+    }
     break;
   case dir::finite_positive:
   case dir::pos_infinity:

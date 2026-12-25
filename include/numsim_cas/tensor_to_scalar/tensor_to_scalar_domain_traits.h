@@ -2,6 +2,7 @@
 #define TENSOR_TO_SCALAR_DOMAIN_TRAITS_H
 
 #include <numsim_cas/basic_functions.h>
+#include <numsim_cas/core/definedness.h>
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/scalar/scalar_domain_traits.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_definitions.h>
@@ -23,6 +24,9 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
   using exp_type = tensor_to_scalar_exp;
   using log_type = tensor_to_scalar_log;
   using sqrt_type = tensor_to_scalar_sqrt;
+  using sinh_type = tensor_to_scalar_sinh;
+  using cosh_type = tensor_to_scalar_cosh;
+  using tanh_type = tensor_to_scalar_tanh;
   using asinh_type = tensor_to_scalar_asinh;
   using acosh_type = tensor_to_scalar_acosh;
   using atanh_type = tensor_to_scalar_atanh;
@@ -41,6 +45,16 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
   static bool nonnegative(expr_holder_t const &base);
   static bool positive(expr_holder_t const &e);
   static bool nonzero(expr_holder_t const &e);
+
+  // Whether an expression has a value at every point of its symbols.
+  static bool defined(expr_holder_t const &e);
+  // Besides sums, products, powers and functions: the nodes defined_everywhere
+  // follows. Eigenvalues, divided differences and piecewise nodes are not.
+  using defined_nodes = type_list<
+      detail::defined_where<tensor_trace>, detail::defined_where<tensor_dot>,
+      detail::defined_where<tensor_det>, detail::defined_where<tensor_norm>,
+      detail::defined_where<tensor_inner_product_to_scalar>,
+      detail::defined_where<tensor_to_scalar_scalar_wrapper>>;
 
   // A term without its outer sign, for the sign rule of a sum: -u gives u,
   // and a wrapped negative w(-s) gives w(s).

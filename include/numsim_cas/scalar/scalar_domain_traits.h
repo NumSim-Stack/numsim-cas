@@ -2,6 +2,7 @@
 #define SCALAR_DOMAIN_TRAITS_H
 
 #include <numsim_cas/basic_functions.h>
+#include <numsim_cas/core/definedness.h>
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/scalar/scalar_all.h>
 #include <numsim_cas/scalar/scalar_constant_recognition.h>
@@ -60,6 +61,14 @@ template <> struct domain_traits<scalar_expression> {
 
   // Whether an expression has a value at every point of its symbols.
   static bool defined(expr_holder_t const &e);
+  // Besides sums, products, powers and functions: the nodes defined_everywhere
+  // follows. Piecewise nodes and named expressions are not followed.
+  using defined_nodes = type_list<
+      detail::defined_leaf<scalar>, detail::defined_where<scalar_lt>,
+      detail::defined_where<scalar_gt>, detail::defined_where<scalar_le>,
+      detail::defined_where<scalar_ge>, detail::defined_where<scalar_eq>,
+      detail::defined_where<scalar_ne>, detail::defined_where<scalar_max>,
+      detail::defined_where<scalar_min>>;
 
   // A comparison, whose value is 0 or 1.
   static bool indicator(expr_holder_t const &e);

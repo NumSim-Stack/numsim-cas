@@ -706,6 +706,52 @@ TEST(T2sLimit, ExactMatchReciprocalNeedsApproachSide) {
   EXPECT_EQ(left.apply(log(J)).dir, dir::unknown);
 }
 
+// t2s limits must honour the same real-domain guards as the scalar side.
+
+TEST(T2sLimit, FractionalPowerNeedsANonnegativeApproach) {
+  auto F = make_expression<tensor>("F", 3, 2);
+  auto J = det(F);
+  auto half = pow(J, make_scalar_constant(rational_t{1, 2}));
+  tensor_to_scalar_limit_visitor right(J, {pt::zero_plus});
+  tensor_to_scalar_limit_visitor left(J, {pt::zero_minus});
+  EXPECT_EQ(right.apply(half).dir, dir::zero);
+  // J^(1/2) is NaN along an approach from below
+  EXPECT_EQ(left.apply(half).dir, dir::unknown);
+}
+
+TEST(T2sLimit, NonnegativeArgumentsKeepTheirZeroSide) {
+  auto F = make_expression<tensor>("F", 3, 2);
+  auto J = det(F);
+  tensor_to_scalar_limit_visitor left(J, {pt::zero_minus});
+  tensor_to_scalar_limit_visitor right(J, {pt::zero_plus});
+  // J^2 reaches zero from above whichever side J approaches from
+  auto inv_sq = pow(J, make_scalar_constant(-2));
+  EXPECT_EQ(left.apply(inv_sq).dir, dir::pos_infinity);
+  // sqrt is nonnegative where it is defined
+  EXPECT_EQ(right.apply(log(sqrt(J))).dir, dir::neg_infinity);
+}
+
+TEST(T2sLimit, ProductSignDeterminesZeroSide) {
+  auto F = make_expression<tensor>("F", 3, 2);
+  auto J = det(F);
+  auto ps = make_expression<scalar>("p");
+  ps.assumption(positive{});
+  auto p = make_expression<tensor_to_scalar_scalar_wrapper>(ps);
+  auto inv_pJ = pow(p * J, make_scalar_constant(-1));
+  tensor_to_scalar_limit_visitor right(J, {pt::zero_plus});
+  EXPECT_EQ(right.apply(inv_pJ).dir, dir::pos_infinity);
+}
+
+TEST(ScalarLimit, ProductSignDeterminesZeroSide) {
+  auto x = make_expression<scalar>("x");
+  auto p = make_expression<scalar>("p");
+  p.assumption(positive{});
+  scalar_limit_visitor v(x, {pt::zero_plus});
+  EXPECT_EQ(v.apply(pow(p * x, make_scalar_constant(-1))).dir,
+            dir::pos_infinity);
+  EXPECT_EQ(v.apply(log(p * x)).dir, dir::neg_infinity);
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // Growth rate tracking
 // ═══════════════════════════════════════════════════════════════════
@@ -722,6 +768,20 @@ TEST(GrowthRate, ExpIsExponential) {
   scalar_limit_visitor v(x, {pt::pos_infinity});
   auto result = v.apply(exp(x));
   EXPECT_EQ(result.rate.rate, gtype::exponential);
+}
+
+TEST(GrowthRate, DegradedDirectionsCarryNoRate) {
+  auto x = make_expression<scalar>("x");
+  auto y = make_expression<scalar>("y");
+  scalar_limit_visitor v(x, {pt::pos_infinity});
+  y.assumption(positive{});
+  auto unknown_result = v.apply(sin(x));
+  ASSERT_EQ(unknown_result.dir, dir::unknown);
+  EXPECT_EQ(unknown_result.rate.rate, gtype::unknown);
+  // the exponent's magnitude is not known, so neither is the growth
+  auto powered = v.apply(pow(x, y));
+  ASSERT_EQ(powered.dir, dir::pos_infinity);
+  EXPECT_EQ(powered.rate.rate, gtype::unknown);
 }
 
 TEST(GrowthRate, VariableIsPoly) {
@@ -752,6 +812,465 @@ TEST(T2sLimit, NeoHookeanCompressionLimit) {
   auto result = v.apply(neg_mu_log_J);
   // -log(0+) = -(-inf) = +inf
   EXPECT_EQ(result.dir, dir::pos_infinity);
+}
+
+// The limit variable's side of zero is the target's: an assumption that
+// contradicts it must not flip a product factor to "from above".
+TEST(ScalarLimit, ProductFactorSideFollowsTargetNotAssumption) {
+  auto x = make_expression<scalar>("x");
+  x.assumption(positive{});
+  auto p = make_expression<scalar>("p");
+  p.assumption(positive{});
+  scalar_limit_visitor v(x, {pt::zero_minus});
+  auto minus_one = make_scalar_constant(-1);
+  auto bare = v.apply(pow(x, minus_one));
+  EXPECT_EQ(v.apply(pow(p * x, minus_one)).dir, bare.dir);
+  EXPECT_NE(v.apply(pow(p * x, minus_one)).dir, dir::pos_infinity);
+  // p*x^3 < 0 on the approach from below: log and sqrt are NaN there
+  auto cubed = p * pow(x, make_scalar_constant(3));
+  EXPECT_EQ(v.apply(log(cubed)).dir, dir::unknown);
+  EXPECT_EQ(v.apply(sqrt(cubed)).dir, dir::unknown);
+}
+
+// A fact on an expression that depends on the limit variable may rest on an
+// assumption the target contradicts, so its sign is derived from the parts.
+TEST(ScalarLimit, AssumedSignDoesNotLeakThroughDependentParts) {
+  auto x = make_expression<scalar>("x");
+  x.assumption(positive{});
+  scalar_limit_visitor v(x, {pt::zero_minus});
+  auto three = make_scalar_constant(3);
+  auto sum = pow(x, three) + pow(x, make_scalar_constant(5));
+  EXPECT_EQ(v.apply(log(sum)).dir, dir::unknown);
+  EXPECT_EQ(v.apply(sqrt(pow(x, three))).dir, dir::unknown);
+}
+
+// A target on the side the limit variable's assumption excludes has no limit,
+// even for an expression the assumption folded to a constant.
+TEST(ScalarLimit, SideExcludedByAssumptionIsUnknown) {
+  auto x = make_expression<scalar>("x");
+  x.assumption(positive{});
+  auto const s = sign(x);
+  auto const r = abs(x) / x;
+  ASSERT_EQ(to_string(s), "1");
+  for (auto t : {pt::zero_minus, pt::neg_infinity}) {
+    scalar_limit_visitor v(x, {t});
+    for (auto const &e : {s, r, x, log(x), pow(x, make_scalar_constant(-1))}) {
+      auto const result = v.apply(e);
+      EXPECT_EQ(result.dir, dir::unknown) << e;
+      EXPECT_EQ(result.rate.rate, gtype::unknown) << e;
+    }
+  }
+  scalar_limit_visitor right(x, {pt::zero_plus});
+  EXPECT_EQ(right.apply(s).dir, dir::finite_positive);
+  EXPECT_EQ(right.apply(r).dir, dir::finite_positive);
+  EXPECT_EQ(right.apply(x).dir, dir::zero);
+}
+
+// 0- approaches from strictly below, which a nonnegative variable excludes;
+// 0+ stays allowed. The mirrored facts exclude 0+ and +inf.
+TEST(ScalarLimit, SideExcludedByWeakOrNegativeAssumptionIsUnknown) {
+  auto x = make_expression<scalar>("x");
+  x.assumption(nonnegative{});
+  auto const two = make_scalar_constant(2);
+  for (auto t : {pt::zero_minus, pt::neg_infinity}) {
+    scalar_limit_visitor v(x, {t});
+    EXPECT_EQ(v.apply(x).dir, dir::unknown);
+    EXPECT_EQ(v.apply(abs(x) + two).dir, dir::unknown);
+  }
+  scalar_limit_visitor right(x, {pt::zero_plus});
+  EXPECT_EQ(right.apply(abs(x) + two).dir, dir::finite_positive);
+
+  auto n = make_expression<scalar>("n");
+  n.assumption(negative{});
+  auto m = make_expression<scalar>("m");
+  m.assumption(nonpositive{});
+  ASSERT_EQ(to_string(sign(n)), "-1");
+  for (auto t : {pt::zero_plus, pt::pos_infinity}) {
+    scalar_limit_visitor vn(n, {t});
+    EXPECT_EQ(vn.apply(sign(n)).dir, dir::unknown);
+    EXPECT_EQ(vn.apply(abs(n) / n).dir, dir::unknown);
+    scalar_limit_visitor vm(m, {t});
+    EXPECT_EQ(vm.apply(m + two).dir, dir::unknown);
+  }
+  scalar_limit_visitor left(n, {pt::zero_minus});
+  EXPECT_EQ(left.apply(sign(n)).dir, dir::finite_negative);
+  EXPECT_EQ(left.apply(abs(n) / n).dir, dir::finite_negative);
+}
+
+// A limit variable whose sign follows from its construction, such as abs(x),
+// excludes the same side.
+TEST(ScalarLimit, SideExcludedForDerivedLimitVariable) {
+  auto x = make_expression<scalar>("x");
+  auto const u = abs(x);
+  auto const two = make_scalar_constant(2);
+  scalar_limit_visitor left(u, {pt::zero_minus});
+  EXPECT_EQ(left.apply(u + two).dir, dir::unknown);
+  scalar_limit_visitor right(u, {pt::zero_plus});
+  EXPECT_EQ(right.apply(u + two).dir, dir::finite_positive);
+}
+
+// Two factors below zero make a product above it.
+TEST(ScalarLimit, TwoNegativeFactorsReachZeroFromAbove) {
+  auto x = make_expression<scalar>("x");
+  auto n = make_expression<scalar>("n");
+  n.assumption(negative{});
+  scalar_limit_visitor v(x, {pt::zero_minus});
+  EXPECT_EQ(v.apply(log(n * x)).dir, dir::neg_infinity);
+  EXPECT_EQ(v.apply(sqrt(n * x)).dir, dir::zero);
+}
+
+TEST(T2sLimit, ProductFactorSideFollowsTargetNotAssumption) {
+  auto F = make_expression<tensor>("F", 3, 2);
+  auto J = trace(F);
+  J.data()->assumptions().insert(positive{});
+  auto p = make_expression<scalar>("p");
+  p.assumption(positive{});
+  auto wp = make_expression<tensor_to_scalar_scalar_wrapper>(p);
+  tensor_to_scalar_limit_visitor v(J, {pt::zero_minus});
+  auto minus_one = make_expression<tensor_to_scalar_scalar_wrapper>(
+      make_scalar_constant(-1));
+  EXPECT_NE(v.apply(pow(wp * J, minus_one)).dir, dir::pos_infinity);
+}
+
+TEST(T2sLimit, AssumedSignDoesNotLeakThroughDependentParts) {
+  auto G = make_expression<tensor>("G", 3, 2);
+  auto K = trace(G);
+  K.data()->assumptions().insert(positive{});
+  auto p = make_expression<scalar>("p");
+  p.assumption(positive{});
+  auto w = [](auto s) {
+    return make_expression<tensor_to_scalar_scalar_wrapper>(s);
+  };
+  auto cubed = pow(K, w(make_scalar_constant(3)));
+  tensor_to_scalar_limit_visitor v(K, {pt::zero_minus});
+  // K^3 < 0 on the approach from below, whatever K's tag says
+  EXPECT_EQ(v.apply(log(w(p) * cubed)).dir, dir::unknown);
+  EXPECT_EQ(v.apply(sqrt(cubed)).dir, dir::unknown);
+  EXPECT_EQ(
+      v.apply(pow(w(p) * cubed, w(make_scalar_constant(rational_t{1, 2})))).dir,
+      dir::unknown);
+  EXPECT_EQ(v.apply(log(cubed + pow(K, w(make_scalar_constant(5))))).dir,
+            dir::unknown);
+}
+
+// The t2s limit variable's tag or construction excludes a side as well.
+TEST(T2sLimit, SideExcludedByAssumptionIsUnknown) {
+  auto G = make_expression<tensor>("G", 3, 2);
+  auto K = trace(G);
+  K.data()->assumptions().insert(positive{});
+  auto const two =
+      make_expression<tensor_to_scalar_scalar_wrapper>(make_scalar_constant(2));
+  for (auto t : {pt::zero_minus, pt::neg_infinity}) {
+    tensor_to_scalar_limit_visitor v(K, {t});
+    EXPECT_EQ(v.apply(K).dir, dir::unknown);
+    EXPECT_EQ(v.apply(K + two).dir, dir::unknown);
+    EXPECT_EQ(v.apply(two).dir, dir::unknown);
+  }
+  tensor_to_scalar_limit_visitor right(K, {pt::zero_plus});
+  EXPECT_EQ(right.apply(K + two).dir, dir::finite_positive);
+
+  auto const N = norm(G);
+  tensor_to_scalar_limit_visitor below(N, {pt::zero_minus});
+  EXPECT_EQ(below.apply(N + two).dir, dir::unknown);
+  tensor_to_scalar_limit_visitor above(N, {pt::zero_plus});
+  EXPECT_EQ(above.apply(N + two).dir, dir::finite_positive);
+}
+
+// Two factors below zero make a product above it.
+TEST(T2sLimit, TwoNegativeFactorsReachZeroFromAbove) {
+  auto F = make_expression<tensor>("F", 3, 2);
+  auto J = det(F);
+  auto n = make_expression<scalar>("n");
+  n.assumption(negative{});
+  auto wn = make_expression<tensor_to_scalar_scalar_wrapper>(n);
+  tensor_to_scalar_limit_visitor left(J, {pt::zero_minus});
+  EXPECT_EQ(left.apply(log(wn * J)).dir, dir::neg_infinity);
+  EXPECT_EQ(left.apply(sqrt(wn * J)).dir, dir::zero);
+}
+
+// A power's growth rate depends on its exponent, so a rate is never invented
+// for it: the old fixed polynomial rate is gone on both infinite branches.
+TEST(GrowthRate, PowerOfInfiniteOrZeroBaseHasUnknownRate) {
+  auto x = make_expression<scalar>("x");
+  scalar_limit_visitor to_inf(x, {pt::pos_infinity});
+  auto grown = to_inf.apply(pow(x, make_scalar_constant(3)));
+  ASSERT_EQ(grown.dir, dir::pos_infinity);
+  EXPECT_EQ(grown.rate.rate, gtype::unknown);
+
+  scalar_limit_visitor to_zero(x, {pt::zero_plus});
+  auto blown = to_zero.apply(pow(x, make_scalar_constant(-2)));
+  ASSERT_EQ(blown.dir, dir::pos_infinity);
+  EXPECT_EQ(blown.rate.rate, gtype::unknown);
+}
+
+// An unknown rate is absorbing: a known rate must not replace it.
+TEST(GrowthRate, UnknownRateSurvivesProductAndQuotient) {
+  auto x = make_expression<scalar>("x");
+  scalar_limit_visitor to_inf(x, {pt::pos_infinity});
+  auto product = to_inf.apply(pow(x, make_scalar_constant(2)) * log(x));
+  ASSERT_EQ(product.dir, dir::pos_infinity);
+  EXPECT_EQ(product.rate.rate, gtype::unknown);
+
+  scalar_limit_visitor to_zero(x, {pt::zero_plus});
+  auto quotient = to_zero.apply(log(x) / x);
+  ASSERT_EQ(quotient.dir, dir::neg_infinity);
+  EXPECT_EQ(quotient.rate.rate, gtype::unknown);
+}
+
+// log, asinh, acosh, exp, sinh and cosh know their growth only for an
+// argument that grows like a power.
+TEST(GrowthRate, UnaryFunctionsOfAnUnknownRateHaveUnknownRate) {
+  auto x = make_expression<scalar>("x");
+  auto one = make_scalar_constant(1);
+  scalar_limit_visitor v(x, {pt::pos_infinity});
+  auto unrated = [&](auto const &e) {
+    auto r = v.apply(e);
+    EXPECT_EQ(r.dir, dir::pos_infinity) << e;
+    EXPECT_EQ(r.rate.rate, gtype::unknown) << e;
+  };
+  // ~2x, x and sqrt(1+x)
+  unrated(asinh(pow(one + exp(x), make_scalar_constant(2))));
+  unrated(log(one + exp(x)));
+  unrated(exp(make_scalar_constant(0.5) * log(one + x)));
+  unrated(acosh(one + exp(x)));
+  EXPECT_EQ(v.apply(log(x)).rate.rate, gtype::logarithmic);
+  EXPECT_EQ(v.apply(asinh(x)).rate.rate, gtype::logarithmic);
+  EXPECT_EQ(v.apply(acosh(x)).rate.rate, gtype::logarithmic);
+}
+
+TEST(GrowthRate, HyperbolicFunctionsGrowExponentially) {
+  auto x = make_expression<scalar>("x");
+  auto two_x = make_scalar_constant(2) * x;
+  scalar_limit_visitor v(x, {pt::pos_infinity});
+  auto s = v.apply(sinh(x) + two_x);
+  ASSERT_EQ(s.dir, dir::pos_infinity);
+  EXPECT_EQ(s.rate.rate, gtype::exponential);
+  auto c = v.apply(cosh(x) + two_x);
+  ASSERT_EQ(c.dir, dir::pos_infinity);
+  EXPECT_EQ(c.rate.rate, gtype::exponential);
+  scalar_limit_visitor to_minus(x, {pt::neg_infinity});
+  auto sm = to_minus.apply(sinh(x));
+  ASSERT_EQ(sm.dir, dir::neg_infinity);
+  EXPECT_EQ(sm.rate.rate, gtype::exponential);
+  EXPECT_EQ(to_minus.apply(cosh(x)).rate.rate, gtype::exponential);
+}
+
+// log(0) grows logarithmically only for an argument vanishing like a power.
+TEST(GrowthRate, LogAtZeroNeedsAPowerLikeArgument) {
+  auto x = make_expression<scalar>("x");
+  auto p = make_expression<scalar>("p");
+  p.assumption(positive{});
+  scalar_limit_visitor v(x, {pt::zero_plus});
+  // log(x) - 1/x: the pole wins
+  auto r = v.apply(log(x * exp(-pow(x, make_scalar_constant(-1)))));
+  ASSERT_EQ(r.dir, dir::neg_infinity);
+  EXPECT_EQ(r.rate.rate, gtype::unknown);
+  auto q = v.apply(log(p * pow(x, make_scalar_constant(3))));
+  ASSERT_EQ(q.dir, dir::neg_infinity);
+  EXPECT_EQ(q.rate.rate, gtype::logarithmic);
+}
+
+TEST(GrowthRate, T2sUnaryFunctionsOfAnUnknownRateHaveUnknownRate) {
+  auto F = make_expression<tensor>("F", 3, 2);
+  auto J = det(F);
+  auto w = [](auto s) {
+    return make_expression<tensor_to_scalar_scalar_wrapper>(s);
+  };
+  auto one = w(make_scalar_constant(1));
+  tensor_to_scalar_limit_visitor v(J, {pt::pos_infinity});
+  auto unrated = [&](auto const &e) {
+    auto r = v.apply(e);
+    EXPECT_EQ(r.dir, dir::pos_infinity) << e;
+    EXPECT_EQ(r.rate.rate, gtype::unknown) << e;
+  };
+  unrated(log(pow(one + exp(J), w(make_scalar_constant(2)))));
+  unrated(asinh(pow(one + exp(J), w(make_scalar_constant(2)))));
+  unrated(exp(w(make_scalar_constant(0.5)) * log(one + J)));
+  unrated(acosh(one + exp(J)));
+  EXPECT_EQ(v.apply(log(J)).rate.rate, gtype::logarithmic);
+  EXPECT_EQ(v.apply(exp(J)).rate.rate, gtype::exponential);
+
+  tensor_to_scalar_limit_visitor right(J, {pt::zero_plus});
+  auto r = right.apply(log(J * exp(-pow(J, w(make_scalar_constant(-1))))));
+  ASSERT_EQ(r.dir, dir::neg_infinity);
+  EXPECT_EQ(r.rate.rate, gtype::unknown);
+}
+
+TEST(GrowthRate, UnknownRateIsAbsorbingInTheAlgebra) {
+  using A = limit_algebra_probe;
+  const limit_result unrated{dir::pos_infinity, {gtype::unknown, 0.0}};
+  for (auto known : {gtype::logarithmic, gtype::polynomial, gtype::exponential,
+                     gtype::constant}) {
+    const limit_result rated{dir::pos_infinity, {known, 1.0}};
+    EXPECT_EQ(A::combine_mul(unrated, rated).rate.rate, gtype::unknown);
+    EXPECT_EQ(A::combine_mul(rated, unrated).rate.rate, gtype::unknown);
+    EXPECT_EQ(A::combine_add(unrated, rated).rate.rate, gtype::unknown);
+    EXPECT_EQ(A::combine_add(rated, unrated).rate.rate, gtype::unknown);
+  }
+}
+
+// exp(x^a) grows exponentially only for a = 1: exp(sqrt(x)) is slower and
+// exp(x^(3/2)) faster than any exponential.
+TEST(GrowthRate, ExpOfANonlinearPowerHasUnknownRate) {
+  auto x = make_expression<scalar>("x");
+  scalar_limit_visitor v(x, {pt::pos_infinity});
+  auto unrated = [&](auto const &e) {
+    auto r = v.apply(e);
+    EXPECT_EQ(r.dir, dir::pos_infinity) << e;
+    EXPECT_EQ(r.rate.rate, gtype::unknown) << e;
+  };
+  unrated(exp(sqrt(x)));
+  unrated(sinh(sqrt(x)));
+  unrated(x + cosh(sqrt(x)));
+  unrated(exp(x * sqrt(x)));
+  EXPECT_EQ(v.apply(exp(x)).rate.rate, gtype::exponential);
+
+  auto F = make_expression<tensor>("F", 3, 2);
+  auto J = det(F);
+  tensor_to_scalar_limit_visitor t(J, {pt::pos_infinity});
+  for (auto const &e : {exp(sqrt(J)), exp(J * sqrt(J))}) {
+    auto r = t.apply(e);
+    EXPECT_EQ(r.dir, dir::pos_infinity) << e;
+    EXPECT_EQ(r.rate.rate, gtype::unknown) << e;
+  }
+}
+
+// x*log(x) grows faster than x and slower than any higher power: no rate
+// type describes it, nor exp of it.
+TEST(GrowthRate, ProductOfPowerAndLogHasUnknownRate) {
+  using A = limit_algebra_probe;
+  limit_result const poly{dir::pos_infinity, {gtype::polynomial, 1.0}};
+  limit_result const logr{dir::pos_infinity, {gtype::logarithmic, 1.0}};
+  EXPECT_EQ(A::combine_mul(poly, logr).rate.rate, gtype::unknown);
+  EXPECT_EQ(A::combine_mul(logr, poly).rate.rate, gtype::unknown);
+  auto const squared = A::combine_mul(poly, poly).rate;
+  EXPECT_EQ(squared.rate, gtype::polynomial);
+  EXPECT_EQ(squared.exponent, 2.0);
+  auto const log_squared = A::combine_mul(logr, logr).rate;
+  EXPECT_EQ(log_squared.rate, gtype::logarithmic);
+  EXPECT_EQ(log_squared.exponent, 2.0);
+
+  auto x = make_expression<scalar>("x");
+  scalar_limit_visitor v(x, {pt::pos_infinity});
+  for (auto const &e : {exp(x * log(x)), exp(x * asinh(x)), sinh(x * log(x))}) {
+    auto r = v.apply(e);
+    EXPECT_EQ(r.dir, dir::pos_infinity) << e;
+    EXPECT_EQ(r.rate.rate, gtype::unknown) << e;
+  }
+
+  auto F = make_expression<tensor>("F", 3, 2);
+  auto J = det(F);
+  tensor_to_scalar_limit_visitor t(J, {pt::pos_infinity});
+  for (auto const &e : {exp(J * log(J)), exp(J * asinh(J))}) {
+    auto r = t.apply(e);
+    EXPECT_EQ(r.dir, dir::pos_infinity) << e;
+    EXPECT_EQ(r.rate.rate, gtype::unknown) << e;
+  }
+}
+
+// sqrt halves the power of a log as it halves a polynomial degree.
+TEST(GrowthRate, SqrtHalvesTheLogPower) {
+  auto x = make_expression<scalar>("x");
+  scalar_limit_visitor v(x, {pt::pos_infinity});
+  auto log_power = [](auto &visitor, auto const &e, double power) {
+    auto r = visitor.apply(e);
+    EXPECT_EQ(r.dir, dir::pos_infinity) << e;
+    EXPECT_EQ(r.rate.rate, gtype::logarithmic) << e;
+    EXPECT_EQ(r.rate.exponent, power) << e;
+  };
+  log_power(v, sqrt(log(x) * asinh(x)), 1.0);
+  log_power(v, sqrt(log(x)) * sqrt(log(1 + x)), 1.0);
+  log_power(v, sqrt(log(x)) * log(1 + x), 1.5);
+
+  auto F = make_expression<tensor>("F", 3, 2);
+  auto J = det(F);
+  tensor_to_scalar_limit_visitor t(J, {pt::pos_infinity});
+  log_power(t, sqrt(log(J) * asinh(J)), 1.0);
+}
+
+// A t2s sub-expression is found inside the tensor operands of trace, det,
+// norm and dot as well.
+TEST(ContainsExpression, FindsT2sInsideTensorOperands) {
+  auto G = make_expression<tensor>("G", 3, 2);
+  auto H = make_expression<tensor>("H", 3, 2);
+  auto K = trace(G);
+  auto I = make_expression<identity_tensor>(3, 2);
+  auto KI = K * I;
+  EXPECT_TRUE(detail::contains_t2s_expression(KI, K));
+  EXPECT_FALSE(detail::contains_t2s_expression(H * I, K));
+  for (auto const &e : {trace(KI), det(KI), norm(KI), dot(KI)})
+    EXPECT_TRUE(detail::contains_t2s_expression(e, K)) << e;
+  EXPECT_FALSE(detail::contains_t2s_expression(trace(H * I), K));
+}
+
+// tr(K*I) holds the limit variable K, so its tag does not give it a constant
+// sign: -tr(K*I)*K = -3K^2 < 0 near K = 0.
+TEST(T2sLimit, TensorOperandHoldingTheLimitVariableIsNotConstant) {
+  auto G = make_expression<tensor>("G", 3, 2);
+  auto K = trace(G);
+  K.data()->assumptions().insert(positive{});
+  auto I = make_expression<identity_tensor>(3, 2);
+  auto tKI = trace(K * I);
+  tKI.data()->assumptions().insert(positive{});
+  auto minus_one = make_expression<tensor_to_scalar_scalar_wrapper>(
+      make_scalar_constant(-1));
+  tensor_to_scalar_limit_visitor v(K, {pt::zero_minus});
+  EXPECT_EQ(v.apply(log(-(tKI * K))).dir, dir::unknown);
+  EXPECT_EQ(v.apply(sqrt(-(tKI * K))).dir, dir::unknown);
+  // 1/(3K) -> -inf, not a positive constant
+  EXPECT_EQ(v.apply(pow(tKI, minus_one)).dir, dir::unknown);
+  for (auto const &e : {det(K * I), norm(K * I), dot(K * I)})
+    EXPECT_EQ(v.apply(e).dir, dir::unknown) << e;
+}
+
+// sign(0) = 0: a value that is only nonnegative may be zero near the target,
+// so its sign has no limit of 1. The nodes are built directly, since sign()
+// rewrites sign(u^2) as sign(u)^2.
+TEST(ScalarLimit, SignOfANonnegativeValueNeedsAStrictSide) {
+  auto x = make_expression<scalar>("x");
+  auto two = make_scalar_constant(2);
+  auto sign_of = [](auto const &e) { return make_expression<scalar_sign>(e); };
+  scalar_limit_visitor v(x, {pt::zero_minus});
+  // (x + |x|)^2 = 0 for x < 0
+  EXPECT_EQ(v.apply(sign_of(pow(x + abs(x), two))).dir, dir::unknown);
+  EXPECT_EQ(v.apply(sign_of(abs(x))).dir, dir::finite_positive);
+  EXPECT_EQ(v.apply(sign_of(pow(x, two))).dir, dir::finite_positive);
+  EXPECT_EQ(v.apply(sign_of(sqrt(-x))).dir, dir::finite_positive);
+  EXPECT_EQ(v.apply(sign_of(abs(x) + pow(x, two))).dir, dir::finite_positive);
+  EXPECT_EQ(v.apply(sign(x)).dir, dir::finite_negative);
+}
+
+// Each log of a product asks whether its argument vanishes like a power,
+// which needs the limits of the other factors; each node is evaluated once,
+// so nesting n logs costs work linear in n, not 2^n.
+TEST(ScalarLimit, NestedLogsEvaluateEachNodeOnce) {
+  auto const evaluations = [](std::size_t n) {
+    auto const x = make_expression<scalar>("x");
+    auto const two = make_scalar_constant(2);
+    expression_holder<scalar_expression> e = x;
+    for (std::size_t k = 0; k < n; ++k)
+      e = log(x * (two + exp(e)));
+    scalar_limit_visitor v(x, {pt::zero_plus});
+    EXPECT_EQ(v.apply(e).dir, dir::neg_infinity);
+    return static_cast<double>(v.node_evaluations());
+  };
+  EXPECT_LT(evaluations(16) / evaluations(8), 2.6);
+}
+
+TEST(T2sLimit, NestedLogsEvaluateEachNodeOnce) {
+  auto const evaluations = [](std::size_t n) {
+    auto const F = make_expression<tensor>("F", 3, 2);
+    auto const J = det(F);
+    auto const two = make_expression<tensor_to_scalar_scalar_wrapper>(
+        make_scalar_constant(2));
+    expression_holder<tensor_to_scalar_expression> e = J;
+    for (std::size_t k = 0; k < n; ++k)
+      e = log(J * (two + exp(e)));
+    tensor_to_scalar_limit_visitor v(J, {pt::zero_plus});
+    EXPECT_EQ(v.apply(e).dir, dir::neg_infinity);
+    return static_cast<double>(v.node_evaluations());
+  };
+  EXPECT_LT(evaluations(16) / evaluations(8), 2.6);
 }
 
 } // namespace numsim::cas

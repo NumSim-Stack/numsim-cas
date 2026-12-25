@@ -4,6 +4,9 @@
 // spectral decomposition facade (bridges tensor / tensor_to_scalar)
 #include <numsim_cas/eigen_decomposition.h>
 
+// result of solve, shared by the scalar and the tensor solver
+#include <numsim_cas/solve_result.h>
+
 // scalar expression
 #include <numsim_cas/scalar/scalar.h>
 #include <numsim_cas/scalar/scalar_abs.h>
@@ -59,7 +62,9 @@
 
 // limits
 #include <numsim_cas/core/limit_algebra.h>
+#include <numsim_cas/core/limit_memo.h>
 #include <numsim_cas/core/limit_result.h>
+#include <numsim_cas/core/limit_sign.h>
 #include <numsim_cas/scalar/visitors/scalar_limit_visitor.h>
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_limit_visitor.h>
 

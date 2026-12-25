@@ -16,12 +16,14 @@
 
 namespace numsim::cas::detail {
 
-// A fact about an operand: admits(v) is its meaning for a number v, and
+// A fact about an operand: admits(v) is its meaning for a number v,
+// admits_value(v) the same for an evaluated double (±inf included), and
 // holds(e) is true for a number it admits or when the domain knows the fact.
 struct fact_positive {
   static bool admits(scalar_number const &v) {
     return numeric_less(scalar_number{0}, v);
   }
+  static bool admits_value(double v) { return v > 0.0; }
   template <typename Traits>
   static bool known(typename Traits::expr_holder_t const &e) {
     return Traits::positive(e);
@@ -32,6 +34,7 @@ struct fact_negative {
   static bool admits(scalar_number const &v) {
     return numeric_less(v, scalar_number{0});
   }
+  static bool admits_value(double v) { return v < 0.0; }
   template <typename Traits>
   static bool known(typename Traits::expr_holder_t const &e) {
     return Traits::negative(e);
@@ -42,6 +45,7 @@ struct fact_nonnegative {
   static bool admits(scalar_number const &v) {
     return !numeric_less(v, scalar_number{0});
   }
+  static bool admits_value(double v) { return v >= 0.0; }
   template <typename Traits>
   static bool known(typename Traits::expr_holder_t const &e) {
     return Traits::nonnegative(e);
@@ -52,6 +56,7 @@ struct fact_nonpositive {
   static bool admits(scalar_number const &v) {
     return !numeric_less(scalar_number{0}, v);
   }
+  static bool admits_value(double v) { return v <= 0.0; }
   template <typename Traits>
   static bool known(typename Traits::expr_holder_t const &e) {
     return Traits::nonpositive(e);
@@ -60,6 +65,7 @@ struct fact_nonpositive {
 
 struct fact_nonzero {
   static bool admits(scalar_number const &v) { return v != scalar_number{0}; }
+  static bool admits_value(double v) { return v != 0.0; }
   template <typename Traits>
   static bool known(typename Traits::expr_holder_t const &e) {
     return Traits::nonzero(e);
@@ -72,6 +78,7 @@ struct fact_unit_interval {
     return !numeric_less(v, scalar_number{-1}) &&
            !numeric_less(scalar_number{1}, v);
   }
+  static bool admits_value(double v) { return v >= -1.0 && v <= 1.0; }
   template <typename Traits>
   static bool known(typename Traits::expr_holder_t const &) {
     return false;
@@ -116,6 +123,10 @@ template <typename... Facts> struct needs {
   // Whether a number has every fact.
   static bool admit([[maybe_unused]] scalar_number const &v) {
     return (Facts::admits(v) && ...);
+  }
+  // The same for an evaluated double.
+  static bool admit_value([[maybe_unused]] double v) {
+    return (Facts::admits_value(v) && ...);
   }
 };
 

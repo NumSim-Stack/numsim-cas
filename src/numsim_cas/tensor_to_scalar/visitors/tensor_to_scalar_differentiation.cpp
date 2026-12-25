@@ -212,6 +212,21 @@ void tensor_to_scalar_differentiation::operator()(
   chain_rule(visitable);
 }
 
+void tensor_to_scalar_differentiation::operator()(
+    tensor_to_scalar_sinh const &visitable) {
+  chain_rule(visitable);
+}
+
+void tensor_to_scalar_differentiation::operator()(
+    tensor_to_scalar_cosh const &visitable) {
+  chain_rule(visitable);
+}
+
+void tensor_to_scalar_differentiation::operator()(
+    tensor_to_scalar_tanh const &visitable) {
+  chain_rule(visitable);
+}
+
 // Trace: d(tr(A))/dX = I : dA/dX = inner(I, {1,2}, dA, {1,2})
 void tensor_to_scalar_differentiation::operator()(
     tensor_trace const &visitable) {

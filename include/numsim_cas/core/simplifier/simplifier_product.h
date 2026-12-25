@@ -313,7 +313,7 @@ public:
     if (m_number == scalar_number{0} &&
         std::ranges::none_of(m_factors | std::views::values,
                              [](auto const &f) { return holds_nonfinite(f); }))
-      return Traits::zero();
+      return Traits::make_constant(m_number);
     return signed_product<Traits>(m_number, std::move(m_factors));
   }
 
@@ -350,7 +350,7 @@ private:
     m_numbers.push_back(v);
     if (m_refused)
       return;
-    if (auto const n = folded(m_number * v, m_number, v))
+    if (auto const n = joined_product(m_number, v))
       m_number = *n;
     else
       m_refused = true;
@@ -373,12 +373,11 @@ private:
 
   // v folded into the number, or a factor of its own with its sign outside.
   void keep_number(scalar_number v) {
-    if (numeric_less(v, scalar_number{0}) &&
-        !folded(m_number * v, m_number, v)) {
+    if (numeric_less(v, scalar_number{0}) && !joined_product(m_number, v)) {
       m_number = -m_number;
       v = -v;
     }
-    if (auto const n = folded(m_number * v, m_number, v)) {
+    if (auto const n = joined_product(m_number, v)) {
       m_number = *n;
       return;
     }
@@ -391,7 +390,7 @@ private:
 
   void absorb_factor(expr_holder_t const &f) {
     if (auto const v = numeric_power(f)) {
-      if (auto const n = folded(m_number * *v, m_number, *v); n && !m_refused) {
+      if (auto const n = joined_product(m_number, *v); n && !m_refused) {
         m_number = *n;
         if (!m_settling)
           m_numbers.push_back(*v);

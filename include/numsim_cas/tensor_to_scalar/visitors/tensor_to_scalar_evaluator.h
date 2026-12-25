@@ -15,6 +15,7 @@
 #include <numsim_cas/tensor_to_scalar/operators/tensor_to_scalar_add.h>
 #include <numsim_cas/tensor_to_scalar/operators/tensor_to_scalar_mul.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_definitions.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_function_domains.h>
 
 namespace numsim::cas {
 
@@ -87,33 +88,27 @@ public:
     m_result = -apply(v.expr());
   }
 
-  void operator()(tensor_to_scalar_log const &v) override {
-    m_result = m_kernel.log(apply(v.expr()));
-  }
+  void operator()(tensor_to_scalar_log const &v) override { function(v); }
 
-  void operator()(tensor_to_scalar_exp const &v) override {
-    m_result = std::exp(apply(v.expr()));
-  }
+  void operator()(tensor_to_scalar_exp const &v) override { function(v); }
 
   void operator()(tensor_to_scalar_sqrt const &v) override {
     m_result = m_kernel.principal_sqrt(apply(v.expr()));
   }
 
-  void operator()(tensor_to_scalar_asinh const &v) override {
-    m_result = std::asinh(apply(v.expr()));
-  }
+  void operator()(tensor_to_scalar_asinh const &v) override { function(v); }
 
-  void operator()(tensor_to_scalar_acosh const &v) override {
-    m_result = m_kernel.acosh(apply(v.expr()));
-  }
+  void operator()(tensor_to_scalar_acosh const &v) override { function(v); }
 
-  void operator()(tensor_to_scalar_atanh const &v) override {
-    m_result = m_kernel.atanh(apply(v.expr()));
-  }
+  void operator()(tensor_to_scalar_atanh const &v) override { function(v); }
 
-  void operator()(tensor_to_scalar_hypot1 const &v) override {
-    m_result = std::hypot(apply(v.expr()), ValueType{1});
-  }
+  void operator()(tensor_to_scalar_hypot1 const &v) override { function(v); }
+
+  void operator()(tensor_to_scalar_sinh const &v) override { function(v); }
+
+  void operator()(tensor_to_scalar_cosh const &v) override { function(v); }
+
+  void operator()(tensor_to_scalar_tanh const &v) override { function(v); }
 
   void operator()(tensor_to_scalar_add const &v) override {
     ValueType result{0};
@@ -139,7 +134,8 @@ public:
 
   void operator()(tensor_to_scalar_pow const &v) override {
     const ValueType base{apply(v.expr_lhs())};
-    m_result = m_kernel.pow(base, apply(v.expr_rhs()));
+    m_result = m_kernel.template checked_apply<detail::fn_pow>(
+        base, apply(v.expr_rhs()));
   }
 
   // ─── Tensor → scalar operations ─────────────────────────────
@@ -194,6 +190,15 @@ public:
   }
 
 private:
+  // A function node of the table: its argument, then the kernel's check of
+  // the poles and the domain the table gives.
+  template <typename Node> void function(Node const &v) {
+    using fn =
+        typename detail::function_entry_of<tensor_to_scalar_function_table,
+                                           Node>::function;
+    m_result = m_kernel.template checked_apply<fn>(apply(v.expr()));
+  }
+
   template <typename Op>
   ValueType eval_tensor_to_scalar(tensor_holder_t const &tensor_expr) {
     auto data = m_tensor_eval.apply(tensor_expr);

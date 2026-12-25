@@ -57,7 +57,7 @@ static void set_numeric_coeff(tensor_to_scalar_mul &mul,
 static void join_coeff(tensor_to_scalar_mul &mul, scalar_number const &v,
                        mul_base::expr_holder_t const &f) {
   auto const c = get_coefficient<t2s_traits>(mul, 1);
-  if (auto const joined = detail::folded(c * v, c, v)) {
+  if (auto const joined = detail::joined_product(c, v)) {
     set_numeric_coeff(mul, *joined);
   } else if (mul.coeff().is_valid() && f < mul.coeff()) {
     auto const kept = mul.coeff();
@@ -125,7 +125,7 @@ constant_mul::expr_holder_t
 constant_mul::dispatch(tensor_to_scalar_scalar_wrapper const &) {
   auto rhs_val = t2s_traits::try_numeric(base::m_rhs);
   if (lhs_val && rhs_val)
-    if (auto const v = detail::folded(*lhs_val * *rhs_val, *lhs_val, *rhs_val))
+    if (auto const v = detail::number_product(*lhs_val, *rhs_val))
       return t2s_traits::make_constant(*v);
   // Non-numeric: unwrap both, multiply in scalar domain, re-wrap
   auto &lhs_w = base::m_lhs.template get<tensor_to_scalar_scalar_wrapper>();
@@ -187,8 +187,8 @@ static bool try_fold_numeric_pow(tensor_to_scalar_mul &mul,
         *existing_exp_val == *child_exp_val &&
         (is_int(*child_exp_val) ||
          (nonneg(*child_base_val) && nonneg(*existing_base_val)))) {
-      auto const product = detail::folded(*existing_base_val * *child_base_val,
-                                          *existing_base_val, *child_base_val);
+      auto const product =
+          detail::number_product(*existing_base_val, *child_base_val);
       if (!product)
         return false;
       auto combined = view::node(t2s_traits::make_constant(*product),

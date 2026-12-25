@@ -203,8 +203,16 @@ namespace {
 
 constexpr std::size_t block = 256;
 
-// Piecewise instructions and the functions with a restricted domain go
-// through the kernel, as in scalar_evaluator.
+// The function Fn of the table on m points, checked by the kernel.
+template <typename Fn>
+void function(double *d, double const *a, std::size_t m,
+              piecewise_kernel<double> const &kernel) {
+  for (std::size_t i = 0; i < m; ++i)
+    d[i] = kernel.checked_apply<Fn>(a[i]);
+}
+
+// Piecewise instructions and the functions go through the kernel, as in
+// scalar_evaluator.
 void run(scalar_program::instruction const &in, double *w, std::size_t stride,
          std::size_t m, piecewise_kernel<double> const &kernel) {
   using op = scalar_program::op;
@@ -227,71 +235,56 @@ void run(scalar_program::instruction const &in, double *w, std::size_t stride,
     break;
   case op::pow:
     for (std::size_t i = 0; i < m; ++i)
-      d[i] = kernel.pow(a[i], b[i]);
+      d[i] = kernel.checked_apply<detail::fn_pow>(a[i], b[i]);
     break;
   case op::sin:
-    for (std::size_t i = 0; i < m; ++i)
-      d[i] = std::sin(a[i]);
+    function<detail::fn_sin>(d, a, m, kernel);
     break;
   case op::cos:
-    for (std::size_t i = 0; i < m; ++i)
-      d[i] = std::cos(a[i]);
+    function<detail::fn_cos>(d, a, m, kernel);
     break;
   case op::tan:
-    for (std::size_t i = 0; i < m; ++i)
-      d[i] = std::tan(a[i]);
+    function<detail::fn_tan>(d, a, m, kernel);
     break;
   case op::asin:
-    for (std::size_t i = 0; i < m; ++i)
-      d[i] = kernel.asin(a[i]);
+    function<detail::fn_asin>(d, a, m, kernel);
     break;
   case op::acos:
-    for (std::size_t i = 0; i < m; ++i)
-      d[i] = kernel.acos(a[i]);
+    function<detail::fn_acos>(d, a, m, kernel);
     break;
   case op::atan:
-    for (std::size_t i = 0; i < m; ++i)
-      d[i] = std::atan(a[i]);
+    function<detail::fn_atan>(d, a, m, kernel);
     break;
   case op::sqrt:
     for (std::size_t i = 0; i < m; ++i)
       d[i] = kernel.principal_sqrt(a[i]);
     break;
   case op::log:
-    for (std::size_t i = 0; i < m; ++i)
-      d[i] = kernel.log(a[i]);
+    function<detail::fn_log>(d, a, m, kernel);
     break;
   case op::exp:
-    for (std::size_t i = 0; i < m; ++i)
-      d[i] = std::exp(a[i]);
+    function<detail::fn_exp>(d, a, m, kernel);
     break;
   case op::sinh:
-    for (std::size_t i = 0; i < m; ++i)
-      d[i] = std::sinh(a[i]);
+    function<detail::fn_sinh>(d, a, m, kernel);
     break;
   case op::cosh:
-    for (std::size_t i = 0; i < m; ++i)
-      d[i] = std::cosh(a[i]);
+    function<detail::fn_cosh>(d, a, m, kernel);
     break;
   case op::tanh:
-    for (std::size_t i = 0; i < m; ++i)
-      d[i] = std::tanh(a[i]);
+    function<detail::fn_tanh>(d, a, m, kernel);
     break;
   case op::asinh:
-    for (std::size_t i = 0; i < m; ++i)
-      d[i] = std::asinh(a[i]);
+    function<detail::fn_asinh>(d, a, m, kernel);
     break;
   case op::acosh:
-    for (std::size_t i = 0; i < m; ++i)
-      d[i] = kernel.acosh(a[i]);
+    function<detail::fn_acosh>(d, a, m, kernel);
     break;
   case op::atanh:
-    for (std::size_t i = 0; i < m; ++i)
-      d[i] = kernel.atanh(a[i]);
+    function<detail::fn_atanh>(d, a, m, kernel);
     break;
   case op::hypot1:
-    for (std::size_t i = 0; i < m; ++i)
-      d[i] = std::hypot(a[i], 1.0);
+    function<detail::fn_hypot1>(d, a, m, kernel);
     break;
   case op::sign:
     for (std::size_t i = 0; i < m; ++i)

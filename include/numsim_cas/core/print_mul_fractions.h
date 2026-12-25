@@ -22,12 +22,6 @@ inline bool prints_as_root(scalar_number const &k) {
   return is_exact(k) && k == scalar_number{1, 2};
 }
 
-// A pole 0^(-1/2) stays in the numerator: 1/sqrt(0) would read back as 1/0.
-inline bool zero_root(std::optional<scalar_number> const &base,
-                      scalar_number const &k) {
-  return base && *base == scalar_number{0} && prints_as_root(k);
-}
-
 // Splits the factors of a product into numerator and denominator, keeping the
 // order of `factors` in both.
 template <typename Traits, typename Factors>
@@ -38,24 +32,46 @@ auto partition_mul_fractions(Factors const &factors)
   using expr_holder_t = typename Traits::expr_holder_t;
   using pow_type = typename Traits::pow_type;
 
-  std::vector<expr_holder_t> numerator;
-  std::vector<fraction_entry<expr_holder_t>> denominator;
+  struct split_factor {
+    expr_holder_t child;
+    std::optional<fraction_entry<expr_holder_t>> divisor;
+    bool zero = false;
+  };
+  std::vector<split_factor> split;
+  std::size_t divisors = 0, zeros = 0;
+  bool first_power = true;
 
   for (auto const &child : factors) {
     if (auto pow_expr = is_same_r<pow_type>(child)) {
+      auto const &base = pow_expr->get().expr_lhs();
       auto const &exponent = pow_expr->get().expr_rhs();
       // numeric_less, not operator< (which is rank-lexicographic order)
-      auto const &base = pow_expr->get().expr_lhs();
       if (auto num = Traits::try_numeric(exponent);
-          num && numeric_less(*num, scalar_number{0}) &&
-          !zero_root(Traits::try_numeric(base), -(*num))) {
-        denominator.push_back({base, -(*num)});
+          num && numeric_less(*num, scalar_number{0})) {
+        bool const zero = Traits::try_numeric(base) == scalar_number{0};
+        split.push_back(
+            {child, fraction_entry<expr_holder_t>{base, -(*num)}, zero});
+        ++divisors;
+        zeros += zero ? 1 : 0;
+        first_power = is_exact(*num) && *num == scalar_number{-1};
         continue;
       }
     }
-    numerator.push_back(child);
+    split.push_back({child, std::nullopt});
   }
 
+  // A zero base is read back as the divisor only alone and to the exact power
+  // -1: 0*x, pow(0,2) or pow(0,1.0) in a denominator folds. Else it stays a
+  // power.
+  bool const zero_stays = zeros > 0 && (divisors > 1 || !first_power);
+  std::vector<expr_holder_t> numerator;
+  std::vector<fraction_entry<expr_holder_t>> denominator;
+  for (auto &f : split) {
+    if (f.divisor && !(zero_stays && f.zero))
+      denominator.push_back(std::move(*f.divisor));
+    else
+      numerator.push_back(std::move(f.child));
+  }
   return {std::move(numerator), std::move(denominator)};
 }
 
