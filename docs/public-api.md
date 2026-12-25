@@ -193,6 +193,8 @@ Entry points the lists above do not reach; the `PublicApi` tests use each of the
 | `function` | `isotropic_tangent` | `tensor` |
 | `function` | `default_undefined_policy` | `any` |
 | `function` | `solve` | `scalar` |
+| `function` | `solve` | `tensor` |
+| `type` | `solve_result` | `any` |
 | `function` | `deep_copy` | `scalar` |
 | `function` | `to_string` | `scalar` |
 | `function` | `to_string` | `tensor` |
