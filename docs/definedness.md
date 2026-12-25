@@ -49,7 +49,7 @@ of exact numbers is the real number it stands for, so `0*pow(10,400)` and
 with a double in it whose real value is not finite in a double (so
 `1e-300*pow(10,400)`, which is 1e100, is finite), and an exact power that is not
 real, such as `pow(-1,-1/2)`, are kept as built: no fold computes with them,
-an `inf` or `nan` constant has no fact, and `0*e`, `e-e`, `e+(-e)`, `e/e` and
+an `inf` or `nan` constant has no fact and is not defined, and `0*e`, `e-e`, `e+(-e)`, `e/e` and
 the merge of like terms do not drop or cancel an operand that holds one, in any
 operand of any domain. Numbers that do not fold are kept in term order, so `2*1e308` and
 `1e308*2` give one form, and the same `inf`, or a second `nan`, adds once to

@@ -65,7 +65,7 @@ unsigned_transpose_parity(expression_holder<tensor_expression> const &a,
       x.template get<permute_indices_wrapper>().expr() == a)
     return false;
   // trans() keeps a symmetric operand and negates a skew one
-  if (auto const &sp = x.get().space()) {
+  if (auto const &sp = tensor_facts(x).space) {
     if (std::holds_alternative<Symmetric>(sp->perm))
       return a == x ? std::optional<bool>{false} : std::nullopt;
     if (std::holds_alternative<Skew>(sp->perm))
@@ -159,7 +159,7 @@ is_trans_of(expression_holder<tensor_expression> const &a,
   auto const *core = &inner_target;
   while (auto const *n = as<tensor_negative>(*core))
     core = &n->expr();
-  if (auto const &sp = core->get().space())
+  if (auto const &sp = tensor_facts(*core).space)
     if (std::holds_alternative<Symmetric>(sp->perm) ||
         std::holds_alternative<Skew>(sp->perm))
       return false;

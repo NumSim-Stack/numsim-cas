@@ -5,6 +5,7 @@
 #include <numsim_cas/core/definedness.h>
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/tensor/tensor_definitions.h>
+#include <numsim_cas/tensor/tensor_fact_inference.h>
 #include <optional>
 
 namespace numsim::cas {
@@ -34,7 +35,7 @@ template <> struct domain_traits<tensor_expression> {
   // A tensor with an inverse wherever it is defined: positive definite,
   // orthogonal, or itself an inverse.
   static bool invertible(expr_holder_t const &e) {
-    auto const &a = e.get().tensor_algebra_assumptions();
+    auto const &a = tensor_facts(e).algebra;
     return is_same<tensor_inv>(e) || a.contains(positive_definite{}) ||
            a.contains(orthogonal{}) || a.contains(proper_rotation{}) ||
            a.contains(improper_rotation{});

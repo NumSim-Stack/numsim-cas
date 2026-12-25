@@ -380,6 +380,10 @@ large finite entries.
 there the policy decides every entry as well (`on_domain_error`, named `log` or
 `sqrt`). At a zero eigenvalue `log` has a pole: the policy's `on_pole` decides
 `log(0)`, `-inf` by default, and `throw_on_undefined` throws.
+The divided differences `[f; λ_i, ...]` of their spectral tangent ask the
+policy the same way: `on_domain_error` where a point is negative, else
+`on_pole` where a point is a zero eigenvalue of `log`. `sqrt` has no pole at 0:
+`[sqrt; 0, 0]` is `inf` under every policy.
 
 ### Differentiator (`tensor/visitors/tensor_differentiation.h`)
 

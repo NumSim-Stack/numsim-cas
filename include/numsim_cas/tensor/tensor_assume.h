@@ -5,6 +5,7 @@
 #include <numsim_cas/core/require_symbol.h>
 #include <numsim_cas/tensor/projector_algebra.h>
 #include <numsim_cas/tensor/tensor_expression.h>
+#include <numsim_cas/tensor/tensor_fact_inference.h>
 #include <numsim_cas/tensor/tensor_zero.h>
 
 namespace numsim::cas {
@@ -252,10 +253,10 @@ inline bool is_symmetric(expression_holder<tensor_expression> const &expr) {
     return true;
   // PD / PSD imply symmetric independently of the projector-space tag, so
   // a user who annotates PD then calls clear_space() still sees symmetric.
-  auto const &a = expr.get().tensor_algebra_assumptions();
+  auto const &a = tensor_facts(expr).algebra;
   if (a.contains(positive_definite{}) || a.contains(positive_semidefinite{}))
     return true;
-  auto const &sp = expr.get().space();
+  auto const &sp = tensor_facts(expr).space;
   if (!sp)
     return false;
   // MinorMajor at rank-4 is the "fully symmetric" rank-4 case (both minor
@@ -283,28 +284,28 @@ inline bool is_skew(expression_holder<tensor_expression> const &expr) {
   // every other concrete expression has a single perm classification.
   if (is_same<tensor_zero>(expr))
     return true;
-  auto const &sp = expr.get().space();
+  auto const &sp = tensor_facts(expr).space;
   if (!sp)
     return false;
   return classify_space(*sp) == ProjKind::Skew;
 }
 
 inline bool is_volumetric(expression_holder<tensor_expression> const &expr) {
-  auto const &sp = expr.get().space();
+  auto const &sp = tensor_facts(expr).space;
   if (!sp)
     return false;
   return classify_space(*sp) == ProjKind::Vol;
 }
 
 inline bool is_deviatoric(expression_holder<tensor_expression> const &expr) {
-  auto const &sp = expr.get().space();
+  auto const &sp = tensor_facts(expr).space;
   if (!sp)
     return false;
   return classify_space(*sp) == ProjKind::Dev;
 }
 
 inline bool is_minor(expression_holder<tensor_expression> const &expr) {
-  auto const &sp = expr.get().space();
+  auto const &sp = tensor_facts(expr).space;
   if (!sp)
     return false;
   return std::holds_alternative<Minor>(sp->perm) ||
@@ -312,7 +313,7 @@ inline bool is_minor(expression_holder<tensor_expression> const &expr) {
 }
 
 inline bool is_major(expression_holder<tensor_expression> const &expr) {
-  auto const &sp = expr.get().space();
+  auto const &sp = tensor_facts(expr).space;
   if (!sp)
     return false;
   return std::holds_alternative<Major>(sp->perm) ||
@@ -320,7 +321,7 @@ inline bool is_major(expression_holder<tensor_expression> const &expr) {
 }
 
 inline bool is_minor_major(expression_holder<tensor_expression> const &expr) {
-  auto const &sp = expr.get().space();
+  auto const &sp = tensor_facts(expr).space;
   if (!sp)
     return false;
   return std::holds_alternative<MinorMajor>(sp->perm);
@@ -335,7 +336,7 @@ inline bool is_minor_major(expression_holder<tensor_expression> const &expr) {
 // unspecified) OR a proper/improper rotation (both satisfy RᵀR = I). This is
 // what chirality-agnostic folds like inv(R) → trans(R) key on (#269).
 inline bool is_orthogonal(expression_holder<tensor_expression> const &expr) {
-  auto const &a = expr.get().tensor_algebra_assumptions();
+  auto const &a = tensor_facts(expr).algebra;
   return a.contains(orthogonal{}) || a.contains(proper_rotation{}) ||
          a.contains(improper_rotation{});
 }
@@ -344,23 +345,22 @@ inline bool is_orthogonal(expression_holder<tensor_expression> const &expr) {
 // was annotated as such; likewise improper. Bare `orthogonal` is neither.
 inline bool
 is_proper_rotation(expression_holder<tensor_expression> const &expr) {
-  return expr.get().tensor_algebra_assumptions().contains(proper_rotation{});
+  return tensor_facts(expr).algebra.contains(proper_rotation{});
 }
 
 inline bool
 is_improper_rotation(expression_holder<tensor_expression> const &expr) {
-  return expr.get().tensor_algebra_assumptions().contains(improper_rotation{});
+  return tensor_facts(expr).algebra.contains(improper_rotation{});
 }
 
 inline bool
 is_positive_definite(expression_holder<tensor_expression> const &expr) {
-  return expr.get().tensor_algebra_assumptions().contains(positive_definite{});
+  return tensor_facts(expr).algebra.contains(positive_definite{});
 }
 
 inline bool
 is_positive_semidefinite(expression_holder<tensor_expression> const &expr) {
-  return expr.get().tensor_algebra_assumptions().contains(
-      positive_semidefinite{});
+  return tensor_facts(expr).algebra.contains(positive_semidefinite{});
 }
 
 // Diagnostic suppression for the apply_assumption forwarders: see
