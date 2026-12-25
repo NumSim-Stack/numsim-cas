@@ -24,6 +24,9 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
   using exp_type = tensor_to_scalar_exp;
   using log_type = tensor_to_scalar_log;
   using sqrt_type = tensor_to_scalar_sqrt;
+  using sinh_type = tensor_to_scalar_sinh;
+  using cosh_type = tensor_to_scalar_cosh;
+  using tanh_type = tensor_to_scalar_tanh;
   using asinh_type = tensor_to_scalar_asinh;
   using acosh_type = tensor_to_scalar_acosh;
   using atanh_type = tensor_to_scalar_atanh;

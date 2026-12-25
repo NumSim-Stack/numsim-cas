@@ -322,10 +322,8 @@ TEST(NumberKind, ScalarFunctionsAtZeroKeepTheArgumentKind) {
     auto const neg = f(-make_scalar_constant(0.0));
     ASSERT_EQ(number_kind(neg), "double");
     EXPECT_EQ(neg.get<scalar_constant>().value(), scalar_number{double(value)});
-    // asinh and atanh expand and sign decides by sign; they evaluate anyway
-    bool const stays_unevaluated = name != std::string{"asinh"} &&
-                                   name != std::string{"atanh"} &&
-                                   name != std::string{"sign"};
+    // sign decides by sign, so it evaluates anyway
+    bool const stays_unevaluated = name != std::string{"sign"};
     if (stays_unevaluated) {
       EXPECT_FALSE(domain_traits<scalar_expression>::try_numeric(
           f(make_scalar_constant(1e-300))));

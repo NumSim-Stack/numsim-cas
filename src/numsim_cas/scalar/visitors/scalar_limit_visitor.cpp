@@ -247,25 +247,7 @@ void scalar_limit_visitor::operator()(scalar_cosh const &v) {
 }
 
 void scalar_limit_visitor::operator()(scalar_tanh const &v) {
-  auto child = apply(v.expr());
-  switch (child.dir) {
-  case dir::indeterminate:
-    m_result = child;
-    break;
-  case dir::zero:
-    m_result = {dir::zero};
-    break;
-  case dir::finite_positive:
-  case dir::pos_infinity:
-    m_result = {dir::finite_positive};
-    break;
-  case dir::finite_negative:
-  case dir::neg_infinity:
-    m_result = {dir::finite_negative};
-    break;
-  default:
-    m_result = {dir::unknown};
-  }
+  m_result = limit_algebra::apply_tanh(apply(v.expr()));
 }
 
 void scalar_limit_visitor::operator()(scalar_asinh const &v) {

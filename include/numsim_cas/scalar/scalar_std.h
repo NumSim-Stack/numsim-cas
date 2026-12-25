@@ -456,34 +456,16 @@ template <scalar_expr_holder E> [[nodiscard]] auto log10(E &&e) {
   return log(std::forward<E>(e)) / std::move(log_ten);
 }
 
-template <scalar_expr_holder E> [[nodiscard]] auto sinh(E const &e) {
-  require_valid("sinh", e);
-  using holder = expression_holder<scalar_expression>;
-  if (auto r = scalar_rules::try_value_at_zero(e, 0))
-    return holder{*r};
-  if (auto r = scalar_rules::try_parity<detail::fn_sinh>(e))
-    return holder{*r};
-  return holder{make_expression<scalar_sinh>(e)};
+template <scalar_expr_holder E> [[nodiscard]] auto sinh(E &&e) {
+  return scalar_rules::make_function<detail::fn_sinh>(std::forward<E>(e));
 }
 
-template <scalar_expr_holder E> [[nodiscard]] auto cosh(E const &e) {
-  require_valid("cosh", e);
-  using holder = expression_holder<scalar_expression>;
-  if (auto r = scalar_rules::try_value_at_zero(e, 1))
-    return holder{*r};
-  if (auto r = scalar_rules::try_parity<detail::fn_cosh>(e))
-    return holder{*r};
-  return holder{make_expression<scalar_cosh>(e)};
+template <scalar_expr_holder E> [[nodiscard]] auto cosh(E &&e) {
+  return scalar_rules::make_function<detail::fn_cosh>(std::forward<E>(e));
 }
 
-template <scalar_expr_holder E> [[nodiscard]] auto tanh(E const &e) {
-  require_valid("tanh", e);
-  using holder = expression_holder<scalar_expression>;
-  if (auto r = scalar_rules::try_value_at_zero(e, 0))
-    return holder{*r};
-  if (auto r = scalar_rules::try_parity<detail::fn_tanh>(e))
-    return holder{*r};
-  return holder{make_expression<scalar_tanh>(e)};
+template <scalar_expr_holder E> [[nodiscard]] auto tanh(E &&e) {
+  return scalar_rules::make_function<detail::fn_tanh>(std::forward<E>(e));
 }
 
 // asinh, acosh and atanh are nodes: log(x + sqrt(x^2 + 1)) cancels for x < 0,

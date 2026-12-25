@@ -136,6 +136,9 @@ class tensor_to_scalar_log;
 class tensor_to_scalar_asinh;
 class tensor_to_scalar_acosh;
 class tensor_to_scalar_atanh;
+class tensor_to_scalar_sinh;
+class tensor_to_scalar_cosh;
+class tensor_to_scalar_tanh;
 class tensor_to_scalar_hypot1;
 class tensor_to_scalar_scalar_wrapper;
 

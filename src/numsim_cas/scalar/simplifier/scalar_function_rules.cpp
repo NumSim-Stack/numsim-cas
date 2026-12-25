@@ -22,6 +22,9 @@ template std::optional<holder> fold<detail::fn_tan>(holder const &);
 template std::optional<holder> fold<detail::fn_asin>(holder const &);
 template std::optional<holder> fold<detail::fn_acos>(holder const &);
 template std::optional<holder> fold<detail::fn_atan>(holder const &);
+template std::optional<holder> fold<detail::fn_sinh>(holder const &);
+template std::optional<holder> fold<detail::fn_cosh>(holder const &);
+template std::optional<holder> fold<detail::fn_tanh>(holder const &);
 template std::optional<holder> fold<detail::fn_asinh>(holder const &);
 template std::optional<holder> fold<detail::fn_acosh>(holder const &);
 template std::optional<holder> fold<detail::fn_atanh>(holder const &);
@@ -42,14 +45,6 @@ template <typename Entry> std::optional<holder> apply(holder const &e) {
   return detail::apply_rule<detail::rule_of<Entry, traits>, traits>(e);
 }
 } // namespace
-
-template <typename Fn> std::optional<holder> try_parity(holder const &e) {
-  return apply<detail::parity<Fn>>(e);
-}
-
-template std::optional<holder> try_parity<detail::fn_sinh>(holder const &);
-template std::optional<holder> try_parity<detail::fn_cosh>(holder const &);
-template std::optional<holder> try_parity<detail::fn_tanh>(holder const &);
 
 // ── sin ──────────────────────────────────────────────────────────────
 std::optional<holder> try_sin_zero(holder const &e) {
