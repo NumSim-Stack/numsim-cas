@@ -213,7 +213,9 @@ TEST(CanonicalSpelling, PowOfSqrtWidensNoDomain) {
       EXPECT_FALSE(defined_at(e, v)) << to_string(e) << " at " << v;
     }
     for (double const v : {0.0, -0.0, 0.25, 4.0, inf}) {
-      EXPECT_TRUE(defined_at(e, v)) << to_string(e) << " at " << v;
+      // a negative power has a pole at +-0 (#758)
+      EXPECT_EQ(defined_at(e, v), n > 0 || v != 0.0)
+          << to_string(e) << " at " << v;
       scalar_evaluator<double> ev;
       ev.set(x, v);
       EXPECT_TRUE(program_test::same(ev.apply(e), root_power(n)(v)))
