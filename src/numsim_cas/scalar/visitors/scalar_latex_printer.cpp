@@ -97,7 +97,7 @@ void scalar_latex_printer<Stream>::operator()(scalar_mul const &visitable) {
     for (auto &entry : denom) {
       if (!dfirst)
         m_out << " \\cdot ";
-      if (is_root_exponent(entry.pos_exponent)) {
+      if (prints_as_root(entry.pos_exponent)) {
         m_out << "\\sqrt{";
         apply(entry.base, Precedence::None);
         m_out << "}";

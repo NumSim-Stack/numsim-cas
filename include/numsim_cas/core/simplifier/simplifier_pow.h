@@ -183,9 +183,10 @@ bool pow_exponents_compose(typename Traits::expr_holder_t const &base,
   return a && n && integer_power_composes(*a, *n);
 }
 
-// pow(pow(x,a),n) that does not compose because a is a non-integer and a*n an
-// integer: x^(a*n) for x >= 0 and undefined for x < 0, spelled
-// pow(sqrt(x), 2*a*n) as the product normal form does (power_group).
+// pow(pow(x,a),n) that does not compose because a > 0 is a non-integer and
+// a*n an integer: x^(a*n) for x >= 0 and undefined for x < 0, spelled
+// pow(sqrt(x), 2*a*n) as the product normal form does (power_group). With
+// a < 0 the nesting stays, as in pow(pow(x,a),-n), the reciprocal it prints as.
 template <typename Traits>
 std::optional<typename Traits::expr_holder_t>
 root_power_normal_form(typename Traits::expr_holder_t const &base,
@@ -193,7 +194,8 @@ root_power_normal_form(typename Traits::expr_holder_t const &base,
                        typename Traits::expr_holder_t const &outer_exp) {
   auto const a = Traits::try_numeric(inner_exp);
   auto const n = Traits::try_numeric(outer_exp);
-  if (!a || !n || !is_exact(*a) || !is_exact(*n) || pow_integer_exponent(*a) ||
+  if (!a || !n || !is_exact(*a) || !is_exact(*n) ||
+      numeric_less(*a, scalar_number{0}) || pow_integer_exponent(*a) ||
       !pow_integer_exponent(*n) || !pow_integer_exponent(*a * *n) ||
       !rule_permits<compose_negative_powers<Traits>, Traits>(base, inner_exp,
                                                              outer_exp))

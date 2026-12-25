@@ -52,12 +52,17 @@ The power rules read `sqrt(b)` as the power `(b, 1/2)` through
   It is now spelled `(1/2)*pow(u,-1/2)*u'` and printed `(1/2)/sqrt(u)`.
 - *Printer.* `sqrt(x)` prints as `sqrt(x)`, and a denominator `pow(x,-1/2)`
   prints as `/sqrt(x)` (`\sqrt{x}` in LaTeX), so a print reads back as the same
-  node.
+  node. The pole `pow(0,-1/2)` stays in the numerator: `sqrt(0)` is `0`, so
+  `/sqrt(0)` would read back as `/0`.
+- *Numbers that are not real.* `sqrt(c)` of a negative number is not real, as
+  `pow(c,1/2)` is: `0*sqrt(-2)` keeps the root (`core/holds_nonfinite.h`), as
+  `0*pow(-2,1/2)` does ([definedness](definedness.md)).
 - *Merges and the product normal form.* `power_group` reads `sqrt(b)` as
   `b^(1/2)`, so `sqrt(x)*pow(x,1/2)` and `sqrt(2)*pow(2,1/2)` merge. Where a
   merged power of a base that may be negative is an integer, the normal form
   keeps the root: it is `pow(sqrt(x),2k)`. `pow(pow(x,a),n)` with a non-integer
-  `a` and an integer `a*n` is built in the same form, so
+  `a > 0` and an integer `a*n` is built in the same form (with `a < 0` it stays
+  nested, as its reciprocal `pow(pow(x,a),-n)` must), so
   `pow(pow(sqrt(x),3),2)`, `pow(sqrt(x),3)*pow(sqrt(x),3)` and `pow(sqrt(x),6)`
   are one node.
 

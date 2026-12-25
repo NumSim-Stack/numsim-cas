@@ -359,7 +359,8 @@ bool kept_zero(failure const &f) {
   static const std::regex leaf{R"([(, ]0(\.0)?[,)])"};
   static const std::regex printed{
       R"((^|[^\d.])0(\.0)?[*/]|/0(\.0)?([^\d.]|$)|(^|[^\d.])0\{|pow\(0,)"};
-  static const std::regex not_real{R"(pow\(-\d[\d./]*,(pow\(|-?\d*[./]\d+))"};
+  static const std::regex not_real{
+      R"(pow\(-\d[\d./]*,(pow\(|-?\d*[./]\d+)|sqrt\(-\d)"};
   return !only_number_kind(f) && std::regex_search(f.detail, not_real) &&
          (std::regex_search(f.detail, printed) ||
           std::regex_search(f.recipe.to_string(), leaf));
@@ -393,12 +394,12 @@ std::array<form_budgets, 3> form_table() {
                          .negated_sum = 0,
                          .kept_zero = 7,
                          .sign_factors = 0},
-            .print = {.nested_power = 50,
+            .print = {.nested_power = 48,
                       .zero_base = 126,
                       .negated_sum = 0,
                       .kept_zero = 4,
                       .rest = 1},
-            .equal = {.nested_power = 50,
+            .equal = {.nested_power = 48,
                       .zero_base = 128,
                       .negated_sum = 0,
                       .kept_zero = 4,
@@ -427,8 +428,8 @@ std::array<form_budgets, 3> form_table() {
                          .kept_zero = 0,
                          .sum_and_copy = 0,
                          .one_base = 0},
-            .print = {.no_tensor_parse = 1621, .zero = 413, .zero_base = 3},
-            .equal = {.no_tensor_parse = 1621,
+            .print = {.no_tensor_parse = 1620, .zero = 413, .zero_base = 3},
+            .equal = {.no_tensor_parse = 1620,
                       .zero = 413,
                       .zero_base = 3,
                       .same_print = 3}}}};
@@ -487,8 +488,8 @@ void add_form_gaps(budget_table &t) {
 budget_table const &budgets() {
   static const budget_table table = [] {
     budget_table t;
-    allow_widening(t, sorts::scalar, {43, 347, 595, 0});
-    allow_widening(t, sorts::t2s, {1, 16, 12, 0});
+    allow_widening(t, sorts::scalar, {43, 347, 583, 0});
+    allow_widening(t, sorts::t2s, {1, 16, 11, 0});
     allow_widening(t, sorts::tensor, {1, 1, 17, 0});
     add_form_gaps(t);
     return t;

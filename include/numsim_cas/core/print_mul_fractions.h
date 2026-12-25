@@ -5,6 +5,7 @@
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/scalar_number.h>
 #include <numsim_cas/printer_base.h>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -14,6 +15,18 @@ template <typename ExprHolder> struct fraction_entry {
   ExprHolder base;
   scalar_number pos_exponent;
 };
+
+// The exponent 1/2 of a denominator, printed as sqrt(b) as the node is
+// spelled (docs/canonical-spellings.md).
+inline bool prints_as_root(scalar_number const &k) {
+  return is_exact(k) && k == scalar_number{1, 2};
+}
+
+// A pole 0^(-1/2) stays in the numerator: 1/sqrt(0) would read back as 1/0.
+inline bool zero_root(std::optional<scalar_number> const &base,
+                      scalar_number const &k) {
+  return base && *base == scalar_number{0} && prints_as_root(k);
+}
 
 // Splits the factors of a product into numerator and denominator, keeping the
 // order of `factors` in both.
@@ -32,9 +45,11 @@ auto partition_mul_fractions(Factors const &factors)
     if (auto pow_expr = is_same_r<pow_type>(child)) {
       auto const &exponent = pow_expr->get().expr_rhs();
       // numeric_less, not operator< (which is rank-lexicographic order)
+      auto const &base = pow_expr->get().expr_lhs();
       if (auto num = Traits::try_numeric(exponent);
-          num && numeric_less(*num, scalar_number{0})) {
-        denominator.push_back({pow_expr->get().expr_lhs(), -(*num)});
+          num && numeric_less(*num, scalar_number{0}) &&
+          !zero_root(Traits::try_numeric(base), -(*num))) {
+        denominator.push_back({base, -(*num)});
         continue;
       }
     }
@@ -42,12 +57,6 @@ auto partition_mul_fractions(Factors const &factors)
   }
 
   return {std::move(numerator), std::move(denominator)};
-}
-
-// The exponent 1/2 of a denominator, printed as sqrt(b) as the node is
-// spelled (docs/canonical-spellings.md).
-inline bool is_root_exponent(scalar_number const &k) {
-  return is_exact(k) && k == scalar_number{1, 2};
 }
 
 // Prints the denominator of a product: b, sqrt(b), pow(b,k) or
@@ -62,7 +71,7 @@ void print_denominator(Stream &out,
   for (std::size_t i = 0; i < denom.size(); ++i) {
     if (i > 0)
       out << "*";
-    if (is_root_exponent(denom[i].pos_exponent)) {
+    if (prints_as_root(denom[i].pos_exponent)) {
       out << "sqrt(";
       apply(denom[i].base, Precedence::None);
       out << ")";

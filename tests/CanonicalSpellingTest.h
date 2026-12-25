@@ -175,6 +175,22 @@ TEST(CanonicalSpelling, PrintsOfTheHalfPowers) {
   EXPECT_EQ(to_latex(diff(sqrt(x), x)), "\\frac{\\frac{1}{2}}{\\sqrt{x}}");
 }
 
+// The sqrt of a negative number is not real, as the power is; a pole
+// 0^(-1/2) does not print as 1/sqrt(0), which is 1/0; and pow(pow(x,a),n)
+// with a < 0 stays nested, as pow(pow(x,a),-n) does.
+TEST(CanonicalSpelling, HalfPowersOfNumbersAndPolesKeepTheirForm) {
+  using namespace canonical_spelling_test;
+  auto const x = make_expression<scalar>("x");
+  EXPECT_NE(q(0) * sqrt(q(-2)), q(0));
+  EXPECT_NE(q(0) * x * pow(q(-2), q(1, 2)), q(0));
+  auto const pole = x * pow(q(0), q(-1, 2));
+  EXPECT_EQ(to_string(pole).find("sqrt(0)"), std::string::npos)
+      << to_string(pole);
+  auto const nested = pow(pow(x, q(-1, 2)), q(2));
+  ASSERT_TRUE(is_same<scalar_pow>(nested));
+  EXPECT_TRUE(is_same<scalar_pow>(nested.get<scalar_pow>().expr_lhs()));
+}
+
 // An even power keeps the root: pow(x,1) would be defined for x < 0. No fold
 // widens the domain, also not at -inf.
 TEST(CanonicalSpelling, PowOfSqrtWidensNoDomain) {

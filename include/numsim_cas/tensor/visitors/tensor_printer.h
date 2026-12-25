@@ -417,7 +417,10 @@ public:
     if (auto pow_e = is_same_r<scalar_pow>(visitable.expr_lhs())) {
       const auto &p = pow_e->get();
 
-      if (auto neg_e = is_same_r<scalar_negative>(p.expr_rhs())) {
+      auto const neg_e = is_same_r<scalar_negative>(p.expr_rhs());
+      auto const k = neg_e ? get_scalar_number(neg_e->get().expr())
+                           : std::optional<scalar_number>{};
+      if (neg_e && !(k && zero_root(get_scalar_number(p.expr_lhs()), *k))) {
         const auto &neg = neg_e->get();
         const scalar_expr_t &exp_pos = neg.expr();
         // positive exponent expression
