@@ -5,6 +5,7 @@
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/scalar_number.h>
 #include <numsim_cas/printer_base.h>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -25,22 +26,45 @@ auto partition_mul_fractions(Factors const &factors)
   using expr_holder_t = typename Traits::expr_holder_t;
   using pow_type = typename Traits::pow_type;
 
-  std::vector<expr_holder_t> numerator;
-  std::vector<fraction_entry<expr_holder_t>> denominator;
+  struct split_factor {
+    expr_holder_t child;
+    std::optional<fraction_entry<expr_holder_t>> divisor;
+    bool zero = false;
+  };
+  std::vector<split_factor> split;
+  std::size_t divisors = 0, zeros = 0;
+  bool first_power = true;
 
   for (auto const &child : factors) {
     if (auto pow_expr = is_same_r<pow_type>(child)) {
+      auto const &base = pow_expr->get().expr_lhs();
       auto const &exponent = pow_expr->get().expr_rhs();
       // numeric_less, not operator< (which is rank-lexicographic order)
       if (auto num = Traits::try_numeric(exponent);
           num && numeric_less(*num, scalar_number{0})) {
-        denominator.push_back({pow_expr->get().expr_lhs(), -(*num)});
+        bool const zero = Traits::try_numeric(base) == scalar_number{0};
+        split.push_back(
+            {child, fraction_entry<expr_holder_t>{base, -(*num)}, zero});
+        ++divisors;
+        zeros += zero ? 1 : 0;
+        first_power = *num == scalar_number{-1};
         continue;
       }
     }
-    numerator.push_back(child);
+    split.push_back({child, std::nullopt});
   }
 
+  // A zero base is read back as the divisor only alone and to the first
+  // power: 0*x or pow(0,2) in a denominator folds. Else it stays a power.
+  bool const zero_stays = zeros > 0 && (divisors > 1 || !first_power);
+  std::vector<expr_holder_t> numerator;
+  std::vector<fraction_entry<expr_holder_t>> denominator;
+  for (auto &f : split) {
+    if (f.divisor && !(zero_stays && f.zero))
+      denominator.push_back(std::move(*f.divisor));
+    else
+      numerator.push_back(std::move(f.child));
+  }
   return {std::move(numerator), std::move(denominator)};
 }
 
