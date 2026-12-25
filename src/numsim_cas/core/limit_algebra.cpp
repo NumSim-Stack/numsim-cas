@@ -1,4 +1,5 @@
 #include <numsim_cas/core/limit_algebra.h>
+#include <numsim_cas/core/limit_sign.h>
 
 #include <algorithm>
 #include <cmath>
@@ -234,7 +235,8 @@ limit_result limit_algebra::apply_log(limit_result a, bool zero_from_above,
 }
 
 limit_result limit_algebra::apply_pow(limit_result base, limit_result exponent,
-                                      bool zero_from_above) {
+                                      bool zero_from_above,
+                                      std::optional<double> degree) {
   if (base.dir == dir::indeterminate || exponent.dir == dir::indeterminate)
     return {dir::indeterminate};
   if (base.dir == dir::unknown || exponent.dir == dir::unknown)
@@ -274,7 +276,10 @@ limit_result limit_algebra::apply_pow(limit_result base, limit_result exponent,
       return {dir::unknown};
     case dir::pos_infinity:
       if (exp_positive) {
-        // (+inf)^(+c) = +inf, at a rate set by an exponent we do not know
+        // (x^d)^c grows like x^(d*c); other rates and exponents stay unknown
+        if (degree && base.rate.rate == gtype::polynomial)
+          return {dir::pos_infinity,
+                  {gtype::polynomial, base.rate.exponent * *degree}};
         return {dir::pos_infinity, {gtype::unknown, 0.0}};
       } else {
         // (+inf)^(-c) = 0
@@ -299,16 +304,19 @@ limit_result limit_algebra::apply_pow(limit_result base, limit_result exponent,
   return {dir::unknown};
 }
 
-limit_result
-limit_algebra::apply_real_pow(limit_result base, limit_result exponent,
-                              int base_sign,
-                              std::optional<std::int64_t> int_exponent) {
+limit_result limit_algebra::apply_real_pow(
+    limit_result base, limit_result exponent, int base_sign,
+    std::optional<std::int64_t> int_exponent, std::optional<double> degree) {
   // an even integer power is nonnegative from either side
   bool const even = int_exponent && *int_exponent % 2 == 0;
   // a non-integer power of a base that may reach zero from below is NaN
   if (base.dir == dir::zero && base_sign <= 0 && !int_exponent)
     return {dir::unknown};
-  return apply_pow(base, exponent, base_sign > 0 || even);
+  // an odd negative power of a base staying below zero diverges downwards
+  if (base.dir == dir::zero && base_sign == -limit_sign::strictly &&
+      int_exponent && *int_exponent < 0 && !even)
+    return {dir::neg_infinity, {gtype::unknown, 0.0}};
+  return apply_pow(base, exponent, base_sign > 0 || even, degree);
 }
 
 limit_result limit_algebra::apply_sqrt(limit_result a, bool zero_from_above) {
