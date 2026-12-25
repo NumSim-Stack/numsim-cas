@@ -117,8 +117,9 @@ bool listed_defined(typename Traits::expr_holder_t const &e,
 
 template <typename Traits>
 bool walk_defined(typename Traits::expr_holder_t const &e) {
-  if (Traits::try_numeric(e))
-    return true;
+  // A number has a value unless it is inf or NaN.
+  if (auto const v = Traits::try_numeric(e))
+    return is_finite(*v);
   using add = typename Traits::add_type;
   using mul = typename Traits::mul_type;
   using pow = typename Traits::pow_type;
