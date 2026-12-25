@@ -18,13 +18,21 @@ namespace {
 using holder = expression_holder<tensor_expression>;
 using space_t = std::optional<tensor_space>;
 
-// The rules read the inferred facts of the operands.
-space_t const &space_of(holder const &e) {
-  return detail::inferred_tensor_facts_of(e).space;
+// The inferred facts without a copy, valid until the node is edited.
+tensor_fact_view inferred_view(holder const &expr) {
+  auto const &node = expr.get();
+  if (node.is_symbol())
+    return {node.space(), node.tensor_algebra_assumptions()};
+  infer_tensor_facts(expr);
+  auto const &facts = *node.inferred_facts().find();
+  return {facts.space, facts.algebra};
 }
 
+// The rules read the inferred facts of the operands.
+space_t const &space_of(holder const &e) { return inferred_view(e).space; }
+
 bool holds(holder const &e, tensor_algebra_assumption const &fact) {
-  return detail::inferred_tensor_facts_of(e).algebra.contains(fact);
+  return inferred_view(e).algebra.contains(fact);
 }
 
 bool orthogonal_family(holder const &e) {
@@ -309,7 +317,8 @@ inferred_tensor_facts derive(holder const &e) {
     // the transpose of an orthogonal tensor is orthogonal
     if (t->indices() == sequence{2, 1} && orthogonal_family(t->expr()))
       out.algebra.insert(orthogonal{});
-  } else if (auto const pc = as_projector_contraction(e)) {
+  } else if (auto const pc = as_projector_contraction(e);
+             pc && pc->argument.get().rank() == 2) {
     // P:X, the sym, skew, vol and dev projections
     if (auto const kind = classify(*pc->proj); kind != ProjKind::Other)
       out.space = space_for_kind(kind);
@@ -319,13 +328,9 @@ inferred_tensor_facts derive(holder const &e) {
 
 } // namespace
 
-tensor_fact_view inferred_tensor_facts_of(holder const &expr) {
-  auto const &node = expr.get();
-  if (node.is_symbol())
-    return {node.space(), node.tensor_algebra_assumptions()};
-  infer_tensor_facts(expr);
-  auto const &facts = *node.inferred_facts().find();
-  return {facts.space, facts.algebra};
+inferred_tensor_facts inferred_tensor_facts_of(holder const &expr) {
+  auto const view = inferred_view(expr);
+  return {view.space, view.algebra};
 }
 
 } // namespace detail

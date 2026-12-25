@@ -76,20 +76,25 @@ void for_each_tensor_node(fact_holder const &e,
 }
 
 // A tensor value at one sample point, row-major.
-using value3 = std::array<double, 9>;
+using value = std::vector<double>;
 struct sampler;
 // Draws a value that satisfies a symbol's facts.
-using value_kind = value3 (*)(sampler &);
-value3 any_value(sampler &);
-value3 symmetric_value(sampler &);
-value3 skew_value(sampler &);
-value3 volumetric_value(sampler &);
-value3 deviatoric_value(sampler &);
-value3 definite_value(sampler &);
-value3 semidefinite_value(sampler &);
-value3 rotation_value(sampler &);
+using value_kind = value (*)(sampler &);
+value any_value(sampler &);
+value symmetric_value(sampler &);
+value skew_value(sampler &);
+value volumetric_value(sampler &);
+value deviatoric_value(sampler &);
+value definite_value(sampler &);
+value semidefinite_value(sampler &);
+value rotation_value(sampler &);
+value any_value4(sampler &);
+value minor_value(sampler &);
+value major_value(sampler &);
+value minor_major_value(sampler &);
 
 struct fact_corpus {
+  std::size_t dim{3};
   std::vector<fact_holder> expressions;
   std::vector<std::pair<fact_holder, value_kind>> tensors;
   // Scalar symbols and the sign of the values they take.
@@ -97,9 +102,9 @@ struct fact_corpus {
 };
 
 // Symbols with each fact a tensor can carry, and the forms built from them.
-fact_corpus annotated_corpus() {
-  auto const symbol = [](std::string const &name, std::size_t rank = 2) {
-    return make_expression<tensor>(name, 3, rank);
+fact_corpus annotated_corpus(std::size_t dim = 3) {
+  auto const symbol = [dim](std::string const &name, std::size_t rank = 2) {
+    return make_expression<tensor>(name, dim, rank);
   };
   auto A = symbol("A"), B = symbol("B"), S = symbol("S"), W = symbol("W"),
        V = symbol("V"), D = symbol("D"), P = symbol("P"), Ps = symbol("Ps"),
@@ -121,13 +126,15 @@ fact_corpus annotated_corpus() {
   auto n = make_expression<scalar>("n");
   p.assumption(positive{});
   n.assumption(negative{});
-  auto const I = make_expression<identity_tensor>(3, 2);
+  auto const I = make_expression<identity_tensor>(dim, 2);
   fact_corpus out;
-  out.tensors = {{A, any_value},        {B, any_value},
-                 {S, symmetric_value},  {W, skew_value},
-                 {V, volumetric_value}, {D, deviatoric_value},
-                 {P, definite_value},   {Ps, semidefinite_value},
-                 {Q, rotation_value},   {R, rotation_value}};
+  out.dim = dim;
+  out.tensors = {
+      {A, any_value},      {B, any_value},           {S, symmetric_value},
+      {W, skew_value},     {V, volumetric_value},    {D, deviatoric_value},
+      {P, definite_value}, {Ps, semidefinite_value}, {Q, rotation_value},
+      {R, rotation_value}, {C, minor_major_value},   {M, minor_value},
+      {N, major_value}};
   out.scalars = {{x, 0}, {p, 1}, {n, -1}};
   auto const g = trace(A);
 
@@ -182,6 +189,51 @@ fact_corpus annotated_corpus() {
   return out;
 }
 
+// Rank-4 forms: projectors, their contractions and the minor and major
+// symmetric spaces.
+fact_corpus rank4_corpus(std::size_t dim) {
+  auto const symbol = [dim](std::string const &name, std::size_t rank) {
+    return make_expression<tensor>(name, dim, rank);
+  };
+  auto A = symbol("A", 2), S = symbol("S", 2), W = symbol("W", 2),
+       G = symbol("G", 4), C = symbol("C", 4), M = symbol("M", 4),
+       N = symbol("N", 4);
+  S.assumption(Symmetric{});
+  W.assumption(Skew{});
+  C.assumption(MinorMajor{});
+  M.assumption(Minor{});
+  N.assumption(Major{});
+  auto x = make_expression<scalar>("x");
+  fact_corpus out;
+  out.dim = dim;
+  out.tensors = {{A, any_value},  {S, symmetric_value},   {W, skew_value},
+                 {G, any_value4}, {C, minor_major_value}, {M, minor_value},
+                 {N, major_value}};
+  out.scalars = {{x, 0}};
+  std::vector<fact_holder> const projectors{P_sym(dim), P_skew(dim), P_vol(dim),
+                                            P_devi(dim)};
+  std::vector<fact_holder> forms{G, C, M, N};
+  auto const contract = [](fact_holder const &l, fact_holder const &r) {
+    return inner_product(l, sequence{3, 4}, r, sequence{1, 2});
+  };
+  for (auto const &P : projectors) {
+    forms.insert(forms.end(), {P, -P, x * P, inv(C) + P});
+    for (auto const &X : {A, S, W, G, C, M, N})
+      forms.push_back(contract(P, X));
+    for (auto const &Q : projectors)
+      forms.insert(forms.end(), {P + Q, P - Q, contract(P, Q)});
+  }
+  for (auto const &X : {C, M, N}) {
+    forms.insert(forms.end(), {-X, x * X, X + C, X + M, X + N, contract(X, A),
+                               contract(X, C), contract(X, G)});
+    forms.push_back(inv(X));
+    forms.push_back(inv(X) + X);
+  }
+  forms.insert(forms.end(), {otimes(S, S), otimes(S, A), otimes(W, S)});
+  out.expressions = std::move(forms);
+  return out;
+}
+
 // The tensor recipes of the sweep pools, built through the public operators.
 fact_corpus sweep_corpus(std::vector<std::uint64_t> const &seeds, long count) {
   using namespace sweep;
@@ -211,86 +263,139 @@ fact_corpus sweep_corpus(std::vector<std::uint64_t> const &seeds, long count) {
   return out;
 }
 
-double entry(value3 const &t, std::size_t i, std::size_t j) {
-  return t[3 * i + j];
-}
-
-// Eigenvalues of the symmetric part (Jacobi).
-std::array<double, 3> symmetric_eigenvalues(value3 const &t) {
-  double a[3][3];
-  for (std::size_t i = 0; i < 3; ++i)
-    for (std::size_t j = 0; j < 3; ++j)
-      a[i][j] = 0.5 * (entry(t, i, j) + entry(t, j, i));
+// Eigenvalues of the symmetric part of an n x n matrix (Jacobi).
+std::vector<double> symmetric_eigenvalues(value const &t, std::size_t n) {
+  value a(n * n);
+  for (std::size_t i = 0; i < n; ++i)
+    for (std::size_t j = 0; j < n; ++j)
+      a[n * i + j] = 0.5 * (t[n * i + j] + t[n * j + i]);
   for (int sweep = 0; sweep < 50; ++sweep)
-    for (int p = 0; p < 2; ++p)
-      for (int q = p + 1; q < 3; ++q) {
-        if (std::abs(a[p][q]) < 1e-300)
+    for (std::size_t p = 0; p < n; ++p)
+      for (std::size_t q = p + 1; q < n; ++q) {
+        if (std::abs(a[n * p + q]) < 1e-300)
           continue;
-        double const theta = (a[q][q] - a[p][p]) / (2 * a[p][q]);
+        double const theta = (a[n * q + q] - a[n * p + p]) / (2 * a[n * p + q]);
         double const tt = (theta >= 0 ? 1.0 : -1.0) /
                           (std::abs(theta) + std::sqrt(theta * theta + 1));
         double const c = 1 / std::sqrt(tt * tt + 1), sn = tt * c;
-        for (int k = 0; k < 3; ++k) {
-          double const akp = a[k][p], akq = a[k][q];
-          a[k][p] = c * akp - sn * akq;
-          a[k][q] = sn * akp + c * akq;
+        for (std::size_t k = 0; k < n; ++k) {
+          double const akp = a[n * k + p], akq = a[n * k + q];
+          a[n * k + p] = c * akp - sn * akq;
+          a[n * k + q] = sn * akp + c * akq;
         }
-        for (int k = 0; k < 3; ++k) {
-          double const apk = a[p][k], aqk = a[q][k];
-          a[p][k] = c * apk - sn * aqk;
-          a[q][k] = sn * apk + c * aqk;
+        for (std::size_t k = 0; k < n; ++k) {
+          double const apk = a[n * p + k], aqk = a[n * q + k];
+          a[n * p + k] = c * apk - sn * aqk;
+          a[n * q + k] = sn * apk + c * aqk;
         }
       }
-  return {a[0][0], a[1][1], a[2][2]};
+  std::vector<double> eig;
+  for (std::size_t i = 0; i < n; ++i)
+    eig.push_back(a[n * i + i]);
+  return eig;
 }
 
-double determinant(value3 const &t) {
-  return entry(t, 0, 0) * (entry(t, 1, 1) * entry(t, 2, 2) -
-                           entry(t, 1, 2) * entry(t, 2, 1)) -
-         entry(t, 0, 1) * (entry(t, 1, 0) * entry(t, 2, 2) -
-                           entry(t, 1, 2) * entry(t, 2, 0)) +
-         entry(t, 0, 2) * (entry(t, 1, 0) * entry(t, 2, 1) -
-                           entry(t, 1, 1) * entry(t, 2, 0));
+double determinant(value a, std::size_t n) {
+  double det{1};
+  for (std::size_t c = 0; c < n; ++c) {
+    std::size_t pivot{c};
+    for (std::size_t r = c + 1; r < n; ++r)
+      if (std::abs(a[n * r + c]) > std::abs(a[n * pivot + c]))
+        pivot = r;
+    if (a[n * pivot + c] == 0)
+      return 0;
+    if (pivot != c) {
+      det = -det;
+      for (std::size_t k = 0; k < n; ++k)
+        std::swap(a[n * c + k], a[n * pivot + k]);
+    }
+    det *= a[n * c + c];
+    for (std::size_t r = c + 1; r < n; ++r) {
+      double const f = a[n * r + c] / a[n * c + c];
+      for (std::size_t k = c; k < n; ++k)
+        a[n * r + k] -= f * a[n * c + k];
+    }
+  }
+  return det;
 }
 
-// The inferred facts of t that its value contradicts.
-std::vector<std::string> unsound_facts(tensor_fact_view const &facts,
-                                       value3 const &t) {
+// The inferred facts of t that its value contradicts. A rank-4 value is a
+// matrix over index pairs; Symmetric, Skew and the trace tags describe its
+// first pair, the space it maps into.
+std::vector<std::string>
+unsound_facts(detail::inferred_tensor_facts const &facts, value const &t,
+              std::size_t dim, std::size_t rank) {
+  std::size_t const d = dim, n = rank == 2 ? d : d * d;
+  // entries of the first index pair, one column per remaining index
+  std::size_t const cols = rank == 2 ? 1 : d * d;
+  auto const at = [&](std::size_t i, std::size_t j, std::size_t c) {
+    return t[(d * i + j) * cols + c];
+  };
   double scale{1};
   for (double v : t)
     scale = std::max(scale, std::abs(v));
   double const tol = 1e-8 * scale * scale;
   auto const deviation = [&](auto f) {
-    double d{0};
-    for (std::size_t i = 0; i < 3; ++i)
-      for (std::size_t j = 0; j < 3; ++j)
-        d = std::max(d, std::abs(f(i, j)));
-    return d;
+    double dev{0};
+    for (std::size_t i = 0; i < d; ++i)
+      for (std::size_t j = 0; j < d; ++j)
+        for (std::size_t c = 0; c < cols; ++c)
+          dev = std::max(dev, std::abs(f(i, j, c)));
+    return dev;
   };
-  double const tr = entry(t, 0, 0) + entry(t, 1, 1) + entry(t, 2, 2);
+  auto const trace_of = [&](std::size_t c) {
+    double tr{0};
+    for (std::size_t m = 0; m < d; ++m)
+      tr += at(m, m, c);
+    return tr;
+  };
+  auto const first_pair_symmetric = [&] {
+    return deviation([&](auto i, auto j, auto c) {
+             return at(i, j, c) - at(j, i, c);
+           }) <= tol;
+  };
+  // rank 4 only: the second pair and the pair swap
+  auto const second_pair_symmetric = [&] {
+    return deviation([&](auto i, auto j, auto c) {
+             return at(i, j, c) - at(i, j, d * (c % d) + c / d);
+           }) <= tol;
+  };
+  auto const pairs_swap = [&] {
+    return deviation([&](auto i, auto j, auto c) {
+             return at(i, j, c) - at(c / d, c % d, d * i + j);
+           }) <= tol;
+  };
   std::vector<std::string> bad;
   if (auto const &sp = facts.space) {
-    if (std::holds_alternative<Symmetric>(sp->perm) &&
-        deviation([&](auto i, auto j) {
-          return entry(t, i, j) - entry(t, j, i);
-        }) > tol)
+    if (std::holds_alternative<Symmetric>(sp->perm) && !first_pair_symmetric())
       bad.emplace_back("symmetric");
     if (std::holds_alternative<Skew>(sp->perm) &&
-        deviation([&](auto i, auto j) {
-          return entry(t, i, j) + entry(t, j, i);
+        deviation([&](auto i, auto j, auto c) {
+          return at(i, j, c) + at(j, i, c);
         }) > tol)
       bad.emplace_back("skew");
+    bool const minor = std::holds_alternative<Minor>(sp->perm) ||
+                       std::holds_alternative<MinorMajor>(sp->perm);
+    bool const major = std::holds_alternative<Major>(sp->perm) ||
+                       std::holds_alternative<MinorMajor>(sp->perm);
+    if (rank == 4 && minor &&
+        !(first_pair_symmetric() && second_pair_symmetric()))
+      bad.emplace_back("minor");
+    if (rank == 4 && major && !pairs_swap())
+      bad.emplace_back("major");
     if (std::holds_alternative<VolumetricTag>(sp->trace) &&
-        deviation([&](auto i, auto j) {
-          return entry(t, i, j) - (i == j ? tr / 3 : 0.0);
+        deviation([&](auto i, auto j, auto c) {
+          return at(i, j, c) -
+                 (i == j ? trace_of(c) / static_cast<double>(d) : 0.0);
         }) > tol)
       bad.emplace_back("volumetric");
-    if (std::holds_alternative<DeviatoricTag>(sp->trace) && std::abs(tr) > tol)
+    if (std::holds_alternative<DeviatoricTag>(sp->trace) &&
+        deviation([&](auto, auto, auto c) { return trace_of(c); }) > tol)
       bad.emplace_back("deviatoric");
   }
   auto const &a = facts.algebra;
-  auto const eig = symmetric_eigenvalues(t);
-  double const lowest = std::min({eig[0], eig[1], eig[2]});
+  auto const eig = symmetric_eigenvalues(t, n);
+  double const lowest = *std::min_element(eig.begin(), eig.end());
   if (a.contains(positive_semidefinite{}) && lowest < -tol)
     bad.emplace_back("positive_semidefinite");
   if (a.contains(positive_definite{}) && lowest <= tol)
@@ -298,92 +403,109 @@ std::vector<std::string> unsound_facts(tensor_fact_view const &facts,
   bool const any_orthogonal = a.contains(orthogonal{}) ||
                               a.contains(proper_rotation{}) ||
                               a.contains(improper_rotation{});
-  if (any_orthogonal && deviation([&](auto i, auto j) {
-                          double s{0};
-                          for (std::size_t k = 0; k < 3; ++k)
-                            s += entry(t, k, i) * entry(t, k, j);
-                          return s - (i == j ? 1.0 : 0.0);
-                        }) > tol)
-    bad.emplace_back("orthogonal");
-  if (a.contains(proper_rotation{}) && std::abs(determinant(t) - 1) > tol)
+  if (any_orthogonal) {
+    double dev{0};
+    for (std::size_t i = 0; i < n; ++i)
+      for (std::size_t j = 0; j < n; ++j) {
+        double s{0};
+        for (std::size_t k = 0; k < n; ++k)
+          s += t[n * k + i] * t[n * k + j];
+        dev = std::max(dev, std::abs(s - (i == j ? 1.0 : 0.0)));
+      }
+    if (dev > tol)
+      bad.emplace_back("orthogonal");
+  }
+  if (a.contains(proper_rotation{}) && std::abs(determinant(t, n) - 1) > tol)
     bad.emplace_back("proper_rotation");
-  if (a.contains(improper_rotation{}) && std::abs(determinant(t) + 1) > tol)
+  if (a.contains(improper_rotation{}) && std::abs(determinant(t, n) + 1) > tol)
     bad.emplace_back("improper_rotation");
   return bad;
 }
 
 struct sampler {
+  std::size_t dim{3};
   sweep::portable_random random{4711};
   double uniform(double lo, double hi) {
     return lo + (hi - lo) * static_cast<double>(random.below(1u << 20)) /
                     static_cast<double>(1u << 20);
   }
-  value3 matrix() {
-    value3 g{};
+  value entries(std::size_t count) {
+    value g(count);
     for (auto &v : g)
       v = uniform(-1, 1);
     return g;
   }
+  value matrix() { return entries(dim * dim); }
 };
 
-value3 any_value(sampler &s) { return s.matrix(); }
+value any_value(sampler &s) { return s.matrix(); }
 
-value3 symmetric_value(sampler &s) {
+// (g + sign * g^T) / 2
+value transpose_part(sampler &s, double sign) {
+  auto const d = s.dim;
   auto const g = s.matrix();
-  value3 t{};
-  for (std::size_t i = 0; i < 3; ++i)
-    for (std::size_t j = 0; j < 3; ++j)
-      t[3 * i + j] = 0.5 * (g[3 * i + j] + g[3 * j + i]);
+  value t(d * d);
+  for (std::size_t i = 0; i < d; ++i)
+    for (std::size_t j = 0; j < d; ++j)
+      t[d * i + j] = 0.5 * (g[d * i + j] + sign * g[d * j + i]);
   return t;
 }
 
-value3 skew_value(sampler &s) {
-  auto const g = s.matrix();
-  value3 t{};
-  for (std::size_t i = 0; i < 3; ++i)
-    for (std::size_t j = 0; j < 3; ++j)
-      t[3 * i + j] = 0.5 * (g[3 * i + j] - g[3 * j + i]);
-  return t;
-}
+value symmetric_value(sampler &s) { return transpose_part(s, 1); }
 
-value3 volumetric_value(sampler &s) {
+value skew_value(sampler &s) { return transpose_part(s, -1); }
+
+value volumetric_value(sampler &s) {
+  auto const d = s.dim;
   auto const c = s.uniform(-1, 1);
-  return {c, 0, 0, 0, c, 0, 0, 0, c};
+  value t(d * d, 0.0);
+  for (std::size_t i = 0; i < d; ++i)
+    t[(d + 1) * i] = c;
+  return t;
 }
 
-value3 deviatoric_value(sampler &s) {
+value deviatoric_value(sampler &s) {
+  auto const d = s.dim;
   auto t = symmetric_value(s);
-  double const tr = (t[0] + t[4] + t[8]) / 3;
-  for (std::size_t i = 0; i < 3; ++i)
-    t[4 * i] -= tr;
+  double tr{0};
+  for (std::size_t i = 0; i < d; ++i)
+    tr += t[(d + 1) * i];
+  for (std::size_t i = 0; i < d; ++i)
+    t[(d + 1) * i] -= tr / static_cast<double>(d);
   return t;
 }
 
 // G*G^T: PSD and, almost surely, invertible, so that inverses mean something
-value3 semidefinite_value(sampler &s) {
+value semidefinite_value(sampler &s) {
+  auto const d = s.dim;
   auto const g = s.matrix();
-  value3 t{};
-  for (std::size_t i = 0; i < 3; ++i)
-    for (std::size_t j = 0; j < 3; ++j)
-      for (std::size_t k = 0; k < 3; ++k)
-        t[3 * i + j] += g[3 * i + k] * g[3 * j + k];
+  value t(d * d, 0.0);
+  for (std::size_t i = 0; i < d; ++i)
+    for (std::size_t j = 0; j < d; ++j)
+      for (std::size_t k = 0; k < d; ++k)
+        t[d * i + j] += g[d * i + k] * g[d * j + k];
   return t;
 }
 
-value3 definite_value(sampler &s) {
+value definite_value(sampler &s) {
   auto t = semidefinite_value(s);
-  for (std::size_t i = 0; i < 3; ++i)
-    t[4 * i] += 0.5;
+  for (std::size_t i = 0; i < s.dim; ++i)
+    t[(s.dim + 1) * i] += 0.5;
   return t;
 }
 
-// Rodrigues: a proper rotation about a random axis
-value3 rotation_value(sampler &s) {
+// A proper rotation: in the plane, or (Rodrigues) about a random axis.
+value rotation_value(sampler &s) {
+  if (s.dim == 2) {
+    double const angle = s.uniform(-3, 3);
+    return {std::cos(angle), -std::sin(angle), std::sin(angle),
+            std::cos(angle)};
+  }
   auto const g = s.matrix();
   double const n = std::sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
   double const k[3] = {g[0] / n, g[1] / n, g[2] / n};
   double const angle = 3 * g[3], c = std::cos(angle), sn = std::sin(angle);
-  value3 t{};
+  value t(9);
   for (std::size_t i = 0; i < 3; ++i)
     for (std::size_t j = 0; j < 3; ++j)
       t[3 * i + j] = (i == j ? c : 0.0) + (1 - c) * k[i] * k[j];
@@ -396,8 +518,52 @@ value3 rotation_value(sampler &s) {
   return t;
 }
 
+value any_value4(sampler &s) {
+  return s.entries(s.dim * s.dim * s.dim * s.dim);
+}
+
+// A random rank-4 value averaged over the minor and/or major symmetries.
+value symmetrized4(sampler &s, bool minor, bool major) {
+  auto const d = s.dim, n = d * d;
+  auto t = any_value4(s);
+  auto const swapped = [d](std::size_t p) { return d * (p % d) + p / d; };
+  if (minor) {
+    auto const g = t;
+    for (std::size_t p = 0; p < n; ++p)
+      for (std::size_t q = 0; q < n; ++q)
+        t[n * p + q] =
+            0.25 * (g[n * p + q] + g[n * swapped(p) + q] +
+                    g[n * p + swapped(q)] + g[n * swapped(p) + swapped(q)]);
+  }
+  if (major) {
+    auto const g = t;
+    for (std::size_t p = 0; p < n; ++p)
+      for (std::size_t q = 0; q < n; ++q)
+        t[n * p + q] = 0.5 * (g[n * p + q] + g[n * q + p]);
+  }
+  return t;
+}
+
+value minor_value(sampler &s) { return symmetrized4(s, true, false); }
+value major_value(sampler &s) { return symmetrized4(s, false, true); }
+value minor_major_value(sampler &s) { return symmetrized4(s, true, true); }
+
+template <std::size_t Dim, std::size_t Rank>
+std::shared_ptr<tensor_data_base<double>> make_data(value const &v) {
+  auto data = std::make_shared<tensor_data<double, Dim, Rank>>();
+  std::copy(v.begin(), v.end(), data->raw_data());
+  return data;
+}
+
+std::shared_ptr<tensor_data_base<double>>
+make_data(value const &v, std::size_t dim, std::size_t rank) {
+  if (dim == 2)
+    return rank == 2 ? make_data<2, 2>(v) : make_data<2, 4>(v);
+  return rank == 2 ? make_data<3, 2>(v) : make_data<3, 4>(v);
+}
+
 struct fact_report {
-  std::size_t checked{0};
+  std::size_t checked{0}, checked_rank4{0};
   std::vector<std::string> unsound, inferred_more, written_more;
 };
 
@@ -413,19 +579,16 @@ std::string describe_space(std::optional<tensor_space> const &sp) {
   return sp ? name(sp->perm) + "/" + name(sp->trace) : "none";
 }
 
-// Checks every inferred fact at a few sample points and compares the
-// inferred facts with the written ones, once per distinct node.
+// Checks every inferred fact of every distinct rank-2 and rank-4 node at a few
+// sample points and compares the inferred facts with the written ones.
 fact_report check_facts(fact_corpus const &c) {
   fact_report r;
-  sampler s;
+  sampler s{c.dim};
   std::vector<std::unique_ptr<tensor_evaluator<double>>> points;
   for (int k = 0; k < 3; ++k) {
     auto ev = std::make_unique<tensor_evaluator<double>>();
     for (auto const &[t, kind] : c.tensors) {
-      auto data = std::make_shared<tensor_data<double, 3, 2>>();
-      auto const v = kind(s);
-      std::copy(v.begin(), v.end(), data->raw_data());
-      ev->set(t, data);
+      ev->set(t, make_data(kind(s), c.dim, t.get().rank()));
     }
     for (auto const &[x, sign] : c.scalars)
       ev->set_scalar(x,
@@ -433,7 +596,7 @@ fact_report check_facts(fact_corpus const &c) {
     points.push_back(std::move(ev));
   }
   std::set<void const *> seen;
-  std::set<std::string> evaluated, unsound, more, less;
+  std::set<std::string> unsound, more, less;
   for (auto const &e : c.expressions)
     for_each_tensor_node(e, [&](fact_holder const &n) {
       // each node once: one form built two ways may carry other facts
@@ -476,21 +639,24 @@ fact_report check_facts(fact_corpus const &c) {
           less.insert(text + ": written " + describe_space(w) + ", inferred " +
                       describe_space(i));
       }
-      if (n.get().rank() != 2 || n.get().dim() != 3 ||
-          !evaluated.insert(text).second)
+      auto const rank = n.get().rank();
+      if ((rank != 2 && rank != 4) || n.get().dim() != c.dim)
         return;
+      std::size_t const size =
+          rank == 2 ? c.dim * c.dim : c.dim * c.dim * c.dim * c.dim;
       for (auto const &ev : points) {
-        value3 v{};
+        value v(size);
         try {
           auto const data = ev->apply(n);
-          std::copy(data->raw_data(), data->raw_data() + 9, v.begin());
+          std::copy(data->raw_data(), data->raw_data() + size, v.begin());
         } catch (std::exception const &) {
           continue;
         }
         if (!std::ranges::all_of(v, [](double x) { return std::isfinite(x); }))
           continue;
         ++r.checked;
-        for (auto const &f : unsound_facts(inferred, v))
+        r.checked_rank4 += rank == 4;
+        for (auto const &f : unsound_facts(inferred, v, c.dim, rank))
           unsound.insert(text + ": " + f);
       }
     });
@@ -510,26 +676,74 @@ std::string all_lines(std::vector<std::string> const &lines) {
 // The differences from the written facts may only fall; they go when the
 // operators stop writing facts (G5-b2).
 void expect_report(fact_report const &r, std::size_t inferred_more,
-                   std::size_t written_more) {
+                   std::vector<std::string> const &written_more) {
   EXPECT_GT(r.checked, 0u);
   EXPECT_TRUE(r.unsound.empty()) << all_lines(r.unsound);
   EXPECT_LE(r.inferred_more.size(), inferred_more)
       << all_lines(r.inferred_more);
-  EXPECT_LE(r.written_more.size(), written_more) << all_lines(r.written_more);
-  std::cout << "[ facts    ] " << r.checked << " values checked; inferred more "
+  EXPECT_EQ(r.written_more, written_more) << all_lines(r.written_more);
+  std::cout << "[ facts    ] " << r.checked << " values checked ("
+            << r.checked_rank4 << " rank 4); inferred more "
             << r.inferred_more.size() << " (budget " << inferred_more
-            << "), written more " << r.written_more.size() << " (budget "
-            << written_more << ")\n";
+            << "), written more " << r.written_more.size() << "\n";
 }
 
 TEST(TensorFactInference, AnnotatedFormsAreSoundAndDifferAsListed) {
-  expect_report(check_facts(annotated_corpus()), 12126, 3);
+  expect_report(check_facts(annotated_corpus()), 12126,
+                {"W*Ps*pow(W,2)*Ps*W: written positive_semidefinite",
+                 "W*V*pow(W,2)*V*W: written positive_semidefinite",
+                 "W*trans(A)*pow(W,2)*A*W: written positive_semidefinite"});
 }
 
 TEST(TensorFactInference, SweepPoolsAreSoundAndDifferAsListed) {
   expect_report(check_facts(sweep_corpus(
                     {609, 12000, 12001, 12002, 12003, 12004, 12005}, 4000)),
-                29, 0);
+                29, {});
+}
+
+TEST(TensorFactInference, AnnotatedFormsAreSoundInTwoDimensions) {
+  auto const r = check_facts(annotated_corpus(2));
+  EXPECT_GT(r.checked, 0u);
+  EXPECT_TRUE(r.unsound.empty()) << all_lines(r.unsound);
+}
+
+TEST(TensorFactInference, Rank4FormsAreSound) {
+  for (std::size_t const dim : {2u, 3u}) {
+    auto const r = check_facts(rank4_corpus(dim));
+    EXPECT_GT(r.checked_rank4, 0u);
+    EXPECT_TRUE(r.unsound.empty()) << dim << "\n" << all_lines(r.unsound);
+    std::cout << "[ facts    ] dim " << dim << ": " << r.checked
+              << " values checked (" << r.checked_rank4 << " rank 4)\n";
+  }
+}
+
+TEST(TensorFactInference, ProjectorContractionNeedsARankTwoArgument) {
+  auto const C = make_expression<tensor>("C", 3, 4);
+  auto const T = make_expression<tensor>("T", 3, 3);
+  for (auto [P, X] : {std::pair<fact_holder, fact_holder>{P_skew(3), C},
+                      {P_sym(3), C},
+                      {P_vol(3), C},
+                      {P_sym(3), T}}) {
+    auto e = inner_product(P, sequence{3, 4}, X, sequence{1, 2});
+    ASSERT_TRUE(as_projector_contraction(e).has_value()) << to_string(e);
+    EXPECT_FALSE(detail::inferred_tensor_facts_of(e).space.has_value())
+        << to_string(e);
+  }
+}
+
+TEST(TensorFactInference, FactsReadBeforeAnEditStayValid) {
+  auto const A = make_expression<tensor>("A", 3, 2);
+  auto const B = make_expression<tensor>("B", 3, 2);
+  fact_holder e = make_expression<tensor_add>(3, 2);
+  e.get<tensor_add>().push_back(A);
+  e.get<tensor_add>().push_back(trans(A));
+  auto const before = detail::inferred_tensor_facts_of(e);
+  auto const &space = detail::inferred_tensor_facts_of(e).space;
+  e.get<tensor_add>().push_back(B); // frees the cached facts
+  ASSERT_TRUE(before.space.has_value());
+  EXPECT_TRUE(std::holds_alternative<Symmetric>(before.space->perm));
+  EXPECT_EQ(space, before.space);
+  EXPECT_FALSE(detail::inferred_tensor_facts_of(e).space.has_value());
 }
 
 } // namespace

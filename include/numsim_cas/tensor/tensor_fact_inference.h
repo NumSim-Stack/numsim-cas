@@ -14,6 +14,7 @@ namespace numsim::cas {
 // is final. Symbols and closed-form constants keep their own facts.
 void infer_tensor_facts(expression_holder<tensor_expression> const &expr);
 
+// Refers into the node.
 struct tensor_fact_view {
   std::optional<tensor_space> const &space;
   tensor_algebra_assumption_manager const &algebra;
@@ -26,7 +27,8 @@ tensor_facts(expression_holder<tensor_expression> const &expr);
 
 namespace detail {
 // The inferred facts: a symbol's or constant's own, else the derived ones.
-[[nodiscard]] tensor_fact_view
+// By value: an edit of the node frees the cached ones.
+[[nodiscard]] inferred_tensor_facts
 inferred_tensor_facts_of(expression_holder<tensor_expression> const &expr);
 } // namespace detail
 
