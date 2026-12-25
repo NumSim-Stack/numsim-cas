@@ -437,6 +437,23 @@ limit_result limit_algebra::apply_cosh(limit_result a) {
   }
 }
 
+limit_result limit_algebra::apply_tanh(limit_result a) {
+  switch (a.dir) {
+  case dir::indeterminate:
+    return a;
+  case dir::zero:
+    return {dir::zero};
+  case dir::finite_positive:
+  case dir::pos_infinity:
+    return {dir::finite_positive};
+  case dir::finite_negative:
+  case dir::neg_infinity:
+    return {dir::finite_negative};
+  default:
+    return {dir::unknown};
+  }
+}
+
 // asinh is odd and increasing; it keeps the sign and grows like log at ±inf.
 limit_result limit_algebra::apply_asinh(limit_result a) {
   switch (a.dir) {

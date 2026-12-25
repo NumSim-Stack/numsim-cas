@@ -466,8 +466,8 @@ constexpr bool listed<Fn, rule_list<Fns...>> = (std::is_same_v<Fn, Fns> || ...);
 // not compile, so the coverage table sees every rule.
 using all_functions =
     rule_list<fn_exp, fn_log, fn_sqrt, fn_sin, fn_cos, fn_tan, fn_asin, fn_acos,
-              fn_atan, fn_asinh, fn_acosh, fn_atanh, fn_hypot1, fn_abs, fn_sign,
-              fn_pow, fn_product>;
+              fn_atan, fn_sinh, fn_cosh, fn_tanh, fn_asinh, fn_acosh, fn_atanh,
+              fn_hypot1, fn_abs, fn_sign, fn_pow, fn_product>;
 
 template <typename Fn>
 requires listed<Fn, all_functions>
@@ -501,6 +501,15 @@ template <> struct function_rules<fn_acos> {
 };
 template <> struct function_rules<fn_atan> {
   using type = rule_list<value_at_zero<0>, parity<fn_atan>>;
+};
+template <> struct function_rules<fn_sinh> {
+  using type = rule_list<value_at_zero<0>, parity<fn_sinh>>;
+};
+template <> struct function_rules<fn_cosh> {
+  using type = rule_list<value_at_zero<1>, parity<fn_cosh>>;
+};
+template <> struct function_rules<fn_tanh> {
+  using type = rule_list<value_at_zero<0>, parity<fn_tanh>>;
 };
 template <> struct function_rules<fn_asinh> {
   using type = rule_list<value_at_zero<0>, parity<fn_asinh>>;

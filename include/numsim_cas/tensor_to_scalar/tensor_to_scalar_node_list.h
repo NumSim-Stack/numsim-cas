@@ -29,6 +29,9 @@
   APPLY(NEXT, tensor_to_scalar_asinh, 18)                                      \
   APPLY(NEXT, tensor_to_scalar_acosh, 19)                                      \
   APPLY(NEXT, tensor_to_scalar_atanh, 20)                                      \
+  APPLY(NEXT, tensor_to_scalar_sinh, 21)                                       \
+  APPLY(NEXT, tensor_to_scalar_cosh, 22)                                       \
+  APPLY(NEXT, tensor_to_scalar_tanh, 23)                                       \
   APPLY(NEXT, tensor_to_scalar_hypot1, 24)
 
 #define NUMSIM_CAS_TENSOR_TO_SCALAR_NODE_LIST(FIRST, NEXT)                     \
