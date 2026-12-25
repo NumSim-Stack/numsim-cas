@@ -6,6 +6,7 @@
 // The sign facts of a sum, a product, a power, a negation, min, max and a
 // choice between two values, from the facts of the operands. The rules are
 // pure (facts in, facts out), so every domain's fact inference reads them.
+// Each rule closes its operands' facts and returns a closed set.
 
 namespace numsim::cas::sign_rules {
 
@@ -25,12 +26,46 @@ inline bool provably_negative(facts const &a) {
          (a.contains(nonpositive{}) && a.contains(nonzero{}));
 }
 
+// `m` with everything its facts imply, as the scalar assertion closures
+// (scalar_assume.h) state them, plus the strict sign of a nonzero
+// nonnegative (nonpositive) value. One ordered pass reaches the fixpoint.
+inline facts closed(facts m) {
+  if (m.contains(prime{})) {
+    m.insert(integer{});
+    m.insert(positive{});
+  }
+  if (m.contains(odd{}))
+    m.insert(nonzero{});
+  if (m.contains(even{}) || m.contains(odd{}))
+    m.insert(integer{});
+  if (m.contains(integer{}))
+    m.insert(rational{});
+  if (m.contains(rational{}))
+    m.insert(real_tag{});
+  if (m.contains(positive{})) {
+    m.insert(nonnegative{});
+    m.insert(nonzero{});
+  }
+  if (m.contains(negative{})) {
+    m.insert(nonpositive{});
+    m.insert(nonzero{});
+  }
+  if (m.contains(nonzero{}) && m.contains(nonnegative{}))
+    m.insert(positive{});
+  if (m.contains(nonzero{}) && m.contains(nonpositive{}))
+    m.insert(negative{});
+  if (m.contains(nonnegative{}) || m.contains(nonpositive{}))
+    m.insert(real_tag{});
+  return m;
+}
+
 // A sum, one term at a time. A sum of nonnegatives is positive as soon as one
 // term is; the empty sum is zero.
 class sum {
 public:
-  void account(facts const &term) {
+  void account(facts const &operand) {
     seen_ = true;
+    auto const term = closed(operand);
     const bool pos = term.contains(positive{});
     const bool neg = term.contains(negative{});
     all_pos_ &= pos;
@@ -64,9 +99,7 @@ public:
       m.insert(nonpositive{});
     if (sum_pos || sum_neg)
       m.insert(nonzero{});
-    if (all_nonneg_ || all_nonpos_)
-      m.insert(real_tag{});
-    return m;
+    return closed(m);
   }
 
 private:
@@ -79,7 +112,8 @@ private:
 // negative factors gives the sign; nonzero factors make it strict.
 class product {
 public:
-  void account(facts const &factor) {
+  void account(facts const &operand) {
+    auto const factor = closed(operand);
     if (factor.contains(negative{}))
       ++neg_count_;
     else if (!factor.contains(positive{}) && !factor.contains(nonnegative{}))
@@ -103,7 +137,7 @@ public:
       if (all_nonzero_)
         m.insert(negative{});
     }
-    return m;
+    return closed(m);
   }
 
 private:
@@ -118,11 +152,14 @@ struct exponent_number {
   bool even{false};
 };
 
-// base^exponent: base^even ≥ 0, positive^real > 0. A negative base has a real
-// power only for an integer exponent. No complex guard: complex is rejected
-// at construction.
-inline facts power(facts const &base, facts const &exponent,
+// base^exponent: base^even ≥ 0, positive^real > 0, nonnegative^nonnegative
+// ≥ 0 (0^0 = 1; a negative or non-real exponent gets no sign). A negative
+// base has a real power only for an integer exponent. No complex guard:
+// complex is rejected at construction.
+inline facts power(facts const &base_operand, facts const &exponent_operand,
                    exponent_number number) {
+  auto const base = closed(base_operand);
+  auto const exponent = closed(exponent_operand);
   facts m;
   if (number.even || exponent.contains(even{})) {
     m.insert(nonnegative{});
@@ -136,20 +173,25 @@ inline facts power(facts const &base, facts const &exponent,
     m.insert(nonzero{});
     m.insert(real_tag{});
   }
+  if (base.contains(nonnegative{}) && exponent.contains(nonnegative{})) {
+    m.insert(nonnegative{});
+    m.insert(real_tag{});
+  }
   const bool integer_exponent = number.integer || exponent.contains(integer{});
   if ((base.contains(real_tag{}) || at_least_nonneg(base)) &&
       exponent.contains(real_tag{}) &&
       !(provably_negative(base) && !integer_exponent))
     m.insert(real_tag{});
-  return m;
+  return closed(m);
 }
 
 // -u: the sign facts of u flipped.
-inline facts negated(facts const &u) {
+inline facts negated(facts const &operand) {
+  auto const u = closed(operand);
   facts r;
   for (numeric_assumption const f :
        {numeric_assumption{nonzero{}}, numeric_assumption{real_tag{}},
-        numeric_assumption{integer{}}})
+        numeric_assumption{integer{}}, numeric_assumption{rational{}}})
     if (u.contains(f))
       r.insert(f);
   if (u.contains(positive{}))
@@ -160,12 +202,14 @@ inline facts negated(facts const &u) {
     r.insert(nonpositive{});
   if (u.contains(nonpositive{}))
     r.insert(nonnegative{});
-  return r;
+  return closed(r);
 }
 
 // max(a, b) ≥ max(lower(a), lower(b)): either side positive (nonnegative)
 // makes it so; both negative (nonpositive) make it so.
-inline facts maximum(facts const &a, facts const &b) {
+inline facts maximum(facts const &a_operand, facts const &b_operand) {
+  auto const a = closed(a_operand);
+  auto const b = closed(b_operand);
   facts m;
   if (a.contains(real_tag{}) && b.contains(real_tag{}))
     m.insert(real_tag{});
@@ -182,11 +226,13 @@ inline facts maximum(facts const &a, facts const &b) {
   } else if (a.contains(nonpositive{}) && b.contains(nonpositive{})) {
     m.insert(nonpositive{});
   }
-  return m;
+  return closed(m);
 }
 
 // min(a, b) ≤ min(upper(a), upper(b)): the mirror of maximum.
-inline facts minimum(facts const &a, facts const &b) {
+inline facts minimum(facts const &a_operand, facts const &b_operand) {
+  auto const a = closed(a_operand);
+  auto const b = closed(b_operand);
   facts m;
   if (a.contains(real_tag{}) && b.contains(real_tag{}))
     m.insert(real_tag{});
@@ -203,17 +249,20 @@ inline facts minimum(facts const &a, facts const &b) {
   } else if (a.contains(nonnegative{}) && b.contains(nonnegative{})) {
     m.insert(nonnegative{});
   }
-  return m;
+  return closed(m);
 }
 
-// One of two values (if_then_else): the facts both carry.
-inline facts either(facts const &a, facts const &b) {
+// One of two values (if_then_else): the facts both carry once closed. The
+// intersection of closed sets is closed.
+inline facts either(facts const &a_operand, facts const &b_operand) {
+  auto const a = closed(a_operand);
+  auto const b = closed(b_operand);
   facts m;
   for (numeric_assumption const f :
        {numeric_assumption{positive{}}, numeric_assumption{negative{}},
         numeric_assumption{nonzero{}}, numeric_assumption{nonnegative{}},
         numeric_assumption{nonpositive{}}, numeric_assumption{real_tag{}},
-        numeric_assumption{integer{}}})
+        numeric_assumption{integer{}}, numeric_assumption{rational{}}})
     if (a.contains(f) && b.contains(f))
       m.insert(f);
   return m;
@@ -225,7 +274,7 @@ inline facts indicator() {
   m.insert(real_tag{});
   m.insert(integer{});
   m.insert(nonnegative{});
-  return m;
+  return closed(m);
 }
 
 } // namespace numsim::cas::sign_rules

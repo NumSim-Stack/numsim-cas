@@ -20,6 +20,8 @@ scalar_assumption_propagator::apply(expr_holder_t const &expr) {
     return m_result;
   }
   expr.template get<scalar_visitable_t>().accept(*this);
+  // Leaves and function ranges may hold partial sets; report them closed.
+  m_result = sign_rules::closed(m_result);
   // Symbol facts belong to the user. Compound facts are unioned with
   // earlier ones, as in lazy inference, and stamped with the epoch that
   // justifies them.
@@ -332,7 +334,9 @@ public:
     if (!expr.is_valid())
       return;
     expr.template get<scalar_visitable_t>().accept(*this);
-    expr.data()->assumptions().replace_derived(m_result, epoch);
+    // Leaves and function ranges may hold partial sets; store them closed.
+    expr.data()->assumptions().replace_derived(sign_rules::closed(m_result),
+                                               epoch);
   }
 
   // Leaf nodes — compute intrinsic assumptions
