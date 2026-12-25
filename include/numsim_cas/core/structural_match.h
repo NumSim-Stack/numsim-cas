@@ -19,19 +19,18 @@ namespace numsim::cas {
 namespace detail {
 
 inline bool is_integer_number(scalar_number const &value) {
-  return std::holds_alternative<std::int64_t>(value.raw());
+  return is_integer(value);
 }
 
 inline bool is_negative_number(scalar_number const &value) {
   return numeric_less(value, scalar_number{std::int64_t{0}});
 }
 
-// floor(|value|) of an exact number.
+// floor(|value|) of an exact number, at most the largest int64.
 inline std::int64_t floor_abs(scalar_number const &value) {
-  if (auto const *i = std::get_if<std::int64_t>(&value.raw()))
-    return *i < 0 ? -*i : *i;
-  auto const &r = std::get<rational_t>(value.raw());
-  return (r.num < 0 ? -r.num : r.num) / r.den;
+  auto const f = exact_floor(value.abs());
+  auto const *i = f ? std::get_if<std::int64_t>(&f->raw()) : nullptr;
+  return i ? *i : std::numeric_limits<std::int64_t>::max();
 }
 
 } // namespace detail
@@ -77,7 +76,7 @@ template <class Traits> struct additive_terms {
   // Every pattern term occurs the same number of times.
   static std::optional<scalar_number>
   multiplicity(std::span<scalar_number const> ratios) {
-    auto const k = ratios.front();
+    auto k = ratios.front();
     if (k == scalar_number{std::int64_t{0}} ||
         !std::ranges::all_of(ratios, [&](auto const &r) { return r == k; }))
       return std::nullopt;

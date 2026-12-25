@@ -53,6 +53,9 @@ std::pair<double, bool> to_double_exact(scalar_number const &value) {
           auto const n = to_double_exact(scalar_number{v.num});
           auto const d = static_cast<double>(v.den);
           return {n.first / d, n.second && (v.den & (v.den - 1)) == 0};
+        } else if constexpr (std::is_same_v<T, big_exact>) {
+          // Past int64: counted as rounded, so a double step refuses.
+          return {v.to_double(), false};
         } else {
           return {v.real(), false};
         }

@@ -154,6 +154,20 @@ private:
               a.insert_derived(nonnegative{});
               a.insert_derived(nonpositive{});
             }
+          } else if constexpr (std::is_same_v<T, big_exact>) {
+            // never zero: zero is the int64 0
+            if (v.is_integer())
+              a.insert_derived(integer{});
+            a.insert_derived(rational{});
+            a.insert_derived(real_tag{});
+            a.insert_derived(nonzero{});
+            if (v.sign() > 0) {
+              a.insert_derived(positive{});
+              a.insert_derived(nonnegative{});
+            } else {
+              a.insert_derived(negative{});
+              a.insert_derived(nonpositive{});
+            }
           }
           // complex: unreachable (ctor rejects complex first); kept so
           // the visit stays total. No predicates would apply anyway.

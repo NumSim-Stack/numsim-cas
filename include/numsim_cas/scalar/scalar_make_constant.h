@@ -32,8 +32,7 @@ tag_invoke(make_constant_fn, std::type_identity<scalar_expression>,
 }
 
 // Integers are held as int64; unsigned values above that range become the
-// nearest double. Negating a scalar_number turns int64 min into the exact
-// double -2^63 instead of overflowing.
+// nearest double (scalar_number itself takes them exactly).
 template <class T>
 requires cas_number<T>
 expression_holder<scalar_expression>

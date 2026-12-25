@@ -26,6 +26,12 @@ pow_integer_exponent(scalar_number const &v) {
   return std::nullopt;
 }
 
+// Whether a numeric exponent is an integer: pow_integer_exponent's values
+// and exact integers past int64.
+inline bool is_integer_exponent_number(scalar_number const &v) {
+  return pow_integer_exponent(v).has_value() || is_integer(v);
+}
+
 // (x^a)^b = x^(a·b) holds for every real x only when a and b are integers:
 // a fractional exponent can change the value ((x²)^(1/2) is |x|) or leave the
 // reals ((x^(1/2))² is undefined for x < 0). A nonnegative base makes the fold
@@ -33,7 +39,7 @@ pow_integer_exponent(scalar_number const &v) {
 template <typename Traits>
 bool numeric_integer_exponent(typename Traits::expr_holder_t const &e) {
   auto v = Traits::try_numeric(e);
-  return v.has_value() && pow_integer_exponent(*v).has_value();
+  return v.has_value() && is_integer_exponent_number(*v);
 }
 
 template <typename Traits>
@@ -46,9 +52,9 @@ bool nonnegative_numeric_base(typename Traits::expr_holder_t const &base) {
 // a·n is an integer while a is not: (x^(1/2))^2 is undefined for x < 0, x not.
 inline bool integer_power_composes(scalar_number const &a,
                                    scalar_number const &n) {
-  if (!pow_integer_exponent(n))
+  if (!is_integer_exponent_number(n))
     return false;
-  return pow_integer_exponent(a) || !pow_integer_exponent(a * n);
+  return is_integer_exponent_number(a) || !is_integer_exponent_number(a * n);
 }
 
 // Whether a base is known nonnegative, so all its powers merge into one.
@@ -133,15 +139,10 @@ class rational_exponent_split {
 public:
   // Nothing for an integer, a double or a complex number.
   static std::optional<rational_exponent_split> of(scalar_number const &q) {
-    auto const *r = std::get_if<rational_t>(&q.raw());
-    if (!r || r->den <= 1)
+    if (!is_exact(q) || is_integer(q))
       return std::nullopt;
-    // Remainder first: neither step can leave the int64 range.
-    auto const rest = r->num % r->den;
-    bool const below = rest < 0;
-    return rational_exponent_split{
-        scalar_number{r->num / r->den - (below ? 1 : 0)},
-        scalar_number{rest + (below ? r->den : 0), r->den}};
+    auto const whole = *exact_floor(q);
+    return rational_exponent_split{whole, q - whole};
   }
 
   [[nodiscard]] scalar_number const &whole() const { return m_whole; }
@@ -182,7 +183,7 @@ template <typename Traits> struct rational_power_fold {
     auto const split = rational_exponent_split::of(exponent);
     if (!split || split->whole() == scalar_number{0})
       return std::nullopt;
-    // A whole part too large for an exact number leaves the power whole.
+    // A whole part too large to hold exactly leaves the power whole.
     auto const factor = pow(base, split->whole());
     if (!factor || !is_exact(*factor))
       return std::nullopt;
@@ -194,7 +195,7 @@ template <typename Traits> struct rational_power_fold {
 };
 
 // How often an exact c > 0, c != 1 divides an exact m > 0: m = c^k * rest
-// with an integer k. Whole-number division only, so nothing can overflow.
+// with an integer k. Exact division of numerators and denominators only.
 class base_multiplicity {
 public:
   // Nothing unless both numbers are exact and positive and c is not 1.
@@ -210,7 +211,7 @@ public:
     if (k == 0)
       while (rest->take(fraction{base->den, base->num}))
         --k;
-    return base_multiplicity{k, scalar_number{rest->num, rest->den}};
+    return base_multiplicity{k, rest->num / rest->den};
   }
 
   [[nodiscard]] std::int64_t exponent() const { return m_exponent; }
@@ -218,25 +219,23 @@ public:
 
 private:
   struct fraction {
-    std::int64_t num;
-    std::int64_t den;
+    scalar_number num;
+    scalar_number den;
 
     static std::optional<fraction> of(scalar_number const &v) {
-      if (!needs<fact_positive>::admit(v))
+      if (!is_exact(v) || !needs<fact_positive>::admit(v))
         return std::nullopt;
-      if (auto const *i = std::get_if<std::int64_t>(&v.raw()))
-        return fraction{*i, 1};
-      if (auto const *r = std::get_if<rational_t>(&v.raw()))
-        return fraction{r->num, r->den};
-      return std::nullopt;
+      return fraction{*exact_numerator(v), *exact_denominator(v)};
     }
 
     // Divides by d if numerator and denominator both divide.
     bool take(fraction const &d) {
-      if (num % d.num != 0 || den % d.den != 0)
+      auto const n = num / d.num;
+      auto const m = den / d.den;
+      if (!is_integer(n) || !is_integer(m))
         return false;
-      num /= d.num;
-      den /= d.den;
+      num = n;
+      den = m;
       return true;
     }
   };
@@ -288,8 +287,7 @@ template <typename Traits> struct rejoined_powers {
 
 private:
   // pow(c, k+r) for a factor pow(c, r) with 0 < r < 1 whose base divides the
-  // coefficient k != 0 times; the coefficient keeps the rest. An exponent
-  // k+r that is no exact number leaves the factor as it is.
+  // coefficient k != 0 times; the coefficient keeps the rest.
   static std::optional<expr_holder_t> joined(expr_holder_t const &f,
                                              scalar_number &coeff) {
     if (!is_same<pow_type>(f))
@@ -306,8 +304,6 @@ private:
     if (!taken || taken->exponent() == 0)
       return std::nullopt;
     auto const exponent = scalar_number{taken->exponent()} + *r;
-    if (!is_exact(exponent))
-      return std::nullopt;
     coeff = taken->rest();
     return make_expression<pow_type>(power.expr_lhs(),
                                      Traits::make_constant(exponent));
@@ -441,14 +437,14 @@ public:
   // (a*b)^n = a^n * b^n only holds for all reals when n is an integer (#345)
   [[nodiscard]] bool integer_outer_exponent() const {
     auto val = Traits::try_numeric(this->m_rhs);
-    return val && pow_integer_exponent(*val).has_value();
+    return val && is_integer_exponent_number(*val);
   }
 
   // pow(mul, -rhs)
   expr_holder_t dispatch(typename Traits::negative_type const &rhs) {
     auto inner_val = Traits::try_numeric(rhs.expr());
     const bool int_exp{integer_outer_exponent() ||
-                       (inner_val && pow_integer_exponent(*inner_val))};
+                       (inner_val && is_integer_exponent_number(*inner_val))};
     auto mul_expr{make_expression<typename Traits::mul_type>(lhs)};
     auto &mul{mul_expr.template get<typename Traits::mul_type>()};
     // pow(x*y*pow(z,base), rhs) --> pow(x*y, rhs) * pow(z,base*rhs)

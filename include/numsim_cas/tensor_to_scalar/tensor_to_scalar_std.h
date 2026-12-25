@@ -141,7 +141,7 @@ template <tensor_to_scalar_expr_holder Expr>
 
 namespace tensor_to_scalar_detail {
 [[nodiscard]] inline expression_holder<tensor_to_scalar_expression>
-t2s_constant(scalar_number v) {
+t2s_constant(scalar_number const &v) {
   return domain_traits<tensor_to_scalar_expression>::from_scalar(
       make_scalar_constant(v));
 }
