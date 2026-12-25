@@ -1,6 +1,7 @@
 #ifndef TENSOR_TO_SCALAR_HYPERBOLIC_SLOPE_H
 #define TENSOR_TO_SCALAR_HYPERBOLIC_SLOPE_H
 
+#include "../../core/hypot1_slope.h"
 #include <numsim_cas/scalar/scalar_std.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_std.h>
@@ -15,11 +16,9 @@ slope(tensor_to_scalar_asinh const &f) {
   return pow(hypot1(f.expr()), -get_scalar_one());
 }
 
-// g/hypot1(g).
 inline expression_holder<tensor_to_scalar_expression>
 slope(tensor_to_scalar_hypot1 const &f) {
-  auto const &g = f.expr();
-  return g * pow(hypot1(g), -get_scalar_one());
+  return hypot1_slope(f.expr());
 }
 
 // 1/sqrt((g - 1)(g + 1)) as two roots: exact near 1, no overflow for large g.
