@@ -234,13 +234,13 @@ private:
         auto &add = node();
         if (!add.symbol_map().contains(term))
           continue;
-        for (auto const &other : add.symbol_map() | std::views::values) {
-          auto const sum = apply_rule<rule, Traits>(term, other);
+        auto const &terms = add.symbol_map();
+        for (auto it = terms.begin(); it != terms.end(); ++it) {
+          auto const sum = apply_rule<rule, Traits>(term, it->second);
           if (!sum)
             continue;
-          auto const partner = other;
+          add.erase_term(it);
           add.erase_term(term);
-          add.erase_term(partner);
           absorb(*sum);
           break;
         }
@@ -266,9 +266,13 @@ template <typename Traits>
 typename Traits::expr_holder_t
 add_terms(typename Traits::expr_holder_t &&lhs,
           typename Traits::expr_holder_t const &rhs) {
-  bool const rhs_first = sum_size<Traits>(rhs) > sum_size<Traits>(lhs);
-  sum_form<Traits> s{rhs_first ? rhs : std::move(lhs)};
-  s.absorb(rhs_first ? lhs : rhs);
+  if (sum_size<Traits>(rhs) > sum_size<Traits>(lhs)) {
+    sum_form<Traits> s{rhs};
+    s.absorb(lhs);
+    return s.rebuild();
+  }
+  sum_form<Traits> s{std::move(lhs)};
+  s.absorb(rhs);
   return s.rebuild();
 }
 
