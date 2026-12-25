@@ -135,7 +135,8 @@ bool has(std::string const &text, char const *part) {
   return text.find(part) != std::string::npos;
 }
 
-// The recipe holds a double leaf, which prints like an integer.
+// The recipe holds a double leaf, which prints like an integer. A 0.0 leaf
+// counts: pow(x,0.0) and cos(0.0) fold to 1.0, which rounds in a sum.
 bool has_double_leaf(failure const &f) {
   auto const r = f.recipe.to_string();
   return has(r, "2.0") || has(r, "0.5") || has(r, "0.0");
@@ -417,6 +418,7 @@ bool number_kind_of_a_double_fold(failure const &f) {
 // Policy of #772: doubles fold in the order they meet, so the two prints
 // of a recipe with a double leaf may differ only by rounding: they agree
 // once every number is read as a double rounded to 12 significant digits.
+// Prints that differ in the number kind alone (6.0 against 6) are no rounding.
 bool rounding_only(failure const &f) {
   static const std::regex number{
       R"(\(?(\d+)/(\d+)\)?|\d+\.\d+(e[+-]?\d+)?|\d+)"};
@@ -442,7 +444,8 @@ bool rounding_only(failure const &f) {
     return out;
   };
   auto const forms = two_forms::of(f);
-  return forms && has_double_leaf(f) && forms->first != forms->second &&
+  return forms && has_double_leaf(f) && !only_number_kind(f) &&
+         forms->first != forms->second &&
          rounded(forms->first) == rounded(forms->second);
 }
 
@@ -483,8 +486,8 @@ struct form_budgets {
 // Measured counts on the fixed seed.
 std::array<form_budgets, 3> form_table() {
   return {{{.domain = sorts::scalar,
-            .grouping = {.rounding = 22,
-                         .kind = 2,
+            .grouping = {.rounding = 12,
+                         .kind = 12,
                          .negated_sum = 0,
                          .kept_zero = 7,
                          .sign_factors = 0},
@@ -518,8 +521,8 @@ std::array<form_budgets, 3> form_table() {
                       .rest = 27}},
            {.domain = sorts::tensor,
             .grouping = {.scaled_power = 0,
-                         .rounding = 1,
-                         .kind = 0,
+                         .rounding = 0,
+                         .kind = 1,
                          .negated_sum = 0,
                          .kept_zero = 0,
                          .sum_and_copy = 0,
