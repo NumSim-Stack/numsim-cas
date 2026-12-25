@@ -1305,4 +1305,15 @@ TEST_F(AssumptionFixture, NonnegativePowerOfNonnegativeBase) {
   EXPECT_FALSE(is_nonnegative(pow(b, x)));
 }
 
+// A whole double exponent has its parity: an even one gives a nonnegative
+// power of any base, an odd one does not.
+TEST_F(AssumptionFixture, WholeDoubleExponentHasItsParity) {
+  using namespace numsim::cas;
+  auto const c = [](double v) { return make_scalar_constant(v); };
+  EXPECT_TRUE(is_nonnegative(pow(x, c(2.0))));
+  EXPECT_TRUE(is_nonnegative(pow(x, c(-2.0))));
+  EXPECT_TRUE(is_nonnegative(pow(x, c(4.0))));
+  EXPECT_FALSE(is_nonnegative(pow(x, c(3.0))));
+}
+
 #endif // SCALARASSUMPTIONTEST_H

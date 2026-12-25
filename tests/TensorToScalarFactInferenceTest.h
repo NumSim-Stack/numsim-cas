@@ -226,7 +226,7 @@ inline fact_corpus annotated_corpus() {
       keep(level1, [&] { return pow(g, h); });
     }
   }
-  // the #548 shape: a power whose base is negative by construction
+  // a power whose base is negative by construction
   auto const I = make_expression<identity_tensor>(3, 2);
   keep(level1,
        [&] { return pow(pow(trace(I) / 10, 10) / -trace(A), trace(A)); });
@@ -410,7 +410,7 @@ TEST(TensorToScalarFactInference, SweepPoolsAreSoundOnEveryBuildPath) {
       sweep_corpus({609, 12000, 12001, 12002, 12003, 12004, 12005}, 4000)));
 }
 
-// #587: facts are derived when asked, whatever the build path.
+// Facts are derived when asked, whatever the build path.
 TEST(TensorToScalarFactInference, QueriesLearnFactsOnEveryBuildPath) {
   using namespace t2s_fact_inference_test;
   auto [A, P, Q] = make_tensor_variable(
@@ -459,7 +459,7 @@ TEST(TensorToScalarFactInference, RepeatedQueriesKeepTheEpochAndTheFacts) {
   EXPECT_TRUE(is_positive(y));
 }
 
-// #548: a base negative by construction no longer meets a written tag.
+// A base negative by construction meets no written tag, so it builds.
 TEST(TensorToScalarFactInference, NegativeBaseByConstructionBuilds) {
   using namespace t2s_fact_inference_test;
   auto [F] = make_tensor_variable(std::tuple{"F", 3, 2});
@@ -468,6 +468,46 @@ TEST(TensorToScalarFactInference, NegativeBaseByConstructionBuilds) {
   ASSERT_NO_THROW(e = pow(pow(trace(I) / 10, 10) / -trace(F), trace(F)));
   auto const facts = positivity::read(e);
   EXPECT_FALSE(facts.contains(positive{}) && facts.contains(negative{}));
+}
+
+// A sum is signed when its terms agree: nonnegative and nonpositive terms add
+// to a nonnegative or nonpositive sum, a negative term makes it strict.
+TEST(TensorToScalarFactInference, SumSignsFollowTheTerms) {
+  using namespace t2s_fact_inference_test;
+  auto [A, P, Ps] = make_tensor_variable(
+      std::tuple{"A", 3, 2}, std::tuple{"P", 3, 2}, std::tuple{"Ps", 3, 2});
+  P.assumption(positive_definite{});
+  Ps.assumption(positive_semidefinite{});
+  auto const nonneg_sum = positivity::read(det(Ps) + norm(A));
+  EXPECT_TRUE(nonneg_sum.contains(nonnegative{}));
+  EXPECT_FALSE(nonneg_sum.contains(positive{}));
+  auto const neg_sum = positivity::read(-det(P) - norm(A));
+  EXPECT_TRUE(neg_sum.contains(negative{}));
+  EXPECT_TRUE(neg_sum.contains(nonzero{}));
+  auto const nonpos_sum = positivity::read(-det(Ps) - norm(A));
+  EXPECT_TRUE(nonpos_sum.contains(nonpositive{}));
+  EXPECT_FALSE(nonpos_sum.contains(negative{}));
+  auto const mixed = positivity::read(det(Ps) - norm(A));
+  EXPECT_FALSE(mixed.contains(nonnegative{}));
+  EXPECT_FALSE(mixed.contains(nonpositive{}));
+  EXPECT_FALSE(mixed.contains(nonzero{}));
+}
+
+// Derived facts never hold both signs; a raw write that adds the opposite
+// sign is caught by the next query in a Debug build.
+TEST(TensorToScalarFactInference, BothSignsThrowOnQueryInDebug) {
+#ifdef NDEBUG
+  GTEST_SKIP() << "the check runs in Debug builds only";
+#else
+  auto [P] = make_tensor_variable(std::tuple{"P", 3, 2});
+  P.assumption(positive_definite{});
+  auto const g = trace(P) * det(P);
+  ASSERT_TRUE(positivity::read(g).contains(positive{}));
+  g.data()->assumptions().insert(negative{});
+  EXPECT_THROW(
+      { [[maybe_unused]] auto const facts = positivity::read(g); },
+      internal_error);
+#endif
 }
 
 } // namespace numsim::cas

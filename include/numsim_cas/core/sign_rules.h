@@ -156,7 +156,8 @@ struct exponent_number {
 };
 
 // The exponent_number of an exponent node, from the domain's numeric reading:
-// an int64 has its parity, a whole rational or finite double is an integer.
+// a whole number is an integer, and its parity is known for an int64, a whole
+// rational and a whole double in the int64 range.
 template <typename Traits>
 exponent_number
 exponent_number_of(typename Traits::expr_holder_t const &exponent) {
@@ -172,8 +173,11 @@ exponent_number_of(typename Traits::expr_holder_t const &exponent) {
           number.even = x % 2 == 0;
         } else if constexpr (std::is_same_v<V, rational_t>) {
           number.integer = x.den == 1;
+          number.even = number.integer && x.num % 2 == 0;
         } else if constexpr (std::is_same_v<V, double>) {
           number.integer = std::isfinite(x) && std::floor(x) == x;
+          number.even = number.integer && x >= -0x1p63 && x < 0x1p63 &&
+                        std::fmod(x, 2.0) == 0.0;
         }
       },
       value->raw());
