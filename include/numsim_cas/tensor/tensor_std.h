@@ -53,8 +53,9 @@ to_string(expression_holder<tensor_expression> const &expr,
 
 namespace tensor_detail::simplifier {
 // pow(B,n) with the sign, scalar and tensor-to-scalar factors of B moved out,
-// pow(s*A,n) = pow(s,n)*pow(A,n) and pow(-A,2) = pow(A,2), for a positive
-// integer constant n; nullopt otherwise or if B has none.
+// pow(s*A,n) = pow(s,n)*pow(A,n) and pow(-A,2) = pow(A,2), for an integer
+// constant n; nullopt otherwise, if B has none or if pow(s,n) is 0 or not
+// finite.
 [[nodiscard]] std::optional<expression_holder<tensor_expression>>
 factor_out_of_power(expression_holder<tensor_expression> const &base,
                     expression_holder<scalar_expression> const &exponent);

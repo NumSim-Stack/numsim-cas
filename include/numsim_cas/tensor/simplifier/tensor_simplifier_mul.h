@@ -196,7 +196,8 @@ leading_factors(tensor_mul const &product, std::size_t count);
 
 // A*B with the signs, scalars and tensor-to-scalar factors of A and B moved
 // out, (s*A)*(B*g) = s*((A*B)*g) and (-A)*B = -(A*B), so a product has one
-// coefficient whatever the bracketing; nullopt if A and B have none.
+// coefficient whatever the bracketing; nullopt if A and B have none or if the
+// joined factor is 0 or not finite.
 [[nodiscard]] std::optional<expression_holder<tensor_expression>>
 factor_out_scalars(expression_holder<tensor_expression> const &lhs,
                    expression_holder<tensor_expression> const &rhs);

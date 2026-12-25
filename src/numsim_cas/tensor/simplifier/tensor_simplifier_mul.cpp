@@ -1,3 +1,4 @@
+#include <numsim_cas/core/holds_nonfinite.h>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/tensor/operators/scalar/tensor_scalar_mul.h>
@@ -7,6 +8,8 @@
 #include <numsim_cas/tensor/tensor_negative.h>
 #include <numsim_cas/tensor/tensor_operators.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
+
+#include <cmath>
 
 namespace numsim::cas {
 namespace tensor_detail {
@@ -215,6 +218,19 @@ struct product_operand {
   expression_holder<tensor_to_scalar_expression> t2s;
   tensor_holder_t bare;
 };
+
+// Whether a folded factor may move out of a product or power: it is not 0 and
+// holds no inf or NaN, also as a double, or moving it changes the value, as
+// 1e-200^2 underflows in pow(1e-200*A,2). An invalid factor is 1.
+template <typename Expr> bool movable_factor(expression_holder<Expr> const &f) {
+  if (!f.is_valid())
+    return true;
+  if (is_same<typename domain_traits<Expr>::zero_type>(f) ||
+      detail::holds_nonfinite(f))
+    return false;
+  auto const v = detail::numbers_value(f);
+  return !v || (*v != 0.0 && std::isfinite(*v));
+}
 } // namespace
 
 std::size_t nested_prefix(tensor_mul const &product) {
@@ -254,13 +270,17 @@ std::optional<tensor_holder_t> factor_out_scalars(tensor_holder_t const &lhs,
   product_operand const r{rhs};
   if (!l.has_factor() && !r.has_factor())
     return std::nullopt;
+  auto const g = product_operand::times(l.t2s, r.t2s);
+  auto const s = product_operand::times(l.scalar, r.scalar);
+  if (!movable_factor(g) || !movable_factor(s))
+    return std::nullopt;
   auto product = l.bare * r.bare;
   // A zero product would drop factors that may be undefined somewhere.
   if (is_same<tensor_zero>(product))
     return std::nullopt;
-  if (auto const g = product_operand::times(l.t2s, r.t2s); g.is_valid())
+  if (g.is_valid())
     product = std::move(product) * g;
-  if (auto const s = product_operand::times(l.scalar, r.scalar); s.is_valid())
+  if (s.is_valid())
     product = s * std::move(product);
   return l.negative != r.negative ? -std::move(product) : product;
 }
@@ -268,22 +288,30 @@ std::optional<tensor_holder_t> factor_out_scalars(tensor_holder_t const &lhs,
 std::optional<tensor_holder_t>
 factor_out_of_power(tensor_holder_t const &base,
                     expression_holder<scalar_expression> const &exponent) {
-  // Positive powers only: a negative one keeps its base whole for the inverse
-  // rules, and -n of the most negative exponent overflows.
+  // An integer constant n of either sign: pow(s*A,-n) = pow(s,-n)*pow(A,-n)
+  // needs s and A invertible, as pow(s*A,-n) does.
   auto const n = try_int_constant(exponent);
-  if (!n || *n < 1)
+  if (!n)
     return std::nullopt;
   product_operand const b{base};
   if (!b.has_factor())
+    return std::nullopt;
+  expression_holder<tensor_to_scalar_expression> g;
+  expression_holder<scalar_expression> s;
+  if (b.t2s.is_valid())
+    g = pow(b.t2s, exponent);
+  if (b.scalar.is_valid())
+    s = pow(b.scalar, exponent);
+  if (!movable_factor(g) || !movable_factor(s))
     return std::nullopt;
   auto power = pow(b.bare, exponent);
   // As in a product, a zero power would drop factors undefined somewhere.
   if (is_same<tensor_zero>(power))
     return std::nullopt;
-  if (b.t2s.is_valid())
-    power = std::move(power) * pow(b.t2s, exponent);
-  if (b.scalar.is_valid())
-    power = pow(b.scalar, exponent) * std::move(power);
+  if (g.is_valid())
+    power = std::move(power) * g;
+  if (s.is_valid())
+    power = s * std::move(power);
   return b.negative && *n % 2 != 0 ? -std::move(power) : power;
 }
 
