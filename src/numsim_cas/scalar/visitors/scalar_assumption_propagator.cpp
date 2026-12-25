@@ -20,6 +20,8 @@ scalar_assumption_propagator::apply(expr_holder_t const &expr) {
     return m_result;
   }
   expr.template get<scalar_visitable_t>().accept(*this);
+  // Leaves and function ranges may hold partial sets; report them closed.
+  m_result = sign_rules::closed(m_result);
   // Symbol facts belong to the user. Compound facts are unioned with
   // earlier ones, as in lazy inference, and stamped with the epoch that
   // justifies them.
@@ -332,7 +334,9 @@ public:
     if (!expr.is_valid())
       return;
     expr.template get<scalar_visitable_t>().accept(*this);
-    expr.data()->assumptions().replace_derived(m_result, epoch);
+    // Leaves and function ranges may hold partial sets; store them closed.
+    expr.data()->assumptions().replace_derived(sign_rules::closed(m_result),
+                                               epoch);
   }
 
   // Leaf nodes — compute intrinsic assumptions
@@ -416,9 +420,9 @@ public:
   void operator()(scalar_ne const &v) override { handle_comparison(v); }
 
   // ─── Min / max (#137) ────────────────────────────────────────────
-  // The result is real iff both operands are real (real numbers are
-  // totally ordered, so min/max is well-defined). Conservatively
-  // assume nothing beyond that.
+  // Facts from sign_rules::maximum/minimum: real when both operands are
+  // real, and also when one operand's sign fixes the result's (max(x,1) is
+  // positive and real).
   void operator()(scalar_max const &v) override {
     auto const &cl = ensure_assumptions(v.expr_lhs());
     auto const &cr = ensure_assumptions(v.expr_rhs());

@@ -22,11 +22,7 @@
 
 namespace numsim::cas::detail {
 
-// pow(f, n) of a function node f, and the product of two function nodes.
-struct fn_pow {
-  static constexpr std::string_view name = "pow";
-  template <typename Traits> using node = typename Traits::pow_type;
-};
+// The product of two function nodes; fn_pow is in function_domains.h.
 struct fn_product {
   static constexpr std::string_view name = "product";
   template <typename Traits> using node = typename Traits::mul_type;
