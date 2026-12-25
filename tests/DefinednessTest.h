@@ -478,6 +478,11 @@ TEST(Definedness, NonFiniteNumbersAreNotDefined) {
     EXPECT_FALSE(st::try_numeric(sign(p + K))) << at;
   }
 
+  // A NaN number compared with another number is not folded either.
+  auto const bare_nan = make_scalar_constant(nan);
+  EXPECT_TRUE(is_same<scalar_ge>(ge(bare_nan, get_scalar_one())));
+  EXPECT_TRUE(is_same<scalar_ge>(ge(get_scalar_one(), bare_nan)));
+
   // Finite numbers still are defined, and the same folds still happen.
   auto const big = make_scalar_constant(1e308);
   EXPECT_TRUE(st::defined(big * x));
