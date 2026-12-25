@@ -41,10 +41,8 @@ bool is_within_unit_interval(expression_holder<scalar_expression> const &e) {
         using V = std::decay_t<decltype(x)>;
         if constexpr (std::is_same_v<V, std::complex<double>>) {
           return std::abs(x.real());
-        } else if constexpr (std::is_same_v<V, rational_t>) {
-          return std::abs(static_cast<double>(x.num) /
-                          static_cast<double>(x.den));
-        } else if constexpr (std::is_same_v<V, big_exact>) {
+        } else if constexpr (std::is_same_v<V, rational_t> ||
+                             std::is_same_v<V, big_exact>) {
           return std::abs(x.to_double());
         } else {
           return std::abs(static_cast<double>(x));
@@ -126,7 +124,7 @@ void scalar_limit_visitor::operator()(scalar_constant const &v) {
         if constexpr (std::is_same_v<V, std::complex<double>>) {
           return x.real();
         } else if constexpr (std::is_same_v<V, rational_t>) {
-          return static_cast<double>(x.num) / static_cast<double>(x.den);
+          return x.to_double();
         } else if constexpr (std::is_same_v<V, big_exact>) {
           return x.sign(); // only the sign is read
         } else {

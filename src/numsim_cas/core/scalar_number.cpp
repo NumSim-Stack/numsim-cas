@@ -78,10 +78,45 @@ scalar_number::variant_t normalize_rational(std::int64_t num,
   return rational_t{num, den};
 }
 
+// The double nearest to n / d (d > 0), ties to even. The quotient is taken
+// to the unit in the last place of the result, the subnormal one included,
+// so it is rounded once.
+double nearest_double(big_int const &n, big_int const &d) {
+  using limits = std::numeric_limits<double>;
+  if (n == 0)
+    return 0.0;
+  big_int const a = boost::multiprecision::abs(n);
+  // 2^e <= a / d < 2^(e+1)
+  auto e = static_cast<std::int64_t>(boost::multiprecision::msb(a)) -
+           static_cast<std::int64_t>(boost::multiprecision::msb(d));
+  if (e >= 0 ? a < (d << static_cast<unsigned>(e))
+             : (a << static_cast<unsigned>(-e)) < d)
+    --e;
+  double const sign = n < 0 ? -1.0 : 1.0;
+  if (e >= limits::max_exponent)
+    return sign * limits::infinity();
+  constexpr std::int64_t min_ulp = limits::min_exponent - limits::digits;
+  if (e < min_ulp - 1) // below half the smallest subnormal
+    return sign * 0.0;
+  auto const ulp = std::max(e - (limits::digits - 1), min_ulp);
+  big_int num = a;
+  big_int den = d;
+  if (ulp >= 0)
+    den <<= static_cast<unsigned>(ulp);
+  else
+    num <<= static_cast<unsigned>(-ulp);
+  big_int q;
+  big_int r;
+  boost::multiprecision::divide_qr(num, den, q, r);
+  r <<= 1;
+  if (r > den || (r == den && boost::multiprecision::bit_test(q, 0)))
+    ++q;
+  // q <= 2^53 converts exactly and ldexp scales exactly (or to +-inf).
+  return sign * std::ldexp(q.convert_to<double>(), static_cast<int>(ulp));
+}
+
 template <class T> double to_double(T const &v) {
-  if constexpr (is_rat_v<T>)
-    return static_cast<double>(v.num) / static_cast<double>(v.den);
-  else if constexpr (is_big_v<T>)
+  if constexpr (is_rat_v<T> || is_big_v<T>)
     return v.to_double();
   else
     return static_cast<double>(v);
@@ -368,14 +403,17 @@ std::partial_ordering compare(scalar_number::variant_t const &a,
 
 // ─── Big exact numbers ───────────────────────────────────────────
 
+double rational_t::to_double() const {
+  // Both operands exact as doubles: the division rounds once.
+  constexpr std::int64_t exact = std::int64_t{1} << 53;
+  if (num >= -exact && num <= exact && den <= exact)
+    return static_cast<double>(num) / static_cast<double>(den);
+  return nearest_double(big_int(num), big_int(den));
+}
+
 double big_exact::to_double() const {
-  std::int64_t e = 0;
-  double const m = frexp(e);
-  if (e > std::numeric_limits<double>::max_exponent)
-    return std::copysign(std::numeric_limits<double>::infinity(), m);
-  if (e < std::numeric_limits<double>::min_exponent - 60)
-    return std::copysign(0.0, m);
-  return value().value.convert_to<double>();
+  return nearest_double(boost::multiprecision::numerator(value().value),
+                        boost::multiprecision::denominator(value().value));
 }
 
 double big_exact::frexp(std::int64_t &exponent) const {
@@ -391,7 +429,10 @@ double big_exact::frexp(std::int64_t &exponent) const {
       shift >= 0 ? big_q(n, big_int(d << static_cast<unsigned>(shift)))
                  : big_q(big_int(n << static_cast<unsigned>(-shift)), d);
   int k = 0;
-  double const m = std::frexp(scaled.convert_to<double>(), &k);
+  double const m =
+      std::frexp(nearest_double(boost::multiprecision::numerator(scaled),
+                                boost::multiprecision::denominator(scaled)),
+                 &k);
   exponent = shift + k;
   return m;
 }
@@ -560,7 +601,7 @@ bool numeric_less(scalar_number const &a, scalar_number const &b) {
 
 // ─── Misc ────────────────────────────────────────────────────────
 
-scalar_number scalar_number::abs() const noexcept {
+scalar_number scalar_number::abs() const {
   if (auto const *c = std::get_if<std::complex<double>>(&v_))
     return scalar_number(std::abs(*c));
   if (auto const *d = std::get_if<double>(&v_))
@@ -666,17 +707,47 @@ template <class T> double real_part(T const &v) {
   else
     return to_double(v);
 }
+
+// An integer exponent past int64 folds the real bases whose powers stay
+// bounded: 1, -1 and, for a positive exponent, 0. A double base gives a double.
+std::optional<scalar_number> unit_base_power(scalar_number const &base,
+                                             big_exact const &n) {
+  if (std::holds_alternative<std::complex<double>>(base.raw()))
+    return std::nullopt;
+  bool const double_base = std::holds_alternative<double>(base.raw());
+  auto const result = [&](std::int64_t v) {
+    return double_base ? scalar_number(static_cast<double>(v))
+                       : scalar_number(v);
+  };
+  if (base == scalar_number{0}) {
+    if (n.sign() < 0)
+      return std::nullopt; // division by zero
+    return result(0);
+  }
+  if (base == scalar_number{1})
+    return result(1);
+  if (base == scalar_number{-1}) {
+    bool const odd = boost::multiprecision::bit_test(
+        boost::multiprecision::numerator(to_big(n)), 0);
+    return result(odd ? -1 : 1);
+  }
+  return std::nullopt;
+}
 } // namespace
 
 std::optional<scalar_number> pow(scalar_number const &base,
                                  scalar_number const &exp) {
   std::optional<std::int64_t> int_exp;
   bool double_exp = false;
+  big_exact const *big_exp = nullptr;
   std::visit(
       [&](auto const &v) {
         using T = std::decay_t<decltype(v)>;
         if constexpr (is_i64_v<T>) {
           int_exp = v;
+        } else if constexpr (is_big_v<T>) {
+          if (v.is_integer())
+            big_exp = &v;
         } else if constexpr (is_dbl_v<T>) {
           // A whole value strictly inside the int64 range folds like an
           // integer exponent; the result is then a double.
@@ -686,10 +757,12 @@ std::optional<scalar_number> pow(scalar_number const &base,
             double_exp = true;
           }
         }
-        // a rational, a big exponent and a complex one are not folded
+        // a rational, a big rational and a complex exponent are not folded
       },
       exp.raw());
 
+  if (big_exp)
+    return unit_base_power(base, *big_exp);
   if (!int_exp)
     return std::nullopt;
 

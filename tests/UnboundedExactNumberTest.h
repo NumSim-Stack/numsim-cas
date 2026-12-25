@@ -11,6 +11,7 @@
 #include <sstream>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -30,6 +31,22 @@ hash_t number_hash(scalar_number const &n) {
   hash_t h = 0;
   hash_combine(h, n);
   return h;
+}
+
+// The double an exact number converts to.
+double nearest(scalar_number const &n) {
+  return std::visit(
+      [](auto const &x) -> double {
+        using T = std::decay_t<decltype(x)>;
+        if constexpr (std::is_same_v<T, rational_t> ||
+                      std::is_same_v<T, big_exact>)
+          return x.to_double();
+        else if constexpr (std::is_same_v<T, std::complex<double>>)
+          return x.real();
+        else
+          return static_cast<double>(x);
+      },
+      n.raw());
 }
 
 } // namespace
@@ -208,6 +225,74 @@ TEST(UnboundedExactNumber, ExactPowersHaveOneForm) {
   EXPECT_EQ(c(10) * pow(c(10), c(40)), pow(c(10), c(41)));
   // past the size bound an exact power stays a power
   EXPECT_TRUE(is_same<scalar_pow>(pow(c(3), c(100000))));
+}
+
+// One rounding to the nearest double, ties to even, for every exact kind;
+// the subnormal range and the overflow edge included.
+TEST(UnboundedExactNumber, ConversionToDoubleRoundsOnce) {
+  auto const one = scalar_number{1};
+  auto const tiny = (two_to(112) + two_to(60) + one) / two_to(1135);
+  EXPECT_EQ(nearest(tiny), 0x0.8000000000001p-1022);
+  EXPECT_EQ(nearest(-tiny), -0x0.8000000000001p-1022);
+  auto const r = scalar_number{2356064425258417221, 3306906422018949273};
+  ASSERT_TRUE(std::holds_alternative<rational_t>(r.raw()));
+  EXPECT_EQ(nearest(r), 0x1.6cc8952dcb750p-1);
+
+  auto const min_sub = one / two_to(1074);
+  EXPECT_EQ(nearest(min_sub), 0x0.0000000000001p-1022);
+  EXPECT_EQ(nearest(min_sub / scalar_number{2}), 0.0); // tie to even
+  EXPECT_TRUE(std::signbit(nearest(-min_sub / scalar_number{2})));
+  EXPECT_EQ(nearest(min_sub / scalar_number{2} + one / two_to(1200)),
+            0x0.0000000000001p-1022);
+  EXPECT_EQ(nearest(scalar_number{3} / two_to(1076)), 0x0.0000000000001p-1022);
+  EXPECT_EQ(nearest(one / two_to(1022) - one / two_to(1076)), 0x1p-1022);
+  EXPECT_EQ(nearest(one / two_to(1022) - one / two_to(1075)), 0x1p-1022);
+
+  auto const max = (two_to(53) - one) * two_to(971);
+  auto const half_ulp = two_to(970);
+  EXPECT_EQ(nearest(max), DBL_MAX);
+  EXPECT_EQ(nearest(max + half_ulp - one), DBL_MAX);
+  EXPECT_EQ(nearest(max + half_ulp), std::numeric_limits<double>::infinity());
+  EXPECT_EQ(nearest(-(max + half_ulp)),
+            -std::numeric_limits<double>::infinity());
+
+  scalar_evaluator<double> ev;
+  EXPECT_EQ(ev.apply(make_scalar_constant(tiny)), 0x0.8000000000001p-1022);
+  EXPECT_EQ(ev.apply(make_scalar_constant(r)), 0x1.6cc8952dcb750p-1);
+}
+
+// The powers of 0, 1 and -1 stay bounded, so they fold for an integer
+// exponent of any size; 0 to a negative power is undefined.
+TEST(UnboundedExactNumber, UnitBasesFoldPastInt64Exponents) {
+  auto c = [](auto v) { return make_scalar_constant(v); };
+  auto const big = two_to(64);
+  auto const odd = big + scalar_number{1};
+  EXPECT_EQ(pow(c(-1), c(odd)), c(-1));
+  EXPECT_EQ(pow(c(-1), c(big)), c(1));
+  EXPECT_EQ(pow(c(-1), c(-odd)), c(-1));
+  EXPECT_EQ(pow(c(1), c(big)), c(1));
+  EXPECT_EQ(pow(c(1), c(-big)), c(1));
+  EXPECT_EQ(pow(c(0), c(big)), c(0));
+  EXPECT_FALSE(pow(scalar_number{0}, -big).has_value());
+  EXPECT_FALSE(pow(scalar_number{0}, -odd).has_value());
+  auto const neg_one = pow(scalar_number{-1.0}, odd);
+  ASSERT_TRUE(neg_one.has_value());
+  EXPECT_TRUE(std::holds_alternative<double>(neg_one->raw()));
+  EXPECT_EQ(*neg_one, scalar_number{-1.0});
+  // other bases and a non-integer exponent stay powers
+  EXPECT_FALSE(pow(scalar_number{2}, big).has_value());
+  EXPECT_FALSE(pow(scalar_number{-1}, big / scalar_number{3}).has_value());
+}
+
+// A moved-from big value still holds its number.
+TEST(UnboundedExactNumber, MovedFromBigValueIsReadable) {
+  auto const value = two_to(100) / scalar_number{3};
+  auto from = value;
+  auto const to = std::move(from);
+  EXPECT_EQ(to, value);
+  EXPECT_EQ(from, value); // NOLINT(bugprone-use-after-move)
+  EXPECT_EQ(number_hash(from), number_hash(value));
+  EXPECT_EQ(from.abs(), value);
 }
 
 // Scalar numbers are the coefficients of tensor-to-scalar and tensor terms.

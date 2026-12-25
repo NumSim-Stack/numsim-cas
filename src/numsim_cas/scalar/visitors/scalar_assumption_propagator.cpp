@@ -70,7 +70,7 @@ void scalar_assumption_propagator::operator()(scalar_constant const &v) {
         if constexpr (std::is_same_v<V, std::complex<double>>) {
           return x.real();
         } else if constexpr (std::is_same_v<V, rational_t>) {
-          return static_cast<double>(x.num) / static_cast<double>(x.den);
+          return x.to_double();
         } else if constexpr (std::is_same_v<V, big_exact>) {
           return x.sign(); // only the sign is read
         } else {
@@ -580,7 +580,7 @@ public:
           if constexpr (std::is_same_v<V, std::complex<double>>)
             return x.real();
           else if constexpr (std::is_same_v<V, rational_t>)
-            return static_cast<double>(x.num) / static_cast<double>(x.den);
+            return x.to_double();
           else if constexpr (std::is_same_v<V, big_exact>)
             return x.sign(); // only the sign is read
           else

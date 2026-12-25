@@ -8,8 +8,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <iostream>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace numsim::cas {
@@ -47,6 +49,28 @@ inline void expect_every_order(std::vector<holder> items,
     expect_one_form(l, expected);
     expect_one_form(r, expected);
   } while (std::ranges::next_permutation(idx).found);
+}
+
+// Whether every order and both bracketings give expected, without failing.
+inline bool one_form_in_every_order(std::vector<holder> items,
+                                    holder const &expected) {
+  auto const same = [&](holder const &e) {
+    return e == expected && e.get().hash_value() == expected.get().hash_value();
+  };
+  std::vector<std::size_t> idx(items.size());
+  for (std::size_t i = 0; i < idx.size(); ++i)
+    idx[i] = i;
+  do {
+    auto l = items[idx.front()];
+    for (std::size_t i = 1; i < idx.size(); ++i)
+      l = l * items[idx[i]];
+    auto r = items[idx.back()];
+    for (std::size_t i = idx.size() - 1; i-- > 0;)
+      r = items[idx[i]] * r;
+    if (!same(l) || !same(r))
+      return false;
+  } while (std::ranges::next_permutation(idx).found);
+  return true;
 }
 
 inline double value_of(holder const &e) {
@@ -404,6 +428,32 @@ TEST(NumericRationalPower, PowerPastTheExactRangeHasOneForm) {
   expect_every_order({pow(num(2), num(70000)), pow(num(2), num(70001))}, q);
   expect_every_order({x, pow(num(2), num(70000)), pow(num(2), num(70001))},
                      q * x);
+
+  // Known gap (#772), a ratchet that may only go down: two numbers multiply
+  // even past the size bound, so a power split into halves that each fold
+  // is a number while the whole power stays a power.
+  auto const half = pow(num(2), num(35000));
+  auto const whole = pow(num(2), num(70000));
+  ASSERT_TRUE(is_same<scalar_pow>(whole));
+  std::vector<std::pair<std::string, bool>> const split{
+      {"pow(2,35000)*pow(2,35000)",
+       one_form_in_every_order({half, half}, whole)},
+      {"pow(pow(2,35000),2)", pow(half, num(2)) == whole},
+      {"pow(2,1/2)*pow(2,35000)*pow(2,35000)",
+       one_form_in_every_order({root, half, half}, p)},
+      {"x*pow(2,35000)*pow(2,35000)",
+       one_form_in_every_order({x, half, half}, x * whole)}};
+  int differ = 0;
+  for (auto const &[spelling, one_form] : split)
+    if (!one_form) {
+      ++differ;
+      std::cout << "[ known gap ] " << spelling << " differs from the power\n";
+    }
+  constexpr int budget = 4;
+  EXPECT_LE(differ, budget);
+  if (differ < budget)
+    std::cout << "[ known gap ] " << differ << " of " << split.size()
+              << " split spellings differ, budget " << budget << "\n";
 }
 
 TEST(NumericRationalPower, ValueIsUnchanged) {

@@ -19,6 +19,9 @@ namespace numsim::cas {
 struct rational_t {
   std::int64_t num;
   std::int64_t den;
+
+  /// The nearest double, rounded once (ties to even).
+  [[nodiscard]] double to_double() const;
 };
 
 inline void hash_combine(hash_t &seed, rational_t const &value) {
@@ -37,11 +40,17 @@ class big_exact {
 public:
   explicit big_exact(std::shared_ptr<detail::big_rational const> value) noexcept
       : m_value(std::move(value)) {}
+  // No move: a move copies the pointer, so a moved-from value keeps its
+  // number and stays readable.
+  big_exact(big_exact const &) = default;
+  big_exact &operator=(big_exact const &) = default;
+  ~big_exact() = default;
 
   [[nodiscard]] detail::big_rational const &value() const noexcept {
     return *m_value;
   }
-  /// The nearest double; +-inf past the double range.
+  /// The nearest double, rounded once (ties to even, subnormals included);
+  /// +-inf past the double range.
   [[nodiscard]] double to_double() const;
   /// m with |m| in [0.5, 1) and exponent e such that the value is m * 2^e.
   [[nodiscard]] double frexp(std::int64_t &exponent) const;
@@ -136,7 +145,8 @@ public:
   /// would be a deliberate API change.
   friend bool numeric_less(scalar_number const &a, scalar_number const &b);
 
-  [[nodiscard]] scalar_number abs() const noexcept;
+  /// Allocates for a big exact value.
+  [[nodiscard]] scalar_number abs() const;
 
   /// Exact pow for integer exponents. Returns nullopt for non-integer
   /// exponents.
