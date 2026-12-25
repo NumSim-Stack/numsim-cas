@@ -35,7 +35,8 @@
   APPLY(NEXT, tensor_scalar_mul, 17)                                           \
   APPLY(NEXT, tensor_to_scalar_with_tensor_mul, 18)                            \
   APPLY(NEXT, tensor_if_then_else_scalar, 19)                                  \
-  APPLY(NEXT, tensor_if_then_else_t2s, 20)
+  APPLY(NEXT, tensor_if_then_else_t2s, 20)                                     \
+  APPLY(NEXT, tensor_spectral_guard, 21)
 
 #define NUMSIM_CAS_TENSOR_NODE_LIST(FIRST, NEXT)                               \
   NUMSIM_CAS_TENSOR_NODES(NUMSIM_CAS_NODE_TYPE, FIRST, NEXT)

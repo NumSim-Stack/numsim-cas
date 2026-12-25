@@ -384,6 +384,16 @@ The divided differences `[f; λ_i, ...]` of their spectral tangent ask the
 policy the same way: `on_domain_error` where a point is negative, else
 `on_pole` where a point is a zero eigenvalue of `log`. `sqrt` has no pole at 0:
 `[sqrt; 0, 0]` is `inf` under every policy.
+The derivatives of `log(A)` and `sqrt(A)` (and `isotropic_tangent`) are
+wrapped in a `tensor_spectral_guard(T, A, kind)`, which asks the policy once
+for the derivative as a whole: where an eigenvalue of `A` is negative every
+entry is `on_domain_error`, else where one is a zero eigenvalue of `log` every
+entry is `on_pole`, given NaN, so NaN by default; elsewhere the value is `T`.
+No entry keeps a finite value from the other eigenvalues. Its derivative is the
+guarded derivative of `T`, so higher derivatives are guarded too. The guard
+prints as `T` and has no other spelling: only differentiation and
+`spectral_guard(T, A, kind)` build it, and `exp(A)` gets none. It is not in
+the definedness table, as `log(A)` and `sqrt(A)` are not.
 
 ### Differentiator (`tensor/visitors/tensor_differentiation.h`)
 

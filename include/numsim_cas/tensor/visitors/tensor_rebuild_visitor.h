@@ -8,6 +8,7 @@
 #include <numsim_cas/tensor/projector_algebra.h>
 #include <numsim_cas/tensor/tensor_definitions.h>
 #include <numsim_cas/tensor/tensor_functions.h>
+#include <numsim_cas/tensor/tensor_isotropic_functions.h>
 #include <numsim_cas/tensor/tensor_operators.h>
 #include <ranges>
 
@@ -111,6 +112,11 @@ public:
   void operator()(tensor_isotropic_function const &v) override {
     m_result =
         make_expression<tensor_isotropic_function>(apply(v.expr()), v.kind());
+  }
+
+  void operator()(tensor_spectral_guard const &v) override {
+    m_result =
+        spectral_guard(apply(v.expr_lhs()), apply(v.expr_rhs()), v.kind());
   }
 
   void operator()(permute_indices_wrapper const &v) override {

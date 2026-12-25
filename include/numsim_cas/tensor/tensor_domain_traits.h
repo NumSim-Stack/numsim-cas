@@ -43,7 +43,7 @@ template <> struct domain_traits<tensor_expression> {
   // Whether an expression has a value at every point of its symbols.
   static bool defined(expr_holder_t const &e);
   // Besides sums and powers: the nodes defined_everywhere follows. Spectral,
-  // isotropic and piecewise nodes are not.
+  // isotropic, spectral-guard and piecewise nodes are not.
   using defined_nodes =
       type_list<detail::defined_leaf<tensor>, detail::defined_leaf<tensor_zero>,
                 detail::defined_leaf<tensor_projector>,
