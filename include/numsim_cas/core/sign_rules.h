@@ -2,6 +2,9 @@
 #define NUMSIM_CAS_CORE_SIGN_RULES_H
 
 #include <numsim_cas/core/assumptions.h>
+#include <numsim_cas/core/scalar_number.h>
+
+#include <cmath>
 
 // The sign facts of a sum, a product, a power, a negation, min, max and a
 // choice between two values, from the facts of the operands. The rules are
@@ -151,6 +154,31 @@ struct exponent_number {
   bool integer{false};
   bool even{false};
 };
+
+// The exponent_number of an exponent node, from the domain's numeric reading:
+// an int64 has its parity, a whole rational or finite double is an integer.
+template <typename Traits>
+exponent_number
+exponent_number_of(typename Traits::expr_holder_t const &exponent) {
+  exponent_number number;
+  auto const value = Traits::try_numeric(exponent);
+  if (!value)
+    return number;
+  std::visit(
+      [&number](auto const &x) {
+        using V = std::decay_t<decltype(x)>;
+        if constexpr (std::is_same_v<V, std::int64_t>) {
+          number.integer = true;
+          number.even = x % 2 == 0;
+        } else if constexpr (std::is_same_v<V, rational_t>) {
+          number.integer = x.den == 1;
+        } else if constexpr (std::is_same_v<V, double>) {
+          number.integer = std::isfinite(x) && std::floor(x) == x;
+        }
+      },
+      value->raw());
+  return number;
+}
 
 // base^exponent: base^even ≥ 0, positive^real > 0, nonnegative^nonnegative
 // ≥ 0 (0^0 = 1; a negative or non-real exponent gets no sign). A negative
