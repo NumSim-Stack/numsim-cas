@@ -61,20 +61,41 @@ template <typename Traits> struct normal_form_traits {
   // coeff * core, the only builder of a scaled term: the sign is outside,
   // and a magnitude of 1 is no coefficient.
   static holder_t scale(coeff_t const &coeff, holder_t const &core) {
-    using mul_type = typename Traits::mul_type;
     bool const negative = numeric_less(coeff, scalar_number{0});
     auto const magnitude = negative ? -coeff : coeff;
-    auto body = core;
-    if (magnitude != scalar_number{1}) {
-      if (is_same<mul_type>(core)) {
-        body = make_expression<mul_type>(core.template get<mul_type>());
-      } else {
-        body = make_expression<mul_type>();
-        body.template get<mul_type>().push_back(core);
-      }
-      body.template get<mul_type>().set_coeff(Traits::make_constant(magnitude));
-    }
+    auto body = magnitude == scalar_number{1}
+                    ? core
+                    : with_coefficient(Traits::make_constant(magnitude), core);
     return negative ? -body : body;
+  }
+
+  // (a + b) * core for two coefficients whose sum does not fold: the sum is
+  // kept as written and is the coefficient, the sign of two negative ones
+  // outside.
+  static holder_t scale_kept(coeff_t const &a, coeff_t const &b,
+                             holder_t const &core) {
+    scalar_number const zero{0};
+    bool const negative = numeric_less(a, zero) && numeric_less(b, zero);
+    auto const number = [negative](coeff_t const &c) {
+      return Traits::make_constant(negative ? -c : c);
+    };
+    auto body = with_coefficient(
+        detail::add_numbers<Traits>(number(a), number(b)), core);
+    return negative ? -body : body;
+  }
+
+  // The product core with coeff as its coefficient.
+  static holder_t with_coefficient(holder_t coeff, holder_t const &core) {
+    using mul_type = typename Traits::mul_type;
+    holder_t body;
+    if (is_same<mul_type>(core)) {
+      body = make_expression<mul_type>(core.template get<mul_type>());
+    } else {
+      body = make_expression<mul_type>();
+      body.template get<mul_type>().push_back(core);
+    }
+    body.template get<mul_type>().set_coeff(std::move(coeff));
+    return body;
   }
 
   // Whether a slot that cancelled stays as 0*core, because dropping the core
@@ -199,7 +220,8 @@ private:
 
   // The like terms a and b as one term, an invalid holder if they cancel,
   // nothing if they do not join: a term that holds a number that is not
-  // finite keeps its own slot.
+  // finite keeps its own slot. Coefficients whose sum overflows join into
+  // one term with that sum kept as its coefficient.
   static std::optional<expr_holder_t> join(expr_holder_t const &a,
                                            expr_holder_t const &b) {
     if (holds_nonfinite(a) || holds_nonfinite(b))
@@ -210,7 +232,7 @@ private:
       return std::nullopt;
     auto const c = form::join(x.coeff, y.coeff);
     if (!c)
-      return std::nullopt;
+      return form::scale_kept(x.coeff, y.coeff, x.core);
     if (form::is_zero(*c) && !form::keeps_cancelled(x.core))
       return expr_holder_t{};
     return form::scale(*c, x.core);
@@ -234,8 +256,10 @@ private:
         auto &add = node();
         if (!add.symbol_map().contains(term))
           continue;
-        auto const &terms = add.symbol_map();
-        for (auto it = terms.begin(); it != terms.end(); ++it) {
+        for (auto const &partner : rule::partners(term)) {
+          auto const it = add.symbol_map().find(partner);
+          if (it == add.symbol_map().end())
+            continue;
           auto const sum = apply_rule<rule, Traits>(term, it->second);
           if (!sum)
             continue;

@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <numsim_cas/numsim_cas.h>
 
+#include <utility>
 #include <vector>
 
 namespace numsim::cas {
@@ -88,6 +89,50 @@ TEST(SumForm, SumIsRebuiltFromItsTerms) {
     EXPECT_EQ(sum - sum, get_scalar_zero());
     EXPECT_EQ(sum + (-sum), get_scalar_zero());
   }
+}
+
+// Like terms whose coefficients overflow when added are still one term: the
+// sum of the two is kept as written and is its coefficient.
+TEST(SumForm, LikeTermsJoinWhenTheirCoefficientsOverflow) {
+  auto [x, y, z] = make_scalar_variable("so_x", "so_y", "so_z");
+  auto const a = make_scalar_constant(1e308);
+  auto const b = make_scalar_constant(1.5e308);
+  auto const scaled = [](expression_holder<scalar_expression> coeff,
+                         expression_holder<scalar_expression> const &core) {
+    auto term = make_expression<scalar_mul>();
+    term.get<scalar_mul>().push_back(core);
+    term.get<scalar_mul>().set_coeff(std::move(coeff));
+    return term;
+  };
+  auto const joined = scaled(a + b, x);
+  EXPECT_EQ(to_string(joined), "(1e+308+1.5e+308)*so_x");
+  EXPECT_EQ(a * x + b * x, joined);
+  EXPECT_EQ(b * x + a * x, joined);
+  EXPECT_EQ(x * a + x * b, joined);
+  EXPECT_EQ(a * x - (-(b * x)), joined);
+  EXPECT_EQ(a * x - (-b) * x, joined);
+  EXPECT_EQ(-(a * x) - b * x, -joined);
+  EXPECT_EQ(-(b * x) - a * x, -joined);
+  EXPECT_EQ(to_string(-(a * x) - b * x), "-(1e+308+1.5e+308)*so_x");
+
+  auto const twice = scaled(a + a, x);
+  EXPECT_EQ(to_string(twice), "(1e+308+1e+308)*so_x");
+  EXPECT_EQ(a * x + a * x, twice);
+  EXPECT_EQ(-(a * x) - a * x, -twice);
+
+  // in a longer sum, and for a product as the like term
+  for (auto const &sum : {(a * x + y) + (b * x + z), (b * x + z) + (a * x + y),
+                          y + a * x + z + b * x, (y + a * x) - (-z - b * x)}) {
+    ASSERT_TRUE(is_same<scalar_add>(sum)) << to_string(sum);
+    EXPECT_EQ(sum.get<scalar_add>().size(), 3u) << to_string(sum);
+    EXPECT_EQ(sum, joined + y + z) << to_string(sum);
+  }
+  EXPECT_EQ((a * x + y) + a * x, twice + y);
+  EXPECT_EQ(to_string(a * x * y + b * x * y), "(1e+308+1.5e+308)*so_x*so_y");
+  EXPECT_EQ(a * x * y + y * x * b, b * y * x + x * y * a);
+
+  // coefficients of opposite signs fold
+  EXPECT_EQ(a * x - b * x, make_scalar_constant(-5e307) * x);
 }
 
 } // namespace numsim::cas

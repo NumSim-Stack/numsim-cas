@@ -7,6 +7,7 @@
 #include <numsim_cas/core/simplifier/simplifier_pow.h>
 #include <numsim_cas/functions.h>
 
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -493,6 +494,28 @@ struct pythagorean_sum {
       if (auto const *c = as<function_node<Traits, fn_cos>>(p->expr_lhs()))
         return part{c->expr(), false, is_exact(*n), negated};
       return std::nullopt;
+    }
+
+    // The terms t is a pair with: the other function of its argument under
+    // the sign of t, squared by a 2 of either kind. A sum finds them by key.
+    static std::array<holder, 2> partners(holder const &t) {
+      auto const x = classify(t);
+      if (!x)
+        return {};
+      auto const other =
+          x->is_sin
+              ? make_expression<function_node<Traits, fn_cos>>(x->argument)
+              : make_expression<function_node<Traits, fn_sin>>(x->argument);
+      std::array<holder, 2> terms{Traits::make_constant(scalar_number{2}),
+                                  Traits::make_constant(scalar_number{2.0})};
+      for (auto &term : terms) {
+        term =
+            make_expression<typename Traits::pow_type>(other, std::move(term));
+        if (x->negated)
+          term =
+              make_expression<typename Traits::negative_type>(std::move(term));
+      }
+      return terms;
     }
 
     static std::optional<rule_match<holder>> match(holder const &a,

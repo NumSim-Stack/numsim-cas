@@ -3,10 +3,13 @@
 // Doubling n doubles the work of a linear algorithm and quadruples that of a
 // quadratic one; each test allows a factor of 2.6. Not built against a
 // Windows DLL, whose allocations do not reach the replaced operator new.
+// A search that allocates nothing is measured in time, over a wider step.
 #include <gtest/gtest.h>
 #include <numsim_cas/numsim_cas.h>
 
+#include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <new>
 #include <string>
@@ -72,6 +75,8 @@ namespace numsim::cas {
 namespace {
 using holder = expression_holder<scalar_expression>;
 constexpr double linear_growth{2.6};
+// Four times the terms: 4 for a linear algorithm, 16 for a quadratic one.
+constexpr double quadrupled_linear_time{8.0};
 
 std::vector<holder> symbols(std::size_t n) {
   std::vector<holder> v;
@@ -93,6 +98,32 @@ template <typename Run> double growth(std::size_t n, Run run) {
   auto const a = allocations([&] { run(small); });
   auto const b = allocations([&] { run(large); });
   return static_cast<double>(b) / static_cast<double>(a);
+}
+
+// The shortest of five timed runs of prepare(symbols) for n symbols over
+// that for n / 4, each on fresh symbols; prepare builds the operands, which
+// are not timed.
+template <typename Prepare> double time_growth(std::size_t n, Prepare prepare) {
+  auto const shortest = [&prepare](std::size_t size) {
+    auto const run = prepare(symbols(size));
+    auto best = std::chrono::steady_clock::duration::max();
+    for (int i = 0; i < 5; ++i) {
+      auto const start = std::chrono::steady_clock::now();
+      run();
+      best = std::min(best, std::chrono::steady_clock::now() - start);
+    }
+    return std::chrono::duration<double>(best).count();
+  };
+  auto const small = shortest(n / 4);
+  return shortest(n) / small;
+}
+
+// sin(v)^2 of each symbol: a term the Pythagorean rule of a sum looks at.
+std::vector<holder> squared_sines(std::vector<holder> const &v) {
+  std::vector<holder> terms;
+  for (auto const &x : v)
+    terms.push_back(pow(sin(x), 2));
+  return terms;
 }
 } // namespace
 
@@ -126,6 +157,36 @@ TEST(Complexity, SumAppendOfAlternatingSignsIsLinear) {
     ASSERT_EQ(s.get<scalar_add>().size(), v.size());
   });
   EXPECT_LT(ratio, linear_growth);
+}
+
+// A sum finds the cos(v)^2 of a sin(v)^2 by its key. A search term by term
+// allocates nothing, so these two measure time: four times the terms take
+// about four times as long, and sixteen times with a search per term.
+TEST(Complexity, SumAppendOfRuleTermsIsLinear) {
+  auto const ratio = time_growth(4000, [](std::vector<holder> const &v) {
+    auto const terms = squared_sines(v);
+    return [terms] {
+      auto s = terms[0];
+      for (std::size_t i = 1; i < terms.size(); ++i)
+        s += terms[i];
+      ASSERT_EQ(s.get<scalar_add>().size(), terms.size());
+    };
+  });
+  EXPECT_LT(ratio, quadrupled_linear_time);
+}
+
+TEST(Complexity, SumMergeOfRuleTermsIsLinear) {
+  auto const ratio = time_growth(4000, [](std::vector<holder> const &v) {
+    auto const terms = squared_sines(v);
+    holder a, b;
+    for (std::size_t i = 0; i < terms.size(); ++i)
+      (i % 2 ? a : b) += terms[i];
+    return [a, b, n = terms.size()] {
+      auto const sum = a + b;
+      ASSERT_EQ(sum.get<scalar_add>().size(), n);
+    };
+  });
+  EXPECT_LT(ratio, quadrupled_linear_time);
 }
 
 TEST(Complexity, ProductAppendIsLinear) {
