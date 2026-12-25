@@ -3,6 +3,7 @@
 
 #include <numsim_cas/core/unary_op.h>
 #include <numsim_cas/tensor/tensor_expression.h>
+#include <numsim_cas/tensor/tensor_shape_validation.h>
 #include <vector>
 
 namespace numsim::cas {
@@ -32,7 +33,10 @@ public:
   template <typename Expr, typename Indices>
   permute_indices_wrapper(Expr &&expr, Indices &&indices)
       : base(std::forward<Expr>(expr), expr.get().dim(), expr.get().rank()),
-        m_indices(std::forward<Indices>(indices)) {}
+        m_indices(std::forward<Indices>(indices)) {
+    detail::validate_permutation("permute_indices", base::expr().get(),
+                                 m_indices);
+  }
 
   /**
    * @brief Move constructor.
@@ -50,29 +54,8 @@ public:
     return m_indices;
   }
 
-  // #342 — the permutation is part of the node's identity: two different
-  // permutations of the same tensor must not hash or compare equal.
-  void update_hash_value() const override {
-    base::m_hash_value = 0;
-    hash_combine(base::m_hash_value, base::get_id());
-    hash_combine(base::m_hash_value, this->expr().get().hash_value());
-    hash_combine(base::m_hash_value, m_indices);
-  }
-
-  friend bool operator==(permute_indices_wrapper const &lhs,
-                         permute_indices_wrapper const &rhs) {
-    return lhs.m_indices == rhs.m_indices &&
-           static_cast<base const &>(lhs) == static_cast<base const &>(rhs);
-  }
-
-  friend bool operator<(permute_indices_wrapper const &lhs,
-                        permute_indices_wrapper const &rhs) {
-    if (static_cast<base const &>(lhs) < static_cast<base const &>(rhs))
-      return true;
-    if (static_cast<base const &>(rhs) < static_cast<base const &>(lhs))
-      return false;
-    return lhs.m_indices < rhs.m_indices;
-  }
+  // The permutation is part of the identity: A^T and A differ.
+  [[nodiscard]] auto fields() const noexcept { return std::tie(m_indices); }
 
 protected:
   /**

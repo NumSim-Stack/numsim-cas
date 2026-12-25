@@ -4,6 +4,7 @@
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/functions.h>
+#include <numsim_cas/tensor/simplifier/tensor_simplifier_add.h>
 #include <numsim_cas/tensor/tensor_definitions.h>
 #include <numsim_cas/tensor/tensor_expression.h>
 #include <numsim_cas/tensor/tensor_std.h>
@@ -48,16 +49,7 @@ protected:
     add_insert_signed(add, -m_rhs, [](expr_holder_t const &e) {
       return is_same<tensor_zero>(e);
     });
-    add.invalidate_hash();
-    add.recompute_space();
-    if (add.size() == 0) {
-      return make_expression<tensor_zero>(m_lhs.get().dim(),
-                                          m_lhs.get().rank());
-    }
-    if (add.size() == 1 && !add.coeff().is_valid()) {
-      return add.symbol_map().begin()->second;
-    }
-    return add_new;
+    return cas::simplifier::tensor_detail::finish_sum(std::move(add_new));
   }
 
   // expr - 0 --> expr

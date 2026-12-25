@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <random>
 #include <ranges>
@@ -44,9 +45,10 @@ signed_sum_holder canonical_term(int k, signed_sum_holder const &t) {
   return make_scalar_constant(k) * t;
 }
 
-// A random sum of signed, scaled operands over A and B, with the integer
-// coefficient each tensor must end up with. Draws are portable (mt19937 is
-// fully specified; no distributions).
+// A random sum of signed, scaled operands over A and B (or up to three
+// tensors), with the integer coefficient each tensor must end up with. With
+// compound set, a partial sum is negated or scaled as a whole at random too.
+// Draws are portable (mt19937 is fully specified; no distributions).
 class signed_sum_generator {
 public:
   signed_sum_generator(std::uint32_t seed, signed_sum_holder A,
@@ -54,9 +56,16 @@ public:
       : m_rng{seed}, m_cores{std::move(A), std::move(B)},
         m_raw_operands{raw_operands} {}
 
+  // With mirror set, every operand is negated: the same seed then draws the
+  // negation of the sum, spelled with the opposite sign at each leaf.
+  signed_sum_generator(std::uint32_t seed, std::vector<signed_sum_holder> cores,
+                       bool compound, bool mirror = false)
+      : m_rng{seed}, m_cores{std::move(cores)}, m_raw_operands{false},
+        m_compound{compound}, m_mirror{mirror} {}
+
   struct sum {
     signed_sum_holder expr;
-    std::array<int, 2> coeff{};
+    std::array<int, 3> coeff{};
     std::string recipe;
   };
 
@@ -69,9 +78,9 @@ private:
 
   sum operand() {
     static constexpr std::array<int, 4> factors{2, 3, -2, -3};
-    auto const i = draw(2);
+    auto const i = draw(m_cores.size());
     auto const &t = m_cores[i];
-    std::string const name = i == 0 ? "A" : "B";
+    std::string const name(1, static_cast<char>('A' + i));
     auto const k = factors[draw(factors.size())];
     auto const ck = make_scalar_constant(k);
     sum s;
@@ -113,10 +122,21 @@ private:
     return s;
   }
 
+  sum leaf() {
+    auto s = operand();
+    if (m_mirror) {
+      s.expr = -s.expr;
+      for (auto &c : s.coeff)
+        c = -c;
+      s.recipe = "-" + s.recipe;
+    }
+    return s;
+  }
+
   // n operands under a random bracketing, each inner node + or -.
   sum build(int n) {
     if (n == 1)
-      return operand();
+      return leaf();
     int const left =
         1 + static_cast<int>(draw(static_cast<std::size_t>(n - 1)));
     auto a = build(left);
@@ -124,26 +144,58 @@ private:
     bool const minus = draw(2) == 1;
     sum s;
     s.expr = minus ? a.expr - b.expr : a.expr + b.expr;
-    for (std::size_t i = 0; i < 2; ++i)
+    for (std::size_t i = 0; i < s.coeff.size(); ++i)
       s.coeff[i] = a.coeff[i] + (minus ? -b.coeff[i] : b.coeff[i]);
     s.recipe = "(" + a.recipe + (minus ? " - " : " + ") + b.recipe + ")";
+    if (m_compound)
+      wrap(s);
     return s;
   }
 
+  // -(s), k*s or s unchanged, one in three each, k in {2, -2, 3}.
+  void wrap(sum &s) {
+    static constexpr std::array<int, 3> factors{2, -2, 3};
+    switch (draw(3)) {
+    case 0:
+      s.expr = -s.expr;
+      for (auto &c : s.coeff)
+        c = -c;
+      s.recipe = "-" + s.recipe;
+      return;
+    case 1: {
+      auto const k = factors[draw(factors.size())];
+      s.expr = make_scalar_constant(k) * s.expr;
+      for (auto &c : s.coeff)
+        c *= k;
+      s.recipe = std::to_string(k) + "*" + s.recipe;
+      return;
+    }
+    default:
+      return;
+    }
+  }
+
   std::mt19937 m_rng;
-  std::array<signed_sum_holder, 2> m_cores;
+  std::vector<signed_sum_holder> m_cores;
   bool m_raw_operands;
+  bool m_compound{false};
+  bool m_mirror{false};
 };
 
-signed_sum_holder expected_sum(std::array<int, 2> const &coeff,
+// The sum of the canonical terms, added in the order of the tensors.
+signed_sum_holder expected_sum(std::array<int, 3> const &coeff,
+                               std::vector<signed_sum_holder> const &cores) {
+  signed_sum_holder result = make_expression<tensor_zero>(3, 2);
+  for (std::size_t i = 0; i < cores.size(); ++i)
+    if (coeff[i] != 0)
+      result = result + canonical_term(coeff[i], cores[i]);
+  return result;
+}
+
+signed_sum_holder expected_sum(std::array<int, 3> const &coeff,
                                signed_sum_holder const &A,
                                signed_sum_holder const &B) {
-  signed_sum_holder result = make_expression<tensor_zero>(3, 2);
-  if (coeff[0] != 0)
-    result = canonical_term(coeff[0], A);
-  if (coeff[1] != 0)
-    result = result + canonical_term(coeff[1], B);
-  return result;
+  return expected_sum(coeff, {A, B});
 }
 
 // How often A and B occur as the core of a term of e: c*T, -T and nested
@@ -178,6 +230,11 @@ public:
   signed_sum_values(signed_sum_holder const &A, signed_sum_holder const &B) {
     set(A, 1.0);
     set(B, -2.5);
+  }
+
+  explicit signed_sum_values(std::vector<signed_sum_holder> const &cores) {
+    for (std::size_t i = 0; i < cores.size(); ++i)
+      set(cores[i], 1.0 - 1.75 * static_cast<double>(i));
   }
 
   bool agree(signed_sum_holder const &got, signed_sum_holder const &want) {
@@ -248,6 +305,135 @@ TEST(TensorSignedSum, RandomSignedSumsCollectTheirLikeTerms) {
       ADD_FAILURE() << s.recipe << " gives " << ::testcas::S(s.expr);
   }
   EXPECT_EQ(failures, 0);
+}
+
+// The same sums have one normal form: each is == to the sum its integer
+// coefficients give, built term by term.
+TEST(TensorSignedSum, RandomSignedSumsHaveOneForm) {
+  auto [A, B] = signed_sum_tensors();
+  signed_sum_generator generator{677, A, B, false};
+  int failures = 0;
+  for (int i = 0; i < 2000; ++i) {
+    auto const s = generator.next();
+    auto const expected = expected_sum(s.coeff, A, B);
+    if (!(s.expr == expected) && ++failures <= 5)
+      ADD_FAILURE() << s.recipe << " gives " << ::testcas::S(s.expr)
+                    << ", expected " << ::testcas::S(expected);
+  }
+  EXPECT_EQ(failures, 0);
+}
+
+// Sums over A, B and C whose partial sums are negated and scaled as a whole
+// too: each has its value, and it cancels the same draws with every operand
+// negated, which is its negation spelled leaf by leaf.
+TEST(TensorSignedSum, RandomCompoundSumsCancelTheirMirror) {
+  auto [A, B, C] =
+      make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"B", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"C", std::size_t{3}, std::size_t{2}});
+  std::vector<signed_sum_holder> const cores{A, B, C};
+  signed_sum_values values{cores};
+  signed_sum_generator generator{6770, cores, true};
+  signed_sum_generator mirror{6770, cores, true, true};
+  int failures = 0;
+  for (int i = 0; i < 2000; ++i) {
+    auto const s = generator.next();
+    auto const m = mirror.next();
+    bool const value = values.agree(s.expr, expected_sum(s.coeff, cores));
+    bool const cancels = is_same<tensor_zero>(s.expr + m.expr);
+    bool const opposite = m.expr == -s.expr;
+    if (!(value && cancels && opposite) && ++failures <= 5)
+      ADD_FAILURE() << s.recipe << " gives " << ::testcas::S(s.expr)
+                    << ", its mirror " << ::testcas::S(m.expr);
+  }
+  EXPECT_EQ(failures, 0);
+}
+
+// A negated sum and its terms negated one by one are one expression.
+TEST(TensorSignedSum, NegatedSumHasOneForm) {
+  auto [A, B] = signed_sum_tensors();
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  EXPECT_EQ(-(c(2) * A - B), B - c(2) * A);
+  EXPECT_EQ(-B - c(2) * A, -(c(2) * A + B));
+  EXPECT_EQ(-(A - B), B - A);
+  EXPECT_EQ(-(B - c(2) * A), c(2) * A - B);
+  EXPECT_EQ(-(-A - B), A + B);
+  EXPECT_EQ(c(-1) * (A - B), B - A);
+  EXPECT_EQ(-(A + B), -A - B);
+  EXPECT_TRUE(is_same<tensor_add>(-(A + B)));
+  EXPECT_EQ((A - B) - c(2) * A, -(A + B));
+}
+
+// An operator that moves a sign out of its operand sees -(A - B) and A - B
+// as opposites, so the pair cancels after it as before it.
+TEST(TensorSignedSum, SignMovesOutOfAnOperatorOnASum) {
+  auto [A, B, C] =
+      make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"B", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"C", std::size_t{3}, std::size_t{2}});
+  auto [x] = make_scalar_variable("x");
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  auto const S = A - B;
+  EXPECT_EQ(c(2) * (-S), c(-2) * S);
+  EXPECT_EQ(c(2) * (-S), -(c(2) * S));
+  EXPECT_TRUE(is_same<tensor_zero>(c(2) * (-S) + c(2) * S));
+  EXPECT_TRUE(is_same<tensor_zero>(x * (-S) + x * S));
+  EXPECT_TRUE(is_same<tensor_zero>(sym(-S) + sym(S)));
+  EXPECT_TRUE(is_same<tensor_zero>(skew(-S) + skew(S)));
+  EXPECT_TRUE(is_same<tensor_zero>(dev(-S) + dev(S)));
+  EXPECT_TRUE(is_same<tensor_zero>((-S) * trace(C) + S * trace(C)));
+  auto const T = A - B + C;
+  EXPECT_EQ(c(3) * (-T), c(-3) * T);
+  EXPECT_TRUE(is_same<tensor_zero>(sym(-T) + sym(T)));
+}
+
+// A negative tensor-to-scalar factor moves out of the product, so the sign
+// rule of a sum counts the term as negated.
+TEST(TensorSignedSum, NegativeScalarFunctionFactorMovesOut) {
+  auto [A, B, C] =
+      make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"B", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"C", std::size_t{3}, std::size_t{2}});
+  EXPECT_EQ(A * (-trace(C)), -(A * trace(C)));
+  EXPECT_EQ((-trace(C)) * A, -(A * trace(C)));
+  EXPECT_EQ(B + A * (-trace(C)), B - A * trace(C));
+}
+
+// -(A - B) and B - A against the node -(A - B) built without the operators,
+// entry by entry at 0, +-inf and NaN. The sign of a zero is not kept: IEEE
+// gives -(0 - 0) = -0 but 0 - 0 = +0, and one normal form for both spellings
+// can only give one of them, so both spellings must give the same zero.
+TEST(TensorSignedSum, NegatedSumKeepsTheValueAtSpecialEntries) {
+  auto [A, B] = signed_sum_tensors();
+  double const inf = std::numeric_limits<double>::infinity();
+  double const nan = std::numeric_limits<double>::quiet_NaN();
+  std::array<double, 9> const a{0.0, inf, -inf, nan, 0.0, inf, 1.0, -inf, nan};
+  std::array<double, 9> const b{0.0, 0.0, 0.0, 0.0, inf, inf, -inf, -inf, 2.0};
+  tensor_evaluator<double> ev;
+  for (auto const &[t, v] : {std::pair{A, a}, std::pair{B, b}}) {
+    auto data = std::make_shared<tensor_data<double, 3, 2>>();
+    for (std::size_t k = 0; k < 9; ++k)
+      data->raw_data()[k] = v[k];
+    ev.set(t, data);
+  }
+  auto const raw = ev.apply(make_expression<tensor_negative>(A - B));
+  auto const neg = ev.apply(-(A - B));
+  auto const flat = ev.apply(B - A);
+  EXPECT_TRUE(std::signbit(raw->raw_data()[0])) << "-(0 - 0) is -0";
+  for (std::size_t k = 0; k < 9; ++k) {
+    double const want = raw->raw_data()[k];
+    for (double const got : {neg->raw_data()[k], flat->raw_data()[k]}) {
+      if (std::isnan(want))
+        EXPECT_TRUE(std::isnan(got)) << "entry " << k;
+      else
+        EXPECT_EQ(got, want) << "entry " << k;
+    }
+    if (neg->raw_data()[k] == 0.0) {
+      EXPECT_EQ(std::signbit(neg->raw_data()[k]),
+                std::signbit(flat->raw_data()[k]))
+          << "entry " << k;
+    }
+  }
 }
 
 // The same with c*(-T) nodes among the operands, which the operators never

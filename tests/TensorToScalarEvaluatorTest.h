@@ -1,6 +1,7 @@
 #ifndef TENSORTOSCALAREVALUATORTEST_H
 #define TENSORTOSCALAREVALUATORTEST_H
 
+#include "TensorDataHelpers.h"
 #include <cmath>
 #include <gtest/gtest.h>
 #include <memory>

@@ -4,6 +4,7 @@
 #include "numsim_cas/numsim_cas.h"
 #include "numsim_cas/scalar/visitors/scalar_evaluator.h"
 #include "numsim_cas/tensor/data/tensor_data.h"
+#include "numsim_cas/tensor/visitors/tensor_evaluator.h"
 #include "numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
 #include "gtest/gtest.h"
 
@@ -264,6 +265,156 @@ inline void check_spellings(checker &ck, std::vector<std::string> const &family,
     }
 }
 
+// Tensor sums over A, B and C: every spelling of one value must give one
+// structure. Values are compared entry by entry at a fixed point.
+struct tensor_checker {
+  using X = expression_holder<tensor_expression>;
+  X A = make_expression<tensor>("A", 3, 2);
+  X B = make_expression<tensor>("B", 3, 2);
+  X C = make_expression<tensor>("C", 3, 2);
+  S x = make_expression<scalar>("x");
+  tensor_evaluator<double> ev;
+  std::vector<std::pair<std::string, X>> pool;
+  std::vector<std::string> hard;
+  int sets = 0, not_independent = 0;
+  // A sum against a scaled, negated or projected copy of itself: the copy is
+  // one term, and whether it collects with the terms of the sum depends on
+  // the order (#709). Both operands are built on A - B.
+  int same_sum_sets = 0, same_sum_not_independent = 0;
+
+  tensor_checker() {
+    for (auto const &[t, offset] :
+         {std::pair{A, 0.5}, std::pair{B, -1.25}, std::pair{C, 0.75}}) {
+      auto data = std::make_shared<tensor_data<double, 3, 2>>();
+      for (std::size_t k = 0; k < 9; ++k)
+        data->raw_data()[k] = offset + 0.3 * static_cast<double>(k * k);
+      ev.set(t, data);
+    }
+    ev.set_scalar(x, 0.7);
+    // Atoms, then sums negated, scaled and wrapped as a whole.
+    for (std::string e : {"A",
+                          "B",
+                          "A neg",
+                          "2 A *",
+                          "-2 A *",
+                          "A B +",
+                          "A B -",
+                          "2 A * B -",
+                          "A neg B -",
+                          "B 3 A * -",
+                          "A neg 2 B * +",
+                          "C",
+                          "A B - C +",
+                          "A B C + -",
+                          "A B - neg",
+                          "2 A B - *",
+                          "-2 A B - *",
+                          "A B - x",
+                          "A B - neg x",
+                          "A B - sym",
+                          "A B - neg skew",
+                          "A B - dev",
+                          "A B - trC",
+                          "A B - neg trC"})
+      pool.emplace_back("(" + e + ")", parse(e, {}));
+  }
+
+  // Postfix over A, B, C and named operands; a number scales the tensor after
+  // it, x and trC scale the top by x and tr(C), sym, skew and dev wrap it.
+  X parse(std::string const &src, std::map<std::string, X> const &args) const {
+    std::vector<X> st;
+    std::vector<scalar_number> factors;
+    std::istringstream in(src);
+    for (std::string t; in >> t;) {
+      if (args.contains(t)) {
+        st.push_back(args.at(t));
+      } else if (t == "A" || t == "B" || t == "C") {
+        st.push_back(t == "A" ? A : t == "B" ? B : C);
+      } else if (t == "neg") {
+        st.back() = -st.back();
+      } else if (t == "x") {
+        st.back() = x * st.back();
+      } else if (t == "trC") {
+        st.back() = st.back() * trace(C);
+      } else if (t == "sym" || t == "skew" || t == "dev") {
+        st.back() = t == "sym"    ? sym(st.back())
+                    : t == "skew" ? skew(st.back())
+                                  : dev(st.back());
+      } else if (t == "*") {
+        st.back() = num(factors.back()) * st.back();
+        factors.pop_back();
+      } else if (t == "+" || t == "-") {
+        auto const r = st.back();
+        st.pop_back();
+        st.back() = t == "+" ? st.back() + r : st.back() - r;
+      } else {
+        factors.push_back(parse_number(t));
+      }
+    }
+    return st.back();
+  }
+
+  std::array<double, 9> eval(X const &e) {
+    auto const d = ev.apply(e);
+    std::array<double, 9> v{};
+    for (std::size_t k = 0; k < 9; ++k)
+      v[k] = d->raw_data()[k];
+    return v;
+  }
+
+  // Every ordered pair (a, b) of the pool under each spelling of family, or
+  // every single operand a = b when pairs is false.
+  void check(std::vector<std::string> const &family,
+             double (*value)(double, double), bool pairs = true) {
+    for (auto const &[na, a] : pool)
+      for (auto const &[nb, b] : pool) {
+        if (!pairs && na != nb)
+          continue;
+        auto const va = eval(a), vb = eval(b);
+        std::string const set = na + " " + nb;
+        bool const same_sum = pairs && na.find("A B -") != std::string::npos &&
+                              nb.find("A B -") != std::string::npos;
+        ++(same_sum ? same_sum_sets : sets);
+        std::vector<X> reps;
+        for (auto const &spelling : family) {
+          auto const e = parse(spelling, {{"a", a}, {"b", b}});
+          auto const v = eval(e);
+          for (std::size_t k = 0; k < 9; ++k) {
+            double const ref = value(va[k], vb[k]);
+            if (!(std::abs(v[k] - ref) <=
+                  1e-9 * std::max(1.0, std::abs(ref)))) {
+              hard.push_back(set + ": " + spelling + " has the wrong value");
+              break;
+            }
+          }
+          auto const rep = std::ranges::find(reps, e);
+          if (rep == reps.end())
+            reps.push_back(e);
+          else if (rep->get().hash_value() != e.get().hash_value() ||
+                   rep->get().value_hash() != e.get().value_hash())
+            hard.push_back(set + ": " + spelling + " is == but hashes differ");
+        }
+        if (reps.size() > 1)
+          ++(same_sum ? same_sum_not_independent : not_independent);
+      }
+  }
+
+  void expect_within(char const *what, int budget, int same_sum_budget) const {
+    EXPECT_TRUE(hard.empty()) << what << ": " << hard.size()
+                              << " hard failures, first: " << hard.front();
+    report(what, not_independent, sets, budget);
+    report("a sum against a copy of itself (#709)", same_sum_not_independent,
+           same_sum_sets, same_sum_budget);
+  }
+
+  static void report(char const *what, int count, int of, int budget) {
+    EXPECT_LE(count, budget) << what << ", of " << of << " sets";
+    if (count < budget)
+      std::cout << "[ order    ] " << what << ": " << count << " of " << of
+                << " sets depend on the order, budget " << budget << "\n";
+  }
+};
+
 } // namespace order_independence
 
 using namespace order_independence;
@@ -350,12 +501,11 @@ TEST(OrderIndependence, ProductsOfAbsAndSign) {
 TEST(OrderIndependence, SumsOfThree) {
   checker ck;
   check_triples(ck, '+', false);
-  ck.expect_within("scalar sums of three", 10);
+  ck.expect_within("scalar sums of three", 0);
 }
 
 // Sums of three from bare, scaled and negated terms and sums of them, every
 // order and both bracketings: a term meets its scaled form in either sum.
-// Left: a sum of negated terms is built as -(x+y) or as -x-y (#677).
 TEST(OrderIndependence, SumsOfScaledLikeTerms) {
   auto &smp = the_sample();
   std::vector<atom> pool;
@@ -378,7 +528,7 @@ TEST(OrderIndependence, SumsOfScaledLikeTerms) {
       for (std::size_t k = j; k < pool.size(); ++k)
         ck.check({&pool[i], &pool[j], &pool[k]}, spellings,
                  pool[i].value + pool[j].value + pool[k].value);
-  ck.expect_within("sums of scaled like terms", 5);
+  ck.expect_within("sums of scaled like terms", 0);
 }
 
 // The tensor sibling: sums of three from A and B, scaled by numbers and
@@ -458,7 +608,7 @@ TEST(OrderIndependence, TensorSumsOfScaledLikeTerms) {
       }
   EXPECT_TRUE(hard.empty()) << hard.size() << ", first: " << hard.front();
   // Ratchet, as in checker::expect_within.
-  int const budget = 19;
+  int const budget = 0;
   EXPECT_LE(not_independent, budget) << "of " << sets << " sets";
   if (not_independent < budget)
     std::cout << "[ order    ] tensor sums of scaled like terms: "
@@ -481,7 +631,7 @@ TEST(OrderIndependence, TensorToScalarSumsOfThree) {
 TEST(OrderIndependence, TensorToScalarProductsOfThree) {
   checker ck;
   check_triples(ck, '*', true);
-  ck.expect_within("tensor-to-scalar products of three", 1032);
+  ck.expect_within("tensor-to-scalar products of three", 12);
 }
 
 TEST(OrderIndependence, Subtraction) {
@@ -489,7 +639,7 @@ TEST(OrderIndependence, Subtraction) {
   check_spellings(
       ck, {"a b -", "a b neg +", "b neg a +", "a -1 b * +", "b a - neg"},
       [](double a, double b) { return a - b; });
-  ck.expect_within("subtraction spellings", 835);
+  ck.expect_within("subtraction spellings", 0);
 }
 
 TEST(OrderIndependence, Negation) {
@@ -498,7 +648,7 @@ TEST(OrderIndependence, Negation) {
                   [](double a, double b) { return -(a + b); });
   check_spellings(ck, {"a b * neg", "a neg b *", "a b neg *", "-1 a b * *"},
                   [](double a, double b) { return -(a * b); });
-  ck.expect_within("negation spellings", 618);
+  ck.expect_within("negation spellings", 0);
 }
 
 // The sign and the numbers of a product, wherever they enter: on either
@@ -522,6 +672,44 @@ TEST(OrderIndependence, SignAndCoefficientOfProducts) {
   ck.expect_within("sign and coefficient of products", 35);
 }
 
+// A negated tensor sum against its terms negated one by one.
+TEST(OrderIndependence, TensorNegatedSums) {
+  tensor_checker ck;
+  ck.check({"a b -", "a b neg +", "b neg a +", "a -1 b * +", "b a - neg"},
+           [](double a, double b) { return a - b; });
+  ck.check({"a b + neg", "a neg b neg +", "a neg b -", "-1 a b + *"},
+           [](double a, double b) { return -(a + b); });
+  ck.check(
+      {"2 a neg *", "-2 a *", "a 2 * neg", "a neg 2 *"},
+      [](double a, double) { return -2 * a; }, false);
+  ck.expect_within("tensor negated sums", 0, 2);
+}
+
+// An operator that moves a sign out sees a and -a as opposites: f(a) + f(-a)
+// is 0 and f(-a) is -f(a), for compound a too.
+TEST(OrderIndependence, TensorSignOutOfOperators) {
+  tensor_checker ck;
+  using X = tensor_checker::X;
+  std::vector<std::pair<std::string, std::function<X(X const &)>>> const fs{
+      {"2*", [](X const &a) { return num(2) * a; }},
+      {"-3*", [](X const &a) { return num(-3) * a; }},
+      {"x*", [&](X const &a) { return ck.x * a; }},
+      {"sym", [](X const &a) { return sym(a); }},
+      {"skew", [](X const &a) { return skew(a); }},
+      {"dev", [](X const &a) { return dev(a); }},
+      {"*tr(C)", [&](X const &a) { return a * trace(ck.C); }}};
+  std::vector<std::string> wrong;
+  for (auto const &[name, a] : ck.pool)
+    for (auto const &[fname, f] : fs) {
+      auto const pos = f(a), neg = f(-a);
+      if (!is_same<tensor_zero>(pos + neg) || !(neg == -pos))
+        wrong.push_back(fname + name);
+    }
+  EXPECT_TRUE(wrong.empty())
+      << wrong.size() << " of " << ck.pool.size() * fs.size()
+      << ", first: " << wrong.front();
+}
+
 // The numbers of a sum, wherever they enter: on either operand, inside a
 // wrapped scalar sum or as a term of their own.
 TEST(OrderIndependence, NumbersOfSums) {
@@ -534,8 +722,7 @@ TEST(OrderIndependence, NumbersOfSums) {
                   {"a b - 1 +", "a 1 + b -", "a b 1 - -", "1 b - a +",
                    "a 2 + b 1 + -", "b a - neg 1 +"},
                   [](double a, double b) { return a - b + 1; });
-  // The sets left include a negated sum against its flat form (#701).
-  ck.expect_within("numbers of sums", 208);
+  ck.expect_within("numbers of sums", 0);
 }
 
 TEST(OrderIndependence, Division) {

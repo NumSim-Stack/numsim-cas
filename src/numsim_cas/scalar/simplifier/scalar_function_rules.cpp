@@ -23,6 +23,9 @@ template std::optional<holder> fold<detail::fn_asin>(holder const &);
 template std::optional<holder> fold<detail::fn_acos>(holder const &);
 template std::optional<holder> fold<detail::fn_atan>(holder const &);
 template std::optional<holder> fold<detail::fn_asinh>(holder const &);
+template std::optional<holder> fold<detail::fn_acosh>(holder const &);
+template std::optional<holder> fold<detail::fn_atanh>(holder const &);
+template std::optional<holder> fold<detail::fn_hypot1>(holder const &);
 template std::optional<holder> fold<detail::fn_abs>(holder const &);
 template std::optional<holder> fold<detail::fn_sign>(holder const &);
 
@@ -40,6 +43,14 @@ template <typename Entry> std::optional<holder> apply(holder const &e) {
 }
 } // namespace
 
+template <typename Fn> std::optional<holder> try_parity(holder const &e) {
+  return apply<detail::parity<Fn>>(e);
+}
+
+template std::optional<holder> try_parity<detail::fn_sinh>(holder const &);
+template std::optional<holder> try_parity<detail::fn_cosh>(holder const &);
+template std::optional<holder> try_parity<detail::fn_tanh>(holder const &);
+
 // ── sin ──────────────────────────────────────────────────────────────
 std::optional<holder> try_sin_zero(holder const &e) {
   return apply<detail::value_at_zero<0>>(e);
@@ -48,7 +59,7 @@ std::optional<holder> try_sin_inverse(holder const &e) {
   return apply<detail::inverse_of<detail::fn_asin>>(e);
 }
 std::optional<holder> try_sin_odd(holder const &e) {
-  return apply<detail::parity<detail::fn_sin, -1>>(e);
+  return apply<detail::parity<detail::fn_sin>>(e);
 }
 std::optional<holder> try_sin_of_acos(holder const &e) {
   // sin(acos x) = √(1-x²); acos maps into [0,π] where sin ≥ 0.
@@ -75,7 +86,7 @@ std::optional<holder> try_cos_inverse(holder const &e) {
   return apply<detail::inverse_of<detail::fn_acos>>(e);
 }
 std::optional<holder> try_cos_even(holder const &e) {
-  return apply<detail::parity<detail::fn_cos, 1>>(e);
+  return apply<detail::parity<detail::fn_cos>>(e);
 }
 std::optional<holder> try_cos_of_asin(holder const &e) {
   // cos(asin x) = √(1-x²); asin maps into [-π/2,π/2] where cos ≥ 0.
@@ -102,7 +113,7 @@ std::optional<holder> try_tan_inverse(holder const &e) {
   return apply<detail::inverse_of<detail::fn_atan>>(e);
 }
 std::optional<holder> try_tan_odd(holder const &e) {
-  return apply<detail::parity<detail::fn_tan, -1>>(e);
+  return apply<detail::parity<detail::fn_tan>>(e);
 }
 std::optional<holder> try_tan_of_asin(holder const &e) {
   if (is_same<scalar_asin>(e)) {
@@ -118,7 +129,7 @@ std::optional<holder> try_asin_zero(holder const &e) {
   return apply<detail::value_at_zero<0>>(e);
 }
 std::optional<holder> try_asin_odd(holder const &e) {
-  return apply<detail::parity<detail::fn_asin, -1>>(e);
+  return apply<detail::parity<detail::fn_asin>>(e);
 }
 std::optional<holder> try_acos_one(holder const &e) {
   return apply<detail::value_at_one<0>>(e);
@@ -127,7 +138,7 @@ std::optional<holder> try_atan_zero(holder const &e) {
   return apply<detail::value_at_zero<0>>(e);
 }
 std::optional<holder> try_atan_odd(holder const &e) {
-  return apply<detail::parity<detail::fn_atan, -1>>(e);
+  return apply<detail::parity<detail::fn_atan>>(e);
 }
 
 // ── exp/log ──────────────────────────────────────────────────────────

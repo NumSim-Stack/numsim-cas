@@ -22,6 +22,11 @@ public:
   scalar_expression(scalar_expression &&data) noexcept
       : expression(std::move(static_cast<expression &&>(data))) {}
   ~scalar_expression() override = default;
+
+protected:
+  [[nodiscard]] std::size_t domain_tag() const noexcept final { return 0; }
+
+public:
   const scalar_expression &operator=(scalar_expression const &) = delete;
 };
 

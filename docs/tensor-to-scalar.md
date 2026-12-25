@@ -182,7 +182,8 @@ algorithm pattern as the scalar domain.
 | (other) | Default: create new mul node |
 
 Every product then has one form, as in the scalar domain: a negated operand
-is taken outside (`a*(-b) = -(a*b)`), a wrapped scalar gives its number to the
+is taken outside (`a*(-b) = -(a*b)`), the wrapped scalars are one factor
+(`w(x)*(w(y)*tr(A)) = w(x*y)*tr(A)`), a wrapped scalar gives its number to the
 coefficient (`w(2*x)*tr(A) = 2*w(x)*tr(A)`), a negative coefficient is a
 negation of the product with a positive one (`(-1)*tr(A) = -tr(A)`), and a
 product of wrapped scalars alone is one wrapped scalar.

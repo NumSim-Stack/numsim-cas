@@ -30,6 +30,7 @@ See [README.md](README.md) for the full set of CMake options.
 
 ## Test discipline
 
+- **Adding a test header**. Add one `#include "MyTest.h"` line to the matching file in `tests/units/`; each file is one translation unit for an area of the library. Configuring fails unless every test header is included exactly once. A header with no tests of its own goes into `NUMSIM_CAS_TEST_HELPERS` in `tests/CMakeLists.txt` instead, and test headers do not include each other.
 - **Lock-in tests before refactoring**. Pin the current contract first, then change the implementation. A passing test suite after a refactor that started with lock-ins is a meaningful signal.
 - **Structural assertions over numeric ones**. `EXPECT_TRUE(is_same<scalar_one>(eq(x, x)))` is cheaper to diagnose than `EXPECT_NEAR(...)`. Use both when both apply.
 - **Typed tests for tensor work**. Cover dims 1, 2, 3 via `TYPED_TEST` to catch dim-dependent bugs (e.g. eye<T,D,4> identity ordering).

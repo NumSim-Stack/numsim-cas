@@ -8,6 +8,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -136,10 +137,51 @@ private:
 
 using payload_t = small_vector<std::size_t, 6>;
 
+// Degrees met during one top-level call of the order, by node: a shared
+// subexpression is read once, so a key costs time linear in the graph, not
+// in the tree. The order must not build nodes while a degree_scope is open:
+// the nodes it reads outlive the call, so their addresses stay unique.
+thread_local std::unordered_map<void const *, scalar_number> *degree_memo{
+    nullptr};
+thread_local std::size_t degree_visits{0};
+
+class degree_scope {
+public:
+  degree_scope() {
+    if (!degree_memo)
+      degree_memo = &m_memo;
+  }
+  ~degree_scope() {
+    if (degree_memo == &m_memo)
+      degree_memo = nullptr;
+  }
+  degree_scope(degree_scope const &) = delete;
+  degree_scope &operator=(degree_scope const &) = delete;
+
+private:
+  std::unordered_map<void const *, scalar_number> m_memo;
+};
+
+template <typename Base>
+scalar_number degree_of_node(expression_holder<Base> const &e);
+
 // Polynomial degree: numbers and constant atoms 0, any other atom 1, sums
 // their largest, products the sum, numeric powers the base times the exponent.
 template <typename Base>
 scalar_number degree(expression_holder<Base> const &e) {
+  if (!degree_memo || !e.is_valid())
+    return degree_of_node(e);
+  void const *const node{&e.get()};
+  if (auto const it = degree_memo->find(node); it != degree_memo->end())
+    return it->second;
+  auto d = degree_of_node(e);
+  degree_memo->emplace(node, d);
+  return d;
+}
+
+template <typename Base>
+scalar_number degree_of_node(expression_holder<Base> const &e) {
+  ++degree_visits;
   using traits = domain_traits<Base>;
   using hooks = order_hooks<Base>;
   if (!e.is_valid() || numeric(e) || hooks::is_constant_atom(e))
@@ -597,6 +639,7 @@ int compare(expression_holder<Base> const &a,
             expression_holder<Base> const &b) {
   if (a.is_valid() && b.is_valid() && &a.get() == &b.get())
     return 0;
+  degree_scope const scope;
   return compare(key_of(a), key_of(b));
 }
 
@@ -616,6 +659,7 @@ int compare(factor_key const &a, factor_key const &b) {
 template <typename Base>
 int compare_factor(expression_holder<Base> const &a,
                    expression_holder<Base> const &b) {
+  degree_scope const scope;
   return compare(factor_key_of(a), factor_key_of(b));
 }
 
@@ -624,6 +668,7 @@ template <typename Item, typename KeyOf>
 void sort_by_key(std::vector<Item> &items, KeyOf key_of_item) {
   if (items.size() < 2)
     return;
+  degree_scope const scope;
   using key_t = decltype(key_of_item(items.front()));
   std::vector<key_t> keys;
   keys.reserve(items.size());
@@ -699,6 +744,37 @@ void sort_t2s(std::vector<t2s_h> &operands) {
 }
 
 } // namespace
+
+namespace detail {
+
+template <typename ExprBase>
+std::size_t first_in_structural_order(
+    std::vector<expression_holder<ExprBase>> const &terms) {
+  if (terms.size() < 2)
+    return 0;
+  degree_scope const scope;
+  std::size_t first{0};
+  auto first_key{key_of(terms.front())};
+  for (std::size_t i = 1; i < terms.size(); ++i) {
+    auto key{key_of(terms[i])};
+    if (compare(key, first_key) < 0) {
+      first = i;
+      first_key = std::move(key);
+    }
+  }
+  return first;
+}
+
+template std::size_t first_in_structural_order(
+    std::vector<expression_holder<scalar_expression>> const &);
+template std::size_t first_in_structural_order(
+    std::vector<expression_holder<tensor_to_scalar_expression>> const &);
+template std::size_t first_in_structural_order(
+    std::vector<expression_holder<tensor_expression>> const &);
+
+std::size_t structural_degree_visits() noexcept { return degree_visits; }
+
+} // namespace detail
 
 template <typename ExprBase>
 void term_order<ExprBase>::sort_terms(std::vector<expr_holder_t> &terms) const {

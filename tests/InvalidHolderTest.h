@@ -177,6 +177,7 @@ TEST_F(InvalidHolderFixture, FactoriesRejectNullHolders) {
   EXPECT_TRUE(rejected([&] { return asinh(s); }));
   EXPECT_TRUE(rejected([&] { return acosh(s); }));
   EXPECT_TRUE(rejected([&] { return atanh(s); }));
+  EXPECT_TRUE(rejected([&] { return hypot1(s); }));
   EXPECT_TRUE(rejected([&] { return exp(s); }));
   EXPECT_TRUE(rejected([&] { return log(s); }));
   EXPECT_TRUE(rejected([&] { return log10(s); }));
@@ -291,6 +292,37 @@ TEST_F(InvalidHolderFixture, IfThenElseRejectsNullHolders) {
   EXPECT_THROW((void)if_then_else(u, trA, detA), invalid_expression_error);
   EXPECT_THROW((void)if_then_else(trA, u, detA), invalid_expression_error);
   EXPECT_THROW((void)if_then_else(trA, detA, u), invalid_expression_error);
+}
+
+// Inserting an invalid holder into a sum throws and names the step, in every
+// domain, instead of dropping the term; the sum is left as it was.
+TEST_F(InvalidHolderFixture, SignedInsertIntoASumThrows) {
+  auto const expect_throw = [](auto sum, auto const &is_zero) {
+    auto &tree = sum.template get<
+        typename domain_traits<typename decltype(sum)::expr_type>::add_type>();
+    auto const before = to_string(sum);
+    try {
+      add_insert_signed(tree, decltype(sum){}, is_zero);
+      ADD_FAILURE() << "no throw for an invalid entry into " << before;
+    } catch (invalid_expression_error const &e) {
+      EXPECT_NE(std::string(e.what()).find("add_insert_signed"),
+                std::string::npos)
+          << e.what();
+    }
+    EXPECT_EQ(to_string(sum), before);
+  };
+  auto y = make_expression<scalar>("y");
+  expect_throw(x + sin(y),
+               [](auto const &e) { return is_same<scalar_zero>(e); });
+  expect_throw(trace(A) + det(A),
+               [](auto const &e) { return is_same<tensor_to_scalar_zero>(e); });
+  expect_throw(A + trans(A),
+               [](auto const &e) { return is_same<tensor_zero>(e); });
+  // the domain-generic entry point of the simplifiers
+  auto sum = x + sin(y);
+  EXPECT_THROW(detail::insert_signed<domain_traits<scalar_expression>>(
+                   sum.get<scalar_add>(), s),
+               invalid_expression_error);
 }
 
 } // namespace numsim::cas

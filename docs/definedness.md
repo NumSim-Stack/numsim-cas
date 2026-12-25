@@ -39,6 +39,34 @@ A product keeps the pole of a base that may be zero as one factor `base^-1`:
 value needs no extra factor (`x * x^-3` is `pow(x,-2)`). Every order of the
 same factors gives this one form.
 
+## Numbers that are not finite
+
+Numbers fold as real numbers. A fold whose result is not finite, or that turns
+exact values into a double, is not done, and the operation stays as written,
+as `1/0` does: `pow(10,400)`, `2^62*4` and `1e300*1e300` are kept. A kept fold
+of exact numbers is the real number it stands for, so `0*pow(10,400)` and
+`pow(10,400)-pow(10,400)` are 0. A constant that is `inf` or `nan`, a kept fold
+with a double in it whose real value is not finite in a double (so
+`1e-300*pow(10,400)`, which is 1e100, is finite), and an exact power that is not
+real, such as `pow(-1,-1/2)`, are kept as built: no fold computes with them,
+an `inf` or `nan` constant has no fact, and `0*e`, `e-e`, `e+(-e)`, `e/e` and
+the merge of like terms do not drop or cancel an operand that holds one, in any
+operand of any domain. Numbers that do not fold are kept in term order, so `2*1e308` and
+`1e308*2` give one form, and the same `inf`, or a second `nan`, adds once to
+a sum. With three or more numbers the form can still depend on the grouping
+(#741). `core/simplifier/simplifier_numbers.h` states the
+folds (`is_finite`, `folded`) and `core/holds_nonfinite.h` the check.
+
+An exact power that no exact number holds is kept as one power node: a double
+never stands in for it. The powers of its base merge into it whatever builds
+them, so `pow(10,81/2)`, `pow(10,1/2)*pow(10,40)`, `pow(pow(10,81),1/2)` and
+`pow(pow(10,1/2),81)` are one form, and so are `pow(10,41)` and
+`pow(10,20)*pow(10,21)`. A number of the product stays the coefficient and is
+not taken into the power, so `10*pow(10,40)` and `pow(10,41)` are two forms
+for now, as are a power and a kept product of numbers (`pow(2,62)*2` and
+`pow(2,63)`) and bases written as different numbers (`pow(4,81/2)` and
+`pow(2,81)`); one canonical base for these is #737.
+
 ## The statements behind it
 
 Real powers are taken as evaluated: `x^a` is defined for `x > 0`; for `x = 0`
@@ -94,16 +122,24 @@ Every guarded rewrite is one of these rule types:
 | `compose_negative_powers<Traits>`, `merge_negative_power<Traits>` | `core/simplifier/simplifier_pow.h` |
 | `inv_of_inv`, `compose_negative_powers`, `merge_negative_power` of `tensor_rules` | `tensor/simplifier/tensor_function_rules.h` |
 
-Where each scalar function is defined is stated once, in
-`scalar/scalar_function_domains.h`: a table of the facts the argument of each
-function node needs. The inverse pairs take their facts from it, and
+What each unary function is, is stated once, in
+`core/simplifier/function_domains.h`: for every function, the facts its
+argument needs (its domain), the numbers where it has a pole, the facts of its
+value (its range) and its parity. `scalar/scalar_function_domains.h` and
+`tensor_to_scalar/tensor_to_scalar_function_domains.h` list the function nodes
+of each domain against it, so a tensor-to-scalar function has the properties
+of its scalar counterpart. The inverse pairs take their facts from the table,
+the parity folds their sign, the scalar fact inference its range facts, and
 `defined_everywhere(e)`, which answers `fact_defined`, walks an expression with
-it. A function without an entry, such as `tan`, is not known to be defined.
-`tensor_to_scalar/tensor_to_scalar_function_domains.h` is the same table for
-the tensor-to-scalar `exp` and `log`.
+it. A function whose domain no fact states, such as `tan`, `acosh` or `atanh`,
+is not known to be defined.
 
 A new widening rewrite adds a rule with its facts; a new kind of precondition
 adds a fact type and one traits query.
+
+## Derivatives
+
+A derivative is the derivative of the function's real extension, so its domain can be wider than the function's: `log'(x) = 1/x` is the derivative of `log|x|` and is finite for `x < 0`, and `atanh'(x) = -1/(x^2-1)` is the derivative of `(1/2)*log|(1+x)/(1-x)|` and is finite for `|x| > 1`. Where the extension is not real, as for `acosh` below `-1`, the derivative evaluates a function outside its domain, and the evaluator's `undefined_policy` decides (NaN by default). Evaluate the function itself to see whether a point is in its domain.
 
 ## Not covered yet
 
@@ -115,5 +151,8 @@ adds a fact type and one traits query.
   tensor-to-scalar), the tensor `pow(A, 0) -> I`, `if_then_else(c, a, a) -> a`, and `exp(a) * exp(-a) -> 1`.
 - The scalar evaluator computes `pow(0, -1)` as `inf` and `pow(inf, -1)` as
   `0`, so the kept `pow(pow(x,-1),-1)` evaluates to `0` at `x = 0`.
+- The evaluators give ±inf at poles (`log(0)`, `atanh(±1)`, `pow(0, a)` with
+  `a < 0`) without asking the `undefined_policy` (#758).
 - The evaluators decide what a piecewise node returns for an undefined
-  operand; this page is about construction only.
+  operand and what a function returns outside its domain (the
+  `undefined_policy`); this page is about construction only.

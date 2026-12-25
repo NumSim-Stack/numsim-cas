@@ -89,10 +89,9 @@ projector_function(Expr &&expr) {
     auto const &sm = expr.template get<tensor_scalar_mul>();
     return sm.expr_lhs() * projector_function<Projection>(sm.expr_rhs());
   }
-  if (is_same<tensor_negative>(expr)) {
-    auto const &neg = expr.template get<tensor_negative>();
-    return -projector_function<Projection>(neg.expr());
-  }
+  if (auto const arg =
+          detail::unsigned_operand<domain_traits<tensor_expression>>(expr))
+    return -projector_function<Projection>(*arg);
   if (is_same<tensor_zero>(expr))
     return zero(expr.get().dim());
   auto d = expr.get().dim();
@@ -212,6 +211,29 @@ inner_product(ExprLHS &&lhs, sequence const &lhs_indices, ExprRHS &&rhs,
       rhs_indices);
 }
 
+namespace detail {
+// An outer product takes the sign of either operand out, as a product does:
+// otimes(-A, B) and otimes(S, B) for a sum S read as -(S') give -otimes(A, B)
+// and -otimes(S', B), so each sign has one form.
+template <typename Make>
+[[nodiscard]] expression_holder<tensor_expression>
+outer_with_sign_out(expression_holder<tensor_expression> lhs,
+                    expression_holder<tensor_expression> rhs, Make &&make) {
+  using traits = domain_traits<tensor_expression>;
+  bool negative{false};
+  if (auto u = unsigned_operand<traits>(lhs)) {
+    lhs = std::move(*u);
+    negative = !negative;
+  }
+  if (auto u = unsigned_operand<traits>(rhs)) {
+    rhs = std::move(*u);
+    negative = !negative;
+  }
+  auto result = make(std::move(lhs), std::move(rhs));
+  return negative ? -std::move(result) : result;
+}
+} // namespace detail
+
 template <tensor_expr_holder ExprLHS, tensor_expr_holder ExprRHS>
 [[nodiscard]] constexpr inline auto otimes(ExprLHS &&lhs, ExprRHS &&rhs) {
   detail::validate_same_dim("otimes", lhs.get(), rhs.get());
@@ -221,9 +243,13 @@ template <tensor_expr_holder ExprLHS, tensor_expr_holder ExprRHS>
   sequence lhs_indices(lhs.get().rank()), rhs_indices(rhs.get().rank());
   std::iota(std::begin(lhs_indices), std::end(lhs_indices), std::size_t{0});
   std::iota(std::begin(rhs_indices), std::end(rhs_indices), lhs_indices.size());
-  return make_expression<outer_product_wrapper>(
-      std::forward<ExprLHS>(lhs), std::move(lhs_indices),
-      std::forward<ExprRHS>(rhs), std::move(rhs_indices));
+  return detail::outer_with_sign_out(
+      std::forward<ExprLHS>(lhs), std::forward<ExprRHS>(rhs),
+      [&](auto l, auto r) {
+        return make_expression<outer_product_wrapper>(
+            std::move(l), std::move(lhs_indices), std::move(r),
+            std::move(rhs_indices));
+      });
 }
 
 template <tensor_expr_holder ExprLHS, tensor_expr_holder ExprRHS>
@@ -235,9 +261,13 @@ otimes(ExprLHS &&lhs, sequence &&lhs_indices, ExprRHS &&rhs,
   if (is_same<tensor_zero>(lhs) || is_same<tensor_zero>(rhs))
     return make_expression<tensor_zero>(lhs.get().dim(),
                                         lhs.get().rank() + rhs.get().rank());
-  return make_expression<outer_product_wrapper>(
-      std::forward<ExprLHS>(lhs), std::move(lhs_indices),
-      std::forward<ExprRHS>(rhs), std::move(rhs_indices));
+  return detail::outer_with_sign_out(
+      std::forward<ExprLHS>(lhs), std::forward<ExprRHS>(rhs),
+      [&](auto l, auto r) {
+        return make_expression<outer_product_wrapper>(
+            std::move(l), std::move(lhs_indices), std::move(r),
+            std::move(rhs_indices));
+      });
 }
 
 template <tensor_expr_holder ExprLHS, tensor_expr_holder ExprRHS>
@@ -247,9 +277,12 @@ template <tensor_expr_holder ExprLHS, tensor_expr_holder ExprRHS>
   if (is_same<tensor_zero>(lhs) || is_same<tensor_zero>(rhs))
     return make_expression<tensor_zero>(lhs.get().dim(),
                                         lhs.get().rank() + rhs.get().rank());
-  return make_expression<outer_product_wrapper>(
-      std::forward<ExprLHS>(lhs), std::move(sequence{1, 3}),
-      std::forward<ExprRHS>(rhs), std::move(sequence{2, 4}));
+  return detail::outer_with_sign_out(
+      std::forward<ExprLHS>(lhs), std::forward<ExprRHS>(rhs),
+      [](auto l, auto r) {
+        return make_expression<outer_product_wrapper>(
+            std::move(l), sequence{1, 3}, std::move(r), sequence{2, 4});
+      });
 }
 
 template <tensor_expr_holder ExprLHS, tensor_expr_holder ExprRHS>
@@ -259,9 +292,12 @@ template <tensor_expr_holder ExprLHS, tensor_expr_holder ExprRHS>
   if (is_same<tensor_zero>(lhs) || is_same<tensor_zero>(rhs))
     return make_expression<tensor_zero>(lhs.get().dim(),
                                         lhs.get().rank() + rhs.get().rank());
-  return make_expression<outer_product_wrapper>(
-      std::forward<ExprLHS>(lhs), std::move(sequence{1, 4}),
-      std::forward<ExprRHS>(rhs), std::move(sequence{2, 3}));
+  return detail::outer_with_sign_out(
+      std::forward<ExprLHS>(lhs), std::forward<ExprRHS>(rhs),
+      [](auto l, auto r) {
+        return make_expression<outer_product_wrapper>(
+            std::move(l), sequence{1, 4}, std::move(r), sequence{2, 3});
+      });
 }
 
 namespace detail {
@@ -271,39 +307,24 @@ inline bool is_identity_permutation(sequence const &p) noexcept {
       return false;
   return true;
 }
+
+/// trans(X) in normal form when X carries a sign, a scalar or t2s factor, or
+/// is a product, power, inverse or sum of matrices: the transpose moves onto
+/// the operands, trans(A*B) = trans(B)*trans(A), trans(pow(A,n)) =
+/// pow(trans(A),n), trans(inv(A)) = inv(trans(A)), trans(A+B) =
+/// trans(A)+trans(B). nullopt otherwise.
+std::optional<expression_holder<tensor_expression>>
+try_transpose_form(expression_holder<tensor_expression> const &expr);
 } // namespace detail
 
 template <tensor_expr_holder Expr>
 [[nodiscard]] constexpr inline auto permute_indices(Expr &&expr,
                                                     sequence &&indices) {
-  // Size gate: the permutation must cover exactly the tensor's index
-  // positions. A mismatch would either drop or invent indices in the
-  // resulting expression — silently wrong.
-  if (indices.size() != expr.get().rank())
-    throw invalid_expression_error(
-        "permute_indices: indices size (" + std::to_string(indices.size()) +
-        ") must equal tensor rank (" + std::to_string(expr.get().rank()) + ")");
-  // Permutation-property gate (#281 review): every index must be a
-  // valid 0-based position AND the set must be a true permutation
-  // (no duplicates). Without this `[1, 1]` (duplicate) and `[1, 99]`
-  // (out-of-range) silently produce malformed AST nodes; the
-  // downstream evaluator dereferences positions that don't exist.
-  // O(n²) over n=rank is fine — rank rarely exceeds 4 in practice.
-  const auto rank = expr.get().rank();
-  for (std::size_t i = 0; i < indices.size(); ++i) {
-    if (indices[i] >= rank)
-      throw invalid_expression_error("permute_indices: index " +
-                                     std::to_string(indices[i] + 1) +
-                                     " (1-based) is out of range for rank-" +
-                                     std::to_string(rank) + " tensor");
-    for (std::size_t j = i + 1; j < indices.size(); ++j) {
-      if (indices[i] == indices[j])
-        throw invalid_expression_error(
-            "permute_indices: index " + std::to_string(indices[i] + 1) +
-            " (1-based) appears more than once; indices must form a "
-            "permutation");
-    }
-  }
+  // The permutation must cover exactly the tensor's index positions, with no
+  // duplicates: a mismatch drops or invents indices, and the evaluator would
+  // dereference positions that do not exist. The node constructor repeats the
+  // check, so the folds below cannot slip a malformed sequence past it.
+  detail::validate_permutation("permute_indices", expr.get(), indices);
   // For symmetric rank-2 tensors, any permutation of two indices is identity
   if (expr.get().rank() == 2) {
     if (auto const &sp = expr.get().space()) {
@@ -356,7 +377,7 @@ template <tensor_expr_holder Expr>
                   tensor.expr_rhs(), std::move(indices_new_rhs));
   }
 
-  if (rank == 2 && indices == sequence{2, 1})
+  if (expr.get().rank() == 2 && indices == sequence{2, 1})
     return trans(std::forward<Expr>(expr));
   return make_expression<permute_indices_wrapper>(std::forward<Expr>(expr),
                                                   std::move(indices));
@@ -396,6 +417,11 @@ template <tensor_expr_holder Expr>
     auto const &bc = expr.template get<permute_indices_wrapper>();
     if (bc.indices() == sequence{2, 1})
       return bc.expr();
+  }
+  if (auto r = detail::try_transpose_form(expr)) {
+    if (propagate_orthogonal)
+      r->data()->tensor_algebra_assumptions().insert_derived(orthogonal{});
+    return std::move(*r);
   }
   auto result = make_expression<permute_indices_wrapper>(
       std::forward<Expr>(expr), sequence{2, 1});
@@ -488,6 +514,9 @@ template <tensor_expr_holder Expr>
     }
     return -inv(inner);
   }
+  if (auto const flipped =
+          detail::flipped_sum<domain_traits<tensor_expression>>(expr))
+    return -inv(*flipped);
   if (is_same<tensor_scalar_mul>(expr)) {
     auto const &sm = expr.template get<tensor_scalar_mul>();
     return inv(sm.expr_rhs()) / sm.expr_lhs();
