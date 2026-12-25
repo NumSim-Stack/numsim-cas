@@ -165,7 +165,12 @@ limit_result limit_algebra::combine_mul(limit_result a, limit_result b) {
   // inf * inf: larger infinity
   if (is_infinite(a.dir) && is_infinite(b.dir)) {
     growth_rate combined{};
-    if (is_unknown(a.rate) || is_unknown(b.rate)) {
+    auto const either = [&](gtype t) {
+      return a.rate.rate == t || b.rate.rate == t;
+    };
+    // x*log(x) lies between x and every higher power: no rate describes it
+    if (is_unknown(a.rate) || is_unknown(b.rate) ||
+        (either(gtype::polynomial) && either(gtype::logarithmic))) {
       combined = {gtype::unknown, 0.0};
     } else if (a.rate.rate == gtype::polynomial &&
                b.rate.rate == gtype::polynomial) {
@@ -177,16 +182,9 @@ limit_result limit_algebra::combine_mul(limit_result a, limit_result b) {
                b.rate.rate == gtype::exponential) {
       combined = {gtype::exponential,
                   std::max(a.rate.exponent, b.rate.exponent)};
-    } else if (a.rate.rate == gtype::exponential ||
-               b.rate.rate == gtype::exponential) {
+    } else if (either(gtype::exponential)) {
       // a slower factor does not change the class: x^3*exp(x) is exponential
       combined = a.rate.rate == gtype::exponential ? a.rate : b.rate;
-    } else if ((a.rate.rate == gtype::polynomial &&
-                b.rate.rate == gtype::logarithmic) ||
-               (a.rate.rate == gtype::logarithmic &&
-                b.rate.rate == gtype::polynomial)) {
-      // x*log(x) lies between x and every higher power: no rate describes it
-      combined = {gtype::unknown, 0.0};
     } else {
       combined = faster_growth(a.rate, b.rate);
     }
