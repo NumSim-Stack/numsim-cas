@@ -9,6 +9,7 @@ and from v0.1.0 onward the project adheres to [Semantic Versioning](https://semv
 
 ### Added
 
+- `core/simplifier/sum_form.h`: one normal form for sums (#773). `sum_form` collects the operands of `+` and `-` into one node, joins like terms and numbers and applies the rules of `function_rules<fn_sum>`; `normal_form_traits` is the customisation point of a domain. Scalar sums are built by it, and the pairwise dispatchers `scalar_simplifier_add` and `scalar_simplifier_sub` are removed. `s += -z` and `s += -2*z` now edit an unshared sum in place (#689), and `pow(sin(x),2) + pow(cos(x),2)` is `1` wherever the two terms stand in the operands.
 - Canonical-form properties for the value sweep (#609): operand order, bracketing of sums and products, and reading an expression back from its own print (with the parser), each with its known gaps and their issues.
 - Nightly workflow `nightly-sweep.yml` (#609): runs the value sweep on 20 further seeds per night, a new block of seeds each run, and prints the seed base.
 - Differential value sweep `numsim_cas_sweep_test` (#609): random recipes over scalar, tensor-to-scalar and tensor operations are built through the public interface and compared with an independent double evaluation. Properties: value, definedness, derivative and hash. Known gaps are listed per domain and property with their issue and a budget that only goes down; any other failure fails the test.

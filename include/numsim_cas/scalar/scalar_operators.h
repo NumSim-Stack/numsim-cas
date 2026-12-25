@@ -16,10 +16,8 @@
 #include <numsim_cas/scalar/scalar_globals.h>
 #include <numsim_cas/scalar/scalar_negative.h>
 
-#include <numsim_cas/scalar/simplifier/scalar_simplifier_add.h>
 #include <numsim_cas/scalar/simplifier/scalar_simplifier_mul.h>
 #include <numsim_cas/scalar/simplifier/scalar_simplifier_pow.h>
-#include <numsim_cas/scalar/simplifier/scalar_simplifier_sub.h>
 
 namespace numsim::cas::detail {
 

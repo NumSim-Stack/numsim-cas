@@ -87,8 +87,7 @@ expressions (e.g. mul × mul, symbol × mul) goes through the base dispatcher's
 
 | Family | Wrapper classes | Notes |
 |---|---|---|
-| Add | `add_default_visitor`, `constant_add`, `add_scalar_one`, `n_ary_add`, `n_ary_mul_add`, `symbol_add`, `add_negative`, **`pow_add`** | All inherit matching `*_dispatch<scalar_traits>`. `pow_add` adds `sin²(x) + cos²(x) → 1` ([`scalar_simplifier_add.h:127`](../include/numsim_cas/scalar/simplifier/scalar_simplifier_add.h)) — domain-specific. |
-| Sub | `sub_default_visitor`, `negative_sub`, `constant_sub`, `n_ary_sub`, `n_ary_mul_sub`, `symbol_sub`, `scalar_one_sub` | All inherit matching `*_dispatch<scalar_traits>`. No added overloads. |
+| Add, Sub | none | Sums are built by `sum_form` ([`sum_form.h`](../include/numsim_cas/core/simplifier/sum_form.h)); `sin²(x) + cos²(x) → 1` is the rule `pythagorean_sum` of `function_rules<fn_sum>`. |
 | Mul | none | Products are built by `product_form` ([`simplifier_product.h`](../include/numsim_cas/core/simplifier/simplifier_product.h)), which includes `exp(a)·exp(b) → exp(a+b)` and `pow(x,a)·pow(x,b) → pow(x,a+b)`. |
 | Pow | `pow_default<Derived>`, `pow_pow`, `mul_pow` | Inherits generic; subclasses specialise. |
 
@@ -137,9 +136,8 @@ a tracking issue.
    `n_ary_add_dispatch`, which exists.
    Tracked as [#97](https://github.com/NumSim-Stack/numsim-cas/issues/97).
 
-3. **`pow_add` Pythagorean identity is scalar-only.** `sin²(x) + cos²(x) → 1`
-   is implemented in [`scalar_simplifier_add.h:127`](../include/numsim_cas/scalar/simplifier/scalar_simplifier_add.h)
-   and [`src/numsim_cas/scalar/simplifier/scalar_simplifier_add.cpp`](../src/numsim_cas/scalar/simplifier/scalar_simplifier_add.cpp).
+3. **The Pythagorean identity is scalar-only.** `sin²(x) + cos²(x) → 1`
+   is the rule `pythagorean_sum` in [`function_rules.h`](../include/numsim_cas/core/simplifier/function_rules.h).
    **Deliberate** — tensor and t2s domains have no trig functions, so the rule
    has no analog.
 
