@@ -11,4 +11,5 @@
 #include "PublicApiTest.h"
 #include "SealOnFirstUseTest.h"
 #include "UmbrellaHeaderTest.h"
+#include "UnboundedExactNumberTest.h"
 #include "ValueHashTest.h"

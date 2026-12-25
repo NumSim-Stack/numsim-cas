@@ -21,10 +21,9 @@ static std::optional<scalar_number> try_trig_pythagorean(scalar_pow const &a,
     return {};
   if (b_exp->get().value() != scalar_number{2})
     return {};
-  auto const one =
-      is_exact(a_exp->get().value()) && is_exact(b_exp->get().value())
-          ? scalar_number{1}
-          : scalar_number{1.0};
+  auto one = is_exact(a_exp->get().value()) && is_exact(b_exp->get().value())
+                 ? scalar_number{1}
+                 : scalar_number{1.0};
 
   // One base must be sin(x) and the other cos(x) for same x
   auto a_sin = is_same_r<scalar_sin>(a.expr_lhs());

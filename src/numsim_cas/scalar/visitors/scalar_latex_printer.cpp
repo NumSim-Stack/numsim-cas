@@ -43,8 +43,10 @@ void scalar_latex_printer<Stream>::operator()(
 template <typename Stream>
 void scalar_latex_printer<Stream>::operator()(
     scalar_constant const &visitable) {
-  if (auto *r = std::get_if<rational_t>(&visitable.value().raw())) {
-    m_out << "\\frac{" << r->num << "}{" << r->den << "}";
+  auto const &value = visitable.value();
+  if (is_exact(value) && !is_integer(value)) {
+    m_out << "\\frac{" << *exact_numerator(value) << "}{"
+          << *exact_denominator(value) << "}";
   } else {
     write_number(m_out, visitable.value(),
                  number_format{.mark_whole_double = false});

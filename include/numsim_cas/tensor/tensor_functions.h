@@ -70,7 +70,7 @@ projector_function(Expr &&expr) {
         std::to_string(expr.get().rank()) + ")");
   if (is_same<identity_tensor>(expr))
     return Projection::keeps_identity ? expr : zero(expr.get().dim());
-  if (auto const &sp = expr.get().space()) {
+  if (auto const &sp = tensor_facts(expr).space) {
     if (auto rule = contraction_rule(Projection::kind, classify_space(*sp))) {
       if (*rule == ContractionRule::Idempotent ||
           *rule == ContractionRule::RhsSubspace)
@@ -327,7 +327,7 @@ template <tensor_expr_holder Expr>
   detail::validate_permutation("permute_indices", expr.get(), indices);
   // For symmetric rank-2 tensors, any permutation of two indices is identity
   if (expr.get().rank() == 2) {
-    if (auto const &sp = expr.get().space()) {
+    if (auto const &sp = tensor_facts(expr).space) {
       if (std::holds_alternative<Symmetric>(sp->perm))
         return std::forward<Expr>(expr);
     }
@@ -400,7 +400,7 @@ template <tensor_expr_holder Expr>
   const bool propagate_orthogonal = is_orthogonal(expr);
   // trans(X) = X when X is symmetric (or any symmetric subspace)
   // trans(X) = -X when X is skew-symmetric
-  if (auto const &sp = expr.get().space()) {
+  if (auto const &sp = tensor_facts(expr).space) {
     if (std::holds_alternative<Symmetric>(sp->perm))
       return std::forward<Expr>(expr);
     if (std::holds_alternative<Skew>(sp->perm)) {

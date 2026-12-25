@@ -92,7 +92,7 @@ validate_substitution(expression_holder<tensor_expression> const &old_val,
       perm_ok = is_minor_major(new_val);
     else if (!std::holds_alternative<General>(sp->perm)) {
       // payload-carrying tags (Young) have no predicate: require the same tag
-      auto const &np = new_val.get().space();
+      auto const &np = tensor_facts(new_val).space;
       perm_ok = np && np->perm == sp->perm;
     }
     if (!perm_ok)
@@ -105,7 +105,7 @@ validate_substitution(expression_holder<tensor_expression> const &old_val,
       else if (std::holds_alternative<DeviatoricTag>(sp->trace))
         trace_ok = is_deviatoric(new_val);
       else {
-        auto const &np = new_val.get().space();
+        auto const &np = tensor_facts(new_val).space;
         trace_ok = np && np->trace == sp->trace;
       }
       if (!trace_ok)
