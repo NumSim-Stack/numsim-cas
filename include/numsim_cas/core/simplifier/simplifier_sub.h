@@ -383,7 +383,7 @@ public:
       const auto folded_result{folded(fac_lhs - fac_rhs, fac_lhs, fac_rhs)};
       if (!folded_result)
         return get_default();
-      const auto result{*folded_result};
+      auto const &result = *folded_result;
       if (result == scalar_number{0})
         return Traits::zero();
       const auto abs_result{result.abs()};

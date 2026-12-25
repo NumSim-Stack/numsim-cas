@@ -176,7 +176,7 @@ static bool try_fold_numeric_pow(tensor_to_scalar_mul &mul,
     auto existing_exp_val = t2s_traits::try_numeric(existing.expr_rhs());
     // (c1^e)*(c2^e) --> (c1*c2)^e: sound for integer e or nonneg bases (#345)
     auto is_int = [](scalar_number const &v) {
-      if (std::get_if<std::int64_t>(&v.raw()))
+      if (is_integer(v))
         return true;
       auto const *d = std::get_if<double>(&v.raw());
       return d && *d == std::round(*d);

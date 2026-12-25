@@ -335,13 +335,16 @@ TEST_F(ScalarSolveFixture, Solve_QuadraticExtremeMagnitudes) {
   };
   for (auto const &eq : cases)
     expect_reference_roots(x, eq, 1e-14L);
-  // The discriminant 0 of exact coefficients, one above 2^53, overflows
-  // int64 and is within the rounding of the converted coefficients.
+  // b^2 - 4c overflows int64 but is exactly 0 in unbounded exact integers,
+  // so this is the double root -b/2 rather than an undecidable case.
   auto const overflow =
       numsim::cas::solve(pow(x, _2) + make_scalar_constant(3037000500) * x +
                              make_scalar_constant(2305843009250062500),
                          x);
-  EXPECT_TRUE(overflow.is<numsim::cas::solve_unsupported>());
+  ASSERT_TRUE(overflow.solved());
+  numsim::cas::scalar_evaluator<double> ev;
+  EXPECT_EQ(root_values(overflow.roots(), ev),
+            (std::vector<double>{-1518500250.0}));
 }
 
 TEST_F(ScalarSolveFixture, Solve_QuadraticSpecialCoefficients) {

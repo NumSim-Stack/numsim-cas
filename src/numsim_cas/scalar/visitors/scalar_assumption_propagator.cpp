@@ -53,11 +53,12 @@ numeric_assumption_manager one_facts() {
 }
 
 // As scalar_constant::annotate_from_value: a complex value has no facts; an
-// int64 is an integer, a rational_t rational, and zero (any spelling) both.
+// exact integer is an integer, another exact value rational, and zero (any
+// spelling) both.
 numeric_assumption_manager constant_facts(scalar_constant const &v) {
   numeric_assumption_manager m;
-  bool is_int = std::holds_alternative<std::int64_t>(v.value().raw());
-  bool is_rational = std::holds_alternative<rational_t>(v.value().raw());
+  bool is_int = is_integer(v.value());
+  bool is_rational = is_exact(v.value()) && !is_int;
   bool is_complex =
       std::holds_alternative<std::complex<double>>(v.value().raw());
   double val = std::visit(
@@ -66,7 +67,9 @@ numeric_assumption_manager constant_facts(scalar_constant const &v) {
         if constexpr (std::is_same_v<V, std::complex<double>>) {
           return x.real();
         } else if constexpr (std::is_same_v<V, rational_t>) {
-          return static_cast<double>(x.num) / static_cast<double>(x.den);
+          return x.to_double();
+        } else if constexpr (std::is_same_v<V, big_exact>) {
+          return x.sign(); // only the sign is read
         } else {
           return static_cast<double>(x);
         }

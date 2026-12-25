@@ -43,11 +43,12 @@ template<typename Stream>
 template <typename Stream>
 void scalar_printer<Stream>::operator()(
     [[maybe_unused]] scalar_constant const &visitable) {
-  if (auto *r = std::get_if<rational_t>(&visitable.value().raw())) {
+  auto const &value = visitable.value();
+  if (is_exact(value) && !is_integer(value)) {
     constexpr auto precedence{Precedence::Division_LHS};
     const auto parent_precedence{m_parent_precedence};
     begin(precedence, parent_precedence);
-    m_out << r->num << "/" << r->den;
+    m_out << *exact_numerator(value) << "/" << *exact_denominator(value);
     end(precedence, parent_precedence);
   } else {
     m_out << visitable.value();

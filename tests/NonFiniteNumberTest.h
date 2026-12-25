@@ -103,7 +103,6 @@ struct counting_scalar_traits : domain_traits<scalar_expression> {
 // IEEE value of the expression.
 TEST(NonFiniteNumber, OverflowingFoldsStaySymbolic) {
   using namespace nonfinite_test;
-  auto const power = pow(c(10), c(400));
   auto const square = c(1e300) * c(1e300);
   auto const cancelled = c(1e300) * c(1e300) - c(1e300) * c(1e300);
   auto const quotient = c(1e300) / c(1e-300);
@@ -111,7 +110,6 @@ TEST(NonFiniteNumber, OverflowingFoldsStaySymbolic) {
   auto const dropped = c(0.0) * asin(pow(c(-1), c(-1) / c(2)));
   for (auto const &[name, e, want] :
        std::vector<std::tuple<std::string, scalar_holder, double>>{
-           {"pow(10,400)", power, std::pow(10.0, 400.0)},
            {"1e300*1e300", square, 1e300 * 1e300},
            {"1e300*1e300-1e300*1e300", cancelled,
             1e300 * 1e300 - 1e300 * 1e300},
@@ -135,9 +133,12 @@ TEST(NonFiniteNumber, ExactValuesAreNotLostToADouble) {
   EXPECT_FALSE(is_same<scalar_zero>(small));
   std::int64_t const big = std::int64_t{1} << 62;
   auto const difference = c(rational_t{1, big}) - c(rational_t{1, big + 1});
-  EXPECT_FALSE(is_number(difference)) << str(difference);
+  EXPECT_EQ(difference,
+            c(scalar_number{1} / (scalar_number{big} * scalar_number{big + 1})))
+      << str(difference);
 
-  // A kept exact fold is the real number it stands for.
+  // An exact fold past the range of a double is the real number it stands
+  // for.
   auto const p = pow(c(10), c(400));
   EXPECT_TRUE(is_same<scalar_zero>(c(0) * p)) << str(c(0) * p);
   EXPECT_TRUE(is_same<scalar_zero>(p - p)) << str(p - p);
@@ -145,14 +146,14 @@ TEST(NonFiniteNumber, ExactValuesAreNotLostToADouble) {
   EXPECT_EQ((x + p) + (-p), x) << str((x + p) + (-p));
   EXPECT_TRUE(is_same<scalar_one>(p / p)) << str(p / p);
 
-  // A double times a kept exact fold is judged by its real value, 1e100.
+  // A double times such an exact number is judged by its real value, 1e100.
   auto const q = c(1e-300) * p;
   EXPECT_TRUE(is_same<scalar_zero>(c(0) * q)) << str(c(0) * q);
   EXPECT_TRUE(is_same<scalar_zero>(q - q)) << str(q - q);
 
   // An exact product past the 64-bit range stays exact, so a + 1 - a is 1.
   auto const a = c(std::int64_t{1} << 62) * c(4);
-  EXPECT_FALSE(is_number(a)) << str(a);
+  EXPECT_EQ(str(a), "18446744073709551616");
   EXPECT_TRUE(is_same<scalar_one>((a + c(1)) - a)) << str((a + c(1)) - a);
   EXPECT_EQ(((a + c(1)) - a) * x, x) << str(((a + c(1)) - a) * x);
 }

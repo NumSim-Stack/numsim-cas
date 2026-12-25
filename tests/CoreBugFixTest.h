@@ -2119,8 +2119,8 @@ TEST(RoundTwoReview, MulPowEraseProducesCanonicalRemainder) {
   EXPECT_EQ(to_string(sin(r) - sin(y)), "0"); // no stale hash either
 }
 
-// #349 — scalar_number int64 arithmetic must demote to double instead of
-// wrapping (UB / silent corruption).
+// #349 — scalar_number int64 arithmetic must not wrap (UB / silent
+// corruption); past int64 it stays exact.
 TEST(ScalarNumberOverflow, PowDoesNotWrap) {
   auto p = pow(make_scalar_constant(10), make_scalar_constant(30));
   scalar_evaluator<double> ev;
@@ -2132,20 +2132,9 @@ TEST(ScalarNumberOverflow, RationalAddLargeMagnitudes) {
   auto a = scalar_number(rational_t{big + 1, big});
   auto b = scalar_number(rational_t{big + 3, big + 2});
   auto s = a + b; // cross-products overflow int64; must not be UB
-  double val = std::visit(
-      [](auto const &v) -> double {
-        using T = std::decay_t<decltype(v)>;
-        if constexpr (std::is_same_v<T, double>)
-          return v;
-        else if constexpr (std::is_same_v<T, std::int64_t>)
-          return static_cast<double>(v);
-        else if constexpr (std::is_same_v<T, rational_t>)
-          return static_cast<double>(v.num) / static_cast<double>(v.den);
-        else
-          return 0.0;
-      },
-      s.raw());
-  EXPECT_NEAR(val, 2.0, 1e-9);
+  ASSERT_TRUE(is_exact(s));
+  EXPECT_NEAR(std::get<big_exact>(s.raw()).to_double(), 2.0, 1e-9);
+  EXPECT_EQ(s - b, a);
 }
 
 TEST(ScalarNumberOverflow, RationalDivByZeroIsInf) {
@@ -2173,11 +2162,12 @@ TEST(ScalarNumberOverflow, Int64MinTimesRational) {
   auto p = scalar_number(mn) * scalar_number(1, 2); // was std::abs(mn) UB
   auto q = scalar_number(1, 2) * scalar_number(mn);
   auto d = scalar_number(mn) / scalar_number(1, 2);
-  auto const *pd = std::get_if<double>(&p.raw());
-  ASSERT_NE(pd, nullptr);
-  EXPECT_NEAR(*pd, static_cast<double>(mn) / 2.0, 1e3);
-  EXPECT_TRUE(std::get_if<double>(&q.raw()) != nullptr);
-  EXPECT_TRUE(std::get_if<double>(&d.raw()) != nullptr);
+  auto const *pi = std::get_if<std::int64_t>(&p.raw());
+  ASSERT_NE(pi, nullptr);
+  EXPECT_EQ(*pi, mn / 2);
+  EXPECT_EQ(q, p);
+  EXPECT_TRUE(is_exact(d));
+  EXPECT_EQ(d / scalar_number{4}, p);
 }
 
 namespace {
