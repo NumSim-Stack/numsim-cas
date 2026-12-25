@@ -2,6 +2,7 @@
 #define TENSOR_TO_SCALAR_LIMIT_VISITOR_H
 
 #include <numsim_cas/core/limit_algebra.h>
+#include <numsim_cas/core/limit_memo.h>
 #include <numsim_cas/core/limit_result.h>
 #include <numsim_cas/tensor_to_scalar/operators/tensor_to_scalar_add.h>
 #include <numsim_cas/tensor_to_scalar/operators/tensor_to_scalar_mul.h>
@@ -27,6 +28,10 @@ public:
                                  limit_target target);
 
   limit_result apply(t2s_holder_t const &expr);
+  // Number of nodes whose limit was evaluated, over all queries.
+  [[nodiscard]] std::size_t node_evaluations() const {
+    return m_memo.evaluations();
+  }
 
   // T2S functions
   void operator()(tensor_trace const &) override;
@@ -49,6 +54,9 @@ public:
   void operator()(tensor_to_scalar_acosh const &) override;
   void operator()(tensor_to_scalar_atanh const &) override;
   void operator()(tensor_to_scalar_hypot1 const &) override;
+  void operator()(tensor_to_scalar_sinh const &) override;
+  void operator()(tensor_to_scalar_cosh const &) override;
+  void operator()(tensor_to_scalar_tanh const &) override;
 
   // Constants
   void operator()(tensor_to_scalar_zero const &) override;
@@ -59,14 +67,18 @@ public:
   void operator()(tensor_to_scalar_if_then_else const &) override;
 
 private:
-  bool depends_on_limit_var(t2s_holder_t const &expr) const;
-  bool zero_from_above(t2s_holder_t const &expr) const;
+  bool operand_depends(tensor_holder_t const &operand) const;
+  struct limit_context;
+  // sign of expr on the approach to the target, as limit_sign::near_target
+  int sign_near_target(t2s_holder_t const &expr);
+  bool vanishes_like_power(t2s_holder_t const &expr);
 
   dependency_mode m_mode;
   t2s_holder_t m_limit_var_t2s;
   tensor_holder_t m_tensor_var;
   limit_target m_target;
   limit_result m_result;
+  limit_sign::memo m_memo;
 };
 
 } // namespace numsim::cas

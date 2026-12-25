@@ -8,6 +8,7 @@
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_acosh.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_asinh.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_atanh.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_cosh.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_divided_difference.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_eigenvalue.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_exp.h>
@@ -18,7 +19,9 @@
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_one.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_pow.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_scalar_wrapper.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_sinh.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_sqrt.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_tanh.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_zero.h>
 #include <numsim_cas/tensor_to_scalar/tensor_trace.h>
 

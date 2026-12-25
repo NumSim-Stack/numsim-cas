@@ -270,9 +270,13 @@ a negative base with a non-integer exponent, in the scalar, tensor-to-scalar and
 a negative eigenvalue; every entry) evaluators and in `scalar_program`. There
 the value is NaN although no operand is; `propagate_undefined` keeps that NaN,
 `throw_on_undefined` throws `evaluation_error` naming the function. A NaN
-operand propagates through these functions without asking the policy, and a
-pole such as `log(0) = -inf` or `atanh(1) = inf` is not a domain error (#758).
-Further functions with a restricted domain use `piecewise_kernel::in_domain`.
+operand propagates through these functions without asking the policy. A
+pole, `log(±0)`, `atanh(±1)` or `pow(±0, b)` with `b < 0`, is not a domain
+error: it goes to `undefined_policy::on_pole(node, value)` with the IEEE value
+(±inf), which the default returns and `throw_on_undefined` turns into an
+`evaluation_error` (#758). The evaluators read the poles and the domains from
+the function table (`core/simplifier/function_domains.h`) through
+`piecewise_kernel::checked_apply<Fn>`.
 `ev.apply(max(sqrt(x), y))` at `x = -1` thus throws from `sqrt` under
 `throw_on_undefined`, before `max` sees an undefined operand.
 

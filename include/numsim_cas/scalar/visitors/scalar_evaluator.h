@@ -6,6 +6,7 @@
 #include <numsim_cas/core/evaluator_base.h>
 #include <numsim_cas/core/piecewise_kernel.h>
 #include <numsim_cas/scalar/scalar_all.h>
+#include <numsim_cas/scalar/scalar_function_domains.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/scalar/scalar_std.h>
 #include <ranges>
@@ -114,71 +115,62 @@ public:
 
   void operator()(scalar_pow const &visitable) override {
     const ValueType base{apply(visitable.expr_lhs())};
-    m_result = m_kernel.pow(base, apply(visitable.expr_rhs()));
+    m_result = m_kernel.template checked_apply<detail::fn_pow>(
+        base, apply(visitable.expr_rhs()));
   }
 
-  void operator()(scalar_sin const &visitable) override {
-    m_result = std::sin(apply(visitable.expr()));
-  }
+  void operator()(scalar_sin const &visitable) override { function(visitable); }
 
-  void operator()(scalar_cos const &visitable) override {
-    m_result = std::cos(apply(visitable.expr()));
-  }
+  void operator()(scalar_cos const &visitable) override { function(visitable); }
 
-  void operator()(scalar_tan const &visitable) override {
-    m_result = std::tan(apply(visitable.expr()));
-  }
+  void operator()(scalar_tan const &visitable) override { function(visitable); }
 
   void operator()(scalar_asin const &visitable) override {
-    m_result = m_kernel.asin(apply(visitable.expr()));
+    function(visitable);
   }
 
   void operator()(scalar_acos const &visitable) override {
-    m_result = m_kernel.acos(apply(visitable.expr()));
+    function(visitable);
   }
 
   void operator()(scalar_atan const &visitable) override {
-    m_result = std::atan(apply(visitable.expr()));
+    function(visitable);
   }
 
   void operator()(scalar_sqrt const &visitable) override {
-    m_result = m_kernel.sqrt(apply(visitable.expr()));
+    function(visitable);
   }
 
-  void operator()(scalar_log const &visitable) override {
-    m_result = m_kernel.log(apply(visitable.expr()));
-  }
+  void operator()(scalar_log const &visitable) override { function(visitable); }
 
-  void operator()(scalar_exp const &visitable) override {
-    m_result = std::exp(apply(visitable.expr()));
-  }
+  void operator()(scalar_exp const &visitable) override { function(visitable); }
 
   void operator()(scalar_sinh const &visitable) override {
-    m_result = std::sinh(apply(visitable.expr()));
+    function(visitable);
   }
 
   void operator()(scalar_cosh const &visitable) override {
-    m_result = std::cosh(apply(visitable.expr()));
+    function(visitable);
   }
 
   void operator()(scalar_tanh const &visitable) override {
-    m_result = std::tanh(apply(visitable.expr()));
+    function(visitable);
   }
 
   void operator()(scalar_asinh const &visitable) override {
-    m_result = std::asinh(apply(visitable.expr()));
+    function(visitable);
   }
 
   void operator()(scalar_acosh const &visitable) override {
-    m_result = m_kernel.acosh(apply(visitable.expr()));
+    function(visitable);
   }
 
   void operator()(scalar_atanh const &visitable) override {
-    m_result = m_kernel.atanh(apply(visitable.expr()));
+    function(visitable);
   }
 
   void operator()(scalar_hypot1 const &visitable) override {
-    m_result = std::hypot(apply(visitable.expr()), ValueType{1});
+    function(visitable);
   }
 
   void operator()(scalar_sign const &visitable) override {
@@ -235,6 +227,14 @@ public:
 
 private:
   using kernel_t = piecewise_kernel<ValueType>;
+
+  // A function node of the table: its argument, then the kernel's check of
+  // the poles and the domain the table gives.
+  template <typename Node> void function(Node const &visitable) {
+    using fn = typename detail::function_entry_of<scalar_function_table,
+                                                  Node>::function;
+    m_result = m_kernel.template checked_apply<fn>(apply(visitable.expr()));
+  }
 
   // A binary piecewise node: both operands, left first, then the kernel.
   template <typename Node>

@@ -19,8 +19,9 @@ namespace numsim::cas::detail {
 template <typename Inner> struct product_number {
   using holder = typename Inner::expr_holder_t;
 
-  static scalar_number join(scalar_number const &a, scalar_number const &b) {
-    return a * b;
+  static std::optional<scalar_number> join(scalar_number const &a,
+                                           scalar_number const &b) {
+    return joined_product(a, b);
   }
 
   // Whether s has such a number; builds nothing.
@@ -54,8 +55,9 @@ template <typename Inner> struct sum_number {
   using holder = typename Inner::expr_holder_t;
   using add_type = typename Inner::add_type;
 
-  static scalar_number join(scalar_number const &a, scalar_number const &b) {
-    return a + b;
+  static std::optional<scalar_number> join(scalar_number const &a,
+                                           scalar_number const &b) {
+    return joined_sum(a, b);
   }
 
   static bool holds(holder const &s) {
@@ -127,7 +129,7 @@ public:
         auto const v = Traits::try_numeric(f);
         auto const s = v ? std::nullopt : std::optional{split(f)};
         auto const n = v ? *v : s->first;
-        auto const joined = folded(Number::join(c, n), c, n);
+        auto const joined = Number::join(c, n);
         if (!joined)
           continue;
         auto const k = key;

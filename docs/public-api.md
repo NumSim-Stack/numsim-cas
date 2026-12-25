@@ -14,7 +14,7 @@ The public API of NumSim-CAS, as listed in `public_api.json`, one section per ke
 |---|---|
 | `scalar` | `scalar`, `scalar_zero`, `scalar_one`, `scalar_constant`, `scalar_add`, `scalar_mul`, `scalar_negative`, `scalar_named_expression`, `scalar_sin`, `scalar_cos`, `scalar_tan`, `scalar_asin`, `scalar_acos`, `scalar_atan`, `scalar_pow`, `scalar_sqrt`, `scalar_log`, `scalar_exp`, `scalar_sign`, `scalar_abs`, `scalar_lt`, `scalar_gt`, `scalar_le`, `scalar_ge`, `scalar_eq`, `scalar_ne`, `scalar_max`, `scalar_min`, `scalar_if_then_else`, `scalar_sinh`, `scalar_cosh`, `scalar_tanh`, `scalar_asinh`, `scalar_acosh`, `scalar_atanh`, `scalar_hypot1` |
 | `tensor` | `tensor`, `tensor_add`, `tensor_mul`, `tensor_pow`, `tensor_negative`, `inner_product_wrapper`, `permute_indices_wrapper`, `outer_product_wrapper`, `simple_outer_product`, `tensor_inv`, `tensor_eigenprojection`, `tensor_eigenvector`, `tensor_isotropic_function`, `tensor_zero`, `tensor_projector`, `identity_tensor`, `levi_civita_tensor`, `tensor_scalar_mul`, `tensor_to_scalar_with_tensor_mul`, `tensor_if_then_else_scalar`, `tensor_if_then_else_t2s` |
-| `tensor_to_scalar` | `tensor_trace`, `tensor_dot`, `tensor_det`, `tensor_norm`, `tensor_to_scalar_negative`, `tensor_to_scalar_add`, `tensor_to_scalar_mul`, `tensor_to_scalar_pow`, `tensor_inner_product_to_scalar`, `tensor_to_scalar_zero`, `tensor_to_scalar_one`, `tensor_to_scalar_log`, `tensor_to_scalar_exp`, `tensor_to_scalar_sqrt`, `tensor_to_scalar_eigenvalue`, `tensor_to_scalar_divided_difference`, `tensor_to_scalar_scalar_wrapper`, `tensor_to_scalar_if_then_else`, `tensor_to_scalar_asinh`, `tensor_to_scalar_acosh`, `tensor_to_scalar_atanh`, `tensor_to_scalar_hypot1` |
+| `tensor_to_scalar` | `tensor_trace`, `tensor_dot`, `tensor_det`, `tensor_norm`, `tensor_to_scalar_negative`, `tensor_to_scalar_add`, `tensor_to_scalar_mul`, `tensor_to_scalar_pow`, `tensor_inner_product_to_scalar`, `tensor_to_scalar_zero`, `tensor_to_scalar_one`, `tensor_to_scalar_log`, `tensor_to_scalar_exp`, `tensor_to_scalar_sqrt`, `tensor_to_scalar_eigenvalue`, `tensor_to_scalar_divided_difference`, `tensor_to_scalar_scalar_wrapper`, `tensor_to_scalar_if_then_else`, `tensor_to_scalar_asinh`, `tensor_to_scalar_acosh`, `tensor_to_scalar_atanh`, `tensor_to_scalar_sinh`, `tensor_to_scalar_cosh`, `tensor_to_scalar_tanh`, `tensor_to_scalar_hypot1` |
 
 ## `scalar_facts`
 
@@ -89,6 +89,7 @@ One row per overload, by argument kinds.
 | `atanh` | `tensor_to_scalar` |
 | `cos` | `scalar` |
 | `cosh` | `scalar` |
+| `cosh` | `tensor_to_scalar` |
 | `det` | `tensor` |
 | `dev` | `tensor` |
 | `dot` | `tensor` |
@@ -135,6 +136,7 @@ One row per overload, by argument kinds.
 | `sign` | `scalar` |
 | `sin` | `scalar` |
 | `sinh` | `scalar` |
+| `sinh` | `tensor_to_scalar` |
 | `skew` | `tensor` |
 | `smoothed_macauley` | `scalar`, `scalar` |
 | `sqrt` | `scalar` |
@@ -143,6 +145,7 @@ One row per overload, by argument kinds.
 | `sym` | `tensor` |
 | `tan` | `scalar` |
 | `tanh` | `scalar` |
+| `tanh` | `tensor_to_scalar` |
 | `third_invariant` | `tensor` |
 | `tr` | `tensor` |
 | `trace` | `tensor` |

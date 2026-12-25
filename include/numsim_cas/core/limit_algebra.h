@@ -3,6 +3,9 @@
 
 #include <numsim_cas/core/limit_result.h>
 
+#include <cstdint>
+#include <optional>
+
 namespace numsim::cas {
 
 class limit_algebra {
@@ -12,13 +15,24 @@ protected:
   static limit_result apply_neg(limit_result a);
   // zero_from_above: the argument that tends to zero is known to stay
   // positive; without it 1/0, 0^(-c) and log(0) have no provable sign.
-  static limit_result apply_log(limit_result a, bool zero_from_above);
+  // vanishes_like_power: an argument tending to zero does so like a power
+  // of the limit variable, so log(0) grows logarithmically.
+  static limit_result apply_log(limit_result a, bool zero_from_above,
+                                bool vanishes_like_power = false);
   static limit_result apply_pow(limit_result base, limit_result exponent,
                                 bool zero_from_above);
+  // base^exponent with the base's sign near the target (+1, -1 or 0) and the
+  // exponent's integer value, if it has one.
+  static limit_result apply_real_pow(limit_result base, limit_result exponent,
+                                     int base_sign,
+                                     std::optional<std::int64_t> int_exponent);
   static limit_result apply_sqrt(limit_result a, bool zero_from_above);
   static limit_result apply_abs(limit_result a);
   static limit_result apply_reciprocal(limit_result a, bool zero_from_above);
   static limit_result apply_exp(limit_result a);
+  static limit_result apply_sinh(limit_result a);
+  static limit_result apply_cosh(limit_result a);
+  static limit_result apply_tanh(limit_result a);
   static limit_result apply_asinh(limit_result a);
   static limit_result apply_acosh(limit_result a);
   static limit_result apply_atanh(limit_result a);

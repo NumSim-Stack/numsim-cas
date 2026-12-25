@@ -114,6 +114,9 @@ TEST(PortableHash, NodeIdsArePinned) {
   EXPECT_EQ(tensor_to_scalar_asinh::get_id(), 18u);
   EXPECT_EQ(tensor_to_scalar_acosh::get_id(), 19u);
   EXPECT_EQ(tensor_to_scalar_atanh::get_id(), 20u);
+  EXPECT_EQ(tensor_to_scalar_sinh::get_id(), 21u);
+  EXPECT_EQ(tensor_to_scalar_cosh::get_id(), 22u);
+  EXPECT_EQ(tensor_to_scalar_tanh::get_id(), 23u);
   EXPECT_EQ(tensor_to_scalar_hypot1::get_id(), 24u);
 }
 
