@@ -1080,6 +1080,26 @@ TEST(GrowthRate, ProductOfPowerAndLogHasUnknownRate) {
   }
 }
 
+// sqrt halves the power of a log as it halves a polynomial degree.
+TEST(GrowthRate, SqrtHalvesTheLogPower) {
+  auto x = make_expression<scalar>("x");
+  scalar_limit_visitor v(x, {pt::pos_infinity});
+  auto log_power = [](auto &visitor, auto const &e, double power) {
+    auto r = visitor.apply(e);
+    EXPECT_EQ(r.dir, dir::pos_infinity) << e;
+    EXPECT_EQ(r.rate.rate, gtype::logarithmic) << e;
+    EXPECT_EQ(r.rate.exponent, power) << e;
+  };
+  log_power(v, sqrt(log(x) * asinh(x)), 1.0);
+  log_power(v, sqrt(log(x)) * sqrt(log(1 + x)), 1.0);
+  log_power(v, sqrt(log(x)) * log(1 + x), 1.5);
+
+  auto F = make_expression<tensor>("F", 3, 2);
+  auto J = det(F);
+  tensor_to_scalar_limit_visitor t(J, {pt::pos_infinity});
+  log_power(t, sqrt(log(J) * asinh(J)), 1.0);
+}
+
 // A t2s sub-expression is found inside the tensor operands of trace, det,
 // norm and dot as well.
 TEST(ContainsExpression, FindsT2sInsideTensorOperands) {

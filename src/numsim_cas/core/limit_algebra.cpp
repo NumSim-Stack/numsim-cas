@@ -326,9 +326,9 @@ limit_result limit_algebra::apply_sqrt(limit_result a, bool zero_from_above) {
   case dir::finite_negative:
     return {dir::unknown}; // sqrt of negative
   case dir::pos_infinity: {
-    // sqrt(+inf) = +inf, but slower: poly(p) -> poly(p/2)
+    // sqrt(+inf) = +inf, but slower: x^p -> x^(p/2), log^p -> log^(p/2)
     growth_rate rate = a.rate;
-    if (rate.rate == gtype::polynomial) {
+    if (rate.rate == gtype::polynomial || rate.rate == gtype::logarithmic) {
       rate.exponent /= 2.0;
     }
     return {dir::pos_infinity, rate};
