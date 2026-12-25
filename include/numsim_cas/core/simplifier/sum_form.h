@@ -8,6 +8,8 @@
 #include <numsim_cas/core/simplifier/simplifier_common.h>
 #include <numsim_cas/functions.h>
 
+#include <algorithm>
+#include <iterator>
 #include <optional>
 #include <ranges>
 #include <type_traits>
@@ -23,12 +25,16 @@ template <typename Traits> struct normal_form_traits {
   using holder_t = typename Traits::expr_holder_t;
   using coeff_t = scalar_number;
 
+  // A term as coeff * core, or as coeff * kept * core with coeff 1 or -1 when
+  // the coefficient is a sum of numbers kept as written.
   struct split_term {
     coeff_t coeff;
     holder_t core;
+    holder_t kept{};
   };
 
-  // A term as coeff * core: c*T is (c, T), -(u) is (-c_u, T_u), T is (1, T).
+  // c*T is (c, T), -(u) is (-c_u, T_u), T is (1, T). A product whose
+  // coefficient is neither a number nor a sum of numbers is a core as a whole.
   static split_term split(holder_t const &term) {
     using mul_type = typename Traits::mul_type;
     if (auto const inner = detail::negated_core<Traits>(term)) {
@@ -38,14 +44,20 @@ template <typename Traits> struct normal_form_traits {
     }
     if (is_same<mul_type>(term)) {
       auto const &mul = term.template get<mul_type>();
-      if (auto const c = mul.coeff().is_valid()
-                             ? Traits::try_numeric(mul.coeff())
-                             : std::nullopt) {
-        if (mul.size() == 1)
-          return {*c, mul.symbol_map().begin()->second};
-        auto core = make_expression<mul_type>(mul);
-        core.template get<mul_type>().set_coeff({});
-        return {*c, std::move(core)};
+      if (mul.coeff().is_valid()) {
+        auto const c = Traits::try_numeric(mul.coeff());
+        if (c || each_number(mul.coeff(), false, [](coeff_t const &) {})) {
+          holder_t core;
+          if (mul.size() == 1) {
+            core = mul.symbol_map().begin()->second;
+          } else {
+            core = make_expression<mul_type>(mul);
+            core.template get<mul_type>().set_coeff({});
+          }
+          if (c)
+            return {*c, std::move(core)};
+          return {scalar_number{1}, std::move(core), mul.coeff()};
+        }
       }
     }
     return {scalar_number{1}, term};
@@ -56,12 +68,81 @@ template <typename Traits> struct normal_form_traits {
     return detail::folded(a + b, a, b);
   }
 
+  // Joins the like term y into x; false if they stay apart: a number of
+  // theirs is not finite, or a sum past the range of a double meets a number
+  // of the other sign.
+  // Coefficients whose sum does not fold join as well: of all their numbers
+  // those that fold are folded and the rest is a sum kept as written, built
+  // in ascending order, whatever order or grouping the terms came in.
+  static bool join(split_term &x, split_term const &y) {
+    if (!x.kept.is_valid() && !y.kept.is_valid()) {
+      if (auto const c = join(x.coeff, y.coeff)) {
+        x.coeff = *c;
+        return true;
+      }
+    }
+    std::vector<coeff_t> numbers;
+    bool finite = true;
+    auto const take = [&](coeff_t const &v) {
+      finite = finite && detail::is_finite(v);
+      numbers.push_back(v);
+    };
+    for (split_term const *s : {&std::as_const(x), &y}) {
+      if (s->kept.is_valid())
+        each_number(s->kept, is_negative(s->coeff), take);
+      else
+        take(s->coeff);
+    }
+    if (!finite)
+      return false;
+    // A kept sum past the range of a double is not a real number: it takes
+    // numbers of its own sign only, and none cancels in it.
+    auto const overflowed = [](split_term const &s) {
+      return s.kept.is_valid() && detail::holds_nonfinite(s.kept);
+    };
+    if ((overflowed(x) || overflowed(y)) &&
+        std::ranges::any_of(numbers, [&](coeff_t const &v) {
+          return is_negative(v) != is_negative(numbers.front());
+        }))
+      return false;
+    cancel_opposites(numbers);
+    // The sign of the number of largest magnitude is outside, so a term and
+    // its negation have one kept sum.
+    auto const magnitude = [](coeff_t const &v) {
+      return is_negative(v) ? -v : v;
+    };
+    auto const largest =
+        std::ranges::max_element(numbers, [&](auto const &a, auto const &b) {
+          return numeric_less(magnitude(a), magnitude(b));
+        });
+    bool const negative = largest != numbers.end() && is_negative(*largest);
+    if (negative)
+      for (auto &v : numbers)
+        v = -v;
+    fold_pairs(numbers);
+    holder_t sum = Traits::make_constant(scalar_number{0});
+    for (auto const &v : numbers)
+      sum = std::move(sum) + Traits::make_constant(v);
+    if (auto const v = Traits::try_numeric(sum)) {
+      x.coeff = negative ? -*v : *v;
+      x.kept = {};
+    } else {
+      x.coeff = scalar_number{negative ? -1 : 1};
+      x.kept = std::move(sum);
+    }
+    return true;
+  }
+
   static bool is_zero(coeff_t const &c) { return c == scalar_number{0}; }
+
+  static bool is_negative(coeff_t const &c) {
+    return numeric_less(c, scalar_number{0});
+  }
 
   // coeff * core, the only builder of a scaled term: the sign is outside,
   // and a magnitude of 1 is no coefficient.
   static holder_t scale(coeff_t const &coeff, holder_t const &core) {
-    bool const negative = numeric_less(coeff, scalar_number{0});
+    bool const negative = is_negative(coeff);
     auto const magnitude = negative ? -coeff : coeff;
     auto body = magnitude == scalar_number{1}
                     ? core
@@ -69,26 +150,22 @@ template <typename Traits> struct normal_form_traits {
     return negative ? -body : body;
   }
 
-  // (a + b) * core for two coefficients whose sum does not fold: the sum is
-  // kept as written and is the coefficient, the sign of two negative ones
-  // outside.
-  static holder_t scale_kept(coeff_t const &a, coeff_t const &b,
-                             holder_t const &core) {
-    scalar_number const zero{0};
-    bool const negative = numeric_less(a, zero) && numeric_less(b, zero);
-    auto const number = [negative](coeff_t const &c) {
-      return Traits::make_constant(negative ? -c : c);
-    };
-    auto body = with_coefficient(
-        detail::add_numbers<Traits>(number(a), number(b)), core);
-    return negative ? -body : body;
+  // The term a split one stands for; a kept sum is the coefficient as it is.
+  static holder_t scale(split_term const &s) {
+    if (!s.kept.is_valid())
+      return scale(s.coeff, s.core);
+    auto body = with_coefficient(s.kept, s.core);
+    return is_negative(s.coeff) ? -body : body;
   }
 
-  // The product core with coeff as its coefficient.
+  // The product core with coeff as its coefficient. A core that has a
+  // coefficient of its own keeps it: coeff is then one more factor.
   static holder_t with_coefficient(holder_t coeff, holder_t const &core) {
     using mul_type = typename Traits::mul_type;
     holder_t body;
     if (is_same<mul_type>(core)) {
+      if (core.template get<mul_type>().coeff().is_valid())
+        return coeff * core;
       body = make_expression<mul_type>(core.template get<mul_type>());
     } else {
       body = make_expression<mul_type>();
@@ -96,6 +173,63 @@ template <typename Traits> struct normal_form_traits {
     }
     body.template get<mul_type>().set_coeff(std::move(coeff));
     return body;
+  }
+
+  // Calls f on each number of e times the sign, for e a number or a sum of
+  // numbers kept as written; false if e is anything else.
+  template <typename F>
+  static bool each_number(holder_t const &e, bool negated, F const &f) {
+    using add_type = typename Traits::add_type;
+    if (auto const v = Traits::try_numeric(e)) {
+      f(negated ? -*v : *v);
+      return true;
+    }
+    if (auto const inner = detail::negated_core<Traits>(e))
+      return each_number(*inner, !negated, f);
+    if (!is_same<add_type>(e))
+      return false;
+    auto const &sum = e.template get<add_type>();
+    if (sum.coeff().is_valid() && !each_number(sum.coeff(), negated, f))
+      return false;
+    return std::ranges::all_of(
+        sum.symbol_map() | std::views::values,
+        [&](holder_t const &t) { return each_number(t, negated, f); });
+  }
+
+  // Drops each pair v and -v: their sum is zero whatever stands between.
+  static void cancel_opposites(std::vector<coeff_t> &numbers) {
+    for (auto it = numbers.begin(); it != numbers.end();) {
+      auto const opposite = [&](coeff_t const &v) { return v == -*it; };
+      auto const other = std::find_if(std::next(it), numbers.end(), opposite);
+      if (other == numbers.end()) {
+        ++it;
+        continue;
+      }
+      numbers.erase(other);
+      it = numbers.erase(it);
+    }
+  }
+
+  // Folds, in ascending order, each pair of numbers that folds until none
+  // does: what is left is kept, whichever numbers came first.
+  static void fold_pairs(std::vector<coeff_t> &numbers) {
+    auto const ascending = [](coeff_t const &a, coeff_t const &b) {
+      return numeric_less(a, b) ||
+             (!numeric_less(b, a) && is_exact(a) && !is_exact(b));
+    };
+    auto const fold_one = [&] {
+      for (auto a = numbers.begin(); a != numbers.end(); ++a)
+        for (auto b = std::next(a); b != numbers.end(); ++b)
+          if (auto const sum = join(*a, *b)) {
+            *a = *sum;
+            numbers.erase(b);
+            return true;
+          }
+      return false;
+    };
+    do
+      std::sort(numbers.begin(), numbers.end(), ascending);
+    while (fold_one());
   }
 
   // Whether a slot that cancelled stays as 0*core, because dropping the core
@@ -219,23 +353,28 @@ private:
   }
 
   // The like terms a and b as one term, an invalid holder if they cancel,
-  // nothing if they do not join: a term that holds a number that is not
-  // finite keeps its own slot. Coefficients whose sum overflows join into
-  // one term with that sum kept as its coefficient.
+  // nothing if they do not join and each keeps its own slot.
   static std::optional<expr_holder_t> join(expr_holder_t const &a,
                                            expr_holder_t const &b) {
-    if (holds_nonfinite(a) || holds_nonfinite(b))
-      return std::nullopt;
-    auto const x = form::split(a);
+    auto x = form::split(a);
     auto const y = form::split(b);
-    if (x.core != y.core)
+    if (x.core != y.core || stays_apart(a, x) || stays_apart(b, y) ||
+        !form::join(x, y))
       return std::nullopt;
-    auto const c = form::join(x.coeff, y.coeff);
-    if (!c)
-      return form::scale_kept(x.coeff, y.coeff, x.core);
-    if (form::is_zero(*c) && !form::keeps_cancelled(x.core))
+    if (!x.kept.is_valid() && form::is_zero(x.coeff) &&
+        !form::keeps_cancelled(x.core))
       return expr_holder_t{};
-    return form::scale(*c, x.core);
+    return form::scale(x);
+  }
+
+  // Whether a term joins no like term because of a number that is not
+  // finite. A kept sum of finite numbers as the coefficient is no such
+  // number, unless the core is a number too: that product is kept as a whole.
+  static bool stays_apart(expr_holder_t const &term,
+                          typename form::split_term const &s) {
+    if (!s.kept.is_valid())
+      return holds_nonfinite(term);
+    return holds_nonfinite(s.core) || Traits::try_numeric(s.core).has_value();
   }
 
   // The rules of function_rules<fn_sum>, each on the terms stored since the
@@ -308,16 +447,14 @@ scaled_sum_minus_sum(typename Traits::expr_holder_t const &lhs,
                      typename Traits::expr_holder_t const &rhs) {
   using form = normal_form_traits<Traits>;
   auto const *mul = as<typename Traits::mul_type>(lhs);
-  if (!mul || mul->size() != 1 || mul->symbol_map().begin()->second != rhs ||
-      holds_nonfinite(lhs))
+  if (!mul || mul->size() != 1 || holds_nonfinite(lhs))
     return std::nullopt;
-  auto const c =
-      form::join(get_coefficient<Traits>(*mul, 1), scalar_number{-1});
-  if (!c)
+  auto c = form::split(lhs);
+  if (c.core != rhs || !form::join(c, {scalar_number{-1}, rhs}))
     return std::nullopt;
-  if (form::is_zero(*c))
+  if (!c.kept.is_valid() && form::is_zero(c.coeff))
     return Traits::zero(lhs);
-  return form::scale(*c, rhs);
+  return form::scale(c);
 }
 
 // lhs - rhs in normal form; see add_terms. A larger sum rhs is flipped term
