@@ -64,6 +64,8 @@ bool number_has(numeric_assumption const &fact, double v) {
           return v != 0.0;
         else if constexpr (std::is_same_v<Fact, integer>)
           return std::isfinite(v) && v == std::round(v);
+        else if constexpr (std::is_same_v<Fact, rational>)
+          return std::isfinite(v);
         else if constexpr (std::is_same_v<Fact, real_tag>)
           return !std::isnan(v);
         else
