@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <functional>
+#include <optional>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -87,14 +88,50 @@ public:
   /// propagates without asking the policy.
   template <typename Fn, typename... Operands>
   [[nodiscard]] ValueType checked_apply(Operands const &...operands) const {
+    if (auto const value = apply_inside_domain<Fn>(operands...))
+      return *value;
+    return outside_domain(Fn::name);
+  }
+
+  /// checked_apply<Fn>, except that it returns nullopt where checked_apply
+  /// asks on_domain_error, so the caller decides what is undefined.
+  template <typename Fn, typename... Operands>
+  [[nodiscard]] std::optional<ValueType>
+  apply_inside_domain(Operands const &...operands) const {
     using properties = detail::function_properties<Fn>;
     if (!(unordered(operands) || ...)) {
       if (properties::poles::at(operands...))
         return m_policy->on_pole(Fn::name, Fn::value(operands...));
       if (!properties::values::admit_value(operands...))
-        return outside_domain(Fn::name);
+        return std::nullopt;
     }
     return Fn::value(operands...);
+  }
+
+  /// A divided difference [Fn; points] of the unary function Fn, whose IEEE
+  /// value `value()` gives, checked as checked_apply<Fn> checks each point:
+  /// on_domain_error where a point is outside the domain, else on_pole (given
+  /// that value) where a point is a pole. A NaN point skips the checks, as in
+  /// checked_apply.
+  template <typename Fn, typename Points, typename Value>
+  [[nodiscard]] ValueType checked_divided_difference(Points const &points,
+                                                     Value &&value) const {
+    using properties = detail::function_properties<Fn>;
+    bool pole = false;
+    bool outside = false;
+    for (auto const &point : points) {
+      if (unordered(point))
+        return std::forward<Value>(value)();
+      if (properties::poles::at(point))
+        pole = true;
+      else if (!properties::values::admit_value(point))
+        outside = true;
+    }
+    if (outside)
+      return outside_domain(Fn::name);
+    if (pole)
+      return m_policy->on_pole(Fn::name, std::forward<Value>(value)());
+    return std::forward<Value>(value)();
   }
 
   /// Whether checked_apply<Fn> asks on_domain_error at `operands`.

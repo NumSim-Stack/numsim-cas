@@ -169,7 +169,7 @@ public:
     const auto dim = data->dim();
     const auto rank = data->rank();
     tensor_data_divided_difference_wrapper<ValueType> op(*data, v.kind(),
-                                                         v.indices());
+                                                         v.indices(), m_kernel);
     m_result = op.evaluate(dim, rank);
   }
 
