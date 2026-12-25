@@ -293,6 +293,9 @@ TEST(FunctionRules, CoverageTableListsEveryRule) {
       {{"tensor-to-scalar", "pow"},
        "the rules are on abs, sign and comparisons, which have no "
        "tensor-to-scalar node (#497)"},
+      {{"tensor-to-scalar", "sum"},
+       "the rule is on sin and cos, which have no tensor-to-scalar "
+       "node (#497)"},
       {{"tensor-to-scalar", "product"},
        "the rule is on abs and sign, which have no tensor-to-scalar "
        "node (#497)"},

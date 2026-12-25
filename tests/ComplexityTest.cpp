@@ -106,6 +106,28 @@ TEST(Complexity, SumAppendIsLinear) {
   EXPECT_LT(ratio, linear_growth);
 }
 
+// A negated or scaled term is appended like a bare one: the sum is not
+// copied, and neither is it searched term by term for its sign.
+TEST(Complexity, SumAppendOfNegatedTermsIsLinear) {
+  auto const ratio = growth(400, [](std::vector<holder> const &v) {
+    auto s = v[0];
+    for (std::size_t i = 1; i < v.size(); ++i)
+      s += -v[i];
+    ASSERT_EQ(s.get<scalar_add>().size(), v.size());
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
+TEST(Complexity, SumAppendOfAlternatingSignsIsLinear) {
+  auto const ratio = growth(400, [](std::vector<holder> const &v) {
+    auto s = v[0];
+    for (std::size_t i = 1; i < v.size(); ++i)
+      s += i % 2 ? -(2 * v[i]) : v[i];
+    ASSERT_EQ(s.get<scalar_add>().size(), v.size());
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
 TEST(Complexity, ProductAppendIsLinear) {
   auto const ratio = growth(400, [](std::vector<holder> const &v) {
     auto p = v[0];

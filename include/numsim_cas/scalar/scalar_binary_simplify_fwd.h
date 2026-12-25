@@ -23,6 +23,15 @@ expression_holder<scalar_expression>
 binary_scalar_mul_simplify(expression_holder<scalar_expression> &&lhs,
                            expression_holder<scalar_expression> const &rhs);
 
+// lhs + rhs and lhs - rhs in the normal form of sums; a sum lhs that no other
+// handle holds is edited in place. rhs must not be lhs.
+expression_holder<scalar_expression>
+binary_scalar_add_simplify(expression_holder<scalar_expression> &&lhs,
+                           expression_holder<scalar_expression> const &rhs);
+expression_holder<scalar_expression>
+binary_scalar_sub_simplify(expression_holder<scalar_expression> &&lhs,
+                           expression_holder<scalar_expression> const &rhs);
+
 } // namespace numsim::cas
 
 #endif // SCALAR_BINARY_SIMPLIFY_FWD_H
