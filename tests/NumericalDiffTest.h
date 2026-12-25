@@ -17,12 +17,15 @@
 #include "NumericalDiffHelpers.h"
 #include "ScalarFixture.h"
 
+#include <numsim_cas/scalar/scalar_program.h>
+
 #include <gtest/gtest.h>
 
 #include <cmath>
 #include <limits>
 #include <map>
 #include <utility>
+#include <vector>
 
 namespace numsim::cas::numerical_diff_test {
 
@@ -174,52 +177,65 @@ TEST_F(NumericalDiffFixture, PowZeroBaseHasNoDerivativeAtNonPositiveExponent) {
 }
 
 // ─── Base zero only at evaluation ──────────────────────────────────
-// a^h with a = 0 bound at evaluation is flat where h > 0, as for a numeric
-// zero base; elsewhere the derivative keeps the value of a^h * log(a) * dh.
-TEST_F(NumericalDiffFixture, PowSymbolBaseIsFlatAtZeroForPositiveExponent) {
-  std::map<scalar_expr, double> const at_zero{{a, 0.0}};
-  for (auto const &h : {x, _2 * x - _1, x * x + _1, exp(x), sin(x) + _2}) {
-    auto const f = pow(a, h);
-    auto const d = diff(f, x);
-    for (double const x0 : {0.9, 1.7, 3.0}) {
-      scalar_evaluator<double> ev;
-      ev.set(a, 0.0);
-      ev.set(x, x0);
-      EXPECT_EQ(ev.apply(d), 0.0) << to_string(d) << " at x = " << x0;
-      EXPECT_DIFF_MATCHES_WITH_ENV(f, at_zero, x, x0);
-    }
-    for (double const a0 : {1e-3, 0.4, 1.0, 2.5})
-      EXPECT_DIFF_MATCHES_WITH_ENV(f, (std::map<scalar_expr, double>{{a, a0}}),
-                                   x, 0.9);
-  }
-  // Second derivative: flat at a = 0, the log rule's value elsewhere.
-  auto const d2 = diff(diff(pow(a, x), x), x);
-  for (auto const &[a0, expected] :
-       {std::pair{0.0, 0.0},
-        std::pair{2.5, std::pow(2.5, 0.7) * std::log(2.5) * std::log(2.5)}}) {
-    scalar_evaluator<double> ev;
-    ev.set(a, a0);
-    ev.set(x, 0.7);
-    EXPECT_NEAR(ev.apply(d2), expected, 1e-12) << to_string(d2);
-  }
+// a^h with a constant in x keeps the log rule a^h * log(a) * dh. At a = 0 that
+// is 0 * -inf: the derivative is undefined there, never a finite value, and so
+// are the higher and mixed derivatives built from it.
+namespace symbol_base_test {
+// The value at the point from the evaluator and from scalar_program.
+inline std::pair<double, double> values(scalar_expr const &e,
+                                        std::vector<scalar_expr> const &in,
+                                        std::vector<double> const &point) {
+  scalar_evaluator<double> ev;
+  for (std::size_t i = 0; i < in.size(); ++i)
+    ev.set(in[i], point[i]);
+  scalar_program const program({e}, in);
+  return {ev.apply(e), program(point)[0]};
 }
+} // namespace symbol_base_test
 
-TEST_F(NumericalDiffFixture, PowSymbolBaseKeepsTheLogRuleValueAwayFromZero) {
-  auto const d = diff(pow(a, x * x), x);
-  auto const log_rule = pow(a, x * x) * (_2 * x) * log(a);
-  for (double const a0 : {1e-300, 1e-3, 0.4, 1.0, 2.5, 1e30})
-    for (double const x0 : {-1.3, 0.0, 0.9, 2.0}) {
-      scalar_evaluator<double> ev;
-      ev.set(a, a0);
-      ev.set(x, x0);
-      EXPECT_DOUBLE_EQ(ev.apply(d), ev.apply(log_rule))
-          << to_string(d) << " at a = " << a0 << ", x = " << x0;
-    }
-  // A base known to be nonzero takes the log rule alone.
+TEST_F(NumericalDiffFixture, PowSymbolBaseKeepsTheLogRule) {
+  EXPECT_EQ(diff(pow(a, x), x), pow(a, x) * log(a));
+  EXPECT_EQ(diff(diff(pow(a, x), x), x), pow(a, x) * pow(log(a), _2));
+  EXPECT_EQ(diff(pow(x, y + _1), y) - x * diff(pow(x, y), y),
+            get_scalar_zero());
+  for (auto const &h : {x, _2 * x - _1, x * x + _1, exp(x), sin(x) + _2})
+    for (double const a0 : {1e-3, 0.4, 1.0, 2.5})
+      EXPECT_DIFF_MATCHES_WITH_ENV(
+          pow(a, h), (std::map<scalar_expr, double>{{a, a0}}), x, 0.9);
   auto [p] = make_scalar_variable("p");
   p.assumption(positive{});
   EXPECT_EQ(to_string(diff(pow(p, x), x)), "pow(p,x)*log(p)");
   EXPECT_EQ(to_string(diff(pow(_2, x), x)), "pow(2,x)*log(2)");
+}
+
+TEST_F(NumericalDiffFixture, PowSymbolBaseDerivativeIsNaNAtZero) {
+  using symbol_base_test::values;
+  for (auto const &h : {x, _2 * x - _1, x * x + _1, exp(x), sin(x) + _2}) {
+    auto const d = diff(pow(a, h), x);
+    for (double const x0 : {0.9, 1.7, 3.0}) {
+      auto const [tree, program] = values(d, {a, x}, {0.0, x0});
+      EXPECT_TRUE(std::isnan(tree)) << to_string(d) << " at x = " << x0;
+      EXPECT_TRUE(std::isnan(program)) << to_string(d) << " at x = " << x0;
+    }
+  }
+  // Second derivatives: in the exponent, and the mixed Hessian entries of x^y
+  // at x = 0, where log(x) diverges.
+  struct row {
+    scalar_expr e;
+    std::vector<scalar_expr> in;
+    std::vector<double> point;
+  };
+  auto const d_y = diff(pow(x, y), y);
+  for (auto const &[e, in, point] :
+       {row{diff(diff(pow(a, x), x), x), {a, x}, {0.0, 0.7}},
+        row{diff(d_y, x), {x, y}, {0.0, 1.0}},
+        row{diff(diff(d_y, y), x), {x, y}, {0.0, 1.0}},
+        row{diff(diff(d_y, x), x), {x, y}, {0.0, 2.0}},
+        row{diff(diff(pow(x, y), x), y), {x, y}, {0.0, 2.0}}}) {
+    auto const [tree, program] = values(e, in, point);
+    EXPECT_TRUE(std::isnan(tree)) << to_string(e);
+    EXPECT_TRUE(std::isnan(program)) << to_string(e);
+  }
 }
 
 TEST_F(NumericalDiffFixture, PowSymbolBaseHasNoDerivativeWhereThePowerHasNone) {
@@ -247,6 +263,12 @@ TEST_F(NumericalDiffFixture, PowSymbolBaseHasNoDerivativeWhereThePowerHasNone) {
   auto const zero = make_scalar_constant(0);
   EXPECT_FALSE(std::isfinite(value(diff(pow(zero, a * x), x), 0.0, 0.7)));
   EXPECT_FALSE(std::isfinite(value(diff(pow(zero, x * x), x), 1.0, 0.0)));
+  // d/dy of y x^(y-1) at x = 0, y = 1: 0^0 * log(0) is -inf, not a value
+  auto const d_yx = diff(diff(pow(x, y), x), y);
+  scalar_evaluator<double> ev;
+  ev.set(x, 0.0);
+  ev.set(y, 1.0);
+  EXPECT_FALSE(std::isfinite(ev.apply(d_yx))) << to_string(d_yx);
 }
 
 // ─── Compositions ──────────────────────────────────────────────────

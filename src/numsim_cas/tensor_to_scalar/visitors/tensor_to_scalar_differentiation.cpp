@@ -9,7 +9,6 @@
 #include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <numsim_cas/core/zero_base_power_rule.h>
 #include <numsim_cas/eigen_decomposition.h>
-#include <numsim_cas/scalar/scalar_std.h>
 #include <numsim_cas/tensor/skew_classification.h>
 #include <numsim_cas/tensor/tensor_diff.h>
 #include <numsim_cas/tensor/tensor_functions.h>
@@ -98,7 +97,6 @@ void tensor_to_scalar_differentiation::operator()(
 // If h is constant w.r.t. X: d(g^h)/dX = h * g^{h-1} * dg/dX
 // General: d(g^h)/dX = g^{h-1} * (h * dg/dX + dh/dX * log(g) * g)
 // A numeric zero base: dh/dX * 0^h / h, undefined at h <= 0 (no log(0)).
-// A wrapped scalar base takes that rule where it is zero at evaluation.
 void tensor_to_scalar_differentiation::operator()(
     tensor_to_scalar_pow const &visitable) {
   auto const &g = visitable.expr_lhs();
@@ -145,11 +143,6 @@ void tensor_to_scalar_differentiation::operator()(
 
     // Multiply by g^{h-1}
     m_result = std::move(bracket) * g_pow;
-    if (dg_is_zero && is_same<tensor_to_scalar_scalar_wrapper>(g)) {
-      auto const &a = g.get<tensor_to_scalar_scalar_wrapper>().expr();
-      m_result = detail::constant_base_power_derivative(
-          eq(a, get_scalar_zero()), g, h, dh, std::move(m_result));
-    }
   }
 }
 
