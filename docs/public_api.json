@@ -159,6 +159,8 @@
     {"kind": "function", "name": "isotropic_tangent", "domain": "tensor"},
     {"kind": "function", "name": "default_undefined_policy", "domain": "any"},
     {"kind": "function", "name": "solve", "domain": "scalar"},
+    {"kind": "function", "name": "solve", "domain": "tensor"},
+    {"kind": "type", "name": "solve_result", "domain": "any"},
     {"kind": "function", "name": "deep_copy", "domain": "scalar"},
     {"kind": "function", "name": "to_string", "domain": "scalar"},
     {"kind": "function", "name": "to_string", "domain": "tensor"},

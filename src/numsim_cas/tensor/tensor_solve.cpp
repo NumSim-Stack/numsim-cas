@@ -2,6 +2,10 @@
 
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/contains_expression.h>
+#include <numsim_cas/core/holds_nonfinite.h>
+#include <numsim_cas/core/require_valid.h>
+#include <numsim_cas/scalar/scalar_assume.h>
+#include <numsim_cas/scalar/scalar_domain_traits.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/tensor/tensor_definitions.h>
 #include <numsim_cas/tensor/tensor_diff.h>
@@ -9,6 +13,7 @@
 #include <numsim_cas/tensor/tensor_operators.h>
 #include <numsim_cas/tensor/tensor_zero.h>
 #include <numsim_cas/tensor/visitors/tensor_substitution.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_domain_traits.h>
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_substitution.h>
 
 namespace numsim::cas {
@@ -45,10 +50,22 @@ std::optional<scalar_holder_t> try_identity_factor(tensor_holder_t const &D) {
 tensor_solver::tensor_solver(expr_holder_t const &expr, expr_holder_t const &x)
     : m_expr(expr), m_x(x) {}
 
-std::vector<tensor_solver::expr_holder_t> tensor_solver::solve() const {
+solve_result<tensor_expression> tensor_solver::solve() const {
   // 1. Check if X appears in expr
-  if (!contains_expression(m_expr, m_x))
-    return {};
+  // Without X, as in the scalar domain: 0 = 0 holds for every X, a nonzero
+  // multiple of the identity for none, and anything else is independent.
+  if (!contains_expression(m_expr, m_x)) {
+    if (is_same<tensor_zero>(m_expr))
+      return solve_all_values{};
+    if (auto const factor = try_identity_factor(m_expr)) {
+      auto const value = domain_traits<scalar_expression>::try_numeric(*factor);
+      if (value && *value == scalar_number{0})
+        return solve_all_values{};
+      if (value || is_nonzero(*factor))
+        return solve_roots<tensor_expression>{};
+    }
+    return solve_independent{};
+  }
 
   // 2. Compute derivative (the "linear coefficient")
   //    D has rank = rank_expr + rank_X
@@ -56,11 +73,11 @@ std::vector<tensor_solver::expr_holder_t> tensor_solver::solve() const {
 
   // 3. Check linearity: derivative must not depend on X
   if (contains_expression(D, m_x))
-    return {}; // nonlinear
+    return solve_unsupported{"the equation is not linear in the unknown"};
 
   // 4. Check D is not zero (degenerate)
   if (is_same<tensor_zero>(D))
-    return {};
+    return solve_unsupported{"the derivative by the unknown is zero"};
 
   // 5. Get constant term by substituting X = 0
   auto zero_tensor =
@@ -75,21 +92,37 @@ std::vector<tensor_solver::expr_holder_t> tensor_solver::solve() const {
   auto neg_b = -b;
 
   // Fast path: D is (scalar * identity_tensor)
-  // Then X = neg_b / scalar — no inv() needed
+  // Then X = neg_b / scalar — no inv() needed; it needs scalar != 0.
   if (auto factor = try_identity_factor(D)) {
-    return {(get_scalar_one() / *factor) * neg_b};
+    auto const value = domain_traits<scalar_expression>::try_numeric(*factor);
+    if (value && *value == scalar_number{0})
+      return solve_unsupported{"the derivative by the unknown is zero"};
+    solve_branch<tensor_expression> branch{(get_scalar_one() / *factor) * neg_b,
+                                           {}};
+    // A kept fold that overflowed is not a double, as in the scalar domain.
+    if (detail::holds_nonfinite(branch.root))
+      return solve_unsupported{"a root is outside the range of a double"};
+    // c*X = 0 holds at X = 0 for every c, as in the scalar domain.
+    if (!value && !is_nonzero(*factor) && !is_same<tensor_zero>(b))
+      branch.conditions.emplace_back(
+          nonzero_condition<tensor_to_scalar_expression>{
+              domain_traits<tensor_to_scalar_expression>::from_scalar(
+                  *factor)});
+    return solve_roots<tensor_expression>{{std::move(branch)}};
   }
 
   // General case: D is not a scalar multiple of identity.
   // The symbolic inv(D) : b approach is not supported because tmech::inv
   // cannot handle rank-4 tensors without minor symmetry (e.g., the minor
-  // identity delta_ik delta_jl). Return empty to signal unsolvable.
-  return {};
+  // identity delta_ik delta_jl).
+  return solve_unsupported{
+      "the derivative by the unknown is not a multiple of the identity"};
 }
 
-std::vector<expression_holder<tensor_expression>>
+solve_result<tensor_expression>
 solve(expression_holder<tensor_expression> const &expr,
       expression_holder<tensor_expression> const &x) {
+  require_valid("solve", expr, x);
   return tensor_solver(expr, x).solve();
 }
 
