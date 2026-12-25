@@ -844,6 +844,71 @@ TEST(ScalarLimit, AssumedSignDoesNotLeakThroughDependentParts) {
   EXPECT_EQ(v.apply(sqrt(pow(x, three))).dir, dir::unknown);
 }
 
+// A target on the side the limit variable's assumption excludes has no limit,
+// even for an expression the assumption folded to a constant.
+TEST(ScalarLimit, SideExcludedByAssumptionIsUnknown) {
+  auto x = make_expression<scalar>("x");
+  x.assumption(positive{});
+  auto const s = sign(x);
+  auto const r = abs(x) / x;
+  ASSERT_EQ(to_string(s), "1");
+  for (auto t : {pt::zero_minus, pt::neg_infinity}) {
+    scalar_limit_visitor v(x, {t});
+    for (auto const &e : {s, r, x, log(x), pow(x, make_scalar_constant(-1))}) {
+      auto const result = v.apply(e);
+      EXPECT_EQ(result.dir, dir::unknown) << e;
+      EXPECT_EQ(result.rate.rate, gtype::unknown) << e;
+    }
+  }
+  scalar_limit_visitor right(x, {pt::zero_plus});
+  EXPECT_EQ(right.apply(s).dir, dir::finite_positive);
+  EXPECT_EQ(right.apply(r).dir, dir::finite_positive);
+  EXPECT_EQ(right.apply(x).dir, dir::zero);
+}
+
+// 0- approaches from strictly below, which a nonnegative variable excludes;
+// 0+ stays allowed. The mirrored facts exclude 0+ and +inf.
+TEST(ScalarLimit, SideExcludedByWeakOrNegativeAssumptionIsUnknown) {
+  auto x = make_expression<scalar>("x");
+  x.assumption(nonnegative{});
+  auto const two = make_scalar_constant(2);
+  for (auto t : {pt::zero_minus, pt::neg_infinity}) {
+    scalar_limit_visitor v(x, {t});
+    EXPECT_EQ(v.apply(x).dir, dir::unknown);
+    EXPECT_EQ(v.apply(abs(x) + two).dir, dir::unknown);
+  }
+  scalar_limit_visitor right(x, {pt::zero_plus});
+  EXPECT_EQ(right.apply(abs(x) + two).dir, dir::finite_positive);
+
+  auto n = make_expression<scalar>("n");
+  n.assumption(negative{});
+  auto m = make_expression<scalar>("m");
+  m.assumption(nonpositive{});
+  ASSERT_EQ(to_string(sign(n)), "-1");
+  for (auto t : {pt::zero_plus, pt::pos_infinity}) {
+    scalar_limit_visitor vn(n, {t});
+    EXPECT_EQ(vn.apply(sign(n)).dir, dir::unknown);
+    EXPECT_EQ(vn.apply(abs(n) / n).dir, dir::unknown);
+    scalar_limit_visitor vm(m, {t});
+    EXPECT_EQ(vm.apply(m + two).dir, dir::unknown);
+  }
+  scalar_limit_visitor left(n, {pt::zero_minus});
+  EXPECT_EQ(left.apply(sign(n)).dir, dir::finite_negative);
+  EXPECT_EQ(left.apply(abs(n) / n).dir, dir::finite_negative);
+}
+
+// A limit variable whose sign follows from its construction, such as abs(x),
+// excludes the same side.
+TEST(ScalarLimit, SideExcludedForDerivedLimitVariable) {
+  auto x = make_expression<scalar>("x");
+  auto const u = abs(x);
+  auto const two = make_scalar_constant(2);
+  scalar_limit_visitor left(u, {pt::zero_minus});
+  EXPECT_EQ(left.apply(u + two).dir, dir::unknown);
+  scalar_limit_visitor right(u, {pt::zero_plus});
+  EXPECT_EQ(right.apply(u + two).dir, dir::finite_positive);
+}
+
 // Two factors below zero make a product above it.
 TEST(ScalarLimit, TwoNegativeFactorsReachZeroFromAbove) {
   auto x = make_expression<scalar>("x");
@@ -886,6 +951,29 @@ TEST(T2sLimit, AssumedSignDoesNotLeakThroughDependentParts) {
       dir::unknown);
   EXPECT_EQ(v.apply(log(cubed + pow(K, w(make_scalar_constant(5))))).dir,
             dir::unknown);
+}
+
+// The t2s limit variable's tag or construction excludes a side as well.
+TEST(T2sLimit, SideExcludedByAssumptionIsUnknown) {
+  auto G = make_expression<tensor>("G", 3, 2);
+  auto K = trace(G);
+  K.data()->assumptions().insert(positive{});
+  auto const two =
+      make_expression<tensor_to_scalar_scalar_wrapper>(make_scalar_constant(2));
+  for (auto t : {pt::zero_minus, pt::neg_infinity}) {
+    tensor_to_scalar_limit_visitor v(K, {t});
+    EXPECT_EQ(v.apply(K).dir, dir::unknown);
+    EXPECT_EQ(v.apply(K + two).dir, dir::unknown);
+    EXPECT_EQ(v.apply(two).dir, dir::unknown);
+  }
+  tensor_to_scalar_limit_visitor right(K, {pt::zero_plus});
+  EXPECT_EQ(right.apply(K + two).dir, dir::finite_positive);
+
+  auto const N = norm(G);
+  tensor_to_scalar_limit_visitor below(N, {pt::zero_minus});
+  EXPECT_EQ(below.apply(N + two).dir, dir::unknown);
+  tensor_to_scalar_limit_visitor above(N, {pt::zero_plus});
+  EXPECT_EQ(above.apply(N + two).dir, dir::finite_positive);
 }
 
 // Two factors below zero make a product above it.

@@ -362,6 +362,63 @@ TEST(TensorToScalarHypot1, ValueDerivativesAndPrinting) {
   }
 }
 
+// The derivative of hypot1(s t) by s is t s t/hypot1(s t), about |t| sign(s)
+// for large t, where s t^2/hypot1(s t) overflows.
+TEST(ScalarHypot1, ChainRuleDerivativeDoesNotOverflow) {
+  using namespace asinh_test;
+  constexpr double inf = std::numeric_limits<double>::infinity();
+  // {t, t/hypot1(t)}, mpmath at 60 digits, rounded to double.
+  std::vector<std::pair<double, double>> const rows{
+      {0.0, 0.0},  {1e-300, 1e-300}, {0.5, 0.4472135954999579},
+      {1e10, 1.0}, {1e300, 1.0},     {inf, 1.0}};
+  auto [A] = make_tensor_variable(std::tuple{"A", 3, 2});
+  auto [s, x] = make_scalar_variable("s", "x");
+  auto const tr = trace(A);
+  auto const scalar_ds = diff(hypot1(s * x), s);
+  auto const t2s_ds = diff(hypot1(s * tr), s);
+  auto const t2s_dA = diff(hypot1(s * tr), A);
+  for (auto const &[m, ratio] : rows) {
+    for (double t : {m, -m}) {
+      for (double sv : {1.0, -1.0}) {
+        double const r = std::copysign(ratio, t); // ratio at t
+        double const want_ds = sv * t * r;        // t * ratio at s t
+        scalar_evaluator<double> ev;
+        ev.set(s, sv);
+        ev.set(x, t);
+        EXPECT_TRUE(same_value(ev.apply(scalar_ds), want_ds)) << sv << ' ' << t;
+        tmech::tensor<double, 3, 2> A_t = tmech::zeros<double, 3, 2>();
+        A_t(0, 0) = t;
+        auto data = std::make_shared<tensor_data<double, 3, 2>>(A_t);
+        tensor_to_scalar_evaluator<double> t2s_ev;
+        t2s_ev.set(A, data);
+        t2s_ev.set_scalar(s, sv);
+        EXPECT_TRUE(same_value(t2s_ev.apply(t2s_ds), want_ds))
+            << sv << ' ' << t;
+        tensor_evaluator<double> tev;
+        tev.set(A, data);
+        tev.set_scalar(s, sv);
+        auto const grad = tev.apply(t2s_dA);
+        auto const &G =
+            static_cast<tensor_data<double, 3, 2> const &>(*grad).data();
+        EXPECT_TRUE(same_value(G(1, 1), r)) << sv << ' ' << t;
+      }
+    }
+  }
+}
+
+// The factors of the inner derivative do not merge into the ratio: neither
+// t^3 for d hypot1(t^2) nor s^2 for d hypot1(s t) by t is formed.
+TEST(ScalarHypot1, InnerDerivativeStaysOutOfTheRatio) {
+  using namespace asinh_test;
+  auto [s, x] = make_scalar_variable("s", "x");
+  EXPECT_TRUE(same_value(at(diff(hypot1(x * x), x), x, 1e150), 2e150));
+  scalar_evaluator<double> ev;
+  ev.set(s, 1e200);
+  ev.set(x, 1e-200);
+  EXPECT_TRUE(
+      same_value(ev.apply(diff(hypot1(s * x), x)), 1e200 / std::sqrt(2.0)));
+}
+
 #ifdef NUMSIM_CAS_PARSER_ENABLED
 TEST(ScalarAsinh, ParsedFunctionIsANode) {
   parser::symbol_table st;
