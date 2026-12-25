@@ -212,6 +212,9 @@ private:
         return (*this)(w->expr());
     if (auto const *p = as<typename traits::pow_type>(e))
       return power(*p);
+    if constexpr (requires { typename traits::sqrt_type; })
+      if (auto const *r = as<typename traits::sqrt_type>(e))
+        return root(*r);
     if constexpr (!std::is_void_v<typename traits::mul_type>)
       if (auto const *m = as<typename traits::mul_type>(e))
         return nary(*m, wide::of(1.0), std::multiplies<>{});
@@ -234,6 +237,17 @@ private:
     found = found ||
             (v.inexact ? v.nonfinite()
                        : b->value.m < 0 && exponent != std::trunc(exponent));
+    return v;
+  }
+
+  // sqrt(b) is the power b^(1/2) (docs/canonical-spellings.md): not real for
+  // a negative b.
+  template <typename Root> std::optional<number_value> root(Root const &r) {
+    auto const b = (*this)(r.expr());
+    if (!b || b->value.m == 0.0)
+      return std::nullopt;
+    number_value const v{wide::power(b->value, wide::of(0.5)), b->inexact};
+    found = found || (v.inexact ? v.nonfinite() : b->value.m < 0);
     return v;
   }
 

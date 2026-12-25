@@ -16,6 +16,12 @@ template <typename ExprHolder> struct fraction_entry {
   scalar_number pos_exponent;
 };
 
+// The exponent 1/2 of a denominator, printed as sqrt(b) as the node is
+// spelled (docs/canonical-spellings.md).
+inline bool prints_as_root(scalar_number const &k) {
+  return is_exact(k) && k == scalar_number{1, 2};
+}
+
 // Splits the factors of a product into numerator and denominator, keeping the
 // order of `factors` in both.
 template <typename Traits, typename Factors>
@@ -69,7 +75,8 @@ auto partition_mul_fractions(Factors const &factors)
   return {std::move(numerator), std::move(denominator)};
 }
 
-// Prints the denominator of a product: b, pow(b,k) or (b1*pow(b2,k)).
+// Prints the denominator of a product: b, sqrt(b), pow(b,k) or
+// (b1*pow(b2,k)).
 template <typename Stream, typename ExprHolder, typename Apply>
 void print_denominator(Stream &out,
                        std::vector<fraction_entry<ExprHolder>> const &denom,
@@ -80,7 +87,11 @@ void print_denominator(Stream &out,
   for (std::size_t i = 0; i < denom.size(); ++i) {
     if (i > 0)
       out << "*";
-    if (denom[i].pos_exponent != scalar_number{1}) {
+    if (prints_as_root(denom[i].pos_exponent)) {
+      out << "sqrt(";
+      apply(denom[i].base, Precedence::None);
+      out << ")";
+    } else if (denom[i].pos_exponent != scalar_number{1}) {
       out << "pow(";
       apply(denom[i].base, Precedence::None);
       out << "," << denom[i].pos_exponent << ")";

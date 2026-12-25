@@ -65,10 +65,13 @@ pow_pow::pow_pow(expr_holder_t lhs, expr_holder_t rhs)
 /// (The double-negative case pow(pow(x,-a),-b) = pow(x,ab) is covered by
 /// the a*b exponent multiply above; closed #268.)
 pow_pow::expr_holder_t pow_pow::compose() {
-  if (!detail::pow_exponents_compose<scalar_traits>(
+  if (detail::pow_exponents_compose<scalar_traits>(
           m_lhs_node.expr_lhs(), m_lhs_node.expr_rhs(), m_rhs))
-    return get_default();
-  return pow(m_lhs_node.expr_lhs(), m_lhs_node.expr_rhs() * m_rhs);
+    return pow(m_lhs_node.expr_lhs(), m_lhs_node.expr_rhs() * m_rhs);
+  if (auto root = detail::root_power_normal_form<scalar_traits>(
+          m_lhs_node.expr_lhs(), m_lhs_node.expr_rhs(), m_rhs))
+    return std::move(*root);
+  return get_default();
 }
 
 template <typename Expr>
@@ -172,13 +175,14 @@ pow_base::expr_holder_t pow_base::dispatch(scalar_exp const &) {
   return exp(m_lhs.template get<scalar_exp>().expr() * m_rhs);
 }
 
-/// pow(sqrt(x), n) → pow(x, n/2), only where sqrt(x) is real: for x < 0 the
-/// left side is undefined while pow(x, n/2) may not be.
+/// pow(sqrt(x), n) is pow(pow(x,1/2), n): pow(x, n/2) where the exponents
+/// compose (x >= 0, or an odd n, where both sides are undefined for x < 0),
+/// otherwise kept.
 pow_base::expr_holder_t pow_base::dispatch(scalar_sqrt const &) {
   auto const &radicand{m_lhs.template get<scalar_sqrt>().expr()};
-  if (!is_nonnegative(radicand) && !is_positive(radicand))
-    return make_expression<scalar_pow>(std::move(m_lhs), std::move(m_rhs));
   auto half = make_expression<scalar_constant>(scalar_number{1, 2});
+  if (!detail::pow_exponents_compose<scalar_traits>(radicand, half, m_rhs))
+    return make_expression<scalar_pow>(std::move(m_lhs), std::move(m_rhs));
   return pow(radicand, m_rhs * half);
 }
 

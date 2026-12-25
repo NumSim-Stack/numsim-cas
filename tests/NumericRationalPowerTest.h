@@ -24,7 +24,8 @@ inline holder num(std::int64_t n, std::int64_t d = 1) {
   return make_scalar_constant(scalar_number{n, d});
 }
 
-// pow(2,1/2) as a node, the remainder power every spelling must share.
+// pow(2,1/2) as a node (spelled sqrt(2)), the remainder power every spelling
+// must share.
 inline holder root_two() { return pow(num(2), num(1, 2)); }
 
 inline void expect_one_form(holder const &a, holder const &b) {
@@ -131,7 +132,7 @@ TEST(RationalExponentSplit, OnlyExactNonIntegerRationalsSplit) {
 TEST(NumericRationalPower, WholePartLeavesThePower) {
   using namespace rational_power_test;
   auto const r = root_two();
-  ASSERT_TRUE(is_same<scalar_pow>(r));
+  ASSERT_TRUE(is_same<scalar_sqrt>(r));
   expect_one_form(pow(num(2), num(5, 2)), num(4) * r);
   expect_one_form(pow(num(2), num(3, 2)), num(2) * r);
   expect_one_form(pow(num(3), num(7, 3)), num(9) * pow(num(3), num(1, 3)));
@@ -210,8 +211,8 @@ TEST(NumericRationalPower, ProductsOfOneBaseStillMerge) {
 TEST(NumericRationalPower, RationalBaseIsNotNormalised) {
   using namespace rational_power_test;
   auto const r = pow(num(1, 2), num(1, 2));
-  ASSERT_TRUE(is_same<scalar_pow>(r));
-  EXPECT_EQ(r.get<scalar_pow>().expr_lhs(), num(1, 2));
+  ASSERT_TRUE(is_same<scalar_sqrt>(r));
+  EXPECT_EQ(r.get<scalar_sqrt>().expr(), num(1, 2));
   expect_one_form(pow(num(1, 2), num(3, 2)), num(1, 2) * r);
   expect_one_form(pow(num(1, 2), num(-1, 2)), num(2) * r);
   expect_one_form(pow(num(2, 3), num(-3, 2)),

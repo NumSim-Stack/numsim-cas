@@ -84,6 +84,9 @@ struct pow_base final : public tensor_to_scalar_visitor_return_expr_t {
 
   expr_holder_t dispatch(tensor_to_scalar_exp const &);
 
+  /// pow(sqrt(x), n) → pow(x, n/2) where pow(pow(x,1/2), n) composes
+  expr_holder_t dispatch(tensor_to_scalar_sqrt const &);
+
   template <typename Type> expr_holder_t dispatch(Type const &) {
     auto &_rhs{m_rhs.template get<tensor_to_scalar_visitable_t>()};
     pow_default_visitor visitor(std::move(m_lhs), std::move(m_rhs));

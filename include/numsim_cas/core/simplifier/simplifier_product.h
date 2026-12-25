@@ -31,24 +31,26 @@ template <typename Traits> class power_group {
 public:
   using expr_holder_t = typename Traits::expr_holder_t;
   using pow_type = typename Traits::pow_type;
+  using view = power_view<Traits>;
 
-  // b for b and pow(b,e); also for pow(pow(b,a),n) with a non-integer number
-  // a and an integer n, which is b^(a*n) for b >= 0 and not real otherwise.
+  // b for b, pow(b,e) and sqrt(b); also for pow(pow(b,a),n) with a
+  // non-integer number a and an integer n, which is b^(a*n) for b >= 0 and
+  // not real otherwise, and so for pow(sqrt(b),n).
   static expr_holder_t const &base_of(expr_holder_t const &f) {
-    if (!is_same<pow_type>(f))
+    if (!view::is_power(f))
       return f;
-    auto const &lhs = f.template get<pow_type>().expr_lhs();
-    return root_power(f) ? lhs.template get<pow_type>().expr_lhs() : lhs;
+    auto const &lhs = view::base(f);
+    return root_power(f) ? view::base(lhs) : lhs;
   }
 
   // A factor with a numeric exponent that is not an integer. A symbolic
   // exponent such as y-1/2 may still be an integer, so it never counts.
   static bool restricted(expr_holder_t const &f) {
-    if (!is_same<pow_type>(f))
+    if (!view::is_power(f))
       return false;
     if (root_power(f))
       return true;
-    auto const c = Traits::try_numeric(f.template get<pow_type>().expr_rhs());
+    auto const c = view::numeric_exponent(f);
     return c && !integer(*c);
   }
 
@@ -62,22 +64,19 @@ public:
 
   void add(expr_holder_t const &f) {
     m_restricted = m_restricted || restricted(f);
-    if (!is_same<pow_type>(f))
+    if (!view::is_power(f))
       return add_number(scalar_number{1});
-    auto const &p = f.template get<pow_type>();
     if (root_power(f)) {
-      auto const &inner = p.expr_lhs().template get<pow_type>();
-      auto const a = *Traits::try_numeric(inner.expr_rhs());
-      auto const n = *Traits::try_numeric(p.expr_rhs());
+      auto const a = *view::numeric_exponent(view::base(f));
+      auto const n = *view::numeric_exponent(f);
       m_negative = m_negative || negative(a) || negative(n);
       return add_number(a * n);
     }
-    auto const &e = p.expr_rhs();
-    if (auto const v = Traits::try_numeric(e)) {
+    if (auto const v = view::numeric_exponent(f)) {
       m_negative = m_negative || negative(*v);
       return add_number(*v);
     }
-    add_symbolic(e);
+    add_symbolic(f.template get<pow_type>().expr_rhs());
   }
 
   // Adds the factors of base in a factor map and takes them out through
@@ -168,13 +167,15 @@ private:
     return numeric_less(v, scalar_number{0});
   }
 
-  // pow(pow(b,a),n) with a non-integer number a and an integer n.
+  // pow(pow(b,a),n) or pow(sqrt(b),n) with a non-integer number a and an
+  // integer n.
   static bool root_power(expr_holder_t const &f) {
-    auto const &p = f.template get<pow_type>();
-    if (!is_same<pow_type>(p.expr_lhs()))
+    if (!is_same<pow_type>(f))
       return false;
-    auto const a =
-        Traits::try_numeric(p.expr_lhs().template get<pow_type>().expr_rhs());
+    auto const &p = f.template get<pow_type>();
+    if (!view::is_power(p.expr_lhs()))
+      return false;
+    auto const a = view::numeric_exponent(p.expr_lhs());
     auto const n = Traits::try_numeric(p.expr_rhs());
     return a && n && !integer(*a) && integer(*n);
   }
@@ -276,11 +277,12 @@ public:
                                  rule_list<sign_abs_product>>,
                   "a new product rule must be excluded in appends_unmerged");
     if (Traits::try_numeric(f) || is_same<negative_type>(f) ||
-        is_same<mul_type>(f) || is_same<pow_type>(f) || is_exp(f) ||
+        is_same<mul_type>(f) || group::view::is_power(f) || is_exp(f) ||
         gives_sign(f))
       return false;
     if (mul.size() == 0 || !kept_coefficient(mul) ||
-        mul.template may_hold<pow_type>() || mul.symbol_map().contains(f))
+        mul.template may_hold<pow_type>() || holds_root(mul) ||
+        mul.symbol_map().contains(f))
       return false;
     if constexpr (rule_applies<sign_abs_product, Traits>) {
       if (rule_of<sign_abs_product, Traits>::classify(f) ||
@@ -449,6 +451,14 @@ private:
     return false;
   }
 
+  // Whether mul may hold a sqrt, which merges with powers of its radicand.
+  static bool holds_root(mul_type const &mul) {
+    if constexpr (requires { typename Traits::sqrt_type; })
+      return mul.template may_hold<typename Traits::sqrt_type>();
+    else
+      return false;
+  }
+
   // No coefficient, or one rebuild keeps on the node: a number above zero
   // other than one (the sign of a product stays outside it).
   static bool kept_coefficient(mul_type const &mul) {
@@ -498,11 +508,10 @@ private:
 
   // pow(c, k) of numbers with an exact value, such as pow(2,-1).
   static std::optional<scalar_number> numeric_power(expr_holder_t const &f) {
-    if (!is_same<pow_type>(f))
+    if (!group::view::is_power(f))
       return std::nullopt;
-    auto const &p = f.template get<pow_type>();
-    auto const b = Traits::try_numeric(p.expr_lhs());
-    auto const e = Traits::try_numeric(p.expr_rhs());
+    auto const b = Traits::try_numeric(group::view::base(f));
+    auto const e = group::view::numeric_exponent(f);
     if (!b || !e)
       return std::nullopt;
     auto const v = pow(*b, *e);

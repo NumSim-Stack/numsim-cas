@@ -126,7 +126,7 @@ TEST(ProductNormalForm, RationalPowerOfProductNeedsPositiveFactors) {
   assume(p, positive{});
   assume(q, positive{});
   auto const half = exact(1, 2);
-  EXPECT_TRUE(is_same<scalar_pow>(pow(x * y, half)));
+  EXPECT_TRUE(is_same<scalar_sqrt>(pow(x * y, half)));
   EXPECT_EQ(pow(p * q, half), pow(p, half) * pow(q, half));
 
   scalar_evaluator<double> ev;

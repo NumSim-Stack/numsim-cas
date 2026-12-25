@@ -138,7 +138,7 @@ public:
   }
 
   void operator()(scalar_sqrt const &visitable) override {
-    function(visitable);
+    m_result = m_kernel.principal_sqrt(apply(visitable.expr()));
   }
 
   void operator()(scalar_log const &visitable) override { function(visitable); }
