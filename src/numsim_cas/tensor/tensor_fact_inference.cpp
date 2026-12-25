@@ -338,7 +338,6 @@ void infer_tensor_facts(holder const &expr) {
 }
 
 tensor_fact_view tensor_facts(holder const &expr) {
-  infer_tensor_facts(expr);
   return {expr.get().space(), expr.get().tensor_algebra_assumptions()};
 }
 
