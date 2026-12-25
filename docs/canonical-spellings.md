@@ -77,5 +77,5 @@ The power rules read `sqrt(b)` as the power `(b, 1/2)` through
 
 **Not covered.** The double exponent `0.5` is another number kind, so
 `pow(x,0.5)` stays a power. A double radicand keeps the function rules of
-`sqrt`, which do not fold a double argument, while `pow` folds a double base:
-`sqrt(2.0)` stays a node and `pow(2.0,1/2)` is the double `1.4142135623730951`.
+`sqrt`, which do not fold a double argument: `pow(2.0,1/2)` builds the node
+`sqrt(2.0)`, as `sqrt(2.0)` does.
