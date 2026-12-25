@@ -623,9 +623,8 @@ TEST_F(TensorToScalarDifferentiationTest, TanhOfLargeTraceGradientIsSound) {
   }
 }
 
-// The t2s composition retains a negative-side degradation band: exact
-// down to a trace of -179, an over-estimate of at most 1.75x below it, then
-// zero, then NaN past -354.
+// The t2s tanh slope 1/cosh^2 stays within the old band bound down to a
+// trace of -354, gives the subnormal sech^2(-355) and 0 at -420.
 TEST_F(TensorToScalarDifferentiationTest,
        TanhGradientDegradesOnlyInTheKnownBand) {
   auto d = diff(tanh(trY), Y);
@@ -650,10 +649,11 @@ TEST_F(TensorToScalarDifferentiationTest,
     EXPECT_GE(g, 0.0) << t;
     EXPECT_LE(g, 2.0 * sech2(t)) << t;
   }
-  for (double t : {-355.0, -420.0}) {
-    const double g = grad00(t);
-    EXPECT_TRUE(std::isnan(g) || g == 0.0) << t << " got " << g;
-  }
+  // sech^2(-355) from a 60-digit reference (mpmath), to 4 subnormal ulps.
+  const double sech2_355 = 1.7905144902700519e-308;
+  EXPECT_NEAR(grad00(-355.0), sech2_355, 4.0 * std::nextafter(0.0, 1.0));
+  const double g420 = grad00(-420.0);
+  EXPECT_TRUE(std::isnan(g420) || g420 == 0.0) << "got " << g420;
 }
 
 // Chain-rule factors meet in one t2s product, (X f) g = X (f g), instead of
