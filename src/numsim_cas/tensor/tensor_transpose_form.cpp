@@ -44,9 +44,7 @@ try_transpose_form(expression_holder<tensor_expression> const &expr) {
     if (terms.empty())
       return std::nullopt;
     auto const is_sum = [](expression_holder<tensor_expression> const &e) {
-      return is_same<tensor_add>(e) ||
-             (is_same<tensor_negative>(e) &&
-              is_same<tensor_add>(e.get<tensor_negative>().expr()));
+      return is_same<tensor_add>(e);
     };
     auto it = terms.begin();
     auto partial{std::move(*it++)};

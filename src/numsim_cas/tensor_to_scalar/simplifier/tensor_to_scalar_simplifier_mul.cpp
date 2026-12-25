@@ -329,12 +329,12 @@ using holder_t = mul_base::expr_holder_t;
 using scalar_traits = domain_traits<scalar_expression>;
 
 // -(a)*b = a*(-b) = -(a*b): the sign of a product stays outside, as in the
-// scalar product.
+// scalar product; a sum factor gives its sign by unsigned_operand.
 struct negated_operand {
   static std::optional<holder_t> apply(holder_t const &lhs,
                                        holder_t const &rhs) {
-    auto const *l = negated(lhs);
-    auto const *r = negated(rhs);
+    auto const l = negated(lhs);
+    auto const r = negated(rhs);
     if (!l && !r)
       return std::nullopt;
     auto product = (l ? *l : lhs) * (r ? *r : rhs);
@@ -342,9 +342,16 @@ struct negated_operand {
   }
 
 private:
-  static holder_t const *negated(holder_t const &e) {
-    auto const *n = detail::as<tensor_to_scalar_negative>(e);
-    return n && !t2s_traits::try_numeric(e) ? &n->expr() : nullptr;
+  static std::optional<holder_t> negated(holder_t const &e) {
+    if (t2s_traits::try_numeric(e))
+      return std::nullopt;
+    // a wrapped scalar sum w(S) gives its sign as S does in a scalar product
+    if (auto const *w = detail::as<tensor_to_scalar_scalar_wrapper>(e)) {
+      auto s = detail::flipped_sum<scalar_traits>(w->expr());
+      return s ? std::optional{t2s_traits::from_scalar(std::move(*s))}
+               : std::nullopt;
+    }
+    return detail::unsigned_operand<t2s_traits>(e);
   }
 };
 

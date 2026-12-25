@@ -2,6 +2,7 @@
 #include "AcoshAtanhTest.h"
 #include "AsinhTest.h"
 #include "FunctionRuleTest.h"
+#include "FunctionTableTest.h"
 #include "ScalarComparisonTest.h"
 #include "ScalarDifferentiationTest.h"
 #include "ScalarEvaluatorTest.h"

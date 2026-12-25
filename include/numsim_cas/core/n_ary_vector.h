@@ -182,6 +182,9 @@ bool operator<(n_ary_vector<BaseLHS> const &lhs,
   if (lhs.size() != rhs.size())
     return lhs.size() < rhs.size();
   for (std::size_t i = 0; i < lhs.data().size(); ++i) {
+    // == skips an equal child in linear time; two < on it would recurse twice.
+    if (lhs.data()[i] == rhs.data()[i])
+      continue;
     if (lhs.data()[i] < rhs.data()[i])
       return true;
     if (rhs.data()[i] < lhs.data()[i])

@@ -425,8 +425,8 @@ TYPED_TEST(TensorToScalarExpressionTest,
   // one_sub: one - scalar_wrapper → constant fold
   EXPECT_PRINT(t2s_one - wrap(3), "-2");
 
-  // negative_sub: -expr - (coeff + x) → -(expr + coeff + x)
-  EXPECT_PRINT(-trX - (_2 + trX), "-(2+2*tr(X))");
+  // negative_sub: -expr - (coeff + x) → -coeff - expr - x, flat
+  EXPECT_PRINT(-trX - (_2 + trX), "-2-(2*tr(X))");
   EXPECT_SAME_PRINT(-trX - (wrap(3) + trX), -(wrap(3) + _2 * trX));
 }
 
