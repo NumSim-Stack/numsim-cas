@@ -1760,6 +1760,49 @@ TEST(UndefinedPolicy, SpectralDerivativeIsThePolicyValueInEveryEntry) {
   undefined_test::check_guarded_derivatives<3>();
 }
 
+// A NaN eigenvalue makes every entry NaN without asking the policy, as a NaN
+// operand of log(x) does, also beside a negative eigenvalue; the derivative
+// is not evaluated there.
+TEST(UndefinedPolicy, SpectralDerivativeAtANaNEigenvalueIsNaN) {
+  using namespace undefined_test;
+  auto A = make_expression<tensor>("A", 3, 2);
+  A.assumption(Symmetric{});
+  const auto entries = [&](expression_holder<tensor_expression> const &e,
+                           std::array<double, 9> const &point,
+                           undefined_policy<double> const &policy) {
+    tensor_evaluator<double> ev(policy);
+    ev.set(A, matrix<3>(point));
+    const auto value = ev.apply(e);
+    const auto *data = value->raw_data();
+    return std::vector<double>(data, data + 81);
+  };
+  const propagate_undefined<double> propagate;
+  const throw_on_undefined<double> strict;
+
+  // NaN beside a negative eigenvalue: NaN under every policy, none asked.
+  const std::array<double, 9> nan_point{nan, 0, 0, 0, -1, 0, 0, 0, 3};
+  const auto d_log = diff(log(A), A);
+  const deciding_policy deciding;
+  for (auto const *policy :
+       {static_cast<undefined_policy<double> const *>(&propagate),
+        static_cast<undefined_policy<double> const *>(&strict),
+        static_cast<undefined_policy<double> const *>(&deciding)})
+    for (double entry : entries(d_log, nan_point, *policy))
+      EXPECT_TRUE(std::isnan(entry));
+  EXPECT_TRUE(deciding.calls.empty());
+
+  // sqrt(A) at a negative eigenvalue is NaN in every entry, so log sees NaN
+  // eigenvalues: NaN, no throw from the derivative.
+  const std::array<double, 9> negative{-1, 0, 0, 0, 2, 0, 0, 0, 3};
+  const auto d_log_sqrt = diff(log(sqrt(A)), A);
+  for (double entry : entries(d_log_sqrt, negative, propagate))
+    EXPECT_TRUE(std::isnan(entry));
+  const counting_policy counting;
+  for (double entry : entries(d_log_sqrt, negative, counting))
+    EXPECT_TRUE(std::isnan(entry));
+  EXPECT_GE(counting.calls(), 1u);
+}
+
 } // namespace numsim::cas
 
 #endif // UNDEFINEDPOLICYTEST_H

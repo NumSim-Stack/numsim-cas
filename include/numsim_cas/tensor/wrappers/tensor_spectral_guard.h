@@ -11,8 +11,9 @@ namespace numsim::cas {
 // A spectral derivative T of the isotropic function f = kind at A, guarded as
 // a whole: where an eigenvalue of A is outside dom f every entry is the
 // policy's on_domain_error, else where one is at a pole of f every entry goes
-// through on_pole; elsewhere the value is T. Built by spectral_guard();
-// printed as T.
+// through on_pole; elsewhere the value is T. A NaN eigenvalue gives NaN in
+// every entry without asking the policy. Built by spectral_guard(); printed
+// as T.
 class tensor_spectral_guard final
     : public binary_op<tensor_node_base_t<tensor_spectral_guard>,
                        tensor_expression, tensor_expression> {

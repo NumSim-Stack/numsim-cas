@@ -127,10 +127,11 @@ public:
     return std::forward<Value>(value)();
   }
 
-  /// The policy's value of every entry of a spectral derivative of the unary
-  /// Fn at the eigenvalues `points`, or nullopt where it has a value. The
-  /// points are checked as checked_divided_difference checks them, except
-  /// that on_pole is given NaN: the derivative has no IEEE value as a whole.
+  /// The value of every entry of a spectral derivative of the unary Fn at the
+  /// eigenvalues `points`, or nullopt where it has a value. The points are
+  /// checked as checked_divided_difference checks them: a NaN point gives NaN
+  /// without asking the policy, also beside a point outside dom Fn. on_pole is
+  /// given NaN: the derivative has no IEEE value there as a whole.
   template <typename Fn, typename Points>
   [[nodiscard]] std::optional<ValueType>
   spectral_derivative_undefined(Points const &points) const {
@@ -139,7 +140,7 @@ public:
     bool outside = false;
     for (auto const &point : points) {
       if (unordered(point))
-        return std::nullopt;
+        return std::numeric_limits<ValueType>::quiet_NaN();
       if (properties::poles::at(point))
         pole = true;
       else if (!properties::values::admit_value(point))
