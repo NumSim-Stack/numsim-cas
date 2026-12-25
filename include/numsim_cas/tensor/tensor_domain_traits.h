@@ -2,6 +2,7 @@
 #define TENSOR_DOMAIN_TRAITS_H
 
 #include <numsim_cas/basic_functions.h>
+#include <numsim_cas/core/definedness.h>
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/tensor/tensor_definitions.h>
 #include <optional>
@@ -38,6 +39,26 @@ template <> struct domain_traits<tensor_expression> {
            a.contains(orthogonal{}) || a.contains(proper_rotation{}) ||
            a.contains(improper_rotation{});
   }
+
+  // Whether an expression has a value at every point of its symbols.
+  static bool defined(expr_holder_t const &e);
+  // Besides sums and powers: the nodes defined_everywhere follows. Spectral,
+  // isotropic and piecewise nodes are not.
+  using defined_nodes =
+      type_list<detail::defined_leaf<tensor>, detail::defined_leaf<tensor_zero>,
+                detail::defined_leaf<tensor_projector>,
+                detail::defined_leaf<identity_tensor>,
+                detail::defined_leaf<levi_civita_tensor>,
+                detail::defined_where<tensor_mul>,
+                detail::defined_where<tensor_negative>,
+                detail::defined_where<inner_product_wrapper>,
+                detail::defined_where<permute_indices_wrapper>,
+                detail::defined_where<outer_product_wrapper>,
+                detail::defined_where<simple_outer_product>,
+                detail::defined_where<tensor_scalar_mul>,
+                detail::defined_where<tensor_to_scalar_with_tensor_mul>,
+                detail::defined_where<tensor_inv,
+                                      detail::needs<detail::fact_invertible>>>;
 };
 
 static_assert(basic_expression_domain<tensor_expression>);
