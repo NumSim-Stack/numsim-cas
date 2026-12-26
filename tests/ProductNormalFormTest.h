@@ -225,7 +225,7 @@ TEST(ProductNormalForm, ExponentsAddWhereTheRealDomainIsKept) {
 }
 
 // A non-integer exponent pair that cancels keeps the domain as
-// pow(x,1/2)*pow(x,-1/2), and a symbolic exponent rides along.
+// pow(x,1/2)*pow(x,-1/2). A symbolic pair stays apart: x may be zero.
 TEST(ProductNormalForm, CancelledRootsKeepTheirDomain) {
   auto [x, y] = make_scalar_variable("x", "y");
   auto const half = exact(1, 2);
@@ -237,8 +237,8 @@ TEST(ProductNormalForm, CancelledRootsKeepTheirDomain) {
   EXPECT_EQ(product_forms<product_holder>(
                 {pow(x, half), pow(x, y), pow(x, half), pow(x, -y)}),
             1u);
-  EXPECT_EQ(pow(x, half) * pow(x, y) * pow(x, half) * pow(x, -y),
-            pow(pow(x, half), 2));
+  EXPECT_EQ(to_string(pow(x, half) * pow(x, y) * pow(x, half) * pow(x, -y)),
+            "pow(x,y)*pow(x,-y)*pow(sqrt(x),2)");
   scalar_evaluator<double> ev;
   ev.set(x, 2.5);
   EXPECT_NEAR(ev.apply(kept), 1.0, 1e-14);
