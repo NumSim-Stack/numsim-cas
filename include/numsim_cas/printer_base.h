@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <numsim_cas/core/expression_holder.h>
+#include <numsim_cas/core/number_text.h>
 #include <numsim_cas/term_order.h>
 #include <ranges>
 #include <string_view>
@@ -28,8 +29,12 @@ template <typename Derived, typename StreamType> class printer_base {
 public:
   friend Derived;
 
+  // Takes the stream's field width, as one formatted insertion would: it
+  // would otherwise pad only the first token of the expression.
   printer_base(StreamType &out, print_order const &order)
-      : m_out(out), m_order(order) {}
+      : m_out(out), m_order(order) {
+    m_out.width(0);
+  }
 
   template <typename ExprType>
   auto apply(expression_holder<ExprType> const &expr,

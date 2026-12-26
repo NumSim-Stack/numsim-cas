@@ -5,6 +5,7 @@
 #include <initializer_list>
 #include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/core/hash_functions.h>
+#include <numsim_cas/core/number_text.h>
 #include <ostream>
 #include <span>
 #include <vector>
@@ -65,7 +66,7 @@ public:
     for (std::size_t i = 0; i < s.m_data.size(); ++i) {
       if (i)
         os << ", ";
-      os << (s.m_data[i] + 1);
+      os << integer_string(s.m_data[i] + 1);
     }
     return os << '}';
   }

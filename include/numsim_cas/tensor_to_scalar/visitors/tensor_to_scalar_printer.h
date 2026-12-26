@@ -63,7 +63,7 @@ public:
   }
 
   void operator()(tensor_to_scalar_eigenvalue const &visitable) override {
-    m_out << "eig_" << visitable.index() << "(";
+    m_out << "eig_" << integer_string(visitable.index()) << "(";
     apply(visitable.expr());
     m_out << ")";
   }
@@ -75,7 +75,7 @@ public:
     for (std::size_t idx : visitable.indices()) {
       if (!first)
         m_out << ",";
-      m_out << idx;
+      m_out << integer_string(idx);
       first = false;
     }
     m_out << "](";

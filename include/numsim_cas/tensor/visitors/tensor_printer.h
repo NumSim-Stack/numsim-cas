@@ -92,7 +92,7 @@ public:
     if (visitable.rank() == 2)
       m_out << "I";
     else
-      m_out << "I{" << visitable.rank() << "}";
+      m_out << "I{" << integer_string(visitable.rank()) << "}";
   }
 
   /**
@@ -104,7 +104,7 @@ public:
    */
   void
   operator()([[maybe_unused]] levi_civita_tensor const &visitable) override {
-    m_out << "eps{" << visitable.dim() << "}";
+    m_out << "eps{" << integer_string(visitable.dim()) << "}";
   }
 
   /**
@@ -116,7 +116,7 @@ public:
   void operator()([[maybe_unused]] tensor_projector const &visitable) override {
     tensor_trace_print_visitor perm_trace_printer(visitable);
     auto to_print{perm_trace_printer.apply()};
-    m_out << to_print << "{" << visitable.rank() << "}";
+    m_out << to_print << "{" << integer_string(visitable.rank()) << "}";
   }
 
   /**
@@ -507,13 +507,13 @@ public:
   }
 
   void operator()(tensor_eigenprojection const &visitable) override {
-    m_out << "E_" << visitable.index() << "(";
+    m_out << "E_" << integer_string(visitable.index()) << "(";
     apply(visitable.expr(), Precedence::None);
     m_out << ")";
   }
 
   void operator()(tensor_eigenvector const &visitable) override {
-    m_out << "n_" << visitable.index() << "(";
+    m_out << "n_" << integer_string(visitable.index()) << "(";
     apply(visitable.expr(), Precedence::None);
     m_out << ")";
   }
@@ -535,8 +535,8 @@ public:
    * The dimension is printed too, so the print reads back as the same node.
    */
   void operator()(tensor_zero const &visitable) override {
-    m_out << "zero_tensor(" << visitable.dim() << "," << visitable.rank()
-          << ")";
+    m_out << "zero_tensor(" << integer_string(visitable.dim()) << ","
+          << integer_string(visitable.rank()) << ")";
   }
 
   void operator()(tensor_pow const &visitable) override {
