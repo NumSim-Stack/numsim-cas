@@ -601,9 +601,12 @@ private:
                 "product_form: two factors set aside do not join");
           f = std::move(*pair);
         }
-        joined = rule::classify(f) ? std::move(f) : expr_holder_t{};
-        if (!joined.is_valid())
+        if (rule::classify(f)) {
+          joined = std::move(f);
+        } else {
+          joined = expr_holder_t{};
           absorb(f);
+        }
       }
       if (!joined.is_valid())
         return std::nullopt;
