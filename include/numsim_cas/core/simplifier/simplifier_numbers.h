@@ -31,6 +31,22 @@ namespace numsim::cas::detail {
       v.raw());
 }
 
+// The nearest double of a real number; nothing for a complex one.
+[[nodiscard]] inline std::optional<double> as_double(scalar_number const &v) {
+  return std::visit(
+      [](auto const &x) -> std::optional<double> {
+        using T = std::decay_t<decltype(x)>;
+        if constexpr (std::is_same_v<T, std::complex<double>>)
+          return std::nullopt;
+        else if constexpr (std::is_same_v<T, rational_t> ||
+                           std::is_same_v<T, big_exact>)
+          return x.to_double();
+        else
+          return static_cast<double>(x);
+      },
+      v.raw());
+}
+
 // The result of a fold of numbers, or nothing when the fold is not done.
 template <typename... Operands>
 [[nodiscard]] std::optional<scalar_number> folded(scalar_number const &result,

@@ -118,6 +118,32 @@ TEST(TensorToScalarPowerOfProduct, PowersKeptApartStayApart) {
                       std::pow(value(q, A, x, -1.3, a), 3), "x = -1.3");
 }
 
+// A double coefficient in range distributes as an exact one does, also where
+// its power does not fold.
+TEST(TensorToScalarPowerOfProduct, DoubleCoefficientInRangeDistributes) {
+  using namespace power_of_product_test;
+  using st = domain_traits<scalar_expression>;
+  auto p = make_expression<scalar>("p");
+  auto x = make_expression<scalar>("x");
+  assume(p, positive{});
+  auto const k = [](scalar_number const &v) { return st::make_constant(v); };
+  auto A = make_expression<tensor>("A", 3, 2);
+  T const e = exp(trace(A));
+  for (double coeff : {2.5, 0.5, 4.0})
+    for (scalar_number n :
+         {scalar_number{1, 2}, scalar_number{0.3}, scalar_number{-1, 2},
+          scalar_number{3, 2}, scalar_number{2}, scalar_number{-1}}) {
+      EXPECT_EQ(pow(k(coeff) * p, k(n)), pow(k(coeff), k(n)) * pow(p, k(n)))
+          << coeff << " ^ " << to_string(k(n));
+      EXPECT_EQ(pow(c(coeff) * e, c(n)), pow(c(coeff), c(n)) * pow(e, c(n)))
+          << coeff << " ^ " << to_string(k(n));
+    }
+  EXPECT_EQ(pow(k(2.5) * p, k({1, 2})), sqrt(k(2.5)) * sqrt(p));
+  EXPECT_EQ(pow(k(2.5) * p * exp(x), k({3, 2})), pow(k(2.5), k({3, 2})) *
+                                                     pow(p, k({3, 2})) *
+                                                     pow(exp(x), k({3, 2})));
+}
+
 // One normal form and one print for a quotient of quotients in both domains.
 TEST(TensorToScalarPowerOfProduct, QuotientOfQuotientsPrintsAsTheScalarOne) {
   auto [a, b] = make_scalar_variable("a", "b");
@@ -179,7 +205,12 @@ TEST(TensorToScalarPowerOfProduct, NumberOutOfRangeKeepsThePowerWhole) {
   scalar_evaluator<double> ev;
   ev.set(x, 1e150);
   EXPECT_NEAR(ev.apply(pow(st::make_constant(1e-200) * x, 2)), 1e-100, 1e-109);
+  // A subnormal power of the coefficient is out of range too.
+  EXPECT_TRUE(is_same<scalar_pow>(pow(st::make_constant(1e-160) * x, 2)));
+  EXPECT_TRUE(is_same<tensor_to_scalar_pow>(pow(c(1e-160) * tr, 2)));
   // Exact numbers have no range: the power still distributes.
+  EXPECT_EQ(pow(st::make_constant(scalar_number{1, 2}) * x, 2000),
+            pow(st::make_constant(scalar_number{1, 2}), 2000) * pow(x, 2000));
   EXPECT_EQ(pow(2 * x, 400), pow(st::make_constant(2), 400) * pow(x, 400));
 }
 
