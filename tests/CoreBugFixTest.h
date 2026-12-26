@@ -1410,7 +1410,7 @@ TEST(HashIdentitySweep, TensorAddNoFalseMerges) {
   EXPECT_EQ(to_string(X + pow(X, 2)), "X+pow(X,2)");
   EXPECT_EQ(to_string(X + 2.0 * X), "3.0*X");
   EXPECT_EQ(to_string(2.0 * X + 3.0 * X), "5.0*X");
-  EXPECT_NE(to_string(X + (-pow(X, 2))), "0{2}");
+  EXPECT_NE(to_string(X + (-pow(X, 2))), "zero_tensor(3,2)");
   EXPECT_NE(to_string((-X) + 2.0 * pow(X, 2)), "pow(X,2)");
 }
 
@@ -1835,14 +1835,15 @@ TEST(RoundEightReview, MergeAddNoDoubleConsume) {
 }
 
 // R8-2: the tensor add-merge got round-7's cancellation power without the
-// zero filter — (A+B)+(C-A) held a literal 0{2} child.
+// zero filter — (A+B)+(C-A) held a literal zero tensor child.
 TEST(RoundEightReview, TensorMergeAddZeroFiltered) {
   auto [A, B, C] = make_tensor_variable(std::tuple{"A", std::size_t{3}, 2},
                                         std::tuple{"B", std::size_t{3}, 2},
                                         std::tuple{"C", std::size_t{3}, 2});
   auto e1 = (A + B) + (C - A);
   EXPECT_TRUE(*e1 == *(B + C)) << to_string(e1);
-  EXPECT_EQ(to_string(e1).find("0{2}"), std::string::npos) << to_string(e1);
+  EXPECT_EQ(to_string(e1).find("zero_tensor"), std::string::npos)
+      << to_string(e1);
   auto e2 = e1 - (B + C);
   EXPECT_TRUE(is_same<tensor_zero>(e2)) << to_string(e2);
   // full cancellation collapses to the zero singleton, not an empty add
@@ -1982,10 +1983,10 @@ TEST(IndexSequenceIdentity, PermutationsDistinguish) {
   auto p2 = permute_indices(T, sequence{1, 3, 2});
   EXPECT_FALSE(*p1 == *p2);
   EXPECT_NE(p1.get().hash_value(), p2.get().hash_value());
-  EXPECT_NE(to_string(p1 - p2), "0{3}");
+  EXPECT_NE(to_string(p1 - p2), "zero_tensor(3,3)");
   // identical permutation still cancels
   auto q = permute_indices(T, sequence{2, 1, 3});
-  EXPECT_EQ(to_string(p1 - q), "0{3}");
+  EXPECT_EQ(to_string(p1 - q), "zero_tensor(3,3)");
 }
 
 // #343 — tensor_inner_product_to_scalar identity must include the
@@ -2394,7 +2395,7 @@ TEST(SubstitutionSpace, ChangedStructureDropsStaleTag) {
       make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
                            std::tuple{"C", std::size_t{3}, std::size_t{2}});
   auto f = substitute(trans(A) - A, trans(A), C); // C - A, general
-  EXPECT_NE(to_string(sym(f)), "0{2}");
+  EXPECT_NE(to_string(sym(f)), "zero_tensor(3,2)");
   EXPECT_NE(to_string(skew(f)), to_string(f));
 }
 
@@ -2407,7 +2408,7 @@ TEST(SubstitutionSpace, OperatorDerivedTagSurvives) {
   EXPECT_TRUE(is_skew_annotated(s));
   // structurally skew trans(C)-C is re-derived by construction
   auto h = substitute(trans(A) - A, A, B);
-  EXPECT_EQ(to_string(sym(h)), "0{2}");
+  EXPECT_EQ(to_string(sym(h)), "zero_tensor(3,2)");
 }
 
 // A skew sum built term by term carries no tag: the structural check must
@@ -2438,18 +2439,18 @@ TEST(SubstitutionAssumptions, TensorReplacementMustCarryTheAssumption) {
       make_tensor_variable(std::tuple{"S", std::size_t{3}, std::size_t{2}},
                            std::tuple{"G", std::size_t{3}, std::size_t{2}});
   S.assumption(Symmetric{});
-  ASSERT_EQ(to_string(skew(S)), "0{2}");
+  ASSERT_EQ(to_string(skew(S)), "zero_tensor(3,2)");
   EXPECT_THROW((void)substitute(skew(S), S, G), invalid_expression_error);
   EXPECT_THROW((void)substitute(sym(S), S, G), invalid_expression_error);
 
   // a provably symmetric replacement keeps the fold justified
   auto [X] =
       make_tensor_variable(std::tuple{"X", std::size_t{3}, std::size_t{2}});
-  EXPECT_EQ(to_string(substitute(skew(S), S, sym(X))), "0{2}");
+  EXPECT_EQ(to_string(substitute(skew(S), S, sym(X))), "zero_tensor(3,2)");
   auto [H] =
       make_tensor_variable(std::tuple{"H", std::size_t{3}, std::size_t{2}});
   H.assumption(Symmetric{});
-  EXPECT_EQ(to_string(substitute(skew(S), S, H)), "0{2}");
+  EXPECT_EQ(to_string(substitute(skew(S), S, H)), "zero_tensor(3,2)");
 
   // an unannotated symbol is unprovable, not merely unequal: still rejected
   EXPECT_THROW((void)substitute(S + G, S, G), invalid_expression_error);
@@ -2597,7 +2598,7 @@ TEST(TensorPowContract, NegativeExponentEvaluatesInverse) {
 TEST(TensorPowContract, DiffOfNegativePowerIsDiffOfInverse) {
   auto [X] =
       make_tensor_variable(std::tuple{"X", std::size_t{3}, std::size_t{2}});
-  // never a silent 0{4}: the same derivative as the inv(pow(X, 2)) spelling
+  // never a silent zero: the same derivative as the inv(pow(X, 2)) spelling
   auto d = diff(pow(X, -2), X);
   EXPECT_FALSE(is_same<tensor_zero>(d));
   EXPECT_EQ(d, diff(inv(pow(X, 2)), X));

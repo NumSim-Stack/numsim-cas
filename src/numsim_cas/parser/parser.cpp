@@ -5,6 +5,7 @@
 #include "grammar.h"
 
 #include <numsim_cas/parser/parse_error.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_domain_traits.h>
 
 #include <tao/pegtl.hpp>
 #include <tao/pegtl/contrib/parse_tree.hpp>
@@ -196,6 +197,13 @@ parse_t2s(std::string_view source, symbol_table &syms) {
           &result)) {
     tx.commit();
     return std::move(*t);
+  }
+  // A scalar is a tensor-to-scalar expression through the scalar wrapper,
+  // so a t2s that prints without a tensor (det(A)*0 prints 0) reads back.
+  if (auto *s = std::get_if<expression_holder<scalar_expression>>(&result)) {
+    tx.commit();
+    return domain_traits<tensor_to_scalar_expression>::from_scalar(
+        std::move(*s));
   }
   throw type_mismatch_error(
       "parse_t2s called on expression that did not resolve to "
