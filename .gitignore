@@ -1,5 +1,7 @@
 # Prerequisites
 *.d
+# The changelog fragment directory is not a dependency file.
+!changelog.d/
 
 # Compiled Object files
 *.slo
