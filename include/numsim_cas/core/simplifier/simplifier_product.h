@@ -38,15 +38,19 @@ template <typename Traits> struct merge_exponentials {
   }
 
 private:
-  // Whether every non-numeric term of e has a like term in sum.
+  // Whether every term of e that may be undefined has a like term in sum:
+  // dropping a defined term widens nothing.
   static bool keeps_terms(holder const &sum, holder const &e) {
     if (Traits::try_numeric(e))
       return true;
     if (!is_same<add_type>(e))
       return keeps(sum, e);
-    for (auto const &term : e.template get<add_type>().symbol_map())
+    for (auto const &term : e.template get<add_type>().symbol_map()) {
+      if (facts::template hold<Traits>(term.second))
+        continue;
       if (!keeps(sum, term.second))
         return false;
+    }
     return true;
   }
 
