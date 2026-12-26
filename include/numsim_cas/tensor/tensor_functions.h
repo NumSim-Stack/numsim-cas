@@ -75,7 +75,10 @@ projector_function(Expr &&expr) {
       if (*rule == ContractionRule::Idempotent ||
           *rule == ContractionRule::RhsSubspace)
         return expr;
-      if (*rule == ContractionRule::Zero && tensor_rules::may_drop(expr))
+      if (*rule == ContractionRule::Zero &&
+          (Projection::kind == ProjKind::Skew
+               ? tensor_rules::skew_may_drop(expr)
+               : tensor_rules::may_drop(expr)))
         return zero(expr.get().dim());
       // LhsSubspace: the projector is stricter, so it is applied below.
     }

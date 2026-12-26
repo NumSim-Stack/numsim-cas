@@ -604,6 +604,39 @@ TEST(Definedness, AnnihilatingFoldsNeedADefinedOperand) {
     EXPECT_TRUE(std::isnan(value->raw_data()[i])) << "entry " << i;
 }
 
+// skew(inv(X)) folds to 0 for a symmetric X, invertible or not; a
+// non-symmetric X keeps the form. The other annihilating folds still need a
+// defined operand.
+TEST(Definedness, SkewOfTheInverseOfASymmetricTensorIsZero) {
+  auto const A = make_expression<tensor>("A", 3, 2);
+  auto const C = make_expression<tensor>("C", 3, 2);
+  auto const D = make_expression<tensor>("D", 3, 2);
+  auto const V = make_expression<tensor>("V", 3, 2);
+  assume_symmetric(C);
+  assume_deviatoric(D);
+  assume_volumetric(V);
+  using tt = domain_traits<tensor_expression>;
+  ASSERT_FALSE(tt::invertible(C));
+  ASSERT_FALSE(tt::defined(inv(C)));
+
+  EXPECT_TRUE(is_same<tensor_zero>(skew(inv(C))));
+  EXPECT_TRUE(is_same<tensor_zero>(skew(inv(D))));
+  EXPECT_TRUE(is_same<tensor_zero>(skew(inv(inv(C)))));
+  EXPECT_TRUE(is_same<tensor_zero>(skew(inv(C + D))));
+  EXPECT_TRUE(is_same<tensor_zero>(skew(-inv(C))));
+  EXPECT_TRUE(is_same<tensor_zero>(skew(2 * inv(C))));
+
+  EXPECT_FALSE(is_same<tensor_zero>(skew(inv(A))));
+  EXPECT_FALSE(is_same<tensor_zero>(skew(inv(C + A))));
+  EXPECT_FALSE(is_same<tensor_zero>(skew(inv(C) + inv(A))));
+  EXPECT_FALSE(is_same<tensor_zero>(skew(inv(C) * A)));
+
+  // Only skew of an inverse: the rule asks nothing of the other folds.
+  EXPECT_FALSE(is_same<tensor_zero>(skew(log(C))));
+  EXPECT_FALSE(is_same<tensor_zero>(skew(inv(C) + log(C))));
+  EXPECT_FALSE(is_same<tensor_zero>(dev(inv(V))));
+}
+
 // Every domain asks one walk; a node it does not follow is not defined.
 TEST(Definedness, EveryDomainAnswersWhetherAnExpressionIsDefined) {
   using st = domain_traits<scalar_expression>;

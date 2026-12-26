@@ -23,7 +23,15 @@ scalar, the tensor-to-scalar and the tensor domain.
 | `pow(pow(A,a),n) -> pow(A,a*n)` with `a < 0` and `n < 0` | `A` invertible | kept |
 | `pow(A,a) * pow(A,b) -> pow(A,a+b)` with a negative exponent and `a+b >= 0` (so `A * pow(A,-1) -> I`) | `A` invertible | the product |
 | `sign(e) -> 1` or `-1`, a comparison decided by the signs of its operands (`heaviside(e) -> 1`) | `e` defined everywhere | kept |
+| `skew(S) -> 0` for a symmetric `S`, `vol(D) -> 0` for a deviatoric `D` and the other projections that annihilate their operand's space; `det(A) -> 0` for a provably singular `A` | operand defined everywhere | kept (`skew(log(S))`) |
+| `skew(inv(X)) -> 0` for a symmetric `X` | none (accepted exception, below) | |
 | `log(exp(x)) -> x`, `tan(atan(x)) -> x` | none | |
+
+`skew(inv(X)) -> 0` is an exception the project owner accepted: it folds for
+every `X` whose space facts make it symmetric, invertible or not, although at a
+singular `X` the input has no value. In practice `X` is a positive-definite
+deformation tensor, singular only for wrong input. A non-symmetric `X` keeps
+the form, and the exception is for `skew` of an inverse only.
 
 Facts come from the assumptions of a symbol (`positive`, `nonzero`, ...), from
 the sign tags of a tensor-to-scalar expression (`det` of a positive definite
@@ -123,7 +131,7 @@ Every guarded rewrite is one of these rule types:
 | `sign_of_positive`, `sign_of_negative` | `scalar_function_rules.h` |
 | `comparison_fold<Op>` (guards both operands) | `scalar_std.h` |
 | `compose_negative_powers<Traits>`, `merge_negative_power<Traits>` | `core/simplifier/simplifier_pow.h` |
-| `inv_of_inv`, `compose_negative_powers`, `merge_negative_power` of `tensor_rules` | `tensor/simplifier/tensor_function_rules.h` |
+| `inv_of_inv`, `compose_negative_powers`, `merge_negative_power`, `drops_operand`, `skew_of_symmetric_inverse` of `tensor_rules` | `tensor/simplifier/tensor_function_rules.h` |
 
 What each unary function is, is stated once, in
 `core/simplifier/function_domains.h`: for every function, the facts its

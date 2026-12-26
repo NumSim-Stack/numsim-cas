@@ -85,6 +85,23 @@ inline bool may_drop(holder const &e) {
   return detail::rule_permits<drops_operand, traits>(e);
 }
 
+// skew(inv(X)) -> 0 for a symmetric X, with no fact asked of X: X is in
+// practice a positive-definite deformation tensor, singular only for wrong
+// input (owner-accepted rule). The match is inv(X).
+struct skew_of_symmetric_inverse {
+  using facts = detail::needs<>;
+
+  static std::optional<detail::rule_guard<holder>> match(holder const &e);
+};
+
+// Whether skew(e) may fold to 0 for an e of symmetric space.
+inline bool skew_may_drop(holder const &e) {
+  if (may_drop(e))
+    return true;
+  auto const m = skew_of_symmetric_inverse::match(e);
+  return m && detail::facts_hold<skew_of_symmetric_inverse, traits>(*m);
+}
+
 } // namespace numsim::cas::tensor_rules
 
 #endif // TENSOR_FUNCTION_RULES_H
