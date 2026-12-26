@@ -216,6 +216,11 @@ integer literals as their `dim` / `rank` arguments. A non-integer
 literal, non-constant expression, or non-positive value raises
 `type_mismatch_error` from the dispatch.
 
+The printer writes the zero tensor as `zero_tensor(dim,rank)`, so it reads
+back as the same node. `parse_t2s` reads a scalar text as a tensor-to-scalar
+expression through the scalar wrapper: a tensor-to-scalar expression that
+folds to a number (`det(A)*0` prints `0`) reads back.
+
 **Round-trip caveat (deferred to β-2d).** Five of the scalar functions —
 `log10`, `macauley_plus`, `macauley_minus`, `heaviside`,
 `smoothed_macauley` — have no dedicated AST node. The factory lowers them to compound

@@ -569,13 +569,13 @@ public:
   }
 
   /**
-   * @brief Prints a zero tensor.
+   * @brief Prints a zero tensor as the parser's `zero_tensor(dim, rank)`.
    *
-   * @param visitable The zero tensor to be printed.
-   * @param parent_precedence The precedence of the parent expression.
+   * The dimension is printed too, so the print reads back as the same node.
    */
-  void operator()([[maybe_unused]] tensor_zero const &visitable) override {
-    m_out << "0{" << visitable.rank() << "}";
+  void operator()(tensor_zero const &visitable) override {
+    m_out << "zero_tensor(" << visitable.dim() << "," << visitable.rank()
+          << ")";
   }
 
   void operator()(tensor_pow const &visitable) override {
