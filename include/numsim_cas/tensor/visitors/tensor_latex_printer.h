@@ -409,6 +409,11 @@ public:
     m_out << "\\right)";
   }
 
+  // A spectral guard prints as the derivative it guards.
+  void operator()(tensor_spectral_guard const &visitable) override {
+    apply(visitable.expr_lhs(), m_parent_precedence);
+  }
+
   void operator()([[maybe_unused]] tensor_zero const &visitable) override {
     m_out << "0";
   }

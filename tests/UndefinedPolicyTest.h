@@ -1668,6 +1668,141 @@ TEST(UndefinedPolicy, SpectralTangentOutsideTheDomainGivesThePolicyValue) {
   undefined_test::check_tangent_policy<3>();
 }
 
+namespace undefined_test {
+
+// The order-th derivative of f(A) by the symmetric A at `point`, under
+// `policy`, in all its entries.
+template <std::size_t Dim>
+std::vector<double>
+spectral_derivative_at(isotropic_kind kind, std::size_t order,
+                       std::array<double, Dim * Dim> const &point,
+                       undefined_policy<double> const &policy) {
+  auto A = make_expression<tensor>("A", Dim, 2);
+  A.assumption(Symmetric{});
+  auto d = kind == isotropic_kind::log ? log(A) : sqrt(A);
+  for (std::size_t k = 0; k < order; ++k)
+    d = diff(d, A);
+  tensor_evaluator<double> ev(policy);
+  ev.set(A, matrix<Dim>(point));
+  const auto value = ev.apply(d);
+  const auto *entries = value->raw_data();
+  std::size_t size = Dim * Dim;
+  for (std::size_t k = 0; k < order; ++k)
+    size *= Dim * Dim;
+  return {entries, entries + size};
+}
+
+// diag(first, 2, 3, ...).
+template <std::size_t Dim>
+std::array<double, Dim * Dim> diagonal_point(double first) {
+  std::array<double, Dim * Dim> point{};
+  point[0] = first;
+  for (std::size_t i = 1; i < Dim; ++i)
+    point[i * Dim + i] = static_cast<double>(i + 1);
+  return point;
+}
+
+template <std::size_t Dim> void check_guarded_derivatives() {
+  const propagate_undefined<double> propagate;
+  const throw_on_undefined<double> strict;
+  struct guard_case {
+    isotropic_kind kind;
+    double first;
+    std::string call;
+    double decided;
+  };
+  for (auto const &c :
+       std::vector<guard_case>{{isotropic_kind::log, -1.0, "domain:log", 7.0},
+                               {isotropic_kind::sqrt, -1.0, "domain:sqrt", 7.0},
+                               {isotropic_kind::log, 0.0, "pole:log", 9.0}}) {
+    const auto point = diagonal_point<Dim>(c.first);
+    for (std::size_t order : {1u, 2u}) {
+      SCOPED_TRACE(c.call + ", order " + std::to_string(order));
+      for (double entry :
+           spectral_derivative_at<Dim>(c.kind, order, point, propagate))
+        EXPECT_TRUE(std::isnan(entry));
+      const counting_policy counting;
+      [[maybe_unused]] const auto counted =
+          spectral_derivative_at<Dim>(c.kind, order, point, counting);
+      EXPECT_EQ(counting.calls(), c.first < 0 ? 1u : 0u);
+      EXPECT_THROW([[maybe_unused]] auto v = spectral_derivative_at<Dim>(
+                       c.kind, order, point, strict),
+                   evaluation_error);
+      const deciding_policy deciding;
+      for (double entry :
+           spectral_derivative_at<Dim>(c.kind, order, point, deciding))
+        EXPECT_EQ(entry, c.decided);
+      EXPECT_EQ(deciding.calls, std::vector<std::string>{c.call});
+    }
+  }
+  // Inside the domain the second derivative is finite under every policy.
+  for (auto const kind : {isotropic_kind::log, isotropic_kind::sqrt}) {
+    SCOPED_TRACE(kind_name(kind));
+    const auto plain = spectral_derivative_at<Dim>(
+        kind, 2, diagonal_point<Dim>(1.0), propagate);
+    const auto checked =
+        spectral_derivative_at<Dim>(kind, 2, diagonal_point<Dim>(1.0), strict);
+    for (std::size_t i = 0; i < plain.size(); ++i) {
+      EXPECT_TRUE(std::isfinite(plain[i])) << "entry " << i;
+      EXPECT_TRUE(same(plain[i], checked[i])) << "entry " << i;
+    }
+  }
+}
+
+} // namespace undefined_test
+
+// Where an eigenvalue is outside dom f, or at a pole of f, the first and
+// second derivatives of log(A) and sqrt(A) are the policy value in every
+// entry, asked once: no entry keeps a finite value from the in-domain
+// eigenvalues.
+TEST(UndefinedPolicy, SpectralDerivativeIsThePolicyValueInEveryEntry) {
+  undefined_test::check_guarded_derivatives<2>();
+  undefined_test::check_guarded_derivatives<3>();
+}
+
+// A NaN eigenvalue makes every entry NaN without asking the policy, as a NaN
+// operand of log(x) does, also beside a negative eigenvalue; the derivative
+// is not evaluated there.
+TEST(UndefinedPolicy, SpectralDerivativeAtANaNEigenvalueIsNaN) {
+  using namespace undefined_test;
+  auto A = make_expression<tensor>("A", 3, 2);
+  A.assumption(Symmetric{});
+  const auto entries = [&](expression_holder<tensor_expression> const &e,
+                           std::array<double, 9> const &point,
+                           undefined_policy<double> const &policy) {
+    tensor_evaluator<double> ev(policy);
+    ev.set(A, matrix<3>(point));
+    const auto value = ev.apply(e);
+    const auto *data = value->raw_data();
+    return std::vector<double>(data, data + 81);
+  };
+  const propagate_undefined<double> propagate;
+  const throw_on_undefined<double> strict;
+
+  // NaN beside a negative eigenvalue: NaN under every policy, none asked.
+  const std::array<double, 9> nan_point{nan, 0, 0, 0, -1, 0, 0, 0, 3};
+  const auto d_log = diff(log(A), A);
+  const deciding_policy deciding;
+  for (auto const *policy :
+       {static_cast<undefined_policy<double> const *>(&propagate),
+        static_cast<undefined_policy<double> const *>(&strict),
+        static_cast<undefined_policy<double> const *>(&deciding)})
+    for (double entry : entries(d_log, nan_point, *policy))
+      EXPECT_TRUE(std::isnan(entry));
+  EXPECT_TRUE(deciding.calls.empty());
+
+  // sqrt(A) at a negative eigenvalue is NaN in every entry, so log sees NaN
+  // eigenvalues: NaN, no throw from the derivative.
+  const std::array<double, 9> negative{-1, 0, 0, 0, 2, 0, 0, 0, 3};
+  const auto d_log_sqrt = diff(log(sqrt(A)), A);
+  for (double entry : entries(d_log_sqrt, negative, propagate))
+    EXPECT_TRUE(std::isnan(entry));
+  const counting_policy counting;
+  for (double entry : entries(d_log_sqrt, negative, counting))
+    EXPECT_TRUE(std::isnan(entry));
+  EXPECT_GE(counting.calls(), 1u);
+}
+
 } // namespace numsim::cas
 
 #endif // UNDEFINEDPOLICYTEST_H

@@ -226,6 +226,12 @@ public:
     check(v.expr());
   }
 
+  void operator()(tensor_spectral_guard const &v) override {
+    check(v.expr_lhs());
+    if (!m_found)
+      check(v.expr_rhs());
+  }
+
   void operator()(inner_product_wrapper const &v) override {
     check(v.expr_lhs());
     if (!m_found)

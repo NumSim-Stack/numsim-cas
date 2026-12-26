@@ -88,6 +88,8 @@ template <typename Variant, typename F> void for_each_tag(F &&f) {
   CALL(function, contains_expression, scalar, (s.x * s.y, s.x)) \
   CALL(function, contains_expression, tensor, (s.A * s.R, s.R)) \
   CALL(function, isotropic_tangent, tensor, (s.A, isotropic_kind::log)) \
+  CALL(function, isotropic_derivative, tensor, (s.A, isotropic_kind::log, s.A)) \
+  CALL(function, spectral_guard, tensor, (s.A, s.A, isotropic_kind::log)) \
   CALL(function, default_undefined_policy, any, <double>().on_unordered("x")) \
   CALL(function, solve, scalar, (s.y - make_scalar_constant(3), s.y)) \
   CALL(function, solve, tensor, (s.R - s.A, s.R)) \

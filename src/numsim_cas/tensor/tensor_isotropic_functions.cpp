@@ -29,26 +29,9 @@ build_isotropic(expression_holder<tensor_expression> const &A,
   return make_expression<tensor_isotropic_function>(A, kind);
 }
 
-} // namespace
-
 expression_holder<tensor_expression>
-exp(expression_holder<tensor_expression> const &A) {
-  return build_isotropic(A, isotropic_kind::exp);
-}
-
-expression_holder<tensor_expression>
-log(expression_holder<tensor_expression> const &A) {
-  return build_isotropic(A, isotropic_kind::log);
-}
-
-expression_holder<tensor_expression>
-sqrt(expression_holder<tensor_expression> const &A) {
-  return build_isotropic(A, isotropic_kind::sqrt);
-}
-
-expression_holder<tensor_expression>
-isotropic_tangent(expression_holder<tensor_expression> const &A,
-                  isotropic_kind kind) {
+tangent_terms(expression_holder<tensor_expression> const &A,
+              isotropic_kind kind) {
   // ∂f/∂A = Σ_{i,j} [f; λ_i, λ_j] (E_i ⊙ E_j), with the minor-symmetric
   // product E_i ⊙ E_j = ½(otimesu + otimesl). The i==j terms carry
   // [f;λ_i,λ_i]=f'(λ_i) with E_i ⊙ E_i = E_i⊗E_i; the i≠j terms carry the
@@ -70,6 +53,52 @@ isotropic_tangent(expression_holder<tensor_expression> const &A,
     }
   }
   return tangent;
+}
+
+} // namespace
+
+expression_holder<tensor_expression>
+exp(expression_holder<tensor_expression> const &A) {
+  return build_isotropic(A, isotropic_kind::exp);
+}
+
+expression_holder<tensor_expression>
+log(expression_holder<tensor_expression> const &A) {
+  return build_isotropic(A, isotropic_kind::log);
+}
+
+expression_holder<tensor_expression>
+sqrt(expression_holder<tensor_expression> const &A) {
+  return build_isotropic(A, isotropic_kind::sqrt);
+}
+
+expression_holder<tensor_expression>
+isotropic_tangent(expression_holder<tensor_expression> const &A,
+                  isotropic_kind kind) {
+  return spectral_guard(tangent_terms(A, kind), A, kind);
+}
+
+expression_holder<tensor_expression>
+spectral_guard(expression_holder<tensor_expression> const &T,
+               expression_holder<tensor_expression> const &A,
+               isotropic_kind kind) {
+  if (!T.is_valid() || kind == isotropic_kind::exp || is_same<tensor_zero>(T))
+    return T;
+  if (is_same<tensor_spectral_guard>(T)) {
+    auto const &guard = T.get<tensor_spectral_guard>();
+    if (guard.kind() == kind && guard.expr_rhs() == A)
+      return T;
+  }
+  return make_expression<tensor_spectral_guard>(T, A, kind);
+}
+
+expression_holder<tensor_expression>
+isotropic_derivative(expression_holder<tensor_expression> const &A,
+                     isotropic_kind kind,
+                     expression_holder<tensor_expression> const &dA) {
+  return spectral_guard(
+      inner_product(tangent_terms(A, kind), sequence{3, 4}, dA, sequence{1, 2}),
+      A, kind);
 }
 
 } // namespace numsim::cas

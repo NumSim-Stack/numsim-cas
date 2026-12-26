@@ -178,6 +178,46 @@ private:
   piecewise_kernel<ValueType> const &m_kernel;
 };
 
+// The policy's value of every entry of a spectral derivative of f at the
+// eigenvalues of a symmetric rank-2 tensor, or nullopt where it has a value
+// (tensor_spectral_guard).
+template <typename ValueType>
+class tensor_data_spectral_guard_wrapper final
+    : public tensor_data_eval_up_unary<
+          tensor_data_spectral_guard_wrapper<ValueType>, ValueType> {
+public:
+  tensor_data_spectral_guard_wrapper(tensor_data_base<ValueType> const &input,
+                                     isotropic_kind kind,
+                                     piecewise_kernel<ValueType> const &kernel)
+      : m_input(input), m_kind(kind), m_kernel(kernel) {}
+
+  template <std::size_t Dim, std::size_t Rank>
+  std::optional<ValueType> evaluate_imp() {
+    if constexpr (Rank == 2 && (Dim == 2 || Dim == 3)) {
+      using Tensor = tensor_data<ValueType, Dim, Rank>;
+      auto const &in = static_cast<const Tensor &>(m_input).data();
+      auto const &lam =
+          spectral::cached_decompose<ValueType, Dim>(in).eigenvalues;
+      return iso_detail::with_table_function(m_kind, [&]<typename Fn>(Fn) {
+        return m_kernel.template spectral_derivative_undefined<Fn>(lam);
+      });
+    } else {
+      throw evaluation_error(
+          "tensor_data_spectral_guard_wrapper: requires rank-2 dim 2/3");
+    }
+  }
+
+  std::optional<ValueType> mismatch([[maybe_unused]] std::size_t dim,
+                                    [[maybe_unused]] std::size_t rank) {
+    throw evaluation_error("tensor_data_spectral_guard_wrapper: bad dim/rank");
+  }
+
+private:
+  tensor_data_base<ValueType> const &m_input;
+  isotropic_kind m_kind;
+  piecewise_kernel<ValueType> const &m_kernel;
+};
+
 } // namespace numsim::cas
 
 #endif // NUMSIM_CAS_TENSOR_DATA_ISOTROPIC_H

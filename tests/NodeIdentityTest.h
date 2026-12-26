@@ -42,6 +42,14 @@ TEST(NodeIdentity, IsotropicFunctionKindSurvivesHashCollision) {
       make_expression<tensor_isotropic_function>(A, isotropic_kind::log));
 }
 
+TEST(NodeIdentity, SpectralGuardKindSurvivesHashCollision) {
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto T = make_expression<tensor>("T", 3, 4);
+  node_identity_detail::expect_distinct_under_collision(
+      make_expression<tensor_spectral_guard>(T, A, isotropic_kind::log),
+      make_expression<tensor_spectral_guard>(T, A, isotropic_kind::sqrt));
+}
+
 TEST(NodeIdentity, EigenIndexSurvivesHashCollision) {
   auto A = make_expression<tensor>("A", 3, 2);
   node_identity_detail::expect_distinct_under_collision(

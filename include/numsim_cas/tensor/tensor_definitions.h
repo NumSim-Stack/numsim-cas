@@ -22,5 +22,6 @@
 #include <numsim_cas/tensor/wrappers/tensor_inv.h>
 #include <numsim_cas/tensor/wrappers/tensor_isotropic_function.h>
 #include <numsim_cas/tensor/wrappers/tensor_pow.h>
+#include <numsim_cas/tensor/wrappers/tensor_spectral_guard.h>
 
 #endif // TENSOR_DEFINITIONS_H
