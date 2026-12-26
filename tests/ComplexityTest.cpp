@@ -188,6 +188,47 @@ TEST(Complexity, SumMergeOfRuleTermsIsLinear) {
   EXPECT_LT(ratio, quadrupled_linear_growth);
 }
 
+// Allocations of a tensor-to-scalar sum of n traces, each of a tensor of its
+// own, over those of n / 2; x is a scalar symbol.
+template <typename Run> double trace_sum_growth(std::size_t n, Run run) {
+  using t2s = expression_holder<tensor_to_scalar_expression>;
+  auto const traces = [](std::size_t size) {
+    std::vector<t2s> v;
+    for (std::size_t i = 0; i < size; ++i)
+      v.push_back(
+          trace(make_expression<tensor>("T" + std::to_string(i), 3, 2)));
+    return v;
+  };
+  auto const x = make_expression<scalar>("x");
+  auto const small = traces(n / 2);
+  auto const large = traces(n);
+  auto const a = allocations([&] { run(small, x); });
+  auto const b = allocations([&] { run(large, x); });
+  return static_cast<double>(b) / static_cast<double>(a);
+}
+
+// A term is appended to a tensor-to-scalar sum in place, also next to the
+// wrapped scalar of the sum: the sum is not searched for it.
+TEST(Complexity, TensorToScalarSumAppendIsLinear) {
+  auto const ratio = trace_sum_growth(400, [](auto const &v, holder const &x) {
+    auto s = v[0] + x;
+    for (std::size_t i = 1; i < v.size(); ++i)
+      s += v[i];
+    ASSERT_EQ(s.template get<tensor_to_scalar_add>().size(), v.size() + 1);
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
+TEST(Complexity, TensorToScalarSumAppendOfAlternatingSignsIsLinear) {
+  auto const ratio = trace_sum_growth(400, [](auto const &v, holder const &x) {
+    auto s = v[0] + x;
+    for (std::size_t i = 1; i < v.size(); ++i)
+      s += i % 2 ? -(2 * v[i]) : v[i];
+    ASSERT_EQ(s.template get<tensor_to_scalar_add>().size(), v.size() + 1);
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
 TEST(Complexity, ProductAppendIsLinear) {
   auto const ratio = growth(400, [](std::vector<holder> const &v) {
     auto p = v[0];

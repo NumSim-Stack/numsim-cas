@@ -3,6 +3,7 @@
 
 #include <numsim_cas/core/simplifier/function_domains.h>
 #include <numsim_cas/core/simplifier/rule_facts.h>
+#include <numsim_cas/core/simplifier/simplifier_common.h>
 #include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <numsim_cas/core/simplifier/simplifier_pow.h>
 #include <numsim_cas/functions.h>
@@ -528,6 +529,94 @@ struct pythagorean_sum {
   };
 };
 
+// The number a wrapped scalar gives a sum: w(c+s) gives c and w(-(c+s))
+// gives -c, keeping w(s) or w(-s).
+template <typename Inner> struct sum_number {
+  using holder = typename Inner::expr_holder_t;
+  using add_type = typename Inner::add_type;
+
+  static bool holds(holder const &s) {
+    auto const *add = as<add_type>(sum_of(s));
+    return add && add->coeff().is_valid() &&
+           Inner::try_numeric(add->coeff()).has_value();
+  }
+
+  // The rest is s minus the number, built by the scalar -, so it has the
+  // form every scalar sum has.
+  static std::pair<scalar_number, holder> split(holder const &s) {
+    auto const &sum = sum_of(s).template get<add_type>();
+    auto c = *Inner::try_numeric(sum.coeff());
+    bool const negated = is_same<typename Inner::negative_type>(s);
+    if (negated)
+      c = -c;
+    auto rest = s - Inner::make_constant(c);
+    // A number that does not cancel (inf, NaN) is taken off the node instead.
+    if (holds(rest)) {
+      rest = make_expression<add_type>(sum);
+      rest.template get<add_type>().set_coeff({});
+      rest = finalize_add<Inner>(std::move(rest));
+      if (negated)
+        rest = -rest;
+    }
+    return {c, std::move(rest)};
+  }
+
+private:
+  static holder const &sum_of(holder const &s) {
+    auto const *n = as<typename Inner::negative_type>(s);
+    return n ? n->expr() : s;
+  }
+};
+
+// w(s) + w(t) = w(s+t) for two wrapped scalars of a sum, the form a sum of
+// scalars has when it enters the domain. Next to other terms the number of
+// the scalar belongs to the sum: w(c+s) is c and w(s).
+struct wrapped_scalar_sum {
+  static constexpr std::string_view name = "w(s)+w(t) = w(s+t)";
+  template <typename Traits>
+  requires requires { typename Traits::inner_traits; }
+  struct rule {
+    using facts = needs<>;
+    using holder = typename Traits::expr_holder_t;
+    using inner = typename Traits::inner_traits;
+    using inner_holder = typename inner::expr_holder_t;
+
+    // The scalar of a wrapped scalar that is not a number, else null.
+    static inner_holder const *classify(holder const &t) {
+      auto const *w = as<typename Traits::constant_type>(t);
+      return w && !Traits::try_numeric(t) ? &w->expr() : nullptr;
+    }
+
+    // A number or a wrapped scalar as a scalar.
+    static inner_holder scalar_of(holder const &t) {
+      if (auto const v = Traits::try_numeric(t))
+        return inner::make_constant(*v);
+      return t.template get<typename Traits::constant_type>().expr();
+    }
+
+    static std::optional<rule_match<holder>> match(holder const &a,
+                                                   holder const &b) {
+      auto const *s = classify(a);
+      auto const *t = classify(b);
+      if (!s || !t)
+        return std::nullopt;
+      return folds_to(Traits::from_scalar(*s + *t));
+    }
+
+    // c and w(s) for the wrapped scalar w(c+s) with a finite number c.
+    static std::optional<std::pair<scalar_number, holder>>
+    number(holder const &t) {
+      auto const *s = classify(t);
+      if (!s || !sum_number<inner>::holds(*s))
+        return std::nullopt;
+      auto [c, rest] = sum_number<inner>::split(*s);
+      if (!is_finite(c))
+        return std::nullopt;
+      return std::pair{c, Traits::from_scalar(std::move(rest))};
+    }
+  };
+};
+
 // ── The rule list of each function, in the order they are tried. ─────────
 
 template <typename... Entries> struct rule_list {};
@@ -616,7 +705,7 @@ template <> struct function_rules<fn_product> {
   using type = rule_list<sign_abs_product>;
 };
 template <> struct function_rules<fn_sum> {
-  using type = rule_list<pythagorean_sum>;
+  using type = rule_list<pythagorean_sum, wrapped_scalar_sum>;
 };
 
 // A function's list has the parity fold exactly when the table gives it a

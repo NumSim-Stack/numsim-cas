@@ -255,6 +255,12 @@ public:
   explicit sum_form(expr_holder_t first) {
     if (is_same<add_type>(first)) {
       m_sum = editable_node<add_type>(std::move(first));
+      // a coefficient that is not a number is a term like any other
+      if (auto coeff = node().coeff();
+          coeff.is_valid() && !Traits::try_numeric(coeff)) {
+        node().set_coeff({});
+        absorb(coeff);
+      }
     } else {
       m_sum = make_expression<add_type>();
       absorb(first);
@@ -262,6 +268,8 @@ public:
   }
 
   void absorb(expr_holder_t const &e) {
+    if (auto const inner = negated_wrapped(e))
+      return absorb(-*inner);
     if (Traits::try_numeric(e))
       m_numbers.push_back(e);
     else if (is_same<add_type>(e))
@@ -283,6 +291,8 @@ public:
   // Zero, a number, a single term or the sum.
   [[nodiscard]] expr_holder_t rebuild() {
     apply_rules();
+    if (auto scalars = join_wrapped())
+      return std::move(*scalars);
     auto &add = node();
     if (lone_number(add)) {
       add.set_coeff(std::move(m_numbers.front()));
@@ -328,6 +338,8 @@ private:
     while (true) {
       if (is_same<add_type>(entry) || Traits::try_numeric(entry))
         return absorb(expr_holder_t{entry});
+      if (wrapped(entry))
+        return m_wrapped.push_back(std::move(entry));
       std::optional<expr_holder_t> joined;
       auto const joins = [&](expr_holder_t const &stored) {
         joined = join(stored, entry);
@@ -389,9 +401,10 @@ private:
   }
 
   void apply_rules() {
-    static_assert(std::is_same_v<function_rules<fn_sum>::type,
-                                 rule_list<pythagorean_sum>>,
-                  "a new sum rule must be applied in apply_rules");
+    static_assert(
+        std::is_same_v<function_rules<fn_sum>::type,
+                       rule_list<pythagorean_sum, wrapped_scalar_sum>>,
+        "a new sum rule must be applied in apply_rules or join_wrapped");
     if constexpr (rule_applies<pythagorean_sum, Traits>) {
       using rule = rule_of<pythagorean_sum, Traits>;
       for (auto const &term : std::exchange(m_rule_terms, {})) {
@@ -414,9 +427,94 @@ private:
     }
   }
 
+  // The w(s) of a negative node -w(s), which the operators never build: it
+  // is taken as w(-s).
+  static std::optional<expr_holder_t>
+  negated_wrapped([[maybe_unused]] expr_holder_t const &e) {
+    if constexpr (rule_applies<wrapped_scalar_sum, Traits>)
+      if (auto const *n = as<typename Traits::negative_type>(e);
+          n && is_same<typename Traits::constant_type>(n->expr()))
+        return n->expr();
+    return std::nullopt;
+  }
+
+  // Whether the rule wrapped_scalar_sum takes the term: such terms are set
+  // aside and joined in rebuild, so they meet no like term.
+  static bool wrapped([[maybe_unused]] expr_holder_t const &term) {
+    if constexpr (rule_applies<wrapped_scalar_sum, Traits>)
+      return rule_of<wrapped_scalar_sum, Traits>::classify(term) != nullptr;
+    else
+      return false;
+  }
+
+  // The rule wrapped_scalar_sum on the wrapped scalars absorbed and the one
+  // the node holds. Without another term they and the numbers are the sum,
+  // one wrapped scalar, which is returned. Else they are one term, whose
+  // number goes to the numbers of the sum.
+  std::optional<expr_holder_t> join_wrapped() {
+    if constexpr (rule_applies<wrapped_scalar_sum, Traits>) {
+      using rule = rule_of<wrapped_scalar_sum, Traits>;
+      using constant_type = typename Traits::constant_type;
+      auto &add = node();
+      auto const terms = add.symbol_map() | std::views::values;
+      // Only a sum that ever held a wrapped scalar is searched for one.
+      bool const holds = add.template may_hold<constant_type>();
+      if (m_wrapped.empty() && !holds)
+        return std::nullopt;
+      bool const alone = std::ranges::all_of(terms, [](expr_holder_t const &t) {
+        return is_same<constant_type>(t);
+      });
+      // Kept numbers alone are no wrapped scalar: they stay numbers.
+      if (alone &&
+          (!m_wrapped.empty() || std::ranges::any_of(terms, wrapped))) {
+        auto s = rule::inner::make_constant(scalar_number{0});
+        auto const take = [&](expr_holder_t const &t) {
+          s = std::move(s) + rule::scalar_of(t);
+        };
+        if (add.coeff().is_valid())
+          take(add.coeff());
+        std::ranges::for_each(m_numbers, take);
+        std::ranges::for_each(terms, take);
+        std::ranges::for_each(m_wrapped, take);
+        return Traits::from_scalar(std::move(s));
+      }
+      if (m_wrapped.empty())
+        return std::nullopt;
+      if (holds) {
+        std::vector<expr_holder_t> stored;
+        std::ranges::copy_if(terms, std::back_inserter(stored), wrapped);
+        for (auto const &w : stored)
+          add.erase_term(w);
+        std::ranges::move(stored, std::back_inserter(m_wrapped));
+      }
+      expr_holder_t joined;
+      for (auto &w : std::exchange(m_wrapped, {})) {
+        if (!joined.is_valid()) {
+          joined = std::move(w);
+          continue;
+        }
+        joined = *apply_rule<rule, Traits>(joined, w);
+        if (!wrapped(joined))
+          m_numbers.push_back(std::exchange(joined, {}));
+      }
+      if (!joined.is_valid())
+        return std::nullopt;
+      if (auto n = rule::number(joined)) {
+        m_numbers.push_back(Traits::make_constant(n->first));
+        joined = std::move(n->second);
+      }
+      if (wrapped(joined))
+        add.push_back(std::move(joined));
+      else
+        m_numbers.push_back(std::move(joined));
+    }
+    return std::nullopt;
+  }
+
   expr_holder_t m_sum;
   std::vector<expr_holder_t> m_numbers;
   std::vector<expr_holder_t> m_rule_terms;
+  std::vector<expr_holder_t> m_wrapped;
 };
 
 template <typename Traits>
@@ -427,7 +525,8 @@ std::size_t sum_size(typename Traits::expr_holder_t const &e) {
 
 // lhs + rhs in normal form. The larger sum is the node collected into; lhs is
 // edited in place when it is that sum and no other handle holds it. rhs must
-// not be lhs.
+// not be lhs. The operands are in normal form: a sum node built by hand is
+// adopted as it is and not normalised.
 template <typename Traits>
 typename Traits::expr_holder_t
 add_terms(typename Traits::expr_holder_t &&lhs,

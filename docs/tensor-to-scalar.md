@@ -130,12 +130,11 @@ Implemented via `tag_invoke` in `tensor_to_scalar/tensor_to_scalar_operators.h`.
 
 ### T2S + T2S
 
-- Pre-checks for `(-x) + x = 0` cancellation.
-- Dispatches via T2S `add_base` simplifier.
+- Built by `sum_form` (`core/simplifier/sum_form.h`).
 
 ### T2S - T2S
 
-- Dispatches via T2S `sub_base` simplifier.
+- Built by `sum_form`: the subtracted operand is flipped term by term.
 
 ### T2S * T2S
 
@@ -160,17 +159,13 @@ wrapping them in `tensor_to_scalar_scalar_wrapper`.
 Located in `tensor_to_scalar/simplifier/`. Follow the same domain-traits generic
 algorithm pattern as the scalar domain.
 
-### Add Simplifier
+### Sums (`core/simplifier/sum_form.h`)
 
-| LHS Type | Key Simplification |
-|----------|-------------------|
-| `tensor_to_scalar_zero` | `0 + x = x` |
-| `tensor_to_scalar_one` | `1 + x` (constant folding via wrapper) |
-| `tensor_to_scalar_add` | Merge nested additions |
-| `tensor_to_scalar_mul` | Combine like terms |
-| `tensor_to_scalar_negative` | `(-a) + b` simplification |
-| `tensor_to_scalar_scalar_wrapper` | Scalar constant handling |
-| (other) | Default: create new add node |
+Sums have no dispatcher: `sum_form` collects the operands of `+` and `-` into
+one node, as in the scalar domain, and joins like terms and numbers. The
+wrapped scalars are the rule `wrapped_scalar_sum` of `function_rules<fn_sum>`.
+The operands of `+` and `-` are taken to be in normal form: a sum node built
+by hand, outside `sum_form`, is adopted as it is and not normalised.
 
 ### Mul Simplifier
 
@@ -188,7 +183,7 @@ coefficient (`w(2*x)*tr(A) = 2*w(x)*tr(A)`), a negative coefficient is a
 negation of the product with a positive one (`(-1)*tr(A) = -tr(A)`), and a
 product of wrapped scalars alone is one wrapped scalar.
 
-A sum has one form too, built by `+` or by `-`: its coefficient is a number,
+A sum has one form, built by `+` or by `-`: its coefficient is a number,
 its wrapped scalars are one wrapped scalar term, and the number of a wrapped
 scalar sum joins the coefficient (`w(x+1) + tr(A) = 1 + w(x) + tr(A)`). A sum
 of wrapped scalars alone is one wrapped scalar (`1 + w(x) = w(1+x)`).
@@ -200,11 +195,6 @@ of wrapped scalars alone is one wrapped scalar (`1 + w(x) = w(1+x)`).
 | `tensor_to_scalar_pow` | `pow(pow(x,a),b) = pow(x,a*b)` |
 | `tensor_to_scalar_mul` | Distribute power over product |
 | (other) | `1^x=1`, `x^0=1`, `x^1=x` |
-
-### Sub Simplifier
-
-Converts subtraction to addition of negation. Key rules: `x - x = 0`,
-`0 - x = -x`.
 
 ## Domain Traits
 
