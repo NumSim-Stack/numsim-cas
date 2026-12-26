@@ -127,7 +127,7 @@ void allow_widening(budget_table &t, std::string const &domain,
   allow("#607", w.inverse_pair_or_sign(), n.inverse_pair_or_sign);
   // Seen on further seeds only.
   allow("#563", w.overflowing_power(), 0);
-  allow("#628", w.merged_powers(), 0);
+  allow("#813, powers of a negative base", w.merged_powers(), 0);
 }
 
 bool any(failure const &) { return true; }
@@ -146,19 +146,6 @@ bool has_double_leaf(failure const &f) {
 bool parser_reads_no_tensor_product(failure const &f) {
   return has(f.detail, "not defined for this combination") ||
          has(f.detail, "no overload of 'pow'");
-}
-
-// A print of zero, or one with no tensor in it, is not read in its domain.
-bool zero_is_not_read_back(failure const &f) {
-  return has(f.detail, "did not resolve to tensor_to_scalar") ||
-         (f.detail.starts_with("0{") &&
-          has(f.detail, "unexpected trailing input"));
-}
-
-// A zero tensor inside a print, as an operand of a function or a product,
-// is not read: log(0{2}), sqrt(-2)*0{2}.
-bool zero_tensor_inside_a_print(failure const &f) {
-  return has(f.detail, "0{") && has(f.detail, "parse error");
 }
 
 // The two prints a failure compares: the built expression and what was read
@@ -180,6 +167,15 @@ struct two_forms {
   }
 };
 
+// A tensor-to-scalar print with no tensor in it reads back as a wrapped
+// scalar, while the built form keeps a zero of its own domain as a base, a
+// divisor or a log argument.
+bool zero_is_not_read_back(failure const &f) {
+  static const std::regex tensor{"[A-Z]"};
+  auto const forms = two_forms::of(f);
+  return forms && !std::regex_search(forms->first, tensor);
+}
+
 // Whether the two prints differ in what `of_print` reads off them.
 template <class Read> bool differ_in(failure const &f, Read of_print) {
   auto const forms = two_forms::of(f);
@@ -197,8 +193,10 @@ bool reordered_only(failure const &f) {
   return forms->first == forms->second;
 }
 
+// A nested power in the print, which the read-back lost.
 bool nested_power(failure const &f) {
-  return has(f.detail, "pow(pow(") && !reordered_only(f);
+  auto const forms = two_forms::of(f);
+  return forms && has(forms->first, "pow(pow(") && !reordered_only(f);
 }
 
 std::vector<std::string> matches(std::string const &text,
@@ -462,7 +460,7 @@ bool kept_zero(failure const &f) {
   // A zero leaf in the recipe, or one that folded out of it and is printed.
   static const std::regex leaf{R"([(, ]0(\.0)?[,)])"};
   static const std::regex printed{
-      R"((^|[^\d.])0(\.0)?[*/]|/0(\.0)?([^\d.]|$)|(^|[^\d.])0\{|pow\(0,)"};
+      R"((^|[^\d.])0(\.0)?[*/]|/0(\.0)?([^\d.]|$)|zero_tensor\(|pow\(0,)"};
   static const std::regex not_real{
       R"(pow\(-\d[\d./]*,(([\d./]+\*)?(pow|sqrt)\(|-?\d*[./]\d+)|sqrt\(-\d)"};
   return !only_number_kind(f) && std::regex_search(f.detail, not_real) &&
@@ -480,8 +478,8 @@ struct grouping_budgets {
 
 // Budgets of the round trip, by print or by ==.
 struct round_trip_budgets {
-  long no_tensor_parse = 0, zero = 0, zero_inside = 0, nested_power = 0,
-       zero_base = 0, negated_sum = 0, kept_zero = 0, same_print = 0, rest = 0;
+  long no_tensor_parse = 0, zero = 0, nested_power = 0, zero_base = 0,
+       negated_sum = 0, kept_zero = 0, same_print = 0, rest = 0;
 };
 
 struct form_budgets {
@@ -498,16 +496,16 @@ std::array<form_budgets, 3> form_table() {
                          .negated_sum = 0,
                          .kept_zero = 12,
                          .sign_factors = 0},
-            .print = {.nested_power = 46,
+            .print = {.nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
                       .kept_zero = 6,
                       .rest = 1},
-            .equal = {.nested_power = 46,
+            .equal = {.nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
                       .kept_zero = 6,
-                      .same_print = 1,
+                      .same_print = 0,
                       .rest = 1}},
            {.domain = sorts::t2s,
             .grouping = {.rounding = 0,
@@ -515,17 +513,17 @@ std::array<form_budgets, 3> form_table() {
                          .negated_sum = 0,
                          .kept_zero = 1,
                          .zero_coefficient = 0},
-            .print = {.zero = 162,
-                      .nested_power = 2,
+            .print = {.zero = 0,
+                      .nested_power = 0,
                       .zero_base = 0,
-                      .negated_sum = 2,
-                      .rest = 16},
-            .equal = {.zero = 162,
-                      .nested_power = 2,
-                      .zero_base = 4,
-                      .negated_sum = 2,
-                      .same_print = 5,
-                      .rest = 27}},
+                      .negated_sum = 0,
+                      .rest = 0},
+            .equal = {.zero = 3,
+                      .nested_power = 0,
+                      .zero_base = 0,
+                      .negated_sum = 0,
+                      .same_print = 0,
+                      .rest = 0}},
            {.domain = sorts::tensor,
             .grouping = {.scaled_power = 0,
                          .rounding = 0,
@@ -534,13 +532,13 @@ std::array<form_budgets, 3> form_table() {
                          .kept_zero = 2,
                          .sum_and_copy = 0,
                          .one_base = 0},
-            .print = {.no_tensor_parse = 1394,
-                      .zero = 291,
-                      .zero_inside = 67,
+            .print = {.no_tensor_parse = 1399,
+                      .zero = 0,
+                      .nested_power = 0,
                       .zero_base = 0},
-            .equal = {.no_tensor_parse = 1394,
-                      .zero = 291,
-                      .zero_inside = 67,
+            .equal = {.no_tensor_parse = 1399,
+                      .zero = 0,
+                      .nested_power = 0,
                       .zero_base = 0,
                       .same_print = 0}}}};
 }
@@ -576,8 +574,6 @@ void add_round_trip_gaps(budget_table &t, std::string const &domain,
   };
   allow("#649", parser_reads_no_tensor_product, n.no_tensor_parse);
   allow("#662", zero_is_not_read_back, n.zero);
-  allow("#775, a zero tensor inside a print", zero_tensor_inside_a_print,
-        n.zero_inside);
   allow("#647", nested_power, n.nested_power);
   allow("#661", zero_base_or_divisor, n.zero_base);
   allow("#701", negated_sum, n.negated_sum);
@@ -908,6 +904,8 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
         r{"pow", {r{"sign", {r{"p", {}}}}, no_value}},
         r{"add", {log_x, r{"sub", {r{"-2", {}}, log_x}}}},
         r{"sub", {r{"pow", {y, r{"1/3", {}}}}, r{"pow", {y, r{"k1/3", {}}}}}},
+        r{"sub", {r{"pow", {x, r{"1/2", {}}}}, r{"pow", {x, r{"k1/2", {}}}}}},
+        r{"sub", {r{"sqrt", {x}}, r{"pow", {x, r{"1/2", {}}}}}},
         r{"add", {no_value, r{"asin", {r{"2", {}}}}}}})
     EXPECT_EQ(widening_gap_of(dropped), "#629") << dropped.to_string();
 

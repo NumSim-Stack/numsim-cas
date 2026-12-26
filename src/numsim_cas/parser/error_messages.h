@@ -59,9 +59,6 @@ template <>
 inline constexpr auto error_messages::message<grammar::ws> =
     "expected whitespace";
 
-template <typename Rule>
-using error_control = tao::pegtl::must_if<error_messages>::control<Rule>;
-
 } // namespace numsim::cas::parser
 
 #endif // NUMSIM_CAS_PARSER_ERROR_MESSAGES_H

@@ -18,6 +18,16 @@ tag_invoke(detail::diff_fn, std::type_identity<scalar_expression>,
   return d.apply(expr);
 }
 
+inline expression_holder<scalar_expression>
+tag_invoke(detail::diff_fn, std::type_identity<scalar_expression>,
+           std::type_identity<scalar_expression>,
+           expression_holder<scalar_expression> const &expr,
+           differentiation_variable<scalar_expression> const &arg,
+           detail::derivative_memo &memo) {
+  scalar_differentiation d(arg, memo);
+  return d.apply(expr);
+}
+
 } // namespace numsim::cas
 
 #endif // SCALAR_DIFF_H

@@ -5,9 +5,12 @@
 #include "numsim_cas/numsim_cas.h"
 #include "gtest/gtest.h"
 
+#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_latex_printer.h>
+
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_divided_difference.h>
 
 #include <cstddef>
+#include <sstream>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -147,6 +150,55 @@ TYPED_TEST(TensorToScalarLatexPrinterTest, LATEX_DividedDifference) {
   EXPECT_NE(numsim::cas::to_latex(ddX), numsim::cas::to_latex(ddY));
 }
 
+// A scalar divisor of a product is typeset in the denominator of one
+// fraction, ahead of the tensor-to-scalar divisors.
+TYPED_TEST(TensorToScalarLatexPrinterTest, LATEX_ScalarDivisor) {
+  auto &X = this->X;
+  auto &Y = this->Y;
+  auto &x = this->x;
+  auto &y = this->y;
+  auto const tr = numsim::cas::trace(X);
+  EXPECT_T2S_LATEX(tr / x,
+                   "\\frac{\\operatorname{tr}\\left(\\boldsymbol{X}\\right)}"
+                   "{x}");
+  EXPECT_EQ(numsim::cas::to_latex(tr * pow(x, -1)),
+            numsim::cas::to_latex(tr / x));
+  EXPECT_T2S_LATEX(y / cos(x) / numsim::cas::norm(Y),
+                   "\\frac{y}{\\cos\\left(x\\right) \\cdot "
+                   "\\left\\|\\boldsymbol{Y}\\right\\|}");
+  EXPECT_EQ(numsim::cas::to_latex(y / numsim::cas::norm(Y) / cos(x)),
+            numsim::cas::to_latex(y / cos(x) / numsim::cas::norm(Y)));
+  EXPECT_T2S_LATEX(y * tr / x, "\\frac{y \\cdot \\operatorname{tr}\\left("
+                               "\\boldsymbol{X}\\right)}{x}");
+  // a sum among the factors of the numerator keeps its brackets
+  auto &z = this->z;
+  EXPECT_T2S_LATEX(((x + y) / z) * tr,
+                   "\\frac{\\left(x+y\\right) \\cdot "
+                   "\\operatorname{tr}\\left(\\boldsymbol{X}\\right)}{z}");
+  EXPECT_T2S_LATEX((x + y) * tr / numsim::cas::det(X),
+                   "\\frac{\\left(x+y\\right) \\cdot "
+                   "\\operatorname{tr}\\left(\\boldsymbol{X}\\right)}{"
+                   "\\det\\left(\\boldsymbol{X}\\right)}");
+  EXPECT_T2S_LATEX((x + y) / numsim::cas::det(X),
+                   "\\frac{x+y}{\\det\\left(\\boldsymbol{X}\\right)}");
+  EXPECT_T2S_LATEX(tr / sqrt(x), "\\frac{\\operatorname{tr}\\left("
+                                 "\\boldsymbol{X}\\right)}{\\sqrt{x}}");
+}
+
 #undef EXPECT_T2S_LATEX
+
+TEST(TensorToScalarLatexPrinter, DefaultConfigPrinterAndPublicFunction) {
+  using namespace numsim::cas;
+  auto A = make_expression<tensor>("A", 3, 4);
+  auto B = make_expression<tensor>("B", 3, 4);
+  auto const expr =
+      dot_product(A, sequence{1, 2, 3, 4}, B, sequence{1, 2, 3, 4});
+  std::string const expected = "\\mathbb{A} :: \\mathbb{B}";
+  std::stringstream ss;
+  tensor_to_scalar_latex_printer<std::stringstream> printer(ss);
+  printer.apply(expr);
+  EXPECT_EQ(ss.str(), expected);
+  EXPECT_EQ(to_latex(expr), expected);
+}
 
 #endif // TENSORTOSCALARLATEXPRINTERTEST_H

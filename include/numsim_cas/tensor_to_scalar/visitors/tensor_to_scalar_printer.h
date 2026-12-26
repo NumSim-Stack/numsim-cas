@@ -63,7 +63,7 @@ public:
   }
 
   void operator()(tensor_to_scalar_eigenvalue const &visitable) override {
-    m_out << "eig_" << visitable.index() << "(";
+    m_out << "eig_" << detail::integer_string(visitable.index()) << "(";
     apply(visitable.expr());
     m_out << ")";
   }
@@ -75,7 +75,7 @@ public:
     for (std::size_t idx : visitable.indices()) {
       if (!first)
         m_out << ",";
-      m_out << idx;
+      m_out << detail::integer_string(idx);
       first = false;
     }
     m_out << "](";
@@ -102,40 +102,7 @@ public:
     m_out << ")";
   }
 
-  void operator()(tensor_to_scalar_mul const &visitable) override {
-    using traits = domain_traits<tensor_to_scalar_expression>;
-    constexpr auto precedence{Precedence::Multiplication};
-    const auto parent_precedence{m_parent_precedence};
-    begin(precedence, parent_precedence);
-
-    auto [num, denom] = partition_mul_fractions<traits>(
-        this->ordered_factors(visitable.symbol_map() | std::views::values));
-
-    bool first = true;
-    if (visitable.coeff().is_valid()) {
-      apply(visitable.coeff(), precedence);
-      first = false;
-    }
-    for (auto &child : num) {
-      if (!first)
-        m_out << "*";
-      apply(child, precedence);
-      first = false;
-    }
-    if (first) {
-      // all children went to the denominator: print "1/..."
-      m_out << "1";
-    }
-
-    if (!denom.empty()) {
-      m_out << "/";
-      print_denominator(m_out, denom, [this](auto const &e, Precedence p) {
-        this->apply(e, p);
-      });
-    }
-
-    end(precedence, parent_precedence);
-  }
+  void operator()(tensor_to_scalar_mul const &visitable) override;
 
   void operator()(tensor_to_scalar_log const &visitable) override {
     print_unary("log", visitable);

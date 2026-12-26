@@ -22,6 +22,12 @@ template <typename DimTag> class TensorExpressionTest : public ::testing::Test {
 protected:
   static constexpr std::size_t Dim = DimTag::value;
 
+  // The print of the zero tensor of this dimension and the given rank.
+  static std::string zero(std::size_t rank) {
+    return "zero_tensor(" + std::to_string(Dim) + "," + std::to_string(rank) +
+           ")";
+  }
+
   using tensor_t =
       numsim::cas::expression_holder<numsim::cas::tensor_expression>;
   using scalar_t =
@@ -79,7 +85,7 @@ TYPED_TEST(TensorExpressionTest, TensorExpressionTestPrint) {
 
   EXPECT_PRINT(One * X, "X");
   EXPECT_PRINT(One * A, "A");
-  EXPECT_PRINT(Zero * X, "0{2}");
+  EXPECT_PRINT(Zero * X, TestFixture::zero(2));
   EXPECT_PRINT(One, "I");
   EXPECT_PRINT(Y, "Y");
   EXPECT_PRINT(Z, "Z");
@@ -178,7 +184,7 @@ TYPED_TEST(TensorExpressionTest, TensorScalarExpressionTestPrint) {
 
   // 0/x → 0
   auto &Zero = this->_Zero;
-  EXPECT_PRINT(Zero / x, "0{2}");
+  EXPECT_PRINT(Zero / x, TestFixture::zero(2));
 }
 
 TYPED_TEST(TensorExpressionTest, TensorSubtractionAndNegationPrint) {
@@ -187,7 +193,7 @@ TYPED_TEST(TensorExpressionTest, TensorSubtractionAndNegationPrint) {
   auto &Z = this->Z;
 
   EXPECT_PRINT(-X, "-X");
-  EXPECT_PRINT(X - X, "0{2}");
+  EXPECT_PRINT(X - X, TestFixture::zero(2));
   EXPECT_PRINT(-X - X, "-2*X");
   EXPECT_PRINT(X - X - Y - Z, "-Y-Z");
   EXPECT_PRINT(-X - X - Y - Z, "-2*X-Y-Z");
@@ -246,8 +252,8 @@ TYPED_TEST(TensorExpressionTest, TensorIdentityAndZeroMore) {
   EXPECT_PRINT(X + Zero, "X"); // additive identity
   EXPECT_PRINT(Zero + X, "X");
 
-  EXPECT_PRINT(X * Zero, "0{2}"); // annihilator (right)
-  EXPECT_PRINT(Zero * X, "0{2}"); // annihilator (left)
+  EXPECT_PRINT(X * Zero, TestFixture::zero(2)); // annihilator (right)
+  EXPECT_PRINT(Zero * X, TestFixture::zero(2)); // annihilator (left)
 }
 
 TYPED_TEST(TensorExpressionTest, TensorAdditionAssociativityCanonical) {
@@ -299,7 +305,7 @@ TYPED_TEST(TensorExpressionTest, TensorNegationCombinations) {
   auto &X = this->X;
   auto &Y = this->Y;
 
-  EXPECT_PRINT(X + (-X), "0{2}");
+  EXPECT_PRINT(X + (-X), TestFixture::zero(2));
   EXPECT_PRINT((-X) + (-X), "-2*X");
   EXPECT_PRINT(-(X + Y), "-X-Y");
 }
@@ -320,7 +326,7 @@ TYPED_TEST(TensorExpressionTest, AddZeroIdentity) {
   // rank 2
   EXPECT_PRINT(Zero + X, "X");
   EXPECT_PRINT(X + Zero, "X");
-  EXPECT_PRINT(Zero + Zero, "0{2}");
+  EXPECT_PRINT(Zero + Zero, TestFixture::zero(2));
   // rank 4
   EXPECT_PRINT(Zero4 + A, "A");
   EXPECT_PRINT(A + Zero4, "A");
@@ -349,12 +355,12 @@ TYPED_TEST(TensorExpressionTest, AddNegativeCancellation) {
   auto &Y = this->Y;
   auto &A = this->A;
 
-  EXPECT_PRINT(X + (-X), "0{2}");
-  EXPECT_PRINT(Y + (-Y), "0{2}");
-  EXPECT_PRINT(A + (-A), "0{4}");
+  EXPECT_PRINT(X + (-X), TestFixture::zero(2));
+  EXPECT_PRINT(Y + (-Y), TestFixture::zero(2));
+  EXPECT_PRINT(A + (-A), TestFixture::zero(4));
   // negative + positive (reversed order)
-  EXPECT_PRINT((-X) + X, "0{2}");
-  EXPECT_PRINT((-A) + A, "0{4}");
+  EXPECT_PRINT((-X) + X, TestFixture::zero(2));
+  EXPECT_PRINT((-A) + A, TestFixture::zero(4));
 }
 
 // add_negative: (-X) + (-Y) → -(X+Y)
@@ -485,8 +491,8 @@ TYPED_TEST(TensorExpressionTest, AddRank4) {
 
   EXPECT_PRINT(A + B, "A+B");
   EXPECT_PRINT(A + A, "2*A");
-  EXPECT_PRINT(A + (-A), "0{4}");
-  EXPECT_PRINT((-A) + A, "0{4}");
+  EXPECT_PRINT(A + (-A), TestFixture::zero(4));
+  EXPECT_PRINT((-A) + A, TestFixture::zero(4));
   EXPECT_PRINT(A + B + C, "A+B+C");
   EXPECT_PRINT((A + B) + (B + C), "A+2*B+C");
   EXPECT_PRINT(_2 * A + A, "3*A");
@@ -510,7 +516,7 @@ TYPED_TEST(TensorExpressionTest, AddGenericFallback) {
   // dev + zero → dev(X)
   EXPECT_PRINT(dX + this->_Zero, "dev(X)");
   // dev + (-dev) → 0
-  EXPECT_PRINT(dX + (-dX), "0{2}");
+  EXPECT_PRINT(dX + (-dX), TestFixture::zero(2));
 }
 
 TYPED_TEST(TensorExpressionTest, TensorDecomposition) {
@@ -1233,27 +1239,27 @@ TYPED_TEST(TensorExpressionTest, OperatorEarlyExit_SubZero) {
   EXPECT_PRINT(Zero - X, "-X");
   // X - Zero → X
   EXPECT_PRINT(X - Zero, "X");
-  // Zero - Zero → 0{2}
-  EXPECT_PRINT(Zero - Zero, "0{2}");
+  // Zero - Zero → zero tensor
+  EXPECT_PRINT(Zero - Zero, TestFixture::zero(2));
 }
 
 TYPED_TEST(TensorExpressionTest, OperatorEarlyExit_NegZero) {
   auto &Zero = this->_Zero;
 
-  // -Zero → 0{2} (tensor_zero)
+  // -Zero → zero tensor (tensor_zero)
   auto result = -Zero;
   EXPECT_TRUE(numsim::cas::is_same<numsim::cas::tensor_zero>(result));
-  EXPECT_PRINT(result, "0{2}");
+  EXPECT_PRINT(result, TestFixture::zero(2));
 }
 
 TYPED_TEST(TensorExpressionTest, OperatorEarlyExit_ScalarZeroMulTensor) {
   auto &X = this->X;
   auto &_zero = this->_zero;
 
-  // scalar_zero * tensor → 0{2}
-  EXPECT_PRINT(_zero * X, "0{2}");
-  // tensor * scalar_zero → 0{2}
-  EXPECT_PRINT(X * _zero, "0{2}");
+  // scalar_zero * tensor → zero tensor
+  EXPECT_PRINT(_zero * X, TestFixture::zero(2));
+  // tensor * scalar_zero → zero tensor
+  EXPECT_PRINT(X * _zero, TestFixture::zero(2));
 }
 
 TYPED_TEST(TensorExpressionTest, OperatorEarlyExit_ScalarMulTensorZero) {
@@ -1261,20 +1267,20 @@ TYPED_TEST(TensorExpressionTest, OperatorEarlyExit_ScalarMulTensorZero) {
   auto &x = this->x;
   auto &_2 = this->_2;
 
-  // non-zero scalar * tensor_zero → 0{2}
-  EXPECT_PRINT(x * Zero, "0{2}");
-  // tensor_zero * non-zero scalar → 0{2}
-  EXPECT_PRINT(Zero * x, "0{2}");
-  // numeric constant * tensor_zero → 0{2}
-  EXPECT_PRINT(_2 * Zero, "0{2}");
-  // tensor_zero * numeric constant → 0{2}
-  EXPECT_PRINT(Zero * _2, "0{2}");
-  // pow(2,-1) * tensor_zero → 0{2} (the "0/2" pattern)
-  EXPECT_PRINT(pow(this->_2, -this->_one) * Zero, "0{2}");
-  // scalar_constant(0) * tensor → 0{2}
+  // non-zero scalar * tensor_zero → zero tensor
+  EXPECT_PRINT(x * Zero, TestFixture::zero(2));
+  // tensor_zero * non-zero scalar → zero tensor
+  EXPECT_PRINT(Zero * x, TestFixture::zero(2));
+  // numeric constant * tensor_zero → zero tensor
+  EXPECT_PRINT(_2 * Zero, TestFixture::zero(2));
+  // tensor_zero * numeric constant → zero tensor
+  EXPECT_PRINT(Zero * _2, TestFixture::zero(2));
+  // pow(2,-1) * tensor_zero → zero tensor (the "0/2" pattern)
+  EXPECT_PRINT(pow(this->_2, -this->_one) * Zero, TestFixture::zero(2));
+  // scalar_constant(0) * tensor → zero tensor
   auto sc0 = numsim::cas::make_expression<numsim::cas::scalar_constant>(0);
-  EXPECT_PRINT(sc0 * this->X, "0{2}");
-  EXPECT_PRINT(this->X * sc0, "0{2}");
+  EXPECT_PRINT(sc0 * this->X, TestFixture::zero(2));
+  EXPECT_PRINT(this->X * sc0, TestFixture::zero(2));
 }
 
 TYPED_TEST(TensorExpressionTest, OperatorEarlyExit_TensorMulZero) {
@@ -1282,11 +1288,11 @@ TYPED_TEST(TensorExpressionTest, OperatorEarlyExit_TensorMulZero) {
   auto &Zero = this->_Zero;
 
   // tensor_zero * tensor → tensor_zero
-  EXPECT_PRINT(Zero * X, "0{2}");
+  EXPECT_PRINT(Zero * X, TestFixture::zero(2));
   // tensor * tensor_zero → tensor_zero
-  EXPECT_PRINT(X * Zero, "0{2}");
+  EXPECT_PRINT(X * Zero, TestFixture::zero(2));
   // tensor_zero * tensor_zero → tensor_zero
-  EXPECT_PRINT(Zero * Zero, "0{2}");
+  EXPECT_PRINT(Zero * Zero, TestFixture::zero(2));
 }
 
 TYPED_TEST(TensorExpressionTest, OperatorEarlyExit_AddSubZero) {

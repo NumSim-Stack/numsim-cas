@@ -145,7 +145,8 @@ struct sample {
           "x exp",  "x log",     "2 x *",      "-2 x *",      "x y *",
           "x 1 +",  "x y -",     "tr",         "det",         "norm",
           "tr neg", "tr powi:2", "tr powi:-1", "det pow:1/3", "2 tr *",
-          "x tr *", "tr det *",  "tr det +",   "tr 1 +"}) {
+          "x tr *", "tr det *",  "tr det +",   "tr 1 +",      "tr 2 /",
+          "tr x /"}) {
       auto const v = postfix(e, leaves);
       (std::holds_alternative<S>(v) ? scalars : mixed)
           .push_back({"(" + e + ")", v, eval(v)});
@@ -293,26 +294,59 @@ struct checker {
   }
 };
 
-// Sums or products of three operands, every order and both bracketings;
-// with_mixed takes the triples holding at least one tensor-to-scalar operand.
-inline void check_triples(checker &ck, char op, bool with_mixed) {
-  std::vector<atom const *> all;
-  for (auto const &a : ck.s.scalars)
-    all.push_back(&a);
-  if (with_mixed)
-    for (auto const &a : ck.s.mixed)
-      all.push_back(&a);
+// Every order and both bracketings of a, b and c under op.
+inline std::vector<std::string> orders_of_three(char op) {
   std::vector<std::string> spellings;
   for (std::string p : {"abc", "acb", "bac", "bca", "cab", "cba"}) {
     std::string const a{p[0]}, b{p[1]}, c{p[2]}, o{op};
     spellings.push_back(a + " " + b + " " + o + " " + c + " " + o);
     spellings.push_back(a + " " + b + " " + c + " " + o + " " + o);
   }
+  return spellings;
+}
+
+inline std::vector<atom> atoms(std::initializer_list<char const *> srcs) {
+  auto &smp = the_sample();
+  std::vector<atom> pool;
+  for (std::string e : srcs) {
+    auto const v = postfix(e, smp.leaves);
+    pool.push_back({"(" + e + ")", v, smp.eval(v)});
+  }
+  return pool;
+}
+
+// The scalar operands, then the mixed ones when with_mixed; extra joins the
+// pool it belongs to. Returns the number of scalars in front.
+inline std::size_t operands_of(checker const &ck, bool with_mixed,
+                               std::vector<atom> const &extra,
+                               std::vector<atom const *> &all) {
+  auto const add = [&](std::vector<atom> const &pool, bool scalar) {
+    for (auto const &a : pool)
+      if (std::holds_alternative<S>(a.expr) == scalar)
+        all.push_back(&a);
+  };
+  add(ck.s.scalars, true);
+  add(extra, true);
+  auto const scalars = all.size();
+  if (with_mixed) {
+    add(ck.s.mixed, false);
+    add(extra, false);
+  }
+  return scalars;
+}
+
+// Sums or products of three operands, every order and both bracketings;
+// with_mixed takes the triples holding at least one tensor-to-scalar operand.
+inline void check_triples(checker &ck, char op, bool with_mixed,
+                          std::vector<atom> const &extra = {}) {
+  std::vector<atom const *> all;
+  auto const scalars = operands_of(ck, with_mixed, extra, all);
+  auto const spellings = orders_of_three(op);
   auto const n = all.size();
   for (std::size_t i = 0; i < n; ++i)
     for (std::size_t j = i; j < n; ++j)
       for (std::size_t k = j; k < n; ++k) {
-        if (with_mixed && k < ck.s.scalars.size())
+        if (with_mixed && k < scalars)
           continue;
         auto const v = std::vector{all[i]->value, all[j]->value, all[k]->value};
         double const ref = op == '+' ? v[0] + v[1] + v[2] : v[0] * v[1] * v[2];
@@ -323,12 +357,10 @@ inline void check_triples(checker &ck, char op, bool with_mixed) {
 // Spellings of one value over every ordered pair (a, b) of operands, or over
 // every single operand b when value ignores its first argument (NaN skips).
 inline void check_spellings(checker &ck, std::vector<std::string> const &family,
-                            double (*value)(double, double),
-                            bool pairs = true) {
+                            double (*value)(double, double), bool pairs = true,
+                            std::vector<atom> const &extra = {}) {
   std::vector<atom const *> all;
-  for (auto const *pool : {&ck.s.scalars, &ck.s.mixed})
-    for (auto const &a : *pool)
-      all.push_back(&a);
+  operands_of(ck, true, extra, all);
   for (auto const *a : all)
     for (auto const *b : all) {
       double const ref = value(a->value, b->value);
@@ -434,6 +466,31 @@ struct tensor_checker {
     return v;
   }
 
+  // Whether the spellings of one set give more than one structure. A value
+  // that differs from ref, or == with another hash, is a hard failure.
+  bool depends(std::string const &set, std::vector<std::string> const &family,
+               std::map<std::string, X> const &args,
+               std::array<double, 9> const &ref) {
+    std::vector<X> reps;
+    for (auto const &spelling : family) {
+      auto const e = parse(spelling, args);
+      auto const v = eval(e);
+      for (std::size_t k = 0; k < 9; ++k)
+        if (!(std::abs(v[k] - ref[k]) <=
+              1e-9 * std::max(1.0, std::abs(ref[k])))) {
+          hard.push_back(set + ": " + spelling + " has the wrong value");
+          break;
+        }
+      auto const rep = std::ranges::find(reps, e);
+      if (rep == reps.end())
+        reps.push_back(e);
+      else if (rep->get().hash_value() != e.get().hash_value() ||
+               rep->get().value_hash() != e.get().value_hash())
+        hard.push_back(set + ": " + spelling + " is == but hashes differ");
+    }
+    return reps.size() > 1;
+  }
+
   // Every ordered pair (a, b) of the pool under each spelling of family, or
   // every single operand a = b when pairs is false.
   void check(std::vector<std::string> const &family,
@@ -443,30 +500,13 @@ struct tensor_checker {
         if (!pairs && na != nb)
           continue;
         auto const va = eval(a), vb = eval(b);
-        std::string const set = na + " " + nb;
+        std::array<double, 9> ref{};
+        for (std::size_t k = 0; k < 9; ++k)
+          ref[k] = value(va[k], vb[k]);
         bool const same_sum = pairs && na.find("A B -") != std::string::npos &&
                               nb.find("A B -") != std::string::npos;
         ++(same_sum ? same_sum_sets : sets);
-        std::vector<X> reps;
-        for (auto const &spelling : family) {
-          auto const e = parse(spelling, {{"a", a}, {"b", b}});
-          auto const v = eval(e);
-          for (std::size_t k = 0; k < 9; ++k) {
-            double const ref = value(va[k], vb[k]);
-            if (!(std::abs(v[k] - ref) <=
-                  1e-9 * std::max(1.0, std::abs(ref)))) {
-              hard.push_back(set + ": " + spelling + " has the wrong value");
-              break;
-            }
-          }
-          auto const rep = std::ranges::find(reps, e);
-          if (rep == reps.end())
-            reps.push_back(e);
-          else if (rep->get().hash_value() != e.get().hash_value() ||
-                   rep->get().value_hash() != e.get().value_hash())
-            hard.push_back(set + ": " + spelling + " is == but hashes differ");
-        }
-        if (reps.size() > 1)
+        if (depends(na + " " + nb, family, {{"a", a}, {"b", b}}, ref))
           ++(same_sum ? same_sum_not_independent : not_independent);
       }
   }
@@ -567,7 +607,7 @@ TEST(OrderIndependence, ProductsOfAbsAndSign) {
   EXPECT_TRUE(wrong.empty()) << wrong.size() << ", first: " << wrong.front();
   rest.expect_within("products of abs and sign", 0);
   pole.expect_within("products of abs and sign with a pole (#682)", 64);
-  power.expect_within("products of abs and sign with a power (#683)", 62);
+  power.expect_within("products of abs and sign with a power (#683)", 60);
 }
 
 TEST(OrderIndependence, SumsOfThree) {
@@ -688,10 +728,98 @@ TEST(OrderIndependence, TensorSumsOfScaledLikeTerms) {
               << "\n";
 }
 
+// A sum next to negated, scaled and wrapped copies of itself: a scaled copy is
+// one term, so whether it meets the terms of the sum depends on the order.
+inline void check_sums_against_copies(char const *domain,
+                                      std::vector<atom> const &pool,
+                                      int pair_budget, int triple_budget,
+                                      int triple_kind_budget) {
+  std::vector<std::string> const two{"a b +",         "b a +",
+                                     "a b neg -",     "b a neg -",
+                                     "a neg b - neg", "b neg a - neg"};
+  auto const three = orders_of_three('+');
+  checker pairs, triples;
+  auto const n = pool.size();
+  for (std::size_t i = 0; i < n; ++i)
+    for (std::size_t j = i; j < n; ++j) {
+      pairs.check({&pool[i], &pool[j]}, two, pool[i].value + pool[j].value);
+      for (std::size_t k = j; k < n; ++k)
+        triples.check({&pool[i], &pool[j], &pool[k]}, three,
+                      pool[i].value + pool[j].value + pool[k].value);
+    }
+  std::string const name{domain};
+  pairs.expect_within((name + " sum and copy, pairs").c_str(), pair_budget);
+  triples.expect_within((name + " sum and copy, sums of three").c_str(),
+                        triple_budget, triple_kind_budget);
+}
+
+TEST(OrderIndependence, ScalarSumsAgainstScaledCopies) {
+  check_sums_against_copies(
+      "scalar",
+      atoms({"x", "y", "x sin", "y neg", "2 x *", "x y -", "x y - neg",
+             "2 x y - *", "-2 x y - *", "1/2 x y - *", "0.5 x y - *",
+             "3 x y - *", "x sin x y - *", "x sin x y - * neg",
+             "x y - x sin +"}),
+      5, 14, 2);
+}
+
+TEST(OrderIndependence, TensorToScalarSumsAgainstScaledCopies) {
+  check_sums_against_copies(
+      "tensor-to-scalar",
+      atoms({"tr", "det", "norm", "det neg", "2 tr *", "tr det -",
+             "tr det - neg", "2 tr det - *", "-2 tr det - *", "1/2 tr det - *",
+             "0.5 tr det - *", "3 tr det - *", "x tr det - *",
+             "x tr det - * neg", "tr det - norm +", "tr x -", "2 tr x - *"}),
+      5, 14, 2);
+}
+
+TEST(OrderIndependence, TensorSumsAgainstScaledCopies) {
+  tensor_checker ck;
+  using X = tensor_checker::X;
+  std::vector<std::pair<std::string, X>> pool;
+  for (std::string e :
+       {"A", "B", "C", "B neg", "2 A *", "A B -", "A B - neg", "2 A B - *",
+        "-2 A B - *", "1/2 A B - *", "0.5 A B - *", "3 A B - *", "A B - x",
+        "A B - x neg", "A B - C +", "A B - trC", "A B - sym", "A B - skew"})
+    pool.emplace_back("(" + e + ")", ck.parse(e, {}));
+  std::vector<std::string> const two{"a b +",         "b a +",
+                                     "a b neg -",     "b a neg -",
+                                     "a neg b - neg", "b neg a - neg"};
+  auto const three = orders_of_three('+');
+  int pairs = 0, pair_sets = 0, triples = 0, triple_sets = 0;
+  auto const n = pool.size();
+  for (std::size_t i = 0; i < n; ++i)
+    for (std::size_t j = i; j < n; ++j) {
+      auto const &[na, a] = pool[i];
+      auto const &[nb, b] = pool[j];
+      auto ref = ck.eval(a);
+      auto const vb = ck.eval(b);
+      for (std::size_t e = 0; e < 9; ++e)
+        ref[e] += vb[e];
+      ++pair_sets;
+      pairs += ck.depends(na + " " + nb, two, {{"a", a}, {"b", b}}, ref);
+      for (std::size_t k = j; k < n; ++k) {
+        auto const &[nc, c] = pool[k];
+        auto sum = ref;
+        auto const vc = ck.eval(c);
+        for (std::size_t e = 0; e < 9; ++e)
+          sum[e] += vc[e];
+        ++triple_sets;
+        triples += ck.depends(na + " " + nb + " " + nc, three,
+                              {{"a", a}, {"b", b}, {"c", c}}, sum);
+      }
+    }
+  EXPECT_TRUE(ck.hard.empty())
+      << ck.hard.size() << " hard failures, first: " << ck.hard.front();
+  tensor_checker::report("tensor sum and copy, pairs", pairs, pair_sets, 0);
+  tensor_checker::report("tensor sum and copy, sums of three", triples,
+                         triple_sets, 26);
+}
+
 TEST(OrderIndependence, ProductsOfThree) {
   checker ck;
-  check_triples(ck, '*', false);
-  ck.expect_within("scalar products of three", 0, 27);
+  check_triples(ck, '*', false, atoms({"2 x y + *"}));
+  ck.expect_within("scalar products of three", 0, 39);
 }
 
 TEST(OrderIndependence, TensorToScalarSumsOfThree) {
@@ -702,8 +830,8 @@ TEST(OrderIndependence, TensorToScalarSumsOfThree) {
 
 TEST(OrderIndependence, TensorToScalarProductsOfThree) {
   checker ck;
-  check_triples(ck, '*', true);
-  ck.expect_within("tensor-to-scalar products of three", 0, 12);
+  check_triples(ck, '*', true, atoms({"2 x y + *", "2 tr det + *"}));
+  ck.expect_within("tensor-to-scalar products of three", 0, 50);
 }
 
 TEST(OrderIndependence, Subtraction) {
@@ -727,21 +855,26 @@ TEST(OrderIndependence, Negation) {
 // operand, inside a wrapped scalar or as a factor of -1.
 TEST(OrderIndependence, SignAndCoefficientOfProducts) {
   checker ck;
-  check_spellings(ck,
-                  {"a b * neg", "a neg b *", "a b neg *", "a neg b neg * neg",
-                   "-1 a * b *", "a b * -1 *", "a b -1 * *"},
-                  [](double a, double b) { return -(a * b); });
-  check_spellings(ck,
-                  {"2 a * b *", "a 2 * b *", "a b * 2 *", "a b 2 * *",
-                   "2 a b * *", "a neg b * -2 *"},
-                  [](double a, double b) { return 2 * a * b; });
-  check_spellings(ck,
-                  {"-0.5 a * b *", "a b * -0.5 *", "a -0.5 b * *",
-                   "a b * 0.5 * neg", "a 0.5 * b neg *"},
-                  [](double a, double b) { return -0.5 * a * b; });
+  // A scaled sum as a factor: its number belongs to the product.
+  auto const sums = atoms({"2 x y + *", "2 tr det + *"});
+  check_spellings(
+      ck,
+      {"a b * neg", "a neg b *", "a b neg *", "a neg b neg * neg", "-1 a * b *",
+       "a b * -1 *", "a b -1 * *"},
+      [](double a, double b) { return -(a * b); }, true, sums);
+  check_spellings(
+      ck,
+      {"2 a * b *", "a 2 * b *", "a b * 2 *", "a b 2 * *", "2 a b * *",
+       "a neg b * -2 *"},
+      [](double a, double b) { return 2 * a * b; }, true, sums);
+  check_spellings(
+      ck,
+      {"-0.5 a * b *", "a b * -0.5 *", "a -0.5 b * *", "a b * 0.5 * neg",
+       "a 0.5 * b neg *"},
+      [](double a, double b) { return -0.5 * a * b; }, true, sums);
   // The sets left mix an exact number with a double: where a double fold
   // lands on 1.0, the kind depends on the order (number kind).
-  ck.expect_within("sign and coefficient of products", 0, 62);
+  ck.expect_within("sign and coefficient of products", 0, 112);
 }
 
 // A negated tensor sum against its terms negated one by one.
@@ -803,7 +936,7 @@ TEST(OrderIndependence, Division) {
       ck,
       {"a b /", "a b pow:-1 *", "a b powi:-1 *", "b pow:-1 a *", "a 1 b / *"},
       [](double a, double b) { return a / b; });
-  ck.expect_within("division spellings", 240);
+  ck.expect_within("division spellings", 0);
 }
 
 TEST(OrderIndependence, Powers) {
@@ -826,7 +959,7 @@ TEST(OrderIndependence, Powers) {
   check_spellings(
       ck, {"b pow:1/2 b pow:1/2 *", "b pow:1/2 pow:2", "b"},
       [](double, double b) { return b > 0 ? b : std::nan(""); }, false);
-  ck.expect_within("powers", 29);
+  ck.expect_within("powers", 23);
 }
 
 } // namespace numsim::cas

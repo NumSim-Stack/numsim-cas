@@ -1,6 +1,7 @@
 #include <numsim_cas/parser/parse_error.h>
 
 #include <algorithm>
+#include <locale>
 #include <sstream>
 #include <utility>
 
@@ -51,6 +52,7 @@ std::string format_message(std::string_view body, std::string_view source,
   }
   auto info = resolve_line(source, byte_offset);
   std::ostringstream oss;
+  oss.imbue(std::locale::classic());
   oss << "parse error at " << info.line << ":" << info.column << ": " << body;
   if (info.line_start <= info.line_end) {
     auto line_text =
@@ -124,6 +126,7 @@ std::string format_arity(std::string_view function,
                          std::vector<std::size_t> const &expected,
                          std::size_t actual) {
   std::ostringstream oss;
+  oss.imbue(std::locale::classic());
   oss << "function '" << function << "' expects ";
   for (std::size_t i = 0; i < expected.size(); ++i) {
     if (i != 0) {

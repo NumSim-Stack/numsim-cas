@@ -255,7 +255,7 @@ TEST(NonFiniteNumber, InfAndNaNConstantsAreNotDroppedOrCancelled) {
         "trans(c*A)-trans(c*A)" + at);
     expect_ieee(
         k * make_expression<tensor_zero>(3, 2), A,
-        [&](double) { return v * 0.0; }, "c*0{2}" + at);
+        [&](double) { return v * 0.0; }, "c*zero_tensor(3,2)" + at);
   }
 }
 

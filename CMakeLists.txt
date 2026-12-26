@@ -305,6 +305,9 @@ if(NUMSIM_CAS_BUILD_PARSER)
   if(CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
     target_compile_options(NumSim_CAS_Parser PRIVATE
       /W4 /EHsc /utf-8 /permissive- /Zc:preprocessor)
+    # PEGTL recurses through many forwarders per nesting level. Uninlined, a
+    # Debug parse at the depth limit overflows the 1 MB main-thread stack.
+    target_compile_options(NumSim_CAS_Parser PRIVATE $<$<CONFIG:Debug>:/Ob1>)
   endif()
 
   if(NUMSIM_CAS_SANITIZERS)

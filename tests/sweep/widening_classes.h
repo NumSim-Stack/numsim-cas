@@ -220,9 +220,10 @@ private:
   }
 
   // pow(u,1/2) as the library builds it: sqrt(u) (docs/canonical-spellings.md).
+  // Both leaves of the pools that are the exact 1/2 count.
   static expression_recipe as_root(expression_recipe const &r) {
     if (r.op == "pow" && r.args.size() == 2 && r.args[1].is_leaf() &&
-        r.args[1].op == "k1/2")
+        (r.args[1].op == "k1/2" || r.args[1].op == "1/2"))
       return {"sqrt", {r.args[0]}};
     return r;
   }

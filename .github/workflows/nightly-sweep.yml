@@ -16,6 +16,9 @@ jobs:
     if: github.repository == 'NumSim-Stack/numsim-cas'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      base: ${{ steps.sweep.outputs.base }}
+      seed: ${{ steps.sweep.outputs.seed }}
     steps:
     - uses: actions/checkout@v4
     - name: Configure CMake
@@ -29,7 +32,100 @@ jobs:
     - name: Build
       run: cmake --build build --target numsim_cas_sweep_test --parallel 4
     - name: Sweep
+      id: sweep
+      shell: bash
       run: |
         base=$(( 1000 + ${{ github.run_number }} * 20 ))
-        echo "seed base $base: reproduce with --sweep-extra-seeds=20 --sweep-seed-base=$base --sweep-strict-budgets"
-        ./build/tests/numsim_cas_sweep_test --sweep-extra-seeds=20 --sweep-seed-base=$base --sweep-strict-budgets
+        args="--sweep-extra-seeds=20 --sweep-seed-base=$base --sweep-strict-budgets"
+        echo "base=$base" >> "$GITHUB_OUTPUT"
+        echo "seed base $base: reproduce with $args"
+        # Written before the run, so a timed-out sweep still shows it.
+        printf '%s\n' "### Nightly sweep" "Seed base $base" \
+          "Reproduce: \`numsim_cas_sweep_test $args\`" >> "$GITHUB_STEP_SUMMARY"
+        set +e
+        ./build/tests/numsim_cas_sweep_test $args 2>&1 | tee sweep.log
+        rc=${PIPESTATUS[0]}
+        seed=$(grep -m1 -oE 'seed [0-9]+$' sweep.log | cut -d' ' -f2)
+        echo "seed=$seed" >> "$GITHUB_OUTPUT"
+        {
+          if [ "$rc" = 0 ]; then
+            echo "Result: green"
+          else
+            echo "Result: RED, first failing seed ${seed:-see log}"
+            echo '```'
+            grep -E 'FAILED|seed [0-9]+$' sweep.log | head -40
+            echo '```'
+          fi
+        } >> "$GITHUB_STEP_SUMMARY"
+        exit "$rc"
+
+  # Both macOS rows on main: many pushes there never get a macOS runner.
+  # Step timeouts make a hang a failure; a job that never starts is cancelled.
+  macos:
+    if: github.repository == 'NumSim-Stack/numsim-cas'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type: [ Debug, Release ]
+    steps:
+    - uses: actions/checkout@v4
+    - name: Configure CMake
+      timeout-minutes: 10
+      shell: bash
+      run: |
+        for attempt in 1 2 3; do
+          cmake -B build \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
+            -DNUMSIM_CAS_BUILD_EXAMPLES=ON \
+            -S . && exit 0
+          echo "::warning::configure failed (attempt $attempt)"
+          if [ "$attempt" -lt 3 ]; then sleep $(( attempt * 30 )); fi
+        done
+        exit 1
+    - name: Build
+      timeout-minutes: 25
+      run: cmake --build build --parallel 4
+    - name: Test
+      timeout-minutes: 20
+      run: ctest --test-dir build --parallel 4 --output-on-failure --timeout 900
+
+  # Comments on the open `nightly` issue, or opens one. Never closes it: the
+  # seeds change every night, so a green run does not clear a finding. A
+  # cancelled sweep counts: its timeout ends as cancelled. A cancelled macOS
+  # job does not: it never got a runner, and rerun-unacquired.yml retries it.
+  report:
+    needs: [sweep, macos] # every nightly job is listed here
+    if: ${{ always() && github.event_name == 'schedule' && (needs.sweep.result == 'failure' || needs.sweep.result == 'cancelled' || needs.macos.result == 'failure') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    steps:
+    - name: File the red run
+      env:
+        GH_TOKEN: ${{ github.token }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        SWEEP: ${{ needs.sweep.result }}
+        MACOS: ${{ needs.macos.result }}
+        BASE: ${{ needs.sweep.outputs.base }}
+        SEED: ${{ needs.sweep.outputs.seed }}
+      run: |
+        printf '%s\n' "Run: $RUN_URL" "Commit: $GITHUB_SHA" "Sweep: $SWEEP, macOS: $MACOS." > body.md
+        if [ "$SWEEP" != success ]; then
+          repro="numsim_cas_sweep_test --sweep-extra-seeds=20 --sweep-seed-base=$BASE --sweep-strict-budgets"
+          printf '%s\n' "" "Seed base ${BASE:-not reached}, first failing seed ${SEED:-see log}." "" \
+            "Reproduce: \`$repro\`" "" \
+            "The seeds change every night: a later green run does not clear this." >> body.md
+        fi
+        printf '%s\n' "" "Close this when the finding has its own issue or fix." >> body.md
+        n=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&labels=nightly&per_page=1" --jq '.[0].number // empty')
+        if [ -n "$n" ]; then
+          gh api "repos/$GITHUB_REPOSITORY/issues/$n/comments" -F body=@body.md
+        else
+          gh api "repos/$GITHUB_REPOSITORY/issues" -f title="Nightly run is red" -F body=@body.md \
+            -f 'labels[]=nightly' -f 'labels[]=bug'
+        fi

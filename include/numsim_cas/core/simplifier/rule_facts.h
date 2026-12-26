@@ -193,8 +193,7 @@ bool rule_permits(Args const &...args) {
 }
 
 // A fold to a value that does not depend on an operand drops it, so the
-// operand must be defined: skew(log(A)) -> 0 for a symmetric log(A) has a
-// value where log(A) has none.
+// operand must be defined: 0*log(x) -> 0 has a value where log(x) has none.
 template <typename Traits> struct drop_operand_rule {
   using facts = needs<fact_defined>;
   using holder = typename Traits::expr_holder_t;
@@ -203,6 +202,19 @@ template <typename Traits> struct drop_operand_rule {
     return rule_guard<holder>{{{dropped}}};
   }
 };
+
+// Whether a fold may drop e: e holds no inf or NaN number and, in a domain
+// whose drops need a defined operand, the rule permits it. A kept fold of
+// numbers such as 1e300*1e300 is defined to the walk, so both are asked.
+template <typename Traits>
+bool may_drop(typename Traits::expr_holder_t const &e) {
+  if (holds_nonfinite(e))
+    return false;
+  if constexpr (Traits::drop_needs_defined)
+    return rule_permits<drop_operand_rule<Traits>, Traits>(e);
+  else
+    return true;
+}
 
 // f(g(x)) -> x for a node g of type Inner; Needs makes g(x) defined.
 template <typename Traits, typename Inner, typename Needs = needs<>>

@@ -300,9 +300,11 @@ TEST(FunctionRules, CoverageTableListsEveryRule) {
        "the scalar domain wraps no other domain"},
       {{"scalar", "sum: P:A+Q:A"}, "projectors act on tensors"},
       {{"tensor-to-scalar", "sum: P:A+Q:A"}, "projectors act on tensors"},
-      {{"tensor-to-scalar", "product"},
+      {{"tensor-to-scalar", "product: sign(b)^m*|b|^n*b^k"},
        "the rule is on abs and sign, which have no tensor-to-scalar "
        "node (#497)"},
+      {{"scalar", "product: w(s)*w(t) = w(s*t)"},
+       "the scalar domain wraps no other domain"},
   };
   std::map<key, int> applied;
   std::map<key, int> unused_reasons;

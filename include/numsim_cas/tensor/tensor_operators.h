@@ -7,6 +7,7 @@
 #include <numsim_cas/core/promote_expr.h>
 #include <numsim_cas/core/simplifier/function_rules.h>
 
+#include <array>
 #include <numsim_cas/functions.h>
 #include <numsim_cas/scalar/scalar_assume.h>
 #include <numsim_cas/scalar/scalar_domain_traits.h>
@@ -33,6 +34,8 @@
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_std.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_zero.h>
 #include <optional>
+#include <unordered_map>
+#include <utility>
 #include <variant>
 
 namespace numsim::cas::tensor_detail::simplifier {
@@ -64,6 +67,18 @@ transpose_parity(expression_holder<tensor_expression> const &a,
 /// all with one sign. Stops at the first term that has no partner.
 std::optional<bool> sum_transpose_parity(tensor_add const &a,
                                          tensor_add const &x);
+
+/// Hashes that a and x share whenever transpose_parity(a, x) is set, read off
+/// the whole structure without building anything: terms bucketed by them find
+/// their transpose partners without a search over all terms. One object per
+/// query computes each node once.
+class transpose_keys {
+public:
+  hash_t operator()(expression_holder<tensor_expression> const &e);
+
+private:
+  std::unordered_map<tensor_expression const *, hash_t> m_keys;
+};
 
 // transpose_parity of two rank-2 operands of one node type, read off their
 // operands.
@@ -172,6 +187,32 @@ transpose_parity(expression_holder<tensor_expression> const &a,
   if (!p)
     return std::nullopt;
   return *p != sign;
+}
+
+/// Terms bucketed by transpose_keys, for transpose_partner.
+using transpose_buckets =
+    std::unordered_multimap<hash_t,
+                            expression_holder<tensor_expression> const *>;
+
+/// The term of `terms` that is trans(x) (parity false) or -trans(x) (true),
+/// trans(x) first, among those `allowed(term, parity)` accepts. It builds
+/// nothing and compares only the terms with the key of x.
+template <typename Allow>
+std::optional<std::pair<expression_holder<tensor_expression> const *, bool>>
+transpose_partner(transpose_buckets const &terms, transpose_keys &keys,
+                  expression_holder<tensor_expression> const &x,
+                  Allow const &allowed) {
+  std::array<expression_holder<tensor_expression> const *, 2> found{};
+  auto const [first, last] = terms.equal_range(keys(x));
+  for (auto it = first; it != last; ++it) {
+    auto const p = transpose_parity(*it->second, x);
+    if (p && !found[*p] && allowed(*it->second, *p))
+      found[*p] = it->second;
+  }
+  for (bool const negated : {false, true})
+    if (found[negated])
+      return std::pair{found[negated], negated};
+  return std::nullopt;
 }
 
 // True iff `a` is trans(inner_target), read off the structure without
@@ -313,7 +354,8 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
       (is_same<scalar_zero>(lhs) ||
        (is_same<scalar_constant>(lhs) &&
         lhs.template get<scalar_constant>().value() == 0))) {
-    if (detail::holds_nonfinite(lhs) || detail::holds_nonfinite(rhs))
+    if (!detail::may_drop<domain_traits<scalar_expression>>(lhs) ||
+        !detail::may_drop<domain_traits<tensor_expression>>(rhs))
       return make_expression<tensor_scalar_mul>(std::forward<L>(lhs),
                                                 std::forward<R>(rhs));
     return make_expression<tensor_zero>(rhs.get().dim(), rhs.get().rank());

@@ -755,11 +755,75 @@ TEST(ParserGrammar, ParseTensorOnScalarExpressionThrows) {
       type_mismatch_error);
 }
 
-TEST(ParserGrammar, ParseT2sOnScalarExpressionThrows) {
+// A scalar is a tensor-to-scalar expression through the scalar wrapper.
+TEST(ParserGrammar, ParseT2sReadsScalarText) {
+  symbol_table syms;
+  auto const e = parse_t2s("1 + 2", syms);
+  using numsim::cas::tensor_to_scalar_expression;
+  auto const three = numsim::cas::make_scalar_constant(3);
+  EXPECT_TRUE(
+      *e ==
+      *numsim::cas::domain_traits<tensor_to_scalar_expression>::from_scalar(
+          three));
+}
+
+TEST(ParserGrammar, ParseT2sOnTensorExpressionThrows) {
   symbol_table syms;
   EXPECT_THROW(
-      { [[maybe_unused]] auto e = parse_t2s("1 + 2", syms); },
+      { [[maybe_unused]] auto e = parse_t2s("A{rank=2, dim=3}", syms); },
       type_mismatch_error);
+}
+
+// A kept nested power reads back as itself (#647).
+TEST(ParserGrammar, NestedPowerPrintReadsBack) {
+  symbol_table syms;
+  auto y = syms.get_or_declare_scalar("y");
+  auto x = syms.get_or_declare_scalar("x");
+  using numsim::cas::make_scalar_constant;
+  auto const four = make_scalar_constant(4);
+  auto const minus_one = make_scalar_constant(-1);
+  auto const two = make_scalar_constant(2);
+  auto const inv_y = pow(y, minus_one);
+  for (auto const &e :
+       {four * pow(inv_y, -two), x / pow(inv_y, two) / y, x / inv_y,
+        x / inv_y / y, pow(pow(x, -two), -two) / x}) {
+    EXPECT_TRUE(*parse_scalar(numsim::cas::to_string(e), syms) == *e)
+        << numsim::cas::to_string(e);
+  }
+  EXPECT_EQ(numsim::cas::to_string(four * pow(inv_y, -two)),
+            "4*pow(pow(y,-1),-2)");
+}
+
+// A power the printer would show as a divisor that reads back as another
+// number kind or power stays a factor (#754).
+TEST(ParserGrammar, DoubleAndSymbolicNegativePowersReadBack) {
+  symbol_table syms;
+  auto y = syms.get_or_declare_scalar("y");
+  auto A = syms.get_or_declare_tensor("A", 2, 3);
+  using numsim::cas::make_scalar_constant;
+  using numsim::cas::to_string;
+  auto const half = make_scalar_constant(0.5);
+  auto const scalar = half * pow(y, make_scalar_constant(-1.0));
+  EXPECT_EQ(to_string(scalar), "0.5*pow(y,-1.0)");
+  EXPECT_TRUE(*parse_scalar(to_string(scalar), syms) == *scalar);
+  for (auto const &base : {y, make_scalar_constant(-0.5)}) {
+    auto t = pow(base, -half * y) * A;
+    EXPECT_TRUE(*parse_tensor(to_string(t), syms) == *t) << to_string(t);
+  }
+}
+
+// Expressions that fold to zero read back from their print (#662).
+TEST(ParserGrammar, ZeroPrintsReadBack) {
+  symbol_table syms;
+  auto A = syms.get_or_declare_tensor("A", 2, 3);
+  auto B = syms.get_or_declare_tensor("B", 4, 2);
+  using numsim::cas::to_string;
+  auto const t2s_zero = det(A) * numsim::cas::make_scalar_constant(0);
+  EXPECT_TRUE(*parse_t2s(to_string(t2s_zero), syms) == *t2s_zero);
+  for (auto zero : {A - A, B - B, skew(sym(A))}) {
+    EXPECT_TRUE(*parse_tensor(to_string(zero), syms) == *zero)
+        << to_string(zero);
+  }
 }
 
 TEST(ParserGrammar, MalformedInputThrowsSyntaxError) {
@@ -3130,6 +3194,19 @@ TEST(ParserPrintGrouping, RepeatedScalarFactorsOfT2sProductsReadBack) {
     EXPECT_TRUE(*e == *grouped_sum) << printed(e);
   EXPECT_TRUE(*parse_t2s("x*(x+y)*tr(A)", syms) == *grouped_sum);
   expect_reads_back(grouped_sum, syms, pq);
+
+  // a scalar divisor is a factor of the wrapped scalar and prints after it
+  auto const quotient = trace(A) / x;
+  EXPECT_EQ(printed(quotient), "tr(A)/x");
+  EXPECT_TRUE(*quotient == *(pow(x, -1) * trace(A)));
+  EXPECT_TRUE(*parse_t2s("pow(x,-1)*tr(A)", syms) == *quotient);
+  for (auto const &e :
+       {quotient, (x * trace(A)) / x, x * (trace(A) / x), trace(A) / x / y,
+        y * trace(A) / x, trace(A) / (x + y), trace(A) / x / det(A),
+        y / det(A) / x, trace(A) / pow(x, 2), trace(A) / sqrt(x),
+        (trace(A) + det(A)) / x, 2 * trace(A) / x, trace(A) / 2,
+        (2 * trace(A)) / 2, x / y * trace(A) / pow(det(A), 2)})
+    expect_reads_back(e, syms, pq);
 }
 
 TEST(ParserPrintGrouping, TensorProductsOfSumsReadBackByValue) {

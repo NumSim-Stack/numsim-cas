@@ -196,8 +196,9 @@ inline std::pair<double, double> values(scalar_expr const &e,
 TEST_F(NumericalDiffFixture, PowSymbolBaseKeepsTheLogRule) {
   EXPECT_EQ(diff(pow(a, x), x), pow(a, x) * log(a));
   EXPECT_EQ(diff(diff(pow(a, x), x), x), pow(a, x) * pow(log(a), _2));
-  EXPECT_EQ(diff(pow(x, y + _1), y) - x * diff(pow(x, y), y),
-            get_scalar_zero());
+  // x may be zero, so x*pow(x,y) keeps its factors.
+  EXPECT_EQ(diff(pow(x, y + _1), y), pow(x, y + _1) * log(x));
+  EXPECT_EQ(to_string(x * diff(pow(x, y), y)), "x*pow(x,y)*log(x)");
   for (auto const &h : {x, _2 * x - _1, x * x + _1, exp(x), sin(x) + _2})
     for (double const a0 : {1e-3, 0.4, 1.0, 2.5})
       EXPECT_DIFF_MATCHES_WITH_ENV(

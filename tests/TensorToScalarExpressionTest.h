@@ -132,8 +132,8 @@ TYPED_TEST(TensorToScalarExpressionTest,
   EXPECT_PRINT((_3 / trY), "3/tr(Y)");
   // 1/(2/norm(Y)) and 1/(3/tr(Y)) stay: they are undefined where norm(Y) or
   // tr(Y) is zero, norm(Y)/2 and tr(Y)/3 are not.
-  EXPECT_PRINT((_3 / trY) / (_2 / nY), "3/((2/norm(Y))*tr(Y))");
-  EXPECT_PRINT(norm_scalar / (_3 / trY), "norm(Y)/(2*(3/tr(Y)))");
+  EXPECT_PRINT((_3 / trY) / (_2 / nY), "(3/2)/(pow(norm(Y),-1)*tr(Y))");
+  EXPECT_PRINT(norm_scalar / (_3 / trY), "(1/6)*norm(Y)/pow(tr(Y),-1)");
   EXPECT_SAME_PRINT(norm_scalar / _3, nY / (_2 * _3));
   EXPECT_SAME_PRINT(scalar_norm / trY, _2 / (nY * trY));
 }

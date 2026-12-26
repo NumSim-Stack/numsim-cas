@@ -42,14 +42,16 @@ public:
   operator=(tensor_to_scalar_substitution const &) = delete;
 
   t2s_holder_t apply(t2s_holder_t const &expr) override {
-    if constexpr (std::is_same_v<TargetBase, tensor_to_scalar_expression>) {
-      if (expr.is_valid()) {
+    if (!expr.is_valid())
+      return tensor_to_scalar_rebuild_visitor::apply(expr);
+    return m_ctx->once(expr, [&]() -> t2s_holder_t {
+      if constexpr (std::is_same_v<TargetBase, tensor_to_scalar_expression>) {
         if (auto replaced = m_ctx->replace(
                 expr, [this](t2s_holder_t const &rest) { return apply(rest); }))
           return std::move(*replaced);
       }
-    }
-    return tensor_to_scalar_rebuild_visitor::apply(expr);
+      return rebuild(expr);
+    });
   }
 
   scalar_holder_t apply_scalar(scalar_holder_t const &expr) override {

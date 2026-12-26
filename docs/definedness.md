@@ -19,6 +19,7 @@ scalar, the tensor-to-scalar and the tensor domain.
 | `sin(asin(x)) -> x`, `cos(acos(x)) -> x` | `-1 <= x <= 1` | kept |
 | `pow(pow(x,a),n) -> pow(x,a*n)` with `a < 0` and `n <= 0` (a symbolic `n` counts unless it is known positive) | `x != 0` | kept |
 | `x^a * x^b -> x^(a+b)` with a number `a < 0` and `a+b >= 0` or symbolic (so `x/x -> 1`) | `x != 0` | `x^(a+b+1) / x` |
+| `x^a * x^b -> x^(a+b)` with a symbolic `a` that may be negative and no number below zero (so `x^y * x^-y -> 1`) | `x != 0` | the product (`x^y * x^-y`) |
 | `inv(inv(A)) -> A` | `A` invertible | `inv(inv(A))` |
 | `pow(pow(A,a),n) -> pow(A,a*n)` with `a < 0` and `n < 0` | `A` invertible | kept |
 | `pow(A,a) * pow(A,b) -> pow(A,a+b)` with a negative exponent and `a+b >= 0` (so `A * pow(A,-1) -> I`) | `A` invertible | the product |
@@ -46,6 +47,14 @@ A product keeps the pole of a base that may be zero as one factor `base^-1`:
 `x^y * x^2 * x^-1` is `pow(x,2+y)/x`. A group whose numbers sum to a negative
 value needs no extra factor (`x * x^-3` is `pow(x,-2)`). Every order of the
 same factors gives this one form.
+
+A symbolic exponent that may be negative stays apart from the other powers of
+a base that may be zero, unless a number below zero already keeps the pole:
+`x^y * x^z`, `x^y * x^-y` and `x^y * x^2` keep their factors, and `x^y * x^y`
+is `pow(x,2*y)`, since exponents of one sign are negative at the same points.
+Exponents known to be nonnegative merge (`x^q * x^2` is `pow(x,2+q)` for
+`q >= 0`), and a nonzero base merges all of them (`x^y * x^-y` is `1` for a
+`nonzero` or `positive` `x`).
 
 ## Numbers that are not finite
 
@@ -130,7 +139,7 @@ Every guarded rewrite is one of these rule types:
 | `inverse_pair_rule<Traits, Inner, Needs>`: `sin_of_asin`, `cos_of_acos`, `tan_of_atan`, `exp_of_log`, `log_of_exp` | `scalar_function_rules.h`, `tensor_to_scalar_function_rules.h` |
 | `sign_of_positive`, `sign_of_negative` | `scalar_function_rules.h` |
 | `comparison_fold<Op>` (guards both operands) | `scalar_std.h` |
-| `compose_negative_powers<Traits>`, `merge_negative_power<Traits>` | `core/simplifier/simplifier_pow.h` |
+| `compose_negative_powers<Traits>`, `merge_negative_power<Traits>`, `merge_signed_power<Traits>` | `core/simplifier/simplifier_pow.h` |
 | `inv_of_inv`, `compose_negative_powers`, `merge_negative_power`, `drops_operand`, `skew_of_symmetric_inverse` of `tensor_rules` | `tensor/simplifier/tensor_function_rules.h` |
 
 What each unary function is, is stated once, in
@@ -154,9 +163,9 @@ A derivative is the derivative of the function's real extension, so its domain c
 
 ## Not covered yet
 
-- A symbolic exponent counts as nonnegative when powers of one base merge:
-  `x^y * x^z -> x^(y+z)` and `x^y * x^(-y) -> 1` do not ask for a fact,
-  although they add `x = 0` where `y` or `z` is negative.
+- Symbolic exponents of a base that may be negative still merge:
+  `x^y * x^y -> x^(2*y)` and `(-2)^n * (-2)^n -> (-2)^(2*n)` add the points
+  `x < 0` where `y` is not an integer and `2*y` is (#813).
 - Some folds still drop an operand that is undefined somewhere: `e - e -> 0`,
   `0 * e -> 0`, `pow(e, 0) -> 1`, `pow(1, e) -> 1` (scalar and
   tensor-to-scalar), the tensor `pow(A, 0) -> I`, `if_then_else(c, a, a) -> a`, and `exp(a) * exp(-a) -> 1`.

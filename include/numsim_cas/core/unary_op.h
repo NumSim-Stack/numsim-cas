@@ -30,7 +30,7 @@ public:
                              int> = 0>
   explicit unary_op(Expr &&expr, Args &&...args)
       : base_t(std::forward<Args>(args)...), m_expr(std::forward<Expr>(expr)) {
-    detail::mark_operand(m_expr);
+    this->attach_operand(m_expr);
   }
 
   unary_op() = default;
@@ -67,7 +67,9 @@ public:
         throw invalid_expression_error(
             "replacement tensor operand must keep its dimension and rank");
     }
+    this->check_operand_depth(replacement);
     m_expr = std::move(replacement);
+    this->refresh_depth(m_expr);
     detail::mark_operand(m_expr);
     this->end_edit();
   }

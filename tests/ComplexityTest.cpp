@@ -10,7 +10,10 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
+#include <cstddef>
 #include <cstdlib>
+#include <memory>
 #include <new>
 #include <string>
 #include <vector>
@@ -297,6 +300,28 @@ TEST(Complexity, ProductAppendIsLinear) {
   EXPECT_LT(ratio, linear_growth);
 }
 
+// A factor is appended to a tensor-to-scalar product in place, also next to
+// the wrapped scalar of the product: the product is not searched for it.
+TEST(Complexity, TensorToScalarProductAppendIsLinear) {
+  auto const ratio = trace_sum_growth(400, [](auto const &v, holder const &) {
+    auto p = v[0];
+    for (std::size_t i = 1; i < v.size(); ++i)
+      p *= v[i];
+    ASSERT_EQ(p.template get<tensor_to_scalar_mul>().size(), v.size());
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
+TEST(Complexity, TensorToScalarProductAppendWithAScalarFactorIsLinear) {
+  auto const ratio = trace_sum_growth(400, [](auto const &v, holder const &x) {
+    auto p = v[0] * x;
+    for (std::size_t i = 1; i < v.size(); ++i)
+      p *= v[i];
+    ASSERT_EQ(p.template get<tensor_to_scalar_mul>().size(), v.size() + 1);
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
 // One factor depends on the variable: the derivative is one product of n - 1
 // factors, built once. Only diff is counted.
 TEST(Complexity, DerivativeOfAProductIsLinear) {
@@ -404,6 +429,212 @@ TEST(Complexity, TransposePairsOfASumAreFoundByKey) {
     return [s] { EXPECT_TRUE(is_symmetric(s)); };
   });
   EXPECT_LT(ratio, quadrupled_linear_growth);
+}
+
+// Terms that differ only inside a nested sum, or deep below the top, have
+// keys of their own: each still finds its transpose among few candidates.
+TEST(Complexity, TransposePairsOfNestedSumsAreFoundByKey) {
+  using tensor_holder = expression_holder<tensor_expression>;
+  auto const ratio = comparison_growth(1000, [](std::vector<holder> const &v) {
+    auto const A = make_expression<tensor>("A", std::size_t{3}, std::size_t{2});
+    tensor_holder s = make_expression<tensor_zero>(std::size_t{3}, 2);
+    for (std::size_t i = 0; i < v.size(); ++i) {
+      auto const U = make_expression<tensor>("U" + std::to_string(i),
+                                             std::size_t{3}, std::size_t{2});
+      s = s + inv(A + U) + inv(trans(A) + trans(U));
+    }
+    return [s] { EXPECT_TRUE(is_symmetric(s)); };
+  });
+  EXPECT_LT(ratio, quadrupled_linear_growth);
+}
+
+TEST(Complexity, TransposePairsOfDeepTermsAreFoundByKey) {
+  using tensor_holder = expression_holder<tensor_expression>;
+  auto const ratio = comparison_growth(1000, [](std::vector<holder> const &v) {
+    auto const B = make_expression<tensor>("B", std::size_t{3}, std::size_t{2});
+    tensor_holder s = make_expression<tensor_zero>(std::size_t{3}, 2);
+    for (std::size_t i = 0; i < v.size(); ++i) {
+      auto const U = make_expression<tensor>("U" + std::to_string(i),
+                                             std::size_t{3}, std::size_t{2});
+      auto const x = B * inv(B * inv(B * U));
+      s = s + x + trans(x);
+    }
+    return [s] { EXPECT_TRUE(is_symmetric(s)); };
+  });
+  EXPECT_LT(ratio, quadrupled_linear_growth);
+}
+
+// A chain in which each step uses the step before twice: about 2^n paths
+// lead to the innermost operand, over a number of distinct nodes linear in n.
+// A walk that visits a shared node once per call costs twice as much for
+// twice the steps; one that visits it once per path costs 2^10 times as much.
+namespace {
+constexpr std::size_t shared_steps{20};
+
+// z = sin(z) * cos(z) + v[i], from z = v[0].
+holder shared_chain(std::vector<holder> const &v) {
+  holder z = v.front();
+  for (std::size_t i = 1; i < v.size(); ++i)
+    z = sin(z) * cos(z) + v[i];
+  return z;
+}
+
+using t2s_holder = expression_holder<tensor_to_scalar_expression>;
+using tensor_holder = expression_holder<tensor_expression>;
+
+// z = tanh(z) * asinh(z) + x trace(X), from z = x trace(X).
+t2s_holder shared_t2s_chain(holder const &x, tensor_holder const &X,
+                            std::size_t n) {
+  auto const a = x * trace(X);
+  auto z = a;
+  for (std::size_t i = 1; i < n; ++i)
+    z = tanh(z) * asinh(z) + a;
+  return z;
+}
+
+// Z = norm(Z) Z + x X, from Z = x X: the second use of Z is in the
+// tensor-to-scalar coefficient, so the walk changes domain in each step.
+tensor_holder shared_tensor_chain(holder const &x, tensor_holder const &X,
+                                  std::size_t n) {
+  auto const A = x * X;
+  auto Z = A;
+  for (std::size_t i = 1; i < n; ++i)
+    Z = norm(Z) * Z + A;
+  return Z;
+}
+
+std::shared_ptr<tensor_data<double, 3, 2>> small_tensor() {
+  auto data = std::make_shared<tensor_data<double, 3, 2>>();
+  for (std::size_t i = 0; i < 9; ++i)
+    data->raw_data()[i] = 0.01 * static_cast<double>(i + 1);
+  return data;
+}
+
+// The cost of run(n) for shared_steps steps over that for half of them.
+template <typename Cost> double shared_growth(Cost cost) {
+  auto const small = cost(shared_steps / 2);
+  return cost(shared_steps) / small;
+}
+
+// Allocations of run(x, X, chain) on a chain of n steps that build(x, X, n)
+// returns; the chain is built before the count starts.
+template <typename Build, typename Run>
+double shared_growth(Build build, Run run) {
+  return shared_growth([&](std::size_t n) {
+    auto const x = make_expression<scalar>("x");
+    auto const X = make_expression<tensor>("X", std::size_t{3}, std::size_t{2});
+    auto const chain = build(x, X, n);
+    return static_cast<double>(allocations([&] { run(x, X, chain); }));
+  });
+}
+} // namespace
+
+TEST(Complexity, DerivativeOfSharedSubtreesIsLinear) {
+  auto const ratio = shared_growth([](std::size_t n) {
+    auto const x = make_expression<scalar>("x");
+    auto const z = shared_chain(std::vector<holder>(n, x));
+    return static_cast<double>(allocations([&] { auto d = diff(z, x); }));
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
+// The evaluator allocates nothing per node, so its symbol lookups are
+// counted: each step adds a symbol of its own, found in an ordered map.
+TEST(Complexity, EvaluationOfSharedSubtreesIsLinear) {
+  auto const ratio = shared_growth([](std::size_t n) {
+    auto const v = symbols(n);
+    auto const z = shared_chain(v);
+    scalar_evaluator<double> ev;
+    for (auto const &symbol : v)
+      ev.set(symbol, 0.3);
+    auto const before = detail::comparison_count();
+    EXPECT_TRUE(std::isfinite(ev.apply(z)));
+    return static_cast<double>(detail::comparison_count() - before);
+  });
+  // 2 log(20) / log(10) = 2.6 with the lookups.
+  EXPECT_LT(ratio, 2 * linear_growth);
+}
+
+TEST(Complexity, SubstitutionInSharedSubtreesIsLinear) {
+  auto const y = make_expression<scalar>("y");
+  auto const ratio = shared_growth([&](std::size_t n) {
+    auto const x = make_expression<scalar>("x");
+    auto const z = shared_chain(std::vector<holder>(n, x));
+    return static_cast<double>(
+        allocations([&] { auto s = substitute(z, x, y); }));
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
+// A replacement in a subtree found again counts again: z has 2^13 - 1
+// occurrences of x after 12 steps.
+TEST(Complexity, SubstitutionInSharedSubtreesCountsEveryOccurrence) {
+  auto const x = make_expression<scalar>("x");
+  auto const y = make_expression<scalar>("y");
+  auto const result =
+      substitute_counted(shared_chain(std::vector<holder>(13, x)), x, y);
+  EXPECT_EQ(result.count, (std::size_t{1} << 13) - 1);
+  EXPECT_EQ(result.expr, shared_chain(std::vector<holder>(13, y)));
+}
+
+// No value of one call is left for the next: a new value of x is read.
+TEST(Complexity, EvaluatorReusedAfterSetReadsTheNewValue) {
+  auto const x = make_expression<scalar>("x");
+  auto const z = shared_chain(std::vector<holder>(13, x));
+  scalar_evaluator<double> ev;
+  for (double const value : {0.3, -1.1, 0.3, 2.5}) {
+    ev.set(x, value);
+    double reference = value;
+    for (int i = 0; i < 12; ++i)
+      reference = std::sin(reference) * std::cos(reference) + value;
+    EXPECT_DOUBLE_EQ(ev.apply(z), reference);
+  }
+}
+
+TEST(Complexity, TensorToScalarDerivativeOfSharedSubtreesIsLinear) {
+  EXPECT_LT(shared_growth(shared_t2s_chain,
+                          [](holder const &, tensor_holder const &X,
+                             t2s_holder const &z) { auto d = diff(z, X); }),
+            linear_growth);
+  EXPECT_LT(shared_growth(shared_t2s_chain,
+                          [](holder const &x, tensor_holder const &,
+                             t2s_holder const &z) { auto d = diff(z, x); }),
+            linear_growth);
+}
+
+TEST(Complexity, TensorToScalarEvaluationOfSharedSubtreesIsLinear) {
+  auto const ratio = shared_growth(
+      shared_t2s_chain,
+      [](holder const &x, tensor_holder const &X, t2s_holder const &z) {
+        tensor_to_scalar_evaluator<double> ev;
+        ev.set(X, small_tensor());
+        ev.set_scalar(x, 0.3);
+        EXPECT_TRUE(std::isfinite(ev.apply(z)));
+      });
+  EXPECT_LT(ratio, linear_growth);
+}
+
+TEST(Complexity, TensorDerivativeOfSharedSubtreesIsLinear) {
+  EXPECT_LT(shared_growth(shared_tensor_chain,
+                          [](holder const &, tensor_holder const &X,
+                             tensor_holder const &Z) { auto d = diff(Z, X); }),
+            linear_growth);
+  EXPECT_LT(shared_growth(shared_tensor_chain,
+                          [](holder const &x, tensor_holder const &,
+                             tensor_holder const &Z) { auto d = diff(Z, x); }),
+            linear_growth);
+}
+
+TEST(Complexity, TensorEvaluationOfSharedSubtreesIsLinear) {
+  auto const ratio = shared_growth(
+      shared_tensor_chain,
+      [](holder const &x, tensor_holder const &X, tensor_holder const &Z) {
+        tensor_evaluator<double> ev;
+        ev.set(X, small_tensor());
+        ev.set_scalar(x, 0.3);
+        EXPECT_TRUE(std::isfinite(ev.apply(Z)->raw_data()[0]));
+      });
+  EXPECT_LT(ratio, linear_growth);
 }
 
 // p *= f either completes or leaves p as it was, whichever allocation fails:

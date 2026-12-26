@@ -169,7 +169,8 @@ TEST(StructuralSubstitution, AssumptionGuardStillApplies) {
                invalid_expression_error);
   EXPECT_THROW((void)substitute_counted(sym(S) + X, S, G),
                invalid_expression_error);
-  EXPECT_EQ(testcas::S(substitute_counted(skew(S), S, sym(X)).expr), "0{2}");
+  EXPECT_EQ(testcas::S(substitute_counted(skew(S), S, sym(X)).expr),
+            "zero_tensor(3,2)");
 
   auto [x, y] = make_scalar_variable("x", "y");
   auto [p] = make_scalar_variable("p", positive{});

@@ -3,12 +3,14 @@
 
 #include <cstddef>
 #include <initializer_list>
+#include <memory>
 #include <optional>
 #include <utility>
 #include <vector>
 
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/expression_holder.h>
+#include <numsim_cas/core/node_memo.h>
 #include <numsim_cas/core/scalar_number.h>
 
 namespace numsim::cas {
@@ -119,11 +121,37 @@ public:
     return residual->rebuild(m_new, residual->multiplicity, rest);
   }
 
+  // The substitute of `node`, of any domain: from `substitute`, or from an
+  // earlier visit of the node in this pass, whose replacements count again.
+  template <class NodeBase, class Substitute>
+  [[nodiscard]] expression_holder<NodeBase>
+  once(expression_holder<NodeBase> const &node, Substitute &&substitute) {
+    auto const pass = m_finished.enter();
+    if (auto const *known = m_finished.find(node)) {
+      m_count += known->count;
+      return expression_holder<NodeBase>(
+          std::static_pointer_cast<NodeBase>(known->expr));
+    }
+    auto const before = m_count;
+    expression_holder<NodeBase> result{std::forward<Substitute>(substitute)()};
+    if (pass.descended())
+      m_finished.store(
+          node, finished{std::static_pointer_cast<expression>(result.data()),
+                         m_count - before});
+    return result;
+  }
+
 private:
+  struct finished {
+    std::shared_ptr<expression> expr;
+    std::size_t count;
+  };
+
   holder_t m_old;
   holder_t m_new;
   strategy_t const *m_strategy;
   std::size_t m_count{0};
+  detail::node_memo<finished> m_finished;
 };
 
 } // namespace numsim::cas
