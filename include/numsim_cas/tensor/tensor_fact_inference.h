@@ -20,8 +20,8 @@ struct tensor_fact_view {
   tensor_algebra_assumption_manager const &algebra;
 };
 
-// The one accessor for fact reads. Until the operators stop writing facts
-// (G5-b2) it answers with the written ones and does not infer.
+// The one accessor for fact reads: a symbol's or constant's own facts, else
+// the inferred ones.
 [[nodiscard]] tensor_fact_view
 tensor_facts(expression_holder<tensor_expression> const &expr);
 

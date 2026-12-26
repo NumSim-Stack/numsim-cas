@@ -4,7 +4,6 @@
 #include <cassert>
 #include <numsim_cas/core/binary_op.h>
 #include <numsim_cas/scalar/scalar_functions.h>
-#include <numsim_cas/tensor/structural_propagation.h>
 #include <numsim_cas/tensor/tensor_expression.h>
 
 namespace numsim::cas {
@@ -19,16 +18,11 @@ public:
   template <typename LHS, typename RHS>
   tensor_scalar_mul(LHS &&lhs, RHS &&rhs)
       : base(std::forward<LHS>(lhs), std::forward<RHS>(rhs), rhs.get().dim(),
-             rhs.get().rank()) {
-    // α·A has the same structural classification as A for any α.
-    structural_propagation::preserve_unary(*this, this->m_rhs.get());
-  }
+             rhs.get().rank()) {}
 
   template <typename LHS, typename RHS>
   tensor_scalar_mul(LHS const &lhs, RHS const &rhs)
-      : base(lhs, rhs, rhs.get().dim(), rhs.get().rank()) {
-    structural_propagation::preserve_unary(*this, this->m_rhs.get());
-  }
+      : base(lhs, rhs, rhs.get().dim(), rhs.get().rank()) {}
 
   void update_hash_value() const override {
     if (is_scalar_constant(this->m_lhs)) { // #284: singleton-aware

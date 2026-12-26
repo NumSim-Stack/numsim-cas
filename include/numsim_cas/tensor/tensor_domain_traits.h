@@ -10,6 +10,10 @@
 
 namespace numsim::cas {
 
+namespace tensor_rules {
+struct projector_pair;
+}
+
 namespace detail {
 // exp(A) has a value wherever A has one; log(A) and sqrt(A) need the
 // eigenvalues of A in their domains.
@@ -31,6 +35,8 @@ template <> struct domain_traits<tensor_expression> {
   using symbol_type = tensor;
   using visitable_t = tensor_visitable_t;
   using visitor_return_expr_t = tensor_visitor_return_expr_t;
+  // The rule of a sum on two projector contractions.
+  using projector_pair_rule = tensor_rules::projector_pair;
 
   static expr_holder_t zero(expr_holder_t const &ref) {
     return make_expression<tensor_zero>(ref.get().dim(), ref.get().rank());
@@ -53,22 +59,21 @@ template <> struct domain_traits<tensor_expression> {
   static bool defined(expr_holder_t const &e);
   // Besides sums and powers: the nodes defined_everywhere follows. Spectral,
   // spectral-guard and piecewise nodes and log(A), sqrt(A) are not.
-  using defined_nodes =
-      type_list<detail::defined_leaf<tensor>, detail::defined_leaf<tensor_zero>,
-                detail::defined_leaf<tensor_projector>,
-                detail::defined_leaf<identity_tensor>,
-                detail::defined_leaf<levi_civita_tensor>,
-                detail::defined_where<tensor_mul>,
-                detail::defined_where<tensor_negative>,
-                detail::defined_where<inner_product_wrapper>,
-                detail::defined_where<permute_indices_wrapper>,
-                detail::defined_where<outer_product_wrapper>,
-                detail::defined_where<simple_outer_product>,
-                detail::defined_where<tensor_scalar_mul>,
-                detail::defined_where<tensor_to_scalar_with_tensor_mul>,
-                detail::defined_isotropic_exp,
-                detail::defined_where<tensor_inv,
-                                      detail::needs<detail::fact_invertible>>>;
+  using defined_nodes = type_list<
+      detail::defined_leaf<tensor>, detail::defined_leaf<tensor_zero>,
+      detail::defined_leaf<tensor_projector>,
+      detail::defined_leaf<identity_tensor>,
+      detail::defined_leaf<levi_civita_tensor>,
+      detail::defined_where<tensor_mul>, detail::defined_where<tensor_negative>,
+      detail::defined_where<inner_product_wrapper>,
+      detail::defined_where<permute_indices_wrapper>,
+      detail::defined_where<outer_product_wrapper>,
+      detail::defined_where<simple_outer_product>,
+      detail::defined_where<tensor_scalar_mul>,
+      detail::defined_where<tensor_to_scalar_with_tensor_mul>,
+      detail::defined_isotropic_exp, detail::defined_where<tensor_cof>,
+      detail::defined_where<tensor_inv,
+                            detail::needs<detail::fact_invertible>>>;
 };
 
 static_assert(basic_expression_domain<tensor_expression>);

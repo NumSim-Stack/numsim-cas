@@ -49,52 +49,8 @@ template <typename Inner> struct product_number {
   }
 };
 
-// The number a wrapped scalar gives a sum: w(c+s) gives c and w(-(c+s))
-// gives -c, keeping w(s) or w(-s).
-template <typename Inner> struct sum_number {
-  using holder = typename Inner::expr_holder_t;
-  using add_type = typename Inner::add_type;
-
-  static std::optional<scalar_number> join(scalar_number const &a,
-                                           scalar_number const &b) {
-    return joined_sum(a, b);
-  }
-
-  static bool holds(holder const &s) {
-    auto const *add = as<add_type>(sum_of(s));
-    return add && add->coeff().is_valid() &&
-           Inner::try_numeric(add->coeff()).has_value();
-  }
-
-  // The rest is s minus the number, built by the scalar -, so it has the
-  // form every scalar sum has.
-  static std::pair<scalar_number, holder> split(holder const &s) {
-    auto const &sum = sum_of(s).template get<add_type>();
-    auto c = *Inner::try_numeric(sum.coeff());
-    bool const negated = is_same<typename Inner::negative_type>(s);
-    if (negated)
-      c = -c;
-    auto rest = s - Inner::make_constant(c);
-    // A number that does not cancel (inf, NaN) is taken off the node instead.
-    if (holds(rest)) {
-      rest = make_expression<add_type>(sum);
-      rest.template get<add_type>().set_coeff({});
-      rest = finalize_add<Inner>(std::move(rest));
-      if (negated)
-        rest = -rest;
-    }
-    return {c, std::move(rest)};
-  }
-
-private:
-  static holder const &sum_of(holder const &s) {
-    auto const *n = as<typename Inner::negative_type>(s);
-    return n ? n->expr() : s;
-  }
-};
-
 // A wrapped scalar w(s) of an n-ary node of the outer domain that holds a
-// number for the node, as Number (product_number, sum_number) says: the
+// number for the node, as Number (product_number) says: the
 // number joins the coefficient of the node and the rest stays wrapped.
 template <typename Traits, typename Inner, typename Number>
 class wrapped_number {

@@ -531,19 +531,18 @@ std::array<form_budgets, 3> form_table() {
                          .rounding = 0,
                          .kind = 0,
                          .negated_sum = 0,
-                         .kept_zero = 0,
+                         .kept_zero = 2,
                          .sum_and_copy = 0,
                          .one_base = 0},
-            .print = {.no_tensor_parse = 1407,
-                      .zero = 312,
-                      .zero_inside = 74,
+            .print = {.no_tensor_parse = 1394,
+                      .zero = 291,
+                      .zero_inside = 67,
                       .zero_base = 0},
-            .equal = {.no_tensor_parse = 1407,
-                      .zero = 312,
-                      .zero_inside = 74,
+            .equal = {.no_tensor_parse = 1394,
+                      .zero = 291,
+                      .zero_inside = 67,
                       .zero_base = 0,
-                      .same_print = 2,
-                      .rest = 1}}}};
+                      .same_print = 0}}}};
 }
 
 void add_grouping_gaps(budget_table &t, std::string const &domain,
@@ -605,7 +604,7 @@ budget_table const &budgets() {
     budget_table t;
     allow_widening(t, sorts::scalar, {43, 347, 583, 0});
     allow_widening(t, sorts::t2s, {1, 16, 11, 0});
-    allow_widening(t, sorts::tensor, {1, 2, 32, 0, 2});
+    allow_widening(t, sorts::tensor, {0, 2, 36, 0, 0});
     add_form_gaps(t);
     return t;
   }();

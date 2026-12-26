@@ -97,6 +97,7 @@ inline library_operations make_library_operations() {
   t.define<X>("log", [](X const &a) { return log(a); });
   t.define<X>("sqrt", [](X const &a) { return sqrt(a); });
   t.define<X>("exp", [](X const &a) { return exp(a); });
+  t.define<X>("cof", [](X const &a) { return cof(a); });
   return t;
 }
 

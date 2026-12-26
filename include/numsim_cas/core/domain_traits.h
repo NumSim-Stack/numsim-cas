@@ -19,7 +19,7 @@ template <typename Domain> struct domain_traits;
 /// instantiation with a clear "constraint not satisfied" diagnostic.
 ///
 /// Two-level hierarchy:
-///   basic_expression_domain    — minimal interface used by add_dispatch
+///   basic_expression_domain    — minimal interface of every domain
 ///                                and print helpers; all three domains
 ///                                (scalar, tensor, tensor_to_scalar) satisfy.
 ///   arithmetic_expression_domain — full arithmetic interface (mul, one,

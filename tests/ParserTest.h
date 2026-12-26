@@ -2707,6 +2707,16 @@ TEST(ParserT2sPow, PrintedFormRoundTrips) {
   EXPECT_TRUE(*back2 == *e2);
 }
 
+// cof(A) prints as cof(A) and reads back as the node.
+TEST(ParserGrammar, CofRoundTrips) {
+  symbol_table syms;
+  auto A = syms.get_or_declare_tensor("A", 2, 3);
+  auto e = cof(A);
+  EXPECT_EQ(numsim::cas::to_string(e), "cof(A)");
+  EXPECT_TRUE(*parse_tensor("cof(A)", syms) == *e);
+  EXPECT_TRUE(*parse_tensor(numsim::cas::to_string(e), syms) == *e);
+}
+
 TEST(ParserT2sPow, PrecedenceMatchesScalar) {
   symbol_table syms;
   auto C = syms.get_or_declare_tensor("C", 2, 3);

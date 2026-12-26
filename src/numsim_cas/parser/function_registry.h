@@ -490,6 +490,7 @@ function_registry() {
     // ─── Tensor → tensor ───────────────────────────────────────
     m.emplace("trans", tensor_unary([](auto t) { return trans(t); }));
     m.emplace("inv", tensor_unary([](auto t) { return inv(t); }));
+    m.emplace("cof", tensor_unary([](auto t) { return cof(t); }));
     m.emplace("sym", tensor_unary([](auto t) { return sym(t); }));
     m.emplace("dev", tensor_unary([](auto t) { return dev(t); }));
     m.emplace("vol", tensor_unary([](auto t) { return vol(t); }));

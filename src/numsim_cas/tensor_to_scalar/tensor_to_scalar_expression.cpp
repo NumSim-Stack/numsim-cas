@@ -1,4 +1,5 @@
 #include <numsim_cas/basic_functions.h>
+#include <numsim_cas/core/simplifier/sum_form.h>
 #include <numsim_cas/core/tag_invoke.h>
 #include <numsim_cas/functions.h>
 #include <numsim_cas/scalar/scalar_add.h>
@@ -10,6 +11,7 @@
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_definitions.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_domain_traits.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_expression.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
 
 namespace numsim::cas {
 
@@ -60,5 +62,23 @@ tag_invoke(detail::neg_fn, std::type_identity<tensor_to_scalar_expression>,
   infer_assumptions(result);
   return result;
 }
+
+namespace tensor_to_scalar_detail::simplifier {
+
+expression_holder<tensor_to_scalar_expression>
+add_terms(expression_holder<tensor_to_scalar_expression> &&lhs,
+          expression_holder<tensor_to_scalar_expression> const &rhs) {
+  return detail::add_terms<domain_traits<tensor_to_scalar_expression>>(
+      std::move(lhs), rhs);
+}
+
+expression_holder<tensor_to_scalar_expression>
+sub_terms(expression_holder<tensor_to_scalar_expression> &&lhs,
+          expression_holder<tensor_to_scalar_expression> const &rhs) {
+  return detail::sub_terms<domain_traits<tensor_to_scalar_expression>>(
+      std::move(lhs), rhs);
+}
+
+} // namespace tensor_to_scalar_detail::simplifier
 
 } // namespace numsim::cas
