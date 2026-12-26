@@ -44,6 +44,20 @@ struct merge_negative_power {
   }
 };
 
+// pow(A,a)*pow(A,-a) → I drops A, so A must be defined, as in the scalar
+// rule. No base that reaches it is invertible but undefined today
+// (pow(inv(A),-1) is built as inv(pow(A,-1))); it keeps the domains alike.
+struct cancel_negative_power {
+  using facts = detail::needs<detail::fact_defined>;
+
+  static std::optional<detail::rule_guard<holder>>
+  match(holder const &base, std::int64_t lhs, std::int64_t rhs) {
+    if ((lhs < 0 || rhs < 0) && lhs + rhs == 0)
+      return detail::rule_guard<holder>{{{base}}};
+    return std::nullopt;
+  }
+};
+
 } // namespace numsim::cas::tensor_rules
 
 #endif // TENSOR_FUNCTION_RULES_H

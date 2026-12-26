@@ -215,10 +215,35 @@ static auto combining_factor(tensor_to_scalar_mul const &mul,
   });
 }
 
+static void push_or_combine(tensor_to_scalar_mul &mul,
+                            mul_base::expr_holder_t const &child);
+
+// Merges an exponential child with the one of mul it merges with, as the
+// scalar product does; false if there is none.
+static bool merge_exponential(tensor_to_scalar_mul &mul,
+                              mul_base::expr_holder_t const &child) {
+  if (!is_same<tensor_to_scalar_exp>(child))
+    return false;
+  auto const &map = mul.symbol_map();
+  for (auto it = map.begin(); it != map.end(); ++it) {
+    auto merged = detail::merged_exponentials<t2s_traits>(it->second, child);
+    if (!merged)
+      continue;
+    mul.erase_term(it);
+    if (auto const v = t2s_traits::try_numeric(*merged))
+      join_coeff(mul, *v, *merged);
+    else
+      push_or_combine(mul, *merged);
+    return true;
+  }
+  return false;
+}
+
 // Push child into mul, combining with existing entry if possible.
 static void push_or_combine(tensor_to_scalar_mul &mul,
                             mul_base::expr_holder_t const &child) {
-  if (try_fold_numeric_pow(mul, child) || merge_same_base(mul, child))
+  if (try_fold_numeric_pow(mul, child) || merge_exponential(mul, child) ||
+      merge_same_base(mul, child))
     return;
   // Loop: the combined factor can collide with yet another existing child
   // (w(x)*w(x) -> w(x^2) meeting a stored w(x^2)); a single-shot combine
@@ -247,6 +272,8 @@ std::optional<mul_base::expr_holder_t> mul_base::merge_by_base() const {
     push_or_combine(product.template get<tensor_to_scalar_mul>(), m_lhs);
     return collapse_unit_product(std::move(product));
   }
+  if (auto merged = detail::merged_exponentials<t2s_traits>(m_lhs, m_rhs))
+    return merged;
   auto const &base = power_group::base_of(m_lhs);
   if (t2s_traits::try_numeric(m_rhs) || !groups_powers(base) ||
       power_group::base_of(m_rhs) != base)

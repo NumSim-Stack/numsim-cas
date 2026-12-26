@@ -22,6 +22,73 @@ namespace numsim::cas::detail {
 template <typename Traits>
 concept has_exp_type = requires { typename Traits::exp_type; };
 
+// exp(a)*exp(b) -> exp(a+b). The sum can cancel a term of a against a like
+// term of b and so drop it (exp(log(x))*exp(-log(x)) would be 1). It merges
+// unless such a term is not defined; a defined argument cancels no undefined
+// term, since a sum only combines like terms.
+template <typename Traits> struct merge_exponentials {
+  using facts = needs<fact_defined>;
+  using holder = typename Traits::expr_holder_t;
+  using add_type = typename Traits::add_type;
+
+  // Whether exp(a)*exp(b) may become exp(sum), sum = a+b as built.
+  static bool permits(holder const &a, holder const &b, holder const &sum) {
+    return facts::template hold<Traits>(a) || facts::template hold<Traits>(b) ||
+           (keeps_terms(sum, a) && keeps_terms(sum, b));
+  }
+
+private:
+  // Whether every term of e that may be undefined has a like term in sum:
+  // dropping a defined term widens nothing.
+  static bool keeps_terms(holder const &sum, holder const &e) {
+    if (Traits::try_numeric(e))
+      return true;
+    if (!is_same<add_type>(e))
+      return keeps(sum, e);
+    for (auto const &term : e.template get<add_type>().symbol_map()) {
+      if (facts::template hold<Traits>(term.second))
+        continue;
+      if (!keeps(sum, term.second))
+        return false;
+    }
+    return true;
+  }
+
+  // Whether sum holds a like term of t: c*t, -t or t itself.
+  static bool keeps(holder const &sum, holder const &t) {
+    if (Traits::try_numeric(sum))
+      return false;
+    if (is_same<add_type>(sum))
+      return has_like(sum.template get<add_type>(), t);
+    auto single = make_expression<add_type>();
+    single.template get<add_type>().push_back(sum);
+    return has_like(single.template get<add_type>(), t);
+  }
+
+  // A sum pairs a negation with its term only through a negated probe.
+  static bool has_like(add_type const &add, holder const &t) {
+    auto const end = add.symbol_map().end();
+    return add.find_like(t) != end || add.find_like(-t) != end;
+  }
+};
+
+// exp(a+b) for two exponentials that merge; nothing otherwise.
+template <typename Traits>
+requires has_exp_type<Traits>
+std::optional<typename Traits::expr_holder_t>
+merged_exponentials(typename Traits::expr_holder_t const &lhs,
+                    typename Traits::expr_holder_t const &rhs) {
+  using exp_type = typename Traits::exp_type;
+  if (!is_same<exp_type>(lhs) || !is_same<exp_type>(rhs))
+    return std::nullopt;
+  auto const &a = lhs.template get<exp_type>().expr();
+  auto const &b = rhs.template get<exp_type>().expr();
+  auto sum = a + b;
+  if (!merge_exponentials<Traits>::permits(a, b, sum))
+    return std::nullopt;
+  return exp(std::move(sum));
+}
+
 // The factors of one base as the sum of their numeric exponents, the sum of
 // their symbolic exponents, each kept whole, whether a numeric exponent is not
 // an integer (real only for a base >= 0) and whether one is negative (undefined
@@ -126,8 +193,12 @@ public:
     bool const numbers_hold_pole =
         merged ? !symbolic.is_valid() && negative(number)
                : !negative(scalar_number{0} - number);
+    bool const cancel =
+        merged && !symbolic.is_valid() && number == scalar_number{0};
     bool const pole = !rule_permits<merge_negative_power<Traits>, Traits>(
-        base, m_negative, numbers_hold_pole);
+                          base, m_negative, numbers_hold_pole) ||
+                      !rule_permits<cancel_negative_power<Traits>, Traits>(
+                          base, m_negative, cancel);
     std::vector<expr_holder_t> out;
     if (pole) {
       // base^-1 takes the kind of the sum, so a double sum stays a double.
@@ -525,21 +596,18 @@ private:
       return false;
   }
 
-  // For an exponential f, takes the one in the map out and returns the two
-  // combined: the arguments add.
+  // For an exponential f, takes the one in the map it merges with out and
+  // returns the two combined: the arguments add.
   std::optional<expr_holder_t> merge_exp(expr_holder_t const &f) {
     if constexpr (has_exp_type<Traits>) {
-      using exp_type = typename Traits::exp_type;
       if (!is_exp(f))
         return std::nullopt;
-      auto const it = std::ranges::find_if(
-          m_factors, [](auto const &kv) { return is_exp(kv.second); });
-      if (it == m_factors.end())
-        return std::nullopt;
-      auto merged = exp(it->second.template get<exp_type>().expr() +
-                        f.template get<exp_type>().expr());
-      m_factors.erase(it);
-      return merged;
+      for (auto it = m_factors.begin(); it != m_factors.end(); ++it) {
+        if (auto merged = merged_exponentials<Traits>(it->second, f)) {
+          m_factors.erase(it);
+          return merged;
+        }
+      }
     }
     return std::nullopt;
   }

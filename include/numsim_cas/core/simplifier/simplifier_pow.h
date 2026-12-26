@@ -171,6 +171,20 @@ template <typename Traits> struct merge_negative_power {
   }
 };
 
+// x^a * x^b -> 1 with a+b = 0 and an exponent < 0 drops x, so x must be
+// defined: exp(log(x))/exp(log(x)) has no value at x <= 0.
+template <typename Traits> struct cancel_negative_power {
+  using facts = needs<fact_defined>;
+  using holder = typename Traits::expr_holder_t;
+
+  static std::optional<rule_guard<holder>>
+  match(holder const &base, bool negative_exponent, bool exponents_cancel) {
+    if (negative_exponent && exponents_cancel)
+      return rule_guard<holder>{{{base}}};
+    return std::nullopt;
+  }
+};
+
 template <typename Traits>
 bool pow_exponents_compose(typename Traits::expr_holder_t const &base,
                            typename Traits::expr_holder_t const &inner_exp,
