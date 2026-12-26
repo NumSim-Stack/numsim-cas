@@ -1645,18 +1645,15 @@ template <std::size_t Dim> void check_tangent_policy() {
       EXPECT_TRUE(same(plain[i], checked[i])) << "entry " << i;
     }
   }
-  // A repeated zero eigenvalue: a pole of log, the edge of the domain of
-  // sqrt, whose tangent keeps its IEEE values under every policy.
-  EXPECT_TRUE(names_node(error_of([&] {
-                           return tangent_at<Dim>(isotropic_kind::log, zero,
-                                                  strict);
-                         }),
-                         "pole"));
-  const auto sqrt_default =
-      tangent_at<Dim>(isotropic_kind::sqrt, zero, propagate);
-  const auto sqrt_strict = tangent_at<Dim>(isotropic_kind::sqrt, zero, strict);
-  for (std::size_t i = 0; i < sqrt_default.size(); ++i)
-    EXPECT_TRUE(same(sqrt_default[i], sqrt_strict[i])) << "entry " << i;
+  // A repeated zero eigenvalue: a pole of log, and the edge of the domain of
+  // sqrt, where sqrt' is unbounded: a pole of its tangent.
+  for (auto const kind : {isotropic_kind::log, isotropic_kind::sqrt}) {
+    SCOPED_TRACE(kind_name(kind));
+    EXPECT_TRUE(names_node(
+        error_of([&] { return tangent_at<Dim>(kind, zero, strict); }), "pole"));
+    for (double entry : tangent_at<Dim>(kind, zero, propagate))
+      EXPECT_TRUE(std::isnan(entry));
+  }
 }
 
 } // namespace undefined_test
@@ -1714,7 +1711,8 @@ template <std::size_t Dim> void check_guarded_derivatives() {
   for (auto const &c :
        std::vector<guard_case>{{isotropic_kind::log, -1.0, "domain:log", 7.0},
                                {isotropic_kind::sqrt, -1.0, "domain:sqrt", 7.0},
-                               {isotropic_kind::log, 0.0, "pole:log", 9.0}}) {
+                               {isotropic_kind::log, 0.0, "pole:log", 9.0},
+                               {isotropic_kind::sqrt, 0.0, "pole:sqrt", 9.0}}) {
     const auto point = diagonal_point<Dim>(c.first);
     for (std::size_t order : {1u, 2u}) {
       SCOPED_TRACE(c.call + ", order " + std::to_string(order));
@@ -1735,6 +1733,18 @@ template <std::size_t Dim> void check_guarded_derivatives() {
       EXPECT_EQ(deciding.calls, std::vector<std::string>{c.call});
     }
   }
+  // Only the derivative is guarded: sqrt(A) itself has its value at a zero
+  // eigenvalue under every policy.
+  {
+    auto A = make_expression<tensor>("A", Dim, 2);
+    A.assumption(Symmetric{});
+    tensor_evaluator<double> ev(strict);
+    ev.set(A, matrix<Dim>(diagonal_point<Dim>(0.0)));
+    const auto value = ev.apply(sqrt(A));
+    const auto *entries = value->raw_data();
+    EXPECT_EQ(entries[0], 0.0);
+    EXPECT_DOUBLE_EQ(entries[Dim + 1], std::sqrt(2.0));
+  }
   // Inside the domain the second derivative is finite under every policy.
   for (auto const kind : {isotropic_kind::log, isotropic_kind::sqrt}) {
     SCOPED_TRACE(kind_name(kind));
@@ -1751,10 +1761,10 @@ template <std::size_t Dim> void check_guarded_derivatives() {
 
 } // namespace undefined_test
 
-// Where an eigenvalue is outside dom f, or at a pole of f, the first and
-// second derivatives of log(A) and sqrt(A) are the policy value in every
-// entry, asked once: no entry keeps a finite value from the in-domain
-// eigenvalues.
+// Where an eigenvalue is outside dom f, or at a pole of f or the edge of dom
+// f (sqrt at 0), the first and second derivatives of log(A) and sqrt(A) are
+// the policy value in every entry, asked once: no entry keeps a finite value
+// from the in-domain eigenvalues.
 TEST(UndefinedPolicy, SpectralDerivativeIsThePolicyValueInEveryEntry) {
   undefined_test::check_guarded_derivatives<2>();
   undefined_test::check_guarded_derivatives<3>();
