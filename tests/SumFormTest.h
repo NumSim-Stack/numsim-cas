@@ -166,6 +166,8 @@ inline long double as_long_double(scalar_number const &v) {
                  static_cast<long double>(n.den);
         else if constexpr (std::is_same_v<T, std::complex<double>>)
           return n.real();
+        else if constexpr (std::is_same_v<T, big_exact>)
+          return n.to_double();
         else
           return static_cast<long double>(n);
       },
@@ -260,8 +262,8 @@ struct like_terms {
 };
 } // namespace sum_form_test
 
-// A product whose coefficient is a kept sum of numbers keeps it when a like
-// term joins: the numbers of both are the numbers of the new coefficient.
+// Like terms whose coefficients sum past int64 fold exactly: exact numbers
+// are unbounded, so a further like term joins the folded coefficient.
 TEST(SumForm, KeptCoefficientIsNotOverwritten) {
   using namespace sum_form_test;
   auto [x, y, z] = make_scalar_variable("sk_x", "sk_y", "sk_z");
@@ -269,38 +271,33 @@ TEST(SumForm, KeptCoefficientIsNotOverwritten) {
   auto const r = make_scalar_constant(scalar_number{1, 3037000507});
   auto const q = make_scalar_constant(scalar_number{1, 3037000493});
   auto const four = scaled(B + B + B + B, x);
-  EXPECT_EQ(to_string(four), "(9000000000000000000+9000000000000000000+"
-                             "9000000000000000000+9000000000000000000)*sk_x");
+  EXPECT_EQ(to_string(four), "36000000000000000000*sk_x");
   EXPECT_EQ(B * x + B * x + B * x + B * x, four);
   EXPECT_EQ((B * x + B * x) + (B * x + B * x), four);
   EXPECT_EQ((B * x + B * x + y) + (B * x + B * x + z), four + y + z);
   auto const rationals = (r * x + q * x + y) + (r * x + q * x + z);
   EXPECT_EQ(to_string(rationals),
-            "(2/3037000493+1/3037000507+1/3037000507)*sk_x+sk_y+sk_z");
+            "(12148002000/9223372037000249951)*sk_x+sk_y+sk_z");
   EXPECT_EQ(rationals, (r * x + r * x + q * x + q * x) + y + z);
 
-  // a number or a symbol joins a kept coefficient as one more number
-  EXPECT_EQ(to_string(B * x + B * x + x),
-            "(9000000000000000000+9000000000000000001)*sk_x");
+  // a number or a symbol joins the folded coefficient
+  EXPECT_EQ(to_string(B * x + B * x + x), "18000000000000000001*sk_x");
   EXPECT_EQ(B * x + B * x + x, x + B * x + B * x);
   EXPECT_EQ(B * x + B * x + x, B * x + x + B * x);
   EXPECT_EQ(to_string(r * x + q * x + x),
-            "(1/3037000493+3037000508/3037000507)*sk_x");
+            "(9223372043074250951/9223372037000249951)*sk_x");
   EXPECT_EQ(r * x + q * x + x, x + r * x + q * x);
   EXPECT_EQ(to_string(B * x * y + B * y * x + x * y * B),
-            "(9000000000000000000+9000000000000000000+9000000000000000000)*"
-            "sk_x*sk_y");
+            "27000000000000000000*sk_x*sk_y");
 
-  // c*S - S for a sum S and a kept c
+  // c*S - S for a sum S and a c past int64
   auto const S = y + z;
   auto const twice = B * S + B * S;
-  EXPECT_EQ(to_string(twice),
-            "(9000000000000000000+9000000000000000000)*(sk_y+sk_z)");
-  EXPECT_EQ(to_string(twice - S),
-            "(9000000000000000000+8999999999999999999)*(sk_y+sk_z)");
+  EXPECT_EQ(to_string(twice), "18000000000000000000*(sk_y+sk_z)");
+  EXPECT_EQ(to_string(twice - S), "17999999999999999999*(sk_y+sk_z)");
   EXPECT_EQ(twice - B * S, B * S);
 
-  // a coefficient that is no sum of numbers stays as it is: twice the term
+  // a product of numbers past int64 is a coefficient like any other
   auto const square = B * B;
   auto const opaque = scaled(square, x);
   scalar_evaluator<double> ev;
@@ -310,8 +307,8 @@ TEST(SumForm, KeptCoefficientIsNotOverwritten) {
 }
 
 // Like terms of one core are one term in every order and grouping, also when
-// their coefficients do not fold: the numbers that fold are folded, the rest
-// is the kept coefficient.
+// their coefficients sum past int64 or to a rational past it: the coefficient
+// is the exact sum.
 TEST(SumForm, LikeTermsWithKeptCoefficientsJoinInEveryOrder) {
   using namespace sum_form_test;
   auto [x, y, z] = make_scalar_variable("sj_x", "sj_y", "sj_z");
@@ -326,46 +323,40 @@ TEST(SumForm, LikeTermsWithKeptCoefficientsJoinInEveryOrder) {
     like_terms{x, y, z, std::move(coeffs)}.expect_one_form(expected);
   };
   std::string const b = "9000000000000000000";
-  std::string const rs = "1/3037000507";
   std::string const qs = "1/3037000493";
+  std::string const d = "9223372037000249951";
 
-  expect({B, B}, scaled(c(B) + c(B), x), "(" + b + "+" + b + ")*sj_x");
-  expect({B, B, B}, scaled(c(B) + c(B) + c(B), x),
-         "(" + b + "+" + b + "+" + b + ")*sj_x");
-  expect({B, B, B, B, B}, scaled(c(B) + c(B) + c(B) + c(B) + c(B), x),
-         "(" + b + "+" + b + "+" + b + "+" + b + "+" + b + ")*sj_x");
-  expect({-B, -B, -B}, -scaled(c(B) + c(B) + c(B), x),
-         "-(" + b + "+" + b + "+" + b + ")*sj_x");
+  expect({B, B}, c(B + B) * x, "18000000000000000000*sj_x");
+  expect({B, B, B}, c(B + B + B) * x, "27000000000000000000*sj_x");
+  expect({B, B, B, B, B}, c(B + B + B + B + B) * x,
+         "45000000000000000000*sj_x");
+  expect({-B, -B, -B}, -(c(B + B + B) * x), "-27000000000000000000*sj_x");
   // numbers that cancel are gone, whatever stands between them
   expect({B, B, -B}, c(B) * x, b + "*sj_x");
   expect({B, B, -B, -B}, get_scalar_zero(), "0");
-  expect({B, B, B, -B}, scaled(c(B) + c(B), x), "(" + b + "+" + b + ")*sj_x");
+  expect({B, B, B, -B}, c(B + B) * x, "18000000000000000000*sj_x");
   expect({B, B, B, -B, -B}, c(B) * x, b + "*sj_x");
   expect({r, q, -r}, c(q) * x, "(" + qs + ")*sj_x");
-  expect({B, B, r, -r}, scaled(c(B) + c(B), x), "(" + b + "+" + b + ")*sj_x");
-  // a number that folds with one of the kept ones
-  expect({B, B, one}, scaled(c(B) + c(B + one), x),
-         "(" + b + "+9000000000000000001)*sj_x");
-  expect({B, B, -one}, scaled(c(B) + c(B - one), x),
-         "(" + b + "+8999999999999999999)*sj_x");
-  expect({-B, -B, one}, -scaled(c(B) + c(B - one), x),
-         "-(" + b + "+8999999999999999999)*sj_x");
+  expect({B, B, r, -r}, c(B + B) * x, "18000000000000000000*sj_x");
+  // a small number joins a coefficient past int64
+  expect({B, B, one}, c(B + B + one) * x, "18000000000000000001*sj_x");
+  expect({B, B, -one}, c(B + B - one) * x, "17999999999999999999*sj_x");
+  expect({-B, -B, one}, -(c(B + B - one) * x), "-17999999999999999999*sj_x");
   expect({B, B, scalar_number{0.5}}, c(scalar_number{1.8e19}) * x,
          "1.8e+19*sj_x");
   // rationals, and both kinds together
-  expect({r, q}, scaled(c(r) + c(q), x), "(" + rs + "+" + qs + ")*sj_x");
-  expect({r, q, r}, scaled(c(r) + c(r) + c(q), x),
-         "(" + rs + "+" + rs + "+" + qs + ")*sj_x");
-  expect({B, B, r}, scaled(c(r) + c(B) + c(B), x),
-         "(" + rs + "+" + b + "+" + b + ")*sj_x");
-  expect({B, B, -r}, scaled(c(-r) + c(B) + c(B), x),
-         "(-" + rs + "+" + b + "+" + b + ")*sj_x");
-  expect({-B, -B, r}, -scaled(c(-r) + c(B) + c(B), x),
-         "-(-" + rs + "+" + b + "+" + b + ")*sj_x");
-  expect({B, B, r, q}, scaled(c(r) + c(q) + c(B) + c(B), x),
-         "(" + rs + "+" + qs + "+" + b + "+" + b + ")*sj_x");
-  expect({q, -r}, scaled(c(-r) + c(q), x), "(" + qs + "-" + rs + ")*sj_x");
-  expect({r, -q}, -scaled(c(-r) + c(q), x), "-(" + qs + "-" + rs + ")*sj_x");
+  expect({r, q}, c(r + q) * x, "(6074001000/" + d + ")*sj_x");
+  expect({r, q, r}, c(r + r + q) * x, "(9111001493/" + d + ")*sj_x");
+  expect({B, B, r}, c(B + B + r) * x,
+         "(54666009126000000000000000001/3037000507)*sj_x");
+  expect({B, B, -r}, c(B + B - r) * x,
+         "(54666009125999999999999999999/3037000507)*sj_x");
+  expect({-B, -B, r}, -(c(B + B - r) * x),
+         "-(54666009125999999999999999999/3037000507)*sj_x");
+  expect({B, B, r, q}, c(B + B + r + q) * x,
+         "(166020696666004499118000000006074001000/" + d + ")*sj_x");
+  expect({q, -r}, c(q - r) * x, "(14/" + d + ")*sj_x");
+  expect({r, -q}, -(c(q - r) * x), "-(14/" + d + ")*sj_x");
 }
 
 // Coefficients of one sign whose sum is past the range of a double join the
