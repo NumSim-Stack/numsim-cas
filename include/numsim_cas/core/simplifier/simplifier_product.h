@@ -92,8 +92,9 @@ merged_exponentials(typename Traits::expr_holder_t const &lhs,
 // The factors of one base as the sum of their numeric exponents, the sum of
 // their symbolic exponents, each kept whole, whether a numeric exponent is not
 // an integer (real only for a base >= 0) and whether one is negative (undefined
-// at base = 0). The merged form depends only on these, so not on the order in
-// which the factors of one group arrive.
+// at base = 0). A symbolic exponent that may be negative stays apart where the
+// base may be zero. The merged form depends only on these, so not on the order
+// in which the factors of one group arrive.
 template <typename Traits> class power_group {
 public:
   using expr_holder_t = typename Traits::expr_holder_t;
@@ -131,6 +132,8 @@ public:
 
   void add(expr_holder_t const &f) {
     m_restricted = m_restricted || restricted(f);
+    m_numbers = m_numbers || !is_same<pow_type>(f) ||
+                view::numeric_exponent(f).has_value();
     if (!view::is_power(f))
       return add_number(scalar_number{1});
     if (root_power(f)) {
@@ -180,7 +183,21 @@ public:
   [[nodiscard]] std::vector<expr_holder_t>
   factors(expr_holder_t const &base) const {
     auto number = m_inexact ? m_exact + *m_inexact : m_exact;
-    auto symbolic = m_symbolic;
+    std::vector<expr_holder_t> out;
+    bool const apart = !rule_permits<merge_signed_power<Traits>, Traits>(
+        base, m_signed, m_negative);
+    expr_holder_t symbolic;
+    std::vector<expr_holder_t> signed_exponents;
+    for (auto const &[e, may_be] : m_symbolic) {
+      if (apart && may_be)
+        signed_exponents.push_back(e);
+      else
+        symbolic = symbolic.is_valid() ? symbolic + e : e;
+    }
+    for (auto const &e : merged_by_sign(std::move(signed_exponents)))
+      out.push_back(pow(base, e));
+    if (!m_numbers && !symbolic.is_valid())
+      return out;
     if (symbolic.is_valid()) {
       if (auto const v = Traits::try_numeric(symbolic)) {
         number = number + *v;
@@ -199,7 +216,6 @@ public:
                           base, m_negative, numbers_hold_pole) ||
                       !rule_permits<cancel_negative_power<Traits>, Traits>(
                           base, m_negative, cancel);
-    std::vector<expr_holder_t> out;
     if (pole) {
       // base^-1 takes the kind of the sum, so a double sum stays a double.
       auto const one = is_exact(number) ? scalar_number{1} : scalar_number{1.0};
@@ -238,6 +254,38 @@ private:
     return numeric_less(v, scalar_number{0});
   }
 
+  // c*T for c > 0 as (false, T), -(c*T) as (true, T), any other e as e.
+  static std::pair<bool, expr_holder_t> sign_class(expr_holder_t const &e) {
+    using negative_type = typename Traits::negative_type;
+    bool const negated = is_same<negative_type>(e);
+    auto const &term = negated ? e.template get<negative_type>().expr() : e;
+    if (auto const split = split_coefficient<Traits>(term);
+        split && negative(scalar_number{0} - split->first))
+      return {negated, split->second};
+    return {negated, term};
+  }
+
+  // Exponents of one sign class add: c*T and d*T with c, d > 0 are negative
+  // at the same points as their sum, so x = 0 gains nothing. Equal exponents
+  // always meet, so no two results are equal.
+  static std::vector<expr_holder_t>
+  merged_by_sign(std::vector<expr_holder_t> exponents) {
+    while (merge_one_pair(exponents)) {
+    }
+    return exponents;
+  }
+
+  static bool merge_one_pair(std::vector<expr_holder_t> &exponents) {
+    for (auto i = exponents.begin(); i != exponents.end(); ++i)
+      for (auto j = std::next(i); j != exponents.end(); ++j)
+        if (sign_class(*i) == sign_class(*j)) {
+          *i = *i + *j;
+          exponents.erase(j);
+          return true;
+        }
+    return false;
+  }
+
   // pow(pow(b,a),n) or pow(sqrt(b),n) with a non-integer number a and an
   // integer n.
   static bool root_power(expr_holder_t const &f) {
@@ -260,14 +308,19 @@ private:
   }
 
   void add_symbolic(expr_holder_t const &e) {
-    m_symbolic = m_symbolic.is_valid() ? m_symbolic + e : e;
+    bool const may_be = may_be_negative<Traits>(e);
+    m_signed = m_signed || may_be;
+    m_symbolic.emplace_back(e, may_be);
   }
 
   scalar_number m_exact{0};
   std::optional<scalar_number> m_inexact;
-  expr_holder_t m_symbolic;
+  // Each symbolic exponent, and whether it may be negative.
+  std::vector<std::pair<expr_holder_t, bool>> m_symbolic;
   bool m_restricted{false};
   bool m_negative{false};
+  bool m_signed{false};
+  bool m_numbers{false};
 };
 
 // c times nonempty factors with the sign outside: -(|c|*f*g) for c < 0, and a
