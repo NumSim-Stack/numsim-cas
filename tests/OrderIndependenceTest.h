@@ -832,4 +832,149 @@ TEST(OrderIndependence, Powers) {
 
 } // namespace numsim::cas
 
+// Temporary: removed with the pairwise tensor-to-scalar product dispatchers.
+namespace numsim::cas::normal_form_migration {
+using T = expression_holder<tensor_to_scalar_expression>;
+using traits = domain_traits<tensor_to_scalar_expression>;
+
+inline std::string shown(T const &e) {
+  return e.is_valid() ? to_string(e) : std::string{"<invalid>"};
+}
+} // namespace numsim::cas::normal_form_migration
+
+// Every product of two operands of the pools, their reciprocals and their
+// pairwise products, through product_form and through the pairwise
+// dispatchers: the two must build one tree. Only a number that does not fold
+// may change the form, to the one the scalar product has: it is a factor of
+// the product with its sign outside and never joins the wrapped scalar, and a
+// zero coefficient has no sign.
+TEST(NormalFormMigration, TensorToScalarProduct) {
+  using namespace numsim::cas;
+  using namespace numsim::cas::normal_form_migration;
+  namespace old = tensor_to_scalar_detail::simplifier;
+  auto &smp = order_independence::the_sample();
+  std::map<std::string, T> pool;
+  auto const keep = [&](T const &e) { pool.emplace(shown(e), e); };
+  for (auto const &a : smp.mixed)
+    keep(std::get<T>(a.expr));
+  for (auto const &a : smp.scalars)
+    keep(traits::from_scalar(std::get<order_independence::S>(a.expr)));
+  double const inf = std::numeric_limits<double>::infinity();
+  for (std::string e :
+       {"3 tr * neg",   "tr 1/2 *",       "tr 0.5 *",         "x tr * neg",
+        "-2 x * tr *",  "x y * tr *",     "x pow:-1 tr *",    "x pow:1/2 tr *",
+        "x y - tr *",   "x 1 + det *",    "tr det * 2 *",     "tr det * neg",
+        "tr det * x *", "norm x * 3 *",   "tr powi:2 det *",  "tr powi:-1 x *",
+        "tr pow:1/2",   "tr pow:1/2 x *", "det pow:1/3 tr *", "tr det + x *",
+        "tr det + neg", "tr x +",         "norm powi:-2 y *"})
+    keep(std::get<T>(order_independence::postfix(e, smp.leaves)));
+  auto const tr = std::get<T>(smp.leaves.at("tr"));
+  auto const det = std::get<T>(smp.leaves.at("det"));
+  auto const num = [](double v) {
+    return order_independence::num(scalar_number{v});
+  };
+  keep(exp(tr));
+  keep(exp(-tr));
+  keep(exp(tr) * traits::from_scalar(smp.x));
+  keep(log(tr));
+  keep(traits::from_scalar(smp.x + smp.y));
+  keep(traits::from_scalar(smp.y - smp.x));
+  keep(traits::from_scalar(-(smp.x + 3)));
+  keep(traits::from_scalar(2 * smp.x * smp.y));
+  keep(traits::from_scalar(pow(smp.x, smp.y)));
+  keep(traits::from_scalar(sqrt(num(2))));
+  keep(traits::from_scalar(sqrt(num(2)) * smp.x));
+  keep(traits::from_scalar(sqrt(num(2)) * smp.x) * tr);
+  keep(traits::make_constant(inf));
+  keep(traits::make_constant(-inf));
+  keep(traits::make_constant(std::numeric_limits<double>::quiet_NaN()));
+  keep(traits::make_constant(inf) * tr);
+  keep(traits::from_scalar(num(inf) * smp.x));
+  keep(traits::from_scalar(num(inf) * smp.x) * tr);
+  keep(traits::make_constant(0.0));
+  keep(traits::make_constant(1e-200));
+  keep(traits::make_constant(1e-200) * tr);
+  keep(traits::from_scalar(num(1e-200) * smp.x));
+  keep(traits::from_scalar(num(1e-200) * smp.x) * det);
+  keep(traits::make_constant(1e300));
+  keep(traits::make_constant(-1e300));
+  keep(traits::make_constant(1e300) * tr);
+  keep(traits::from_scalar(num(1e300) * smp.y));
+  keep(traits::from_scalar(num(1e300) * smp.y) * det);
+  std::vector<T> base;
+  for (auto const &[name, e] : pool)
+    base.push_back(e);
+  for (auto const &a : base)
+    keep(pow(a, traits::make_constant(scalar_number{-1})));
+  std::vector<T> first;
+  for (auto const &[name, e] : pool)
+    first.push_back(e);
+  for (auto const &a : first)
+    for (auto const &b : first)
+      keep(a * b);
+  std::vector<T> second;
+  for (auto const &[name, e] : pool)
+    second.push_back(e);
+
+  std::map<std::string, int> kinds;
+  std::map<std::string, std::string> examples;
+  std::vector<std::string> lines;
+  int pairs = 0;
+  auto const compare = [&](T const &a, T const &b) {
+    ++pairs;
+    T now, before;
+    std::string now_text, before_text;
+    try {
+      now = a * b;
+      now_text = shown(now);
+    } catch (std::exception const &ex) {
+      now_text = std::string{"throws "} + ex.what();
+    }
+    old::pairwise_products() = true;
+    try {
+      before = a * b;
+      before_text = shown(before);
+    } catch (std::exception const &ex) {
+      before_text = std::string{"throws "} + ex.what();
+    }
+    old::pairwise_products() = false;
+    // NaN is not equal to itself: such a tree is compared as printed.
+    bool const same =
+        now_text == before_text &&
+        (now == before || now_text.find("nan") != std::string::npos ||
+         !now.is_valid());
+    if (same)
+      return;
+    auto const line = "(" + shown(a) + ") * (" + shown(b) + "): new " +
+                      now_text + " | old " + before_text;
+    auto const has = [&](char const *part) {
+      return line.find(part) != std::string::npos;
+    };
+    char const *kind = has("inf") || has("nan") ? "non-finite number"
+                       : has("e+") || has("e-") ? "number out of range"
+                       : has("0.0*")            ? "kept zero"
+                                                : nullptr;
+    if (kind) {
+      ++kinds[kind];
+      examples.emplace(kind, line);
+    } else {
+      lines.push_back(line);
+    }
+  };
+  for (auto const &a : second)
+    for (auto const &b : first) {
+      compare(a, b);
+      compare(b, a);
+    }
+  std::cout << "[  NOTE    ] " << pairs << " products of " << second.size()
+            << " by " << first.size() << " operands compared, " << lines.size()
+            << " differ unlisted\n";
+  for (auto const &[kind, n] : kinds)
+    std::cout << "[  NOTE    ] " << n << " differ: " << kind << ", e.g. "
+              << examples[kind] << "\n";
+  for (std::size_t i = 0; i < lines.size() && i < 40; ++i)
+    std::cout << "[  DIFF    ] " << lines[i] << "\n";
+  EXPECT_TRUE(lines.empty()) << lines.size() << " of " << pairs;
+}
+
 #endif // ORDERINDEPENDENCETEST_H

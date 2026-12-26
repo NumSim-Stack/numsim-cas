@@ -27,7 +27,9 @@
 
 namespace numsim::cas::detail {
 
-// The product of two function nodes; fn_pow is in function_domains.h.
+// The product of two function nodes; fn_pow is in function_domains.h. A rule
+// that names set_aside(e) has its factors kept out of the product and joined
+// in rebuild with those held(factors) finds, as a rule of a sum has.
 struct fn_product {
   static constexpr std::string_view name = "product";
   template <typename Traits> using node = typename Traits::mul_type;
@@ -684,6 +686,122 @@ struct wrapped_scalar_sum {
   };
 };
 
+// The number a wrapped scalar gives a product: w(c*s) gives c and w(-s) gives
+// -1, keeping w(s), split as the scalar sign and abs rules split.
+template <typename Inner> struct product_number {
+  using holder = typename Inner::expr_holder_t;
+
+  static std::optional<scalar_number> join(scalar_number const &a,
+                                           scalar_number const &b) {
+    return joined_product(a, b);
+  }
+
+  // Whether s has such a number; builds nothing.
+  static bool holds(holder const &s) {
+    if (is_same<typename Inner::negative_type>(s))
+      return true;
+    auto const *mul = as<typename Inner::mul_type>(s);
+    if (!mul || !mul->coeff().is_valid())
+      return false;
+    auto const c = Inner::try_numeric(mul->coeff());
+    return c && *c != scalar_number{1} && *c != scalar_number{-1};
+  }
+
+  static std::pair<scalar_number, holder> split(holder s) {
+    scalar_number c{1};
+    if (auto const *n = as<typename Inner::negative_type>(s)) {
+      c = -c;
+      s = holder{n->expr()};
+    }
+    if (auto const p = split_coefficient<Inner>(s)) {
+      c = c * p->first;
+      s = p->second;
+    }
+    return {c, std::move(s)};
+  }
+};
+
+// w(s) * w(t) = w(s*t) for two wrapped scalars of a product, the form a
+// product of scalars has when it enters the domain. Next to other factors
+// the number and the sign of the scalar belong to the product: w(c*s) is c
+// and w(s), and w(-S) of a sum S whose sign goes out is -1 and w(S).
+struct wrapped_scalar_product {
+  static constexpr std::string_view name = "w(s)*w(t) = w(s*t)";
+  template <typename Traits>
+  requires requires { typename Traits::inner_traits; }
+  struct rule {
+    using facts = needs<>;
+    using holder = typename Traits::expr_holder_t;
+    using inner = typename Traits::inner_traits;
+    using inner_holder = typename inner::expr_holder_t;
+
+    // The scalar of a wrapped scalar that is not a number, else null.
+    static inner_holder const *classify(holder const &t) {
+      auto const *w = as<typename Traits::constant_type>(t);
+      return w && !Traits::try_numeric(t) ? &w->expr() : nullptr;
+    }
+
+    // The scalar product is the domain's, built out of line: the scalar
+    // operators are not visible where a product of this domain is built.
+    static std::optional<rule_match<holder>> match(holder const &a,
+                                                   holder const &b) {
+      auto const *s = classify(a);
+      auto const *t = classify(b);
+      if (!s || !t)
+        return std::nullopt;
+      return folds_to(Traits::from_scalar(Traits::inner_product(*s, *t)));
+    }
+
+    // A wrapped scalar is kept out of the factors, so it meets no factor of
+    // its base: two of them join as scalars, w(x)*w(x) is w(x^2).
+    static std::optional<holder> set_aside(holder const &e) {
+      return classify(e) ? std::optional{e} : std::nullopt;
+    }
+
+    // The wrapped scalars among the factors of a product.
+    template <typename Map> static std::vector<holder> held(Map const &map) {
+      std::vector<holder> stored;
+      std::ranges::copy_if(map | std::views::values, std::back_inserter(stored),
+                           [](holder const &f) { return classify(f); });
+      return stored;
+    }
+
+    // The product as one wrapped scalar: without another factor the numbers
+    // and the wrapped scalar t are w of their product. A zero stays a number
+    // of the product: w(0*s) would fold to 0 and drop s, which may be
+    // undefined.
+    static std::optional<holder>
+    whole(std::vector<scalar_number> const &numbers, holder const &t) {
+      auto const zero = [](auto const &c) { return c == scalar_number{0}; };
+      if (std::ranges::any_of(numbers, zero))
+        return std::nullopt;
+      inner_holder s;
+      for (auto const &c : numbers) {
+        if (c == scalar_number{1})
+          continue;
+        auto number = inner::make_constant(c);
+        s = s.is_valid() ? Traits::inner_product(s, number) : number;
+      }
+      if (!s.is_valid())
+        return t;
+      return Traits::from_scalar(Traits::inner_product(s, *classify(t)));
+    }
+
+    // Next to other factors the number and the sign of a joined scalar
+    // belong to the product.
+    static std::vector<holder> parts(holder t) {
+      auto [c, s] = product_number<inner>::split(*classify(t));
+      if (auto flipped = flipped_sum<inner>(s)) {
+        c = -c;
+        s = std::move(*flipped);
+      }
+      if (c == scalar_number{1})
+        return {std::move(t)};
+      return {Traits::make_constant(c), Traits::from_scalar(std::move(s))};
+    }
+  };
+};
+
 // P:A + Q:A for two projectors on one argument A: the projector of the sum
 // of their spaces on A, or A. The rule type is the domain's, which has the
 // projectors.
@@ -779,7 +897,7 @@ template <> struct function_rules<fn_pow> {
       rule_list<abs_power, sign_power, indicator_power, hypot1_even_power>;
 };
 template <> struct function_rules<fn_product> {
-  using type = rule_list<sign_abs_product>;
+  using type = rule_list<sign_abs_product, wrapped_scalar_product>;
 };
 template <> struct function_rules<fn_sum> {
   using type =

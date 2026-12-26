@@ -261,6 +261,12 @@ template <typename Traits> struct normal_form_traits {
   // would make the sum defined on more points.
   static bool keeps_cancelled(holder_t const &) { return false; }
 
+  // Whether a product whose number is zero keeps its factors, because
+  // dropping them would make the product defined on more points. A domain
+  // that keeps them says so; the others drop factors that are all finite.
+  static constexpr bool keeps_zero_product =
+      requires { requires Traits::keeps_zero_product; };
+
   // Runs on the sum node after its terms are in normal form.
   static void finish(typename Traits::add_type &) {}
 };

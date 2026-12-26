@@ -6,6 +6,7 @@
 #include <numsim_cas/core/scalar_number.h>
 #include <numsim_cas/core/simplifier/function_rules.h>
 #include <numsim_cas/core/simplifier/simplifier_pow.h>
+#include <numsim_cas/core/simplifier/sum_form.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -391,7 +392,8 @@ typename Traits::expr_holder_t signed_product(scalar_number const &c,
 }
 
 // A product in normal form: a number times the factors of each base, merged
-// as a power_group. Operands are flattened into it; rebuild() makes the node.
+// as a power_group. Operands are flattened into it; rebuild() joins the
+// factors a product rule set aside and makes the node.
 template <typename Traits> class product_form {
 public:
   using expr_holder_t = typename Traits::expr_holder_t;
@@ -410,7 +412,7 @@ public:
       absorb_factor(*flipped);
     } else if (is_same<mul_type>(e)) {
       absorb_product(e.template get<mul_type>());
-    } else {
+    } else if (!set_aside(e)) {
       absorb_factor(e);
     }
   }
@@ -436,14 +438,15 @@ public:
   // True if absorbing f into the product mul and rebuilding would store f
   // as a factor of its own and change nothing else. It mirrors the merge
   // rules below (numbers, signs, products, powers, exponentials, sign and
-  // abs), so a new rule there must be excluded here too.
+  // abs, factors set aside), so a new rule there must be excluded here too.
   static bool appends_unmerged(mul_type const &mul, expr_holder_t const &f) {
-    static_assert(std::is_same_v<function_rules<fn_product>::type,
-                                 rule_list<sign_abs_product>>,
-                  "a new product rule must be excluded in appends_unmerged");
+    static_assert(
+        std::is_same_v<function_rules<fn_product>::type,
+                       rule_list<sign_abs_product, wrapped_scalar_product>>,
+        "a new product rule must be excluded in appends_unmerged");
     if (Traits::try_numeric(f) || is_same<negative_type>(f) ||
         is_same<mul_type>(f) || group::view::is_power(f) || is_exp(f) ||
-        gives_sign(f))
+        gives_sign(f) || sets_aside(f))
       return false;
     if (mul.size() == 0 || !kept_coefficient(mul) ||
         mul.template may_hold<pow_type>() || holds_root(mul) ||
@@ -471,11 +474,13 @@ public:
 
   // Zero, a number, a single factor or a product; the sign stays outside.
   [[nodiscard]] expr_holder_t rebuild() {
+    if (auto whole = join_set_aside())
+      return std::move(*whole);
     settle_numbers();
     normalize_signs();
     if (m_factors.empty())
       return Traits::make_constant(m_number);
-    if (m_number == scalar_number{0} &&
+    if (m_number == scalar_number{0} && !form::keeps_zero_product &&
         std::ranges::none_of(m_factors | std::views::values,
                              [](auto const &f) { return holds_nonfinite(f); }))
       return Traits::make_constant(m_number);
@@ -484,8 +489,114 @@ public:
 
 private:
   using group = power_group<Traits>;
+  using form = normal_form_traits<Traits>;
+  using product_rules = typename function_rules<fn_product>::type;
   using factor_map = std::remove_cvref_t<
       decltype(std::declval<mul_type const &>().symbol_map())>;
+
+  // A rule that keeps its factors out of the product until rebuild; see
+  // fn_product.
+  template <typename Entry>
+  static constexpr bool sets_aside_by = requires(expr_holder_t const &f) {
+    rule_of<Entry, Traits>::set_aside(f);
+  };
+  // What normalize_signs absorbs comes after the join, so a domain with the
+  // sign rule sets no factor aside.
+  static_assert(
+      []<typename... Entries>(rule_list<Entries...>) {
+        return !rule_applies<sign_abs_product, Traits> ||
+               !(sets_aside_by<Entries> || ...);
+      }(product_rules{}),
+      "a domain with both must join again after normalize_signs");
+
+  // Whether a rule keeps f out of the factors.
+  static bool sets_aside(expr_holder_t const &f) {
+    return
+        []<typename... Entries>(expr_holder_t const &e, rule_list<Entries...>) {
+          return (sets_aside<Entries>(e) || ...);
+        }(f, product_rules{});
+  }
+
+  template <typename Entry> static bool sets_aside(expr_holder_t const &f) {
+    if constexpr (sets_aside_by<Entry>)
+      return rule_of<Entry, Traits>::set_aside(f).has_value();
+    else
+      return false;
+  }
+
+  // Keeps the factor a rule sets aside for e out of the product; false if no
+  // rule does.
+  bool set_aside(expr_holder_t const &e) {
+    return [&]<typename... Entries>(rule_list<Entries...>) {
+      return (set_aside<Entries>(e) || ...);
+    }(product_rules{});
+  }
+
+  template <typename Entry> bool set_aside(expr_holder_t const &e) {
+    if constexpr (sets_aside_by<Entry>) {
+      auto factor = rule_of<Entry, Traits>::set_aside(e);
+      if (!factor)
+        return false;
+      m_set_aside.push_back(std::move(*factor));
+      return true;
+    } else {
+      return false;
+    }
+  }
+
+  // The factors set aside go back to the product, joined by their rule with
+  // those the factors hold; a rule may give the whole product as one factor,
+  // which is returned.
+  std::optional<expr_holder_t> join_set_aside() {
+    return [&]<typename... Entries>(rule_list<Entries...>) {
+      std::optional<expr_holder_t> whole;
+      [[maybe_unused]] bool const done =
+          ((whole = join_set_aside<Entries>()).has_value() || ...);
+      return whole;
+    }(product_rules{});
+  }
+
+  template <typename Entry> std::optional<expr_holder_t> join_set_aside() {
+    if constexpr (sets_aside_by<Entry>) {
+      using rule = rule_of<Entry, Traits>;
+      static_assert(
+          []<typename... Entries>(rule_list<Entries...>) {
+            return (int{sets_aside_by<Entries>} + ...) == 1;
+          }(product_rules{}),
+          "m_set_aside holds the factors of one rule");
+      // A factor kept in normal form next to others has nothing to join.
+      if (m_set_aside.empty() && m_factors.size() != 1)
+        return std::nullopt;
+      auto kept = std::exchange(m_set_aside, {});
+      for (auto &stored : rule::held(std::as_const(m_factors))) {
+        m_factors.erase(stored);
+        kept.push_back(std::move(stored));
+      }
+      // Each factor joins the one before it. What a pair gives is joined on
+      // if the rule takes it, else absorbed: a number.
+      expr_holder_t joined;
+      for (auto &f : kept) {
+        if (joined.is_valid())
+          f = *apply_rule<rule, Traits>(joined, f);
+        joined = rule::classify(f) ? std::move(f) : expr_holder_t{};
+        if (!joined.is_valid())
+          absorb(f);
+      }
+      if (!joined.is_valid())
+        return std::nullopt;
+      if (m_factors.empty())
+        if (auto whole = rule::whole(
+                m_refused ? m_numbers : std::vector{m_number}, joined))
+          return whole;
+      for (auto &part : rule::parts(std::move(joined))) {
+        if (rule::classify(part))
+          m_factors.emplace(part, part);
+        else
+          absorb(part);
+      }
+    }
+    return std::nullopt;
+  }
 
   // A product built here already holds its factors in normal form: the first
   // one is copied whole.
@@ -727,6 +838,7 @@ private:
   bool m_refused = false;
   bool m_settling = false;
   factor_map m_factors;
+  std::vector<expr_holder_t> m_set_aside;
 };
 
 template <typename Traits>

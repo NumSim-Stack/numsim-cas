@@ -388,11 +388,19 @@ static holder_t product_normal_form(holder_t result) {
   return detail::signed_product<t2s_traits>(c, terms.symbol_map());
 }
 
-holder_t multiply(holder_t lhs, holder_t rhs) {
+// Temporary: while set, the products of the domain take the pairwise path.
+bool &pairwise_products() {
+  static thread_local bool on = false;
+  return on;
+}
+
+holder_t multiply(holder_t lhs, holder_t const &rhs) {
+  if (!pairwise_products())
+    return detail::multiply<t2s_traits>(std::move(lhs), rhs);
   if (auto r = negated_operand::apply(lhs, rhs))
     return std::move(*r);
   auto &_lhs{lhs.template get<tensor_to_scalar_visitable_t>()};
-  mul_base visitor(std::move(lhs), std::move(rhs));
+  mul_base visitor(std::move(lhs), holder_t{rhs});
   return product_normal_form(_lhs.accept(visitor));
 }
 

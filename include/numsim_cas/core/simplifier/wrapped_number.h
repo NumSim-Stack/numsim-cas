@@ -14,41 +14,6 @@
 
 namespace numsim::cas::detail {
 
-// The number a wrapped scalar gives a product: w(c*s) gives c and w(-s) gives
-// -1, keeping w(s), split as the scalar sign and abs rules split.
-template <typename Inner> struct product_number {
-  using holder = typename Inner::expr_holder_t;
-
-  static std::optional<scalar_number> join(scalar_number const &a,
-                                           scalar_number const &b) {
-    return joined_product(a, b);
-  }
-
-  // Whether s has such a number; builds nothing.
-  static bool holds(holder const &s) {
-    if (is_same<typename Inner::negative_type>(s))
-      return true;
-    auto const *mul = as<typename Inner::mul_type>(s);
-    if (!mul || !mul->coeff().is_valid())
-      return false;
-    auto const c = Inner::try_numeric(mul->coeff());
-    return c && *c != scalar_number{1} && *c != scalar_number{-1};
-  }
-
-  static std::pair<scalar_number, holder> split(holder s) {
-    scalar_number c{1};
-    if (auto const *n = as<typename Inner::negative_type>(s)) {
-      c = -c;
-      s = holder{n->expr()};
-    }
-    if (auto const p = split_coefficient<Inner>(s)) {
-      c = c * p->first;
-      s = p->second;
-    }
-    return {c, std::move(s)};
-  }
-};
-
 // A wrapped scalar w(s) of an n-ary node of the outer domain that holds a
 // number for the node, as Number (product_number) says: the
 // number joins the coefficient of the node and the rest stays wrapped.
