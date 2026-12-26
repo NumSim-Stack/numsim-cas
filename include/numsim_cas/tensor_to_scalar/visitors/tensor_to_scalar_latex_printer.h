@@ -118,76 +118,7 @@ public:
     this->m_out << "\\right)";
   }
 
-  void operator()(tensor_to_scalar_mul const &visitable) override {
-    using traits = domain_traits<tensor_to_scalar_expression>;
-    const auto parent_precedence{m_parent_precedence};
-
-    auto [num, denom] = partition_mul_fractions<traits>(
-        this->ordered_factors(visitable.symbol_map() | std::views::values));
-
-    if (!denom.empty()) {
-      // \frac{num}{denom}
-
-      m_out << "\\frac{";
-
-      bool first = true;
-      if (visitable.coeff().is_valid()) {
-        apply(visitable.coeff(), Precedence::None);
-        first = false;
-      }
-      for (auto &child : num) {
-        if (!first)
-          m_out << " \\cdot ";
-        apply(child, Precedence::None);
-        first = false;
-      }
-      if (first) {
-        m_out << "1";
-      }
-
-      m_out << "}{";
-
-      bool dfirst = true;
-      for (auto &entry : denom) {
-        if (!dfirst)
-          m_out << " \\cdot ";
-        if (prints_as_root(entry.pos_exponent)) {
-          m_out << "\\sqrt{";
-          apply(entry.base, Precedence::None);
-          m_out << "}";
-        } else if (entry.pos_exponent != scalar_number{1}) {
-          m_out << "{";
-          apply(entry.base, Precedence::Unary);
-          m_out << "}^{";
-          m_out << entry.pos_exponent;
-          m_out << "}";
-        } else {
-          apply(entry.base, Precedence::Unary);
-        }
-        dfirst = false;
-      }
-
-      m_out << "}";
-    } else {
-      // no denominator: a \cdot b
-      constexpr auto precedence{Precedence::Multiplication};
-      begin(precedence, parent_precedence);
-
-      bool first = true;
-      if (visitable.coeff().is_valid()) {
-        apply(visitable.coeff(), precedence);
-        first = false;
-      }
-      for (auto &child : num) {
-        if (!first)
-          m_out << " \\cdot ";
-        apply(child, precedence);
-        first = false;
-      }
-
-      end(precedence, parent_precedence);
-    }
-  }
+  void operator()(tensor_to_scalar_mul const &visitable) override;
 
   void operator()(tensor_to_scalar_log const &visitable) override {
     print_unary("\\ln", visitable);

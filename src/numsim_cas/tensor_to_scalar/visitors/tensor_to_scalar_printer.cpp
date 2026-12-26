@@ -53,17 +53,10 @@ void tensor_to_scalar_printer<Stream>::operator()(
       print_factor(child);
       continue;
     }
-    auto const &scalar =
-        child.template get<tensor_to_scalar_scalar_wrapper>().expr();
-    std::vector<inner::expr_holder_t> factors{scalar};
-    if (is_same<scalar_mul>(scalar)) {
-      auto const &product = scalar.template get<scalar_mul>();
-      if (product.coeff().is_valid())
-        print_factor(product.coeff());
-      factors =
-          this->ordered_factors(product.symbol_map() | std::views::values);
-    }
-    auto [scalar_num, reciprocals] = partition_mul_fractions<inner>(factors);
+    auto [scalar_num, reciprocals] =
+        wrapped_fractions<traits>(child, [this](auto &&factors) {
+          return this->ordered_factors(factors);
+        });
     std::ranges::for_each(scalar_num, print_factor);
     std::ranges::move(reciprocals, std::back_inserter(scalar_denom));
   }

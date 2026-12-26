@@ -37,7 +37,9 @@ auto make_function(Expr &&expr);
 
 namespace tensor_to_scalar_detail::simplifier {
 // pow(lhs, rhs) of two numbers or wrapped scalars as one wrapped scalar, the
-// scalar power of their scalars; nothing for any other operand.
+// scalar power of their scalars; nothing for any other operand. Declared
+// here, not with the operators: pow below must see it, and the operators
+// header includes this one.
 [[nodiscard]] std::optional<expression_holder<tensor_to_scalar_expression>>
 wrapped_power(expression_holder<tensor_to_scalar_expression> const &lhs,
               expression_holder<tensor_to_scalar_expression> const &rhs);
