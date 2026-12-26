@@ -189,6 +189,12 @@ The powers of a number and of a wrapped scalar stay apart
 where they have none), and a number that does not fold is a factor of the
 product, never of its wrapped scalar.
 
+A power of a product is built as in the scalar domain (`pow_of_product`): for
+an integer exponent, or a finite one over factors known positive, it is the
+product of the factor powers (`pow(tr(A)*det(A),2) = pow(tr(A),2)*pow(det(A),2)`,
+`x/(tr(A)/2) = 2*x/tr(A)`). It is kept whole where a number would leave the
+range of a double (`pow(1e-200*tr(A),2)`).
+
 A power of numbers and wrapped scalars is one wrapped scalar as well
 (`pow(w(x), w(y)) = w(pow(x,y))`), so a scalar divisor is a factor of the
 wrapped scalar and a numeric one joins the coefficient (`tr(A)/x =

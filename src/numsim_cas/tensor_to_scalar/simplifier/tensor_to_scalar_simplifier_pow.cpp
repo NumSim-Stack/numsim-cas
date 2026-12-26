@@ -17,14 +17,6 @@ namespace simplifier {
 NUMSIM_CAS_TENSOR_TO_SCALAR_NODE_LIST(NUMSIM_LOOP_OVER, NUMSIM_LOOP_OVER)
 #undef NUMSIM_LOOP_OVER
 
-// --- mul_pow_visitor virtual function bodies ---
-#define NUMSIM_LOOP_OVER(T)                                                    \
-  mul_pow_visitor::expr_holder_t mul_pow_visitor::operator()(T const &n) {     \
-    return this->dispatch(n);                                                  \
-  }
-NUMSIM_CAS_TENSOR_TO_SCALAR_NODE_LIST(NUMSIM_LOOP_OVER, NUMSIM_LOOP_OVER)
-#undef NUMSIM_LOOP_OVER
-
 // --- pow_base ---
 pow_base::pow_base(expr_holder_t lhs, expr_holder_t rhs)
     : m_lhs(std::move(lhs)), m_rhs(std::move(rhs)) {}
@@ -52,19 +44,9 @@ pow_base::expr_holder_t pow_base::dispatch(tensor_to_scalar_sqrt const &) {
   return _rhs.accept(visitor);
 }
 
-// Temporary: while set, a power of a product takes the pairwise path.
-bool &pairwise_product_powers() {
-  static thread_local bool on = false;
-  return on;
-}
-
 pow_base::expr_holder_t pow_base::dispatch(tensor_to_scalar_mul const &) {
-  if (!pairwise_product_powers())
-    return detail::pow_of_product<domain_traits<tensor_to_scalar_expression>>(
-        std::move(m_lhs), std::move(m_rhs));
-  auto &_rhs{m_rhs.template get<tensor_to_scalar_visitable_t>()};
-  mul_pow_visitor visitor(std::move(m_lhs), std::move(m_rhs));
-  return _rhs.accept(visitor);
+  return detail::pow_of_product<domain_traits<tensor_to_scalar_expression>>(
+      std::move(m_lhs), std::move(m_rhs));
 }
 
 } // namespace simplifier
