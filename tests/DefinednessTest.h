@@ -567,6 +567,43 @@ TEST(Definedness, TensorPowersNeedAnInvertibleBase) {
   EXPECT_EQ(A * pow(A, 2), pow(A, 3));
 }
 
+// A projection that annihilates its operand's space, and det of a provably
+// singular tensor, drop the operand: they fold only an operand that is defined.
+TEST(Definedness, AnnihilatingFoldsNeedADefinedOperand) {
+  using tt = domain_traits<tensor_expression>;
+  auto const A = make_expression<tensor>("A", 3, 2);
+  auto const S = make_expression<tensor>("S", 3, 2);
+  assume_symmetric(S);
+  static_assert(std::same_as<tensor_rules::drops_operand::facts,
+                             detail::needs<detail::fact_defined>>);
+  EXPECT_TRUE(tt::defined(exp(S)));
+  EXPECT_FALSE(tt::defined(log(S)));
+  EXPECT_FALSE(tt::defined(sqrt(S)));
+
+  EXPECT_TRUE(is_same<tensor_zero>(skew(S)));
+  EXPECT_TRUE(is_same<tensor_zero>(skew(exp(S))));
+  EXPECT_TRUE(is_same<tensor_zero>(vol(dev(A))));
+  EXPECT_FALSE(is_same<tensor_zero>(skew(log(S))));
+  EXPECT_FALSE(is_same<tensor_zero>(skew(sqrt(S))));
+  EXPECT_FALSE(is_same<tensor_zero>(vol(dev(log(S)))));
+  EXPECT_FALSE(is_same<tensor_zero>(dev(vol(sqrt(S)))));
+  EXPECT_TRUE(is_same<tensor_to_scalar_zero>(det(skew(A))));
+  EXPECT_FALSE(is_same<tensor_to_scalar_zero>(det(skew(log(S)))));
+
+  // At S = diag(-1, 2, 3) log(S) has no value, and neither has the kept form.
+  auto const data = std::make_shared<tensor_data<double, 3, 2>>();
+  for (std::size_t i = 0; i < 9; ++i)
+    data->raw_data()[i] = 0.0;
+  data->raw_data()[0] = -1.0;
+  data->raw_data()[4] = 2.0;
+  data->raw_data()[8] = 3.0;
+  tensor_evaluator<double> ev;
+  ev.set(S, data);
+  auto const value = ev.apply(skew(log(S)));
+  for (std::size_t i = 0; i < 9; ++i)
+    EXPECT_TRUE(std::isnan(value->raw_data()[i])) << "entry " << i;
+}
+
 // Every domain asks one walk; a node it does not follow is not defined.
 TEST(Definedness, EveryDomainAnswersWhetherAnExpressionIsDefined) {
   using st = domain_traits<scalar_expression>;

@@ -10,6 +10,14 @@
 
 namespace numsim::cas {
 
+namespace detail {
+// exp(A) has a value wherever A has one; log(A) and sqrt(A) need the
+// eigenvalues of A in their domains.
+struct defined_isotropic_exp : defined_where<tensor_isotropic_function> {
+  static bool admits(auto const &f) { return f.kind() == isotropic_kind::exp; }
+};
+} // namespace detail
+
 template <> struct domain_traits<tensor_expression> {
   using expression_type = tensor_expression;
   using expr_holder_t = expression_holder<tensor_expression>;
@@ -44,7 +52,7 @@ template <> struct domain_traits<tensor_expression> {
   // Whether an expression has a value at every point of its symbols.
   static bool defined(expr_holder_t const &e);
   // Besides sums and powers: the nodes defined_everywhere follows. Spectral,
-  // isotropic, spectral-guard and piecewise nodes are not.
+  // spectral-guard and piecewise nodes and log(A), sqrt(A) are not.
   using defined_nodes =
       type_list<detail::defined_leaf<tensor>, detail::defined_leaf<tensor_zero>,
                 detail::defined_leaf<tensor_projector>,
@@ -58,6 +66,7 @@ template <> struct domain_traits<tensor_expression> {
                 detail::defined_where<simple_outer_product>,
                 detail::defined_where<tensor_scalar_mul>,
                 detail::defined_where<tensor_to_scalar_with_tensor_mul>,
+                detail::defined_isotropic_exp,
                 detail::defined_where<tensor_inv,
                                       detail::needs<detail::fact_invertible>>>;
 };

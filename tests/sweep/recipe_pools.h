@@ -95,6 +95,9 @@ template <> struct sweep_domain<tensor_expression> {
                          {"mul", tensor, {tensor, t2s}, 1, true}});
     for (auto const *f : {"neg", "trans", "sym", "skew", "dev", "vol", "inv"})
       p.operations.push_back({f, tensor, {tensor}});
+    // The isotropic functions, whose derivatives are spectral guards.
+    for (auto const *f : {"log", "sqrt", "exp"})
+      p.operations.push_back({f, tensor, {tensor}});
     return p;
   }
 };

@@ -103,8 +103,13 @@ bool listed_node_defined(Holder const &e) {
   using node = typename Entry::node;
   if (!is_same<node>(e))
     return false;
+  auto const &n = e.template get<node>();
+  // An entry may take only some nodes of its type, by their fields.
+  if constexpr (requires { Entry::admits(n); })
+    if (!Entry::admits(n))
+      return false;
   if constexpr (requires { typename Entry::facts; })
-    return operands_defined<typename Entry::facts>(e.template get<node>());
+    return operands_defined<typename Entry::facts>(n);
   else
     return true;
 }

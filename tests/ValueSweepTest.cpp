@@ -104,7 +104,7 @@ widening_classes const &widening() {
 
 struct widening_counts {
   long zero_to_a_symbolic_power, infinite_intermediate, dropped_operand,
-      inverse_pair_or_sign;
+      inverse_pair_or_sign, inverse_of_an_infinite_multiple = 0;
 };
 
 // One known gap per class of widening; the first that matches takes the
@@ -121,7 +121,8 @@ void allow_widening(budget_table &t, std::string const &domain,
   allow("#684, pow(0, symbol)", w.zero_to_a_symbolic_power(),
         n.zero_to_a_symbolic_power);
   allow("#684", w.infinite_intermediate(), n.infinite_intermediate);
-  allow("#684, inv(inf * A)", w.inverse_of_an_infinite_multiple(), 0);
+  allow("#684, inv(inf * A)", w.inverse_of_an_infinite_multiple(),
+        n.inverse_of_an_infinite_multiple);
   allow("#629", w.dropped_operand(), n.dropped_operand);
   allow("#607", w.inverse_pair_or_sign(), n.inverse_pair_or_sign);
   // Seen on further seeds only.
@@ -152,6 +153,12 @@ bool zero_is_not_read_back(failure const &f) {
   return has(f.detail, "did not resolve to tensor_to_scalar") ||
          (f.detail.starts_with("0{") &&
           has(f.detail, "unexpected trailing input"));
+}
+
+// A zero tensor inside a print, as an operand of a function or a product,
+// is not read: log(0{2}), sqrt(-2)*0{2}.
+bool zero_tensor_inside_a_print(failure const &f) {
+  return has(f.detail, "0{") && has(f.detail, "parse error");
 }
 
 // The two prints a failure compares: the built expression and what was read
@@ -473,8 +480,8 @@ struct grouping_budgets {
 
 // Budgets of the round trip, by print or by ==.
 struct round_trip_budgets {
-  long no_tensor_parse = 0, zero = 0, nested_power = 0, zero_base = 0,
-       negated_sum = 0, kept_zero = 0, same_print = 0, rest = 0;
+  long no_tensor_parse = 0, zero = 0, zero_inside = 0, nested_power = 0,
+       zero_base = 0, negated_sum = 0, kept_zero = 0, same_print = 0, rest = 0;
 };
 
 struct form_budgets {
@@ -522,16 +529,21 @@ std::array<form_budgets, 3> form_table() {
            {.domain = sorts::tensor,
             .grouping = {.scaled_power = 0,
                          .rounding = 0,
-                         .kind = 1,
+                         .kind = 0,
                          .negated_sum = 0,
                          .kept_zero = 0,
                          .sum_and_copy = 0,
                          .one_base = 0},
-            .print = {.no_tensor_parse = 1620, .zero = 415, .zero_base = 0},
-            .equal = {.no_tensor_parse = 1620,
-                      .zero = 415,
+            .print = {.no_tensor_parse = 1407,
+                      .zero = 312,
+                      .zero_inside = 74,
+                      .zero_base = 0},
+            .equal = {.no_tensor_parse = 1407,
+                      .zero = 312,
+                      .zero_inside = 74,
                       .zero_base = 0,
-                      .same_print = 3}}}};
+                      .same_print = 2,
+                      .rest = 1}}}};
 }
 
 void add_grouping_gaps(budget_table &t, std::string const &domain,
@@ -565,6 +577,8 @@ void add_round_trip_gaps(budget_table &t, std::string const &domain,
   };
   allow("#649", parser_reads_no_tensor_product, n.no_tensor_parse);
   allow("#662", zero_is_not_read_back, n.zero);
+  allow("#775, a zero tensor inside a print", zero_tensor_inside_a_print,
+        n.zero_inside);
   allow("#647", nested_power, n.nested_power);
   allow("#661", zero_base_or_divisor, n.zero_base);
   allow("#701", negated_sum, n.negated_sum);
@@ -591,7 +605,7 @@ budget_table const &budgets() {
     budget_table t;
     allow_widening(t, sorts::scalar, {43, 347, 583, 0});
     allow_widening(t, sorts::t2s, {1, 16, 11, 0});
-    allow_widening(t, sorts::tensor, {1, 1, 17, 0});
+    allow_widening(t, sorts::tensor, {1, 2, 32, 0, 2});
     add_form_gaps(t);
     return t;
   }();

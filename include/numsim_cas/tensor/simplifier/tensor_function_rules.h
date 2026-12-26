@@ -58,6 +58,16 @@ struct cancel_negative_power {
   }
 };
 
+// A projection that annihilates its operand's space (skew of a symmetric
+// tensor, vol of a deviatoric one) and det of a provably singular tensor
+// give a constant and drop the operand.
+using drops_operand = detail::drop_operand_rule<traits>;
+
+// Whether a fold that drops e keeps the domain.
+inline bool may_drop(holder const &e) {
+  return detail::rule_permits<drops_operand, traits>(e);
+}
+
 } // namespace numsim::cas::tensor_rules
 
 #endif // TENSOR_FUNCTION_RULES_H
