@@ -62,6 +62,21 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
   // and a wrapped negative w(-s) gives w(s).
   static std::optional<expr_holder_t> negated_core(expr_holder_t const &e);
 
+  // s * t of two wrapped scalars, for the product of the domain. Out of
+  // line: the scalar operators are not visible in the core headers.
+  static expression_holder<scalar_expression>
+  inner_product(expression_holder<scalar_expression> const &s,
+                expression_holder<scalar_expression> const &t);
+
+  // A product whose number came out zero keeps its factors: 0.0*x*tr(A) is
+  // not a number where x is not finite.
+  static constexpr bool keeps_zero_product = true;
+
+  // The powers of a number or of a wrapped scalar do not merge in a product:
+  // pow(-2,tr(A))*pow(-2,det(A)) is not pow(-2,tr(A)+det(A)), which has a
+  // value where the two factors have none.
+  static constexpr bool keeps_constant_powers_apart = true;
+
   static std::optional<scalar_number> try_numeric(expr_holder_t const &expr) {
     if (!expr.is_valid())
       return std::nullopt;

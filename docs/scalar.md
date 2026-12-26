@@ -160,7 +160,7 @@ Uses CRTP template `pow_default<Derived>`:
 | LHS Type | Visitor | Key Simplification |
 |----------|---------|-------------------|
 | `scalar_pow` | `pow_pow` | `pow(pow(x,a),b) = pow(x,a*b)` |
-| `scalar_mul` | `mul_pow` | `pow(a*b, n)` distribution |
+| `scalar_mul` | `pow_of_product` (core) | `pow(a*b, n)` distribution |
 | (other) | `pow_default<void>` | Default: `1^x=1`, `x^0=1`, `x^1=x` |
 
 ## Domain Traits
