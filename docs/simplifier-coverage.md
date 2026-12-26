@@ -110,8 +110,7 @@ Additional domain-specific simplifiers (not in the dispatcher hierarchy):
 
 | Family | Wrapper classes | Notes |
 |---|---|---|
-| Add | `add_default_visitor`, `n_ary_add`, `negative_add`, `constant_add`, `one_add`, `n_ary_mul_add` | All inherit generic `*_dispatch<tensor_to_scalar_traits>`. **Domain-specific**: `n_ary_add::dispatch(tensor_to_scalar_scalar_wrapper)` unwraps the wrapper, runs the scalar-domain op, rewraps. Same pattern in `constant_add`. |
-| Sub | `sub_default_visitor`, `negative_sub`, `n_ary_sub`, `constant_sub`, `one_sub`, `n_ary_mul_sub` | Same as add. The unwrap/rewrap dispatch lives in both `n_ary_sub` and `constant_sub`. |
+| Add, Sub | none | Sums are built by `sum_form` ([`sum_form.h`](../include/numsim_cas/core/simplifier/sum_form.h)). **Domain-specific**: the rule `wrapped_scalar_sum` of `function_rules<fn_sum>` joins the wrapped scalars of a sum in the scalar domain and rewraps them. |
 | Mul | `mul_default<Derived>`, `constant_mul` | `constant_mul` adds wrapper-aware dispatches. |
 | Pow | `pow_default_visitor`, `pow_pow_visitor`, `mul_pow_visitor` | Virtual overrides in `.cpp` for `pow()` ADL resolution. |
 
@@ -141,8 +140,8 @@ a tracking issue.
    **Deliberate** — tensor and t2s domains have no trig functions, so the rule
    has no analog.
 
-4. **T2s `unwrap/rewrap` pattern is t2s-only.** `n_ary_add::dispatch(tensor_to_scalar_scalar_wrapper)`
-   unwraps a scalar-result wrapper, runs the scalar-domain op, and rewraps.
+4. **T2s `unwrap/rewrap` pattern is t2s-only.** The sum rule `wrapped_scalar_sum`
+   unwraps the scalar-result wrappers, runs the scalar-domain op, and rewraps.
    **Deliberate** — scalar/tensor domains don't have an analogous cross-domain
    wrapper to unwrap.
 

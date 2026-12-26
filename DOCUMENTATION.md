@@ -736,10 +736,9 @@ operator+(a, b)
 
 ### 7.2 Dispatcher Hierarchy (Addition Example)
 
-Scalar sums have no dispatcher; they are built by `sum_form`
-(`core/simplifier/sum_form.h`). The tensor-to-scalar and tensor domains
-dispatch on the operand types; the pattern, with the names of the scalar
-nodes:
+Scalar and tensor-to-scalar sums have no dispatcher; they are built by
+`sum_form` (`core/simplifier/sum_form.h`). The tensor domain dispatches on
+the operand types; the pattern, with the names of the scalar nodes:
 
 ```
 add_base (main dispatcher)
@@ -793,9 +792,9 @@ class add_dispatch {
 Each domain provides thin wrapper classes:
 
 ```cpp
-// Tensor-to-scalar domain (tensor_to_scalar_simplifier_add.h):
-class add_default_visitor : public tensor_to_scalar_visitor_return_expr_t,
-                            public add_dispatch<domain_traits<tensor_to_scalar_expression>> {
+// Tensor-to-scalar domain (tensor_to_scalar_simplifier_pow.h):
+class pow_default_visitor : public tensor_to_scalar_visitor_return_expr_t,
+                            public pow_dispatch<domain_traits<tensor_to_scalar_expression>, void> {
     // Uses the node list macro to declare dispatch methods
 };
 ```

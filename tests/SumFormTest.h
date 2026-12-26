@@ -449,6 +449,64 @@ TEST(SumForm, LikeTermsJoinNextToATermThatStaysApart) {
          "5*sa_x*sqrt(2)+1.5e+308*sa_x*sqrt(2)", x);
 }
 
+// The wrapped scalars of a tensor-to-scalar sum are one term, wherever they
+// stand in the operands; its number is a number of the sum, and without
+// another term the sum is one wrapped scalar.
+TEST(SumForm, WrappedScalarsOfATensorToScalarSumAreOneTerm) {
+  using traits = domain_traits<tensor_to_scalar_expression>;
+  auto [x, y] = make_scalar_variable("sw_x", "sw_y");
+  auto const A = make_expression<tensor>("sw_A", 3, 2);
+  auto const tr = trace(A);
+  auto const d = det(A);
+  auto const w = [](expression_holder<scalar_expression> const &s) {
+    return traits::from_scalar(s);
+  };
+  auto const expected = (tr + d) + w(x + y) + 3;
+  ASSERT_TRUE(is_same<tensor_to_scalar_add>(expected));
+  auto const &sum = expected.get<tensor_to_scalar_add>();
+  EXPECT_EQ(sum.size(), 3u);
+  EXPECT_EQ(sum.coeff(), traits::make_constant(3));
+  EXPECT_TRUE(sum.symbol_map().contains(w(x + y)));
+  EXPECT_EQ((tr + w(x)) + (d + w(y + 3)), expected);
+  EXPECT_EQ((d + w(y + 3)) + (tr + w(x)), expected);
+  EXPECT_EQ((tr + w(x + 1)) - (-d - w(y + 2)), expected);
+  EXPECT_EQ(w(x + 3) + ((tr + d) + w(y)), expected);
+  EXPECT_EQ(((tr + d) + w(2 * x + y) + 3) - w(x), expected);
+  // without another term the sum is one wrapped scalar
+  EXPECT_EQ((tr + w(x + y + 3)) - tr, w(x + y + 3));
+  EXPECT_EQ((tr + w(x)) + (w(y + 3) - tr), w(x + y + 3));
+  EXPECT_EQ((tr + w(x)) - (tr + w(x)), traits::zero());
+  EXPECT_EQ((tr + w(x) + 2) - w(x), tr + 2);
+}
+
+// A refused join of like terms that hold a number that is not finite keeps
+// them as terms of the one flat tensor-to-scalar sum, in every grouping.
+TEST(SumForm, RefusedJoinKeepsATensorToScalarSumFlat) {
+  using traits = domain_traits<tensor_to_scalar_expression>;
+  using holder = expression_holder<tensor_to_scalar_expression>;
+  auto const A = make_expression<tensor>("sr_A", 3, 2);
+  auto const tr = trace(A);
+  auto const d = det(A);
+  auto const U =
+      traits::make_constant(std::numeric_limits<double>::infinity()) * tr;
+  auto const flat = [](holder const &e) {
+    if (!is_same<tensor_to_scalar_add>(e))
+      return true;
+    auto const &terms = e.get<tensor_to_scalar_add>().symbol_map();
+    return std::ranges::none_of(terms, [](auto const &t) {
+      return is_same<tensor_to_scalar_add>(t.second);
+    });
+  };
+  std::vector<holder> const forms{(U + d) - U,  (d + U) - U,  (tr + d) + U,
+                                  U + (tr + d), (d + U) + tr, (3 * tr + d) + U,
+                                  d - (U - tr)};
+  for (auto const &e : forms)
+    EXPECT_TRUE(flat(e)) << to_string(e);
+  EXPECT_EQ(to_string((tr + d) + U), to_string((d + U) + tr));
+  EXPECT_EQ(to_string((tr + d) + U), to_string(U + (tr + d)));
+  EXPECT_EQ(to_string((tr + d) + U), to_string(d - (-U - tr)));
+}
+
 } // namespace numsim::cas
 
 #endif // SUMFORMTEST_H

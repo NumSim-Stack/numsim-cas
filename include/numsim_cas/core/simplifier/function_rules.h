@@ -535,11 +535,6 @@ template <typename Inner> struct sum_number {
   using holder = typename Inner::expr_holder_t;
   using add_type = typename Inner::add_type;
 
-  static std::optional<scalar_number> join(scalar_number const &a,
-                                           scalar_number const &b) {
-    return joined_sum(a, b);
-  }
-
   static bool holds(holder const &s) {
     auto const *add = as<add_type>(sum_of(s));
     return add && add->coeff().is_valid() &&

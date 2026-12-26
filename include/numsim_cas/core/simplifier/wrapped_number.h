@@ -50,7 +50,7 @@ template <typename Inner> struct product_number {
 };
 
 // A wrapped scalar w(s) of an n-ary node of the outer domain that holds a
-// number for the node, as Number (product_number, sum_number) says: the
+// number for the node, as Number (product_number) says: the
 // number joins the coefficient of the node and the rest stays wrapped.
 template <typename Traits, typename Inner, typename Number>
 class wrapped_number {
