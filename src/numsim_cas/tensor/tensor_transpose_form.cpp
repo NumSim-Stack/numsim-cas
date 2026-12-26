@@ -61,34 +61,86 @@ try_transpose_form(expression_holder<tensor_expression> const &expr) {
   return std::nullopt;
 }
 
+namespace {
+using holder = expression_holder<tensor_expression>;
+
+// Levels of operands transpose_key reads; below them it keeps the node type.
+constexpr int transpose_key_levels{4};
+
+hash_t transpose_key(holder const &e, int levels) {
+  // transpose_parity drops the signs, and pairs trans(X) with X
+  auto const *p = &e;
+  while (true) {
+    if (auto const *n = as<tensor_negative>(*p))
+      p = &n->expr();
+    else if (is_transpose_node(*p))
+      p = &p->get<permute_indices_wrapper>().expr();
+    else
+      break;
+  }
+  hash_t seed = p->get().id();
+  if (levels == 0)
+    return seed;
+  // one case per operand_transpose_parity rule: the operands it requires to
+  // be equal enter by hash, the ones it pairs by their own key
+  if (auto const *m = as<tensor_scalar_mul>(*p)) {
+    hash_combine(seed, m->expr_lhs().get().hash_value());
+    hash_combine(seed, transpose_key(m->expr_rhs(), levels - 1));
+  } else if (auto const *g = as<tensor_to_scalar_with_tensor_mul>(*p)) {
+    hash_combine(seed, g->expr_rhs().get().hash_value());
+    hash_combine(seed, transpose_key(g->expr_lhs(), levels - 1));
+  } else if (auto const *w = as<tensor_pow>(*p)) {
+    hash_combine(seed, w->expr_rhs().get().hash_value());
+    hash_combine(seed, transpose_key(w->expr_lhs(), levels - 1));
+  } else if (auto const *i = as<tensor_inv>(*p)) {
+    hash_combine(seed, transpose_key(i->expr(), levels - 1));
+  } else if (auto const *f = as<tensor_mul>(*p)) {
+    // trans() reverses the factors: a sum of their keys keeps no order
+    hash_t factors{0};
+    for (auto const &factor : f->data())
+      factors += transpose_key(factor, levels - 1);
+    hash_combine(seed, f->data().size());
+    hash_combine(seed, factors);
+  } else if (auto const *s = as<tensor_add>(*p)) {
+    hash_combine(seed, s->size());
+    hash_combine(seed, s->coeff().is_valid());
+  } else {
+    // any other node pairs only with itself
+    hash_combine(seed, p->get().hash_value());
+  }
+  return seed;
+}
+} // namespace
+
+hash_t transpose_key(holder const &e) {
+  return transpose_key(e, transpose_key_levels);
+}
+
 std::optional<bool> sum_transpose_parity(tensor_add const &a,
                                          tensor_add const &x) {
-  // each term of a is the transpose of one term of x, all with one sign. It
-  // builds trans(term) to look the partner up by key: one transpose and one
-  // lookup per term, stopping at the first miss, so the cost stays linear.
+  // each term of a is the transpose of one term of x, all with one sign. The
+  // terms of a are bucketed by transpose_key, so the cost stays linear.
   if (a.size() != x.size() || a.coeff().is_valid() != x.coeff().is_valid())
     return std::nullopt;
   std::optional<bool> parity;
-  auto const holds = [&](expression_holder<tensor_expression> const &u,
-                         auto const &in) {
-    for (bool const negated : {false, true}) {
-      if (parity && *parity != negated)
-        continue;
-      if (in(negated ? -u : u)) {
-        parity = negated;
-        return true;
-      }
-    }
-    return false;
-  };
-  if (x.coeff().is_valid() &&
-      !holds(trans(x.coeff()), [&](auto const &v) { return v == a.coeff(); }))
-    return std::nullopt;
-  for (auto const &term : x.symbol_map() | std::views::values)
-    if (!holds(trans(term), [&](auto const &v) {
-          return a.symbol_map().find(v) != a.symbol_map().end();
-        }))
+  if (x.coeff().is_valid()) {
+    parity = transpose_parity(a.coeff(), x.coeff());
+    if (!parity)
       return std::nullopt;
+  }
+  transpose_buckets terms;
+  terms.reserve(a.size());
+  for (auto const &term : a.symbol_map() | std::views::values)
+    terms.emplace(transpose_key(term), &term);
+  for (auto const &term : x.symbol_map() | std::views::values) {
+    auto const partner =
+        transpose_partner(terms, term, [&](holder const &, bool p) {
+          return !parity || *parity == p;
+        });
+    if (!partner)
+      return std::nullopt;
+    parity = partner->second;
+  }
   return parity.value_or(false);
 }
 

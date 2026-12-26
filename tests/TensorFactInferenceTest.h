@@ -665,9 +665,10 @@ TEST(TensorFactInference, ProjectorContractionNeedsARankTwoArgument) {
                       {P_vol(3), C},
                       {P_sym(3), T}}) {
     auto e = inner_product(P, sequence{3, 4}, X, sequence{1, 2});
-    ASSERT_TRUE(as_projector_contraction(e).has_value()) << to_string(e);
+    ASSERT_TRUE(as_projector_contraction(e).has_value())
+        << to_string(fact_holder{e});
     EXPECT_FALSE(detail::inferred_tensor_facts_of(e).space.has_value())
-        << to_string(e);
+        << to_string(fact_holder{e});
   }
 }
 
@@ -712,7 +713,7 @@ TEST(TensorFactInference, TransposeOfASharedOrthogonalLeavesItUnchanged) {
   EXPECT_EQ(flipped, W);
   EXPECT_TRUE(is_orthogonal(back) && is_orthogonal(flipped));
   for (auto e : {T, R, uses_T, uses_R})
-    EXPECT_TRUE(stores_no_facts(e)) << to_string(e);
+    EXPECT_TRUE(stores_no_facts(e)) << to_string(fact_holder{e});
   EXPECT_TRUE(is_orthogonal(T) && is_orthogonal(R));
   EXPECT_FALSE(is_orthogonal(uses_R));
   EXPECT_TRUE(is_orthogonal(trans(trans(T))));
@@ -817,6 +818,37 @@ TEST(TensorFactInference, FactsDoNotDependOnTheBuildPath) {
   EXPECT_TRUE(is_positive_definite((-n) * P));
   EXPECT_TRUE(is_symmetric(sym1));
   EXPECT_EQ(detail::current_assumption_epoch(), before);
+}
+
+// A sum pairs each term with its transpose, signed or scaled alike, into a
+// symmetric or skew part and joins it with the other terms' spaces.
+TEST(TensorFactInference, SumsPairTermsWithTheirTransposes) {
+  auto [A, B, S, W] =
+      make_tensor_variable(std::tuple{"A", 3, 2}, std::tuple{"B", 3, 2},
+                           std::tuple{"S", 3, 2}, std::tuple{"W", 3, 2});
+  S.assumption(Symmetric{});
+  W.assumption(Skew{});
+  auto [x] = make_scalar_variable("x");
+  auto const two = make_scalar_constant(2);
+  auto const X = A * B;
+  auto const g = trace(B);
+  for (auto const &e :
+       {A + trans(A), -A - trans(A), x * A + x * trans(A),
+        two * A + two * trans(A), X + trans(X), pow(A, 2) + pow(trans(A), 2),
+        inv(A) + inv(trans(A)), g * A + g * trans(A), A + trans(A) + S,
+        A + trans(A) - x * S, X + trans(X) + two * (B + trans(B))})
+    EXPECT_TRUE(is_symmetric(e)) << to_string(fact_holder{e});
+  for (auto const &e :
+       {A - trans(A), trans(A) - A, x * A - x * trans(A), X - trans(X),
+        pow(A, 3) - pow(trans(A), 3), inv(A) - inv(trans(A)),
+        g * A - g * trans(A), A - trans(A) + W, -(A - trans(A)) - x * W,
+        two * (A - trans(A)) + B - trans(B)})
+    EXPECT_TRUE(is_skew(e)) << to_string(fact_holder{e});
+  // a symmetric and a skew part, or a term without its transpose
+  for (auto const &e :
+       {A + trans(A) + W, A - trans(A) + S, A + trans(B), x * A + trans(A),
+        two * A + trans(A), A + trans(A) + B, X + trans(A) * trans(B), S + W})
+    EXPECT_FALSE(is_symmetric(e) || is_skew(e)) << to_string(fact_holder{e});
 }
 
 } // namespace

@@ -180,6 +180,35 @@ TEST_F(ExpressionDepth, TensorSumsBuiltWithOperatorsStopAtTheLimit) {
   EXPECT_TRUE(threw);
 }
 
+// A fact query only reads the tree: for a sum at the limit it builds no
+// transpose of a term, which would be one level too deep.
+TEST_F(ExpressionDepth, FactQueriesOnASumAtTheLimitDoNotThrow) {
+  std::size_t const limit = max_expression_depth();
+  auto const B = make_expression<tensor>("B", 3, 2);
+  auto S = make_expression<tensor>("S", 3, 2);
+  S.assumption(Symmetric{});
+  T t = B * A;
+  T before = t;
+  while (t.get().depth() + 2 < limit) {
+    before = t;
+    t = B * inv(t);
+  }
+  ASSERT_EQ(t.get().depth(), limit - 1);
+  auto const e = S + t;
+  ASSERT_EQ(e.get().depth(), limit);
+  EXPECT_FALSE(is_symmetric(e));
+  EXPECT_FALSE(is_skew(e));
+  // a term and its transpose next to the limit still pair
+  auto const d = before - trans(before);
+  EXPECT_TRUE(is_skew(d));
+  EXPECT_TRUE(is_symmetric(S + before + trans(before)));
+
+  set_max_expression_depth(4);
+  auto const C = make_expression<tensor>("C", 3, 2);
+  auto const small = S + C * inv(C * A);
+  EXPECT_FALSE(is_symmetric(small));
+}
+
 // Removing the deepest operand lowers the depth again.
 TEST_F(ExpressionDepth, RemovingTheDeepestOperandLowersTheDepth) {
   std::size_t const limit = max_expression_depth();
