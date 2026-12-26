@@ -431,6 +431,39 @@ TEST(Complexity, TransposePairsOfASumAreFoundByKey) {
   EXPECT_LT(ratio, quadrupled_linear_growth);
 }
 
+// Terms that differ only inside a nested sum, or deep below the top, have
+// keys of their own: each still finds its transpose among few candidates.
+TEST(Complexity, TransposePairsOfNestedSumsAreFoundByKey) {
+  using tensor_holder = expression_holder<tensor_expression>;
+  auto const ratio = comparison_growth(1000, [](std::vector<holder> const &v) {
+    auto const A = make_expression<tensor>("A", std::size_t{3}, std::size_t{2});
+    tensor_holder s = make_expression<tensor_zero>(std::size_t{3}, 2);
+    for (std::size_t i = 0; i < v.size(); ++i) {
+      auto const U = make_expression<tensor>("U" + std::to_string(i),
+                                             std::size_t{3}, std::size_t{2});
+      s = s + inv(A + U) + inv(trans(A) + trans(U));
+    }
+    return [s] { EXPECT_TRUE(is_symmetric(s)); };
+  });
+  EXPECT_LT(ratio, quadrupled_linear_growth);
+}
+
+TEST(Complexity, TransposePairsOfDeepTermsAreFoundByKey) {
+  using tensor_holder = expression_holder<tensor_expression>;
+  auto const ratio = comparison_growth(1000, [](std::vector<holder> const &v) {
+    auto const B = make_expression<tensor>("B", std::size_t{3}, std::size_t{2});
+    tensor_holder s = make_expression<tensor_zero>(std::size_t{3}, 2);
+    for (std::size_t i = 0; i < v.size(); ++i) {
+      auto const U = make_expression<tensor>("U" + std::to_string(i),
+                                             std::size_t{3}, std::size_t{2});
+      auto const x = B * inv(B * inv(B * U));
+      s = s + x + trans(x);
+    }
+    return [s] { EXPECT_TRUE(is_symmetric(s)); };
+  });
+  EXPECT_LT(ratio, quadrupled_linear_growth);
+}
+
 // A chain in which each step uses the step before twice: about 2^n paths
 // lead to the innermost operand, over a number of distinct nodes linear in n.
 // A walk that visits a shared node once per call costs twice as much for

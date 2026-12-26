@@ -68,10 +68,17 @@ transpose_parity(expression_holder<tensor_expression> const &a,
 std::optional<bool> sum_transpose_parity(tensor_add const &a,
                                          tensor_add const &x);
 
-/// A hash that a and x share whenever transpose_parity(a, x) is set, read off
-/// the structure a few levels deep without building anything: terms bucketed
-/// by it find their transpose partners without a search over all terms.
-hash_t transpose_key(expression_holder<tensor_expression> const &e);
+/// Hashes that a and x share whenever transpose_parity(a, x) is set, read off
+/// the whole structure without building anything: terms bucketed by them find
+/// their transpose partners without a search over all terms. One object per
+/// query computes each node once.
+class transpose_keys {
+public:
+  hash_t operator()(expression_holder<tensor_expression> const &e);
+
+private:
+  std::unordered_map<tensor_expression const *, hash_t> m_keys;
+};
 
 // transpose_parity of two rank-2 operands of one node type, read off their
 // operands.
@@ -182,7 +189,7 @@ transpose_parity(expression_holder<tensor_expression> const &a,
   return *p != sign;
 }
 
-/// Terms bucketed by transpose_key, for transpose_partner.
+/// Terms bucketed by transpose_keys, for transpose_partner.
 using transpose_buckets =
     std::unordered_multimap<hash_t,
                             expression_holder<tensor_expression> const *>;
@@ -192,11 +199,11 @@ using transpose_buckets =
 /// nothing and compares only the terms with the key of x.
 template <typename Allow>
 std::optional<std::pair<expression_holder<tensor_expression> const *, bool>>
-transpose_partner(transpose_buckets const &terms,
+transpose_partner(transpose_buckets const &terms, transpose_keys &keys,
                   expression_holder<tensor_expression> const &x,
                   Allow const &allowed) {
   std::array<expression_holder<tensor_expression> const *, 2> found{};
-  auto const [first, last] = terms.equal_range(transpose_key(x));
+  auto const [first, last] = terms.equal_range(keys(x));
   for (auto it = first; it != last; ++it) {
     auto const p = transpose_parity(*it->second, x);
     if (p && !found[*p] && allowed(*it->second, *p))
