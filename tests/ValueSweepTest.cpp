@@ -126,7 +126,7 @@ void allow_widening(budget_table &t, std::string const &domain,
   allow("#607", w.inverse_pair_or_sign(), n.inverse_pair_or_sign);
   // Seen on further seeds only.
   allow("#563", w.overflowing_power(), 0);
-  allow("#628", w.merged_powers(), 0);
+  allow("#813, powers of a negative base", w.merged_powers(), 0);
 }
 
 bool any(failure const &) { return true; }

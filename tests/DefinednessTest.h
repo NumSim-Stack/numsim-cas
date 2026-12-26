@@ -9,6 +9,7 @@
 #include "numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
 #include "gtest/gtest.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -99,12 +100,21 @@ double identity(double v) { return v; }
 TEST(Definedness, DeclaredFactsMatchTheNumbers) {
   using st = domain_traits<scalar_expression>;
   using t2st = domain_traits<tensor_to_scalar_expression>;
-  auto [x] = make_scalar_variable("x");
+  auto [x, y] = make_scalar_variable("x", "y");
   // The value of a scalar expression over x.
   auto const at = [x](definedness_holder const &e) {
     return [x, e](double v) {
       scalar_evaluator<double> ev;
       ev.set(x, v);
+      return ev.apply(e);
+    };
+  };
+  // The same with y = 1.
+  auto const at_y = [x, y](definedness_holder const &e) {
+    return [x, y, e](double v) {
+      scalar_evaluator<double> ev;
+      ev.set(x, v);
+      ev.set(y, 1.0);
       return ev.apply(e);
     };
   };
@@ -174,6 +184,10 @@ TEST(Definedness, DeclaredFactsMatchTheNumbers) {
            number_rule<detail::merge_negative_power<t2st>>(
                "t2s x/x", [](double v) { return v * reciprocal(v); }, one,
                at_trace(tr / tr)),
+           // x^y * x^-y at y = 1.
+           number_rule<detail::merge_signed_power<st>>(
+               "x^y*x^-y", [](double v) { return v * reciprocal(v); }, one,
+               at_y(pow(x, y) * pow(x, -y))),
            {"sign(exp(sqrt x))", false, root_defined, one_over_root, one,
             at(sign(exp(sqrt(x)))), true},
            {"sign(-exp(sqrt x))", false, root_defined,
@@ -320,6 +334,126 @@ TEST(Definedness, TensorToScalarProductsFollowTheSameRule) {
   EXPECT_EQ(pow(d, 2) * pow(d, -1), d);
   EXPECT_EQ(to_string(pow(pow(tr, -1), -1)), "pow(pow(tr(X),-1),-1)");
   EXPECT_EQ(pow(pow(d, -1), -1), d);
+}
+
+// The forms that every order and bracketing of three factors gives.
+template <typename Holder> std::size_t forms_of_three(std::array<Holder, 3> f) {
+  std::vector<Holder> forms;
+  std::array<std::size_t, 3> idx{0, 1, 2};
+  do {
+    auto const &a = f[idx[0]], &b = f[idx[1]], &c = f[idx[2]];
+    for (auto const &e : {Holder{(a * b) * c}, Holder{a * (b * c)}})
+      if (std::ranges::find(forms, e) == forms.end())
+        forms.push_back(e);
+  } while (std::ranges::next_permutation(idx).found);
+  return forms.size();
+}
+
+// A symbolic exponent that may be negative merges with other powers of its
+// base only where the base is nonzero: x^y * x^-y is undefined at x = 0 for
+// y != 0, where 1 is not.
+TEST(Definedness, SymbolicExponentsMergeOverANonzeroBase) {
+  auto [x, y, z, w, nz, p, q, r] =
+      make_scalar_variable("x", "y", "z", "w", "nz", "p", "q", "r");
+  nz.assumption(nonzero{});
+  p.assumption(positive{});
+  q.assumption(nonnegative{});
+  r.assumption(nonnegative{});
+  auto const two = make_scalar_constant(2);
+  auto const half = make_scalar_constant(scalar_number{1, 2});
+  EXPECT_EQ(to_string(pow(x, y) * pow(x, z)), "pow(x,y)*pow(x,z)");
+  EXPECT_EQ(to_string(pow(x, y) * pow(x, -y)), "pow(x,y)*pow(x,-y)");
+  EXPECT_EQ(to_string(pow(x, y) * pow(x, two)), "pow(x,y)*pow(x,2)");
+  EXPECT_EQ(to_string(x * pow(x, y)), "x*pow(x,y)");
+  auto const zero = make_scalar_constant(0);
+  EXPECT_EQ(to_string(pow(zero, y) * pow(zero, -y)), "pow(0,y)*pow(0,-y)");
+  // A nonzero base merges as before.
+  EXPECT_EQ(pow(nz, y) * pow(nz, z), pow(nz, y + z));
+  EXPECT_EQ(pow(nz, y) * pow(nz, -y), get_scalar_one());
+  EXPECT_EQ(pow(nz, y) * pow(nz, two), pow(nz, y + two));
+  EXPECT_EQ(pow(p, y) * pow(p, -y), get_scalar_one());
+  EXPECT_EQ(pow(p, y) * pow(p, z), pow(p, y + z));
+  EXPECT_EQ(pow(two, y) * pow(two, -y), get_scalar_one());
+  // Nonnegative exponents merge, and so do exponents of one sign.
+  EXPECT_EQ(pow(x, q) * pow(x, r), pow(x, q + r));
+  EXPECT_EQ(pow(x, q) * pow(x, two), pow(x, q + two));
+  EXPECT_EQ(pow(x, y) * pow(x, y), pow(x, 2 * y));
+  EXPECT_EQ(pow(x, 2 * y) * pow(x, y), pow(x, 3 * y));
+  EXPECT_EQ(pow(x, -y) * pow(x, -y), pow(x, -(2 * y)));
+  EXPECT_EQ(to_string(pow(x, y) * pow(x, q)), "pow(x,q)*pow(x,y)");
+  // A numeric exponent < 0 keeps the pole, so the rest merges.
+  EXPECT_EQ(pow(x, y) * pow(x, z) * pow(x, -1), pow(x, y + z) / x);
+
+  // Every order and bracketing of three factors gives one form.
+  for (auto const &base : {x, nz}) {
+    std::vector<definedness_holder> const pool{
+        pow(base, y),     pow(base, z),   pow(base, w),        pow(base, -y),
+        pow(base, 2 * y), pow(base, two), pow(base, y + half), pow(base, q)};
+    for (std::size_t a = 0; a < pool.size(); ++a)
+      for (std::size_t b = a + 1; b < pool.size(); ++b)
+        for (std::size_t c = b + 1; c < pool.size(); ++c) {
+          // Over a nonzero base y+1/2 and -y sum to a number, which joins
+          // the other numbers in one order only.
+          auto const holds = [&](std::size_t i) {
+            return a == i || b == i || c == i;
+          };
+          if (base == nz && holds(3) && holds(6))
+            continue;
+          EXPECT_EQ(
+              forms_of_three<definedness_holder>({pool[a], pool[b], pool[c]}),
+              1u)
+              << to_string(pool[a] * pool[b] * pool[c]);
+        }
+  }
+
+  // At x = 0 a kept product is undefined where its factors are; elsewhere
+  // it has their value.
+  std::vector<std::vector<definedness_holder>> const products{
+      {pow(x, y), pow(x, -y)},
+      {pow(x, y), pow(x, z)},
+      {pow(x, y), pow(x, two)},
+      {x, pow(x, y)},
+      {pow(x, y), pow(x, q)}};
+  for (auto const &factors : products) {
+    auto const built = factors[0] * factors[1];
+    for (double const v : definedness_grid)
+      for (double const yv : {-1.0, -0.5, 0.5, 2.0}) {
+        scalar_evaluator<double> ev;
+        ev.set(x, v);
+        ev.set(y, yv);
+        ev.set(z, -yv / 2);
+        ev.set(q, 1.5);
+        double const reference = ev.apply(factors[0]) * ev.apply(factors[1]);
+        double const got = ev.apply(built);
+        if (std::isfinite(reference)) {
+          EXPECT_NEAR(got, reference, 1e-12)
+              << to_string(built) << " at " << v << ", y = " << yv;
+        } else if (v == 0.0) {
+          EXPECT_FALSE(std::isfinite(got))
+              << to_string(built) << " at y = " << yv;
+        }
+      }
+  }
+}
+
+// Tensor-to-scalar products follow the same rule.
+TEST(Definedness, TensorToScalarSymbolicExponentsMergeOverANonzeroBase) {
+  auto [y, z] = make_scalar_variable("y", "z");
+  auto const X = make_expression<tensor>("X", 3, 2);
+  auto const C = make_expression<tensor>("C", 3, 2);
+  assume_positive_definite(C);
+  t2s_definedness_holder const tr = trace(X);
+  t2s_definedness_holder const d = det(C);
+  t2s_definedness_holder const ty = trace(make_expression<tensor>("Y", 3, 2));
+  EXPECT_EQ(to_string(pow(tr, y) * pow(tr, z)), "pow(tr(X),y)*pow(tr(X),z)");
+  EXPECT_EQ(to_string(pow(tr, y) * pow(tr, -y)), "pow(tr(X),y)*pow(tr(X),-y)");
+  EXPECT_EQ(to_string(pow(tr, ty) * pow(tr, -ty)),
+            "pow(tr(X),tr(Y))*pow(tr(X),-tr(Y))");
+  EXPECT_EQ(to_string(pow(d, y) * pow(d, -y)), "1");
+  EXPECT_EQ(pow(d, y) * pow(d, z), pow(d, y + z));
+  EXPECT_EQ(forms_of_three<t2s_definedness_holder>(
+                {pow(tr, y), pow(tr, z), pow(tr, -y)}),
+            1u);
 }
 
 // A merge that drops its base needs the base defined. exp(log(x)) is positive
