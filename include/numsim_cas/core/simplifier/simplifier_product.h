@@ -8,7 +8,6 @@
 #include <numsim_cas/core/simplifier/simplifier_pow.h>
 
 #include <algorithm>
-#include <cassert>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -474,13 +473,9 @@ public:
 
   // Zero, a number, a single factor or a product; the sign stays outside.
   [[nodiscard]] expr_holder_t rebuild() {
-    // What settling the numbers absorbs may be set aside again, so the join
-    // repeats until no factor is left aside.
-    do {
-      if (auto whole = join_set_aside())
-        return std::move(*whole);
-      settle_numbers();
-    } while (!m_set_aside.empty());
+    if (auto whole = join_set_aside())
+      return std::move(*whole);
+    settle_numbers();
     normalize_signs();
     if (!m_set_aside.empty())
       throw internal_error("product_form: a factor set aside was not joined");
@@ -599,7 +594,9 @@ private:
       for (auto &f : kept) {
         if (joined.is_valid()) {
           auto pair = apply_rule<rule, Traits>(joined, f);
-          assert(pair && "the rule joins any two factors it sets aside");
+          if (!pair)
+            throw internal_error(
+                "product_form: two factors set aside do not join");
           f = std::move(*pair);
         }
         joined = rule::classify(f) ? std::move(f) : expr_holder_t{};
@@ -841,21 +838,46 @@ private:
     return std::nullopt;
   }
 
+  // f as g^k for a factor g whose base keeps its powers apart and a count
+  // k >= 1: g itself, or pow(g,k) with an integer k >= 2. Nothing for any
+  // other factor.
+  static std::optional<std::pair<expr_holder_t, std::int64_t>>
+  apart_count(expr_holder_t const &f) {
+    if (auto const *p = as<pow_type>(f)) {
+      auto const k = integer_exponent<Traits>(p->expr_rhs());
+      if (k && *k >= 2 && !groups_powers(group::base_of(p->expr_lhs())))
+        return std::pair{p->expr_lhs(), *k};
+    }
+    if (!groups_powers(group::base_of(f)))
+      return std::pair{f, std::int64_t{1}};
+    return std::nullopt;
+  }
+
+  // Stores g^k joined with the count of g the factors hold, as g or as
+  // pow(g,n) kept as written: repeating a factor n times widens nothing,
+  // and no other power of its base meets it.
+  void merge_apart(expr_holder_t const &g, std::int64_t k) {
+    for (auto it = m_factors.begin(); it != m_factors.end(); ++it) {
+      auto const stored = apart_count(it->second);
+      if (!stored || !same_term(stored->first, g))
+        continue;
+      if (!add_checked(k, stored->second))
+        throw internal_error("product_form: the count of a factor overflows");
+      m_factors.erase(it);
+      break;
+    }
+    auto r = k == 1 ? g
+                    : make_expression<pow_type>(
+                          g, Traits::make_constant(scalar_number{k}));
+    m_factors.emplace(r, r);
+  }
+
   // f and the factors of its base merge as one power_group, so the result
   // depends only on these factors; a factor alone is kept as it is.
   void merge_same_base(expr_holder_t const &f) {
     auto const &base = group::base_of(f);
-    // A base whose powers stay apart: only an equal factor meets f, and the
-    // two are its square, kept as written.
-    if (!groups_powers(base)) {
-      auto r = f;
-      for (auto it = m_factors.find(r); it != m_factors.end();
-           it = m_factors.find(r)) {
-        m_factors.erase(it);
-        r = make_expression<pow_type>(r,
-                                      Traits::make_constant(scalar_number{2}));
-      }
-      m_factors.emplace(r, r);
+    if (auto const repeated = apart_count(f)) {
+      merge_apart(repeated->first, repeated->second);
       return;
     }
     group g;

@@ -186,8 +186,9 @@ number comes out zero keeps its factors (`0.0*x*tr(A)` is not a number where
 `x` is not finite); the scalar product drops factors that are all finite.
 The powers of a number and of a wrapped scalar stay apart
 (`pow(-2,tr(A))*pow(-2,det(A))` is two factors: their merge would have a value
-where they have none), and a number that does not fold is a factor of the
-product, never of its wrapped scalar.
+where they have none). A factor of such a base that is repeated `n` times is
+`pow(f,n)` in every grouping. A number that does not fold is a factor of the
+product, never of its wrapped scalar, and kept `k` times it is `pow(c,k)`.
 
 A power of a product is built as in the scalar domain (`pow_of_product`): for
 an integer exponent, or a finite one over factors known positive, it is the

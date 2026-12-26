@@ -226,6 +226,74 @@ TEST(TensorToScalarProductForm, KeptNumberIsAFactorInEveryGrouping) {
             w(c(1e300) * c(1e300) * x) * t);
 }
 
+// A number kept more than once is its power in the product, whether the
+// product or the scalar domain kept it.
+TEST(TensorToScalarProductForm, PowerOfAKeptNumberIsAFactorInEveryGrouping) {
+  using namespace product_form_test;
+  auto [x] = make_scalar_variable("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  double const inf = std::numeric_limits<double>::infinity();
+  auto const number = [](double v) { return traits::make_constant(v); };
+  auto const twice = (number(-inf) * w(x)) * (number(-inf) * t);
+  EXPECT_EQ(twice, w(c(-inf) * c(-inf) * x) * t);
+  EXPECT_EQ(twice, number(-inf) * (number(-inf) * (x * t)));
+  EXPECT_EQ(to_string(twice), to_string(w(c(-inf) * c(-inf) * x) * t));
+  ASSERT_TRUE(is_same<tensor_to_scalar_mul>(twice));
+  EXPECT_EQ(twice.get<tensor_to_scalar_mul>().size(), 3u);
+  EXPECT_EQ(wrapped_factors(twice), 1);
+  for (double const v : {inf, 1e300}) {
+    auto const thrice = number(v) * (number(v) * (number(v) * (x * t)));
+    EXPECT_EQ(thrice, w(c(v) * c(v) * c(v) * x) * t) << v;
+    EXPECT_EQ(thrice, ((number(v) * w(x)) * number(v)) * (number(v) * t)) << v;
+    EXPECT_EQ(thrice, (w(c(v) * c(v) * x) * t) * number(v)) << v;
+    EXPECT_EQ(thrice, (number(v) * t) * w(c(v) * c(v) * x)) << v;
+  }
+}
+
+// A factor whose base keeps its powers apart is counted: n of it are
+// pow(f,n) as written, however the product is grouped.
+TEST(TensorToScalarProductForm, RepeatedApartFactorsAreOnePower) {
+  using namespace product_form_test;
+  auto [x, y] = make_scalar_variable("x", "y");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  auto const d = det(A);
+  auto const p = pow(traits::make_constant(scalar_number{-2}), t);
+  auto const q = pow(w(x), norm(A));
+  for (auto const &f : {p, q}) {
+    auto const power = [&](int k) -> T {
+      return make_expression<tensor_to_scalar_pow>(
+          f, traits::make_constant(scalar_number{k}));
+    };
+    EXPECT_EQ(f * f, power(2));
+    EXPECT_EQ((f * f) * f, power(3));
+    EXPECT_EQ(f * (f * f), power(3));
+    EXPECT_EQ(((f * f) * f) * f, power(4));
+    EXPECT_EQ((f * f) * (f * f), power(4));
+    EXPECT_EQ(f * (f * (f * f)), power(4));
+    EXPECT_EQ(power(3) * f, power(4));
+    EXPECT_EQ(f * power(3), power(4));
+    EXPECT_EQ((((f * f) * f) * f) * f, power(5));
+    EXPECT_EQ((f * f) * ((f * f) * f), power(5));
+    EXPECT_EQ(power(2) * power(3), power(5));
+    EXPECT_EQ(f * power(4), power(5));
+    // next to other factors
+    auto const mixed = ((f * d) * f) * (t * f);
+    ASSERT_TRUE(is_same<tensor_to_scalar_mul>(mixed));
+    EXPECT_EQ(mixed.get<tensor_to_scalar_mul>().size(), 3u);
+    EXPECT_EQ(mixed, (d * t) * power(3));
+    EXPECT_EQ(mixed, (f * (f * (d * f))) * t);
+    EXPECT_EQ(to_string(mixed), to_string((d * t) * power(3)));
+  }
+  // tr = 3: ((-2)^3)^4
+  EXPECT_DOUBLE_EQ(value(((p * p) * p) * p, A, x, 1, y, 1, 1.0), 4096.0);
+  // a negative count does not meet the factor, as before
+  auto const reciprocal = p * pow(p, traits::make_constant(scalar_number{-1}));
+  ASSERT_TRUE(is_same<tensor_to_scalar_mul>(reciprocal));
+  EXPECT_EQ(reciprocal.get<tensor_to_scalar_mul>().size(), 2u);
+}
+
 // The powers of a number and of a wrapped scalar stay apart: merged, the
 // product would have a value where a factor has none.
 TEST(TensorToScalarProductForm, PowersOfANumberOrAWrappedScalarStayApart) {

@@ -783,8 +783,7 @@ struct wrapped_scalar_product {
       std::vector<holder> out;
       if (c != scalar_number{1})
         out.push_back(Traits::make_constant(c));
-      for (auto &number : kept_numbers(s))
-        out.push_back(Traits::from_scalar(std::move(number)));
+      take_kept_numbers(s, out);
       if (out.empty())
         return {std::move(t)};
       out.push_back(Traits::from_scalar(std::move(s)));
@@ -792,27 +791,44 @@ struct wrapped_scalar_product {
     }
 
   private:
-    // Takes the number factors of a scalar product s without coefficient
-    // out of it; s is left as the rest.
-    static std::vector<inner_holder> kept_numbers(inner_holder &s) {
+    // A number factor of a scalar product, or the power c^k it has for a
+    // number kept k >= 2 times, as the factor the outer product has for it.
+    static std::optional<holder> kept_number(inner_holder const &f) {
+      if (inner::try_numeric(f))
+        return Traits::from_scalar(f);
+      auto const *p = as<typename inner::pow_type>(f);
+      if (!p || !inner::try_numeric(p->expr_lhs()))
+        return std::nullopt;
+      auto const k = integer_exponent<inner>(p->expr_rhs());
+      if (!k || *k < 2)
+        return std::nullopt;
+      return make_expression<typename Traits::pow_type>(
+          Traits::from_scalar(p->expr_lhs()),
+          Traits::make_constant(scalar_number{*k}));
+    }
+
+    // Moves the kept numbers of a scalar product s without coefficient to
+    // out; s is left as the rest.
+    static void take_kept_numbers(inner_holder &s, std::vector<holder> &out) {
       using mul_type = typename inner::mul_type;
-      std::vector<inner_holder> numbers;
       auto const *mul = as<mul_type>(s);
       if (!mul || mul->coeff().is_valid())
-        return numbers;
+        return;
+      std::vector<inner_holder> taken;
       for (auto const &f : mul->symbol_map() | std::views::values)
-        if (inner::try_numeric(f))
-          numbers.push_back(f);
-      if (numbers.empty())
-        return numbers;
+        if (auto number = kept_number(f)) {
+          out.push_back(std::move(*number));
+          taken.push_back(f);
+        }
+      if (taken.empty())
+        return;
       auto rest = make_expression<mul_type>(*mul);
       auto &factors = rest.template get<mul_type>();
-      for (auto const &number : numbers)
-        factors.erase_term(number);
+      for (auto const &f : taken)
+        factors.erase_term(f);
       s = factors.size() == 0   ? inner::make_constant(scalar_number{1})
           : factors.size() == 1 ? factors.symbol_map().begin()->second
                                 : rest;
-      return numbers;
     }
   };
 };
