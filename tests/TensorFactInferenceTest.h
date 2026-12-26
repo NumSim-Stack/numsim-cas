@@ -689,10 +689,7 @@ void expect_report(fact_report const &r, std::size_t inferred_more,
 }
 
 TEST(TensorFactInference, AnnotatedFormsAreSoundAndDifferAsListed) {
-  expect_report(check_facts(annotated_corpus()), 12126,
-                {"W*Ps*pow(W,2)*Ps*W: written positive_semidefinite",
-                 "W*V*pow(W,2)*V*W: written positive_semidefinite",
-                 "W*trans(A)*pow(W,2)*A*W: written positive_semidefinite"});
+  expect_report(check_facts(annotated_corpus()), 12129, {});
 }
 
 TEST(TensorFactInference, SweepPoolsAreSoundAndDifferAsListed) {

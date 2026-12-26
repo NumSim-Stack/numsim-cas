@@ -62,6 +62,19 @@ bool semidefinite(holder const &e) {
   return definite(e) || holds(e, positive_semidefinite{});
 }
 
+// pow(W, k) of a skew W is negative semidefinite for k = 2 mod 4, as
+// W^2 = -trans(W)*W; so is -X for a semidefinite X.
+bool neg_semidefinite(holder const &e) {
+  if (auto const *n = detail::as<tensor_negative>(e))
+    return semidefinite(n->expr());
+  auto const *p = detail::as<tensor_pow>(e);
+  if (!p)
+    return false;
+  auto const &sp = space_of(p->expr_lhs());
+  auto const k = try_int_constant(p->expr_rhs());
+  return sp && std::holds_alternative<Skew>(sp->perm) && k && *k % 4 == 2;
+}
+
 bool perm_is_symmetric_or_skew(space_t const &sp) {
   return sp && (std::holds_alternative<Symmetric>(sp->perm) ||
                 std::holds_alternative<Skew>(sp->perm));
@@ -187,7 +200,7 @@ void product_facts(holder const &e, detail::inferred_tensor_facts &out) {
   }
   if (symmetric(mid)) {
     out.space = symmetric_space;
-    if (!*sign && semidefinite(mid))
+    if (*sign ? neg_semidefinite(mid) : semidefinite(mid))
       out.algebra.insert(positive_semidefinite{});
   } else if (auto const &sp = space_of(mid);
              sp && std::holds_alternative<Skew>(sp->perm)) {
@@ -313,6 +326,9 @@ inferred_tensor_facts derive(holder const &e) {
     out.space = branch_join(*b);
   } else if (auto const *b2 = detail::as<tensor_if_then_else_t2s>(e)) {
     out.space = branch_join(*b2);
+  } else if (auto const *sg = detail::as<tensor_spectral_guard>(e)) {
+    // the guarded value itself
+    out.space = space_of(sg->expr_lhs());
   } else if (auto const *t = detail::as<permute_indices_wrapper>(e)) {
     // the transpose of an orthogonal tensor is orthogonal
     if (t->indices() == sequence{2, 1} && orthogonal_family(t->expr()))
