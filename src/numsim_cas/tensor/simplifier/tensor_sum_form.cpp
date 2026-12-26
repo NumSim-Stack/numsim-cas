@@ -141,7 +141,7 @@ expression_holder<tensor_expression>
 add_terms(expression_holder<tensor_expression> &&lhs,
           expression_holder<tensor_expression> const &rhs) {
   auto l = as_built(std::move(lhs));
-  auto const r = as_built(rhs);
+  auto r = as_built(rhs);
   if (is_same<tensor_zero>(l))
     return r;
   if (is_same<tensor_zero>(r))
@@ -153,7 +153,7 @@ expression_holder<tensor_expression>
 sub_terms(expression_holder<tensor_expression> &&lhs,
           expression_holder<tensor_expression> const &rhs) {
   auto l = as_built(std::move(lhs));
-  auto const r = as_built(rhs);
+  auto r = as_built(rhs);
   if (is_same<tensor_zero>(r))
     return l;
   if (is_same<tensor_zero>(l))
