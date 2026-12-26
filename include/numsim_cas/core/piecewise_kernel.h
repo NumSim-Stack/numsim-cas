@@ -136,14 +136,16 @@ public:
   }
 
   /// The value of every entry of a spectral derivative of the unary Fn at the
-  /// eigenvalues `points`, or nullopt where it has a value. The points are
-  /// checked as checked_divided_difference checks them: a NaN point gives NaN
-  /// without asking the policy, also beside a point outside dom Fn. on_pole is
-  /// given NaN: the derivative has no IEEE value there as a whole.
+  /// eigenvalues `points`, or nullopt where it has a value. A NaN point gives
+  /// NaN without asking the policy, also beside a point outside dom Fn. Else
+  /// a point outside dom Fn asks on_domain_error, else a pole of Fn or an edge
+  /// of dom Fn, where Fn' is unbounded (sqrt at 0), asks on_pole given NaN:
+  /// the derivative has no IEEE value there as a whole.
   template <typename Fn, typename Points>
   [[nodiscard]] std::optional<ValueType>
   spectral_derivative_undefined(Points const &points) const {
     using properties = detail::function_properties<Fn>;
+    auto const inf = std::numeric_limits<ValueType>::infinity();
     bool pole = false;
     bool outside = false;
     for (auto const &point : points) {
@@ -153,6 +155,9 @@ public:
         pole = true;
       else if (!properties::values::admit_value(point))
         outside = true;
+      else if (!properties::values::admit_value(std::nextafter(point, -inf)) ||
+               !properties::values::admit_value(std::nextafter(point, inf)))
+        pole = true;
     }
     if (outside)
       return outside_domain(Fn::name);
