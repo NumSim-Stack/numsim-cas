@@ -803,7 +803,7 @@ TEST(OrderIndependence, Division) {
       ck,
       {"a b /", "a b pow:-1 *", "a b powi:-1 *", "b pow:-1 a *", "a 1 b / *"},
       [](double a, double b) { return a / b; });
-  ck.expect_within("division spellings", 240);
+  ck.expect_within("division spellings", 0);
 }
 
 TEST(OrderIndependence, Powers) {

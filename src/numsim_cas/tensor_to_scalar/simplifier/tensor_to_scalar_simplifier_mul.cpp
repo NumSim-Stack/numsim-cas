@@ -1,5 +1,4 @@
 #include <algorithm>
-#include <cmath>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/core/simplifier/simplifier_product.h>
 #include <numsim_cas/core/simplifier/wrapped_number.h>
@@ -157,50 +156,6 @@ constant_mul::dispatch(tensor_to_scalar_mul const &rhs) {
 
 // --- mul_base helpers ---
 
-// Try to fold a pow-with-numeric-base into an existing pow in the mul.
-// Returns true if folded, false if caller should push_back normally.
-static bool try_fold_numeric_pow(tensor_to_scalar_mul &mul,
-                                 mul_base::expr_holder_t const &child) {
-  using view = detail::power_view<t2s_traits>;
-  if (!view::is_power(child))
-    return false;
-  auto child_base_val = t2s_traits::try_numeric(view::base(child));
-  auto child_exp_val = view::numeric_exponent(child);
-  if (!child_base_val || !child_exp_val)
-    return false;
-  for (auto it = mul.symbol_map().begin(); it != mul.symbol_map().end(); ++it) {
-    if (!view::is_power(it->second))
-      continue;
-    auto existing_base_val = t2s_traits::try_numeric(view::base(it->second));
-    auto existing_exp_val = view::numeric_exponent(it->second);
-    // (c1^e)*(c2^e) --> (c1*c2)^e: sound for integer e or nonneg bases (#345)
-    auto is_int = [](scalar_number const &v) {
-      if (is_integer(v))
-        return true;
-      auto const *d = std::get_if<double>(&v.raw());
-      return d && *d == std::round(*d);
-    };
-    auto nonneg = [](scalar_number const &v) {
-      return !numeric_less(v, scalar_number{0});
-    };
-    if (existing_base_val && existing_exp_val &&
-        *existing_exp_val == *child_exp_val &&
-        (is_int(*child_exp_val) ||
-         (nonneg(*child_base_val) && nonneg(*existing_base_val)))) {
-      auto const product =
-          detail::number_product(*existing_base_val, *child_base_val);
-      if (!product)
-        return false;
-      auto combined = view::node(t2s_traits::make_constant(*product),
-                                 view::exponent(child));
-      mul.erase_term(it);
-      mul.push_back(std::move(combined));
-      return true;
-    }
-  }
-  return false;
-}
-
 // The stored factor child combines with: an equal one or, for a wrapped
 // scalar, the wrapped scalar of mul, so that a product holds one,
 // w(s)*w(t) = w(s*t), whichever bracketing brought them in.
@@ -242,8 +197,7 @@ static bool merge_exponential(tensor_to_scalar_mul &mul,
 // Push child into mul, combining with existing entry if possible.
 static void push_or_combine(tensor_to_scalar_mul &mul,
                             mul_base::expr_holder_t const &child) {
-  if (try_fold_numeric_pow(mul, child) || merge_exponential(mul, child) ||
-      merge_same_base(mul, child))
+  if (merge_exponential(mul, child) || merge_same_base(mul, child))
     return;
   // Loop: the combined factor can collide with yet another existing child
   // (w(x)*w(x) -> w(x^2) meeting a stored w(x^2)); a single-shot combine

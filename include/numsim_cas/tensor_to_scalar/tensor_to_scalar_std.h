@@ -7,6 +7,7 @@
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_expression.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_if_then_else.h>
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_printer.h>
+#include <optional>
 #include <sstream>
 
 namespace numsim::cas {
@@ -34,13 +35,21 @@ template <typename Fn, tensor_to_scalar_expr_holder Expr>
 auto make_function(Expr &&expr);
 } // namespace t2s_rules
 
-// CONTRACT NOTE: `pow(x, -1)` is deliberately NOT short-circuited to a
-// dedicated reciprocal node. The tensor ÷ tensor_to_scalar operator
-// (tensor_operators.h, see #147) implements division as
-// `lhs × pow(rhs, -1)` and relies on the result being a regular
-// `tensor_to_scalar_pow` node so the existing pow-of-pow flatten
-// (`pow(pow(x, m), n) → pow(x, m*n)`) handles further composition. If
-// you add a `pow(x, -1) → reciprocal_node` rule here, also update the
+namespace tensor_to_scalar_detail::simplifier {
+// pow(lhs, rhs) of two numbers or wrapped scalars as one wrapped scalar, the
+// scalar power of their scalars; nothing for any other operand.
+[[nodiscard]] std::optional<expression_holder<tensor_to_scalar_expression>>
+wrapped_power(expression_holder<tensor_to_scalar_expression> const &lhs,
+              expression_holder<tensor_to_scalar_expression> const &rhs);
+} // namespace tensor_to_scalar_detail::simplifier
+
+// CONTRACT NOTE: `pow(x, -1)` of an operand that is not a wrapped scalar is
+// deliberately NOT short-circuited to a dedicated reciprocal node. The
+// tensor ÷ tensor_to_scalar operator (tensor_operators.h, see #147)
+// implements division as `lhs × pow(rhs, -1)` and relies on the result
+// being a regular `tensor_to_scalar_pow` node so the existing pow-of-pow
+// flatten (`pow(pow(x, m), n) → pow(x, m*n)`) handles further composition.
+// If you add a `pow(x, -1) → reciprocal_node` rule here, also update the
 // div operator to construct that node directly, and update the lock-in
 // tests in `tests/TensorToScalarDivOperatorTest.h::ResultShapeIsMulPow`
 // and `DivByPowFlattensExponent`.
@@ -73,6 +82,11 @@ template <tensor_to_scalar_expr_holder ExprLHS,
     auto lhs_val = traits::try_numeric(expr_lhs);
     if (lhs_val && *lhs_val == scalar_number{1})
       return make_expression<tensor_to_scalar_one>();
+    // a power of wrapped scalars is one wrapped scalar, as their sum and
+    // product are
+    if (auto wrapped = tensor_to_scalar_detail::simplifier::wrapped_power(
+            expr_lhs, expr_rhs))
+      return std::move(*wrapped);
     // an integer power is even or odd in a sum whose sign is taken out
     if (auto const n = detail::integer_exponent<traits>(expr_rhs))
       if (auto const s = detail::flipped_sum<traits>(expr_lhs)) {
