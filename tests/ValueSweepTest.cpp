@@ -904,6 +904,8 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
         r{"pow", {r{"sign", {r{"p", {}}}}, no_value}},
         r{"add", {log_x, r{"sub", {r{"-2", {}}, log_x}}}},
         r{"sub", {r{"pow", {y, r{"1/3", {}}}}, r{"pow", {y, r{"k1/3", {}}}}}},
+        r{"sub", {r{"pow", {x, r{"1/2", {}}}}, r{"pow", {x, r{"k1/2", {}}}}}},
+        r{"sub", {r{"sqrt", {x}}, r{"pow", {x, r{"1/2", {}}}}}},
         r{"add", {no_value, r{"asin", {r{"2", {}}}}}}})
     EXPECT_EQ(widening_gap_of(dropped), "#629") << dropped.to_string();
 
