@@ -189,6 +189,7 @@ auto AT = trans(A);  // equivalent to permute_indices(A, {2, 1})
 
 ```cpp
 auto Ainv = inv(A);   // Matrix inverse (rank 2 only)
+auto Acof = cof(A);   // Cofactor det(A) A^{-T}, defined at a singular A (rank 2)
 auto Adev = dev(A);   // Deviatoric part
 auto Avol = vol(A);   // Volumetric part
 auto Asym = sym(A);   // Symmetric part

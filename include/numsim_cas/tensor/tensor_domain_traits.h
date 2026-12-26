@@ -58,6 +58,7 @@ template <> struct domain_traits<tensor_expression> {
                 detail::defined_where<simple_outer_product>,
                 detail::defined_where<tensor_scalar_mul>,
                 detail::defined_where<tensor_to_scalar_with_tensor_mul>,
+                detail::defined_where<tensor_cof>,
                 detail::defined_where<tensor_inv,
                                       detail::needs<detail::fact_invertible>>>;
 };

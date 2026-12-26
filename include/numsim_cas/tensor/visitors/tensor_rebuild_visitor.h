@@ -101,6 +101,10 @@ public:
     m_result = inv(apply(v.expr()));
   }
 
+  void operator()(tensor_cof const &v) override {
+    m_result = cof(apply(v.expr()));
+  }
+
   void operator()(tensor_eigenprojection const &v) override {
     m_result = eigen_decomposition(apply(v.expr())).basis(v.index());
   }

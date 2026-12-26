@@ -352,6 +352,11 @@ public:
     eval_unary_tmech<tmech_ops::inv>(v);
   }
 
+  // tmech's cofactor: a polynomial in the entries, defined at every A.
+  void operator()(tensor_cof const &v) override {
+    eval_unary_tmech<tmech_ops::cof>(v);
+  }
+
   void operator()(tensor_projector const &visitable) override {
     const auto d = visitable.dim();
     const auto r = visitable.rank(); // 2 * acts_on_rank

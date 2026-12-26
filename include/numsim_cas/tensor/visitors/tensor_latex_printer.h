@@ -391,6 +391,12 @@ public:
     m_out << "}^{-1}";
   }
 
+  void operator()(tensor_cof const &visitable) override {
+    m_out << "\\operatorname{cof}\\left(";
+    apply(visitable.expr(), Precedence::None);
+    m_out << "\\right)";
+  }
+
   void operator()(tensor_eigenprojection const &visitable) override {
     m_out << "\\mathbf{E}_{" << visitable.index() << "}\\left(";
     apply(visitable.expr(), Precedence::None);
