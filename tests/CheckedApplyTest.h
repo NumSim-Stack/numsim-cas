@@ -59,6 +59,14 @@ struct reference_kernel {
 
 inline std::uint64_t bits(double v) { return std::bit_cast<std::uint64_t>(v); }
 
+// The reference value, except NaN where an operand is NaN and C gives a
+// number (pow(1, NaN) and pow(NaN, 0) are 1 in C).
+inline double nan_operand_gives_nan(double value, double a, double b) {
+  return (std::isnan(a) || std::isnan(b)) && !std::isnan(value)
+             ? std::numeric_limits<double>::quiet_NaN()
+             : value;
+}
+
 // ±0, ±inf, NaN of either sign, subnormals, the poles and domain edges with
 // their neighbours, and points inside and outside every domain.
 inline std::vector<double> special_values() {
@@ -130,7 +138,7 @@ TEST(CheckedApply, MatchesTheFormerChecksBitForBitUnderTheDefaultPolicy) {
   for (double const a : special_values())
     for (double const b : special_values())
       EXPECT_EQ(bits(k.checked_apply<detail::fn_pow>(a, b)),
-                bits(old.pow(a, b)))
+                bits(nan_operand_gives_nan(old.pow(a, b), a, b)))
           << "pow at " << a << ", " << b;
 
   // The kernel's own functions agree with the reference too.
@@ -142,7 +150,9 @@ TEST(CheckedApply, MatchesTheFormerChecksBitForBitUnderTheDefaultPolicy) {
     EXPECT_EQ(bits(k.acosh(u)), bits(old.acosh(u))) << u;
     EXPECT_EQ(bits(k.atanh(u)), bits(old.atanh(u))) << u;
     for (double const b : special_values())
-      EXPECT_EQ(bits(k.pow(u, b)), bits(old.pow(u, b))) << u << ", " << b;
+      EXPECT_EQ(bits(k.pow(u, b)),
+                bits(nan_operand_gives_nan(old.pow(u, b), u, b)))
+          << u << ", " << b;
   }
 }
 
@@ -171,7 +181,9 @@ TEST(CheckedApply, AsksThePolicyAtPolesAndOutsideTheDomain) {
                 "domain atanh", "domain acosh", "domain pow"}));
   policy.calls.clear();
   EXPECT_TRUE(std::isnan(k.checked_apply<detail::fn_log>(nan)));
-  EXPECT_EQ(k.checked_apply<detail::fn_pow>(nan, 0.0), 1.0);
+  EXPECT_TRUE(std::isnan(k.checked_apply<detail::fn_pow>(nan, 0.0)));
+  EXPECT_TRUE(std::isnan(k.checked_apply<detail::fn_pow>(1.0, nan)));
+  EXPECT_EQ(k.checked_apply<detail::fn_pow>(inf, 0.0), 1.0);
   EXPECT_EQ(k.checked_apply<detail::fn_pow>(0.0, 0.0), 1.0);
   EXPECT_EQ(k.checked_apply<detail::fn_pow>(-2.0, inf), inf);
   EXPECT_EQ(k.checked_apply<detail::fn_sqrt>(4.0), 2.0);

@@ -260,7 +260,11 @@ a negative base with a non-integer exponent, in the scalar, tensor-to-scalar and
 a negative eigenvalue; every entry) evaluators and in `scalar_program`. There
 the value is NaN although no operand is; `propagate_undefined` keeps that NaN,
 `throw_on_undefined` throws `evaluation_error` naming the function. A NaN
-operand propagates through these functions without asking the policy. A
+operand gives NaN through these functions without asking the policy, also
+where C gives a number: `pow(1, NaN)` and `pow(NaN, 0)` are NaN, and so is
+every entry of the tensor `pow(A, n)` at `n = 0` for an `A` with a NaN entry.
+`pow(inf, 0)` stays 1. Generated code keeps C's 1 there
+(`docs/definedness.md`). A
 pole, `log(±0)`, `atanh(±1)` or `pow(±0, b)` with `b < 0`, is not a domain
 error: it goes to `undefined_policy::on_pole(node, value)` with the IEEE value
 (±inf), which the default returns and `throw_on_undefined` turns into an
