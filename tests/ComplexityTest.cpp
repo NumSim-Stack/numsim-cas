@@ -229,6 +229,64 @@ TEST(Complexity, TensorToScalarSumAppendOfAlternatingSignsIsLinear) {
   EXPECT_LT(ratio, linear_growth);
 }
 
+// Allocations of a tensor sum built by run from n tensors, each a symbol of
+// its own, over those for n / 2; x is a scalar symbol.
+template <typename Run> double tensor_sum_growth(std::size_t n, Run run) {
+  using tensor_holder = expression_holder<tensor_expression>;
+  auto const tensors = [](std::size_t size) {
+    std::vector<tensor_holder> v;
+    for (std::size_t i = 0; i < size; ++i)
+      v.push_back(make_expression<tensor>("T" + std::to_string(i),
+                                          std::size_t{3}, std::size_t{2}));
+    return v;
+  };
+  auto const x = make_expression<scalar>("x");
+  auto const small = tensors(n / 2);
+  auto const large = tensors(n);
+  auto const a = allocations([&] { run(small, x); });
+  auto const b = allocations([&] { run(large, x); });
+  return static_cast<double>(b) / static_cast<double>(a);
+}
+
+// A term is appended to a tensor sum in place: the sum is not copied.
+TEST(Complexity, TensorSumAppendIsLinear) {
+  auto const ratio = tensor_sum_growth(400, [](auto const &v, holder const &) {
+    auto s = v[0];
+    for (std::size_t i = 1; i < v.size(); ++i)
+      s += v[i];
+    ASSERT_EQ(s.template get<tensor_add>().size(), v.size());
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
+TEST(Complexity, TensorSumAppendOfScaledAndNegatedTermsIsLinear) {
+  auto const ratio = tensor_sum_growth(400, [](auto const &v, holder const &x) {
+    auto s = v[0];
+    for (std::size_t i = 1; i < v.size(); ++i) {
+      if (i % 3 == 0)
+        s += x * v[i];
+      else if (i % 3 == 1)
+        s = std::move(s) - 2 * v[i];
+      else
+        s += -v[i];
+    }
+    ASSERT_EQ(s.template get<tensor_add>().size(), v.size());
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
+// Projector contractions, the terms the projector rule of a sum looks at:
+// each finds its partner by key, here none.
+TEST(Complexity, TensorSumAppendOfRuleTermsIsLinear) {
+  auto const ratio = tensor_sum_growth(400, [](auto const &v, holder const &) {
+    auto s = dev(v[0]);
+    for (std::size_t i = 1; i < v.size(); ++i)
+      s += i % 2 ? vol(v[i]) : dev(v[i]);
+    ASSERT_EQ(s.template get<tensor_add>().size(), v.size());
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
 TEST(Complexity, ProductAppendIsLinear) {
   auto const ratio = growth(400, [](std::vector<holder> const &v) {
     auto p = v[0];
