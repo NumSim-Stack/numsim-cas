@@ -167,6 +167,17 @@ TYPED_TEST(TensorToScalarLatexPrinterTest, LATEX_ScalarDivisor) {
             numsim::cas::to_latex(y / cos(x) / numsim::cas::norm(Y)));
   EXPECT_T2S_LATEX(y * tr / x, "\\frac{y \\cdot \\operatorname{tr}\\left("
                                "\\boldsymbol{X}\\right)}{x}");
+  // a sum among the factors of the numerator keeps its brackets
+  auto &z = this->z;
+  EXPECT_T2S_LATEX(((x + y) / z) * tr,
+                   "\\frac{\\left(x+y\\right) \\cdot "
+                   "\\operatorname{tr}\\left(\\boldsymbol{X}\\right)}{z}");
+  EXPECT_T2S_LATEX((x + y) * tr / numsim::cas::det(X),
+                   "\\frac{\\left(x+y\\right) \\cdot "
+                   "\\operatorname{tr}\\left(\\boldsymbol{X}\\right)}{"
+                   "\\det\\left(\\boldsymbol{X}\\right)}");
+  EXPECT_T2S_LATEX((x + y) / numsim::cas::det(X),
+                   "\\frac{x+y}{\\det\\left(\\boldsymbol{X}\\right)}");
   EXPECT_T2S_LATEX(tr / sqrt(x), "\\frac{\\operatorname{tr}\\left("
                                  "\\boldsymbol{X}\\right)}{\\sqrt{x}}");
 }

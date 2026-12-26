@@ -79,7 +79,9 @@ void tensor_to_scalar_latex_printer<Stream>::operator()(
 
   // \frac{num}{denom}
   m_out << "\\frac{";
-  print_numerator(Precedence::None);
+  // a lone factor needs no brackets, a sum among factors does
+  print_numerator(numerator.size() > 1 ? Precedence::Multiplication
+                                       : Precedence::None);
   m_out << "}{";
   bool first = true;
   auto const print_entry = [&](auto const &entry) {
