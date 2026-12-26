@@ -121,20 +121,26 @@ space_t sum_space(tensor_add const &sum) {
       core = &n->expr();
     return !perm_is_symmetric_or_skew(space_of(*core));
   };
-  // the partner of t is looked up by key, as trans() spells it: one
-  // transpose and two lookups per term
+  // the partner of t is read off the structure (transpose_parity) among the
+  // terms with its transpose key: a query builds no node
+  detail::transpose_keys keys;
+  detail::transpose_buckets candidates;
+  if (sum.rank() == 2) {
+    candidates.reserve(terms.size());
+    for (auto const &t : terms | std::views::values)
+      if (pairable(t))
+        candidates.emplace(keys(t), &t);
+  }
   std::unordered_set<tensor_expression const *> paired;
   auto const partner = [&](holder const &t) -> std::optional<bool> {
-    auto const u = trans(t);
-    for (bool const negated : {false, true}) {
-      auto const it = terms.find(negated ? -u : u);
-      if (it == terms.end() || &it->second.get() == &t.get() ||
-          paired.contains(&it->second.get()) || !pairable(it->second))
-        continue;
-      paired.insert(&it->second.get());
-      return negated;
-    }
-    return std::nullopt;
+    auto const found = detail::transpose_partner(
+        candidates, keys, t, [&](holder const &u, bool) {
+          return &u.get() != &t.get() && !paired.contains(&u.get());
+        });
+    if (!found)
+      return std::nullopt;
+    paired.insert(&found->first->get());
+    return found->second;
   };
   space_t joined;
   bool first{true};
