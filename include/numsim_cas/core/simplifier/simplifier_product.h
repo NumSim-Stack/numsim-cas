@@ -22,27 +22,49 @@ namespace numsim::cas::detail {
 template <typename Traits>
 concept has_exp_type = requires { typename Traits::exp_type; };
 
-// exp(a)*exp(b) -> exp(a+b). Where like terms of a and b combine, the sum
-// can cancel one and drop it (exp(log(x))*exp(-log(x)) would be 1). A sum
-// only combines like terms, so it drops nothing if one of a and b is defined.
+// exp(a)*exp(b) -> exp(a+b). The sum can cancel a term of a against a like
+// term of b and so drop it (exp(log(x))*exp(-log(x)) would be 1). It merges
+// unless such a term is not defined; a defined argument cancels no undefined
+// term, since a sum only combines like terms.
 template <typename Traits> struct merge_exponentials {
   using facts = needs<fact_defined>;
   using holder = typename Traits::expr_holder_t;
-
-  // The non-numeric terms of a sum, or of a single term.
-  static std::size_t terms(holder const &e) {
-    using add_type = typename Traits::add_type;
-    if (Traits::try_numeric(e))
-      return 0;
-    if (is_same<add_type>(e))
-      return e.template get<add_type>().symbol_map().size();
-    return 1;
-  }
+  using add_type = typename Traits::add_type;
 
   // Whether exp(a)*exp(b) may become exp(sum), sum = a+b as built.
   static bool permits(holder const &a, holder const &b, holder const &sum) {
-    return terms(sum) == terms(a) + terms(b) ||
-           facts::template hold<Traits>(a) || facts::template hold<Traits>(b);
+    return facts::template hold<Traits>(a) || facts::template hold<Traits>(b) ||
+           (keeps_terms(sum, a) && keeps_terms(sum, b));
+  }
+
+private:
+  // Whether every non-numeric term of e has a like term in sum.
+  static bool keeps_terms(holder const &sum, holder const &e) {
+    if (Traits::try_numeric(e))
+      return true;
+    if (!is_same<add_type>(e))
+      return keeps(sum, e);
+    for (auto const &term : e.template get<add_type>().symbol_map())
+      if (!keeps(sum, term.second))
+        return false;
+    return true;
+  }
+
+  // Whether sum holds a like term of t: c*t, -t or t itself.
+  static bool keeps(holder const &sum, holder const &t) {
+    if (Traits::try_numeric(sum))
+      return false;
+    if (is_same<add_type>(sum))
+      return has_like(sum.template get<add_type>(), t);
+    auto single = make_expression<add_type>();
+    single.template get<add_type>().push_back(sum);
+    return has_like(single.template get<add_type>(), t);
+  }
+
+  // A sum pairs a negation with its term only through a negated probe.
+  static bool has_like(add_type const &add, holder const &t) {
+    auto const end = add.symbol_map().end();
+    return add.find_like(t) != end || add.find_like(-t) != end;
   }
 };
 

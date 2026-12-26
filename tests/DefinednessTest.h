@@ -356,12 +356,17 @@ TEST(Definedness, DroppingMergesNeedADefinedBase) {
   EXPECT_EQ(exp(r) * exp(log(x)), exp(r + log(x)));
   EXPECT_EQ(to_string(exp(r) * exp(-r)), "exp(sqrt(x))*exp(-sqrt(x))");
   EXPECT_EQ(to_string(exp(r + y) * exp(-r)), "exp(y+sqrt(x))*exp(-sqrt(x))");
+  // Like terms that combine without cancelling keep every term.
+  EXPECT_EQ(exp(2 * r) * exp(-r), exp(r));
+  EXPECT_EQ(exp(r) * exp(r + y), exp(2 * r + y));
   // Every order of the factors gives one form.
   for (auto const &[f, g, h, expected] :
        std::vector<std::array<definedness_holder, 4>>{
            {exp(r), exp(y), exp(-y), exp(r)},
            {exp(r), exp(log(x)), exp(y), exp(r + log(x) + y)},
-           {exp(r), exp(2 * y), exp(-y), exp(r + y)}}) {
+           {exp(r), exp(2 * y), exp(-y), exp(r + y)},
+           {exp(2 * r), exp(-r), exp(y), exp(r + y)},
+           {exp(r), exp(r + y), exp(log(x)), exp(2 * r + y + log(x))}}) {
     EXPECT_EQ((f * g) * h, expected);
     EXPECT_EQ((g * h) * f, expected);
     EXPECT_EQ((h * f) * g, expected);
@@ -426,6 +431,18 @@ TEST(Definedness, TensorToScalarRangesCancelOverADefinedArgument) {
   EXPECT_EQ((exp(d) * exp(sqrt(tr))) * exp(-d), exp(sqrt(tr)));
   EXPECT_EQ((exp(-d) * exp(d)) * exp(sqrt(tr)), exp(sqrt(tr)));
   EXPECT_NE(to_string(exp(sqrt(tr)) * exp(-sqrt(tr))), "1");
+  auto const q = sqrt(tr);
+  EXPECT_EQ(exp(q + q) * exp(-q), exp(q));
+  EXPECT_EQ(exp(q) * exp(q + d), exp(q + q + d));
+  for (auto const &[f, g, h, expected] :
+       std::vector<std::array<t2s_definedness_holder, 4>>{
+           {exp(q), exp(log(tr)), exp(d), exp(q + log(tr) + d)},
+           {exp(q + q), exp(-q), exp(d), exp(q + d)}}) {
+    EXPECT_EQ((f * g) * h, expected);
+    EXPECT_EQ((g * h) * f, expected);
+    EXPECT_EQ((h * f) * g, expected);
+    EXPECT_EQ(f * (h * g), expected);
+  }
   // An argument that may be undefined, or a value that may be zero, keeps
   // the quotient.
   auto const g = exp(log(tr));
