@@ -298,6 +298,8 @@ TEST(FunctionRules, CoverageTableListsEveryRule) {
        "node (#497)"},
       {{"scalar", "sum: w(s)+w(t) = w(s+t)"},
        "the scalar domain wraps no other domain"},
+      {{"scalar", "sum: P:A+Q:A"}, "projectors act on tensors"},
+      {{"tensor-to-scalar", "sum: P:A+Q:A"}, "projectors act on tensors"},
       {{"tensor-to-scalar", "product"},
        "the rule is on abs and sign, which have no tensor-to-scalar "
        "node (#497)"},

@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 #include <numsim_cas/core/simplifier/rule_facts.h>
 #include <numsim_cas/tensor/tensor_domain_traits.h>
@@ -56,6 +57,22 @@ struct cancel_negative_power {
       return detail::rule_guard<holder>{{{base}}};
     return std::nullopt;
   }
+};
+
+// P:A + Q:A for two projectors on one argument, each of Sym, Skew, Vol and
+// Dev: Vol and Dev give Sym:A, Sym and Skew give A. Two negated terms give
+// the negated result.
+struct projector_pair {
+  using facts = detail::needs<>;
+
+  // Whether t is a projector contraction or the negation of one.
+  static bool classify(holder const &t);
+
+  // The terms t is a pair with; a sum finds them by key.
+  static std::vector<holder> partners(holder const &t);
+
+  static std::optional<detail::rule_match<holder>> match(holder const &a,
+                                                         holder const &b);
 };
 
 } // namespace numsim::cas::tensor_rules

@@ -7,3 +7,4 @@
 #include "TensorLikeTermsTest.h"
 #include "TensorSpacePropagationTest.h"
 #include "TensorSubstitutionTest.h"
+#include "TensorSumFormTest.h"

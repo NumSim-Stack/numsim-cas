@@ -10,6 +10,10 @@
 
 namespace numsim::cas {
 
+namespace tensor_rules {
+struct projector_pair;
+}
+
 template <> struct domain_traits<tensor_expression> {
   using expression_type = tensor_expression;
   using expr_holder_t = expression_holder<tensor_expression>;
@@ -23,6 +27,8 @@ template <> struct domain_traits<tensor_expression> {
   using symbol_type = tensor;
   using visitable_t = tensor_visitable_t;
   using visitor_return_expr_t = tensor_visitor_return_expr_t;
+  // The rule of a sum on two projector contractions.
+  using projector_pair_rule = tensor_rules::projector_pair;
 
   static expr_holder_t zero(expr_holder_t const &ref) {
     return make_expression<tensor_zero>(ref.get().dim(), ref.get().rank());
