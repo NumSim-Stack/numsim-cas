@@ -5,7 +5,10 @@
 #include "numsim_cas/numsim_cas.h"
 #include "gtest/gtest.h"
 
+#include <numsim_cas/scalar/visitors/scalar_latex_printer.h>
+
 #include <cmath>
+#include <sstream>
 #include <string>
 #include <tuple>
 
@@ -146,5 +149,15 @@ TEST_F(ScalarLatexFixture, LATEX_Comparisons) {
 }
 
 #undef EXPECT_LATEX
+
+TEST(ScalarLatexPrinter, DefaultConfigPrinterAndPublicFunction) {
+  using namespace numsim::cas;
+  auto x = make_expression<scalar>("x");
+  std::stringstream ss;
+  scalar_latex_printer<std::stringstream> printer(ss);
+  printer.apply(sin(x));
+  EXPECT_EQ(ss.str(), "\\sin\\left(x\\right)");
+  EXPECT_EQ(to_latex(sin(x)), "\\sin\\left(x\\right)");
+}
 
 #endif // SCALARLATEXPRINTERTEST_H

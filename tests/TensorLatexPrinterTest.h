@@ -5,8 +5,11 @@
 #include "numsim_cas/numsim_cas.h"
 #include "gtest/gtest.h"
 
+#include <numsim_cas/tensor/visitors/tensor_latex_printer.h>
+
 #include <cmath>
 #include <cstddef>
+#include <sstream>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -198,6 +201,16 @@ TEST(TensorLatexPrinter, TensorToScalarSumFactorIsBracketed) {
             "\\operatorname{tr}\\left(\\boldsymbol{A}\\right) \\cdot "
             "\\det\\left(\\boldsymbol{A}\\right) \\cdot "
             "\\boldsymbol{A}");
+}
+
+TEST(TensorLatexPrinter, DefaultConfigPrinterAndPublicFunction) {
+  using namespace numsim::cas;
+  auto A = make_expression<tensor>("A", 3, 4);
+  std::stringstream ss;
+  tensor_latex_printer<std::stringstream> printer(ss);
+  printer.apply(A);
+  EXPECT_EQ(ss.str(), "\\mathbb{A}");
+  EXPECT_EQ(to_latex(A), "\\mathbb{A}");
 }
 
 #endif // TENSORLATEXPRINTERTEST_H
