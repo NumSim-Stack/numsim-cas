@@ -273,7 +273,7 @@ std::optional<mul_base::expr_holder_t> mul_base::merge_by_base() const {
     return collapse_unit_product(std::move(product));
   }
   if (auto merged = detail::merged_exponentials<t2s_traits>(m_lhs, m_rhs))
-    return std::move(*merged);
+    return merged;
   auto const &base = power_group::base_of(m_lhs);
   if (t2s_traits::try_numeric(m_rhs) || !groups_powers(base) ||
       power_group::base_of(m_rhs) != base)
