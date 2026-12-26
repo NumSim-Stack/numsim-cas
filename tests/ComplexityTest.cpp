@@ -329,6 +329,25 @@ TEST(Complexity, TransposeOfASumIsLinear) {
   EXPECT_LT(cost(40) / cost(20), linear_growth);
 }
 
+// The facts of a sum of n terms and their transposes pair each term with its
+// transpose by key: comparisons grow linearly, up to the lookups.
+TEST(Complexity, TransposePairsOfASumAreFoundByKey) {
+  using tensor_holder = expression_holder<tensor_expression>;
+  auto const ratio = comparison_growth(800, [](std::vector<holder> const &v) {
+    auto const [B] =
+        make_tensor_variable(std::tuple{"B", std::size_t{3}, std::size_t{2}});
+    tensor_holder s = make_expression<tensor_zero>(std::size_t{3}, 2);
+    for (std::size_t i = 0; i < v.size(); ++i) {
+      auto const x = make_expression<tensor>("U" + std::to_string(i),
+                                             std::size_t{3}, std::size_t{2}) *
+                     B;
+      s = s + x + trans(x);
+    }
+    return [s] { EXPECT_TRUE(is_symmetric(s)); };
+  });
+  EXPECT_LT(ratio, quadrupled_linear_growth);
+}
+
 // p *= f either completes or leaves p as it was, whichever allocation fails:
 // sin(z) is appended to p's node in place, pow(x, 2) goes through the
 // product form.

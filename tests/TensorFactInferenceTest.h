@@ -767,6 +767,35 @@ TEST(TensorFactInference, CompoundsAndConstantsRefuseASpace) {
                invalid_assumption_error);
 }
 
+// A copy of a compound derives the facts of the original.
+TEST(TensorFactInference, ACopyOfAGramProductKeepsItsFacts) {
+  auto [A] = make_tensor_variable(std::tuple{"A", 3, 2});
+  auto const G = trans(A) * A;
+  ASSERT_TRUE(is_same<tensor_mul>(G));
+  fact_holder const copy = make_expression<tensor_mul>(G.get<tensor_mul>());
+  EXPECT_TRUE(is_symmetric(copy) && is_positive_semidefinite(copy));
+  EXPECT_TRUE(stores_no_facts(copy));
+}
+
+// g*T keeps the PSD of T for an even power g of a tensor-to-scalar, not for
+// an odd one.
+TEST(TensorFactInference, EvenPowerOfATensorToScalarFactorKeepsPsd) {
+  auto [A] = make_tensor_variable(std::tuple{"A", 3, 2});
+  auto const [Ps] =
+      make_tensor_variable(std::tuple{"Ps", 3, 2}, positive_semidefinite{});
+  EXPECT_TRUE(is_positive_semidefinite(pow(trace(A), 2) * Ps));
+  EXPECT_FALSE(is_positive_semidefinite(pow(trace(A), 3) * Ps));
+  EXPECT_FALSE(is_positive_definite(pow(trace(A), 2) * Ps));
+}
+
+TEST(TensorFactInference, CompoundFactsCannotBeRemoved) {
+  auto [A] = make_tensor_variable(std::tuple{"A", 3, 2});
+  auto const G = trans(A) * A;
+  EXPECT_THROW(remove_assumption(G, positive_semidefinite{}),
+               invalid_assumption_error);
+  EXPECT_TRUE(is_positive_semidefinite(G));
+}
+
 // One form has one set of facts, however it is built; a query computes them
 // once and does not advance the assumption epoch.
 TEST(TensorFactInference, FactsDoNotDependOnTheBuildPath) {

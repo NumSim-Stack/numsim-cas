@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <atomic>
 #include <ranges>
+#include <unordered_set>
 
 namespace numsim::cas {
 namespace {
@@ -78,17 +79,6 @@ bool perm_is_symmetric_or_skew(space_t const &sp) {
                 std::holds_alternative<Skew>(sp->perm));
 }
 
-// a is ±trans(b) by structure, as the operators read it before they mark a
-// sum or a product: a symmetric or skew b is no transpose pair.
-std::optional<bool> transpose_pair(holder const &a, holder const &b) {
-  auto const *core = &b;
-  while (auto const *n = detail::as<tensor_negative>(*core))
-    core = &n->expr();
-  if (perm_is_symmetric_or_skew(space_of(*core)))
-    return std::nullopt;
-  return detail::transpose_parity(a, b);
-}
-
 // PD/PSD imply a symmetric space unless a finer one is known; as
 // detail::set_symmetric_unless_more_specific.
 space_t symmetric_unless_more_specific(space_t sp, std::size_t rank) {
@@ -121,30 +111,44 @@ tensor_space const skew_space{Skew{}, AnyTraceTag{}};
 // A term and its transpose add to a symmetric part (t + trans(t)) or a skew
 // one (t - trans(t)); the sum joins these parts and the other terms' spaces.
 space_t sum_space(tensor_add const &sum) {
-  std::vector<holder> terms;
-  for (auto const &t : sum.symbol_map() | std::views::values)
-    terms.push_back(t);
-  std::vector<bool> paired(terms.size(), false);
-  space_t joined;
-  for (std::size_t i = 0; i < terms.size(); ++i) {
-    if (paired[i])
-      continue;
-    space_t part = space_of(terms[i]);
-    for (std::size_t j = i + 1; sum.rank() == 2 && j < terms.size(); ++j) {
-      if (paired[j])
+  auto const &terms = sum.symbol_map();
+  // a symmetric or skew term is its own transpose up to the sign
+  auto const pairable = [](holder const &t) {
+    auto const *core = &t;
+    while (auto const *n = detail::as<tensor_negative>(*core))
+      core = &n->expr();
+    return !perm_is_symmetric_or_skew(space_of(*core));
+  };
+  // the partner of t is looked up by key, as trans() spells it: one
+  // transpose and two lookups per term
+  std::unordered_set<tensor_expression const *> paired;
+  auto const partner = [&](holder const &t) -> std::optional<bool> {
+    auto const u = trans(t);
+    for (bool const negated : {false, true}) {
+      auto const it = terms.find(negated ? -u : u);
+      if (it == terms.end() || &it->second.get() == &t.get() ||
+          paired.contains(&it->second.get()) || !pairable(it->second))
         continue;
-      auto p = transpose_pair(terms[i], terms[j]);
-      if (!p)
-        p = transpose_pair(terms[j], terms[i]);
-      if (!p)
-        continue;
-      paired[j] = true;
-      part = *p ? skew_space : symmetric_space;
-      break;
+      paired.insert(&it->second.get());
+      return negated;
     }
+    return std::nullopt;
+  };
+  space_t joined;
+  bool first{true};
+  for (auto const &t : terms | std::views::values) {
+    if (paired.contains(&t.get()))
+      continue;
+    space_t part = space_of(t);
+    if (sum.rank() == 2 && pairable(t))
+      if (auto const p = partner(t)) {
+        paired.insert(&t.get());
+        part = *p ? skew_space : symmetric_space;
+      }
     if (!part)
       return std::nullopt;
-    joined = i == 0 ? part : join_tensor_space(*joined, *part);
+    joined = first ? part : join_tensor_space(*joined, *part);
+    first = false;
     if (!joined)
       return std::nullopt;
   }

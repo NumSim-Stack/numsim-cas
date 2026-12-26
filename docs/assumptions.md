@@ -122,6 +122,12 @@ advancing the epoch. No operator or constructor writes tensor facts, so one
 form has one set of facts however it is built, and a node returned shared by
 an operation is never changed.
 
+The first fact query on a node and its hash are computed lazily. The fact
+cache is published atomically, but deriving facts reads and fills the lazy
+hashes of operands, which are not synchronised. So the first queries on a
+tree shared between threads are not safe: query its facts once before the
+threads start, or give each thread its own copy of the expression.
+
 ## Current completeness limits
 
 Construction-time folds read the final facts of the symbols they are built
