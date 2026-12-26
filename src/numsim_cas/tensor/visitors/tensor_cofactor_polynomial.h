@@ -19,6 +19,8 @@ namespace numsim::cas::detail {
 cofactor_polynomial(expression_holder<tensor_expression> const &A) {
   auto const dim = A.get().dim();
   auto const I = make_expression<identity_tensor>(dim, std::size_t{2});
+  // In 1D cof(a) = 1. The evaluator has no 1D cof: tmech::cof gives 1/a
+  // there, which would be wrong if that dimension were enabled.
   if (dim == 1)
     return I;
   auto const AT = trans(A);
