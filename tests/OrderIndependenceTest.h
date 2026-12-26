@@ -1017,6 +1017,12 @@ TEST(NormalFormMigration, TensorToScalarPowerOfProduct) {
   keep(traits::from_scalar(pow(smp.x, smp.y)));
   keep(traits::from_scalar(sqrt(num(2)) * smp.x) * tr);
   keep(traits::from_scalar(sqrt(num(8))) * tr);
+  // Powers of a number and of a wrapped scalar, which a product keeps apart.
+  auto const minus_two = traits::make_constant(scalar_number{-2});
+  keep(pow(minus_two, tr) * pow(minus_two, det));
+  keep(pow(minus_two, tr) * pow(minus_two, tr) * det);
+  keep(traits::from_scalar(smp.x) * det *
+       pow(traits::from_scalar(smp.x), norm_a));
   for (double v : {inf, -inf, nan, 0.0, 1e-200, 1e300, -1e300}) {
     keep(traits::make_constant(v));
     keep(traits::make_constant(v) * tr);
@@ -1051,7 +1057,7 @@ TEST(NormalFormMigration, TensorToScalarPowerOfProduct) {
   std::vector<std::string> lines;
   int powers = 0, changed = 0, unlisted = 0, off_value = 0, off_range = 0,
       off_whole = 0;
-  std::map<std::string, int> off_by;
+  std::map<std::string, int> off_by, off_kinds;
   auto const pts = points(smp);
   auto const product_of = [](std::vector<T> const &fs, T const &n, bool back) {
     T out;
@@ -1128,12 +1134,27 @@ TEST(NormalFormMigration, TensorToScalarPowerOfProduct) {
           // where the power of the product does not, and the reverse.
           bool const range =
               i >= 10 || shown(n) == "400" || shown(n) == "1e+300";
+          auto const sort_of = [](double d) {
+            return std::isnan(d)   ? "NaN"
+                   : std::isinf(d) ? "inf"
+                   : d == 0        ? "0"
+                                   : "a value";
+          };
+          auto const move = std::string{sort_of(v)} +
+                            " where the pairwise "
+                            "path gives " +
+                            sort_of(u);
           if (whole) {
             ++off_whole;
+            ++off_kinds["power kept whole: " + move];
             continue;
           }
           if (range) {
             ++off_range;
+            ++off_kinds[std::string{"factor powers at "} +
+                        (i >= 10 ? "leaves of 1e+-100 and beyond"
+                                 : "an exponent of 400 or more") +
+                        ": " + move];
             continue;
           }
           if (++off_value <= 4000000)
@@ -1187,6 +1208,8 @@ TEST(NormalFormMigration, TensorToScalarPowerOfProduct) {
               << examples[kind] << "\n";
   for (std::size_t i = 0; i < lines.size() && i < 60; ++i)
     std::cout << "[  DIFF    ] " << lines[i] << "\n";
+  for (auto const &[kind, n] : off_kinds)
+    std::cout << "[  NOTE    ] " << n << " values, " << kind << "\n";
   for (auto const &[where, n] : off_by)
     std::cout << "[  VALUE   ] " << n << " differ for exponent " << where
               << "\n";

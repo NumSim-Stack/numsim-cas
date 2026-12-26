@@ -83,6 +83,33 @@ TEST(TensorToScalarPowerOfProduct, FractionalPowerNeedsPositiveFactors) {
             pow(c(2), c({1, 2})) * pow(exp(tr), c({1, 2})));
 }
 
+// The powers of a number and of a wrapped scalar, which a product keeps
+// apart, stay apart in a power of the product.
+TEST(TensorToScalarPowerOfProduct, PowersKeptApartStayApart) {
+  using namespace power_of_product_test;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  T const tr = trace(A), dt = det(A), nm = norm(A);
+  T const wx = traits::from_scalar(x);
+  auto const p = pow(c(-2), tr) * pow(c(-2), dt);
+  auto const squared = pow(p, 2);
+  EXPECT_EQ(squared, pow(pow(c(-2), tr), 2) * pow(pow(c(-2), dt), 2));
+  ASSERT_TRUE(is_same<tensor_to_scalar_mul>(squared));
+  EXPECT_EQ(squared.template get<tensor_to_scalar_mul>().size(), 2u);
+  // tr = 2.5 and det = 0.5: neither power is real, merged they would be 64
+  EXPECT_TRUE(std::isnan(value(squared, A, x, 1, 0.5)));
+
+  auto const q = (wx * dt) * pow(wx, nm);
+  auto const cubed = pow(q, 3);
+  EXPECT_EQ(cubed, pow(wx, 3) * pow(dt, 3) * pow(pow(wx, nm), 3));
+  ASSERT_TRUE(is_same<tensor_to_scalar_mul>(cubed));
+  EXPECT_EQ(cubed.template get<tensor_to_scalar_mul>().size(), 3u);
+  // x = -1.3: pow(x, norm) is not real, x^3 * x^(3*norm) merged would be
+  for (double a : {1.5, -3.0})
+    expect_same_value(value(cubed, A, x, -1.3, a),
+                      std::pow(value(q, A, x, -1.3, a), 3), "x = -1.3");
+}
+
 // One normal form and one print for a quotient of quotients in both domains.
 TEST(TensorToScalarPowerOfProduct, QuotientOfQuotientsPrintsAsTheScalarOne) {
   auto [a, b] = make_scalar_variable("a", "b");
