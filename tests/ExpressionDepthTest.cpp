@@ -5,6 +5,7 @@
 #include <functional>
 #include <stdexcept>
 #include <string>
+#include <typeinfo>
 
 #include <gtest/gtest.h>
 #include <numsim_cas/numsim_cas.h>
@@ -120,6 +121,80 @@ TEST_F(ExpressionDepth, TheErrorNamesTheLimitAndHowToRaiseIt) {
 TEST_F(ExpressionDepth, ACopyKeepsItsDepth) {
   auto const s = sin_chain(x, 10);
   EXPECT_EQ(deep_copy(s).get().depth(), 10u);
+}
+
+// A copy or move of node e, built as the simplifiers build them, keeps its
+// depth.
+template <typename Node, typename Holder>
+void expect_copy_and_move_keep_depth(Holder const &e) {
+  ASSERT_TRUE(is_same<Node>(e)) << typeid(Node).name();
+  auto const depth = e.get().depth();
+  ASSERT_GE(depth, 5u);
+  auto const copy = make_expression<Node>(e.template get<Node>());
+  EXPECT_EQ(copy.get().depth(), depth);
+  auto fresh = make_expression<Node>(e.template get<Node>());
+  auto const moved =
+      make_expression<Node>(std::move(fresh.template get<Node>()));
+  EXPECT_EQ(moved.get().depth(), depth);
+}
+
+TEST_F(ExpressionDepth, CopiesAndMovesOfSumsAndProductsKeepTheirDepth) {
+  auto const y = make_expression<scalar>("y");
+  auto const s = sin_chain(x, 10);
+  expect_copy_and_move_keep_depth<scalar_add>(s + y);
+  expect_copy_and_move_keep_depth<scalar_mul>(s * y);
+
+  U u = make_expression<tensor_trace>(A);
+  for (int i = 0; i < 10; ++i)
+    u = make_expression<tensor_to_scalar_log>(u);
+  U const trace_b = trace(make_expression<tensor>("B", 3, 2));
+  expect_copy_and_move_keep_depth<tensor_to_scalar_add>(u + trace_b);
+  expect_copy_and_move_keep_depth<tensor_to_scalar_mul>(u * trace_b);
+
+  auto const b = make_expression<tensor>("B", 3, 2);
+  expect_copy_and_move_keep_depth<tensor_add>(s * A + b);
+  auto const c = make_expression<tensor>("C", 3, 2);
+  expect_copy_and_move_keep_depth<tensor_mul>((s * A + b) * c);
+}
+
+// Each step nests the previous tree two levels deeper through sums the
+// simplifier copies; the depth must follow and the limit must stop it.
+TEST_F(ExpressionDepth, TensorSumsBuiltWithOperatorsStopAtTheLimit) {
+  std::size_t const limit = max_expression_depth();
+  auto const b = make_expression<tensor>("B", 3, 2);
+  auto const c = make_expression<tensor>("C", 3, 2);
+  auto const e = make_expression<tensor>("E", 3, 2);
+  T z = A;
+  bool threw = false;
+  for (std::size_t i = 0; i < limit && !threw; ++i) {
+    try {
+      auto const sum = b + make_expression<tensor_negative>(z);
+      std::size_t const before = z.get().depth();
+      z = sum + c + e;
+      ASSERT_GT(z.get().depth(), before);
+      ASSERT_LE(z.get().depth(), limit);
+    } catch (depth_limit_error const &) {
+      threw = true;
+    }
+  }
+  EXPECT_TRUE(threw);
+}
+
+// Removing the deepest operand lowers the depth again.
+TEST_F(ExpressionDepth, RemovingTheDeepestOperandLowersTheDepth) {
+  std::size_t const limit = max_expression_depth();
+  auto const y = make_expression<scalar>("y");
+  auto const w = make_expression<scalar>("w");
+  auto const d = sin_chain(x, limit - 1);
+  auto const f = (y + w + d) - d;
+  EXPECT_EQ(f.get().depth(), 1u);
+  EXPECT_EQ(make_expression<scalar_sin>(f).get().depth(), 2u);
+
+  auto const b = make_expression<tensor>("B", 3, 2);
+  auto const c = make_expression<tensor>("C", 3, 2);
+  auto const dt = sin_chain(x, limit - 2) * A;
+  auto const g = (b + c + dt) - dt;
+  EXPECT_EQ(g.get().depth(), 1u);
 }
 
 TEST_F(ExpressionDepth, RaisingTheLimitAdmitsDeeperTrees) {
@@ -298,6 +373,21 @@ TEST_F(ExpressionDepth, TheParserUsesTheSameLimit) {
                   detail::depth_limit_message(max_expression_depth())),
               std::string::npos)
         << e.what();
+  }
+
+  // Each `sin(...)+x` level costs one bracket but two nodes, so the node
+  // check fires before the pre-scan; the error still has a position.
+  std::string sums = "x";
+  for (std::size_t i = 0; i < limit * 3 / 4; ++i)
+    sums = "sin(" + sums + ")+x";
+  try {
+    (void)parser::parse(sums, syms);
+    FAIL() << "no parse_error";
+  } catch (parser::syntax_error const &e) {
+    EXPECT_NE(std::string(e.what()).find("set_max_expression_depth"),
+              std::string::npos);
+    EXPECT_TRUE(e.has_position());
+    EXPECT_GT(e.position(), 0u);
   }
 
   set_max_expression_depth(limit + 1);

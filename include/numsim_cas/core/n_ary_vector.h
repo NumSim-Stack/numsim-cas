@@ -32,6 +32,7 @@ public:
         m_coeff(detail::take_unless_operand(data, data.m_coeff)),
         m_data(detail::take_unless_operand(data, data.m_data)) {
     this->m_hash_value = data.m_hash_value;
+    this->m_depth = data.m_depth;
     carry_derived_facts(data);
   }
 
@@ -40,6 +41,7 @@ public:
       : base_t(std::forward<Args>(args)...), m_coeff(data.m_coeff),
         m_data(data.m_data) {
     this->m_hash_value = data.m_hash_value;
+    this->m_depth = data.m_depth;
     carry_derived_facts(data);
   }
 
@@ -71,7 +73,10 @@ public:
     this->begin_edit();
     if (index >= m_data.size())
       throw std::out_of_range("n_ary_vector::erase_factor index out of range");
+    bool const deepest = this->sets_depth(m_data[index]);
     m_data.erase(m_data.begin() + static_cast<std::ptrdiff_t>(index));
+    if (deepest)
+      recompute_depth();
     this->end_edit();
   }
 
@@ -79,8 +84,12 @@ public:
   inline void set_coeff(expr_holder_t expr) {
     this->begin_edit();
     this->check_operand_depth(expr);
+    bool const deepest = this->sets_depth(m_coeff);
     m_coeff = std::move(expr);
-    this->attach_operand(m_coeff);
+    if (deepest)
+      recompute_depth();
+    this->raise_depth(m_coeff);
+    detail::mark_operand(m_coeff);
     this->end_edit(true);
   }
 
@@ -146,6 +155,13 @@ private:
       this->tensor_algebra_assumptions() = data.tensor_algebra_assumptions();
       this->clear_space();
     }
+  }
+
+  // Sets the depth from the coefficient and the remaining factors.
+  void recompute_depth() noexcept {
+    this->refresh_depth(m_coeff);
+    for (auto const &factor : m_data)
+      this->raise_depth(factor);
   }
 
   // The hash is recomputed on the next query, not on every append.

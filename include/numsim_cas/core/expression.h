@@ -187,12 +187,28 @@ protected:
     if (auto const &n = h.data(); n && n->m_depth >= max_expression_depth())
       detail::throw_depth_limit_error();
   }
-  // Takes h as an operand: checks and raises this node's depth (a bound,
-  // never lowered by an edit) and seals h.
-  template <typename Holder> void attach_operand(Holder const &h) {
-    check_operand_depth(h);
+  // Raises this node's depth to cover operand h, which was checked.
+  template <typename Holder> void raise_depth(Holder const &h) noexcept {
     if (auto const &n = h.data(); n && n->m_depth >= m_depth)
       m_depth = n->m_depth + 1;
+  }
+  // Sets this node's depth from all its operands, after an edit.
+  template <typename... Holders>
+  void refresh_depth(Holders const &...operands) noexcept {
+    m_depth = 0;
+    (raise_depth(operands), ...);
+  }
+  // True if operand h may be what sets this node's depth.
+  template <typename Holder>
+  [[nodiscard]] bool sets_depth(Holder const &h) const noexcept {
+    auto const &n = h.data();
+    return n && n->m_depth + 1 >= m_depth;
+  }
+  // Takes h as an operand: checks it once, raises this node's depth and
+  // seals h.
+  template <typename Holder> void attach_operand(Holder const &h) {
+    check_operand_depth(h);
+    raise_depth(h);
     detail::mark_operand(h);
   }
 

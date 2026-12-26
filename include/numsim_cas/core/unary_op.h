@@ -69,7 +69,8 @@ public:
     }
     this->check_operand_depth(replacement);
     m_expr = std::move(replacement);
-    this->attach_operand(m_expr);
+    this->refresh_depth(m_expr);
+    detail::mark_operand(m_expr);
     this->end_edit();
   }
 

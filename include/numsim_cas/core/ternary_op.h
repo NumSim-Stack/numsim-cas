@@ -68,21 +68,24 @@ public:
     this->begin_edit();
     this->check_operand_depth(operand);
     m_cond = std::forward<Operand>(operand);
-    this->attach_operand(m_cond);
+    this->refresh_depth(m_cond, m_then, m_else);
+    detail::mark_operand(m_cond);
     this->end_edit();
   }
   template <typename Operand> void set_expr_then(Operand &&operand) {
     this->begin_edit();
     this->check_operand_depth(operand);
     m_then = std::forward<Operand>(operand);
-    this->attach_operand(m_then);
+    this->refresh_depth(m_cond, m_then, m_else);
+    detail::mark_operand(m_then);
     this->end_edit();
   }
   template <typename Operand> void set_expr_else(Operand &&operand) {
     this->begin_edit();
     this->check_operand_depth(operand);
     m_else = std::forward<Operand>(operand);
-    this->attach_operand(m_else);
+    this->refresh_depth(m_cond, m_then, m_else);
+    detail::mark_operand(m_else);
     this->end_edit();
   }
 

@@ -109,6 +109,27 @@ void check_nesting_depth(std::string_view source) {
   }
 }
 
+// Reports a node past the depth limit, built by an action, as a syntax error
+// at the start of the rule whose action built it.
+template <typename Rule> struct depth_reporting : pegtl::normal<Rule> {
+  template <template <typename...> class Action, typename Iterator,
+            typename ParseInput>
+  static auto apply(Iterator const &begin, ParseInput const &in,
+                    actions::parser_state &state)
+      -> decltype(pegtl::normal<Rule>::template apply<Action>(begin, in,
+                                                              state)) {
+    try {
+      return pegtl::normal<Rule>::template apply<Action>(begin, in, state);
+    } catch (depth_limit_error const &e) {
+      typename ParseInput::action_t const action_input(begin, in);
+      throw syntax_error(e.what(), action_input.position().byte, state.source);
+    }
+  }
+};
+
+template <typename Rule>
+using control = pegtl::must_if<error_messages, depth_reporting>::control<Rule>;
+
 } // namespace
 
 parsed_expression parse(std::string_view source, symbol_table &syms) {
@@ -127,8 +148,7 @@ parsed_expression parse(std::string_view source, symbol_table &syms) {
   actions::parser_state state(syms, source);
 
   try {
-    pegtl::parse<grammar::grammar, actions::action, error_control>(input,
-                                                                   state);
+    pegtl::parse<grammar::grammar, actions::action, control>(input, state);
   } catch (parse_error const &) {
     // One of our actions threw — already has the right type +
     // position + snippet. Propagate.
@@ -136,9 +156,6 @@ parsed_expression parse(std::string_view source, symbol_table &syms) {
   } catch (pegtl::parse_error const &e) {
     // PEGTL's internal error — translate to our type.
     throw translate_pegtl_error(e, source);
-  } catch (depth_limit_error const &e) {
-    // A node past the limit that the pre-scan let through: the same error.
-    throw syntax_error(e.what(), input.byte(), source);
   }
 
   if (state.values.size() != 1) {

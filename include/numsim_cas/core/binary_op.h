@@ -116,14 +116,16 @@ public:
     this->begin_edit();
     this->check_operand_depth(operand);
     m_lhs = std::forward<Operand>(operand);
-    this->attach_operand(m_lhs);
+    this->refresh_depth(m_lhs, m_rhs);
+    detail::mark_operand(m_lhs);
     this->end_edit();
   }
   template <typename Operand> void set_expr_rhs(Operand &&operand) {
     this->begin_edit();
     this->check_operand_depth(operand);
     m_rhs = std::forward<Operand>(operand);
-    this->attach_operand(m_rhs);
+    this->refresh_depth(m_lhs, m_rhs);
+    detail::mark_operand(m_rhs);
     this->end_edit();
   }
 

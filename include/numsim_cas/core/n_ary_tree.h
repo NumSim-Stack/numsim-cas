@@ -84,6 +84,7 @@ public:
         m_like_terms(detail::take_unless_operand(data, data.m_like_terms)),
         m_child_kinds(data.m_child_kinds) {
     this->m_hash_value = data.m_hash_value;
+    this->m_depth = data.m_depth;
     carry_derived_facts(data);
   }
 
@@ -93,6 +94,7 @@ public:
         m_symbol_map(data.m_symbol_map), m_like_terms(data.m_like_terms),
         m_child_kinds(data.m_child_kinds) {
     this->m_hash_value = data.m_hash_value;
+    this->m_depth = data.m_depth;
     carry_derived_facts(data);
   }
 
@@ -246,12 +248,17 @@ public:
   }
   template <typename Key> void erase_term(Key const &key) {
     this->begin_edit();
+    bool deepest = false;
     if constexpr (std::is_convertible_v<Key, const_iterator>) {
       m_like_terms.erase(key->second);
+      deepest = this->sets_depth(key->second);
     } else if (auto it = m_symbol_map.find(key); it != m_symbol_map.end()) {
       m_like_terms.erase(it->second);
+      deepest = this->sets_depth(it->second);
     }
     m_symbol_map.erase(key);
+    if (deepest)
+      recompute_depth();
     invalidate_hash();
   }
   void clear_terms() {
@@ -259,6 +266,7 @@ public:
     m_symbol_map.clear();
     m_like_terms.clear();
     m_child_kinds = 0;
+    recompute_depth();
     invalidate_hash();
   }
   template <typename Map> void set_terms(Map &&terms) {
@@ -276,8 +284,10 @@ public:
     m_symbol_map = std::move(map);
     m_like_terms = std::move(like_terms);
     m_child_kinds = 0;
+    this->refresh_depth(m_coeff);
     for (auto const &child : m_symbol_map | std::views::values) {
-      this->attach_operand(child);
+      this->raise_depth(child);
+      detail::mark_operand(child);
       note_kind(child);
     }
     invalidate_hash();
@@ -285,20 +295,27 @@ public:
   template <typename Key, typename Value>
   void emplace_term(Key &&key, Value &&value) {
     this->begin_edit();
-    this->attach_operand(value);
+    this->check_operand_depth(value);
+    detail::mark_operand(value);
     note_kind(value);
     auto [it, inserted] = m_symbol_map.emplace(std::forward<Key>(key),
                                                std::forward<Value>(value));
-    if (inserted)
+    if (inserted) {
       index_or_unwind(it);
+      this->raise_depth(it->second);
+    }
     invalidate_hash();
   }
   // The coefficient is part of the value hash, not of hash_value().
   inline void set_coeff(expr_holder_t expr) {
     this->begin_edit();
     this->check_operand_depth(expr);
+    bool const deepest = this->sets_depth(m_coeff);
     m_coeff = std::move(expr);
-    this->attach_operand(m_coeff);
+    if (deepest)
+      recompute_depth();
+    this->raise_depth(m_coeff);
+    detail::mark_operand(m_coeff);
     this->end_edit(true);
   }
 
@@ -452,9 +469,17 @@ private:
           "n_ary_tree::insert_hash: duplicate child insertion");
     }
     invalidate_hash();
-    this->attach_operand(it->second);
+    detail::mark_operand(it->second);
     note_kind(it->second);
     index_or_unwind(it);
+    this->raise_depth(it->second);
+  }
+
+  // Sets the depth from the coefficient and the remaining children.
+  void recompute_depth() noexcept {
+    this->refresh_depth(m_coeff);
+    for (auto const &child : m_symbol_map | std::views::values)
+      this->raise_depth(child);
   }
 
   // Indexes a child just stored; if that throws, the child leaves the map

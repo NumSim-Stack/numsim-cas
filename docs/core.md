@@ -99,6 +99,11 @@ the thread's stack. Building a node deeper than the limit therefore throws
   changes it for all threads and for nodes built afterwards; existing trees
   are kept. Set it before building, for example at program start. `n` must be
   in `[1, 2^32 - 2]`, else `std::invalid_argument`.
+- The limit counts node levels, not written brackets: one written level can
+  cost more than one node level. `sin(a) + x` nests a sum over the sine, two
+  levels; `T - T` builds `-T` first, and `T / T` builds an inverse, one level
+  deeper than `T`. So on a tensor `T` at the limit, `T - T`, `T / T` and `-T`
+  throw.
 - The limit applies to results too: a derivative can be a few levels deeper
   than its input, so differentiating a tree at the limit can throw
   `depth_limit_error`. Raise the limit a little for such trees.
@@ -106,7 +111,9 @@ the thread's stack. Building a node deeper than the limit therefore throws
   trees: the stack each operation needs grows linearly with the depth, by up
   to about 2 KB per level.
 - The parser rejects input nested deeper than the same limit with a
-  `syntax_error` carrying the same message. A Debug build of the parser needs
+  `syntax_error` carrying the same message and the position of the rule that
+  passed it. Its pre-scan counts brackets, unary minus and `^` runs; input
+  whose nodes nest deeper than its brackets is stopped when the node is built. A Debug build of the parser needs
   about 1 MB of stack near the default limit, more than a Release build.
 
 ```cpp
