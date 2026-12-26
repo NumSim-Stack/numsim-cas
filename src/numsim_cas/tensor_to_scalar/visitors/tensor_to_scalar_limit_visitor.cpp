@@ -15,8 +15,8 @@ using dir = limit_result::direction;
 
 namespace {
 
-// A value that does not depend on the limit variable: only its assumptions
-// can give it a sign.
+// A value that does not depend on the limit variable: only its facts can give
+// it a sign (apply infers them before the visit).
 limit_result constant_sign(tensor_to_scalar_expression const &e) {
   if (e.assumptions().contains(positive{}))
     return {dir::finite_positive};
@@ -127,6 +127,7 @@ limit_result tensor_to_scalar_limit_visitor::apply(t2s_holder_t const &expr) {
   }
 
   m_result = m_memo.get(expr, [&] {
+    infer_assumptions(expr);
     expr.template get<tensor_to_scalar_visitable_t>().accept(*this);
     return m_result.normalized();
   });

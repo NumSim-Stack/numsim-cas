@@ -185,6 +185,28 @@ TEST_F(AssumptionFixture, PowRealByDefaultConventionPreserved) {
       << "pow(positive, 3) must remain positive";
 }
 
+// An exact exponent past int64 has its parity read: an even one makes the
+// power nonnegative, an odd one or a non-whole big rational does not.
+TEST_F(AssumptionFixture, BigExactExponentParity) {
+  using numsim::cas::scalar_number;
+  auto constant = [](scalar_number const &v) {
+    return numsim::cas::make_expression<numsim::cas::scalar_constant>(v);
+  };
+  auto const two_64 =
+      *scalar_number::from_decimal_integer("18446744073709551616");
+  auto const nonneg = [](auto const &e) {
+    return numsim::cas::propagate_assumptions(e).contains(
+        numsim::cas::nonnegative{});
+  };
+  EXPECT_TRUE(nonneg(pow(x, constant(two_64))));
+  EXPECT_FALSE(nonneg(pow(x, constant(two_64 + scalar_number{1}))));
+  // a whole big rational: 2^65 / 2 reduces to 2^64
+  auto const whole = two_64 * scalar_number{2} / scalar_number{2};
+  EXPECT_TRUE(nonneg(pow(x, constant(whole))));
+  EXPECT_FALSE(
+      nonneg(pow(x, constant((two_64 + scalar_number{1}) / scalar_number{2}))));
+}
+
 // sqrt and a fractional power of a provably negative argument are NaN, so
 // they carry no nonnegativity or realness.
 TEST_F(AssumptionFixture, NoDomainClaimsForNegativeRadicand) {
@@ -1303,6 +1325,17 @@ TEST_F(AssumptionFixture, NonnegativePowerOfNonnegativeBase) {
   EXPECT_FALSE(is_nonnegative(pow(b, n)));
   EXPECT_FALSE(is_nonnegative(pow(b, r)));
   EXPECT_FALSE(is_nonnegative(pow(b, x)));
+}
+
+// A whole double exponent has its parity: an even one gives a nonnegative
+// power of any base, an odd one does not.
+TEST_F(AssumptionFixture, WholeDoubleExponentHasItsParity) {
+  using namespace numsim::cas;
+  auto const c = [](double v) { return make_scalar_constant(v); };
+  EXPECT_TRUE(is_nonnegative(pow(x, c(2.0))));
+  EXPECT_TRUE(is_nonnegative(pow(x, c(-2.0))));
+  EXPECT_TRUE(is_nonnegative(pow(x, c(4.0))));
+  EXPECT_FALSE(is_nonnegative(pow(x, c(3.0))));
 }
 
 #endif // SCALARASSUMPTIONTEST_H

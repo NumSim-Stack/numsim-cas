@@ -101,12 +101,10 @@ tag_invoke(mul_fn, [[maybe_unused]] L &&lhs, [[maybe_unused]] R &&rhs) {
           fold_numbers_mul<domain_traits<tensor_to_scalar_expression>>(lhs,
                                                                        rhs))
     return *folded;
-  // #260 — snapshot sign tags before forwarding (visitor may move L/R).
-  const auto lhs_tags = positivity::read(lhs);
-  const auto rhs_tags = positivity::read(rhs);
   auto result = tensor_to_scalar_detail::simplifier::multiply(
       std::forward<L>(lhs), std::forward<R>(rhs));
-  positivity::propagate_mul(lhs_tags, rhs_tags, result);
+  // stored for direct reads of the facts; the result may be an operand
+  infer_assumptions(result);
   return result;
 }
 

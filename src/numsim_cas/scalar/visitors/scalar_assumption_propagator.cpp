@@ -7,7 +7,6 @@
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/scalar/scalar_std.h>
 
-#include <cmath>
 #include <ranges>
 #include <variant>
 
@@ -151,36 +150,10 @@ void scalar_assumption_propagator::operator()(scalar_negative const &v) {
   from_table(v);
 }
 
-// What the exponent node says beyond its facts: an integer constant, or a
-// number with an integer value.
 static sign_rules::exponent_number
 exponent_number_of(expression_holder<scalar_expression> const &exponent) {
-  sign_rules::exponent_number number;
-  if (auto iv = try_int_constant(exponent)) {
-    number.integer = true;
-    number.even = *iv % 2 == 0;
-    return number;
-  }
-  auto value = domain_traits<scalar_expression>::try_numeric(exponent);
-  if (!value)
-    return number;
-  if (is_integer(*value)) {
-    number.integer = true;
-    return number;
-  }
-  number.integer = std::visit(
-      [](auto const &x) {
-        using V = std::decay_t<decltype(x)>;
-        if constexpr (std::is_same_v<V, rational_t>) {
-          return x.den == 1;
-        } else if constexpr (std::is_same_v<V, double>) {
-          return std::isfinite(x) && std::floor(x) == x;
-        } else {
-          return false;
-        }
-      },
-      value->raw());
-  return number;
+  return sign_rules::exponent_number_of<domain_traits<scalar_expression>>(
+      exponent);
 }
 
 void scalar_assumption_propagator::operator()(scalar_pow const &v) {

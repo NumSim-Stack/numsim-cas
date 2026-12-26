@@ -3,6 +3,7 @@
 #include "TensorToScalarDivOperatorTest.h"
 #include "TensorToScalarEvaluatorTest.h"
 #include "TensorToScalarExpressionTest.h"
+#include "TensorToScalarFactInferenceTest.h"
 #include "TensorToScalarHyperbolicTest.h"
 #include "TensorToScalarMulOperatorTest.h"
 #include "TensorToScalarProductSignTest.h"

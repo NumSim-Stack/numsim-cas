@@ -3,9 +3,9 @@
 
 #include <numsim_cas/tensor_to_scalar/simplifier/tensor_to_scalar_function_rules.h>
 #include <numsim_cas/tensor_to_scalar/simplifier/tensor_to_scalar_simplifier_pow.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_assumption_inference.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_expression.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_if_then_else.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_positivity_propagation.h>
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_printer.h>
 #include <sstream>
 
@@ -81,9 +81,6 @@ template <tensor_to_scalar_expr_holder ExprLHS,
       }
   }
 
-  // #260 — snapshot sign tags before forwarding (visitor may move them).
-  const auto base_tags = positivity::read(expr_lhs);
-  const auto exp_tags = positivity::read(expr_rhs);
   // Full simplification via visitor dispatch
   auto &_lhs{expr_lhs.template get<tensor_to_scalar_visitable_t>()};
   tensor_to_scalar_detail::simplifier::pow_base visitor(
@@ -95,7 +92,8 @@ template <tensor_to_scalar_expr_holder ExprLHS,
       view::is_half(result.template get<tensor_to_scalar_pow>().expr_rhs()))
     result = t2s_rules::make_function<detail::fn_sqrt>(
         result.template get<tensor_to_scalar_pow>().expr_lhs());
-  positivity::propagate_pow(base_tags, exp_tags, result);
+  // stored for direct reads of the facts; the result may be an operand
+  infer_assumptions(result);
   return result;
 }
 
