@@ -192,8 +192,10 @@ bool reordered_only(failure const &f) {
   return forms->first == forms->second;
 }
 
+// A nested power in the print, which the read-back lost.
 bool nested_power(failure const &f) {
-  return has(f.detail, "pow(pow(") && !reordered_only(f);
+  auto const forms = two_forms::of(f);
+  return forms && has(forms->first, "pow(pow(") && !reordered_only(f);
 }
 
 std::vector<std::string> matches(std::string const &text,
@@ -511,16 +513,16 @@ std::array<form_budgets, 3> form_table() {
                          .kept_zero = 1,
                          .zero_coefficient = 0},
             .print = {.zero = 6,
-                      .nested_power = 1,
+                      .nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 2,
-                      .rest = 16},
+                      .rest = 17},
             .equal = {.zero = 21,
-                      .nested_power = 1,
+                      .nested_power = 0,
                       .zero_base = 4,
                       .negated_sum = 2,
                       .same_print = 5,
-                      .rest = 27}},
+                      .rest = 28}},
            {.domain = sorts::tensor,
             .grouping = {.scaled_power = 0,
                          .rounding = 0,
