@@ -5,6 +5,8 @@ All notable changes to NumSim-CAS will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and from v0.1.0 onward the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+Don't edit this file in a PR: add a fragment in [changelog.d/](changelog.d/README.md). The fragments are assembled here at release time.
+
 ## [Unreleased]
 
 ### Added
