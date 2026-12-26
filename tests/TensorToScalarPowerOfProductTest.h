@@ -104,6 +104,8 @@ TEST(TensorToScalarPowerOfProduct, PowersKeptApartStayApart) {
   EXPECT_EQ(pow(f * g, 3), f * f * f * g * g * g);
   EXPECT_EQ(pow(f * g, 2), (f * g) * (f * g));
   EXPECT_EQ(pow(f * dt, 3), f * dt * f * dt * f * dt);
+  // a count is an exact integer, whatever the kind of the outer exponent
+  EXPECT_EQ(pow(f * f * dt, c(2.0)), pow(f * f, c(2.0)) * pow(dt, c(2.0)));
 
   auto const q = (wx * dt) * pow(wx, nm);
   auto const cubed = pow(q, 3);

@@ -425,10 +425,12 @@ public:
 
   // Stores r, a power of f, if r keeps the base of f: in one normal form only
   // a group with a non-integer or a negative exponent, or with a symbolic
-  // exponent that may be negative, has more factors of a base.
+  // exponent that may be negative, has more factors of a base. A power of a
+  // base whose powers stay apart is counted with its equals, so not stored.
   bool insert_if_base_kept(expr_holder_t const &f, expr_holder_t const &r) {
     if (Traits::try_numeric(r) || numeric_power(r) || group::restricted(f) ||
-        group::reciprocal(f) || group::base_of(r) != group::base_of(f))
+        group::reciprocal(f) || group::base_of(r) != group::base_of(f) ||
+        apart_count(r))
       return false;
     m_factors.emplace(r, r);
     return true;
