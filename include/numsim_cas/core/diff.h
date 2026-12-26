@@ -5,6 +5,7 @@
 
 #include <numsim_cas/core/differentiation_variable.h>
 #include <numsim_cas/core/expression_holder.h>
+#include <numsim_cas/core/node_memo.h>
 #include <numsim_cas/core/tag_invoke.h>
 #include <numsim_cas/numsim_cas_forward.h>
 
@@ -31,6 +32,26 @@ struct diff_fn {
     differentiation_variable<ArgBase> const variable(arg);
     return tag_invoke(*this, std::type_identity<ExprBase>{},
                       std::type_identity<ArgBase>{}, expr, variable);
+  }
+
+  // an operand inside a running call: the visitors recurse with it, so that
+  // the whole call fills one table
+  template <class ExprBase, class ArgBase>
+  auto operator()(expression_holder<ExprBase> const &expr,
+                  differentiation_variable<ArgBase> const &variable,
+                  derivative_memo &memo) const
+      -> tag_invoke_result_t<
+          diff_fn, std::type_identity<ExprBase>, std::type_identity<ArgBase>,
+          expression_holder<ExprBase> const &,
+          differentiation_variable<ArgBase> const &, derivative_memo &>
+  requires tag_invocable<
+      diff_fn, std::type_identity<ExprBase>, std::type_identity<ArgBase>,
+      expression_holder<ExprBase> const &,
+      differentiation_variable<ArgBase> const &, derivative_memo &>
+  {
+    require_valid("diff", expr);
+    return tag_invoke(*this, std::type_identity<ExprBase>{},
+                      std::type_identity<ArgBase>{}, expr, variable, memo);
   }
 
   // ergonomic call: diff(expr, arg)

@@ -2,6 +2,7 @@
 #define TENSOR_TO_SCALAR_REBUILD_VISITOR_H
 
 #include <numsim_cas/basic_functions.h>
+#include <numsim_cas/core/node_memo.h>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/core/recursion_depth.h>
 #include <numsim_cas/eigen_decomposition.h>
@@ -27,13 +28,15 @@ public:
     // an unset optional child, which passes through.
     if (m_depth.outermost())
       require_valid("tensor_to_scalar_rebuild_visitor::apply", expr);
-    if (expr.is_valid()) {
-      auto const nested = m_depth.enter();
-      m_current = expr;
-      expr.get<tensor_to_scalar_visitable_t>().accept(*this);
-      return std::move(m_result);
-    }
-    return expr;
+    if (!expr.is_valid())
+      return expr;
+    auto const call = m_memo.enter();
+    if (auto const *known = m_memo.find(expr))
+      return *known;
+    auto result = rebuild(expr);
+    if (call.descended())
+      m_memo.store(expr, result);
+    return result;
   }
 
   virtual scalar_holder_t apply_scalar(scalar_holder_t const &expr) {
@@ -168,11 +171,21 @@ public:
   }
 
 protected:
+  // apply() of a valid node without the table of finished nodes.
+  t2s_holder_t rebuild(t2s_holder_t const &expr) {
+    auto const nested = m_depth.enter();
+    m_current = expr;
+    expr.get<tensor_to_scalar_visitable_t>().accept(*this);
+    return std::move(m_result);
+  }
+
   t2s_holder_t m_current;
   t2s_holder_t m_result;
 
 private:
   detail::recursion_depth m_depth;
+  // Rebuilt nodes of the running call.
+  detail::node_memo<t2s_holder_t> m_memo;
 };
 
 } // namespace numsim::cas

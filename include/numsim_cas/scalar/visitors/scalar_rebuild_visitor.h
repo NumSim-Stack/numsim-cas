@@ -2,6 +2,7 @@
 #define SCALAR_REBUILD_VISITOR_H
 
 #include <numsim_cas/basic_functions.h>
+#include <numsim_cas/core/node_memo.h>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/core/recursion_depth.h>
 #include <numsim_cas/scalar/scalar_all.h>
@@ -22,13 +23,15 @@ public:
     // an unset optional child, which passes through.
     if (m_depth.outermost())
       require_valid("scalar_rebuild_visitor::apply", expr);
-    if (expr.is_valid()) {
-      auto const nested = m_depth.enter();
-      m_current = expr;
-      expr.get<scalar_visitable_t>().accept(*this);
-      return std::move(m_result);
-    }
-    return expr;
+    if (!expr.is_valid())
+      return expr;
+    auto const call = m_memo.enter();
+    if (auto const *known = m_memo.find(expr))
+      return *known;
+    auto result = rebuild(expr);
+    if (call.descended())
+      m_memo.store(expr, result);
+    return result;
   }
 
   void operator()(scalar const &) override { m_result = m_current; }
@@ -173,11 +176,21 @@ public:
   }
 
 protected:
+  // apply() of a valid node without the table of finished nodes.
+  expr_holder_t rebuild(expr_holder_t const &expr) {
+    auto const nested = m_depth.enter();
+    m_current = expr;
+    expr.get<scalar_visitable_t>().accept(*this);
+    return std::move(m_result);
+  }
+
   expr_holder_t m_current;
   expr_holder_t m_result;
 
 private:
   detail::recursion_depth m_depth;
+  // Rebuilt nodes of the running call.
+  detail::node_memo<expr_holder_t> m_memo;
 };
 
 } // namespace numsim::cas

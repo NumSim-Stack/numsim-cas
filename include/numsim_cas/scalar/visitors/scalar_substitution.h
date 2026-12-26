@@ -34,12 +34,14 @@ public:
   scalar_substitution &operator=(scalar_substitution const &) = delete;
 
   expr_holder_t apply(expr_holder_t const &expr) override {
-    if (expr.is_valid()) {
+    if (!expr.is_valid())
+      return scalar_rebuild_visitor::apply(expr);
+    return m_ctx->once(expr, [&]() -> expr_holder_t {
       if (auto replaced = m_ctx->replace(
               expr, [this](expr_holder_t const &rest) { return apply(rest); }))
         return std::move(*replaced);
-    }
-    return scalar_rebuild_visitor::apply(expr);
+      return rebuild(expr);
+    });
   }
 
 private:

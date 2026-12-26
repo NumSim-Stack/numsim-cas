@@ -29,18 +29,22 @@
 
 namespace numsim::cas {
 
+template <typename ValueType> class tensor_to_scalar_evaluator;
+
 template <typename ValueType>
 class tensor_evaluator final : public tensor_visitor_const_t {
 public:
   using expr_holder_t = expression_holder<tensor_expression>;
   using data_ptr = std::unique_ptr<tensor_data_base<ValueType>>;
 
-  tensor_evaluator() = default;
+  tensor_evaluator() { m_scalar_eval.share_memo(*m_memo); }
   /// Evaluates piecewise nodes under `policy`, which must outlive the
   /// evaluator (a temporary is rejected). Without one, an undefined (NaN)
   /// operand propagates.
   explicit tensor_evaluator(undefined_policy<ValueType> const &policy)
-      : m_kernel(policy), m_scalar_eval(policy) {}
+      : m_kernel(policy), m_scalar_eval(policy) {
+    m_scalar_eval.share_memo(*m_memo);
+  }
   explicit tensor_evaluator(undefined_policy<ValueType> const &&) = delete;
   tensor_evaluator(tensor_evaluator const &) = delete;
   tensor_evaluator(tensor_evaluator &&) = delete;
@@ -59,8 +63,14 @@ public:
 
   data_ptr apply(expr_holder_t const &expr) {
     require_valid("tensor_evaluator::apply", expr);
+    auto const call = m_memo->enter();
+    if (auto const *known = m_memo->tensors.find(expr))
+      return copy_of(**known);
     m_current_expr = to_base_holder(expr);
     expr.template get<tensor_visitable_t>().accept(*this);
+    // The caller may write into its result, so the table keeps a copy.
+    if (m_result && call.values.descended() && m_memo->tensors.shared(expr))
+      m_memo->tensors.store(expr, copy_of(*m_result));
     return std::move(m_result);
   }
 
@@ -510,6 +520,22 @@ private:
         });
   }
 
+  static data_ptr copy_of(tensor_data_base<ValueType> const &src) {
+    auto copy = make_tensor_data<ValueType>(src.dim(), src.rank());
+    std::copy_n(src.raw_data(), compute_size(src.dim(), src.rank()),
+                copy->raw_data());
+    return copy;
+  }
+
+  using memo_t = detail::evaluation_memo<ValueType>;
+  friend class tensor_to_scalar_evaluator<ValueType>;
+
+  // Work in the tables of the evaluator this one is a part of.
+  void share_memo(memo_t &memo) noexcept {
+    m_memo.share(memo);
+    m_scalar_eval.share_memo(memo);
+  }
+
   static constexpr std::size_t compute_size(std::size_t d,
                                             std::size_t r) noexcept {
     std::size_t size{1};
@@ -527,18 +553,19 @@ private:
   scalar_evaluator<ValueType> m_scalar_eval;
   data_ptr m_result;
   expression_holder<expression> m_current_expr;
+  // Finished values of the running call.
+  detail::memo_handle<memo_t> m_memo;
 };
 
 } // namespace numsim::cas
 
 namespace numsim::cas {
 
-template <typename ValueType> class tensor_to_scalar_evaluator;
-
 template <typename ValueType>
 void tensor_evaluator<ValueType>::operator()(
     tensor_to_scalar_with_tensor_mul const &visitable) {
   tensor_to_scalar_evaluator<ValueType> t2s_eval(m_kernel.policy());
+  t2s_eval.share_memo(*m_memo);
   for (auto const &[key, val] : m_tensor_values) {
     t2s_eval.set(key, val);
   }
@@ -560,6 +587,7 @@ void tensor_evaluator<ValueType>::operator()(
 template <typename ValueType>
 void tensor_evaluator<ValueType>::operator()(tensor_if_then_else_t2s const &v) {
   tensor_to_scalar_evaluator<ValueType> t2s_eval(m_kernel.policy());
+  t2s_eval.share_memo(*m_memo);
   for (auto const &[key, val] : m_tensor_values) {
     t2s_eval.set(key, val);
   }

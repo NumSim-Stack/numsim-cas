@@ -2,6 +2,7 @@
 #define SCALAR_ASSUMPTION_PROPAGATOR_H
 
 #include <numsim_cas/core/assumptions.h>
+#include <numsim_cas/core/node_memo.h>
 #include <numsim_cas/scalar/scalar_all.h>
 
 namespace numsim::cas {
@@ -70,6 +71,8 @@ private:
   void handle_comparison_node(BinaryNode const &v);
 
   numeric_assumption_manager m_result;
+  // Facts of the nodes finished in the running call.
+  detail::node_memo<numeric_assumption_manager> m_memo;
 };
 
 /// Convenience: propagate assumptions bottom-up through the expression tree.
