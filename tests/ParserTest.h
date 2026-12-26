@@ -755,11 +755,37 @@ TEST(ParserGrammar, ParseTensorOnScalarExpressionThrows) {
       type_mismatch_error);
 }
 
-TEST(ParserGrammar, ParseT2sOnScalarExpressionThrows) {
+// A scalar is a tensor-to-scalar expression through the scalar wrapper.
+TEST(ParserGrammar, ParseT2sReadsScalarText) {
+  symbol_table syms;
+  auto const e = parse_t2s("1 + 2", syms);
+  using numsim::cas::tensor_to_scalar_expression;
+  auto const three = numsim::cas::make_scalar_constant(3);
+  EXPECT_TRUE(
+      *e ==
+      *numsim::cas::domain_traits<tensor_to_scalar_expression>::from_scalar(
+          three));
+}
+
+TEST(ParserGrammar, ParseT2sOnTensorExpressionThrows) {
   symbol_table syms;
   EXPECT_THROW(
-      { [[maybe_unused]] auto e = parse_t2s("1 + 2", syms); },
+      { [[maybe_unused]] auto e = parse_t2s("A{rank=2, dim=3}", syms); },
       type_mismatch_error);
+}
+
+// Expressions that fold to zero read back from their print (#662).
+TEST(ParserGrammar, ZeroPrintsReadBack) {
+  symbol_table syms;
+  auto A = syms.get_or_declare_tensor("A", 2, 3);
+  auto B = syms.get_or_declare_tensor("B", 4, 2);
+  using numsim::cas::to_string;
+  auto const t2s_zero = det(A) * numsim::cas::make_scalar_constant(0);
+  EXPECT_TRUE(*parse_t2s(to_string(t2s_zero), syms) == *t2s_zero);
+  for (auto zero : {A - A, B - B, skew(sym(A))}) {
+    EXPECT_TRUE(*parse_tensor(to_string(zero), syms) == *zero)
+        << to_string(zero);
+  }
 }
 
 TEST(ParserGrammar, MalformedInputThrowsSyntaxError) {

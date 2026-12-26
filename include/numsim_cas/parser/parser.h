@@ -77,8 +77,11 @@ parse_tensor(std::string_view source, symbol_table &syms);
 /**
  * @brief Parse and require a tensor-to-scalar result.
  *
- * @throws type_mismatch_error if the parsed expression is not in the
- *         tensor-to-scalar domain.
+ * A scalar result is a tensor-to-scalar expression through the scalar
+ * wrapper, so a tensor-to-scalar expression that prints without a tensor
+ * (`det(A)*0` prints `0`) reads back.
+ *
+ * @throws type_mismatch_error if the parsed expression is a tensor.
  */
 [[nodiscard]] expression_holder<tensor_to_scalar_expression>
 parse_t2s(std::string_view source, symbol_table &syms);
