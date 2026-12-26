@@ -151,11 +151,13 @@ public:
     for (auto const &point : points) {
       if (unordered(point))
         return std::numeric_limits<ValueType>::quiet_NaN();
-      if (properties::poles::at(point))
-        pole = true;
-      else if (!properties::values::admit_value(point))
+      // outside dom Fn; else a pole, or an edge of dom Fn (a neighbouring
+      // value is outside it)
+      bool const at_pole = properties::poles::at(point);
+      if (!at_pole && !properties::values::admit_value(point))
         outside = true;
-      else if (!properties::values::admit_value(std::nextafter(point, -inf)) ||
+      else if (at_pole ||
+               !properties::values::admit_value(std::nextafter(point, -inf)) ||
                !properties::values::admit_value(std::nextafter(point, inf)))
         pole = true;
     }
