@@ -507,6 +507,26 @@ TEST(SumForm, RefusedJoinKeepsATensorToScalarSumFlat) {
   EXPECT_EQ(to_string((tr + d) + U), to_string(d - (-U - tr)));
 }
 
+// Numbers kept as written are numbers of a tensor-to-scalar sum and no
+// wrapped scalar, so the sum has one form in every grouping.
+TEST(SumForm, KeptNumbersOfATensorToScalarSumAreNoWrappedScalar) {
+  using traits = domain_traits<tensor_to_scalar_expression>;
+  using holder = expression_holder<tensor_to_scalar_expression>;
+  auto const n = traits::make_constant(1e308);
+  auto const d = det(make_expression<tensor>("sk_A", 3, 2));
+  auto const numbers = (n + n) + n;
+  EXPECT_FALSE(is_same<tensor_to_scalar_scalar_wrapper>(numbers))
+      << to_string(numbers);
+  auto const expected = numbers + d;
+  std::vector<holder> const forms{(n + n) + (n + d), n + (n + (n + d)),
+                                  ((n + d) + n) + n, (d + n) + (n + n),
+                                  d + ((n + n) + n), (n + (n + n)) + d};
+  for (auto const &e : forms) {
+    EXPECT_EQ(e, expected) << to_string(e);
+    EXPECT_EQ(to_string(e), to_string(expected));
+  }
+}
+
 } // namespace numsim::cas
 
 #endif // SUMFORMTEST_H

@@ -164,6 +164,8 @@ algorithm pattern as the scalar domain.
 Sums have no dispatcher: `sum_form` collects the operands of `+` and `-` into
 one node, as in the scalar domain, and joins like terms and numbers. The
 wrapped scalars are the rule `wrapped_scalar_sum` of `function_rules<fn_sum>`.
+The operands of `+` and `-` are taken to be in normal form: a sum node built
+by hand, outside `sum_form`, is adopted as it is and not normalised.
 
 ### Mul Simplifier
 

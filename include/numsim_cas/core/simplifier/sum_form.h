@@ -464,7 +464,9 @@ private:
       bool const alone = std::ranges::all_of(terms, [](expr_holder_t const &t) {
         return is_same<constant_type>(t);
       });
-      if (alone && !(m_wrapped.empty() && terms.empty())) {
+      // Kept numbers alone are no wrapped scalar: they stay numbers.
+      if (alone &&
+          (!m_wrapped.empty() || std::ranges::any_of(terms, wrapped))) {
         auto s = rule::inner::make_constant(scalar_number{0});
         auto const take = [&](expr_holder_t const &t) {
           s = std::move(s) + rule::scalar_of(t);
@@ -523,7 +525,8 @@ std::size_t sum_size(typename Traits::expr_holder_t const &e) {
 
 // lhs + rhs in normal form. The larger sum is the node collected into; lhs is
 // edited in place when it is that sum and no other handle holds it. rhs must
-// not be lhs.
+// not be lhs. The operands are in normal form: a sum node built by hand is
+// adopted as it is and not normalised.
 template <typename Traits>
 typename Traits::expr_holder_t
 add_terms(typename Traits::expr_holder_t &&lhs,
