@@ -193,8 +193,10 @@ bool reordered_only(failure const &f) {
   return forms->first == forms->second;
 }
 
+// A nested power in the print, which the read-back lost.
 bool nested_power(failure const &f) {
-  return has(f.detail, "pow(pow(") && !reordered_only(f);
+  auto const forms = two_forms::of(f);
+  return forms && has(forms->first, "pow(pow(") && !reordered_only(f);
 }
 
 std::vector<std::string> matches(std::string const &text,
@@ -494,16 +496,16 @@ std::array<form_budgets, 3> form_table() {
                          .negated_sum = 0,
                          .kept_zero = 12,
                          .sign_factors = 0},
-            .print = {.nested_power = 46,
+            .print = {.nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
                       .kept_zero = 6,
                       .rest = 1},
-            .equal = {.nested_power = 46,
+            .equal = {.nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
                       .kept_zero = 6,
-                      .same_print = 1,
+                      .same_print = 0,
                       .rest = 1}},
            {.domain = sorts::t2s,
             .grouping = {.rounding = 0,
@@ -512,12 +514,12 @@ std::array<form_budgets, 3> form_table() {
                          .kept_zero = 1,
                          .zero_coefficient = 0},
             .print = {.zero = 0,
-                      .nested_power = 1,
+                      .nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
                       .rest = 3},
             .equal = {.zero = 3,
-                      .nested_power = 1,
+                      .nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
                       .same_print = 1,
@@ -532,11 +534,11 @@ std::array<form_budgets, 3> form_table() {
                          .one_base = 0},
             .print = {.no_tensor_parse = 1552,
                       .zero = 0,
-                      .nested_power = 1,
+                      .nested_power = 0,
                       .zero_base = 0},
             .equal = {.no_tensor_parse = 1552,
                       .zero = 0,
-                      .nested_power = 1,
+                      .nested_power = 0,
                       .zero_base = 0,
                       .same_print = 0}}}};
 }
