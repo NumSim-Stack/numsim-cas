@@ -30,7 +30,8 @@ public:
   friend Derived;
 
   // Takes the stream's field width, as one formatted insertion would: it
-  // would otherwise pad only the first token of the expression.
+  // would otherwise pad only the first token of the expression. The width
+  // is taken here, so also by a printer that never prints.
   printer_base(StreamType &out, print_order const &order)
       : m_out(out), m_order(order) {
     m_out.width(0);

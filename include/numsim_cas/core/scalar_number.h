@@ -179,8 +179,9 @@ struct number_format {
 };
 
 /// The text of a number in the given format. No stream is involved, so no
-/// locale or format flag can change the digits. A double takes the shortest
-/// spelling that reads back to the same value.
+/// locale or format flag can change the digits. A double, and each part of a
+/// complex number, takes the shortest spelling that reads back to the same
+/// value.
 [[nodiscard]] std::string number_string(scalar_number const &value,
                                         number_format format = {});
 

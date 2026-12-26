@@ -58,7 +58,8 @@ public:
     if (visitable.rank() == 2)
       m_out << font << "{I}";
     else
-      m_out << font << "{I}^{(" << integer_string(visitable.rank()) << ")}";
+      m_out << font << "{I}^{(" << detail::integer_string(visitable.rank())
+            << ")}";
   }
 
   void
@@ -67,8 +68,8 @@ public:
     // Levi-Civita symbol is conventionally typeset as ε with the
     // dimension annotated as a superscript. Always keep the dim
     // marker since rank-2 ε in 2D is distinct from rank-3 ε in 3D.
-    m_out << font << "{\\varepsilon}^{(" << integer_string(visitable.dim())
-          << ")}";
+    m_out << font << "{\\varepsilon}^{("
+          << detail::integer_string(visitable.dim()) << ")}";
   }
 
   void operator()([[maybe_unused]] tensor_projector const &visitable) override {
@@ -81,7 +82,7 @@ public:
     if (auto pos = label.find('_'); pos != std::string::npos) {
       m_out << "_{\\mathrm{" << label.substr(pos + 1) << "}}";
     }
-    m_out << "^{(" << integer_string(visitable.rank()) << ")}";
+    m_out << "^{(" << detail::integer_string(visitable.rank()) << ")}";
   }
 
   void operator()(tensor_add const &visitable) override {
@@ -399,13 +400,15 @@ public:
   }
 
   void operator()(tensor_eigenprojection const &visitable) override {
-    m_out << "\\mathbf{E}_{" << integer_string(visitable.index()) << "}\\left(";
+    m_out << "\\mathbf{E}_{" << detail::integer_string(visitable.index())
+          << "}\\left(";
     apply(visitable.expr(), Precedence::None);
     m_out << "\\right)";
   }
 
   void operator()(tensor_eigenvector const &visitable) override {
-    m_out << "\\mathbf{n}_{" << integer_string(visitable.index()) << "}\\left(";
+    m_out << "\\mathbf{n}_{" << detail::integer_string(visitable.index())
+          << "}\\left(";
     apply(visitable.expr(), Precedence::None);
     m_out << "\\right)";
   }

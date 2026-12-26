@@ -6,7 +6,7 @@
 #include <concepts>
 #include <string>
 
-namespace numsim::cas {
+namespace numsim::cas::detail {
 
 /// The decimal digits of an integer. A printer inserts this text instead of
 /// the integer, so the stream's locale and format flags cannot change it.
@@ -17,6 +17,6 @@ template <std::integral T> [[nodiscard]] std::string integer_string(T value) {
   return std::string(buf.data(), end);
 }
 
-} // namespace numsim::cas
+} // namespace numsim::cas::detail
 
 #endif // NUMSIM_CAS_NUMBER_TEXT_H

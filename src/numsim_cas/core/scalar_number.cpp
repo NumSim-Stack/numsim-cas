@@ -541,14 +541,6 @@ void append_double(std::string &out, double val, bool mark_whole) {
       digits.find_first_of(".e") == std::string_view::npos)
     out += ".0";
 }
-
-// A complex part in the six significant digits a default stream writes.
-void append_complex_part(std::string &out, double val) {
-  std::array<char, 32> buf{};
-  auto const [end, ec] = std::to_chars(buf.data(), buf.data() + buf.size(), val,
-                                       std::chars_format::general, 6);
-  out.append(buf.data(), end);
-}
 } // namespace
 
 std::string number_string(scalar_number const &value, number_format format) {
@@ -557,7 +549,8 @@ std::string number_string(scalar_number const &value, number_format format) {
       [&](auto const &val) {
         using T = std::decay_t<decltype(val)>;
         if constexpr (is_rat_v<T>) {
-          out = integer_string(val.num) + "/" + integer_string(val.den);
+          out = detail::integer_string(val.num) + "/" +
+                detail::integer_string(val.den);
         } else if constexpr (is_big_v<T>) {
           out = boost::multiprecision::numerator(to_big(val)).str();
           if (!val.is_integer())
@@ -566,12 +559,12 @@ std::string number_string(scalar_number const &value, number_format format) {
           append_double(out, val, format.mark_whole_double);
         } else if constexpr (is_cplx_v<T>) {
           out += '(';
-          append_complex_part(out, val.real());
+          append_double(out, val.real(), false);
           out += ',';
-          append_complex_part(out, val.imag());
+          append_double(out, val.imag(), false);
           out += ')';
         } else {
-          out = integer_string(val);
+          out = detail::integer_string(val);
         }
       },
       value.raw());

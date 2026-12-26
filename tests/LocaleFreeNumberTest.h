@@ -162,12 +162,12 @@ struct samples {
 
 TEST(LocaleFreeNumber, IntegerStringIgnoresTheGlobalLocale) {
   locale_free_number_test::global_grouping const guard;
-  EXPECT_EQ(integer_string(1000), "1000");
-  EXPECT_EQ(integer_string(std::int64_t{-1234567}), "-1234567");
-  EXPECT_EQ(integer_string(std::size_t{12}), "12");
-  EXPECT_EQ(integer_string(std::numeric_limits<std::int64_t>::min()),
+  EXPECT_EQ(detail::integer_string(1000), "1000");
+  EXPECT_EQ(detail::integer_string(std::int64_t{-1234567}), "-1234567");
+  EXPECT_EQ(detail::integer_string(std::size_t{12}), "12");
+  EXPECT_EQ(detail::integer_string(std::numeric_limits<std::int64_t>::min()),
             "-9223372036854775808");
-  EXPECT_EQ(integer_string(std::numeric_limits<std::uint64_t>::max()),
+  EXPECT_EQ(detail::integer_string(std::numeric_limits<std::uint64_t>::max()),
             "18446744073709551615");
 }
 
@@ -188,16 +188,22 @@ TEST(LocaleFreeNumber, NumbersPrintTheSameOnAnyStream) {
   }
 }
 
-// The spelling of a complex number is the one a default stream gives it.
-TEST(LocaleFreeNumber, ComplexKeepsItsDefaultSpelling) {
+// Each part in the shortest spelling that reads back, whatever the stream's
+// precision.
+TEST(LocaleFreeNumber, ComplexPartsAreLossless) {
   using namespace locale_free_number_test;
-  for (auto const &z : {std::complex<double>{1500.5, -2.0},
-                        std::complex<double>{1.0 / 3.0, 1e10},
-                        std::complex<double>{-0.0, 1234567.0},
-                        std::complex<double>{1e-5, 123456.0}}) {
-    EXPECT_EQ(plain_text(scalar_number{z}), plain_text(z));
-    EXPECT_EQ(loud_text(scalar_number{z}), plain_text(z));
-  }
+  scalar_number const third{std::complex<double>{1.0 / 3.0, 0.1}};
+  EXPECT_EQ(plain_text(third), "(0.3333333333333333,0.1)");
+  EXPECT_EQ(loud_text(third), "(0.3333333333333333,0.1)");
+  std::ostringstream os;
+  os << std::setprecision(17) << third;
+  EXPECT_EQ(os.str(), "(0.3333333333333333,0.1)");
+  EXPECT_EQ(plain_text(scalar_number{std::complex<double>{1500.5, -2.0}}),
+            "(1500.5,-2)");
+  EXPECT_EQ(plain_text(scalar_number{std::complex<double>{-0.0, 1234567.0}}),
+            "(-0,1234567)");
+  EXPECT_EQ(plain_text(scalar_number{std::complex<double>{1e-5, 1e22}}),
+            "(1e-05,1e+22)");
 }
 
 TEST(LocaleFreeNumber, WidthPadsTheWholeNumber) {
@@ -235,6 +241,9 @@ TEST(LocaleFreeNumber, TextPrintersIgnoreLocaleFlagsAndWidth) {
   EXPECT_EQ(loud_text(s.scalars()[6]), "1000*x+(1000/3001)*y");
   EXPECT_EQ(loud_text(s.tensors()[4]), plain_text(s.tensors()[4]));
   EXPECT_EQ(loud_text(sequence{11, 2}), "{11, 2}");
+  std::ostringstream os;
+  os << std::setfill('*') << std::setw(9) << sequence{11, 2};
+  EXPECT_EQ(os.str(), "**{11, 2}");
 }
 
 TEST(LocaleFreeNumber, LatexPrintersIgnoreLocaleFlagsAndWidth) {

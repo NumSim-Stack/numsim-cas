@@ -8,6 +8,7 @@
 #include <numsim_cas/core/number_text.h>
 #include <ostream>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace numsim::cas {
@@ -60,15 +61,16 @@ public:
     return a.m_data <=> b.m_data;
   }
 
-  // print as 1-based for mathematical readability
+  // Printed 1-based, as one insertion: a field width pads the whole list.
   friend std::ostream &operator<<(std::ostream &os, sequence const &s) {
-    os << '{';
+    std::string text{"{"};
     for (std::size_t i = 0; i < s.m_data.size(); ++i) {
       if (i)
-        os << ", ";
-      os << integer_string(s.m_data[i] + 1);
+        text += ", ";
+      text += detail::integer_string(s.m_data[i] + 1);
     }
-    return os << '}';
+    text += '}';
+    return os << text;
   }
 
 private:
