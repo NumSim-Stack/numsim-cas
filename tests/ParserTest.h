@@ -3194,6 +3194,19 @@ TEST(ParserPrintGrouping, RepeatedScalarFactorsOfT2sProductsReadBack) {
     EXPECT_TRUE(*e == *grouped_sum) << printed(e);
   EXPECT_TRUE(*parse_t2s("x*(x+y)*tr(A)", syms) == *grouped_sum);
   expect_reads_back(grouped_sum, syms, pq);
+
+  // a scalar divisor is a factor of the wrapped scalar and prints after it
+  auto const quotient = trace(A) / x;
+  EXPECT_EQ(printed(quotient), "tr(A)/x");
+  EXPECT_TRUE(*quotient == *(pow(x, -1) * trace(A)));
+  EXPECT_TRUE(*parse_t2s("pow(x,-1)*tr(A)", syms) == *quotient);
+  for (auto const &e :
+       {quotient, (x * trace(A)) / x, x * (trace(A) / x), trace(A) / x / y,
+        y * trace(A) / x, trace(A) / (x + y), trace(A) / x / det(A),
+        y / det(A) / x, trace(A) / pow(x, 2), trace(A) / sqrt(x),
+        (trace(A) + det(A)) / x, 2 * trace(A) / x, trace(A) / 2,
+        (2 * trace(A)) / 2, x / y * trace(A) / pow(det(A), 2)})
+    expect_reads_back(e, syms, pq);
 }
 
 TEST(ParserPrintGrouping, TensorProductsOfSumsReadBackByValue) {
