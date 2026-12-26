@@ -1,7 +1,8 @@
 // Cost of building and differentiating n-ary nodes: appending n bare, scaled
 // or negated symbols or squared sines to a sum or a product, merging two sums
-// of n terms, and the derivative of a product of n symbols with respect to
-// one of them.
+// of n terms, the derivative of a product of n symbols with respect to one of
+// them, and appending n traces to a tensor-to-scalar product, bare and next
+// to a scalar factor.
 // Prints the median time, its coefficient of variation and the heap
 // allocations of one run.
 //
@@ -93,6 +94,14 @@ holder product_append(std::vector<holder> const &v) {
   return p;
 }
 
+using t2s_holder = expression_holder<tensor_to_scalar_expression>;
+
+t2s_holder t2s_product_append(t2s_holder p, std::vector<t2s_holder> const &v) {
+  for (auto const &f : v)
+    p *= f;
+  return p;
+}
+
 struct result {
   double median_ms;
   double cv;
@@ -150,6 +159,12 @@ int main(int argc, char **argv) {
     auto const squares = squared_sines(v);
     auto const squares_sum = sum_of(squares);
     auto const other_squares_sum = sum_of(squared_sines(symbols(n, "w")));
+    std::vector<expression_holder<tensor_expression>> tensors;
+    std::vector<t2s_holder> traces;
+    for (std::size_t i = 0; i < n; ++i) {
+      tensors.push_back(make_expression<tensor>("T" + std::to_string(i), 3, 2));
+      traces.push_back(trace(tensors.back()));
+    }
     char const *only = std::getenv("NARY_APPEND_CASE");
     auto const run = [&](char const *name, auto &&once) {
       if (only != nullptr && std::string_view{only} != name)
@@ -174,5 +189,11 @@ int main(int argc, char **argv) {
         [&] { g_sink = (squares_sum + other_squares_sum).is_valid(); });
     run("product_append", [&] { g_sink = product_append(v).is_valid(); });
     run("diff_product", [&] { g_sink = diff(product, v[0]).is_valid(); });
+    run("t2s_product_append", [&] {
+      g_sink = t2s_product_append(norm(tensors[0]), traces).is_valid();
+    });
+    run("t2s_product_scalar", [&] {
+      g_sink = t2s_product_append(norm(tensors[0]) * v[0], traces).is_valid();
+    });
   }
 }

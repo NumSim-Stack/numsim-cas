@@ -44,15 +44,16 @@ differences of every domain are built by `sum_form`
 whose scaled term is not its n-ary product specializes `normal_form_traits`,
 and the rules on two terms of a sum are the list `function_rules<fn_sum>`.
 
-### Mul — 1 dispatcher ([`simplifier_mul.h`](../include/numsim_cas/core/simplifier/simplifier_mul.h))
+### Mul — no dispatcher
 
-| Dispatcher | LHS | Key overloads (rhs type) | Source |
-|---|---|---|---|
-| `mul_dispatch` | base | `Expr` (fallback), `zero_type`, `one_type`, `mul_type` | `:16` |
-
-**No LHS-specialised siblings.** Every rule for multiplication of compound
-expressions (e.g. mul × mul, symbol × mul) goes through the base dispatcher's
-`get_default()` path or is handled per-domain. See *Asymmetry findings* below.
+The generic multiplication dispatcher is removed: the products of the scalar
+and the tensor-to-scalar domain are built by `product_form`
+([`simplifier_product.h`](../include/numsim_cas/core/simplifier/simplifier_product.h)),
+which flattens both operands into one node, merges the factors of each base
+and applies the rules of `function_rules<fn_product>`.
+[`simplifier_mul.h`](../include/numsim_cas/core/simplifier/simplifier_mul.h)
+keeps the split of a power of a product. Tensor products are handled per
+domain.
 
 ### Pow — 3 dispatchers ([`simplifier_pow.h`](../include/numsim_cas/core/simplifier/simplifier_pow.h))
 
@@ -91,7 +92,7 @@ Additional domain-specific simplifiers (not in the dispatcher hierarchy):
 | Family | Wrapper classes | Notes |
 |---|---|---|
 | Add, Sub | none | Sums are built by `sum_form` ([`sum_form.h`](../include/numsim_cas/core/simplifier/sum_form.h)). **Domain-specific**: the rule `wrapped_scalar_sum` of `function_rules<fn_sum>` joins the wrapped scalars of a sum in the scalar domain and rewraps them. |
-| Mul | `mul_default<Derived>`, `constant_mul` | `constant_mul` adds wrapper-aware dispatches. |
+| Mul | none | Products are built by `product_form`. **Domain-specific**: the rule `wrapped_scalar_product` of `function_rules<fn_product>` joins the wrapped scalars of a product in the scalar domain and rewraps them, and a product whose number is zero keeps its factors (`keeps_zero_product`). |
 | Pow | `pow_default_visitor`, `pow_pow_visitor`, `mul_pow_visitor` | Virtual overrides in `.cpp` for `pow()` ADL resolution. |
 
 ## Asymmetry findings
@@ -108,11 +109,11 @@ a tracking issue.
    (`pow(pow(A, m), n) → pow(A, m·n)`, `pow(inv(A), n) → inv(pow(A, n))`, etc.).
    Tracked as [#96](https://github.com/NumSim-Stack/numsim-cas/issues/96).
 
-2. **No `n_ary_mul_mul_dispatch`.** The mul family has only the base
-   `mul_dispatch` ([`simplifier_mul.h:16`](../include/numsim_cas/core/simplifier/simplifier_mul.h)).
-   Rules like `(c₁·x·y) · (c₂·x·z) → c₁·c₂·pow(x,2)·y·z` aren't reachable
-   without a dedicated LHS=mul dispatcher. Sums have `sum_form` for this.
-   Tracked as [#97](https://github.com/NumSim-Stack/numsim-cas/issues/97).
+2. **No `n_ary_mul_mul_dispatch`** (closed). `product_form` is that
+   mechanism for the scalar and the tensor-to-scalar domain:
+   `(c₁·x·y) · (c₂·x·z)` is `c₁·c₂·pow(x,2)·y·z` in both. Tracked as
+   [#97](https://github.com/NumSim-Stack/numsim-cas/issues/97) and
+   [#104](https://github.com/NumSim-Stack/numsim-cas/issues/104).
 
 3. **The Pythagorean identity is scalar-only.** `sin²(x) + cos²(x) → 1`
    is the rule `pythagorean_sum` in [`function_rules.h`](../include/numsim_cas/core/simplifier/function_rules.h).

@@ -138,7 +138,7 @@ Implemented via `tag_invoke` in `tensor_to_scalar/tensor_to_scalar_operators.h`.
 
 ### T2S * T2S
 
-- Dispatches via T2S `mul_base` simplifier.
+- Built by `product_form` (`core/simplifier/simplifier_product.h`).
 
 ### T2S / T2S
 
@@ -167,21 +167,28 @@ wrapped scalars are the rule `wrapped_scalar_sum` of `function_rules<fn_sum>`.
 The operands of `+` and `-` are taken to be in normal form: a sum node built
 by hand, outside `sum_form`, is adopted as it is and not normalised.
 
-### Mul Simplifier
+### Products (`core/simplifier/simplifier_product.h`)
 
-| LHS Type | Key Simplification |
-|----------|-------------------|
-| `tensor_to_scalar_scalar_wrapper` | Coefficient extraction |
-| `tensor_to_scalar_mul` | Merge nested products |
-| `tensor_to_scalar_pow` | Combine powers |
-| (other) | Default: create new mul node |
+`a * b` is built by `product_form`, as in the scalar domain: it flattens both
+operands into one node and merges the factors of each base. The wrapped
+scalars are the rule `wrapped_scalar_product` of `function_rules<fn_product>`:
+they are kept out of the factors as they come and joined when the product is
+rebuilt. A factor that merges with nothing is appended to an unshared product
+in place.
 
-Every product then has one form, as in the scalar domain: a negated operand
+Every product has one form, as in the scalar domain: a negated operand
 is taken outside (`a*(-b) = -(a*b)`), the wrapped scalars are one factor
 (`w(x)*(w(y)*tr(A)) = w(x*y)*tr(A)`), a wrapped scalar gives its number to the
 coefficient (`w(2*x)*tr(A) = 2*w(x)*tr(A)`), a negative coefficient is a
 negation of the product with a positive one (`(-1)*tr(A) = -tr(A)`), and a
-product of wrapped scalars alone is one wrapped scalar.
+product of wrapped scalars alone is one wrapped scalar. A product whose
+number comes out zero keeps its factors (`0.0*x*tr(A)` is not a number where
+`x` is not finite); the scalar product drops factors that are all finite.
+The powers of a number and of a wrapped scalar stay apart
+(`pow(-2,tr(A))*pow(-2,det(A))` is two factors: their merge would have a value
+where they have none). A factor of such a base that is repeated `n` times is
+`pow(f,n)` in every grouping. A number that does not fold is a factor of the
+product, never of its wrapped scalar, and kept `k` times it is `pow(c,k)`.
 
 A power of numbers and wrapped scalars is one wrapped scalar as well
 (`pow(w(x), w(y)) = w(pow(x,y))`), so a scalar divisor is a factor of the

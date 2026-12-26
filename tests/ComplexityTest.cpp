@@ -300,6 +300,28 @@ TEST(Complexity, ProductAppendIsLinear) {
   EXPECT_LT(ratio, linear_growth);
 }
 
+// A factor is appended to a tensor-to-scalar product in place, also next to
+// the wrapped scalar of the product: the product is not searched for it.
+TEST(Complexity, TensorToScalarProductAppendIsLinear) {
+  auto const ratio = trace_sum_growth(400, [](auto const &v, holder const &) {
+    auto p = v[0];
+    for (std::size_t i = 1; i < v.size(); ++i)
+      p *= v[i];
+    ASSERT_EQ(p.template get<tensor_to_scalar_mul>().size(), v.size());
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
+TEST(Complexity, TensorToScalarProductAppendWithAScalarFactorIsLinear) {
+  auto const ratio = trace_sum_growth(400, [](auto const &v, holder const &x) {
+    auto p = v[0] * x;
+    for (std::size_t i = 1; i < v.size(); ++i)
+      p *= v[i];
+    ASSERT_EQ(p.template get<tensor_to_scalar_mul>().size(), v.size() + 1);
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
 // One factor depends on the variable: the derivative is one product of n - 1
 // factors, built once. Only diff is counted.
 TEST(Complexity, DerivativeOfAProductIsLinear) {

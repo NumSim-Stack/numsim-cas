@@ -64,6 +64,13 @@ tag_invoke(detail::neg_fn, std::type_identity<tensor_to_scalar_expression>,
   return result;
 }
 
+expression_holder<scalar_expression>
+domain_traits<tensor_to_scalar_expression>::inner_product(
+    expression_holder<scalar_expression> const &s,
+    expression_holder<scalar_expression> const &t) {
+  return s * t;
+}
+
 namespace tensor_to_scalar_detail::simplifier {
 
 expression_holder<tensor_to_scalar_expression>
