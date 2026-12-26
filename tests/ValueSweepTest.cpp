@@ -534,11 +534,11 @@ std::array<form_budgets, 3> form_table() {
                          .one_base = 0},
             .print = {.no_tensor_parse = 1552,
                       .zero = 0,
-                      .nested_power = 1,
+                      .nested_power = 0,
                       .zero_base = 0},
             .equal = {.no_tensor_parse = 1552,
                       .zero = 0,
-                      .nested_power = 1,
+                      .nested_power = 0,
                       .zero_base = 0,
                       .same_print = 0}}}};
 }

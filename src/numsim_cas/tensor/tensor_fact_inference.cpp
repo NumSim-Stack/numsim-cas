@@ -13,6 +13,8 @@
 #include <atomic>
 #include <ranges>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 namespace numsim::cas {
 namespace {
@@ -397,13 +399,77 @@ derived_space(tensor_expression const &node) {
 } // namespace detail
 
 namespace {
+// Calls f on each tensor operand whose facts derive() reads, directly or
+// through the product and definiteness rules.
+template <typename F>
+void for_each_fact_operand(tensor_expression const &e, F &&f) {
+  if (auto const *n = node_as<tensor_negative>(e)) {
+    f(n->expr());
+  } else if (auto const *m = node_as<tensor_scalar_mul>(e)) {
+    f(m->expr_rhs());
+  } else if (auto const *g = node_as<tensor_to_scalar_with_tensor_mul>(e)) {
+    f(g->expr_lhs());
+  } else if (auto const *s = node_as<tensor_add>(e)) {
+    for (auto const &t : s->symbol_map() | std::views::values)
+      f(t);
+  } else if (auto const *p = node_as<tensor_mul>(e)) {
+    for (auto const &t : p->data())
+      f(t);
+  } else if (auto const *w = node_as<tensor_pow>(e)) {
+    f(w->expr_lhs());
+  } else if (auto const *i = node_as<tensor_inv>(e)) {
+    f(i->expr());
+  } else if (auto const *b = node_as<tensor_if_then_else_scalar>(e)) {
+    f(b->expr_then());
+    f(b->expr_else());
+  } else if (auto const *b2 = node_as<tensor_if_then_else_t2s>(e)) {
+    f(b2->expr_then());
+    f(b2->expr_else());
+  } else if (auto const *sg = node_as<tensor_spectral_guard>(e)) {
+    f(sg->expr_lhs());
+  } else if (auto const *t = node_as<permute_indices_wrapper>(e)) {
+    f(t->expr());
+  }
+}
+
+bool facts_known(tensor_expression const &e) {
+  return e.carries_own_facts() || e.inferred_facts().find() != nullptr;
+}
+
 // Computed once per node: its operands are sealed, so the facts are final.
+// Operands without facts yet are derived first, deepest first, from an
+// explicit stack, so that a deep tree costs no stack per level.
 detail::inferred_tensor_facts const &
 derived_facts(tensor_expression const &node) {
   auto const &cache = node.inferred_facts();
   if (auto const *facts = cache.find())
     return *facts;
-  return cache.publish(detail::derive(node));
+  bool operands_known = true;
+  for_each_fact_operand(node, [&](holder const &o) {
+    operands_known = operands_known && facts_known(o.get());
+  });
+  if (operands_known)
+    return cache.publish(detail::derive(node));
+
+  // (node, operands pushed)
+  std::vector<std::pair<tensor_expression const *, bool>> pending{
+      {&node, false}};
+  while (!pending.empty()) {
+    auto const [n, expanded] = pending.back();
+    if (facts_known(*n)) {
+      pending.pop_back();
+    } else if (expanded) {
+      pending.pop_back();
+      n->inferred_facts().publish(detail::derive(*n));
+    } else {
+      pending.back().second = true;
+      for_each_fact_operand(*n, [&](holder const &o) {
+        if (!facts_known(o.get()))
+          pending.emplace_back(&o.get(), false);
+      });
+    }
+  }
+  return *cache.find();
 }
 } // namespace
 
