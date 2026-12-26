@@ -68,8 +68,10 @@ public:
       return copy_of(**known);
     m_current_expr = to_base_holder(expr);
     expr.template get<tensor_visitable_t>().accept(*this);
-    // The caller may write into its result, so the table keeps a copy.
-    if (m_result && call.values.descended() && m_memo->tensors.shared(expr))
+    // The caller may write into its result, so the table keeps a copy, from
+    // the second visit on as in the scalar evaluator.
+    if (m_result && call.values.descended() && m_memo->tensors.shared(expr) &&
+        m_memo->tensors.revisited(expr))
       m_memo->tensors.store(expr, copy_of(*m_result));
     return std::move(m_result);
   }

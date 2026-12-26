@@ -511,6 +511,31 @@ TEST(Complexity, SubstitutionInSharedSubtreesIsLinear) {
   EXPECT_LT(ratio, linear_growth);
 }
 
+// A replacement in a subtree found again counts again: z has 2^13 - 1
+// occurrences of x after 12 steps.
+TEST(Complexity, SubstitutionInSharedSubtreesCountsEveryOccurrence) {
+  auto const x = make_expression<scalar>("x");
+  auto const y = make_expression<scalar>("y");
+  auto const result =
+      substitute_counted(shared_chain(std::vector<holder>(13, x)), x, y);
+  EXPECT_EQ(result.count, (std::size_t{1} << 13) - 1);
+  EXPECT_EQ(result.expr, shared_chain(std::vector<holder>(13, y)));
+}
+
+// No value of one call is left for the next: a new value of x is read.
+TEST(Complexity, EvaluatorReusedAfterSetReadsTheNewValue) {
+  auto const x = make_expression<scalar>("x");
+  auto const z = shared_chain(std::vector<holder>(13, x));
+  scalar_evaluator<double> ev;
+  for (double const value : {0.3, -1.1, 0.3, 2.5}) {
+    ev.set(x, value);
+    double reference = value;
+    for (int i = 0; i < 12; ++i)
+      reference = std::sin(reference) * std::cos(reference) + value;
+    EXPECT_DOUBLE_EQ(ev.apply(z), reference);
+  }
+}
+
 TEST(Complexity, TensorToScalarDerivativeOfSharedSubtreesIsLinear) {
   EXPECT_LT(shared_growth(shared_t2s_chain,
                           [](holder const &, tensor_holder const &X,

@@ -34,8 +34,22 @@ struct diff_fn {
                       std::type_identity<ArgBase>{}, expr, variable);
   }
 
-  // an operand inside a running call: the visitors recurse with it, so that
-  // the whole call fills one table
+  // ergonomic call: diff(expr, arg)
+  template <class ExprBase, class ArgBase>
+  constexpr auto operator()(expression_holder<ExprBase> const &expr,
+                            expression_holder<ArgBase> const &arg) const
+      -> decltype((*this)(std::type_identity<ExprBase>{},
+                          std::type_identity<ArgBase>{}, expr, arg)) {
+    return (*this)(std::type_identity<ExprBase>{},
+                   std::type_identity<ArgBase>{}, expr, arg);
+  }
+};
+
+inline constexpr diff_fn diff{};
+
+// diff of an operand inside a running call: the visitors recurse with it, so
+// that the whole call fills one table. Not part of the public diff object.
+struct diff_operand_fn {
   template <class ExprBase, class ArgBase>
   auto operator()(expression_holder<ExprBase> const &expr,
                   differentiation_variable<ArgBase> const &variable,
@@ -50,22 +64,12 @@ struct diff_fn {
       differentiation_variable<ArgBase> const &, derivative_memo &>
   {
     require_valid("diff", expr);
-    return tag_invoke(*this, std::type_identity<ExprBase>{},
+    return tag_invoke(diff_fn{}, std::type_identity<ExprBase>{},
                       std::type_identity<ArgBase>{}, expr, variable, memo);
-  }
-
-  // ergonomic call: diff(expr, arg)
-  template <class ExprBase, class ArgBase>
-  constexpr auto operator()(expression_holder<ExprBase> const &expr,
-                            expression_holder<ArgBase> const &arg) const
-      -> decltype((*this)(std::type_identity<ExprBase>{},
-                          std::type_identity<ArgBase>{}, expr, arg)) {
-    return (*this)(std::type_identity<ExprBase>{},
-                   std::type_identity<ArgBase>{}, expr, arg);
   }
 };
 
-inline constexpr diff_fn diff{};
+inline constexpr diff_operand_fn diff_operand{};
 
 } // namespace numsim::cas::detail
 

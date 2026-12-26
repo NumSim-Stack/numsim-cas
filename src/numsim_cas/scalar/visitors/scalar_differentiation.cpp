@@ -71,8 +71,8 @@ void scalar_differentiation::operator()(scalar_pow const &visitable) {
   const auto &h{visitable.expr_rhs()};
   const auto &one{get_scalar_one()};
 
-  auto dg{diff(g, m_variable, *m_memo)};
-  auto dh{diff(h, m_variable, *m_memo)};
+  auto dg{detail::diff_operand(g, m_variable, *m_memo)};
+  auto dh{detail::diff_operand(h, m_variable, *m_memo)};
 
   bool dh_zero = !dh.is_valid() || is_same<scalar_zero>(dh);
   bool dg_zero = !dg.is_valid() || is_same<scalar_zero>(dg);

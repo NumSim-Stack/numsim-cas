@@ -174,7 +174,7 @@ public:
   void operator()(tensor_add const &visitable) override {
     tensor_holder_t sum;
     for (auto &child : visitable.symbol_map() | std::views::values) {
-      auto d = diff(child, m_variable, *m_memo);
+      auto d = detail::diff_operand(child, m_variable, *m_memo);
       if (d.is_valid()) {
         sum += d;
       }
@@ -183,7 +183,7 @@ public:
   }
 
   void operator()(tensor_negative const &visitable) override {
-    auto d = diff(visitable.expr(), m_variable, *m_memo);
+    auto d = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
     if (d.is_valid()) {
       m_result = -d;
     }
@@ -196,8 +196,8 @@ public:
   // both arms' derivatives because the cond value isn't fixed at
   // differentiation time.
   void operator()(tensor_if_then_else_scalar const &visitable) override {
-    auto dt = diff(visitable.expr_then(), m_variable, *m_memo);
-    auto de = diff(visitable.expr_else(), m_variable, *m_memo);
+    auto dt = detail::diff_operand(visitable.expr_then(), m_variable, *m_memo);
+    auto de = detail::diff_operand(visitable.expr_else(), m_variable, *m_memo);
     if (dt.is_valid() && de.is_valid()) {
       m_result =
           if_then_else(visitable.expr_cond(), std::move(dt), std::move(de));
@@ -209,8 +209,8 @@ public:
   // contribute their derivatives, cond is passed through (we ignore
   // its dependence on m_arg under the same measure-zero convention).
   void operator()(tensor_if_then_else_t2s const &visitable) override {
-    auto dt = diff(visitable.expr_then(), m_variable, *m_memo);
-    auto de = diff(visitable.expr_else(), m_variable, *m_memo);
+    auto dt = detail::diff_operand(visitable.expr_then(), m_variable, *m_memo);
+    auto de = detail::diff_operand(visitable.expr_else(), m_variable, *m_memo);
     if (dt.is_valid() && de.is_valid()) {
       m_result =
           if_then_else(visitable.expr_cond(), std::move(dt), std::move(de));
@@ -220,7 +220,7 @@ public:
   void operator()(tensor_scalar_mul const &visitable) override {
     // (scalar * tensor)' = scalar * tensor' (scalar is constant w.r.t. tensor
     // arg)
-    auto dt = diff(visitable.expr_rhs(), m_variable, *m_memo);
+    auto dt = detail::diff_operand(visitable.expr_rhs(), m_variable, *m_memo);
     if (dt.is_valid()) {
       m_result = visitable.expr_lhs() * dt;
     }

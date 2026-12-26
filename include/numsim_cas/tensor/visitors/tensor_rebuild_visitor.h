@@ -30,6 +30,7 @@ public:
       require_valid("tensor_rebuild_visitor::apply", expr);
     if (!expr.is_valid())
       return expr;
+    // A rebuilt node may depend only on the node, not on its parent.
     auto const call = m_memo.enter();
     if (auto const *known = m_memo.find(expr))
       return *known;

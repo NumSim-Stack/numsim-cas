@@ -108,7 +108,7 @@ public:
   void operator()(tensor_add const &visitable) override {
     tensor_holder_t sum;
     for (auto &child : visitable.symbol_map() | std::views::values) {
-      auto d = diff(child, m_variable, *m_memo);
+      auto d = detail::diff_operand(child, m_variable, *m_memo);
       // Pass-1 review: suppress canonical tensor_zero so trivial
       // children don't inflate the printed sum. Mirrors the pattern
       // in tensor_scalar_mul / tensor_mul.
@@ -120,7 +120,7 @@ public:
   }
 
   void operator()(tensor_negative const &visitable) override {
-    auto d = diff(visitable.expr(), m_variable, *m_memo);
+    auto d = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
     if (d.is_valid() && !is_same<tensor_zero>(d)) {
       m_result = -d;
     }
@@ -131,8 +131,8 @@ public:
   // asymmetry as the tensor-arg variant of this rule and the t2s-cond
   // sibling immediately below.
   void operator()(tensor_if_then_else_scalar const &visitable) override {
-    auto dt = diff(visitable.expr_then(), m_variable, *m_memo);
-    auto de = diff(visitable.expr_else(), m_variable, *m_memo);
+    auto dt = detail::diff_operand(visitable.expr_then(), m_variable, *m_memo);
+    auto de = detail::diff_operand(visitable.expr_else(), m_variable, *m_memo);
     if (dt.is_valid() && de.is_valid()) {
       m_result =
           if_then_else(visitable.expr_cond(), std::move(dt), std::move(de));
@@ -141,8 +141,8 @@ public:
 
   // #241 sibling: same shape, t2s cond.
   void operator()(tensor_if_then_else_t2s const &visitable) override {
-    auto dt = diff(visitable.expr_then(), m_variable, *m_memo);
-    auto de = diff(visitable.expr_else(), m_variable, *m_memo);
+    auto dt = detail::diff_operand(visitable.expr_then(), m_variable, *m_memo);
+    auto de = detail::diff_operand(visitable.expr_else(), m_variable, *m_memo);
     if (dt.is_valid() && de.is_valid()) {
       m_result =
           if_then_else(visitable.expr_cond(), std::move(dt), std::move(de));
@@ -154,10 +154,11 @@ public:
   void operator()(tensor_scalar_mul const &visitable) override {
     auto const &s = visitable.expr_lhs();
     auto const &T = visitable.expr_rhs();
-    auto ds =
-        diff(s, m_variable, *m_memo); // scalar derivative — already supported
-    auto dT = diff(T, m_variable,
-                   *m_memo); // tensor derivative — this visitor (recursive)
+    auto ds = detail::diff_operand(
+        s, m_variable, *m_memo); // scalar derivative — already supported
+    auto dT = detail::diff_operand(
+        T, m_variable,
+        *m_memo); // tensor derivative — this visitor (recursive)
     tensor_holder_t sum;
     if (ds.is_valid() && !is_same<scalar_zero>(ds)) {
       sum = ds * T;
@@ -176,7 +177,7 @@ public:
     // d/ds permute_indices(A, perm) = permute_indices(dA/ds, perm).
     // Same permutation: scalar arg adds no rank, so the existing
     // index sequence applies unchanged to the derivative.
-    auto dA = diff(visitable.expr(), m_variable, *m_memo);
+    auto dA = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
     if (dA.is_valid() && !is_same<tensor_zero>(dA)) {
       auto indices_copy = visitable.indices();
       m_result = permute_indices(std::move(dA), std::move(indices_copy));
