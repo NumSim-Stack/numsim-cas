@@ -208,7 +208,6 @@ apply_projection(ProjKind kind,
   default:
     std::unreachable();
   }
-  result.data()->set_space(space_for_kind(kind));
   return result;
 }
 

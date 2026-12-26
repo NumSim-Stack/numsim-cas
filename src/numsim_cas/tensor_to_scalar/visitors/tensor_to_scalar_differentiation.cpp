@@ -270,23 +270,17 @@ void tensor_to_scalar_differentiation::operator()(
   m_result = std::move(contracted) * inv_norm;
 }
 
-// Det: d(det(A))/dX = det(A) * inv(A^T) : dA/dX
+// Det: d(det(A))/dX = cof(A) : dA/dX, defined at a singular A as well.
 void tensor_to_scalar_differentiation::operator()(tensor_det const &visitable) {
   auto dA = diff(visitable.expr(), m_arg);
   if (is_same<tensor_zero>(dA)) {
     return;
   }
-  // det(A) is 0 for every admissible A when the operand of the inverse is
-  // provably singular, so the derivative is 0; inv would reject that operand
-  auto AT = trans(visitable.expr());
-  if (is_provably_singular(AT))
+  // det(A) is 0 for every admissible A when A is provably singular
+  if (is_provably_singular(visitable.expr()))
     return;
-  // det(A) * inner(inv(trans(A)), {1,2}, dA, {1,2})
-  auto invAT = inv(AT);
-  auto contracted =
-      inner_product(invAT, sequence{1, 2}, std::move(dA), sequence{1, 2});
-  // m_expr is the det(A) node (t2s), contracted is tensor
-  m_result = std::move(contracted) * m_expr;
+  m_result = inner_product(cof(visitable.expr()), sequence{1, 2}, std::move(dA),
+                           sequence{1, 2});
 }
 
 // Eigenvalue: d(λ_i(B))/dX = E_i(B) : dB/dX, where E_i = n_i ⊗ n_i is the

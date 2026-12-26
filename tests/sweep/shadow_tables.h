@@ -83,6 +83,15 @@ inline components product(components const &a, components const &b) {
   return r;
 }
 
+// The cofactor matrix det(A) A^{-T}, a polynomial in the entries.
+inline components cofactor(components const &a) {
+  return {a[4] * a[8] - a[5] * a[7], a[5] * a[6] - a[3] * a[8],
+          a[3] * a[7] - a[4] * a[6], a[2] * a[7] - a[1] * a[8],
+          a[0] * a[8] - a[2] * a[6], a[1] * a[6] - a[0] * a[7],
+          a[1] * a[5] - a[2] * a[4], a[2] * a[3] - a[0] * a[5],
+          a[0] * a[4] - a[1] * a[3]};
+}
+
 inline shadow_value inverse(components const &a) {
   double const d = det(a);
   // Singular up to rounding: skew(A) has determinant 0, computed as 1e-17.
@@ -92,12 +101,7 @@ inline shadow_value inverse(components const &a) {
     scale = std::max(scale, std::abs(c));
   if (std::abs(d) <= 1e-12 * scale * scale * scale)
     return shadow_value::at_singular_matrix();
-  components const cof = {a[4] * a[8] - a[5] * a[7], a[2] * a[7] - a[1] * a[8],
-                          a[1] * a[5] - a[2] * a[4], a[5] * a[6] - a[3] * a[8],
-                          a[0] * a[8] - a[2] * a[6], a[2] * a[3] - a[0] * a[5],
-                          a[3] * a[7] - a[4] * a[6], a[1] * a[6] - a[0] * a[7],
-                          a[0] * a[4] - a[1] * a[3]};
-  return shadow_value::of(scaled(1 / d, cof));
+  return shadow_value::of(scaled(1 / d, transposed(cofactor(a))));
 }
 
 } // namespace shadow_detail
@@ -197,6 +201,7 @@ inline shadow_operations make_shadow_operations() {
   t.define("inv", {9}, [](args a) { return inverse(a[0].value); });
   matrix("neg", [](components const &a) { return scaled(-1, a); });
   matrix("trans", transposed);
+  matrix("cof", cofactor);
   matrix("vol", volumetric);
   auto const symmetric = [](components const &a) {
     return scaled(0.5, zip(a, transposed(a), std::plus<>{}));

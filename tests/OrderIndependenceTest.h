@@ -567,7 +567,7 @@ TEST(OrderIndependence, ProductsOfAbsAndSign) {
   EXPECT_TRUE(wrong.empty()) << wrong.size() << ", first: " << wrong.front();
   rest.expect_within("products of abs and sign", 0);
   pole.expect_within("products of abs and sign with a pole (#682)", 64);
-  power.expect_within("products of abs and sign with a power (#683)", 62);
+  power.expect_within("products of abs and sign with a power (#683)", 60);
 }
 
 TEST(OrderIndependence, SumsOfThree) {
@@ -754,7 +754,7 @@ TEST(OrderIndependence, TensorNegatedSums) {
   ck.check(
       {"2 a neg *", "-2 a *", "a 2 * neg", "a neg 2 *"},
       [](double a, double) { return -2 * a; }, false);
-  ck.expect_within("tensor negated sums", 0, 2);
+  ck.expect_within("tensor negated sums", 0, 0);
 }
 
 // An operator that moves a sign out sees a and -a as opposites: f(a) + f(-a)
