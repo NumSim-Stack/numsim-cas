@@ -1333,9 +1333,9 @@ GitHub Actions workflow runs on every push and PR:
 | File | Purpose |
 |------|---------|
 | `sum_form.h` | Sum normal form of every domain: like terms, numbers and the sum rules |
-| `simplifier_mul.h` | Generic multiplication simplification (~88 LOC) |
+| `simplifier_mul.h` | Splitting a power of a product |
 | `simplifier_pow.h` | Generic power simplification (~179 LOC) |
-| `simplifier_product.h` | Product normal form: one factor per base, used by the scalar domain |
+| `simplifier_product.h` | Product normal form of the scalar and the tensor-to-scalar domain: one factor per base and the product rules |
 
 ### 14.3 Scalar Domain (`include/numsim_cas/scalar/`)
 
