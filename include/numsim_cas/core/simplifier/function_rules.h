@@ -3,14 +3,18 @@
 
 #include <numsim_cas/core/simplifier/function_domains.h>
 #include <numsim_cas/core/simplifier/rule_facts.h>
+#include <numsim_cas/core/simplifier/simplifier_common.h>
 #include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <numsim_cas/core/simplifier/simplifier_pow.h>
 #include <numsim_cas/functions.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -29,7 +33,13 @@ struct fn_product {
   template <typename Traits> using node = typename Traits::mul_type;
 };
 
-// A sum, whose rules read two of its terms.
+// A sum, whose rules join two of its terms by match. The sum finds the pairs
+// in one of two ways, by what the rule names besides classify and match:
+//   partners(t)   the terms t pairs with; the sum looks them up by key.
+//   set_aside(e)  the term kept out of the sum for e. In rebuild these are
+//                 joined with the terms held(add) finds; whole() may give the
+//                 sum as one term instead, and parts(t) are the terms a
+//                 joined term gives the sum.
 struct fn_sum {
   static constexpr std::string_view name = "sum";
   template <typename Traits> using node = typename Traits::add_type;
@@ -528,6 +538,162 @@ struct pythagorean_sum {
   };
 };
 
+// The number a wrapped scalar gives a sum: w(c+s) gives c and w(-(c+s))
+// gives -c, keeping w(s) or w(-s).
+template <typename Inner> struct sum_number {
+  using holder = typename Inner::expr_holder_t;
+  using add_type = typename Inner::add_type;
+
+  static bool holds(holder const &s) {
+    auto const *add = as<add_type>(sum_of(s));
+    return add && add->coeff().is_valid() &&
+           Inner::try_numeric(add->coeff()).has_value();
+  }
+
+  // The rest is s minus the number, built by the scalar -, so it has the
+  // form every scalar sum has.
+  static std::pair<scalar_number, holder> split(holder const &s) {
+    auto const &sum = sum_of(s).template get<add_type>();
+    auto c = *Inner::try_numeric(sum.coeff());
+    bool const negated = is_same<typename Inner::negative_type>(s);
+    if (negated)
+      c = -c;
+    auto rest = s - Inner::make_constant(c);
+    // A number that does not cancel (inf, NaN) is taken off the node instead.
+    if (holds(rest)) {
+      rest = make_expression<add_type>(sum);
+      rest.template get<add_type>().set_coeff({});
+      rest = finalize_add<Inner>(std::move(rest));
+      if (negated)
+        rest = -rest;
+    }
+    return {c, std::move(rest)};
+  }
+
+private:
+  static holder const &sum_of(holder const &s) {
+    auto const *n = as<typename Inner::negative_type>(s);
+    return n ? n->expr() : s;
+  }
+};
+
+// w(s) + w(t) = w(s+t) for two wrapped scalars of a sum, the form a sum of
+// scalars has when it enters the domain. Next to other terms the number of
+// the scalar belongs to the sum: w(c+s) is c and w(s).
+struct wrapped_scalar_sum {
+  static constexpr std::string_view name = "w(s)+w(t) = w(s+t)";
+  template <typename Traits>
+  requires requires { typename Traits::inner_traits; }
+  struct rule {
+    using facts = needs<>;
+    using holder = typename Traits::expr_holder_t;
+    using inner = typename Traits::inner_traits;
+    using inner_holder = typename inner::expr_holder_t;
+
+    // The scalar of a wrapped scalar that is not a number, else null.
+    static inner_holder const *classify(holder const &t) {
+      auto const *w = as<typename Traits::constant_type>(t);
+      return w && !Traits::try_numeric(t) ? &w->expr() : nullptr;
+    }
+
+    // A number or a wrapped scalar as a scalar.
+    static inner_holder scalar_of(holder const &t) {
+      if (auto const v = Traits::try_numeric(t))
+        return inner::make_constant(*v);
+      return t.template get<typename Traits::constant_type>().expr();
+    }
+
+    static std::optional<rule_match<holder>> match(holder const &a,
+                                                   holder const &b) {
+      auto const *s = classify(a);
+      auto const *t = classify(b);
+      if (!s || !t)
+        return std::nullopt;
+      return folds_to(Traits::from_scalar(*s + *t));
+    }
+
+    // c and w(s) for the wrapped scalar w(c+s) with a finite number c.
+    static std::optional<std::pair<scalar_number, holder>>
+    number(holder const &t) {
+      auto const *s = classify(t);
+      if (!s || !sum_number<inner>::holds(*s))
+        return std::nullopt;
+      auto [c, rest] = sum_number<inner>::split(*s);
+      if (!is_finite(c))
+        return std::nullopt;
+      return std::pair{c, Traits::from_scalar(std::move(rest))};
+    }
+
+    // A wrapped scalar is kept out of the sum, so it meets no like term. A
+    // negative node -w(s), which the operators never build, is kept as w(-s).
+    static std::optional<holder> set_aside(holder const &e) {
+      if (classify(e))
+        return e;
+      if (auto const *n = as<typename Traits::negative_type>(e);
+          n && is_same<typename Traits::constant_type>(n->expr()))
+        return -n->expr();
+      return std::nullopt;
+    }
+
+    // The wrapped scalars a sum holds. Only a sum that ever held one is
+    // searched.
+    static std::vector<holder> held(typename Traits::add_type const &add) {
+      std::vector<holder> stored;
+      if (add.template may_hold<typename Traits::constant_type>())
+        std::ranges::copy_if(add.symbol_map() | std::views::values,
+                             std::back_inserter(stored), wrapped);
+      return stored;
+    }
+
+    // The sum as one wrapped scalar: without another term the wrapped
+    // scalars, kept here or in the sum, and the numbers are w of their sum.
+    // Kept numbers alone are no wrapped scalar: they stay numbers.
+    static std::optional<holder> whole(typename Traits::add_type const &add,
+                                       std::vector<holder> const &numbers,
+                                       std::vector<holder> const &kept) {
+      using constant_type = typename Traits::constant_type;
+      auto const terms = add.symbol_map() | std::views::values;
+      if (kept.empty() && !add.template may_hold<constant_type>())
+        return std::nullopt;
+      bool const alone = std::ranges::all_of(
+          terms, [](holder const &t) { return is_same<constant_type>(t); });
+      if (!alone || (kept.empty() && std::ranges::none_of(terms, wrapped)))
+        return std::nullopt;
+      auto s = inner::make_constant(scalar_number{0});
+      auto const take = [&](holder const &t) {
+        s = std::move(s) + scalar_of(t);
+      };
+      if (add.coeff().is_valid())
+        take(add.coeff());
+      std::ranges::for_each(numbers, take);
+      std::ranges::for_each(terms, take);
+      std::ranges::for_each(kept, take);
+      return Traits::from_scalar(std::move(s));
+    }
+
+    // Next to other terms the number of a joined scalar belongs to the sum:
+    // w(c+s) gives c and w(s).
+    static std::vector<holder> parts(holder t) {
+      if (auto n = number(t))
+        return {Traits::make_constant(n->first), std::move(n->second)};
+      return {std::move(t)};
+    }
+
+  private:
+    static bool wrapped(holder const &t) { return classify(t) != nullptr; }
+  };
+};
+
+// P:A + Q:A for two projectors on one argument A: the projector of the sum
+// of their spaces on A, or A. The rule type is the domain's, which has the
+// projectors.
+struct projector_pair_sum {
+  static constexpr std::string_view name = "P:A+Q:A";
+  template <typename Traits>
+  requires requires { typename Traits::projector_pair_rule; }
+  using rule = typename Traits::projector_pair_rule;
+};
+
 // ── The rule list of each function, in the order they are tried. ─────────
 
 template <typename... Entries> struct rule_list {};
@@ -616,7 +782,8 @@ template <> struct function_rules<fn_product> {
   using type = rule_list<sign_abs_product>;
 };
 template <> struct function_rules<fn_sum> {
-  using type = rule_list<pythagorean_sum>;
+  using type =
+      rule_list<pythagorean_sum, wrapped_scalar_sum, projector_pair_sum>;
 };
 
 // A function's list has the parity fold exactly when the table gives it a

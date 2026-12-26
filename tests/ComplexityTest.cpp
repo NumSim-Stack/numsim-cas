@@ -188,6 +188,105 @@ TEST(Complexity, SumMergeOfRuleTermsIsLinear) {
   EXPECT_LT(ratio, quadrupled_linear_growth);
 }
 
+// Allocations of a tensor-to-scalar sum of n traces, each of a tensor of its
+// own, over those of n / 2; x is a scalar symbol.
+template <typename Run> double trace_sum_growth(std::size_t n, Run run) {
+  using t2s = expression_holder<tensor_to_scalar_expression>;
+  auto const traces = [](std::size_t size) {
+    std::vector<t2s> v;
+    for (std::size_t i = 0; i < size; ++i)
+      v.push_back(
+          trace(make_expression<tensor>("T" + std::to_string(i), 3, 2)));
+    return v;
+  };
+  auto const x = make_expression<scalar>("x");
+  auto const small = traces(n / 2);
+  auto const large = traces(n);
+  auto const a = allocations([&] { run(small, x); });
+  auto const b = allocations([&] { run(large, x); });
+  return static_cast<double>(b) / static_cast<double>(a);
+}
+
+// A term is appended to a tensor-to-scalar sum in place, also next to the
+// wrapped scalar of the sum: the sum is not searched for it.
+TEST(Complexity, TensorToScalarSumAppendIsLinear) {
+  auto const ratio = trace_sum_growth(400, [](auto const &v, holder const &x) {
+    auto s = v[0] + x;
+    for (std::size_t i = 1; i < v.size(); ++i)
+      s += v[i];
+    ASSERT_EQ(s.template get<tensor_to_scalar_add>().size(), v.size() + 1);
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
+TEST(Complexity, TensorToScalarSumAppendOfAlternatingSignsIsLinear) {
+  auto const ratio = trace_sum_growth(400, [](auto const &v, holder const &x) {
+    auto s = v[0] + x;
+    for (std::size_t i = 1; i < v.size(); ++i)
+      s += i % 2 ? -(2 * v[i]) : v[i];
+    ASSERT_EQ(s.template get<tensor_to_scalar_add>().size(), v.size() + 1);
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
+// Allocations of a tensor sum built by run from n tensors, each a symbol of
+// its own, over those for n / 2; x is a scalar symbol.
+template <typename Run> double tensor_sum_growth(std::size_t n, Run run) {
+  using tensor_holder = expression_holder<tensor_expression>;
+  auto const tensors = [](std::size_t size) {
+    std::vector<tensor_holder> v;
+    for (std::size_t i = 0; i < size; ++i)
+      v.push_back(make_expression<tensor>("T" + std::to_string(i),
+                                          std::size_t{3}, std::size_t{2}));
+    return v;
+  };
+  auto const x = make_expression<scalar>("x");
+  auto const small = tensors(n / 2);
+  auto const large = tensors(n);
+  auto const a = allocations([&] { run(small, x); });
+  auto const b = allocations([&] { run(large, x); });
+  return static_cast<double>(b) / static_cast<double>(a);
+}
+
+// A term is appended to a tensor sum in place: the sum is not copied.
+TEST(Complexity, TensorSumAppendIsLinear) {
+  auto const ratio = tensor_sum_growth(400, [](auto const &v, holder const &) {
+    auto s = v[0];
+    for (std::size_t i = 1; i < v.size(); ++i)
+      s += v[i];
+    ASSERT_EQ(s.template get<tensor_add>().size(), v.size());
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
+TEST(Complexity, TensorSumAppendOfScaledAndNegatedTermsIsLinear) {
+  auto const ratio = tensor_sum_growth(400, [](auto const &v, holder const &x) {
+    auto s = v[0];
+    for (std::size_t i = 1; i < v.size(); ++i) {
+      if (i % 3 == 0)
+        s += x * v[i];
+      else if (i % 3 == 1)
+        s = std::move(s) - 2 * v[i];
+      else
+        s += -v[i];
+    }
+    ASSERT_EQ(s.template get<tensor_add>().size(), v.size());
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
+// Projector contractions, the terms the projector rule of a sum looks at:
+// each finds its partner by key, here none.
+TEST(Complexity, TensorSumAppendOfRuleTermsIsLinear) {
+  auto const ratio = tensor_sum_growth(400, [](auto const &v, holder const &) {
+    auto s = dev(v[0]);
+    for (std::size_t i = 1; i < v.size(); ++i)
+      s += i % 2 ? vol(v[i]) : dev(v[i]);
+    ASSERT_EQ(s.template get<tensor_add>().size(), v.size());
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
 TEST(Complexity, ProductAppendIsLinear) {
   auto const ratio = growth(400, [](std::vector<holder> const &v) {
     auto p = v[0];
@@ -286,6 +385,25 @@ TEST(Complexity, TransposeOfASumIsLinear) {
     }));
   };
   EXPECT_LT(cost(40) / cost(20), linear_growth);
+}
+
+// The facts of a sum of n terms and their transposes pair each term with its
+// transpose by key: comparisons grow linearly, up to the lookups.
+TEST(Complexity, TransposePairsOfASumAreFoundByKey) {
+  using tensor_holder = expression_holder<tensor_expression>;
+  auto const ratio = comparison_growth(800, [](std::vector<holder> const &v) {
+    auto const [B] =
+        make_tensor_variable(std::tuple{"B", std::size_t{3}, std::size_t{2}});
+    tensor_holder s = make_expression<tensor_zero>(std::size_t{3}, 2);
+    for (std::size_t i = 0; i < v.size(); ++i) {
+      auto const x = make_expression<tensor>("U" + std::to_string(i),
+                                             std::size_t{3}, std::size_t{2}) *
+                     B;
+      s = s + x + trans(x);
+    }
+    return [s] { EXPECT_TRUE(is_symmetric(s)); };
+  });
+  EXPECT_LT(ratio, quadrupled_linear_growth);
 }
 
 // p *= f either completes or leaves p as it was, whichever allocation fails:

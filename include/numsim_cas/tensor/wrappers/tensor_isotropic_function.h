@@ -28,8 +28,6 @@ public:
     if (this->expr().get().rank() != 2)
       throw invalid_expression_error(
           "tensor_isotropic_function: input must be a rank-2 tensor");
-    // f(A) is symmetric when A is (it is evaluated on sym(A)).
-    this->set_space({Symmetric{}, AnyTraceTag{}});
   }
 
   tensor_isotropic_function(tensor_isotropic_function const &e)

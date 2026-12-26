@@ -135,6 +135,31 @@ template <typename Traits> struct normal_form_traits {
 
   static bool is_zero(coeff_t const &c) { return c == scalar_number{0}; }
 
+  // Whether the coefficient of a joined term is zero.
+  static bool is_zero(split_term const &s) {
+    return !s.kept.is_valid() && is_zero(s.coeff);
+  }
+
+  // Whether a term joins no like term because of a number that is not
+  // finite. A kept sum of finite numbers as the coefficient is no such
+  // number, unless the core is a number too: that product is kept as a whole.
+  static bool stays_apart(holder_t const &term, split_term const &s) {
+    if (!s.kept.is_valid())
+      return detail::holds_nonfinite(term);
+    return detail::holds_nonfinite(s.core) ||
+           Traits::try_numeric(s.core).has_value();
+  }
+
+  // term + term for a term that joins no like term.
+  static holder_t twice(holder_t const &term) {
+    return Traits::make_constant(scalar_number{2}) * term;
+  }
+
+  // A sum without terms, of the shape of `like`.
+  static holder_t empty_sum(holder_t const &) {
+    return make_expression<typename Traits::add_type>();
+  }
+
   static bool is_negative(coeff_t const &c) {
     return numeric_less(c, scalar_number{0});
   }
@@ -255,50 +280,110 @@ public:
   explicit sum_form(expr_holder_t first) {
     if (is_same<add_type>(first)) {
       m_sum = editable_node<add_type>(std::move(first));
+      // a coefficient that is not a number is a term like any other
+      if (auto coeff = node().coeff();
+          coeff.is_valid() && !Traits::try_numeric(coeff)) {
+        node().set_coeff({});
+        absorb(coeff);
+      }
     } else {
-      m_sum = make_expression<add_type>();
+      m_sum = form::empty_sum(first);
       absorb(first);
     }
   }
 
   void absorb(expr_holder_t const &e) {
-    if (Traits::try_numeric(e))
-      m_numbers.push_back(e);
-    else if (is_same<add_type>(e))
+    if (set_aside(e))
+      return;
+    if (is_number(e)) {
+      if constexpr (has_numbers)
+        m_numbers.push_back(e);
+    } else if (is_same<add_type>(e)) {
       absorb_sum(e.template get<add_type>(), false);
-    else
+    } else {
       insert(e);
+    }
   }
 
   // Absorbs -e; a sum flips term by term.
   void absorb_negated(expr_holder_t const &e) {
-    if (auto const v = Traits::try_numeric(e))
-      m_numbers.push_back(Traits::make_constant(-*v));
-    else if (is_same<add_type>(e))
+    if (is_number(e)) {
+      if constexpr (has_numbers)
+        m_numbers.push_back(Traits::make_constant(-*Traits::try_numeric(e)));
+    } else if (is_same<add_type>(e)) {
       absorb_sum(e.template get<add_type>(), true);
-    else
-      insert(-e);
+    } else {
+      absorb(-e);
+    }
   }
 
   // Zero, a number, a single term or the sum.
   [[nodiscard]] expr_holder_t rebuild() {
-    apply_rules();
-    auto &add = node();
-    if (lone_number(add)) {
-      add.set_coeff(std::move(m_numbers.front()));
-    } else {
-      for (auto const &n : m_numbers)
-        number_policy<Traits>::join_sum(add, *Traits::try_numeric(n));
-    }
-    m_numbers.clear();
-    form::finish(add);
+    pair_by_key();
+    if (auto whole = join_set_aside())
+      return std::move(*whole);
+    join_numbers();
+    form::finish(node());
     return finalize_add<Traits>(std::move(m_sum));
   }
 
 private:
   using form = normal_form_traits<Traits>;
+  using sum_rules = typename function_rules<fn_sum>::type;
+
+  // A domain without a constant node has no numbers.
+  static constexpr bool has_numbers =
+      !std::is_void_v<typename Traits::constant_type>;
+
+  // The two ways a sum rule finds its pairs; see fn_sum.
+  template <typename Entry>
+  static constexpr bool pairs_by_key =
+      requires(expr_holder_t const &t) { rule_of<Entry, Traits>::partners(t); };
+  template <typename Entry>
+  static constexpr bool sets_aside = requires(expr_holder_t const &t) {
+    rule_of<Entry, Traits>::set_aside(t);
+  };
+  static_assert(
+      []<typename... Entries>(rule_list<Entries...>) {
+        return ((!rule_applies<Entries, Traits> || pairs_by_key<Entries> ||
+                 sets_aside<Entries>) &&
+                ...);
+      }(sum_rules{}),
+      "a sum rule names partners or set_aside");
+  // What the rules set aside give is absorbed after the pairs by key are
+  // found, so a domain has rules of one of the two ways only.
+  static_assert(
+      []<typename... Entries>(rule_list<Entries...>) {
+        return !((rule_applies<Entries, Traits> && pairs_by_key<Entries>) ||
+                 ...) ||
+               !((rule_applies<Entries, Traits> && sets_aside<Entries>) || ...);
+      }(sum_rules{}),
+      "a domain with both kinds of sum rule must pair again after the join");
 
   add_type &node() { return m_sum.template get<add_type>(); }
+
+  // Whether e is no term of the sum: a number, or the zero of a domain
+  // without numbers.
+  static bool is_number(expr_holder_t const &e) {
+    if constexpr (has_numbers)
+      return Traits::try_numeric(e).has_value();
+    else
+      return is_same<typename Traits::zero_type>(e);
+  }
+
+  // The numbers absorbed, joined into the sum.
+  void join_numbers() {
+    if constexpr (has_numbers) {
+      auto &add = node();
+      if (lone_number(add)) {
+        add.set_coeff(std::move(m_numbers.front()));
+      } else {
+        for (auto const &n : m_numbers)
+          number_policy<Traits>::join_sum(add, *Traits::try_numeric(n));
+      }
+      m_numbers.clear();
+    }
+  }
 
   void absorb_sum(add_type const &sum, bool negated) {
     auto const take = [&](expr_holder_t const &e) {
@@ -320,39 +405,34 @@ private:
     return is_finite(v) && v != scalar_number{0};
   }
 
-  // Stores a term, joined with a like term the sum already has: the first
-  // that joins it, since like terms that stay apart share its key. A joined
-  // term is looked up again: it has another key than the two it came from.
-  void insert(expr_holder_t entry) {
+  // Stores a term that is no number, no sum and not set aside, joined with a
+  // like term the sum already has: the first that joins it, since like terms
+  // that stay apart share its key. A joined term is absorbed again: it has
+  // another key than the two it came from.
+  void insert(expr_holder_t const &entry) {
     auto &add = node();
-    while (true) {
-      if (is_same<add_type>(entry) || Traits::try_numeric(entry))
-        return absorb(expr_holder_t{entry});
-      std::optional<expr_holder_t> joined;
-      auto const joins = [&](expr_holder_t const &stored) {
-        joined = join(stored, entry);
-        return joined.has_value();
-      };
-      auto pos = add.find_like(entry, joins);
-      // a negation and its like terms have another key: 2*x for -(3*x)
-      if (pos == add.symbol_map().end())
-        pos = add.find_like(-entry, joins);
-      if (pos == add.symbol_map().end()) {
-        // twice the same term is 2*T; other terms that do not join stay apart
-        if (add.symbol_map().contains(entry)) {
-          add.erase_term(entry);
-          entry = Traits::make_constant(scalar_number{2}) * entry;
-          continue;
-        }
-        note_rule_term(entry);
-        add.push_back(std::move(entry));
-        return;
+    std::optional<expr_holder_t> joined;
+    auto const joins = [&](expr_holder_t const &stored) {
+      joined = join(stored, entry);
+      return joined.has_value();
+    };
+    auto pos = add.find_like(entry, joins);
+    // a negation and its like terms have another key: 2*x for -(3*x)
+    if (pos == add.symbol_map().end())
+      pos = add.find_like(-entry, joins);
+    if (pos == add.symbol_map().end()) {
+      // twice the same term is 2*T; other terms that do not join stay apart
+      if (add.symbol_map().contains(entry)) {
+        add.erase_term(entry);
+        return absorb(form::twice(entry));
       }
-      add.erase_term(pos);
-      if (!joined->is_valid())
-        return;
-      entry = std::move(*joined);
+      note_rule_term(entry);
+      add.push_back(entry);
+      return;
     }
+    add.erase_term(pos);
+    if (joined->is_valid())
+      absorb(*joined);
   }
 
   // The like terms a and b as one term, an invalid holder if they cancel,
@@ -361,62 +441,154 @@ private:
                                            expr_holder_t const &b) {
     auto x = form::split(a);
     auto const y = form::split(b);
-    if (x.core != y.core || stays_apart(a, x) || stays_apart(b, y) ||
-        !form::join(x, y))
+    if (x.core != y.core || form::stays_apart(a, x) ||
+        form::stays_apart(b, y) || !form::join(x, y))
       return std::nullopt;
-    if (!x.kept.is_valid() && form::is_zero(x.coeff) &&
-        !form::keeps_cancelled(x.core))
+    if (form::is_zero(x) && !form::keeps_cancelled(x.core))
       return expr_holder_t{};
     return form::scale(x);
   }
 
-  // Whether a term joins no like term because of a number that is not
-  // finite. A kept sum of finite numbers as the coefficient is no such
-  // number, unless the core is a number too: that product is kept as a whole.
-  static bool stays_apart(expr_holder_t const &term,
-                          typename form::split_term const &s) {
-    if (!s.kept.is_valid())
-      return holds_nonfinite(term);
-    return holds_nonfinite(s.core) || Traits::try_numeric(s.core).has_value();
+  // A stored term that a rule with partners takes is noted, so a sum that
+  // takes no such term is not searched in rebuild.
+  void note_rule_term(expr_holder_t const &term) {
+    auto const taken = [&]<typename... Entries>(rule_list<Entries...>) {
+      return (takes<Entries>(term) || ...);
+    }(sum_rules{});
+    if (taken)
+      m_rule_terms.push_back(term);
   }
 
-  // The rules of function_rules<fn_sum>, each on the terms stored since the
-  // last rebuild, so a sum that takes no such term is not searched.
-  void note_rule_term([[maybe_unused]] expr_holder_t const &term) {
-    if constexpr (rule_applies<pythagorean_sum, Traits>)
-      if (rule_of<pythagorean_sum, Traits>::classify(term))
-        m_rule_terms.push_back(term);
+  template <typename Entry> static bool takes(expr_holder_t const &term) {
+    if constexpr (pairs_by_key<Entry>)
+      return static_cast<bool>(rule_of<Entry, Traits>::classify(term));
+    else
+      return false;
   }
 
-  void apply_rules() {
-    static_assert(std::is_same_v<function_rules<fn_sum>::type,
-                                 rule_list<pythagorean_sum>>,
-                  "a new sum rule must be applied in apply_rules");
-    if constexpr (rule_applies<pythagorean_sum, Traits>) {
-      using rule = rule_of<pythagorean_sum, Traits>;
-      for (auto const &term : std::exchange(m_rule_terms, {})) {
-        auto &add = node();
-        if (!add.symbol_map().contains(term))
+  // Each noted term the sum still holds is joined with the first partner of
+  // its rule the sum holds too. What a pair gives is a term like any other.
+  void pair_by_key() {
+    while (!m_rule_terms.empty())
+      for (auto const &term : std::exchange(m_rule_terms, {}))
+        [&]<typename... Entries>(rule_list<Entries...>) {
+          [[maybe_unused]] bool const paired =
+              (pair_by_key<Entries>(term) || ...);
+        }(sum_rules{});
+  }
+
+  template <typename Entry> bool pair_by_key(expr_holder_t const &term) {
+    if constexpr (pairs_by_key<Entry>) {
+      using rule = rule_of<Entry, Traits>;
+      auto &add = node();
+      if (!add.symbol_map().contains(term) || !rule::classify(term))
+        return false;
+      for (auto const &partner : rule::partners(term)) {
+        auto const it = add.symbol_map().find(partner);
+        if (it == add.symbol_map().end())
           continue;
-        for (auto const &partner : rule::partners(term)) {
-          auto const it = add.symbol_map().find(partner);
-          if (it == add.symbol_map().end())
-            continue;
-          auto const sum = apply_rule<rule, Traits>(term, it->second);
-          if (!sum)
-            continue;
-          add.erase_term(it);
-          add.erase_term(term);
-          absorb(*sum);
-          break;
-        }
+        auto const sum = apply_rule<rule, Traits>(term, it->second);
+        if (!sum)
+          continue;
+        add.erase_term(it);
+        add.erase_term(term);
+        absorb(*sum);
+        return true;
       }
     }
+    return false;
+  }
+
+  // Keeps the term a rule sets aside for e out of the sum; false if no rule
+  // does. A term set aside that the rule does not take is absorbed.
+  bool set_aside(expr_holder_t const &e) {
+    return [&]<typename... Entries>(rule_list<Entries...>) {
+      return (set_aside<Entries>(e) || ...);
+    }(sum_rules{});
+  }
+
+  template <typename Entry> bool set_aside(expr_holder_t const &e) {
+    if constexpr (sets_aside<Entry>) {
+      using rule = rule_of<Entry, Traits>;
+      auto term = rule::set_aside(e);
+      if (!term)
+        return false;
+      if (rule::classify(*term))
+        m_set_aside.push_back(std::move(*term));
+      else
+        absorb(*term);
+      return true;
+    } else {
+      return false;
+    }
+  }
+
+  // The terms set aside go back to the sum, joined by their rule; a rule may
+  // give the whole sum as one term, which is returned.
+  std::optional<expr_holder_t> join_set_aside() {
+    return [&]<typename... Entries>(rule_list<Entries...>) {
+      std::optional<expr_holder_t> whole;
+      [[maybe_unused]] bool const done =
+          ((whole = join_set_aside<Entries>()).has_value() || ...);
+      return whole;
+    }(sum_rules{});
+  }
+
+  template <typename Entry> std::optional<expr_holder_t> join_set_aside() {
+    if constexpr (sets_aside<Entry>) {
+      using rule = rule_of<Entry, Traits>;
+      static_assert(
+          []<typename... Entries>(rule_list<Entries...>) {
+            return (int{sets_aside<Entries>} + ...) == 1;
+          }(sum_rules{}),
+          "m_set_aside holds the terms of one rule");
+      auto &add = node();
+      if (auto whole = rule::whole(std::as_const(add), m_numbers, m_set_aside))
+        return whole;
+      if (m_set_aside.empty())
+        return std::nullopt;
+      auto terms = std::exchange(m_set_aside, {});
+      for (auto &stored : rule::held(std::as_const(add))) {
+        add.erase_term(stored);
+        terms.push_back(std::move(stored));
+      }
+      // Each term joins the first one before it that the rule pairs it with.
+      // What a pair gives is joined on if the rule takes it, else absorbed.
+      std::vector<expr_holder_t> joined;
+      for (auto &term : terms) {
+        while (true) {
+          std::optional<expr_holder_t> pair;
+          auto const partner =
+              std::ranges::find_if(joined, [&](expr_holder_t const &j) {
+                return (pair = apply_rule<rule, Traits>(j, term)).has_value();
+              });
+          if (partner == joined.end()) {
+            joined.push_back(std::move(term));
+            break;
+          }
+          joined.erase(partner);
+          if (!rule::classify(*pair)) {
+            absorb(*pair);
+            break;
+          }
+          term = std::move(*pair);
+        }
+      }
+      for (auto &term : joined)
+        for (auto &part : rule::parts(std::move(term))) {
+          if (rule::classify(part))
+            add.push_back(std::move(part));
+          else
+            absorb(part);
+        }
+    }
+    return std::nullopt;
   }
 
   expr_holder_t m_sum;
   std::vector<expr_holder_t> m_numbers;
   std::vector<expr_holder_t> m_rule_terms;
+  std::vector<expr_holder_t> m_set_aside;
 };
 
 template <typename Traits>
@@ -427,7 +599,8 @@ std::size_t sum_size(typename Traits::expr_holder_t const &e) {
 
 // lhs + rhs in normal form. The larger sum is the node collected into; lhs is
 // edited in place when it is that sum and no other handle holds it. rhs must
-// not be lhs.
+// not be lhs. The operands are in normal form: a sum node built by hand is
+// adopted as it is and not normalised.
 template <typename Traits>
 typename Traits::expr_holder_t
 add_terms(typename Traits::expr_holder_t &&lhs,
@@ -448,16 +621,21 @@ template <typename Traits>
 std::optional<typename Traits::expr_holder_t>
 scaled_sum_minus_sum(typename Traits::expr_holder_t const &lhs,
                      typename Traits::expr_holder_t const &rhs) {
-  using form = normal_form_traits<Traits>;
-  auto const *mul = as<typename Traits::mul_type>(lhs);
-  if (!mul || mul->size() != 1 || holds_nonfinite(lhs))
+  // Only a domain whose scaled term is its n-ary product has the fold.
+  if constexpr (std::is_void_v<typename Traits::mul_type>) {
     return std::nullopt;
-  auto c = form::split(lhs);
-  if (c.core != rhs || !form::join(c, {scalar_number{-1}, rhs}))
-    return std::nullopt;
-  if (!c.kept.is_valid() && form::is_zero(c.coeff))
-    return Traits::zero(lhs);
-  return form::scale(c);
+  } else {
+    using form = normal_form_traits<Traits>;
+    auto const *mul = as<typename Traits::mul_type>(lhs);
+    if (!mul || mul->size() != 1 || holds_nonfinite(lhs))
+      return std::nullopt;
+    auto c = form::split(lhs);
+    if (c.core != rhs || !form::join(c, {scalar_number{-1}, rhs}))
+      return std::nullopt;
+    if (form::is_zero(c))
+      return Traits::zero(lhs);
+    return form::scale(c);
+  }
 }
 
 // lhs - rhs in normal form; see add_terms. A larger sum rhs is flipped term

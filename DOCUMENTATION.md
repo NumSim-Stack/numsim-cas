@@ -736,10 +736,10 @@ operator+(a, b)
 
 ### 7.2 Dispatcher Hierarchy (Addition Example)
 
-Scalar sums have no dispatcher; they are built by `sum_form`
-(`core/simplifier/sum_form.h`). The tensor-to-scalar and tensor domains
-dispatch on the operand types; the pattern, with the names of the scalar
-nodes:
+Sums have no dispatcher in any domain; they are built by `sum_form`
+(`core/simplifier/sum_form.h`). Products and powers dispatch on the operand
+types; the pattern, as the addition dispatchers had it, with the names of
+the scalar nodes:
 
 ```
 add_base (main dispatcher)
@@ -772,20 +772,14 @@ constant_add (LHS is constant)
 The core simplifier algorithms in `core/simplifier/` are parameterized by domain traits:
 
 ```cpp
-template <typename Traits>
-class add_dispatch {
+template <typename Traits, typename Derived = void>
+class pow_dispatch {
     using expr_holder_t = typename Traits::expr_holder_t;
-    using add_type      = typename Traits::add_type;
-    using mul_type      = typename Traits::mul_type;
-    using zero_type     = typename Traits::zero_type;
-    using constant_type = typename Traits::constant_type;
 
     expr_holder_t get_default() {
-        // Build new add node using domain types
-        auto result = make_expression<add_type>(...);
-        auto& tree = result.template get<add_type>();
-        // ... populate tree ...
-        return result;
+        using pow_type = typename Traits::pow_type;
+        // Build the pow node using domain types
+        return make_expression<pow_type>(m_lhs, m_rhs);
     }
 };
 ```
@@ -793,9 +787,9 @@ class add_dispatch {
 Each domain provides thin wrapper classes:
 
 ```cpp
-// Tensor-to-scalar domain (tensor_to_scalar_simplifier_add.h):
-class add_default_visitor : public tensor_to_scalar_visitor_return_expr_t,
-                            public add_dispatch<domain_traits<tensor_to_scalar_expression>> {
+// Tensor-to-scalar domain (tensor_to_scalar_simplifier_pow.h):
+class pow_default_visitor : public tensor_to_scalar_visitor_return_expr_t,
+                            public pow_dispatch<domain_traits<tensor_to_scalar_expression>, void> {
     // Uses the node list macro to declare dispatch methods
 };
 ```
@@ -1338,8 +1332,7 @@ GitHub Actions workflow runs on every push and PR:
 
 | File | Purpose |
 |------|---------|
-| `simplifier_add.h` | Generic addition simplification (~510 LOC) |
-| `simplifier_sub.h` | Generic subtraction simplification (~419 LOC) |
+| `sum_form.h` | Sum normal form of every domain: like terms, numbers and the sum rules |
 | `simplifier_mul.h` | Generic multiplication simplification (~88 LOC) |
 | `simplifier_pow.h` | Generic power simplification (~179 LOC) |
 | `simplifier_product.h` | Product normal form: one factor per base, used by the scalar domain |
@@ -1415,7 +1408,7 @@ GitHub Actions workflow runs on every push and PR:
 
 | File | Purpose |
 |------|---------|
-| `tensor_simplifier_add.h` | Tensor addition simplification |
+| `tensor_sum_form.h` | Scaled terms of a tensor sum for `sum_form` |
 | `tensor_simplifier_mul.h` | Tensor multiplication simplification |
 | `tensor_with_scalar_simplifier_mul.h` | Scalar-tensor multiplication |
 | `tensor_inner_product_simplifier.h` | Inner product simplification |
