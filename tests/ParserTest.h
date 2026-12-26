@@ -794,6 +794,24 @@ TEST(ParserGrammar, NestedPowerPrintReadsBack) {
             "4*pow(pow(y,-1),-2)");
 }
 
+// A power the printer would show as a divisor that reads back as another
+// number kind or power stays a factor (#754).
+TEST(ParserGrammar, DoubleAndSymbolicNegativePowersReadBack) {
+  symbol_table syms;
+  auto y = syms.get_or_declare_scalar("y");
+  auto A = syms.get_or_declare_tensor("A", 2, 3);
+  using numsim::cas::make_scalar_constant;
+  using numsim::cas::to_string;
+  auto const half = make_scalar_constant(0.5);
+  auto const scalar = half * pow(y, make_scalar_constant(-1.0));
+  EXPECT_EQ(to_string(scalar), "0.5*pow(y,-1.0)");
+  EXPECT_TRUE(*parse_scalar(to_string(scalar), syms) == *scalar);
+  for (auto const &base : {y, make_scalar_constant(-0.5)}) {
+    auto t = pow(base, -half * y) * A;
+    EXPECT_TRUE(*parse_tensor(to_string(t), syms) == *t) << to_string(t);
+  }
+}
+
 // Expressions that fold to zero read back from their print (#662).
 TEST(ParserGrammar, ZeroPrintsReadBack) {
   symbol_table syms;

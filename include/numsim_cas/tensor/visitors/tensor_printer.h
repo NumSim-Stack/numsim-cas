@@ -12,6 +12,7 @@
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_printer.h>
 
 #include <algorithm>
+#include <array>
 #include <string>
 #include <vector>
 
@@ -410,57 +411,9 @@ public:
 
     begin(precedence, parent_precedence);
 
-    using scalar_expr_t = expression_holder<scalar_expression>;
     scalar_printer<StreamType> sp(m_out, m_order);
 
-    // Special case: tensor * pow(base, -exp)  ->  tensor / pow(base, exp)
-    if (auto pow_e = is_same_r<scalar_pow>(visitable.expr_lhs())) {
-      const auto &p = pow_e->get();
-
-      auto const neg_e = is_same_r<scalar_negative>(p.expr_rhs());
-      // A zero base reads back as the divisor only to an exact first power:
-      // A/pow(0,2) reads back as A/0, so such a power stays as it is.
-      auto const exact_one = [](auto const &n) {
-        return n && is_exact(*n) && *n == scalar_number{1};
-      };
-      bool const zero_stays =
-          neg_e && get_scalar_number(p.expr_lhs()) == scalar_number{0} &&
-          !exact_one(get_scalar_number(neg_e->get().expr()));
-      if (neg_e && !zero_stays) {
-        const auto &neg = neg_e->get();
-        const scalar_expr_t &exp_pos = neg.expr();
-        // positive exponent expression
-
-        // numerator: tensor
-        apply(visitable.expr_rhs(), precedence);
-        m_out << "/";
-
-        // denominator
-        if (const auto number = get_scalar_number(exp_pos)) {
-          if (*number == 1) {
-            // pow(base,1) -> base
-            sp.apply(p.expr_lhs(), Precedence::Division_RHS);
-          } else {
-            m_out << "pow(";
-            sp.apply(p.expr_lhs());
-            m_out << ",";
-            m_out << *number;
-            m_out << ")";
-          }
-        } else {
-          m_out << "pow(";
-          sp.apply(p.expr_lhs());
-          m_out << ",";
-          sp.apply(exp_pos);
-          m_out << ")";
-        }
-
-        end(precedence, parent_precedence);
-        return;
-      }
-    }
-
-    // tensor * (product of negative powers)  ->  tensor / product
+    // tensor * (product of) negative powers  ->  tensor / product
     if (auto denom = reciprocal_factors(visitable.expr_lhs()); !denom.empty()) {
       apply(visitable.expr_rhs(), precedence);
       m_out << "/";
@@ -479,17 +432,21 @@ public:
     end(precedence, parent_precedence);
   }
 
-  // The denominator of a product of negative powers only, in print order;
-  // empty for anything else.
+  // The denominator of a negative power, or of a product of negative powers
+  // only, in print order; empty for anything else. The split is the one of
+  // the scalar product, so the divisor reads back as the coefficient.
   std::vector<fraction_entry<expression_holder<scalar_expression>>>
   reciprocal_factors(expression_holder<scalar_expression> const &s) const {
+    using traits = domain_traits<scalar_expression>;
+    if (is_same<scalar_pow>(s)) {
+      auto [num, denom] = partition_mul_fractions<traits>(std::array{s});
+      return num.empty() ? denom : decltype(denom){};
+    }
     auto const mul = is_same_r<scalar_mul>(s);
     if (!mul || mul->get().coeff().is_valid())
       return {};
-    auto [num, denom] =
-        partition_mul_fractions<domain_traits<scalar_expression>>(
-            this->ordered_factors(mul->get().symbol_map() |
-                                  std::views::values));
+    auto [num, denom] = partition_mul_fractions<traits>(
+        this->ordered_factors(mul->get().symbol_map() | std::views::values));
     if (!num.empty())
       return {};
     return denom;

@@ -58,10 +58,15 @@ auto partition_mul_fractions(Factors const &factors)
       // numeric_less, not operator< (which is rank-lexicographic order).
       // A power of a power is a divisor only as its base: pow(pow(y,-1),2)
       // folds, so /pow(pow(y,-1),2) would not read back as pow(pow(y,-1),-2).
+      // The double exponent -1.0 stays a factor too: /y reads back as the
+      // exact pow(y,-1).
       auto const num = Traits::try_numeric(exponent);
       bool const nested = is_same<pow_type>(base);
       bool const first = num && is_exact(*num) && *num == scalar_number{-1};
-      if (num && numeric_less(*num, scalar_number{0}) && (!nested || first)) {
+      bool const double_first =
+          num && !is_exact(*num) && *num == scalar_number{-1};
+      if (num && numeric_less(*num, scalar_number{0}) && !double_first &&
+          (!nested || first)) {
         bool const zero = Traits::try_numeric(base) == scalar_number{0};
         split.push_back({child, fraction_entry<expr_holder_t>{base, -(*num)},
                          zero, nested});
