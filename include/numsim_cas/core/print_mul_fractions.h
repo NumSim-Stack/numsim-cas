@@ -1,6 +1,7 @@
 #ifndef PRINT_MUL_FRACTIONS_H
 #define PRINT_MUL_FRACTIONS_H
 
+#include <algorithm>
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/scalar_number.h>
@@ -36,6 +37,15 @@ auto partition_mul_fractions(Factors const &factors)
     expr_holder_t child;
     std::optional<fraction_entry<expr_holder_t>> divisor;
     bool zero = false;
+    bool nested = false;
+  };
+  // The base under all powers: y for pow(pow(y,-1),-1).
+  auto const root = [](expr_holder_t e) {
+    while (auto p = is_same_r<pow_type>(e)) {
+      auto next = p->get().expr_lhs();
+      e = std::move(next);
+    }
+    return e;
   };
   std::vector<split_factor> split;
   std::size_t divisors = 0, zeros = 0;
@@ -45,12 +55,16 @@ auto partition_mul_fractions(Factors const &factors)
     if (auto pow_expr = is_same_r<pow_type>(child)) {
       auto const &base = pow_expr->get().expr_lhs();
       auto const &exponent = pow_expr->get().expr_rhs();
-      // numeric_less, not operator< (which is rank-lexicographic order)
-      if (auto num = Traits::try_numeric(exponent);
-          num && numeric_less(*num, scalar_number{0})) {
+      // numeric_less, not operator< (which is rank-lexicographic order).
+      // A power of a power is a divisor only as its base: pow(pow(y,-1),2)
+      // folds, so /pow(pow(y,-1),2) would not read back as pow(pow(y,-1),-2).
+      auto const num = Traits::try_numeric(exponent);
+      bool const nested = is_same<pow_type>(base);
+      bool const first = num && is_exact(*num) && *num == scalar_number{-1};
+      if (num && numeric_less(*num, scalar_number{0}) && (!nested || first)) {
         bool const zero = Traits::try_numeric(base) == scalar_number{0};
-        split.push_back(
-            {child, fraction_entry<expr_holder_t>{base, -(*num)}, zero});
+        split.push_back({child, fraction_entry<expr_holder_t>{base, -(*num)},
+                         zero, nested});
         ++divisors;
         zeros += zero ? 1 : 0;
         first_power = is_exact(*num) && *num == scalar_number{-1};
@@ -64,13 +78,26 @@ auto partition_mul_fractions(Factors const &factors)
   // -1: 0*x, pow(0,2) or pow(0,1.0) in a denominator folds. Else it stays a
   // power.
   bool const zero_stays = zeros > 0 && (divisors > 1 || !first_power);
+  // A nested divisor next to another divisor of the same base stays a factor:
+  // x/(pow(y,-2)*y) reads back as x/pow(y,-1).
+  auto const shares_base = [&](split_factor const &f) {
+    auto const r = root(f.divisor->base);
+    return std::ranges::any_of(split, [&](split_factor const &g) {
+      return &g != &f && g.divisor && root(g.divisor->base) == r;
+    });
+  };
+  std::vector<bool> divides;
+  divides.reserve(split.size());
+  for (auto const &f : split)
+    divides.push_back(f.divisor && !(zero_stays && f.zero) &&
+                      !(f.nested && shares_base(f)));
   std::vector<expr_holder_t> numerator;
   std::vector<fraction_entry<expr_holder_t>> denominator;
-  for (auto &f : split) {
-    if (f.divisor && !(zero_stays && f.zero))
-      denominator.push_back(std::move(*f.divisor));
+  for (std::size_t i = 0; i < split.size(); ++i) {
+    if (divides[i])
+      denominator.push_back(std::move(*split[i].divisor));
     else
-      numerator.push_back(std::move(f.child));
+      numerator.push_back(std::move(split[i].child));
   }
   return {std::move(numerator), std::move(denominator)};
 }
