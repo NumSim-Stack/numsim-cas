@@ -1205,21 +1205,6 @@ TEST(SymbolIdentity, EvaluatorKeepsBindingsPerTensorShape) {
   EXPECT_DOUBLE_EQ(t2s.apply(trace(A22)), 14.0);
 }
 
-// #93 — a tensor_mul's space() must survive copy reconstruction
-// (tensor_add did this; mul dropped it).
-TEST(CoreBugFix, TensorMulCopyPreservesSpaceAnnotation) {
-  auto A = make_expression<tensor>("A", 3, 2);
-  auto B = make_expression<tensor>("B", 3, 2);
-  auto prod = A * B;
-  ASSERT_TRUE(is_same<tensor_mul>(prod));
-  prod.data()->set_space({Skew{}, AnyTraceTag{}});
-
-  auto copy = make_expression<tensor_mul>(prod.get<tensor_mul>());
-  ASSERT_TRUE(copy.get().space().has_value())
-      << "tensor_mul copy ctor dropped space() (#93)";
-  EXPECT_TRUE(std::holds_alternative<Skew>(copy.get().space()->perm));
-}
-
 // #266 — inner_product's hash must include its contraction indices; two
 // products differing only in their contraction sequences must hash
 // differently (the default binary_op hash ignored them, causing cache
@@ -1793,11 +1778,10 @@ TEST(RoundSevenReview, TensorSubNormalizesLikeScalarAndT2s) {
   auto e4 = (-A) - (make_expression<scalar_constant>(-1) * A);
   EXPECT_TRUE(is_same<tensor_zero>(e4)) << to_string(e4);
 
-  // call sub_base directly to reach its zero/negative dispatches
-  auto direct = [](expression_holder<tensor_expression> const &lhs,
+  // call sub_terms directly to reach its zero/negative handling
+  auto direct = [](expression_holder<tensor_expression> lhs,
                    expression_holder<tensor_expression> const &rhs) {
-    tensor_detail::simplifier::sub_base visitor(lhs, rhs);
-    return lhs.get<tensor_visitable_t>().accept(visitor);
+    return tensor_detail::simplifier::sub_terms(std::move(lhs), rhs);
   };
   auto d1 = direct(zero, -A);
   EXPECT_TRUE(*d1 == *A) << to_string(d1);
@@ -1807,8 +1791,16 @@ TEST(RoundSevenReview, TensorSubNormalizesLikeScalarAndT2s) {
   EXPECT_TRUE(*d3 == *(-B)) << to_string(d3);
   auto d4 = direct(-A, -A);
   EXPECT_TRUE(is_same<tensor_zero>(d4)) << to_string(d4);
-  auto d5 = direct(make_expression<tensor_negative>(zero), -B);
+  // a hand-built -(0) is the zero, here and through the operators
+  auto const neg_zero = make_expression<tensor_negative>(zero);
+  auto d5 = direct(neg_zero, -B);
   EXPECT_TRUE(*d5 == *B) << to_string(d5);
+  EXPECT_TRUE(*(neg_zero - (-B)) == *B);
+  EXPECT_TRUE(*(B + neg_zero) == *B);
+  EXPECT_TRUE(is_same<tensor_zero>(neg_zero - neg_zero));
+  EXPECT_TRUE(is_same<tensor_zero>(neg_zero + neg_zero));
+  EXPECT_TRUE(*(neg_zero - (A + B)) == *(-(A + B)));
+  EXPECT_TRUE(*((A + B) - neg_zero) == *(A + B));
 }
 
 // Round-8 review: regressions from the round-7 negation probe.

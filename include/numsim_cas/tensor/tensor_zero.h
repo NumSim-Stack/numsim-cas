@@ -45,6 +45,12 @@ public:
     base::m_hash_value = 0;
     hash_combine(base::m_hash_value, base::get_id());
   }
+
+private:
+  // A constant: its space (none) is fixed, set_space cannot change it.
+  [[nodiscard]] bool has_intrinsic_space() const noexcept override {
+    return true;
+  }
 };
 
 } // namespace numsim::cas
