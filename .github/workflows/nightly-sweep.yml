@@ -60,10 +60,11 @@ jobs:
         exit "$rc"
 
   # Comments on the open `nightly` issue, or opens one. Never closes it: the
-  # seeds change every night, so a green run does not clear a finding.
+  # seeds change every night, so a green run does not clear a finding. A
+  # cancelled job counts: the sweep's timeout ends as cancelled.
   report:
     needs: [sweep] # every nightly job is listed here
-    if: ${{ always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure') }}
+    if: ${{ always() && github.event_name == 'schedule' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
