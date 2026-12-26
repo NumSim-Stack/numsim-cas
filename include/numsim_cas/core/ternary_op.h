@@ -37,9 +37,9 @@ public:
       : base(std::forward<Args>(args)...), m_cond(std::forward<ExprC>(cond)),
         m_then(std::forward<ExprT>(then_branch)),
         m_else(std::forward<ExprE>(else_branch)) {
-    detail::mark_operand(m_cond);
-    detail::mark_operand(m_then);
-    detail::mark_operand(m_else);
+    this->attach_operand(m_cond);
+    this->attach_operand(m_then);
+    this->attach_operand(m_else);
   }
 
   ternary_op(ternary_op &&data) noexcept
@@ -66,20 +66,23 @@ public:
 
   template <typename Operand> void set_expr_cond(Operand &&operand) {
     this->begin_edit();
+    this->check_operand_depth(operand);
     m_cond = std::forward<Operand>(operand);
-    detail::mark_operand(m_cond);
+    this->attach_operand(m_cond);
     this->end_edit();
   }
   template <typename Operand> void set_expr_then(Operand &&operand) {
     this->begin_edit();
+    this->check_operand_depth(operand);
     m_then = std::forward<Operand>(operand);
-    detail::mark_operand(m_then);
+    this->attach_operand(m_then);
     this->end_edit();
   }
   template <typename Operand> void set_expr_else(Operand &&operand) {
     this->begin_edit();
+    this->check_operand_depth(operand);
     m_else = std::forward<Operand>(operand);
-    detail::mark_operand(m_else);
+    this->attach_operand(m_else);
     this->end_edit();
   }
 

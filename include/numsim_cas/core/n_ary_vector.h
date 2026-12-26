@@ -78,8 +78,9 @@ public:
   // The coefficient is part of the value hash, not of hash_value().
   inline void set_coeff(expr_holder_t expr) {
     this->begin_edit();
+    this->check_operand_depth(expr);
     m_coeff = std::move(expr);
-    detail::mark_operand(m_coeff);
+    this->attach_operand(m_coeff);
     this->end_edit(true);
   }
 
@@ -150,7 +151,7 @@ private:
   // The hash is recomputed on the next query, not on every append.
   template <typename T> void insert_hash(T &&expr) {
     this->begin_edit();
-    detail::mark_operand(expr);
+    this->attach_operand(expr);
     m_data.emplace_back(std::forward<T>(expr));
     this->end_edit();
   }

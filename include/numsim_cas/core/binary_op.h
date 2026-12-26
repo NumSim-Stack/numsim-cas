@@ -52,8 +52,8 @@ public:
       : base(std::forward<Args>(args)...),
         m_lhs(std::forward<ExprLHS>(expr_lhs)),
         m_rhs(std::forward<ExprRHS>(expr_rhs)) {
-    detail::mark_operand(m_lhs);
-    detail::mark_operand(m_rhs);
+    this->attach_operand(m_lhs);
+    this->attach_operand(m_rhs);
   }
 
   /**
@@ -114,14 +114,16 @@ public:
 
   template <typename Operand> void set_expr_lhs(Operand &&operand) {
     this->begin_edit();
+    this->check_operand_depth(operand);
     m_lhs = std::forward<Operand>(operand);
-    detail::mark_operand(m_lhs);
+    this->attach_operand(m_lhs);
     this->end_edit();
   }
   template <typename Operand> void set_expr_rhs(Operand &&operand) {
     this->begin_edit();
+    this->check_operand_depth(operand);
     m_rhs = std::forward<Operand>(operand);
-    detail::mark_operand(m_rhs);
+    this->attach_operand(m_rhs);
     this->end_edit();
   }
 

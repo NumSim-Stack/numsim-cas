@@ -2,6 +2,7 @@
 #define EXPRESSION_H
 
 #include "assumptions.h"
+#include "expression_depth.h"
 #include "hash_functions.h"
 #include <atomic>
 #include <cstddef>
@@ -55,14 +56,15 @@ public:
    * identity in the current model — it's user-asserted metadata).
    */
   expression(expression const &data)
-      : m_assumption(data.m_assumption), m_hash_value(data.m_hash_value) {}
+      : m_assumption(data.m_assumption), m_depth(data.m_depth),
+        m_hash_value(data.m_hash_value) {}
 
   /**
    * @brief Move constructor.
    * @param data The expression object to move from.
    */
   expression(expression &&data) noexcept
-      : m_assumption(std::move(data.m_assumption)),
+      : m_assumption(std::move(data.m_assumption)), m_depth(data.m_depth),
         m_hash_value(data.m_hash_value) {}
 
   /**
@@ -179,6 +181,26 @@ protected:
     m_definedness.store(definedness_unknown, std::memory_order_relaxed);
   }
 
+  // Throws depth_limit_error if operand h would nest this node deeper than
+  // max_expression_depth(). Edits call it before they change anything.
+  template <typename Holder> void check_operand_depth(Holder const &h) const {
+    if (auto const &n = h.data(); n && n->m_depth >= max_expression_depth())
+      detail::throw_depth_limit_error();
+  }
+  // Takes h as an operand: checks and raises this node's depth (a bound,
+  // never lowered by an edit) and seals h.
+  template <typename Holder> void attach_operand(Holder const &h) {
+    check_operand_depth(h);
+    if (auto const &n = h.data(); n && n->m_depth >= m_depth)
+      m_depth = n->m_depth + 1;
+    detail::mark_operand(h);
+  }
+
+public:
+  /// Nesting depth: 0 for a leaf, else one more than the deepest operand.
+  [[nodiscard]] std::size_t depth() const noexcept { return m_depth; }
+
+protected:
   numeric_assumption_manager m_assumption{};
   // Not copied: a copy is a new node that nothing uses yet.
   symbol_seal m_seal{};
@@ -188,6 +210,8 @@ protected:
   // Atomic: threads that share a node may fill it at once, with one answer,
   // and publish nothing else through it. Not hashed, compared or copied.
   mutable std::atomic<std::uint8_t> m_definedness{definedness_unknown};
+  // Copied: a copy has the same operands.
+  std::uint32_t m_depth{0};
   // NOTE: lazy hash caching (both caches) is not thread-safe. If
   // multithreading is introduced, protect both with synchronization.
   mutable hash_type m_hash_value{0};

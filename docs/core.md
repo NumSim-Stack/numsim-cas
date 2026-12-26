@@ -81,6 +81,37 @@ Abstract base class for all expression nodes. Provides:
   "Node ids and hashes" below).
 - **Deep equality** -- `equals_same_type()` compares two nodes of the same concrete
   type. Used as a fallback when hashes collide.
+- **Nesting depth** -- `depth()` is 0 for a symbol or number and one more than
+  the deepest operand otherwise. It is set when the node is built (see
+  "Expression Depth Limit" below).
+
+### Expression Depth Limit (`core/expression_depth.h`)
+
+Differentiation, substitution, printing, evaluation, comparison and fact
+queries recurse once per nesting level, so a deep enough tree would overflow
+the thread's stack. Building a node deeper than the limit therefore throws
+`depth_limit_error` at once, whichever operation builds it.
+
+- The default, `default_max_expression_depth`, is 256 levels. Every library
+  operation on a tree of that depth runs on a 512 KB thread stack (the
+  default for secondary threads on macOS; 1 MB on Windows, 8 MB on Linux).
+- `max_expression_depth()` reads the limit, `set_max_expression_depth(n)`
+  changes it for all threads and for nodes built afterwards; existing trees
+  are kept. Set it before building, for example at program start. `n` must be
+  in `[1, 2^32 - 2]`, else `std::invalid_argument`.
+- The limit applies to results too: a derivative can be a few levels deeper
+  than its input, so differentiating a tree at the limit can throw
+  `depth_limit_error`. Raise the limit a little for such trees.
+- Raise it only together with the stack of the threads that use the deeper
+  trees: the stack each operation needs grows linearly with the depth, by up
+  to about 2 KB per level.
+- The parser rejects input nested deeper than the same limit with a
+  `syntax_error` carrying the same message. A Debug build of the parser needs
+  about 1 MB of stack near the default limit, more than a Release build.
+
+```cpp
+numsim::cas::set_max_expression_depth(1000); // threads with >= 4 MB stacks
+```
 
 ### `expression_holder<ExprBase>` (`core/expression_holder.h`)
 
@@ -413,12 +444,14 @@ classDiagram
     class not_implemented_error
     class invalid_expression_error
     class internal_error
+    class depth_limit_error
 
     runtime_error <|-- cas_error
     cas_error <|-- evaluation_error
     cas_error <|-- not_implemented_error
     cas_error <|-- invalid_expression_error
     cas_error <|-- internal_error
+    cas_error <|-- depth_limit_error
 ```
 
 | Exception | Usage |
@@ -428,6 +461,7 @@ classDiagram
 | `not_implemented_error` | Unimplemented features (e.g., higher-rank inverse) |
 | `invalid_expression_error` | Invalid expression access (null holder) |
 | `internal_error` | Internal library errors (e.g., duplicate n_ary_tree child) |
+| `depth_limit_error` | A node would nest deeper than `max_expression_depth()` |
 
 ## File Reference
 
@@ -447,5 +481,6 @@ classDiagram
 | `core/diff.h` | Differentiation CPO |
 | `core/domain_traits.h` | Domain traits primary template |
 | `core/cas_error.h` | Exception hierarchy |
+| `core/expression_depth.h` | Nesting depth limit of new nodes |
 | `core/evaluator_base.h` | Evaluator base (symbol map + dispatch) |
 | `core/substitute.h` | Substitution CPO |

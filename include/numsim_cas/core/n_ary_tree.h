@@ -269,13 +269,15 @@ public:
     expr_ordered_map<expr_holder_t> map;
     map = terms;
     like_index_t like_terms;
-    for (auto const &child : map | std::views::values)
+    for (auto const &child : map | std::views::values) {
+      this->check_operand_depth(child);
       like_terms.insert(child);
+    }
     m_symbol_map = std::move(map);
     m_like_terms = std::move(like_terms);
     m_child_kinds = 0;
     for (auto const &child : m_symbol_map | std::views::values) {
-      detail::mark_operand(child);
+      this->attach_operand(child);
       note_kind(child);
     }
     invalidate_hash();
@@ -283,7 +285,7 @@ public:
   template <typename Key, typename Value>
   void emplace_term(Key &&key, Value &&value) {
     this->begin_edit();
-    detail::mark_operand(value);
+    this->attach_operand(value);
     note_kind(value);
     auto [it, inserted] = m_symbol_map.emplace(std::forward<Key>(key),
                                                std::forward<Value>(value));
@@ -294,8 +296,9 @@ public:
   // The coefficient is part of the value hash, not of hash_value().
   inline void set_coeff(expr_holder_t expr) {
     this->begin_edit();
+    this->check_operand_depth(expr);
     m_coeff = std::move(expr);
-    detail::mark_operand(m_coeff);
+    this->attach_operand(m_coeff);
     this->end_edit(true);
   }
 
@@ -431,12 +434,14 @@ private:
 
   void insert_hash(expression_holder<expr_t> const &expr) {
     this->begin_edit();
+    this->check_operand_depth(expr);
     store_new_child(m_symbol_map.try_emplace(expr, expr));
   }
 
   // try_emplace copies the key and moves from expr only if it inserts.
   void insert_hash(expression_holder<expr_t> &&expr) {
     this->begin_edit();
+    this->check_operand_depth(expr);
     store_new_child(m_symbol_map.try_emplace(expr, std::move(expr)));
   }
 
@@ -447,7 +452,7 @@ private:
           "n_ary_tree::insert_hash: duplicate child insertion");
     }
     invalidate_hash();
-    detail::mark_operand(it->second);
+    this->attach_operand(it->second);
     note_kind(it->second);
     index_or_unwind(it);
   }
