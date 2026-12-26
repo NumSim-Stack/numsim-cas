@@ -831,4 +831,184 @@ TEST(OrderIndependence, Powers) {
 
 } // namespace numsim::cas
 
+// Temporary: removed with the pairwise tensor sum dispatchers.
+#include <numsim_cas/tensor/simplifier/tensor_simplifier_add.h>
+#include <numsim_cas/tensor/simplifier/tensor_simplifier_sub.h>
+namespace numsim::cas::tensor_migration {
+using TE = expression_holder<tensor_expression>;
+
+inline std::string shown(TE e) {
+  return e.is_valid() ? to_string(e) : std::string{"<invalid>"};
+}
+
+// operator+ and operator- as the pairwise dispatchers built them.
+inline TE old_add(TE lhs, TE rhs) {
+  if (is_same<tensor_zero>(lhs))
+    return rhs;
+  if (is_same<tensor_zero>(rhs))
+    return lhs;
+  if (is_same<tensor_negative>(rhs) &&
+      lhs == rhs.get<tensor_negative>().expr() && !detail::holds_nonfinite(lhs))
+    return make_expression<tensor_zero>(lhs.get().dim(), lhs.get().rank());
+  if (is_same<tensor_negative>(lhs) &&
+      rhs == lhs.get<tensor_negative>().expr() && !detail::holds_nonfinite(rhs))
+    return make_expression<tensor_zero>(lhs.get().dim(), lhs.get().rank());
+  auto &node = lhs.get<tensor_visitable_t>();
+  simplifier::tensor_detail::add_base visitor(lhs, rhs);
+  return node.accept(visitor);
+}
+
+inline TE old_sub(TE lhs, TE rhs) {
+  if (is_same<tensor_zero>(rhs))
+    return lhs;
+  if (is_same<tensor_zero>(lhs))
+    return -rhs;
+  if (lhs == rhs && !detail::holds_nonfinite(lhs))
+    return make_expression<tensor_zero>(lhs.get().dim(), lhs.get().rank());
+  auto &node = lhs.get<tensor_visitable_t>();
+  tensor_detail::simplifier::sub_base visitor(lhs, rhs);
+  return node.accept(visitor);
+}
+} // namespace numsim::cas::tensor_migration
+
+// Every sum and difference of two operands of the pools, through sum_form and
+// through the pairwise dispatchers: a difference must be a form that another
+// spelling of the value already has.
+TEST(NormalFormMigration, Tensor) {
+  using namespace numsim::cas;
+  using namespace numsim::cas::tensor_migration;
+  order_independence::tensor_checker ck;
+  auto const &A = ck.A, &B = ck.B, &C = ck.C;
+  auto const &x = ck.x;
+  auto const y = make_expression<scalar>("y");
+  std::map<std::string, TE> pool;
+  auto const keep = [&](TE const &e) { pool.emplace(shown(e), e); };
+  for (auto const &[name, e] : ck.pool)
+    keep(e);
+  auto const num = [](auto v) { return order_independence::num(v); };
+  double const inf = std::numeric_limits<double>::infinity();
+  for (TE const &e : {A,
+                      num(2) * A,
+                      -A,
+                      -(num(2) * A),
+                      x * A,
+                      -(x * A),
+                      y * A,
+                      B,
+                      -B,
+                      A + B,
+                      x * A + B,
+                      A - B,
+                      B - x * A,
+                      (x + y) * A,
+                      (x - y) * B,
+                      num(0.5) * A,
+                      A * trace(C),
+                      num(2) * (A * trace(C)),
+                      A * B,
+                      B * A,
+                      trans(A),
+                      A + trans(A),
+                      inv(A),
+                      pow(A, 2),
+                      dev(A),
+                      vol(A),
+                      sym(A),
+                      skew(A),
+                      -dev(A),
+                      -vol(A),
+                      -sym(A),
+                      -skew(A),
+                      dev(B),
+                      vol(B),
+                      num(2) * dev(A),
+                      x * vol(A),
+                      dev(A) + B,
+                      vol(A) - C,
+                      sym(A) + C,
+                      skew(A) + B + C,
+                      dev(A + B),
+                      vol(A + B),
+                      num(inf) * A,
+                      num(-inf) * A,
+                      num(std::numeric_limits<double>::quiet_NaN()) * A,
+                      (num(inf) * A) * B,
+                      A + num(inf) * B,
+                      (x + num(inf)) * A})
+    keep(e);
+  std::vector<TE> first;
+  for (auto const &[name, e] : pool)
+    first.push_back(e);
+  for (auto const &a : first)
+    for (auto const &b : first) {
+      keep(a + b);
+      keep(a - b);
+    }
+  std::vector<TE> second;
+  for (auto const &[name, e] : pool)
+    second.push_back(e);
+
+  std::map<std::string, int> kinds;
+  std::map<std::string, std::string> examples;
+  std::vector<std::string> lines;
+  int pairs = 0;
+  auto const compare = [&](char op, TE const &a, TE const &b) {
+    ++pairs;
+    std::string now, before;
+    try {
+      now = shown(op == '+' ? a + b : a - b);
+    } catch (std::exception const &ex) {
+      now = std::string{"throws "} + ex.what();
+    }
+    try {
+      before = shown(op == '+' ? old_add(a, b) : old_sub(a, b));
+    } catch (std::exception const &ex) {
+      before = std::string{"throws "} + ex.what();
+    }
+    if (now == before)
+      return;
+    // The forms that change, each to one another spelling has on main: a
+    // projector pair joins wherever its terms stand in the sum, and a
+    // coefficient with a number that is not finite is the scalar sum of the
+    // two coefficients, whose sign main takes out in another order.
+    auto const has = [](std::string const &s, char const *part) {
+      return s.find(part) != std::string::npos;
+    };
+    auto const projections = [](std::string const &s) {
+      std::size_t n = 0;
+      for (char const *f : {"sym(", "skew(", "vol(", "dev("})
+        for (auto at = s.find(f); at != std::string::npos;
+             at = s.find(f, at + 1))
+          ++n;
+      return n;
+    };
+    auto const text = shown(a) + " " + shown(b);
+    auto const line = "(" + shown(a) + ") " + op + " (" + shown(b) + "): new " +
+                      now + " | old " + before;
+    char const *kind = projections(now) < projections(before) ? "projector pair"
+                       : has(text, "inf") || has(text, "nan") ? "non-finite"
+                                                              : nullptr;
+    if (kind) {
+      ++kinds[kind];
+      examples.emplace(kind, line);
+    } else {
+      lines.push_back(line);
+    }
+  };
+  for (auto const &a : second)
+    for (auto const &b : first) {
+      compare('+', a, b);
+      compare('-', a, b);
+      compare('+', b, a);
+      compare('-', b, a);
+    }
+  for (auto const &[kind, n] : kinds)
+    std::cout << "[  NOTE    ] " << n << " of " << pairs
+              << " pairs differ: " << kind << ", e.g. " << examples[kind]
+              << "\n";
+  for (std::size_t i = 0; i < lines.size() && i < 60; ++i)
+    std::cout << "[  DIFF    ] " << lines[i] << "\n";
+  EXPECT_TRUE(lines.empty()) << lines.size() << " of " << pairs;
+}
+
 #endif // ORDERINDEPENDENCETEST_H

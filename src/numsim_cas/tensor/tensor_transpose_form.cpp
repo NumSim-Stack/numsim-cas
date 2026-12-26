@@ -1,5 +1,4 @@
 #include <numsim_cas/functions.h>
-#include <numsim_cas/tensor/simplifier/tensor_simplifier_add.h>
 #include <numsim_cas/tensor/tensor_definitions.h>
 #include <numsim_cas/tensor/tensor_functions.h>
 #include <numsim_cas/tensor/tensor_operators.h>
@@ -31,37 +30,17 @@ try_transpose_form(expression_holder<tensor_expression> const &expr) {
     return pow(trans(p.expr_lhs()), p.expr_rhs());
   }
   // trans(A+B) = trans(A)+trans(B), joined as operator+ joins the transposed
-  // terms in the order of the sum. Only steps on a one-term partial sum fold a
-  // projector pair or mark a transpose pair; later steps only insert.
+  // terms in the order of the sum; the partial sum takes each in place.
   if (is_same<tensor_add>(expr)) {
     auto const &sum = expr.get<tensor_add>();
-    std::vector<expression_holder<tensor_expression>> terms;
-    terms.reserve(sum.size() + 1);
+    expression_holder<tensor_expression> result;
     if (sum.coeff().is_valid())
-      terms.push_back(trans(sum.coeff()));
+      result = trans(sum.coeff());
     for (auto const &term : sum.symbol_map() | std::views::values)
-      terms.push_back(trans(term));
-    if (terms.empty())
+      result += trans(term);
+    if (!result.is_valid())
       return std::nullopt;
-    auto const is_sum = [](expression_holder<tensor_expression> const &e) {
-      return is_same<tensor_add>(e);
-    };
-    auto it = terms.begin();
-    auto partial{std::move(*it++)};
-    while (it != terms.end() && !is_sum(partial))
-      partial = std::move(partial) + std::move(*it++);
-    if (it == terms.end())
-      return partial;
-    // on a sum, operator+ inserts each term, so they join one tree here
-    auto result{make_empty_like(sum)};
-    auto &tree{result.get<tensor_add>()};
-    auto const is_zero = [](expression_holder<tensor_expression> const &e) {
-      return is_same<tensor_zero>(e);
-    };
-    add_insert_signed(tree, std::move(partial), is_zero);
-    for (; it != terms.end(); ++it)
-      add_insert_signed(tree, std::move(*it), is_zero);
-    return cas::simplifier::tensor_detail::finish_sum(std::move(result));
+    return result;
   }
   // trans(inv(A)) = inv(trans(A))
   if (is_same<tensor_inv>(expr))

@@ -1,0 +1,148 @@
+#include <numsim_cas/core/simplifier/sum_form.h>
+#include <numsim_cas/functions.h>
+#include <numsim_cas/scalar/scalar_operators.h>
+#include <numsim_cas/tensor/projector_algebra.h>
+#include <numsim_cas/tensor/simplifier/tensor_sum_form.h>
+#include <numsim_cas/tensor/tensor_functions.h>
+#include <numsim_cas/tensor/tensor_operators.h>
+
+#include <array>
+#include <utility>
+
+namespace numsim::cas {
+
+namespace {
+
+using tensor_traits = domain_traits<tensor_expression>;
+using scalar_traits = domain_traits<scalar_expression>;
+using tensor_holder_t = expression_holder<tensor_expression>;
+using tensor_form = normal_form_traits<tensor_traits>;
+
+// A projector contraction P:A of one of the four kinds, or its negation.
+struct projector_term {
+  ProjKind kind;
+  tensor_holder_t argument;
+  bool negated;
+};
+
+std::optional<projector_term> projector_term_of(tensor_holder_t const &t) {
+  auto const *negative = detail::as<tensor_negative>(t);
+  auto const info = as_projector_contraction(negative ? negative->expr() : t);
+  if (!info)
+    return std::nullopt;
+  auto const kind = classify(*info->proj);
+  if (kind == ProjKind::Other)
+    return std::nullopt;
+  return projector_term{kind, info->argument, negative != nullptr};
+}
+
+// c*(-T) and c*(d*T), which the operators never build, as they build them:
+// -(c*T) and (d*c)*T.
+tensor_holder_t as_built(tensor_holder_t e) {
+  if (auto const *mul = detail::as<tensor_scalar_mul>(e);
+      mul && (is_same<tensor_negative>(mul->expr_rhs()) ||
+              is_same<tensor_scalar_mul>(mul->expr_rhs())))
+    return mul->expr_lhs() * mul->expr_rhs();
+  return e;
+}
+
+} // namespace
+
+tensor_form::split_term tensor_form::split(holder_t const &term) {
+  if (auto const *negative = detail::as<tensor_negative>(term)) {
+    auto s = split(negative->expr());
+    s.coeff = -s.coeff;
+    return s;
+  }
+  if (auto const *mul = detail::as<tensor_scalar_mul>(term)) {
+    auto s = split(mul->expr_rhs());
+    s.coeff = mul->expr_lhs() * s.coeff;
+    return s;
+  }
+  return {get_scalar_one(), term};
+}
+
+bool tensor_form::join(split_term &x, split_term const &y) {
+  x.coeff = x.coeff + y.coeff;
+  return true;
+}
+
+bool tensor_form::is_zero(split_term const &s) {
+  auto const v = scalar_traits::try_numeric(s.coeff);
+  return v && *v == scalar_number{0};
+}
+
+tensor_holder_t tensor_form::scale(split_term const &s) {
+  if (auto const *negative = detail::as<scalar_negative>(s.coeff))
+    return -(negative->expr() * s.core);
+  return s.coeff * s.core;
+}
+
+bool tensor_form::keeps_cancelled(holder_t const &core) {
+  return detail::holds_nonfinite(core);
+}
+
+tensor_holder_t tensor_form::twice(holder_t const &term) {
+  return scalar_traits::make_constant(scalar_number{2}) * term;
+}
+
+namespace tensor_rules {
+
+bool projector_pair::classify(holder const &t) {
+  return projector_term_of(t).has_value();
+}
+
+std::vector<holder> projector_pair::partners(holder const &t) {
+  auto const term = projector_term_of(t);
+  if (!term)
+    return {};
+  std::vector<holder> terms;
+  for (auto const kind :
+       {ProjKind::Sym, ProjKind::Skew, ProjKind::Vol, ProjKind::Dev}) {
+    if (!addition_rule(term->kind, kind) && !is_identity_sum(term->kind, kind))
+      continue;
+    auto partner = apply_projection(kind, term->argument);
+    terms.push_back(term->negated
+                        ? make_expression<tensor_negative>(std::move(partner))
+                        : std::move(partner));
+  }
+  return terms;
+}
+
+std::optional<detail::rule_match<holder>>
+projector_pair::match(holder const &a, holder const &b) {
+  auto const x = projector_term_of(a);
+  auto const y = projector_term_of(b);
+  if (!x || !y || x->negated != y->negated || x->argument != y->argument)
+    return std::nullopt;
+  holder sum;
+  if (auto const kind = addition_rule(x->kind, y->kind))
+    sum = apply_projection(*kind, x->argument);
+  else if (is_identity_sum(x->kind, y->kind))
+    sum = x->argument;
+  else
+    return std::nullopt;
+  return detail::folds_to(x->negated ? -sum : std::move(sum));
+}
+
+} // namespace tensor_rules
+
+namespace tensor_detail::simplifier {
+
+expression_holder<tensor_expression>
+add_terms(expression_holder<tensor_expression> &&lhs,
+          expression_holder<tensor_expression> const &rhs) {
+  return detail::add_terms<tensor_traits>(as_built(std::move(lhs)),
+                                          as_built(rhs));
+}
+
+expression_holder<tensor_expression>
+sub_terms(expression_holder<tensor_expression> &&lhs,
+          expression_holder<tensor_expression> const &rhs) {
+  return detail::sub_terms<tensor_traits>(as_built(std::move(lhs)),
+                                          as_built(rhs));
+}
+
+} // namespace tensor_detail::simplifier
+
+} // namespace numsim::cas

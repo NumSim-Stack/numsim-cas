@@ -20,6 +20,7 @@
 #include <numsim_cas/tensor/simplifier/tensor_simplifier_add.h>
 #include <numsim_cas/tensor/simplifier/tensor_simplifier_mul.h>
 #include <numsim_cas/tensor/simplifier/tensor_simplifier_sub.h>
+#include <numsim_cas/tensor/simplifier/tensor_sum_form.h>
 #include <numsim_cas/tensor/simplifier/tensor_with_scalar_simplifier_mul.h>
 #include <numsim_cas/tensor/simplifier/tensor_with_tensor_to_scalar_simplifier_mul.h>
 #include <numsim_cas/tensor/tensor_assume.h>
@@ -35,6 +36,19 @@
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_zero.h>
 #include <optional>
 #include <variant>
+
+namespace numsim::cas::tensor_detail::simplifier {
+
+// lhs + rhs and lhs - rhs in the normal form of sums; a sum lhs that no other
+// handle holds is edited in place. rhs must not be lhs.
+[[nodiscard]] expression_holder<tensor_expression>
+add_terms(expression_holder<tensor_expression> &&lhs,
+          expression_holder<tensor_expression> const &rhs);
+[[nodiscard]] expression_holder<tensor_expression>
+sub_terms(expression_holder<tensor_expression> &&lhs,
+          expression_holder<tensor_expression> const &rhs);
+
+} // namespace numsim::cas::tensor_detail::simplifier
 
 namespace numsim::cas::detail {
 
@@ -189,28 +203,19 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<tensor_expression>>
 inline expression_holder<tensor_expression> tag_invoke(add_fn, L &&lhs,
                                                        R &&rhs) {
+  using holder = expression_holder<tensor_expression>;
   validate_same_shape("tensor operator+", lhs.get(), rhs.get());
   if (is_same<tensor_zero>(lhs))
     return std::forward<R>(rhs);
   if (is_same<tensor_zero>(rhs))
     return std::forward<L>(lhs);
-
-  if (is_same<tensor_negative>(rhs) &&
-      lhs == rhs.template get<tensor_negative>().expr() &&
-      !detail::holds_nonfinite(lhs)) {
-    return make_expression<tensor_zero>(lhs.get().dim(), lhs.get().rank());
-  }
-
-  if (is_same<tensor_negative>(lhs) &&
-      rhs == lhs.template get<tensor_negative>().expr() &&
-      !detail::holds_nonfinite(rhs)) {
-    return make_expression<tensor_zero>(lhs.get().dim(), lhs.get().rank());
-  }
-
-  auto &_lhs{lhs.template get<tensor_visitable_t>()};
-  simplifier::tensor_detail::add_base visitor(std::forward<L>(lhs),
-                                              std::forward<R>(rhs));
-  return _lhs.accept(visitor);
+  // Only a non-const rvalue lhs may be consumed; add_fn never passes one
+  // holder as an rvalue and as rhs (x += x).
+  if constexpr (std::is_lvalue_reference_v<L> ||
+                std::is_const_v<std::remove_reference_t<L>>)
+    return tensor_detail::simplifier::add_terms(holder(lhs), rhs);
+  else
+    return tensor_detail::simplifier::add_terms(std::forward<L>(lhs), rhs);
 }
 
 template <class L, class R>
@@ -220,18 +225,19 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<tensor_expression>>
 inline expression_holder<tensor_expression> tag_invoke(sub_fn, L &&lhs,
                                                        R &&rhs) {
+  using holder = expression_holder<tensor_expression>;
   validate_same_shape("tensor operator-", lhs.get(), rhs.get());
   if (is_same<tensor_zero>(rhs))
     return std::forward<L>(lhs);
   if (is_same<tensor_zero>(lhs))
     return -std::forward<R>(rhs);
-  if (lhs == rhs && !detail::holds_nonfinite(lhs)) {
-    return make_expression<tensor_zero>(lhs.get().dim(), lhs.get().rank());
-  }
-  auto &_lhs{lhs.template get<tensor_visitable_t>()};
-  tensor_detail::simplifier::sub_base visitor(std::forward<L>(lhs),
-                                              std::forward<R>(rhs));
-  return _lhs.accept(visitor);
+  // Only a non-const rvalue lhs may be consumed; sub_fn never passes one
+  // holder as an rvalue and as rhs (x -= x).
+  if constexpr (std::is_lvalue_reference_v<L> ||
+                std::is_const_v<std::remove_reference_t<L>>)
+    return tensor_detail::simplifier::sub_terms(holder(lhs), rhs);
+  else
+    return tensor_detail::simplifier::sub_terms(std::forward<L>(lhs), rhs);
 }
 
 template <class L, class R>
