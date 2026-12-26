@@ -37,7 +37,8 @@ protected:
     this->m_out << "\\right)";
   }
 
-  latex_config const &m_config;
+  // By value: the printers default it to a temporary.
+  latex_config const m_config;
 };
 
 } // namespace numsim::cas

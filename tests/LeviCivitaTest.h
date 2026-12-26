@@ -83,13 +83,6 @@ TEST(LeviCivita, PrintIncludesDimSuffix) {
 }
 
 TEST(LeviCivita, LatexPrintUsesVarepsilon) {
-  // Use the public `to_latex()` helper rather than constructing a
-  // tensor_latex_printer locally: the printer stores `m_config` by
-  // const-reference, and constructing it with the default
-  // `latex_config::default_config()` argument creates a temporary
-  // whose lifetime ends at the declaration's `;`, leaving the
-  // reference dangling. `to_latex()` is safe because its parameter
-  // keeps the temporary alive until the function returns.
   auto s = to_latex(levi_civita(3));
   // Expect the LaTeX \varepsilon glyph and the dim superscript.
   EXPECT_NE(s.find("\\varepsilon"), std::string::npos)

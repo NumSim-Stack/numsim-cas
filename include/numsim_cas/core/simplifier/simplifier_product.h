@@ -425,10 +425,12 @@ public:
 
   // Stores r, a power of f, if r keeps the base of f: in one normal form only
   // a group with a non-integer or a negative exponent, or with a symbolic
-  // exponent that may be negative, has more factors of a base.
+  // exponent that may be negative, has more factors of a base. A power of a
+  // base whose powers stay apart is counted with its equals, so not stored.
   bool insert_if_base_kept(expr_holder_t const &f, expr_holder_t const &r) {
     if (Traits::try_numeric(r) || numeric_power(r) || group::restricted(f) ||
-        group::reciprocal(f) || group::base_of(r) != group::base_of(f))
+        group::reciprocal(f) || group::base_of(r) != group::base_of(f) ||
+        apart_count(r))
       return false;
     m_factors.emplace(r, r);
     return true;
@@ -944,23 +946,53 @@ multiply(typename Traits::expr_holder_t &&lhs,
   return p.rebuild();
 }
 
+// Whether pow(c, n), folded to p or kept as a power, stays in the range of a
+// double. Exact numbers have no range; with a double among them the value
+// must be normal: finite, not zero and not subnormal.
+inline bool power_in_range(scalar_number const &c, scalar_number const &n,
+                           std::optional<scalar_number> const &p) {
+  if (p && (!is_finite(*p) || *p == scalar_number{0}))
+    return false;
+  if (is_exact(c) && is_exact(n) && (!p || is_exact(*p)))
+    return true;
+  auto const base = as_double(c), exponent = as_double(n);
+  auto const value = p ? as_double(*p)
+                     : base && exponent
+                         ? std::optional{std::pow(*base, *exponent)}
+                         : std::nullopt;
+  return value ? std::isnormal(*value) : p.has_value();
+}
+
 // pow(product, n) as the product of the factor powers, for an integer n, or
 // for any numeric n when the coefficient and every factor are positive.
-template <typename Traits, typename Positive>
+// Nothing where a number would leave the range of a double: for a non-finite
+// n, a number the product keeps as a factor, a kept zero coefficient, or a
+// coefficient whose power is not in range (power_in_range). The factor powers
+// would then be 0*inf where the power of the product has a value.
+template <typename Traits>
 std::optional<typename Traits::expr_holder_t>
 distribute_pow(typename Traits::mul_type const &mul,
-               typename Traits::expr_holder_t const &n, Positive is_positive) {
+               typename Traits::expr_holder_t const &n) {
   auto const v = Traits::try_numeric(n);
-  if (!v)
+  if (!v || !is_finite(*v))
     return std::nullopt;
-  if (!is_integer_exponent_number(*v)) {
-    auto const c = Traits::try_numeric(mul.coeff());
-    if (mul.coeff().is_valid() && (!c || !numeric_less(scalar_number{0}, *c)))
+  for (auto const &f : mul.symbol_map() | std::views::values)
+    if (Traits::try_numeric(f))
       return std::nullopt;
-    for (auto const &f : mul.symbol_map() | std::views::values)
-      if (!is_positive(f))
-        return std::nullopt;
+  typename Traits::expr_holder_t coeff_power;
+  if (mul.coeff().is_valid()) {
+    auto const c = Traits::try_numeric(mul.coeff());
+    coeff_power = pow(mul.coeff(), n);
+    auto const p = Traits::try_numeric(coeff_power);
+    if (!c || *c == scalar_number{0} || !power_in_range(*c, *v, p))
+      return std::nullopt;
+    if (!is_integer_exponent_number(*v) && !numeric_less(scalar_number{0}, *c))
+      return std::nullopt;
   }
+  if (!is_integer_exponent_number(*v))
+    for (auto const &f : mul.symbol_map() | std::views::values)
+      if (!Traits::positive(f))
+        return std::nullopt;
   // A power that keeps its base is stored without a search, the others are
   // absorbed afterwards.
   product_form<Traits> p;
@@ -968,11 +1000,31 @@ distribute_pow(typename Traits::mul_type const &mul,
   for (auto const &f : mul.symbol_map() | std::views::values)
     if (auto r = pow(f, n); !p.insert_if_base_kept(f, r))
       rest.push_back(std::move(r));
-  if (mul.coeff().is_valid())
-    p.absorb(pow(mul.coeff(), n));
+  if (coeff_power.is_valid())
+    p.absorb(coeff_power);
   for (auto const &r : rest)
     p.absorb(r);
   return p.rebuild();
+}
+
+// pow(lhs, n) of a product lhs in normal form: the product of the factor
+// powers where distribute_pow gives it, else the power node. A split numeric
+// power takes its whole part back from the coefficient first, so its
+// exponents compose instead of the coefficient being raised.
+template <typename Traits>
+typename Traits::expr_holder_t
+pow_of_product(typename Traits::expr_holder_t &&lhs,
+               typename Traits::expr_holder_t &&n) {
+  using mul_type = typename Traits::mul_type;
+  auto const &mul = lhs.template get<mul_type>();
+  auto const joined = rejoined_powers<Traits>::of(mul);
+  if (joined && !is_same<mul_type>(*joined))
+    return pow(*joined, n);
+  auto const &product = joined ? joined->template get<mul_type>() : mul;
+  if (auto r = distribute_pow<Traits>(product, n))
+    return std::move(*r);
+  return make_expression<typename Traits::pow_type>(std::move(lhs),
+                                                    std::move(n));
 }
 
 } // namespace numsim::cas::detail

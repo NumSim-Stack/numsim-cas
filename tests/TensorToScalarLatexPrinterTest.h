@@ -5,9 +5,12 @@
 #include "numsim_cas/numsim_cas.h"
 #include "gtest/gtest.h"
 
+#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_latex_printer.h>
+
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_divided_difference.h>
 
 #include <cstddef>
+#include <sstream>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -183,5 +186,19 @@ TYPED_TEST(TensorToScalarLatexPrinterTest, LATEX_ScalarDivisor) {
 }
 
 #undef EXPECT_T2S_LATEX
+
+TEST(TensorToScalarLatexPrinter, DefaultConfigPrinterAndPublicFunction) {
+  using namespace numsim::cas;
+  auto A = make_expression<tensor>("A", 3, 4);
+  auto B = make_expression<tensor>("B", 3, 4);
+  auto const expr =
+      dot_product(A, sequence{1, 2, 3, 4}, B, sequence{1, 2, 3, 4});
+  std::string const expected = "\\mathbb{A} :: \\mathbb{B}";
+  std::stringstream ss;
+  tensor_to_scalar_latex_printer<std::stringstream> printer(ss);
+  printer.apply(expr);
+  EXPECT_EQ(ss.str(), expected);
+  EXPECT_EQ(to_latex(expr), expected);
+}
 
 #endif // TENSORTOSCALARLATEXPRINTERTEST_H
