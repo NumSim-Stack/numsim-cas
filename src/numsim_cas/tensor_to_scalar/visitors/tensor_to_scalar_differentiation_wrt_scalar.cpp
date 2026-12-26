@@ -229,6 +229,21 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
   chain_rule(visitable);
 }
 
+void tensor_to_scalar_differentiation_wrt_scalar::operator()(
+    tensor_to_scalar_sinh const &visitable) {
+  chain_rule(visitable);
+}
+
+void tensor_to_scalar_differentiation_wrt_scalar::operator()(
+    tensor_to_scalar_cosh const &visitable) {
+  chain_rule(visitable);
+}
+
+void tensor_to_scalar_differentiation_wrt_scalar::operator()(
+    tensor_to_scalar_tanh const &visitable) {
+  chain_rule(visitable);
+}
+
 // trace(A): d(trace(A))/ds = trace(dA/ds)
 void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     tensor_trace const &visitable) {

@@ -366,6 +366,15 @@ public:
   void operator()(tensor_to_scalar_sqrt const &v) override {
     check_t2s(v.expr());
   }
+  void operator()(tensor_to_scalar_sinh const &v) override {
+    check_t2s(v.expr());
+  }
+  void operator()(tensor_to_scalar_cosh const &v) override {
+    check_t2s(v.expr());
+  }
+  void operator()(tensor_to_scalar_tanh const &v) override {
+    check_t2s(v.expr());
+  }
   void operator()(tensor_to_scalar_asinh const &v) override {
     check_t2s(v.expr());
   }

@@ -11,6 +11,8 @@
 #include <optional>
 #include <ranges>
 
+#include "../../core/hypot1_slope.h"
+
 namespace numsim::cas {
 
 void scalar_differentiation::operator()(
@@ -163,10 +165,14 @@ void scalar_differentiation::operator()(scalar_asinh const &visitable) {
   apply_inner_unary(visitable);
 }
 
-// hypot1' = x/hypot1(x).
+// x/hypot1(x) where u' = 1, so that nothing can merge with x.
 void scalar_differentiation::operator()(scalar_hypot1 const &visitable) {
-  m_result = visitable.expr() / m_expr;
-  apply_inner_unary(visitable);
+  auto const &u{visitable.expr()};
+  scalar_differentiation inner_diff(m_variable);
+  auto inner{inner_diff.apply(u)};
+  m_result = is_same<scalar_one>(inner)
+                 ? u / m_expr
+                 : detail::hypot1_slope(u) * std::move(inner);
 }
 
 // acosh' = 1/sqrt((x - 1)(x + 1)), as two roots: x - 1 is exact near 1 and the

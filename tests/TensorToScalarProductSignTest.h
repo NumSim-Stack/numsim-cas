@@ -207,18 +207,6 @@ TEST(TensorToScalarProductSign, PowerOfConstantOverNegatedTraceHasNoSign) {
   EXPECT_FALSE(a.contains(positive{}) && a.contains(negative{}));
 }
 
-// A rule that would give a node both signs throws in every build type and
-// leaves the node's tags as they were.
-TEST(TensorToScalarProductSign, ContradictingRuleThrows) {
-  auto I = make_expression<identity_tensor>(std::size_t{3}, std::size_t{2});
-  auto p = pow(trace(I) / 10, 10);
-  ASSERT_TRUE(p.get().assumptions().contains(positive{}));
-  EXPECT_THROW(positivity::mark_negative(p), internal_error);
-  EXPECT_THROW(positivity::mark_nonpositive(p), internal_error);
-  EXPECT_FALSE(p.get().assumptions().contains(negative{}));
-  EXPECT_FALSE(p.get().assumptions().contains(nonpositive{}));
-}
-
 } // namespace numsim::cas
 
 #endif // TENSORTOSCALARPRODUCTSIGNTEST_H

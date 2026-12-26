@@ -194,12 +194,22 @@ private:
       collect_without_value(a, point, out);
   }
 
+  // pow(u,1/2) as the library builds it: sqrt(u) (docs/canonical-spellings.md).
+  static expression_recipe as_root(expression_recipe const &r) {
+    if (r.op == "pow" && r.args.size() == 2 && r.args[1].is_leaf() &&
+        r.args[1].op == "k1/2")
+      return {"sqrt", {r.args[0]}};
+    return r;
+  }
+
   // Whether a and b apply the same function to scalar operands whose
   // values at the point are equal up to the given sign.
-  [[nodiscard]] bool same_function_of(expression_recipe const &a,
-                                      expression_recipe const &b,
+  [[nodiscard]] bool same_function_of(expression_recipe const &a_spelled,
+                                      expression_recipe const &b_spelled,
                                       sample_point const &point,
                                       double sign) const {
+    auto const a = as_root(a_spelled);
+    auto const b = as_root(b_spelled);
     if (a.op != b.op || a.args.size() != b.args.size())
       return false;
     for (std::size_t i = 0; i < a.args.size(); ++i) {

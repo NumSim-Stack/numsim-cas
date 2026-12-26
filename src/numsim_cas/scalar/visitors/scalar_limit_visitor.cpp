@@ -37,9 +37,9 @@ bool is_within_unit_interval(expression_holder<scalar_expression> const &e) {
         using V = std::decay_t<decltype(x)>;
         if constexpr (std::is_same_v<V, std::complex<double>>) {
           return std::abs(x.real());
-        } else if constexpr (std::is_same_v<V, rational_t>) {
-          return std::abs(static_cast<double>(x.num) /
-                          static_cast<double>(x.den));
+        } else if constexpr (std::is_same_v<V, rational_t> ||
+                             std::is_same_v<V, big_exact>) {
+          return std::abs(x.to_double());
         } else {
           return std::abs(static_cast<double>(x));
         }
@@ -105,6 +105,11 @@ bool scalar_limit_visitor::vanishes_like_power(expr_holder_t const &expr) {
 
 limit_result scalar_limit_visitor::apply(expr_holder_t const &expr) {
   require_valid("scalar_limit_visitor::apply", expr);
+  if (m_memo.idle() &&
+      limit_sign::target_side_excluded(m_limit_var, limit_context{*this})) {
+    m_result = limit_result{dir::unknown}.normalized();
+    return m_result;
+  }
   // If this expression IS the limit variable, return target behavior
   if (expr == m_limit_var) {
     m_result = target_to_limit(m_target);
@@ -145,7 +150,9 @@ void scalar_limit_visitor::operator()(scalar_constant const &v) {
         if constexpr (std::is_same_v<V, std::complex<double>>) {
           return x.real();
         } else if constexpr (std::is_same_v<V, rational_t>) {
-          return static_cast<double>(x.num) / static_cast<double>(x.den);
+          return x.to_double();
+        } else if constexpr (std::is_same_v<V, big_exact>) {
+          return x.sign(); // only the sign is read
         } else {
           return static_cast<double>(x);
         }
@@ -192,7 +199,8 @@ void scalar_limit_visitor::operator()(scalar_pow const &v) {
   auto const base = apply(v.expr_lhs());
   auto const exponent = apply(v.expr_rhs());
   m_result = apply_real_pow(base, exponent, sign_near_target(v.expr_lhs()),
-                            limit_sign::int_exponent<traits>(v.expr_rhs()));
+                            limit_sign::int_exponent<traits>(v.expr_rhs()),
+                            limit_sign::real_value<traits>(v.expr_rhs()));
 }
 
 // ─── Functions ────────────────────────────────────────────────────
@@ -242,25 +250,7 @@ void scalar_limit_visitor::operator()(scalar_cosh const &v) {
 }
 
 void scalar_limit_visitor::operator()(scalar_tanh const &v) {
-  auto child = apply(v.expr());
-  switch (child.dir) {
-  case dir::indeterminate:
-    m_result = child;
-    break;
-  case dir::zero:
-    m_result = {dir::zero};
-    break;
-  case dir::finite_positive:
-  case dir::pos_infinity:
-    m_result = {dir::finite_positive};
-    break;
-  case dir::finite_negative:
-  case dir::neg_infinity:
-    m_result = {dir::finite_negative};
-    break;
-  default:
-    m_result = {dir::unknown};
-  }
+  m_result = limit_algebra::apply_tanh(apply(v.expr()));
 }
 
 void scalar_limit_visitor::operator()(scalar_asinh const &v) {

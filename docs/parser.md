@@ -190,7 +190,7 @@ Functions are dispatched through a static table in
 | Group | Functions | Signature |
 |-------|-----------|-----------|
 | Scalar unary | `sin` `cos` `tan` `asin` `acos` `atan` `sinh` `cosh` `tanh` `asinh` `hypot1` `acosh` `atanh` `exp` `log` `log10` `sqrt` `abs` `sign` `macauley_plus` `macauley_minus` `heaviside` | scalar → scalar |
-| T2s unary | `log` `exp` `sqrt` `asinh` `acosh` `atanh` `hypot1` | t2s → t2s |
+| T2s unary | `log` `exp` `sqrt` `sinh` `cosh` `tanh` `asinh` `acosh` `atanh` `hypot1` | t2s → t2s |
 | Scalar binary | `pow` `lt` `le` `gt` `ge` `eq` `ne` `max` `min` `smoothed_macauley` | (scalar, scalar) → scalar |
 | Power of t2s | `pow` | (t2s, scalar) or (t2s, t2s) → t2s; `a^b` accepts the same pairs |
 | Scalar ternary | `if_then_else` | (scalar, scalar, scalar) → scalar |
@@ -275,7 +275,7 @@ which itself inherits from `cas_error`. Each carries `position()`,
 
 | Subclass | When fired | Extra fields |
 |----------|-----------|--------------|
-| `lexical_error` | malformed literal: `[0, …]` (1-based index), bracket-list overflow, integer or decimal literal out of range | — |
+| `lexical_error` | malformed literal: `[0, …]` (1-based index), bracket-list overflow, decimal literal out of range | — |
 | `syntax_error` | unexpected token, missing `)` / `}` / `]`, premature EOF, zero rank/dim in tensor decl, duplicate `rank=` / `dim=` keyword, PEGTL `must<>` failure | — |
 | `unknown_function_error` | identifier in call position not in the registry | `name()` |
 | `arity_error` | function called with wrong number of arguments | `function()`, `expected_arity()` (smallest), `expected_arities()` (all registered), `actual_arity()` |

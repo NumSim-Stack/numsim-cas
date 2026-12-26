@@ -86,7 +86,7 @@ template <typename Traits, typename Pow> bool power_defined(Pow const &p) {
   if (!a)
     return false;
   bool const nonneg = !numeric_less(*a, scalar_number{0});
-  if (pow_integer_exponent(*a)) {
+  if (is_integer_exponent_number(*a)) {
     if constexpr (signed_base)
       return nonneg || Traits::nonzero(x);
     else
@@ -117,8 +117,9 @@ bool listed_defined(typename Traits::expr_holder_t const &e,
 
 template <typename Traits>
 bool walk_defined(typename Traits::expr_holder_t const &e) {
-  if (Traits::try_numeric(e))
-    return true;
+  // A number has a value unless it is inf or NaN.
+  if (auto const v = Traits::try_numeric(e))
+    return is_finite(*v);
   using add = typename Traits::add_type;
   using mul = typename Traits::mul_type;
   using pow = typename Traits::pow_type;

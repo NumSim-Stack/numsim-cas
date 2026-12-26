@@ -509,6 +509,9 @@ function_registry() {
     m.emplace("log", t2s_unary([](auto t) { return log(t); }));
     m.emplace("exp", t2s_unary([](auto t) { return exp(t); }));
     m.emplace("sqrt", t2s_unary([](auto t) { return sqrt(t); }));
+    m.emplace("sinh", t2s_unary([](auto t) { return sinh(t); }));
+    m.emplace("cosh", t2s_unary([](auto t) { return cosh(t); }));
+    m.emplace("tanh", t2s_unary([](auto t) { return tanh(t); }));
     m.emplace("asinh", t2s_unary([](auto t) { return asinh(t); }));
     m.emplace("acosh", t2s_unary([](auto t) { return acosh(t); }));
     m.emplace("atanh", t2s_unary([](auto t) { return atanh(t); }));

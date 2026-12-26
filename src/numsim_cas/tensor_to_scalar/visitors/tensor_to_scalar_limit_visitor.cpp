@@ -15,8 +15,8 @@ using dir = limit_result::direction;
 
 namespace {
 
-// A value that does not depend on the limit variable: only its assumptions
-// can give it a sign.
+// A value that does not depend on the limit variable: only its facts can give
+// it a sign (apply infers them before the visit).
 limit_result constant_sign(tensor_to_scalar_expression const &e) {
   if (e.assumptions().contains(positive{}))
     return {dir::finite_positive};
@@ -40,37 +40,6 @@ tensor_to_scalar_limit_visitor::tensor_to_scalar_limit_visitor(
     tensor_holder_t const &tensor_var, limit_target target)
     : m_mode(dependency_mode::tensor_dependency), m_tensor_var(tensor_var),
       m_target(target) {}
-
-// ─── Apply ────────────────────────────────────────────────────────
-
-limit_result tensor_to_scalar_limit_visitor::apply(t2s_holder_t const &expr) {
-  require_valid("tensor_to_scalar_limit_visitor::apply", expr);
-
-  // In exact match mode, check if this IS the limit variable
-  if (m_mode == dependency_mode::exact_match && expr == m_limit_var_t2s) {
-    using pt = limit_target::point;
-    switch (m_target.target) {
-    case pt::zero_plus:
-      [[fallthrough]];
-    case pt::zero_minus:
-      m_result = {dir::zero};
-      break;
-    case pt::pos_infinity:
-      m_result = {dir::pos_infinity, {growth_rate::type::polynomial, 1.0}};
-      break;
-    case pt::neg_infinity:
-      m_result = {dir::neg_infinity, {growth_rate::type::polynomial, 1.0}};
-      break;
-    }
-    return m_result;
-  }
-
-  m_result = m_memo.get(expr, [&] {
-    expr.template get<tensor_to_scalar_visitable_t>().accept(*this);
-    return m_result.normalized();
-  });
-  return m_result;
-}
 
 // ─── Dependency check ─────────────────────────────────────────────
 
@@ -127,6 +96,43 @@ struct tensor_to_scalar_limit_visitor::limit_context {
     return d == dir::finite_positive || d == dir::finite_negative;
   }
 };
+
+// ─── Apply ────────────────────────────────────────────────────────
+
+limit_result tensor_to_scalar_limit_visitor::apply(t2s_holder_t const &expr) {
+  require_valid("tensor_to_scalar_limit_visitor::apply", expr);
+  if (m_mode == dependency_mode::exact_match && m_memo.idle() &&
+      limit_sign::target_side_excluded(m_limit_var_t2s, limit_context{*this})) {
+    m_result = limit_result{dir::unknown}.normalized();
+    return m_result;
+  }
+
+  // In exact match mode, check if this IS the limit variable
+  if (m_mode == dependency_mode::exact_match && expr == m_limit_var_t2s) {
+    using pt = limit_target::point;
+    switch (m_target.target) {
+    case pt::zero_plus:
+      [[fallthrough]];
+    case pt::zero_minus:
+      m_result = {dir::zero};
+      break;
+    case pt::pos_infinity:
+      m_result = {dir::pos_infinity, {growth_rate::type::polynomial, 1.0}};
+      break;
+    case pt::neg_infinity:
+      m_result = {dir::neg_infinity, {growth_rate::type::polynomial, 1.0}};
+      break;
+    }
+    return m_result;
+  }
+
+  m_result = m_memo.get(expr, [&] {
+    infer_assumptions(expr);
+    expr.template get<tensor_to_scalar_visitable_t>().accept(*this);
+    return m_result.normalized();
+  });
+  return m_result;
+}
 
 int tensor_to_scalar_limit_visitor::sign_near_target(t2s_holder_t const &expr) {
   return limit_sign::near_target<traits>(expr, limit_context{*this});
@@ -224,7 +230,8 @@ void tensor_to_scalar_limit_visitor::operator()(tensor_to_scalar_pow const &v) {
   auto const base = apply(v.expr_lhs());
   auto const exponent = apply(v.expr_rhs());
   m_result = apply_real_pow(base, exponent, sign_near_target(v.expr_lhs()),
-                            limit_sign::int_exponent<traits>(v.expr_rhs()));
+                            limit_sign::int_exponent<traits>(v.expr_rhs()),
+                            limit_sign::real_value<traits>(v.expr_rhs()));
 }
 
 void tensor_to_scalar_limit_visitor::operator()(tensor_to_scalar_log const &v) {
@@ -261,6 +268,21 @@ void tensor_to_scalar_limit_visitor::operator()(
 void tensor_to_scalar_limit_visitor::operator()(
     tensor_to_scalar_hypot1 const &v) {
   m_result = apply_hypot1(apply(v.expr()));
+}
+
+void tensor_to_scalar_limit_visitor::operator()(
+    tensor_to_scalar_sinh const &v) {
+  m_result = apply_sinh(apply(v.expr()));
+}
+
+void tensor_to_scalar_limit_visitor::operator()(
+    tensor_to_scalar_cosh const &v) {
+  m_result = apply_cosh(apply(v.expr()));
+}
+
+void tensor_to_scalar_limit_visitor::operator()(
+    tensor_to_scalar_tanh const &v) {
+  m_result = apply_tanh(apply(v.expr()));
 }
 
 // ─── Constants ────────────────────────────────────────────────────

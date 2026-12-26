@@ -2,6 +2,7 @@
 #define NUMSIM_CAS_TENSOR_DATA_ISOTROPIC_H
 
 #include <cstddef>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -36,10 +37,18 @@ decltype(auto) with_numerical_function(isotropic_kind kind, Function &&apply) {
   throw evaluation_error("unknown isotropic function");
 }
 
-template <typename V> V apply_f(isotropic_kind kind, V x) {
-  return with_numerical_function(kind, [&](auto function) {
-    return tmech::isotropic_scalar_derivative(function, x, 0);
-  });
+// The function of the function table that `kind` applies.
+template <typename Apply>
+decltype(auto) with_table_function(isotropic_kind kind, Apply &&apply) {
+  switch (kind) {
+  case isotropic_kind::log:
+    return std::forward<Apply>(apply)(detail::fn_log{});
+  case isotropic_kind::exp:
+    return std::forward<Apply>(apply)(detail::fn_exp{});
+  case isotropic_kind::sqrt:
+    return std::forward<Apply>(apply)(detail::fn_sqrt{});
+  }
+  throw evaluation_error("unknown isotropic function");
 }
 
 template <typename V>
@@ -62,7 +71,8 @@ V confluent_dd(isotropic_kind kind, std::vector<V> points) {
 
 // f(A) = Σ_i f(λ_i) E_i for a symmetric rank-2 tensor (#227). Basis-invariant,
 // so robust at coincident eigenvalues. evaluate(dim, rank) returns false where
-// an eigenvalue is outside the domain of f (f(λ) is NaN, λ is not).
+// an eigenvalue is outside the domain of f; at a pole the kernel's policy
+// decides f(λ).
 template <typename ValueType>
 class tensor_data_isotropic_value_wrapper final
     : public tensor_data_eval_up_unary<
@@ -70,8 +80,9 @@ class tensor_data_isotropic_value_wrapper final
 public:
   tensor_data_isotropic_value_wrapper(tensor_data_base<ValueType> &result,
                                       tensor_data_base<ValueType> const &input,
-                                      isotropic_kind kind)
-      : m_result(result), m_input(input), m_kind(kind) {}
+                                      isotropic_kind kind,
+                                      piecewise_kernel<ValueType> const &kernel)
+      : m_result(result), m_input(input), m_kind(kind), m_kernel(kernel) {}
 
   template <std::size_t Dim, std::size_t Rank> bool evaluate_imp() {
     if constexpr (Rank == 2 && (Dim == 2 || Dim == 3)) {
@@ -80,11 +91,14 @@ public:
       auto const &d = spectral::cached_decompose<ValueType, Dim>(in);
       tmech::tensor<ValueType, Dim, 2> out;
       for (std::size_t i = 0; i < Dim; ++i) {
-        const ValueType value = iso_detail::apply_f(m_kind, d.eigenvalues[i]);
-        if (piecewise_kernel<ValueType>::is_domain_error(value,
-                                                         d.eigenvalues[i]))
+        const ValueType lambda = d.eigenvalues[i];
+        const auto value =
+            iso_detail::with_table_function(m_kind, [&]<typename Fn>(Fn) {
+              return m_kernel.template apply_inside_domain<Fn>(lambda);
+            });
+        if (!value)
           return false;
-        out += value * tmech::otimes(d.eigenvectors[i], d.eigenvectors[i]);
+        out += *value * tmech::otimes(d.eigenvectors[i], d.eigenvectors[i]);
       }
       static_cast<Tensor &>(m_result).data() = out;
       return true;
@@ -100,16 +114,21 @@ public:
   }
 
 private:
+  using kernel_t = piecewise_kernel<ValueType>;
+
   tensor_data_base<ValueType> &m_result;
   tensor_data_base<ValueType> const &m_input;
   isotropic_kind m_kind;
+  kernel_t const &m_kernel;
 };
 
 // [f; λ_{i0}, ..., λ_{ik}] — the confluent divided difference of f over a
 // multiset of eigenvalues of a symmetric rank-2 tensor (#326). Scalar-valued.
 // The building block of the symbolic spectral tangent: it evaluates safely at
 // coincident eigenvalues and differentiates to a higher divided difference,
-// so the isotropic tensor function is differentiable to any order.
+// so the isotropic tensor function is differentiable to any order. The kernel
+// checks the points as it checks f: the policy decides outside dom f and at
+// a pole.
 template <typename ValueType>
 class tensor_data_divided_difference_wrapper final
     : public tensor_data_eval_up_unary<
@@ -117,8 +136,9 @@ class tensor_data_divided_difference_wrapper final
 public:
   tensor_data_divided_difference_wrapper(
       tensor_data_base<ValueType> const &input, isotropic_kind kind,
-      std::vector<std::size_t> const &indices)
-      : m_input(input), m_kind(kind), m_indices(indices) {}
+      std::vector<std::size_t> const &indices,
+      piecewise_kernel<ValueType> const &kernel)
+      : m_input(input), m_kind(kind), m_indices(indices), m_kernel(kernel) {}
 
   template <std::size_t Dim, std::size_t Rank> ValueType evaluate_imp() {
     if constexpr (Rank == 2 && (Dim == 2 || Dim == 3)) {
@@ -134,7 +154,10 @@ public:
               "tensor_data_divided_difference_wrapper: index out of range");
         points.push_back(lam[idx]);
       }
-      return iso_detail::confluent_dd(m_kind, std::move(points));
+      return iso_detail::with_table_function(m_kind, [&]<typename Fn>(Fn) {
+        return m_kernel.template checked_divided_difference<Fn>(
+            points, [&] { return iso_detail::confluent_dd(m_kind, points); });
+      });
     } else {
       throw evaluation_error(
           "tensor_data_divided_difference_wrapper: requires rank-2 dim 2/3");
@@ -152,6 +175,7 @@ private:
   tensor_data_base<ValueType> const &m_input;
   isotropic_kind m_kind;
   std::vector<std::size_t> m_indices;
+  piecewise_kernel<ValueType> const &m_kernel;
 };
 
 } // namespace numsim::cas

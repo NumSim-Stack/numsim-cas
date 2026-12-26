@@ -74,7 +74,7 @@ public:
   void operator()(tensor const &visitable) override {
     if (visitable == m_arg.get()) {
       if (m_rank_arg == 2) {
-        if (auto const &sp = m_arg.get().space()) {
+        if (auto const &sp = tensor_facts(m_arg).space) {
           auto kind = classify_space(*sp);
           if (kind != ProjKind::Other) {
             auto d = m_arg.get().dim();
@@ -107,7 +107,7 @@ public:
         // one alternative — check the stronger MinorMajor before the
         // weaker Minor (order of these two doesn't matter for
         // correctness given the variant invariant).
-        if (auto const &sp = m_arg.get().space()) {
+        if (auto const &sp = tensor_facts(m_arg).space) {
           if (std::holds_alternative<MinorMajor>(sp->perm)) {
             m_result = P_minor_major4(m_arg.get().dim());
             return;

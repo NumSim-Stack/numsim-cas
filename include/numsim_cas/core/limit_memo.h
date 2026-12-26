@@ -31,6 +31,9 @@ public:
     return result;
   }
 
+  // no evaluation is running: the next get starts a top-level query
+  [[nodiscard]] bool idle() const { return m_depth == 0; }
+
   // nodes evaluated so far, over all queries
   [[nodiscard]] std::size_t evaluations() const { return m_evaluations; }
 

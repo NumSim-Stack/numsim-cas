@@ -1,4 +1,5 @@
 // Simplifier, normal forms and order independence.
+#include "CanonicalSpellingTest.h"
 #include "NaryAppendTest.h"
 #include "NegatedLikeTermsTest.h"
 #include "NegatedSumTest.h"

@@ -24,6 +24,9 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
   using exp_type = tensor_to_scalar_exp;
   using log_type = tensor_to_scalar_log;
   using sqrt_type = tensor_to_scalar_sqrt;
+  using sinh_type = tensor_to_scalar_sinh;
+  using cosh_type = tensor_to_scalar_cosh;
+  using tanh_type = tensor_to_scalar_tanh;
   using asinh_type = tensor_to_scalar_asinh;
   using acosh_type = tensor_to_scalar_acosh;
   using atanh_type = tensor_to_scalar_atanh;
@@ -38,7 +41,7 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
   static expr_holder_t zero(expr_holder_t const &) { return zero(); }
   static expr_holder_t one() { return make_expression<tensor_to_scalar_one>(); }
 
-  // Sign facts of an expression, from its sign tags.
+  // Sign facts of an expression, inferred on query (infer_assumptions).
   static bool nonnegative(expr_holder_t const &base);
   static bool positive(expr_holder_t const &e);
   static bool nonzero(expr_holder_t const &e);

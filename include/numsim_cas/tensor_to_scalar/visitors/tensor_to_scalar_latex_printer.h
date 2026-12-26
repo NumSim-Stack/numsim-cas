@@ -151,7 +151,11 @@ public:
       for (auto &entry : denom) {
         if (!dfirst)
           m_out << " \\cdot ";
-        if (entry.pos_exponent != scalar_number{1}) {
+        if (prints_as_root(entry.pos_exponent)) {
+          m_out << "\\sqrt{";
+          apply(entry.base, Precedence::None);
+          m_out << "}";
+        } else if (entry.pos_exponent != scalar_number{1}) {
           m_out << "{";
           apply(entry.base, Precedence::Unary);
           m_out << "}^{";
@@ -215,6 +219,18 @@ public:
     m_out << "\\operatorname{hypot}\\left(";
     apply(visitable.expr());
     m_out << ", 1\\right)";
+  }
+
+  void operator()(tensor_to_scalar_sinh const &visitable) override {
+    print_unary("\\sinh", visitable);
+  }
+
+  void operator()(tensor_to_scalar_cosh const &visitable) override {
+    print_unary("\\cosh", visitable);
+  }
+
+  void operator()(tensor_to_scalar_tanh const &visitable) override {
+    print_unary("\\tanh", visitable);
   }
 
   void operator()(tensor_to_scalar_add const &visitable) override {

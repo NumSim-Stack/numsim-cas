@@ -3,10 +3,12 @@
 
 #include <cmath>
 #include <functional>
+#include <optional>
 #include <string_view>
 #include <type_traits>
 #include <utility>
 
+#include <numsim_cas/core/simplifier/function_domains.h>
 #include <numsim_cas/core/undefined_policy.h>
 
 namespace numsim::cas {
@@ -15,10 +17,10 @@ namespace numsim::cas {
 /// first asks whether an operand it depends on is NaN and, if so, returns
 /// what the undefined_policy decides; all evaluation paths share it, so they
 /// agree on undefined points. It also gives the policy's value for a singular
-/// inverse and for a function outside its real domain. The node names given to
-/// the policy are spelled here, or by callers of in_domain() and
-/// outside_domain(). Holds the policy by reference: it must outlive the kernel,
-/// so a temporary policy is rejected.
+/// inverse, and for a function at a pole or outside its real domain, as the
+/// function table states them. The node names given to the policy are spelled
+/// here, in the table, or by callers of outside_domain(). Holds the policy by
+/// reference: it must outlive the kernel, so a temporary policy is rejected.
 template <typename ValueType> class piecewise_kernel {
 public:
   using policy_t = undefined_policy<ValueType>;
@@ -48,66 +50,103 @@ public:
     return m_policy->on_singular("inv");
   }
 
-  /// The real functions with a restricted domain. Outside it, where the
-  /// value is NaN although no operand is, the policy decides.
+  /// The real functions with a restricted domain, through checked_apply.
   [[nodiscard]] ValueType log(ValueType const &u) const {
-    using std::log;
-    return in_domain("log", log(u), u);
+    return checked_apply<detail::fn_log>(u);
   }
   [[nodiscard]] ValueType sqrt(ValueType const &u) const {
-    using std::sqrt;
-    return in_domain("sqrt", sqrt(u), u);
+    return checked_apply<detail::fn_sqrt>(u);
+  }
+  /// The value of a sqrt node: sqrt(u), but +0 at u = -0. The node is the
+  /// power u^(1/2), and a power of -0 with a non-integer exponent is +0 or
+  /// +inf, so all spellings of u^(k/2) agree there
+  /// (docs/canonical-spellings.md).
+  [[nodiscard]] ValueType principal_sqrt(ValueType const &u) const {
+    auto const root = sqrt(u);
+    return root == ValueType{0} ? ValueType{0} : root;
   }
   [[nodiscard]] ValueType asin(ValueType const &u) const {
-    using std::asin;
-    return in_domain("asin", asin(u), u);
+    return checked_apply<detail::fn_asin>(u);
   }
   [[nodiscard]] ValueType acos(ValueType const &u) const {
-    using std::acos;
-    return in_domain("acos", acos(u), u);
+    return checked_apply<detail::fn_acos>(u);
   }
   [[nodiscard]] ValueType acosh(ValueType const &u) const {
-    using std::acosh;
-    return in_domain("acosh", acosh(u), u);
+    return checked_apply<detail::fn_acosh>(u);
   }
-  /// The poles at ±1 are ±inf, not outside the domain.
   [[nodiscard]] ValueType atanh(ValueType const &u) const {
-    using std::atanh;
-    return in_domain("atanh", atanh(u), u);
+    return checked_apply<detail::fn_atanh>(u);
   }
-  /// A negative base with a non-integer exponent.
   [[nodiscard]] ValueType pow(ValueType const &a, ValueType const &b) const {
-    using std::pow;
-    // IEEE gives pow(-inf, 1.5) = inf and pow(-inf, -1.5) = 0, not NaN.
-    if constexpr (std::is_floating_point_v<ValueType>)
-      if (std::isinf(a) && a < 0 && std::isfinite(b) && b != std::trunc(b))
-        return outside_domain("pow");
-    return in_domain("pow", pow(a, b), a, b);
+    return checked_apply<detail::fn_pow>(a, b);
+  }
+
+  /// The function Fn of the function table (detail::fn_log, ...) at
+  /// `operands`: its IEEE value, except at a pole the table names, where the
+  /// policy's on_pole decides given that value, and outside the values the
+  /// table admits, where its on_domain_error decides. A NaN operand
+  /// propagates without asking the policy.
+  template <typename Fn, typename... Operands>
+  [[nodiscard]] ValueType checked_apply(Operands const &...operands) const {
+    if (auto const value = apply_inside_domain<Fn>(operands...))
+      return *value;
+    return outside_domain(Fn::name);
+  }
+
+  /// checked_apply<Fn>, except that it returns nullopt where checked_apply
+  /// asks on_domain_error, so the caller decides what is undefined.
+  template <typename Fn, typename... Operands>
+  [[nodiscard]] std::optional<ValueType>
+  apply_inside_domain(Operands const &...operands) const {
+    using properties = detail::function_properties<Fn>;
+    if (!(unordered(operands) || ...)) {
+      if (properties::poles::at(operands...))
+        return m_policy->on_pole(Fn::name, Fn::value(operands...));
+      if (!properties::values::admit_value(operands...))
+        return std::nullopt;
+    }
+    return Fn::value(operands...);
+  }
+
+  /// A divided difference [Fn; points] of the unary function Fn, whose IEEE
+  /// value `value()` gives, checked as checked_apply<Fn> checks each point:
+  /// on_domain_error where a point is outside the domain, else on_pole (given
+  /// that value) where a point is a pole. A NaN point skips the checks, as in
+  /// checked_apply.
+  template <typename Fn, typename Points, typename Value>
+  [[nodiscard]] ValueType checked_divided_difference(Points const &points,
+                                                     Value &&value) const {
+    using properties = detail::function_properties<Fn>;
+    bool pole = false;
+    bool outside = false;
+    for (auto const &point : points) {
+      if (unordered(point))
+        return std::forward<Value>(value)();
+      if (properties::poles::at(point))
+        pole = true;
+      else if (!properties::values::admit_value(point))
+        outside = true;
+    }
+    if (outside)
+      return outside_domain(Fn::name);
+    if (pole)
+      return m_policy->on_pole(Fn::name, std::forward<Value>(value)());
+    return std::forward<Value>(value)();
+  }
+
+  /// Whether checked_apply<Fn> asks on_domain_error at `operands`.
+  template <typename Fn, typename... Operands>
+  [[nodiscard]] static bool outside_domain_of(Operands const &...operands) {
+    using properties = detail::function_properties<Fn>;
+    return !(unordered(operands) || ...) &&
+           !properties::poles::at(operands...) &&
+           !properties::values::admit_value(operands...);
   }
 
   /// The policy's value of the function named `node` at an operand outside its
   /// real domain.
   [[nodiscard]] ValueType outside_domain(std::string_view node) const {
     return m_policy->on_domain_error(node);
-  }
-
-  /// `value` of the function named `node` at `operands`, or the policy's
-  /// value if it is NaN although no operand is: the operands are outside the
-  /// domain. A NaN operand propagates. Other functions with a restricted
-  /// domain call this (or outside_domain() where the check differs).
-  template <typename... Operands>
-  [[nodiscard]] ValueType in_domain(std::string_view node,
-                                    ValueType const &value,
-                                    Operands const &...operands) const {
-    return is_domain_error(value, operands...) ? outside_domain(node) : value;
-  }
-
-  /// True where `value` is NaN although no operand is: the operands are
-  /// outside the domain of the function that gave it.
-  template <typename... Operands>
-  [[nodiscard]] static bool is_domain_error(ValueType const &value,
-                                            Operands const &...operands) {
-    return unordered(value) && !(unordered(operands) || ...);
   }
 
   /// Indicators of the six comparisons: 1 if the relation holds, 0 if not.

@@ -185,6 +185,28 @@ TEST_F(AssumptionFixture, PowRealByDefaultConventionPreserved) {
       << "pow(positive, 3) must remain positive";
 }
 
+// An exact exponent past int64 has its parity read: an even one makes the
+// power nonnegative, an odd one or a non-whole big rational does not.
+TEST_F(AssumptionFixture, BigExactExponentParity) {
+  using numsim::cas::scalar_number;
+  auto constant = [](scalar_number const &v) {
+    return numsim::cas::make_expression<numsim::cas::scalar_constant>(v);
+  };
+  auto const two_64 =
+      *scalar_number::from_decimal_integer("18446744073709551616");
+  auto const nonneg = [](auto const &e) {
+    return numsim::cas::propagate_assumptions(e).contains(
+        numsim::cas::nonnegative{});
+  };
+  EXPECT_TRUE(nonneg(pow(x, constant(two_64))));
+  EXPECT_FALSE(nonneg(pow(x, constant(two_64 + scalar_number{1}))));
+  // a whole big rational: 2^65 / 2 reduces to 2^64
+  auto const whole = two_64 * scalar_number{2} / scalar_number{2};
+  EXPECT_TRUE(nonneg(pow(x, constant(whole))));
+  EXPECT_FALSE(
+      nonneg(pow(x, constant((two_64 + scalar_number{1}) / scalar_number{2}))));
+}
+
 // sqrt and a fractional power of a provably negative argument are NaN, so
 // they carry no nonnegativity or realness.
 TEST_F(AssumptionFixture, NoDomainClaimsForNegativeRadicand) {
@@ -289,7 +311,7 @@ TEST_F(AssumptionFixture, PowOfPowKeepsFractionalExponentsForUnknownSign) {
   auto half = numsim::cas::make_expression<numsim::cas::scalar_constant>(
       numsim::cas::scalar_number{1, 2});
   EXPECT_PRINT(numsim::cas::pow(numsim::cas::pow(y, 2), half),
-               "pow(pow(y,2),1/2)");
+               "sqrt(pow(y,2))");
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -1265,6 +1287,55 @@ TEST_F(AssumptionFixture, MutableCoefficientDropsDerivedFacts) {
   e.template get<scalar_mul>().set_coeff(make_expression<scalar_constant>(-1));
   EXPECT_FALSE(is_positive(e));
   EXPECT_TRUE(is_negative(e));
+}
+
+// The sign rules close partial operand sets and return closed sets.
+TEST(SignRules, PartialOperandsAreClosed) {
+  using namespace numsim::cas;
+  numeric_assumption_manager pos, nonneg, none;
+  pos.insert(positive{});
+  nonneg.insert(nonnegative{});
+  sign_rules::product p;
+  p.account(pos);
+  p.account(nonneg);
+  auto const prod = p.result();
+  EXPECT_TRUE(prod.contains(nonnegative{}));
+  EXPECT_TRUE(prod.contains(real_tag{}));
+  auto const mx = sign_rules::maximum(none, pos);
+  EXPECT_TRUE(mx.contains(positive{}));
+  EXPECT_TRUE(mx.contains(real_tag{}));
+  auto const neg = sign_rules::negated(pos);
+  EXPECT_TRUE(neg.contains(negative{}));
+  EXPECT_TRUE(neg.contains(nonpositive{}));
+  EXPECT_TRUE(neg.contains(real_tag{}));
+}
+
+// nonnegative^nonnegative ≥ 0 (0^0 = 1); a negative, unsigned or unknown
+// exponent gives no sign.
+TEST_F(AssumptionFixture, NonnegativePowerOfNonnegativeBase) {
+  using namespace numsim::cas;
+  auto [b, e, n, r] = make_scalar_variable("b", "e", "n", "r");
+  b.assumption(nonnegative{});
+  e.assumption(nonnegative{});
+  n.assumption(negative{});
+  r.assumption(real_tag{});
+  EXPECT_TRUE(is_nonnegative(pow(b, e)));
+  EXPECT_TRUE(is_real(pow(b, e)));
+  EXPECT_FALSE(is_positive(pow(b, e)));
+  EXPECT_FALSE(is_nonnegative(pow(b, n)));
+  EXPECT_FALSE(is_nonnegative(pow(b, r)));
+  EXPECT_FALSE(is_nonnegative(pow(b, x)));
+}
+
+// A whole double exponent has its parity: an even one gives a nonnegative
+// power of any base, an odd one does not.
+TEST_F(AssumptionFixture, WholeDoubleExponentHasItsParity) {
+  using namespace numsim::cas;
+  auto const c = [](double v) { return make_scalar_constant(v); };
+  EXPECT_TRUE(is_nonnegative(pow(x, c(2.0))));
+  EXPECT_TRUE(is_nonnegative(pow(x, c(-2.0))));
+  EXPECT_TRUE(is_nonnegative(pow(x, c(4.0))));
+  EXPECT_FALSE(is_nonnegative(pow(x, c(3.0))));
 }
 
 #endif // SCALARASSUMPTIONTEST_H

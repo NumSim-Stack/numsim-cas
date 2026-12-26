@@ -89,8 +89,9 @@ double as_double(scalar_number const &v) {
   return std::visit(
       [](auto const &x) -> double {
         using T = std::decay_t<decltype(x)>;
-        if constexpr (std::is_same_v<T, rational_t>)
-          return static_cast<double>(x.num) / static_cast<double>(x.den);
+        if constexpr (std::is_same_v<T, rational_t> ||
+                      std::is_same_v<T, big_exact>)
+          return x.to_double();
         else if constexpr (std::is_same_v<T, std::complex<double>>)
           return x.real();
         else
@@ -192,6 +193,11 @@ private:
     using traits = domain_traits<Expr>;
     if (auto const v = traits::try_numeric(e)) {
       found = found || !is_finite(*v);
+      if (auto const *big = std::get_if<big_exact>(&v->raw())) {
+        std::int64_t exponent = 0;
+        double const m = big->frexp(exponent);
+        return number_value{wide::normal(m, exponent), false};
+      }
       return number_value{wide::of(as_double(*v)), !is_exact(*v)};
     }
     if (auto const *n = as<typename traits::negative_type>(e)) {
@@ -206,6 +212,9 @@ private:
         return (*this)(w->expr());
     if (auto const *p = as<typename traits::pow_type>(e))
       return power(*p);
+    if constexpr (requires { typename traits::sqrt_type; })
+      if (auto const *r = as<typename traits::sqrt_type>(e))
+        return root(*r);
     if constexpr (!std::is_void_v<typename traits::mul_type>)
       if (auto const *m = as<typename traits::mul_type>(e))
         return nary(*m, wide::of(1.0), std::multiplies<>{});
@@ -228,6 +237,17 @@ private:
     found = found ||
             (v.inexact ? v.nonfinite()
                        : b->value.m < 0 && exponent != std::trunc(exponent));
+    return v;
+  }
+
+  // sqrt(b) is the power b^(1/2) (docs/canonical-spellings.md): not real for
+  // a negative b.
+  template <typename Root> std::optional<number_value> root(Root const &r) {
+    auto const b = (*this)(r.expr());
+    if (!b || b->value.m == 0.0)
+      return std::nullopt;
+    number_value const v{wide::power(b->value, wide::of(0.5)), b->inexact};
+    found = found || (v.inexact ? v.nonfinite() : b->value.m < 0);
     return v;
   }
 
