@@ -28,7 +28,7 @@ public:
     // SymPy-style closed-form constant: derive numeric assumptions from
     // the value at construction time (same pattern as
     // tensor_to_scalar_zero/one). The user can no longer call
-    // assume(c, positive{}) on a literal (step 4 rejects non-Symbols),
+    // c.assumption(positive{}) on a literal (step 4 rejects non-Symbols),
     // and they shouldn't need to — a literal 5 IS positive by value.
     annotate_from_value();
     update_hash_value();

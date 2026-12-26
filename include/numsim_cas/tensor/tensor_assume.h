@@ -12,7 +12,7 @@ namespace numsim::cas {
 
 // --- Set assumptions ---
 //
-// SymPy step 4: every assume_* helper guards on is_symbol() and throws
+// SymPy step 4: every tensor assertion guards on is_symbol() and throws
 // invalid_assumption_error on compounds / constants / wrappers. The
 // previous silent-accept behavior allowed user code to assert facts on
 // non-Symbols where the result was either redundant (constants are
@@ -58,68 +58,9 @@ inline void require_not_kind(tensor_expression const &e,
 }
 } // namespace detail
 
-[[deprecated("use expression_holder<tensor_expression>::assumption() instead")]]
-inline void assume_symmetric(expression_holder<tensor_expression> const &expr) {
-  detail::require_symbol(expr.get(), "assume_symmetric");
-  detail::require_not_skew(expr.get(), "assume_symmetric");
-  expr.data()->set_space({Symmetric{}, AnyTraceTag{}});
-}
-
-[[deprecated("use expression_holder<tensor_expression>::assumption() instead")]]
-inline void assume_skew(expression_holder<tensor_expression> const &expr) {
-  detail::require_symbol(expr.get(), "assume_skew");
-  detail::require_not_symmetric_family(expr.get(), "assume_skew");
-  // No skew tensor has determinant -1 (singular in 3D, det >= 0 in 2D).
-  if (expr.get().tensor_algebra_assumptions().contains(improper_rotation{}))
-    detail::reject_space_contradiction("assume_skew", "improper_rotation");
-  expr.data()->set_space({Skew{}, AnyTraceTag{}});
-}
-
-[[deprecated("use expression_holder<tensor_expression>::assumption() instead")]]
-inline void
-assume_volumetric(expression_holder<tensor_expression> const &expr) {
-  detail::require_symbol(expr.get(), "assume_volumetric");
-  detail::require_not_skew(expr.get(), "assume_volumetric");
-  detail::require_not_kind(expr.get(), "assume_volumetric", ProjKind::Dev,
-                           "deviatoric");
-  expr.data()->set_space({Symmetric{}, VolumetricTag{}});
-}
-
-[[deprecated("use expression_holder<tensor_expression>::assumption() instead")]]
-inline void
-assume_deviatoric(expression_holder<tensor_expression> const &expr) {
-  detail::require_symbol(expr.get(), "assume_deviatoric");
-  if (expr.get().tensor_algebra_assumptions().contains(positive_definite{}))
-    detail::reject_space_contradiction("assume_deviatoric",
-                                       "positive_definite");
-  detail::require_not_skew(expr.get(), "assume_deviatoric");
-  detail::require_not_kind(expr.get(), "assume_deviatoric", ProjKind::Vol,
-                           "volumetric");
-  expr.data()->set_space({Symmetric{}, DeviatoricTag{}});
-}
-
-[[deprecated("use expression_holder<tensor_expression>::assumption() instead")]]
-inline void assume_minor(expression_holder<tensor_expression> const &expr) {
-  detail::require_symbol(expr.get(), "assume_minor");
-  expr.data()->set_space({Minor{}, AnyTraceTag{}});
-}
-
-[[deprecated("use expression_holder<tensor_expression>::assumption() instead")]]
-inline void assume_major(expression_holder<tensor_expression> const &expr) {
-  detail::require_symbol(expr.get(), "assume_major");
-  expr.data()->set_space({Major{}, AnyTraceTag{}});
-}
-
-[[deprecated("use expression_holder<tensor_expression>::assumption() instead")]]
-inline void
-assume_minor_major(expression_holder<tensor_expression> const &expr) {
-  detail::require_symbol(expr.get(), "assume_minor_major");
-  expr.data()->set_space({MinorMajor{}, AnyTraceTag{}});
-}
-
 // --- Algebraic-property annotations (#228) ---
 // Set membership in the tensor_algebra_assumption_manager — mirrors the
-// scalar `assume(expr, positive{})` pattern with auto-implication chains
+// scalar `assumption(positive{})` pattern with auto-implication chains
 // encoded as joint insertions (PD => PSD).
 //
 // PD / PSD also imply symmetric; that's a cross-mechanism implication
@@ -138,13 +79,13 @@ namespace detail {
 //     case in continuum-mechanics elasticity tangents; without this
 //     branch the helper would overwrite MinorMajor with rank-2 Sym
 //     and lose the rank-4 structural info).
-// The public PD/PSD helpers reject Skew before reaching this function.
+// The PD/PSD assertions reject Skew before reaching this function.
 // Other unrecognised spaces (plain Major-only without Minor, etc.)
 // are refined with Symmetric by set_space — but ONLY at rank-2, since
 // `Symmetric{}` is a rank-2 perm. For rank-4 with no recognised space, the
 // helper is a no-op: writing a rank-2 Sym tag to a rank-4 tensor would be a
-// structural mismatch. The user can call assume_minor_major /
-// assume_major explicitly if they want a sym subspace on a rank-4
+// structural mismatch. The user can assert MinorMajor /
+// Major explicitly if they want a sym subspace on a rank-4
 // input; the PD/PSD algebra-manager implication still stands.
 inline void set_symmetric_unless_more_specific(tensor_expression *e) {
   if (auto const &sp = e->space()) {
@@ -162,13 +103,6 @@ inline void set_symmetric_unless_more_specific(tensor_expression *e) {
   e->set_space({Symmetric{}, AnyTraceTag{}});
 }
 } // namespace detail
-
-[[deprecated("use expression_holder<tensor_expression>::assumption() instead")]]
-inline void
-assume_orthogonal(expression_holder<tensor_expression> const &expr) {
-  detail::require_symbol(expr.get(), "assume_orthogonal");
-  expr.data()->tensor_algebra_assumptions().insert(orthogonal{});
-}
 
 // A proper rotation (det = +1) — orthogonal with a chirality commitment (#269).
 inline void
@@ -200,38 +134,6 @@ assume_improper_rotation(expression_holder<tensor_expression> const &expr) {
   auto &a = expr.data()->tensor_algebra_assumptions();
   a.insert(orthogonal{});
   a.insert(improper_rotation{});
-}
-
-[[deprecated("use expression_holder<tensor_expression>::assumption() instead")]]
-inline void
-assume_positive_definite(expression_holder<tensor_expression> const &expr) {
-  detail::require_symbol(expr.get(), "assume_positive_definite");
-  if (expr.get().tensor_algebra_assumptions().contains(improper_rotation{}))
-    detail::reject_space_contradiction("assume_positive_definite",
-                                       "improper_rotation");
-  if (auto const &sp = expr.get().space();
-      sp && std::holds_alternative<DeviatoricTag>(sp->trace))
-    detail::reject_space_contradiction("assume_positive_definite",
-                                       "deviatoric");
-  detail::require_not_skew(expr.get(), "assume_positive_definite");
-  detail::set_symmetric_unless_more_specific(expr.data().get());
-  auto &a = expr.data()->tensor_algebra_assumptions();
-  a.insert(positive_definite{});
-  // PD => PSD by definition.
-  a.insert(positive_semidefinite{});
-}
-
-[[deprecated("use expression_holder<tensor_expression>::assumption() instead")]]
-inline void
-assume_positive_semidefinite(expression_holder<tensor_expression> const &expr) {
-  detail::require_symbol(expr.get(), "assume_positive_semidefinite");
-  if (expr.get().tensor_algebra_assumptions().contains(improper_rotation{}))
-    detail::reject_space_contradiction("assume_positive_semidefinite",
-                                       "improper_rotation");
-  detail::require_not_skew(expr.get(), "assume_positive_semidefinite");
-  detail::set_symmetric_unless_more_specific(expr.data().get());
-  auto &a = expr.data()->tensor_algebra_assumptions();
-  a.insert(positive_semidefinite{});
 }
 
 // Remove a single algebra assumption. Mirrors scalar_assume.h's
@@ -270,7 +172,7 @@ inline bool is_symmetric(expression_holder<tensor_expression> const &expr) {
   // Plain Minor or plain Major alone don't make a tensor "symmetric" in the
   // strongest sense, so they're not included here. Trace gate: a
   // {MinorMajor, VolumetricTag} combination is constructible via set_space
-  // but not via any assume_* helper; the rank-4 MinorMajor classification
+  // but not via any assertion; the rank-4 MinorMajor classification
   // is only well-defined with AnyTraceTag (no trace constraint applied).
   if (std::holds_alternative<MinorMajor>(sp->perm) &&
       std::holds_alternative<AnyTraceTag>(sp->trace))
@@ -333,7 +235,7 @@ inline bool is_minor_major(expression_holder<tensor_expression> const &expr) {
 // --- Algebraic-property queries (#228) ---
 // Simple set-membership checks against the tensor_algebra_assumption_manager.
 // Auto-implications (PD => PSD, rotation => orthogonal) are already baked
-// into the set by the assume_*() helpers.
+// into the set by the assertions.
 
 // True for any orthogonal-family annotation: a bare `orthogonal` (chirality
 // unspecified) OR a proper/improper rotation (both satisfy RᵀR = I). This is
@@ -366,72 +268,102 @@ is_positive_semidefinite(expression_holder<tensor_expression> const &expr) {
   return tensor_facts(expr).algebra.contains(positive_semidefinite{});
 }
 
-// Diagnostic suppression for the apply_assumption forwarders: see
-// scalar_assume.h for the rationale. assume_*() are [[deprecated]] to
-// nudge users toward assumption(); internal forwarding from the
-// variadic API is intentional and should not warn.
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-#elif defined(_MSC_VER)
-#pragma warning(push)
-#pragma warning(disable : 4996)
-#endif
-
 // ── apply_assumption: dispatch for expression_holder::assumption() ──
-// Found via ADL from the holder's variadic assumption() method. Each
-// overload forwards to the corresponding named assume_*() helper.
-// Tensor facts span two storage layers:
-//   - Structural perm/trace classification → m_tensor_space (via the
-//     per-fact-type tag overloads on Symmetric, Skew, etc.)
+// Found via ADL from the holder's variadic assumption() method. Tensor
+// facts span two storage layers:
+//   - Structural perm/trace classification → m_tensor_space
 //   - Algebraic facts (orthogonal, PD, PSD) → m_tensor_algebra_assumptions
-//
-// The require_symbol check happens at the holder level; the assume_*
-// helpers also re-check (cheap virtual call).
+// Only symbols take assertions; compounds and constants throw
+// invalid_assumption_error.
 
 inline void apply_assumption(expression_holder<tensor_expression> &h,
                              Symmetric) {
-  assume_symmetric(h);
-}
-inline void apply_assumption(expression_holder<tensor_expression> &h, Skew) {
-  assume_skew(h);
-}
-inline void apply_assumption(expression_holder<tensor_expression> &h, Minor) {
-  assume_minor(h);
-}
-inline void apply_assumption(expression_holder<tensor_expression> &h, Major) {
-  assume_major(h);
-}
-inline void apply_assumption(expression_holder<tensor_expression> &h,
-                             MinorMajor) {
-  assume_minor_major(h);
-}
-inline void apply_assumption(expression_holder<tensor_expression> &h,
-                             VolumetricTag) {
-  assume_volumetric(h);
-}
-inline void apply_assumption(expression_holder<tensor_expression> &h,
-                             DeviatoricTag) {
-  assume_deviatoric(h);
-}
-inline void apply_assumption(expression_holder<tensor_expression> &h,
-                             orthogonal) {
-  assume_orthogonal(h);
-}
-inline void apply_assumption(expression_holder<tensor_expression> &h,
-                             positive_definite) {
-  assume_positive_definite(h);
-}
-inline void apply_assumption(expression_holder<tensor_expression> &h,
-                             positive_semidefinite) {
-  assume_positive_semidefinite(h);
+  detail::require_symbol(h.get(), "assumption(symmetric)");
+  detail::require_not_skew(h.get(), "assumption(symmetric)");
+  h.data()->set_space({Symmetric{}, AnyTraceTag{}});
 }
 
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic pop
-#elif defined(_MSC_VER)
-#pragma warning(pop)
-#endif
+inline void apply_assumption(expression_holder<tensor_expression> &h, Skew) {
+  detail::require_symbol(h.get(), "assumption(skew)");
+  detail::require_not_symmetric_family(h.get(), "assumption(skew)");
+  // No skew tensor has determinant -1 (singular in 3D, det >= 0 in 2D).
+  if (h.get().tensor_algebra_assumptions().contains(improper_rotation{}))
+    detail::reject_space_contradiction("assumption(skew)", "improper_rotation");
+  h.data()->set_space({Skew{}, AnyTraceTag{}});
+}
+
+inline void apply_assumption(expression_holder<tensor_expression> &h, Minor) {
+  detail::require_symbol(h.get(), "assumption(minor)");
+  h.data()->set_space({Minor{}, AnyTraceTag{}});
+}
+
+inline void apply_assumption(expression_holder<tensor_expression> &h, Major) {
+  detail::require_symbol(h.get(), "assumption(major)");
+  h.data()->set_space({Major{}, AnyTraceTag{}});
+}
+
+inline void apply_assumption(expression_holder<tensor_expression> &h,
+                             MinorMajor) {
+  detail::require_symbol(h.get(), "assumption(minor_major)");
+  h.data()->set_space({MinorMajor{}, AnyTraceTag{}});
+}
+
+inline void apply_assumption(expression_holder<tensor_expression> &h,
+                             VolumetricTag) {
+  detail::require_symbol(h.get(), "assumption(volumetric)");
+  detail::require_not_skew(h.get(), "assumption(volumetric)");
+  detail::require_not_kind(h.get(), "assumption(volumetric)", ProjKind::Dev,
+                           "deviatoric");
+  h.data()->set_space({Symmetric{}, VolumetricTag{}});
+}
+
+inline void apply_assumption(expression_holder<tensor_expression> &h,
+                             DeviatoricTag) {
+  detail::require_symbol(h.get(), "assumption(deviatoric)");
+  if (h.get().tensor_algebra_assumptions().contains(positive_definite{}))
+    detail::reject_space_contradiction("assumption(deviatoric)",
+                                       "positive_definite");
+  detail::require_not_skew(h.get(), "assumption(deviatoric)");
+  detail::require_not_kind(h.get(), "assumption(deviatoric)", ProjKind::Vol,
+                           "volumetric");
+  h.data()->set_space({Symmetric{}, DeviatoricTag{}});
+}
+
+inline void apply_assumption(expression_holder<tensor_expression> &h,
+                             orthogonal) {
+  detail::require_symbol(h.get(), "assumption(orthogonal)");
+  h.data()->tensor_algebra_assumptions().insert(orthogonal{});
+}
+
+inline void apply_assumption(expression_holder<tensor_expression> &h,
+                             positive_definite) {
+  detail::require_symbol(h.get(), "assumption(positive_definite)");
+  if (h.get().tensor_algebra_assumptions().contains(improper_rotation{}))
+    detail::reject_space_contradiction("assumption(positive_definite)",
+                                       "improper_rotation");
+  if (auto const &sp = h.get().space();
+      sp && std::holds_alternative<DeviatoricTag>(sp->trace))
+    detail::reject_space_contradiction("assumption(positive_definite)",
+                                       "deviatoric");
+  detail::require_not_skew(h.get(), "assumption(positive_definite)");
+  detail::set_symmetric_unless_more_specific(h.data().get());
+  auto &a = h.data()->tensor_algebra_assumptions();
+  a.insert(positive_definite{});
+  // PD => PSD by definition.
+  a.insert(positive_semidefinite{});
+}
+
+inline void apply_assumption(expression_holder<tensor_expression> &h,
+                             positive_semidefinite) {
+  detail::require_symbol(h.get(), "assumption(positive_semidefinite)");
+  if (h.get().tensor_algebra_assumptions().contains(improper_rotation{}))
+    detail::reject_space_contradiction("assumption(positive_semidefinite)",
+                                       "improper_rotation");
+  detail::require_not_skew(h.get(), "assumption(positive_semidefinite)");
+  detail::set_symmetric_unless_more_specific(h.data().get());
+  auto &a = h.data()->tensor_algebra_assumptions();
+  a.insert(positive_semidefinite{});
+}
 
 } // namespace numsim::cas
 

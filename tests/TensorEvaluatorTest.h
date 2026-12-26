@@ -446,7 +446,7 @@ TEST(TensorEval, EvalInverseRank4MinorMajor) {
   // tmech is known good.
   tensor_evaluator<double> ev;
   auto C = make_expression<tensor>("C", 3, 4);
-  assume_minor_major(C);
+  C.assumption(MinorMajor{});
 
   // Build a numerically PD rank-4 by hand: C = 2μ I_sym + λ I⊗I.
   // For an isotropic linear-elastic stiffness in dim=3, this gives a
@@ -555,11 +555,11 @@ TEST(TensorEval, Rank4InvDispatchUsesInvUnlessMinorMajor) {
   };
 
   check([](auto const &) {}, "Unannotated", /*expect_invf=*/true);
-  check([](auto const &C) { assume_minor(C); }, "Minor", true);
-  check([](auto const &C) { assume_skew(C); }, "Skew", true);
-  check([](auto const &C) { assume_major(C); }, "Major", true);
+  check([](auto C) { C.assumption(Minor{}); }, "Minor", true);
+  check([](auto C) { C.assumption(Skew{}); }, "Skew", true);
+  check([](auto C) { C.assumption(Major{}); }, "Major", true);
   // Only MinorMajor stays on tmech::inv (Voigt 6×6 symmetric).
-  check([](auto const &C) { assume_minor_major(C); }, "MinorMajor",
+  check([](auto C) { C.assumption(MinorMajor{}); }, "MinorMajor",
         /*expect_invf=*/false);
 }
 

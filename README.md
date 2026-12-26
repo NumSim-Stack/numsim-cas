@@ -9,7 +9,7 @@ A C++23 computer algebra system for symbolic tensor calculus, automatic differen
 - **Symbolic differentiation**: Leibniz rule, chain rule, product/quotient rules
 - **Numerical evaluation**: template-based evaluator with [tmech](https://github.com/petlenz/tmech) tensor backend
 - **Projection tensor algebra**: `sym`, `dev`, `vol`, `skew` decompositions with idempotence, orthogonality, and subspace rules
-- **Tensor space assumptions**: `assume_symmetric`, `assume_deviatoric`, etc. with propagation through derived expressions
+- **Tensor space assumptions**: `assumption(Symmetric{})`, `assumption(DeviatoricTag{})`, etc. with propagation through derived expressions
 
 ## Quick Start
 

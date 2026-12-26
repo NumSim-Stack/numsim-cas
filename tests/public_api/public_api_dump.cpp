@@ -129,8 +129,8 @@ std::vector<section> manifest() {
   return {
       {"nodes", "", {"domain", "nodes"}, nodes()},
       {"scalar_facts",
-       "Assertable facts are accepted by `assumption()` and the deprecated "
-       "`assume()`; asserting one also asserts what it implies.",
+       "Assertable facts are accepted by `assumption()`; asserting one "
+       "also asserts what it implies.",
        {"name", "assertable", "implies"},
        scalar_facts()},
       {"scalar_exclusive",

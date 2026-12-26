@@ -170,7 +170,7 @@ public:
   // Algebra-property assumptions on the tensor's values (orthogonal, PD,
   // PSD). Orthogonal to the projector-space classification carried by
   // space(). Implications (PD => PSD => symmetric) live in the
-  // assume_*() helpers in tensor_assume.h, not here. Mirrors the
+  // assertions in tensor_assume.h, not here. Mirrors the
   // numeric_assumption_manager pattern used by scalar.
   [[nodiscard]] tensor_algebra_assumption_manager const &
   tensor_algebra_assumptions() const noexcept {

@@ -8,7 +8,7 @@
 
 namespace numsim::cas::detail {
 
-// SymPy-style guard for assume_* helpers. Only Symbols (named variables
+// SymPy-style guard for user assertions. Only Symbols (named variables
 // like tensor("A", 3, 2) or scalar("x")) can carry user-asserted facts.
 // Compounds (A + B, inv(A), trans(A)) derive their facts from structure;
 // constants (identity_tensor, tensor_zero, tensor_projector) derive from

@@ -809,12 +809,12 @@ template <std::size_t Dim> std::vector<rank4_inverse_case<Dim>> rank4_cases() {
       zero, IxI, Isym, scaled_Isym, perturbed, subnormal_general};
   return {
       {"MinorMajor",
-       [](auto const &C) { assume_minor_major(C); },
+       [](auto C) { C.assumption(MinorMajor{}); },
        {zero, IxI, scaled_IxI, subnormal_sym},
        {with_inv(stiffness), with_inv(tiny_sym)}},
-      {"Minor", [](auto const &C) { assume_minor(C); }, full_singular, {}},
+      {"Minor", [](auto C) { C.assumption(Minor{}); }, full_singular, {}},
       {"Major",
-       [](auto const &C) { assume_major(C); },
+       [](auto C) { C.assumption(Major{}); },
        full_singular,
        {with_invf(general), with_invf(tiny_general)}},
       {"none",
@@ -920,8 +920,8 @@ std::vector<tmech::tensor<double, Dim, 4>> minor_symmetric_draws() {
 
 template <std::size_t Dim> void check_minor_symmetric_inverse() {
   constexpr std::size_t n = Dim * Dim;
-  auto const C = make_expression<tensor>("C", Dim, 4);
-  assume_minor(C);
+  auto C = make_expression<tensor>("C", Dim, 4);
+  C.assumption(Minor{});
   const throw_on_undefined<double> strict;
   std::size_t nonzero_pivots = 0;
   for (auto const &draw : minor_symmetric_draws<Dim>()) {
