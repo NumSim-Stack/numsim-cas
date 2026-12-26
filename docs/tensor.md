@@ -383,12 +383,15 @@ there the policy decides every entry as well (`on_domain_error`, named `log` or
 The divided differences `[f; λ_i, ...]` of their spectral tangent ask the
 policy the same way: `on_domain_error` where a point is negative, else
 `on_pole` where a point is a zero eigenvalue of `log`. `sqrt` has no pole at 0:
-`[sqrt; 0, 0]` is `inf` under every policy.
+a single `[sqrt; 0, 0]` node is `inf` under every policy, and `sqrt(A)` keeps
+its value at a zero eigenvalue.
 The derivatives of `log(A)` and `sqrt(A)` (and `isotropic_tangent`) are
 wrapped in a `tensor_spectral_guard(T, A, kind)`, which asks the policy once
 for the derivative as a whole: where an eigenvalue of `A` is negative every
-entry is `on_domain_error`, else where one is a zero eigenvalue of `log` every
-entry is `on_pole`, given NaN, so NaN by default; elsewhere the value is `T`.
+entry is `on_domain_error`, else where one is a zero eigenvalue (a pole of
+`log`, the edge of the domain of `sqrt`, where `sqrt'` is unbounded, as
+`d/dx sqrt(x)` at 0 is) every entry is `on_pole`, given NaN, so NaN by
+default; elsewhere the value is `T`.
 A NaN eigenvalue gives NaN in every entry without asking the policy, also
 beside a negative one, as a NaN operand does for `log(x)`.
 No entry keeps a finite value from the other eigenvalues. Its derivative is the
