@@ -484,8 +484,8 @@ public:
     if (m_factors.empty())
       return Traits::make_constant(m_number);
     if (m_number == scalar_number{0} && !keeps_zero_product &&
-        std::ranges::none_of(m_factors | std::views::values,
-                             [](auto const &f) { return holds_nonfinite(f); }))
+        std::ranges::all_of(m_factors | std::views::values,
+                            [](auto const &f) { return may_drop<Traits>(f); }))
       return Traits::make_constant(m_number);
     return signed_product<Traits>(m_number, std::move(m_factors));
   }
