@@ -169,6 +169,15 @@ if(NUMSIM_CAS_BUILD_PARSER)
     COMMENT "Regenerating docs/public_api.json and docs/public-api.md")
 endif()
 
+# The changelog assembly script tests itself; skipped without Python.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+  add_test(NAME Tools.AssembleChangelog
+           COMMAND Python3::Interpreter
+                   ${CMAKE_CURRENT_SOURCE_DIR}/../tools/assemble_changelog.py
+                   --self-test)
+endif()
+
 # A sanitizer build must stop on undefined behaviour: the canary overflows a
 # signed int and has to fail with a UBSan report.
 if(NUMSIM_CAS_SANITIZERS)

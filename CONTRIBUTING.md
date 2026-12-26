@@ -36,6 +36,10 @@ See [README.md](README.md) for the full set of CMake options.
 - **Typed tests for tensor work**. Cover dims 1, 2, 3 via `TYPED_TEST` to catch dim-dependent bugs (e.g. eye<T,D,4> identity ordering).
 - **Bilateral CONTRACT pattern**. When a behaviour depends on two files (like the t2s pow ↔ div operator pair from #147), add CONTRACT NOTE comments at both sites with cross-references and pin the shape with explicit tests.
 
+## Changelog
+
+Don't edit `CHANGELOG.md` in a PR. Add a fragment file `changelog.d/<issue-or-PR number>.<section>.md` with your bullet(s); see [changelog.d/README.md](changelog.d/README.md). At release time `python3 tools/assemble_changelog.py` folds the fragments into `CHANGELOG.md`.
+
 ## Commit messages
 
 - Imperative mood: "Add" / "Fix" / "Remove", not "Added" / "Fixed".
