@@ -5,6 +5,7 @@
 #include <numsim_cas/scalar/scalar.h>
 #include <numsim_cas/tensor/tensor.h>
 
+#include <locale>
 #include <sstream>
 
 namespace numsim::cas::parser {
@@ -40,6 +41,7 @@ symbol_table::get_or_declare_tensor(std::string_view name, std::size_t rank,
   if (auto *t = std::get_if<tensor_entry>(&it->second)) {
     if (t->rank != rank || t->dim != dim) {
       std::ostringstream oss;
+      oss.imbue(std::locale::classic());
       oss << "'" << key
           << "' is already declared as a tensor with rank=" << t->rank
           << ", dim=" << t->dim << "; cannot redeclare with rank=" << rank
