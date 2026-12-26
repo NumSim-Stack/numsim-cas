@@ -668,30 +668,34 @@ TEST(UndefinedPolicy, SingularInverseGivesThePolicyValue) {
   undefined_test::check_singular_inverse<3>();
 }
 
-// diff(det(A), A) is det(A) * inv(trans(A)), so at a singular A it has the
-// inverse's policy value, although the derivative (the cofactor) is finite.
-TEST(UndefinedPolicy, DeterminantDerivativeAtASingularOperandIsUndefined) {
-  auto const A = make_expression<tensor>("A", 3, 2);
+// diff(det(A), A) is cof(A): finite at a singular A, where it is the cofactor
+// (0 at the zero matrix) under both policies, and the cofactor elsewhere.
+namespace undefined_test {
+template <std::size_t Dim> void check_determinant_derivative() {
+  auto const A = make_expression<tensor>("A", Dim, 2);
   auto const derivative = diff(det(A), A);
-  auto const zero = undefined_test::inverse_points<3>::singular().front();
-  tensor_evaluator<double> ev;
-  ev.set(A, zero);
-  const auto value = ev.apply(derivative);
-  for (std::size_t i = 0; i < 9; ++i)
-    EXPECT_TRUE(std::isnan(value->raw_data()[i])) << "entry " << i;
-
   const throw_on_undefined<double> strict;
-  tensor_evaluator<double> strict_ev(strict);
-  strict_ev.set(A, zero);
-  EXPECT_THROW(strict_ev.apply(derivative), evaluation_error);
+  auto points = inverse_points<Dim>::singular();
+  points.push_back(inverse_points<Dim>::invertible());
+  for (auto const &point : points) {
+    auto const cofactor = tmech::eval(tmech::cof(point->data()));
+    tensor_evaluator<double> ev;
+    tensor_evaluator<double> strict_ev(strict);
+    ev.set(A, point);
+    strict_ev.set(A, point);
+    const auto value = ev.apply(derivative);
+    const auto strict_value = strict_ev.apply(derivative);
+    for (std::size_t i = 0; i < Dim * Dim; ++i) {
+      EXPECT_NEAR(value->raw_data()[i], cofactor.raw_data()[i], 1e-12) << i;
+      EXPECT_TRUE(same(value->raw_data()[i], strict_value->raw_data()[i]));
+    }
+  }
+}
+} // namespace undefined_test
 
-  // At an invertible A it is the cofactor matrix.
-  auto const point = undefined_test::inverse_points<3>::invertible();
-  strict_ev.set(A, point);
-  const auto regular = strict_ev.apply(derivative);
-  const auto cofactor = tmech::eval(tmech::cof(point->data()));
-  for (std::size_t i = 0; i < 9; ++i)
-    EXPECT_NEAR(regular->raw_data()[i], cofactor.raw_data()[i], 1e-12);
+TEST(UndefinedPolicy, DeterminantDerivativeAtASingularOperandIsTheCofactor) {
+  undefined_test::check_determinant_derivative<2>();
+  undefined_test::check_determinant_derivative<3>();
 }
 
 // A policy that only decides undefined operands decides a singular inverse

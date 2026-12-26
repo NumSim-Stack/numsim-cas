@@ -220,6 +220,7 @@ public:
   void operator()(tensor_negative const &v) override { check(v.expr()); }
   void operator()(tensor_pow const &v) override { check(v.expr_lhs()); }
   void operator()(tensor_inv const &v) override { check(v.expr()); }
+  void operator()(tensor_cof const &v) override { check(v.expr()); }
   void operator()(tensor_eigenprojection const &v) override { check(v.expr()); }
   void operator()(tensor_eigenvector const &v) override { check(v.expr()); }
   void operator()(tensor_isotropic_function const &v) override {
