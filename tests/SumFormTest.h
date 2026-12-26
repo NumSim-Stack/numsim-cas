@@ -179,6 +179,8 @@ inline long double as_long_double(scalar_number const &v) {
 struct like_terms {
   holder x, y, z;
   std::vector<scalar_number> coeffs;
+  // a symbol inside x, for an x that is not a symbol itself
+  holder inner{};
 
   holder term(std::size_t i) const {
     if (coeffs[i] == scalar_number{1})
@@ -247,15 +249,20 @@ struct like_terms {
           if (has_z)
             want_form = want_form + z;
           EXPECT_EQ(e, want_form) << name << ": " << to_string(e);
-          if (!std::isfinite(size))
-            return;
           scalar_evaluator<long double> ev;
-          ev.set(x, 0.5L);
+          if (is_same<scalar>(x))
+            ev.set(x, 0.5L);
+          if (inner.is_valid())
+            ev.set(inner, 0.5L);
           ev.set(y, 0.25L);
           ev.set(z, 0.125L);
+          auto const at = ev.apply(x);
+          if (!std::isfinite(size * std::fabs(at)))
+            return;
           auto const want =
-              sum * 0.5L + (has_y ? 0.25L : 0.0L) + (has_z ? 0.125L : 0.0L);
-          EXPECT_LE(std::fabs(ev.apply(e) - want), 1e-12L * (size + 1.0L))
+              sum * at + (has_y ? 0.25L : 0.0L) + (has_z ? 0.125L : 0.0L);
+          EXPECT_LE(std::fabs(ev.apply(e) - want),
+                    1e-12L * (size * std::fabs(at) + 1.0L))
               << name << ": " << to_string(e);
         });
   }
@@ -264,7 +271,7 @@ struct like_terms {
 
 // Like terms whose coefficients sum past int64 fold exactly: exact numbers
 // are unbounded, so a further like term joins the folded coefficient.
-TEST(SumForm, KeptCoefficientIsNotOverwritten) {
+TEST(SumForm, CoefficientPastInt64IsNotOverwritten) {
   using namespace sum_form_test;
   auto [x, y, z] = make_scalar_variable("sk_x", "sk_y", "sk_z");
   auto const B = make_scalar_constant(std::int64_t{9000000000000000000});
@@ -297,19 +304,21 @@ TEST(SumForm, KeptCoefficientIsNotOverwritten) {
   EXPECT_EQ(to_string(twice - S), "17999999999999999999*(sk_y+sk_z)");
   EXPECT_EQ(twice - B * S, B * S);
 
-  // a product of numbers past int64 is a coefficient like any other
-  auto const square = B * B;
+  // a coefficient that is no sum of numbers stays as it is: twice the term
+  auto const huge = make_scalar_constant(scalar_number{1e308});
+  auto const square = huge * huge;
+  ASSERT_FALSE(is_same<scalar_constant>(square)) << to_string(square);
   auto const opaque = scaled(square, x);
-  scalar_evaluator<double> ev;
-  ev.set(x, 0.5);
-  EXPECT_DOUBLE_EQ(ev.apply(opaque + scaled(square, x)), 8.1e37);
-  EXPECT_EQ(opaque - scaled(square, x), get_scalar_zero());
+  auto const twice_opaque = opaque + scaled(square, x);
+  EXPECT_EQ(to_string(twice_opaque), "2*pow(1e+308,2)*sk_x");
+  EXPECT_EQ(twice_opaque, 2 * opaque);
+  EXPECT_EQ(y + opaque + scaled(square, x), y + twice_opaque);
 }
 
 // Like terms of one core are one term in every order and grouping, also when
 // their coefficients sum past int64 or to a rational past it: the coefficient
 // is the exact sum.
-TEST(SumForm, LikeTermsWithKeptCoefficientsJoinInEveryOrder) {
+TEST(SumForm, LikeTermsWithCoefficientsPastInt64JoinInEveryOrder) {
   using namespace sum_form_test;
   auto [x, y, z] = make_scalar_variable("sj_x", "sj_y", "sj_z");
   scalar_number const B{std::int64_t{9000000000000000000}};
@@ -404,6 +413,33 @@ TEST(SumForm, LikeTermsWithOverflowingCoefficientsJoinInEveryOrder) {
   }
   EXPECT_EQ(inf * x + 2 * x + 3 * x, 2 * x + inf * x + 3 * x);
   EXPECT_EQ(to_string(3 * x + inf * x + 2 * x), "5*sd_x+inf*sd_x");
+}
+
+// Like terms next to a like term that stays apart (its number is past the
+// range of a double) still join each other, in every order and grouping.
+TEST(SumForm, LikeTermsJoinNextToATermThatStaysApart) {
+  using namespace sum_form_test;
+  auto [x, y, z] = make_scalar_variable("sa_x", "sa_y", "sa_z");
+  scalar_number const a{1.5e308};
+  scalar_number const third{1, 3};
+  auto const c = [](scalar_number const &v) { return make_scalar_constant(v); };
+  auto const root = sqrt(c(2));
+  auto const cube_root = pow(c(2), c(third));
+  ASSERT_TRUE(detail::holds_nonfinite(c(a) * root));
+  auto const expect = [&](holder const &core, std::vector<scalar_number> coeffs,
+                          holder const &expected, std::string const &printed,
+                          holder const &inner = {}) {
+    EXPECT_EQ(to_string(expected), printed);
+    like_terms{core, y, z, std::move(coeffs), inner}.expect_one_form(expected);
+  };
+  expect(root, {a, 2, 3}, 5 * root + c(a) * root, "5*sqrt(2)+1.5e+308*sqrt(2)");
+  expect(root, {a, 1, -1}, c(a) * root, "1.5e+308*sqrt(2)");
+  expect(root, {a, third, 1}, c(scalar_number{4, 3}) * root + c(a) * root,
+         "(4/3)*sqrt(2)+1.5e+308*sqrt(2)");
+  expect(cube_root, {a, 2, 3}, 5 * cube_root + c(a) * cube_root,
+         "5*pow(2,1/3)+1.5e+308*pow(2,1/3)");
+  expect(root * x, {a, 2, 3}, 5 * (root * x) + c(a) * (root * x),
+         "5*sa_x*sqrt(2)+1.5e+308*sa_x*sqrt(2)", x);
 }
 
 } // namespace numsim::cas

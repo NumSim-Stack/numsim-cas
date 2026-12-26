@@ -320,30 +320,33 @@ private:
     return is_finite(v) && v != scalar_number{0};
   }
 
-  // Stores a term, joined with the like term the sum already has. A joined
+  // Stores a term, joined with a like term the sum already has: the first
+  // that joins it, since like terms that stay apart share its key. A joined
   // term is looked up again: it has another key than the two it came from.
   void insert(expr_holder_t entry) {
     auto &add = node();
     while (true) {
       if (is_same<add_type>(entry) || Traits::try_numeric(entry))
         return absorb(expr_holder_t{entry});
-      auto pos = add.find_like(entry);
+      std::optional<expr_holder_t> joined;
+      auto const joins = [&](expr_holder_t const &stored) {
+        joined = join(stored, entry);
+        return joined.has_value();
+      };
+      auto pos = add.find_like(entry, joins);
       // a negation and its like terms have another key: 2*x for -(3*x)
       if (pos == add.symbol_map().end())
-        pos = add.find_like(-entry);
+        pos = add.find_like(-entry, joins);
       if (pos == add.symbol_map().end()) {
+        // twice the same term is 2*T; other terms that do not join stay apart
+        if (add.symbol_map().contains(entry)) {
+          add.erase_term(entry);
+          entry = Traits::make_constant(scalar_number{2}) * entry;
+          continue;
+        }
         note_rule_term(entry);
         add.push_back(std::move(entry));
         return;
-      }
-      auto joined = join(pos->second, entry);
-      if (!joined) {
-        // twice the same term is 2*T; other terms that do not join stay apart
-        if (!add.symbol_map().contains(entry))
-          return add.push_back(std::move(entry));
-        add.erase_term(entry);
-        entry = Traits::make_constant(scalar_number{2}) * entry;
-        continue;
       }
       add.erase_term(pos);
       if (!joined->is_valid())
