@@ -524,6 +524,19 @@ template <tensor_expr_holder Expr>
   return make_expression<tensor_inv>(std::forward<Expr>(expr));
 }
 
+// The cofactor matrix cof(A) = det(A) A^{-T}, defined at every rank-2 A. It
+// is not rewritten to det(A)*inv(trans(A)), which is undefined at a singular A.
+template <tensor_expr_holder Expr> [[nodiscard]] inline auto cof(Expr &&expr) {
+  if (expr.get().rank() != 2)
+    throw invalid_expression_error(
+        "cof: only rank-2 tensors are supported (got rank " +
+        std::to_string(expr.get().rank()) + ")");
+  // cof(0) = 0 from dimension 2 on (in 1D, cof(a) = 1)
+  if (is_same<tensor_zero>(expr) && expr.get().dim() >= 2)
+    return std::forward<Expr>(expr);
+  return make_expression<tensor_cof>(std::forward<Expr>(expr));
+}
+
 // Eigenprojections E_i = n_i ⊗ n_i and eigenvectors n_i live behind the
 // eigen_decomposition facade (numsim_cas/eigen_decomposition.h):
 // eigen_decomposition(A).basis(i) and eigen_decomposition(A).normal(i).

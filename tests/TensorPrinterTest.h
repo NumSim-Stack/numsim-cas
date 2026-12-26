@@ -153,16 +153,16 @@ TEST(TensorPrinterAudit, SimpleOuterProduct) {
 
 TEST(TensorPrinterAudit, TensorToScalarWithTensorMul) {
   // tensor_to_scalar_with_tensor_mul is constructed internally by t2s
-  // differentiation. d(det(A))/dA produces an expression whose root is a
-  // tensor_to_scalar_with_tensor_mul (det(A) scaling the inv-transpose
-  // tensor). Assert the node type first so a future change to the
-  // differentiation result shape doesn't silently let this test pass
-  // vacuously without exercising the printer's overload for this node.
+  // differentiation. d(log(det(A)))/dA produces an expression whose root is
+  // a tensor_to_scalar_with_tensor_mul (1/det(A) scaling the cofactor). Assert
+  // the node type first so a future change to the differentiation result shape
+  // doesn't silently let this test pass vacuously without exercising the
+  // printer's overload for this node.
   auto [A] =
       make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}});
-  auto expr = diff(det(A), A);
+  auto expr = diff(log(det(A)), A);
   ASSERT_TRUE(is_same<tensor_to_scalar_with_tensor_mul>(expr))
-      << "Expected d(det(A))/dA to be a tensor_to_scalar_with_tensor_mul, "
+      << "Expected d(log(det(A)))/dA to be a tensor_to_scalar_with_tensor_mul, "
          "got: "
       << to_string(expr);
   auto s = print(expr);

@@ -1,3 +1,4 @@
+#include "tensor_cofactor_polynomial.h"
 #include <numsim_cas/tensor/visitors/tensor_differentiation.h>
 #include <numsim_cas/tensor/visitors/tensor_negative_power.h>
 
@@ -361,6 +362,11 @@ void tensor_differentiation::operator()(
   if (!dT.is_valid() || is_same<tensor_zero>(dT))
     return;
   m_result = spectral_guard(dT, visitable.expr_rhs(), visitable.kind());
+}
+
+// cof(A) is differentiated as its Cayley-Hamilton polynomial in A.
+void tensor_differentiation::operator()(tensor_cof const &visitable) {
+  m_result = diff(detail::cofactor_polynomial(visitable.expr()), m_arg);
 }
 
 void tensor_differentiation::operator()(tensor_inv const &visitable) {

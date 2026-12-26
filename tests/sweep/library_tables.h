@@ -94,6 +94,7 @@ inline library_operations make_library_operations() {
   t.define<X>("dev", [](X const &a) { return dev(a); });
   t.define<X>("vol", [](X const &a) { return vol(a); });
   t.define<X>("inv", [](X const &a) { return inv(a); });
+  t.define<X>("cof", [](X const &a) { return cof(a); });
   return t;
 }
 

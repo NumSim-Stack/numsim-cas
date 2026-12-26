@@ -1,4 +1,5 @@
 // Tensor differentiation, evaluation and isotropic functions.
+#include "DerivativeDomainTest.h"
 #include "IsotropicTensorFunctionTest.h"
 #include "LeviCivitaTest.h"
 #include "ProjectedProductDiffTest.h"

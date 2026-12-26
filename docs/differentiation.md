@@ -496,16 +496,16 @@ $$
 
 $$
 \frac{\partial\, \det(\mathbf{A})}{\partial \mathbf{X}}
-  = \det(\mathbf{A})\;
-    \mathbf{A}^{-\!\top}
+  = \operatorname{cof}(\mathbf{A})
     : \frac{\partial \mathbf{A}}{\partial \mathbf{X}}
 $$
 
-Known limit: the derivative of the determinant is the cofactor matrix, which
-is finite for a singular $\mathbf{A}$.  The implemented form
-$\det(\mathbf{A})\,\mathbf{A}^{-\top}$ needs the inverse and evaluates to
-NaN there. With `throw_on_undefined`, `tensor_evaluator` throws
-`evaluation_error` ("singular operand in inv") there.
+The cofactor $\operatorname{cof}(\mathbf{A}) = \det(\mathbf{A})\,\mathbf{A}^{-\top}$
+is a polynomial in the entries of $\mathbf{A}$ (the node `cof(A)`), so the
+derivative is defined wherever `det` is, singular $\mathbf{A}$ included. The
+derivative of `cof(A)` is that of its Cayley-Hamilton form
+($\mathbf{A}^{\top 2} - I_1 \mathbf{A}^{\top} + I_2 \mathbf{I}$ in 3D,
+$I_1 \mathbf{I} - \mathbf{A}^{\top}$ in 2D), which needs no inverse either.
 
 ### Inner product to scalar
 
@@ -635,8 +635,7 @@ assert(to_string(d) == to_string(I));
 ```cpp
 auto detY = det(Y);
 auto d = diff(detY, Y);
-// d is det(Y) * inv(trans(Y)) : identity_tensor
-// i.e., det(Y) * inv(Y^T) contracted with the identity
+// d is cof(Y), defined at a singular Y too
 ```
 
 ### Chain rule: log(trace)
@@ -717,7 +716,7 @@ assert(to_string(d) == to_string(2 * Y));
 |---|------|------|------|
 | 1 | `tensor_trace` | $\boldsymbol{\delta} : d\mathbf{A}/d\mathbf{X}$ | `.cpp` |
 | 2 | `tensor_dot` | $2\,\mathbf{A} : d\mathbf{A}/d\mathbf{X}$ | `.cpp` |
-| 3 | `tensor_det` | $\det(\mathbf{A})\;\mathbf{A}^{-\top}\!: d\mathbf{A}/d\mathbf{X}$ | `.cpp` |
+| 3 | `tensor_det` | $\operatorname{cof}(\mathbf{A})\!: d\mathbf{A}/d\mathbf{X}$ | `.cpp` |
 | 4 | `tensor_norm` | $(\mathbf{A}:d\mathbf{A}/d\mathbf{X})/\lVert\mathbf{A}\rVert$ | `.cpp` |
 | 5 | `tensor_to_scalar_negative` | $-d\varphi/d\mathbf{X}$ | `.cpp` |
 | 6 | `tensor_to_scalar_add` | sum rule | `.cpp` |

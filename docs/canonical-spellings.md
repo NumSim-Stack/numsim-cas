@@ -18,6 +18,7 @@ sweep pools, before it is merged.
 | Value | Canonical spelling | Other spellings | How | Since |
 |---|---|---|---|---|
 | `x^(1/2)` | `sqrt(x)` | `pow(x,1/2)` | factory rewrite of `pow`, plus a view in the power rules | #641 |
+| `det(A) A^(-T)` | `cof(A)` | `det(A)*inv(trans(A))`, `det(A)*trans(inv(A))` | none: the spellings differ at a singular `A` | #670 |
 
 ## `sqrt(x)` and `pow(x,1/2)`
 
@@ -79,3 +80,23 @@ The power rules read `sqrt(b)` as the power `(b, 1/2)` through
 `pow(x,0.5)` stays a power. A double radicand keeps the function rules of
 `sqrt`, which do not fold a double argument: `pow(2.0,1/2)` builds the node
 `sqrt(2.0)`, as `sqrt(2.0)` does.
+
+## `cof(A)` and `det(A)*inv(trans(A))`
+
+**Choice.** `cof(A)`, a rank-2 node, is the cofactor matrix. The derivative of
+`det(A)` is `cof(A)` in both differentiation visitors.
+
+**Evidence.**
+
+- *Values.* `cof(A)` is a polynomial in the entries of `A` (`tmech::cof`), so
+  it has a value at every `A`. `det(A)*inv(trans(A))` has the same value only
+  where `A` is invertible; at a singular `A` the inverse has the policy's value
+  (NaN by default). A factory rewrite of the product to `cof(A)` would widen
+  the domain, so there is none, and the two spellings stay distinct nodes. The
+  rewrite the other way would narrow `cof(A)`, so there is none either.
+- *Derivative.* `d cof(A)` is the derivative of its Cayley-Hamilton form
+  (`trans(A)*trans(A) - tr(A) trans(A) + I2 I` in 3D, `tr(A) I - trans(A)` in
+  2D), defined at every `A`.
+- *Printer.* `cof(A)` prints as `cof(A)` (`\operatorname{cof}(A)` in LaTeX)
+  and parses back to the node.
+- *Sweep.* `cof` is in the tensor pool, with a shadow entry of its own.
