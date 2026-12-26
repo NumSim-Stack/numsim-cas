@@ -89,7 +89,7 @@ TEST(TensorAlgebraAssume, AlgKindSharedAcrossHoldersOfSameNode) {
 
 TEST(TensorAlgebraAssume, PdPreservesPriorVolumetricSubspace) {
   // Volumetric PD = positive multiple of identity is a real case (e.g.
-  // isotropic pressure). assume_positive_definite must NOT downgrade an
+  // isotropic pressure). assumption(positive_definite{}) must NOT downgrade an
   // already-specified Vol space to {Sym, AnyTrace}.
   auto P = std::get<0>(make_tensor_variable(std::tuple{"P", 3, 2}));
   P.assumption(VolumetricTag{});
@@ -1099,7 +1099,7 @@ TEST(TensorAlgebraPropagation, InvCtorDefendsAgainstSkewSpaceWithPdAlgebra) {
   // doesn't fire, so we actually reach the tensor_inv ctor.
   auto W = std::get<0>(make_tensor_variable(std::tuple{"W", 2, 2}));
   W.assumption(Skew{});
-  // Bypass assume_positive_definite (which would overwrite the Skew
+  // Bypass assumption(positive_definite{}) (which would overwrite the Skew
   // space). Insert PD/PSD directly into the algebra manager, leaving
   // the Skew space intact. This is the state the ctor must handle.
   W.data()->tensor_algebra_assumptions().insert(positive_definite{});
@@ -1114,7 +1114,7 @@ TEST(TensorAlgebraPropagation, InvCtorDefendsAgainstSkewSpaceWithPdAlgebra) {
 }
 
 TEST(TensorAlgebraPropagation, InvPdComposesWithVolumetric) {
-  // assumption(VolumetricTag) sets {Sym, Vol}; assume_positive_definite
+  // assumption(VolumetricTag) sets {Sym, Vol}; assumption(positive_definite{})
   // preserves the Vol subspace via the more-specific rule from #245.
   // inv(C) propagates both: PD remains, and the more-specific Vol
   // space ALSO remains (because detail::set_symmetric_unless_more_specific
@@ -1158,8 +1158,8 @@ TEST(TensorAlgebraPropagation, AssumePdOnRank4WithNoSpaceLeavesSpaceUnset) {
   C.assumption(positive_definite{});
   EXPECT_TRUE(is_positive_definite(C));
   EXPECT_TRUE(is_positive_semidefinite(C));
-  // Space stays unset — the user can opt in via assume_minor_major
-  // or assume_major if they want a sym subspace at rank-4.
+  // Space stays unset — the user can opt in via assumption(MinorMajor{})
+  // or assumption(Major{}) if they want a sym subspace at rank-4.
   EXPECT_FALSE(C.get().space().has_value())
       << "rank-4 PD with no prior space must NOT get a rank-2 Sym tag";
 }
@@ -1708,7 +1708,7 @@ TEST(TensorAlgebraStrictAssume, AssumeSymmetricOnZeroConstantThrows) {
 }
 
 TEST(TensorAlgebraStrictAssume, AssumeMinorMajorOnCompoundThrows) {
-  // QA Q1: assume_minor_major is rank-4-specific (every other helper is
+  // QA Q1: assumption(MinorMajor{}) is rank-4-specific (every other helper is
   // rank-2). If a future change adds a separate code path for rank-4
   // and forgets the guard, the shared-guard rank-2 tests miss it.
   auto A = std::get<0>(make_tensor_variable(std::tuple{"A", 3, 4}));

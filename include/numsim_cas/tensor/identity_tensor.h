@@ -105,9 +105,8 @@ public:
     }
     if (rank == 2 || rank == 4) {
       a.insert_derived(positive_definite{});
-      a.insert_derived(
-          positive_semidefinite{}); // PD ⇒ PSD, mirrors
-                                    // assumption(positive_definite{})
+      // PD ⇒ PSD, mirrors assumption(positive_definite{})
+      a.insert_derived(positive_semidefinite{});
       // PD ⇒ symmetric, via the same helper assumption(positive_definite{})
       // uses. Mechanically a no-op today: rank-2 already carries
       // Symmetric, and the helper's rank()!=2 gate skips rank 4 (whose

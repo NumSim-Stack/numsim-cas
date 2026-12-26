@@ -132,7 +132,7 @@ public:
           m_tensor_algebra_assumptions.contains(positive_definite{}))
         throw invalid_assumption_error(
             "positive definite symbols cannot be deviatoric");
-      // No skew tensor has determinant -1, as in assume_skew.
+      // No skew tensor has determinant -1, as in assumption(Skew{}).
       if (std::holds_alternative<Skew>(s.perm) &&
           m_tensor_algebra_assumptions.contains(improper_rotation{}))
         throw invalid_assumption_error(

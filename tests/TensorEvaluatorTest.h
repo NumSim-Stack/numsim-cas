@@ -472,7 +472,7 @@ TEST(TensorEval, EvalInverseRank4MinorMajor) {
 
 TEST(TensorEval, EvalInverseRank4UnannotatedRoutesToInvf) {
   // No annotation → tmech::invf (fully anisotropic). Same numerical
-  // tensor as above, but without the assume_minor_major call. The two
+  // tensor as above, but without the assumption(MinorMajor{}) call. The two
   // results should differ in general (different conventions), so the
   // assertion is "matches tmech::invf, NOT tmech::inv".
   tensor_evaluator<double> ev;
