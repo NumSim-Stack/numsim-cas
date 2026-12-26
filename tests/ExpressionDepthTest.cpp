@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string>
 #include <typeinfo>
+#include <vector>
 
 #include <gtest/gtest.h>
 #include <numsim_cas/numsim_cas.h>
@@ -424,6 +425,49 @@ TEST_F(ExpressionDepth, TheParserUsesTheSameLimit) {
             limit + 1);
   EXPECT_THROW((void)parser::parse(nested_sin(limit + 2), syms),
                parser::syntax_error);
+}
+
+// Each recursion of the grammar nested n times.
+std::vector<std::string> nested_inputs(std::size_t n) {
+  std::string carets = "x";
+  for (std::size_t i = 0; i < n; ++i)
+    carets += "^y";
+  return {nested_sin(n), std::string(n, '(') + "x" + std::string(n, ')'),
+          std::string(n, '-') + "x", carets};
+}
+
+// A parse at the limit and one past it ends in success or a depth error on a
+// 256 KB thread stack, whatever the build; it never overflows the stack.
+TEST_F(ExpressionDepth, TheParserStopsBeforeASmallStackRunsOut) {
+  std::size_t const limit = max_expression_depth();
+  std::vector<std::string> deep = nested_inputs(limit);
+  for (auto &text : nested_inputs(limit + 1))
+    deep.push_back(std::move(text));
+  std::vector<std::string> failures;
+  bool const started = run_on_stack(std::size_t{256} << 10, [&] {
+    for (auto const &text : nested_inputs(8)) {
+      try {
+        parser::symbol_table syms;
+        (void)parser::parse(text, syms);
+      } catch (std::exception const &e) {
+        failures.push_back(text.substr(0, 8) + ": " + e.what());
+      }
+    }
+    for (auto const &text : deep) {
+      try {
+        parser::symbol_table syms;
+        (void)parser::parse(text, syms);
+      } catch (parser::syntax_error const &e) {
+        if (std::string(e.what()).find("expression nesting too deep") ==
+            std::string::npos)
+          failures.push_back(text.substr(0, 8) + ": " + e.what());
+      } catch (std::exception const &e) {
+        failures.push_back(text.substr(0, 8) + ": " + e.what());
+      }
+    }
+  });
+  ASSERT_TRUE(started);
+  EXPECT_TRUE(failures.empty()) << failures.front();
 }
 #endif
 

@@ -274,6 +274,7 @@ if(NUMSIM_CAS_BUILD_PARSER)
     src/numsim_cas/parser/parse_error.cpp
     src/numsim_cas/parser/symbol_table.cpp
     src/numsim_cas/parser/parser.cpp
+    src/numsim_cas/parser/stack_limit.cpp
   )
   add_library(NumSim_CAS::Parser ALIAS NumSim_CAS_Parser)
 
@@ -306,7 +307,8 @@ if(NUMSIM_CAS_BUILD_PARSER)
     target_compile_options(NumSim_CAS_Parser PRIVATE
       /W4 /EHsc /utf-8 /permissive- /Zc:preprocessor)
     # PEGTL recurses through many forwarders per nesting level. Uninlined, a
-    # Debug parse at the depth limit overflows the 1 MB main-thread stack.
+    # Debug parse at the depth limit needs more than the 1 MB main-thread
+    # stack, and the parser's stack check would reject it.
     target_compile_options(NumSim_CAS_Parser PRIVATE $<$<CONFIG:Debug>:/Ob1>)
   endif()
 
