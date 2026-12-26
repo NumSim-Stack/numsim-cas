@@ -5,6 +5,7 @@
 
 #include <numsim_cas/core/differentiation_variable.h>
 #include <numsim_cas/core/expression_holder.h>
+#include <numsim_cas/core/node_memo.h>
 #include <numsim_cas/core/tag_invoke.h>
 #include <numsim_cas/numsim_cas_forward.h>
 
@@ -45,6 +46,30 @@ struct diff_fn {
 };
 
 inline constexpr diff_fn diff{};
+
+// diff of an operand inside a running call: the visitors recurse with it, so
+// that the whole call fills one table. Not part of the public diff object.
+struct diff_operand_fn {
+  template <class ExprBase, class ArgBase>
+  auto operator()(expression_holder<ExprBase> const &expr,
+                  differentiation_variable<ArgBase> const &variable,
+                  derivative_memo &memo) const
+      -> tag_invoke_result_t<
+          diff_fn, std::type_identity<ExprBase>, std::type_identity<ArgBase>,
+          expression_holder<ExprBase> const &,
+          differentiation_variable<ArgBase> const &, derivative_memo &>
+  requires tag_invocable<
+      diff_fn, std::type_identity<ExprBase>, std::type_identity<ArgBase>,
+      expression_holder<ExprBase> const &,
+      differentiation_variable<ArgBase> const &, derivative_memo &>
+  {
+    require_valid("diff", expr);
+    return tag_invoke(diff_fn{}, std::type_identity<ExprBase>{},
+                      std::type_identity<ArgBase>{}, expr, variable, memo);
+  }
+};
+
+inline constexpr diff_operand_fn diff_operand{};
 
 } // namespace numsim::cas::detail
 

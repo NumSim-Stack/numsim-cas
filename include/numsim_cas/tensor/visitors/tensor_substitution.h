@@ -38,16 +38,18 @@ public:
   tensor_substitution &operator=(tensor_substitution const &) = delete;
 
   tensor_holder_t apply(tensor_holder_t const &expr) override {
-    if constexpr (std::is_same_v<TargetBase, tensor_expression>) {
-      if (expr.is_valid()) {
+    if (!expr.is_valid())
+      return tensor_rebuild_visitor::apply(expr);
+    return m_ctx->once(expr, [&]() -> tensor_holder_t {
+      if constexpr (std::is_same_v<TargetBase, tensor_expression>) {
         if (auto replaced =
                 m_ctx->replace(expr, [this](tensor_holder_t const &rest) {
                   return apply(rest);
                 }))
           return std::move(*replaced);
       }
-    }
-    return tensor_rebuild_visitor::apply(expr);
+      return rebuild(expr);
+    });
   }
 
   scalar_holder_t apply_scalar(scalar_holder_t const &expr) override {

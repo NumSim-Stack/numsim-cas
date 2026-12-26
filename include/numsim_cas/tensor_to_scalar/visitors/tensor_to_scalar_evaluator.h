@@ -26,12 +26,14 @@ public:
   using t2s_holder_t = expression_holder<tensor_to_scalar_expression>;
   using tensor_holder_t = expression_holder<tensor_expression>;
 
-  tensor_to_scalar_evaluator() = default;
+  tensor_to_scalar_evaluator() { share_memo(*m_memo); }
   /// Evaluates piecewise nodes under `policy`, which must outlive the
   /// evaluator (a temporary is rejected). Without one, an undefined (NaN)
   /// operand propagates.
   explicit tensor_to_scalar_evaluator(undefined_policy<ValueType> const &policy)
-      : m_kernel(policy), m_tensor_eval(policy), m_scalar_eval(policy) {}
+      : m_kernel(policy), m_tensor_eval(policy), m_scalar_eval(policy) {
+    share_memo(*m_memo);
+  }
   explicit tensor_to_scalar_evaluator(undefined_policy<ValueType> const &&) =
       delete;
   tensor_to_scalar_evaluator(tensor_to_scalar_evaluator const &) = delete;
@@ -53,7 +55,13 @@ public:
 
   ValueType apply(t2s_holder_t const &expr) {
     require_valid("tensor_to_scalar_evaluator::apply", expr);
+    auto const call = m_memo->enter();
+    if (auto const *known = m_memo->values.find(expr))
+      return m_result = *known;
     expr.template get<tensor_to_scalar_visitable_t>().accept(*this);
+    if (call.values.descended() && m_memo->values.shared(expr) &&
+        m_memo->values.revisited(expr))
+      m_memo->values.store(expr, m_result);
     return m_result;
   }
 
@@ -208,10 +216,24 @@ private:
     return op.evaluate(dim, rank);
   }
 
+  using memo_t = detail::evaluation_memo<ValueType>;
+  friend class tensor_evaluator<ValueType>;
+
+  // Its parts, and a tensor evaluator that makes one for a t2s operand,
+  // work in one set of tables.
+  void share_memo(memo_t &memo) noexcept {
+    if (&memo != &*m_memo)
+      m_memo.share(memo);
+    m_tensor_eval.share_memo(memo);
+    m_scalar_eval.share_memo(memo);
+  }
+
   piecewise_kernel<ValueType> m_kernel;
   tensor_evaluator<ValueType> m_tensor_eval;
   scalar_evaluator<ValueType> m_scalar_eval;
   ValueType m_result{};
+  // Finished values of the running call.
+  detail::memo_handle<memo_t> m_memo;
 };
 
 } // namespace numsim::cas

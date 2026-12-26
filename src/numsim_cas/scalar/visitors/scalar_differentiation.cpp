@@ -17,7 +17,7 @@ namespace numsim::cas {
 
 void scalar_differentiation::operator()(
     scalar_named_expression const &visitable) {
-  scalar_differentiation d(m_variable);
+  scalar_differentiation d(m_variable, *m_memo);
   expr_holder_t result{d.apply(visitable.expr())};
   if (result.is_valid()) {
     m_result = make_expression<scalar_named_expression>("d" + visitable.name(),
@@ -29,7 +29,7 @@ void scalar_differentiation::operator()(scalar_mul const &visitable) {
   auto expr_result = detail::product_rule<domain_traits<scalar_expression>>(
       visitable,
       [this](expr_holder_t const &factor) -> std::optional<expr_holder_t> {
-        scalar_differentiation d(m_variable);
+        scalar_differentiation d(m_variable, *m_memo);
         auto derivative{d.apply(factor)};
         if (is_same<scalar_zero>(derivative))
           return std::nullopt;
@@ -53,14 +53,14 @@ void scalar_differentiation::operator()(scalar_add const &visitable) {
   // Identity-init: see scalar_mul comment above.
   expr_holder_t expr_result = get_scalar_zero();
   for (auto &child : visitable.symbol_map() | std::views::values) {
-    scalar_differentiation d(m_variable);
+    scalar_differentiation d(m_variable, *m_memo);
     expr_result += d.apply(child);
   }
   m_result = std::move(expr_result);
 }
 
 void scalar_differentiation::operator()(scalar_negative const &visitable) {
-  scalar_differentiation d(m_variable);
+  scalar_differentiation d(m_variable, *m_memo);
   // d.apply() is always valid and -scalar_zero folds to scalar_zero, so
   // no zero special-case needed.
   m_result = -d.apply(visitable.expr());
@@ -71,8 +71,8 @@ void scalar_differentiation::operator()(scalar_pow const &visitable) {
   const auto &h{visitable.expr_rhs()};
   const auto &one{get_scalar_one()};
 
-  auto dg{diff(g, m_arg)};
-  auto dh{diff(h, m_arg)};
+  auto dg{detail::diff_operand(g, m_variable, *m_memo)};
+  auto dh{detail::diff_operand(h, m_variable, *m_memo)};
 
   bool dh_zero = !dh.is_valid() || is_same<scalar_zero>(dh);
   bool dg_zero = !dg.is_valid() || is_same<scalar_zero>(dg);
@@ -168,7 +168,7 @@ void scalar_differentiation::operator()(scalar_asinh const &visitable) {
 // x/hypot1(x) where u' = 1, so that nothing can merge with x.
 void scalar_differentiation::operator()(scalar_hypot1 const &visitable) {
   auto const &u{visitable.expr()};
-  scalar_differentiation inner_diff(m_variable);
+  scalar_differentiation inner_diff(m_variable, *m_memo);
   auto inner{inner_diff.apply(u)};
   m_result = is_same<scalar_one>(inner)
                  ? u / m_expr
@@ -220,14 +220,14 @@ void scalar_differentiation::operator()(scalar_log const &visitable) {
 // either side is fine in practice. The constitutive-modelling use
 // cases hit the boundary on a measure-zero set under time evolution.
 void scalar_differentiation::operator()(scalar_max const &v) {
-  scalar_differentiation inner_diff(m_variable);
+  scalar_differentiation inner_diff(m_variable, *m_memo);
   auto da = inner_diff.apply(v.expr_lhs());
   auto db = inner_diff.apply(v.expr_rhs());
   m_result = if_then_else(gt(v.expr_lhs(), v.expr_rhs()), std::move(da),
                           std::move(db));
 }
 void scalar_differentiation::operator()(scalar_min const &v) {
-  scalar_differentiation inner_diff(m_variable);
+  scalar_differentiation inner_diff(m_variable, *m_memo);
   auto da = inner_diff.apply(v.expr_lhs());
   auto db = inner_diff.apply(v.expr_rhs());
   m_result = if_then_else(lt(v.expr_lhs(), v.expr_rhs()), std::move(da),
@@ -249,7 +249,7 @@ void scalar_differentiation::operator()(scalar_min const &v) {
 // must be valid for every cond value, not just the one being seen
 // at this construction site.
 void scalar_differentiation::operator()(scalar_if_then_else const &v) {
-  scalar_differentiation inner_diff(m_variable);
+  scalar_differentiation inner_diff(m_variable, *m_memo);
   auto dt = inner_diff.apply(v.expr_then());
   auto de = inner_diff.apply(v.expr_else());
   m_result = if_then_else(v.expr_cond(), std::move(dt), std::move(de));
