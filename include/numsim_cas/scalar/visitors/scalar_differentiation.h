@@ -40,6 +40,12 @@ public:
       differentiation_variable<scalar_expression> const &variable)
       : m_variable(variable), m_arg(variable.holder()) {}
 
+  /// For an operand inside a running call, whose table it shares.
+  scalar_differentiation(
+      differentiation_variable<scalar_expression> const &variable,
+      detail::derivative_memo &memo)
+      : m_variable(variable), m_arg(variable.holder()), m_memo(memo) {}
+
   scalar_differentiation(scalar_differentiation const &) = delete;
   scalar_differentiation(scalar_differentiation &&) = delete;
   const scalar_differentiation &
@@ -352,7 +358,7 @@ private:
     assert(m_result.is_valid() &&
            "apply_inner_unary: caller must set m_result = F'(u) before "
            "invoking the chain rule");
-    scalar_differentiation inner_diff(m_variable);
+    scalar_differentiation inner_diff(m_variable, *m_memo);
     auto inner{inner_diff.apply(unary.expr())};
     m_result *= std::move(inner);
   }
@@ -363,15 +369,17 @@ private:
    * @return Derivative expression.
    */
   expr_holder_t apply_imp(expr_holder_t const &expr) {
-    m_result = expr_holder_t{};
-    if (expr.is_valid()) {
-      m_expr = expr;
-      expr.get<scalar_visitable_t>().accept(*this);
-    }
-    if (!m_result.is_valid()) {
-      return get_scalar_zero();
-    }
-    return m_result;
+    return m_memo->result<scalar_expression>(expr, [&]() -> expr_holder_t {
+      m_result = expr_holder_t{};
+      if (expr.is_valid()) {
+        m_expr = expr;
+        expr.get<scalar_visitable_t>().accept(*this);
+      }
+      if (!m_result.is_valid()) {
+        return get_scalar_zero();
+      }
+      return m_result;
+    });
   }
 
   ///< Differentiation variable, and its holder.
@@ -381,6 +389,8 @@ private:
   expr_holder_t m_expr;
   ///< Accumulated result for current visit.
   expr_holder_t m_result;
+  ///< Finished derivatives of the running call.
+  detail::memo_handle<detail::derivative_memo> m_memo;
 };
 
 } // namespace numsim::cas

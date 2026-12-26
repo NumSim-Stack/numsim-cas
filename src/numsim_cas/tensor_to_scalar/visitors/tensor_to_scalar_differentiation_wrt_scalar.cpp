@@ -39,6 +39,12 @@ wrap_scalar(expression_holder<scalar_expression> s) {
 
 expression_holder<tensor_to_scalar_expression>
 tensor_to_scalar_differentiation_wrt_scalar::apply(t2s_holder_t const &expr) {
+  return m_memo->result<tensor_to_scalar_expression>(
+      expr, [&] { return derive(expr); });
+}
+
+expression_holder<tensor_to_scalar_expression>
+tensor_to_scalar_differentiation_wrt_scalar::derive(t2s_holder_t const &expr) {
   m_result = t2s_holder_t{};
   if (expr.is_valid()) {
     m_expr = expr;
@@ -68,7 +74,7 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
 // This is the bridge to the scalar-scalar diff machinery.
 void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     tensor_to_scalar_scalar_wrapper const &visitable) {
-  auto ds_inner = diff(visitable.expr(), m_arg);
+  auto ds_inner = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
   if (ds_inner.is_valid() && !is_same<scalar_zero>(ds_inner)) {
     m_result = wrap_scalar(std::move(ds_inner));
   }
@@ -76,7 +82,7 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
 
 void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     tensor_to_scalar_negative const &visitable) {
-  auto df = diff(visitable.expr(), m_arg);
+  auto df = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
   if (df.is_valid() && !is_same<tensor_to_scalar_zero>(df)) {
     m_result = -df;
   }
@@ -86,7 +92,7 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     tensor_to_scalar_add const &visitable) {
   t2s_holder_t sum;
   for (auto &child : visitable.symbol_map() | std::views::values) {
-    auto d = diff(child, m_arg);
+    auto d = detail::diff_operand(child, m_variable, *m_memo);
     if (d.is_valid() && !is_same<tensor_to_scalar_zero>(d)) {
       if (sum.is_valid()) {
         sum += d;
@@ -104,7 +110,7 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
   auto sum = detail::product_rule<domain_traits<tensor_to_scalar_expression>>(
       visitable,
       [this](t2s_holder_t const &factor) -> std::optional<t2s_holder_t> {
-        auto d_aj = diff(factor, m_arg);
+        auto d_aj = detail::diff_operand(factor, m_variable, *m_memo);
         if (!d_aj.is_valid() || is_same<tensor_to_scalar_zero>(d_aj))
           return std::nullopt;
         return d_aj;
@@ -130,8 +136,8 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
   auto const &g = visitable.expr_lhs();
   auto const &h = visitable.expr_rhs();
 
-  auto dg = diff(g, m_arg);
-  auto dh = diff(h, m_arg);
+  auto dg = detail::diff_operand(g, m_variable, *m_memo);
+  auto dh = detail::diff_operand(h, m_variable, *m_memo);
 
   const bool dg_is_zero = !dg.is_valid() || is_same<tensor_to_scalar_zero>(dg);
   const bool dh_is_zero = !dh.is_valid() || is_same<tensor_to_scalar_zero>(dh);
@@ -169,7 +175,7 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
 // log(g): d(log(g))/ds = dg/ds / g
 void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     tensor_to_scalar_log const &visitable) {
-  auto dg = diff(visitable.expr(), m_arg);
+  auto dg = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
   if (!dg.is_valid() || is_same<tensor_to_scalar_zero>(dg)) {
     return;
   }
@@ -180,7 +186,7 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
 // exp(g): d(exp(g))/ds = exp(g) * dg/ds
 void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     tensor_to_scalar_exp const &visitable) {
-  auto dg = diff(visitable.expr(), m_arg);
+  auto dg = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
   if (!dg.is_valid() || is_same<tensor_to_scalar_zero>(dg)) {
     return;
   }
@@ -190,7 +196,7 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
 // sqrt(g): d(sqrt(g))/ds = dg/ds / (2*sqrt(g))
 void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     tensor_to_scalar_sqrt const &visitable) {
-  auto dg = diff(visitable.expr(), m_arg);
+  auto dg = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
   if (!dg.is_valid() || is_same<tensor_to_scalar_zero>(dg)) {
     return;
   }
@@ -202,7 +208,7 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
 template <typename Node>
 void tensor_to_scalar_differentiation_wrt_scalar::chain_rule(
     Node const &visitable) {
-  auto dg = diff(visitable.expr(), m_arg);
+  auto dg = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
   if (!dg.is_valid() || is_same<tensor_to_scalar_zero>(dg)) {
     return;
   }
@@ -247,7 +253,7 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
 // trace(A): d(trace(A))/ds = trace(dA/ds)
 void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     tensor_trace const &visitable) {
-  auto dA = diff(visitable.expr(), m_arg);
+  auto dA = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
   if (!dA.is_valid() || is_same<tensor_zero>(dA)) {
     return;
   }
@@ -257,7 +263,7 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
 // dot(A) = A:A. d/ds = 2 * (A : dA/ds).
 void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     tensor_dot const &visitable) {
-  auto dA = diff(visitable.expr(), m_arg);
+  auto dA = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
   if (!dA.is_valid() || is_same<tensor_zero>(dA)) {
     return;
   }
@@ -279,7 +285,7 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
 // norm(A) = sqrt(A:A). d/ds = (A : dA/ds) / norm(A).
 void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     tensor_norm const &visitable) {
-  auto dA = diff(visitable.expr(), m_arg);
+  auto dA = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
   if (!dA.is_valid() || is_same<tensor_zero>(dA)) {
     return;
   }
@@ -296,7 +302,7 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
 // det(A): d/ds = cof(A) : dA/ds (Jacobi's formula), defined at a singular A.
 void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     tensor_det const &visitable) {
-  auto dA = diff(visitable.expr(), m_arg);
+  auto dA = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
   if (!dA.is_valid() || is_same<tensor_zero>(dA)) {
     return;
   }
@@ -311,7 +317,7 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
 // eigenprojection (∂λ_i/∂B).
 void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     tensor_to_scalar_eigenvalue const &visitable) {
-  auto dB = diff(visitable.expr(), m_arg);
+  auto dB = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
   if (!dB.is_valid() || is_same<tensor_zero>(dB)) {
     return;
   }
@@ -334,7 +340,7 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
       ++mult;
       ++p;
     }
-    auto dlam = diff(eig.value(k), m_arg); // t2s
+    auto dlam = detail::diff_operand(eig.value(k), m_variable, *m_memo); // t2s
     if (!dlam.is_valid() || is_same<tensor_to_scalar_zero>(dlam))
       continue;
     std::vector<std::size_t> m_plus = M;
@@ -353,8 +359,8 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
 // d/ds = inner(dA, idxA, B, idxB) + inner(A, idxA, dB, idxB)
 void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     tensor_inner_product_to_scalar const &visitable) {
-  auto dA = diff(visitable.expr_lhs(), m_arg);
-  auto dB = diff(visitable.expr_rhs(), m_arg);
+  auto dA = detail::diff_operand(visitable.expr_lhs(), m_variable, *m_memo);
+  auto dB = detail::diff_operand(visitable.expr_rhs(), m_variable, *m_memo);
 
   sequence const &seq_lhs = visitable.indices_lhs();
   sequence const &seq_rhs = visitable.indices_rhs();
@@ -389,8 +395,8 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
 // boundary.
 void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     tensor_to_scalar_if_then_else const &v) {
-  auto da = diff(v.expr_then(), m_arg);
-  auto db = diff(v.expr_else(), m_arg);
+  auto da = detail::diff_operand(v.expr_then(), m_variable, *m_memo);
+  auto db = detail::diff_operand(v.expr_else(), m_variable, *m_memo);
   if (!da.is_valid() || !db.is_valid())
     return;
   m_result = if_then_else(v.expr_cond(), std::move(da), std::move(db));
@@ -403,6 +409,16 @@ tag_invoke(detail::diff_fn, std::type_identity<tensor_to_scalar_expression>,
            expression_holder<tensor_to_scalar_expression> const &expr,
            differentiation_variable<scalar_expression> const &arg) {
   tensor_to_scalar_differentiation_wrt_scalar d(arg);
+  return d.apply(expr);
+}
+
+expression_holder<tensor_to_scalar_expression>
+tag_invoke(detail::diff_fn, std::type_identity<tensor_to_scalar_expression>,
+           std::type_identity<scalar_expression>,
+           expression_holder<tensor_to_scalar_expression> const &expr,
+           differentiation_variable<scalar_expression> const &arg,
+           detail::derivative_memo &memo) {
+  tensor_to_scalar_differentiation_wrt_scalar d(arg, memo);
   return d.apply(expr);
 }
 

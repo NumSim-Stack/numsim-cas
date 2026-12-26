@@ -35,6 +35,21 @@ tag_invoke(detail::diff_fn, std::type_identity<tensor_to_scalar_expression>,
            expression_holder<tensor_to_scalar_expression> const &,
            differentiation_variable<scalar_expression> const &);
 
+// The same for an operand inside a running call.
+expression_holder<tensor_to_scalar_expression>
+tag_invoke(detail::diff_fn, std::type_identity<tensor_to_scalar_expression>,
+           std::type_identity<scalar_expression>,
+           expression_holder<tensor_to_scalar_expression> const &,
+           differentiation_variable<scalar_expression> const &,
+           detail::derivative_memo &);
+
+expression_holder<tensor_expression>
+tag_invoke(detail::diff_fn, std::type_identity<tensor_expression>,
+           std::type_identity<scalar_expression>,
+           expression_holder<tensor_expression> const &,
+           differentiation_variable<scalar_expression> const &,
+           detail::derivative_memo &);
+
 class tensor_to_scalar_differentiation_wrt_scalar final
     : public tensor_to_scalar_visitor_const_t {
 public:
@@ -46,7 +61,13 @@ public:
   // symbol check of diff().
   explicit tensor_to_scalar_differentiation_wrt_scalar(
       differentiation_variable<scalar_expression> const &variable)
-      : m_arg(variable.holder()) {}
+      : m_variable(variable), m_arg(variable.holder()) {}
+
+  /// For an operand inside a running call, whose table it shares.
+  tensor_to_scalar_differentiation_wrt_scalar(
+      differentiation_variable<scalar_expression> const &variable,
+      detail::derivative_memo &memo)
+      : m_variable(variable), m_arg(variable.holder()), m_memo(memo) {}
 
   tensor_to_scalar_differentiation_wrt_scalar(
       tensor_to_scalar_differentiation_wrt_scalar const &) = delete;
@@ -89,7 +110,13 @@ private:
   // dg * f'(g) for a hyperbolic node f(g).
   template <typename Node> void chain_rule(Node const &visitable);
 
+  differentiation_variable<scalar_expression> const &m_variable;
+  // apply() without the table.
+  t2s_holder_t derive(t2s_holder_t const &expr);
+
   scalar_holder_t const &m_arg;
+  // Finished derivatives of the running call.
+  detail::memo_handle<detail::derivative_memo> m_memo;
   t2s_holder_t m_result;
   t2s_holder_t m_expr;
 };

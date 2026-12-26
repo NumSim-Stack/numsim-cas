@@ -17,8 +17,14 @@ JOBS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
 echo "== smoke test (parser=$PARSER) : root=$ROOT =="
 
 # 1. Configure once to populate the FetchContent deps (tmech, pegtl).
-cmake -S "$ROOT" -B "$WORK/seed" \
-  -DNUMSIM_CAS_BUILD_TESTS=OFF -DNUMSIM_CAS_BUILD_PARSER="$PARSER" >/dev/null
+#    Retried with back-off: the clones can fail transiently.
+for attempt in 1 2 3; do
+  cmake -S "$ROOT" -B "$WORK/seed" \
+    -DNUMSIM_CAS_BUILD_TESTS=OFF -DNUMSIM_CAS_BUILD_PARSER="$PARSER" >/dev/null && break
+  echo "configure failed (attempt $attempt)" >&2
+  if [ "$attempt" -eq 3 ]; then exit 1; fi
+  sleep $(( attempt * 30 ))
+done
 
 # 2. Install the pinned tmech from the fetched source (tests/examples off
 #    so it doesn't drag in googletest at install time).

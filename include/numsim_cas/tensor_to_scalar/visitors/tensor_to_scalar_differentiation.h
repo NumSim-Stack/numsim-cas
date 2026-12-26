@@ -23,6 +23,21 @@ tag_invoke(detail::diff_fn, std::type_identity<tensor_to_scalar_expression>,
            expression_holder<tensor_to_scalar_expression> const &,
            differentiation_variable<tensor_expression> const &);
 
+// The same for an operand inside a running call.
+expression_holder<tensor_expression>
+tag_invoke(detail::diff_fn, std::type_identity<tensor_expression>,
+           std::type_identity<tensor_expression>,
+           expression_holder<tensor_expression> const &,
+           differentiation_variable<tensor_expression> const &,
+           detail::derivative_memo &);
+
+expression_holder<tensor_expression>
+tag_invoke(detail::diff_fn, std::type_identity<tensor_to_scalar_expression>,
+           std::type_identity<tensor_expression>,
+           expression_holder<tensor_to_scalar_expression> const &,
+           differentiation_variable<tensor_expression> const &,
+           detail::derivative_memo &);
+
 } // namespace numsim::cas
 
 namespace numsim::cas {
@@ -37,10 +52,16 @@ public:
   // symbol check of diff().
   explicit tensor_to_scalar_differentiation(
       differentiation_variable<tensor_expression> const &variable)
-      : m_arg(variable.holder()) {
-    m_dim = m_arg.get().dim();
-    m_rank_arg = m_arg.get().rank();
-    m_I = make_expression<identity_tensor>(m_dim, std::size_t{2});
+      : m_variable(variable), m_arg(variable.holder()) {
+    init();
+  }
+
+  /// For an operand inside a running call, whose table it shares.
+  tensor_to_scalar_differentiation(
+      differentiation_variable<tensor_expression> const &variable,
+      detail::derivative_memo &memo)
+      : m_variable(variable), m_arg(variable.holder()), m_memo(memo) {
+    init();
   }
 
   tensor_to_scalar_differentiation(tensor_to_scalar_differentiation const &) =
@@ -51,15 +72,17 @@ public:
   operator=(tensor_to_scalar_differentiation const &) = delete;
 
   [[nodiscard]] tensor_holder_t apply(t2s_holder_t const &expr) {
-    m_result = tensor_holder_t{};
-    if (expr.is_valid()) {
-      m_expr = expr;
-      expr.get<tensor_to_scalar_visitable_t>().accept(*this);
-    }
-    if (!m_result.is_valid()) {
-      return make_expression<tensor_zero>(m_dim, m_rank_arg);
-    }
-    return m_result;
+    return m_memo->result<tensor_expression>(expr, [&]() -> tensor_holder_t {
+      m_result = tensor_holder_t{};
+      if (expr.is_valid()) {
+        m_expr = expr;
+        expr.get<tensor_to_scalar_visitable_t>().accept(*this);
+      }
+      if (!m_result.is_valid()) {
+        return make_expression<tensor_zero>(m_dim, m_rank_arg);
+      }
+      return m_result;
+    });
   }
 
   // All operator() methods declared here, defined in .cpp
@@ -96,7 +119,16 @@ private:
   // dg * f'(g) for a hyperbolic node f(g).
   template <typename Node> void chain_rule(Node const &visitable);
 
+  void init() {
+    m_dim = m_arg.get().dim();
+    m_rank_arg = m_arg.get().rank();
+    m_I = make_expression<identity_tensor>(m_dim, std::size_t{2});
+  }
+
+  differentiation_variable<tensor_expression> const &m_variable;
   tensor_holder_t const &m_arg;
+  // Finished derivatives of the running call.
+  detail::memo_handle<detail::derivative_memo> m_memo;
   std::size_t m_dim{0};
   std::size_t m_rank_arg{0};
   tensor_holder_t m_result;
