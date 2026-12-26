@@ -4,6 +4,7 @@
 #include "error_messages.h"
 #include "grammar.h"
 
+#include <numsim_cas/core/expression_depth.h>
 #include <numsim_cas/parser/parse_error.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_domain_traits.h>
 
@@ -47,8 +48,12 @@ syntax_error translate_pegtl_error(pegtl::parse_error const &e,
 // stack (SIGSEGV at ~10-20k frames) instead of raising parse_error. A cheap
 // pre-scan bounds every recursion driver: bracket nesting and unary-minus
 // runs (whitespace does not reset a run: "- - -x" recurses per minus).
+// The bound is the one expression nodes obey, max_expression_depth().
 void check_nesting_depth(std::string_view source) {
-  constexpr std::size_t max_depth = 512;
+  std::size_t const max_depth = max_expression_depth();
+  const auto too_deep = [&](std::size_t i) {
+    return syntax_error(detail::depth_limit_message(max_depth), i, source);
+  };
   const auto is_space = [](char c) {
     // must cover PEGTL's full space set or a whitespace variant resets
     // the run and bypasses the guard (review on #355)
@@ -75,7 +80,7 @@ void check_nesting_depth(std::string_view source) {
       minus_run = 0;
       caret_run = 0;
       if (base > max_depth) {
-        throw syntax_error("expression nesting too deep", i, source);
+        throw too_deep(i);
       }
     } else if (c == ')' || c == ']' || c == '}') {
       if (!saved.empty()) {
@@ -88,7 +93,7 @@ void check_nesting_depth(std::string_view source) {
     } else if (c == '^') {
       ++caret_run;
       if (cost() > max_depth) {
-        throw syntax_error("expression nesting too deep", i, source);
+        throw too_deep(i);
       }
     } else if (c == '+' || c == '*' || c == '/' || c == ',') {
       minus_run = 0;
@@ -97,13 +102,34 @@ void check_nesting_depth(std::string_view source) {
       caret_run = 0; // a binary/unary minus ends any ^-chain
       ++minus_run;
       if (cost() > max_depth) {
-        throw syntax_error("expression nesting too deep", i, source);
+        throw too_deep(i);
       }
     } else if (!is_space(c)) {
       minus_run = 0; // operand characters end a unary-minus chain
     }
   }
 }
+
+// Reports a node past the depth limit, built by an action, as a syntax error
+// at the start of the rule whose action built it.
+template <typename Rule> struct depth_reporting : pegtl::normal<Rule> {
+  template <template <typename...> class Action, typename Iterator,
+            typename ParseInput>
+  static auto apply(Iterator const &begin, ParseInput const &in,
+                    actions::parser_state &state)
+      -> decltype(pegtl::normal<Rule>::template apply<Action>(begin, in,
+                                                              state)) {
+    try {
+      return pegtl::normal<Rule>::template apply<Action>(begin, in, state);
+    } catch (depth_limit_error const &e) {
+      typename ParseInput::action_t const action_input(begin, in);
+      throw syntax_error(e.what(), action_input.position().byte, state.source);
+    }
+  }
+};
+
+template <typename Rule>
+using control = pegtl::must_if<error_messages, depth_reporting>::control<Rule>;
 
 } // namespace
 
@@ -123,8 +149,7 @@ parsed_expression parse(std::string_view source, symbol_table &syms) {
   actions::parser_state state(syms, source);
 
   try {
-    pegtl::parse<grammar::grammar, actions::action, error_control>(input,
-                                                                   state);
+    pegtl::parse<grammar::grammar, actions::action, control>(input, state);
   } catch (parse_error const &) {
     // One of our actions threw — already has the right type +
     // position + snippet. Propagate.

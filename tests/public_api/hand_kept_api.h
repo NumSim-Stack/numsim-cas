@@ -95,6 +95,8 @@ template <typename Variant, typename F> void for_each_tag(F &&f) {
   CALL(function, solve, tensor, (s.R - s.A, s.R)) \
   USE(type, solve_result, any, solve(s.y * s.y + s.x, s.y).no_solution()) \
   CALL(function, deep_copy, scalar, (s.x * s.y)) \
+  CALL(function, max_expression_depth, any, ()) \
+  CALL(function, set_max_expression_depth, any, (max_expression_depth())) \
   CALL(function, to_string, scalar, (s.x)) \
   CALL(function, to_string, tensor, (s.A)) \
   CALL(function, to_string, tensor_to_scalar, (trace(s.A))) \

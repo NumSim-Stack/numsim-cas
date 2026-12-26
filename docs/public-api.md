@@ -202,6 +202,8 @@ Entry points the lists above do not reach; the `PublicApi` tests use each of the
 | `function` | `solve` | `tensor` |
 | `type` | `solve_result` | `any` |
 | `function` | `deep_copy` | `scalar` |
+| `function` | `max_expression_depth` | `any` |
+| `function` | `set_max_expression_depth` | `any` |
 | `function` | `to_string` | `scalar` |
 | `function` | `to_string` | `tensor` |
 | `function` | `to_string` | `tensor_to_scalar` |
@@ -253,6 +255,7 @@ Entry points the lists above do not reach; the `PublicApi` tests use each of the
 | `invalid_expression_error` | `cas_error` |
 | `invalid_assumption_error` | `cas_error` |
 | `internal_error` | `cas_error` |
+| `depth_limit_error` | `cas_error` |
 | `parse_error` | `cas_error` |
 | `lexical_error` | `parse_error` |
 | `syntax_error` | `parse_error` |
