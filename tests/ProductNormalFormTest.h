@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <random>
 #include <string>
 #include <vector>
@@ -224,7 +225,7 @@ TEST(ProductNormalForm, ExponentsAddWhereTheRealDomainIsKept) {
 }
 
 // A non-integer exponent pair that cancels keeps the domain as
-// pow(x,1/2)*pow(x,-1/2), and a symbolic exponent rides along.
+// pow(x,1/2)*pow(x,-1/2). A symbolic pair stays apart: x may be zero.
 TEST(ProductNormalForm, CancelledRootsKeepTheirDomain) {
   auto [x, y] = make_scalar_variable("x", "y");
   auto const half = exact(1, 2);
@@ -236,8 +237,8 @@ TEST(ProductNormalForm, CancelledRootsKeepTheirDomain) {
   EXPECT_EQ(product_forms<product_holder>(
                 {pow(x, half), pow(x, y), pow(x, half), pow(x, -y)}),
             1u);
-  EXPECT_EQ(pow(x, half) * pow(x, y) * pow(x, half) * pow(x, -y),
-            pow(pow(x, half), 2));
+  EXPECT_EQ(to_string(pow(x, half) * pow(x, y) * pow(x, half) * pow(x, -y)),
+            "pow(x,y)*pow(x,-y)*pow(sqrt(x),2)");
   scalar_evaluator<double> ev;
   ev.set(x, 2.5);
   EXPECT_NEAR(ev.apply(kept), 1.0, 1e-14);
@@ -273,17 +274,25 @@ bool close(double a, double b, double tolerance) {
 }
 
 // Every order and bracketing of random factors of one or two bases gives one
-// structure and the value of the factors: NaN stays NaN. With allow_widening
-// a NaN product may take a value (0*inf folded, as for x/x), but a defined
-// product never becomes NaN. Where orders give several structures, their
-// values agree wherever both are defined: the forms differ only by rounding.
+// structure and the value of the factors: NaN stays NaN. Where allow_widening
+// admits a point, a NaN product may take a value (0*inf folded, as for x/x),
+// but a defined product never becomes NaN. Where orders give several
+// structures, their values agree wherever both are defined: the forms differ
+// only by rounding.
 struct exponent_sweep {
   std::mt19937 rng{572};
   std::vector<scalar_number> pool{
       1,      2,      -1,      3,   {1, 2}, {1, 3}, {2, 3}, {-1, 2},
       {1, 6}, {3, 2}, {-1, 3}, 2.0, 0.5,    -0.5,   1.5,    0.25};
   std::vector<product_holder> symbolic;
-  bool allow_widening = false;
+  // Points k where a NaN product may take a value, and where it may be
+  // infinite (also undefined: pow(0,-1) evaluates to inf).
+  std::function<bool(std::size_t)> allow_widening = [](std::size_t) {
+    return false;
+  };
+  std::function<bool(std::size_t)> allow_infinite = [](std::size_t) {
+    return false;
+  };
   int sets = 0, dependent = 0, with_double = 0;
   std::vector<std::string> wrong, unrounded;
 
@@ -337,8 +346,10 @@ struct exponent_sweep {
         }
         for (std::size_t k = 0; k < value.size(); ++k) {
           double const a = value[k], b = reference[k];
-          bool const same = std::isnan(b) ? allow_widening || std::isnan(a)
-                                          : close(a, b, 1e-9);
+          bool const same = std::isnan(b)
+                                ? allow_widening(k) || std::isnan(a) ||
+                                      (allow_infinite(k) && std::isinf(a))
+                                : close(a, b, 1e-9);
           if (!same)
             wrong.push_back(to_string(v) + " = " + std::to_string(a) +
                             ", expected " + std::to_string(b));
@@ -444,7 +455,10 @@ TEST(ProductNormalForm, SymbolicExponentOrderSweep) {
   scalar_values const scalar_values{x, y, p, points};
   exponent_sweep sweep;
   sweep.symbolic = {y, -y, y + half, y - half};
-  sweep.allow_widening = true;
+  // Exponents of one sign still merge over a negative base; a zero base
+  // gains no finite value (pow(0,-1) evaluates to inf).
+  sweep.allow_widening = [&points](std::size_t k) { return points[k][0] < 0; };
+  sweep.allow_infinite = [&points](std::size_t k) { return points[k][0] == 0; };
   sweep.run<product_holder>({x}, scalar_values, 60);
   sweep.run<product_holder>({x, p}, scalar_values, 60);
 
@@ -456,8 +470,8 @@ TEST(ProductNormalForm, SymbolicExponentOrderSweep) {
   // Ratchets: an integer exponent joins base^S when no non-integer number is
   // present yet, so the split between S and the numbers depends on the order;
   // and the sum y-1/2+y-y is not always folded to y-1/2.
-  EXPECT_LE(sweep.dependent, 11) << "of " << sweep.sets << " sets";
-  EXPECT_LE(sweep.with_double, 36) << "of " << sweep.sets << " sets";
+  EXPECT_LE(sweep.dependent, 2) << "of " << sweep.sets << " sets";
+  EXPECT_LE(sweep.with_double, 26) << "of " << sweep.sets << " sets";
 }
 
 // A symbolic exponent keeps its number part: the products below are defined

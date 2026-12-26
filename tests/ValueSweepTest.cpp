@@ -127,7 +127,7 @@ void allow_widening(budget_table &t, std::string const &domain,
   allow("#607", w.inverse_pair_or_sign(), n.inverse_pair_or_sign);
   // Seen on further seeds only.
   allow("#563", w.overflowing_power(), 0);
-  allow("#628", w.merged_powers(), 0);
+  allow("#813, powers of a negative base", w.merged_powers(), 0);
 }
 
 bool any(failure const &) { return true; }
@@ -146,13 +146,6 @@ bool has_double_leaf(failure const &f) {
 bool parser_reads_no_tensor_product(failure const &f) {
   return has(f.detail, "not defined for this combination") ||
          has(f.detail, "no overload of 'pow'");
-}
-
-// A print of zero, or one with no tensor in it, is not read in its domain.
-bool zero_is_not_read_back(failure const &f) {
-  return has(f.detail, "did not resolve to tensor_to_scalar") ||
-         (f.detail.starts_with("0{") &&
-          has(f.detail, "unexpected trailing input"));
 }
 
 // The two prints a failure compares: the built expression and what was read
@@ -174,6 +167,15 @@ struct two_forms {
   }
 };
 
+// A tensor-to-scalar print with no tensor in it reads back as a wrapped
+// scalar, while the built form keeps a zero of its own domain as a base, a
+// divisor or a log argument.
+bool zero_is_not_read_back(failure const &f) {
+  static const std::regex tensor{"[A-Z]"};
+  auto const forms = two_forms::of(f);
+  return forms && !std::regex_search(forms->first, tensor);
+}
+
 // Whether the two prints differ in what `of_print` reads off them.
 template <class Read> bool differ_in(failure const &f, Read of_print) {
   auto const forms = two_forms::of(f);
@@ -191,8 +193,10 @@ bool reordered_only(failure const &f) {
   return forms->first == forms->second;
 }
 
+// A nested power in the print, which the read-back lost.
 bool nested_power(failure const &f) {
-  return has(f.detail, "pow(pow(") && !reordered_only(f);
+  auto const forms = two_forms::of(f);
+  return forms && has(forms->first, "pow(pow(") && !reordered_only(f);
 }
 
 std::vector<std::string> matches(std::string const &text,
@@ -456,7 +460,7 @@ bool kept_zero(failure const &f) {
   // A zero leaf in the recipe, or one that folded out of it and is printed.
   static const std::regex leaf{R"([(, ]0(\.0)?[,)])"};
   static const std::regex printed{
-      R"((^|[^\d.])0(\.0)?[*/]|/0(\.0)?([^\d.]|$)|(^|[^\d.])0\{|pow\(0,)"};
+      R"((^|[^\d.])0(\.0)?[*/]|/0(\.0)?([^\d.]|$)|zero_tensor\(|pow\(0,)"};
   static const std::regex not_real{
       R"(pow\(-\d[\d./]*,(([\d./]+\*)?(pow|sqrt)\(|-?\d*[./]\d+)|sqrt\(-\d)"};
   return !only_number_kind(f) && std::regex_search(f.detail, not_real) &&
@@ -492,12 +496,12 @@ std::array<form_budgets, 3> form_table() {
                          .negated_sum = 0,
                          .kept_zero = 12,
                          .sign_factors = 0},
-            .print = {.nested_power = 46,
+            .print = {.nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
                       .kept_zero = 6,
                       .rest = 1},
-            .equal = {.nested_power = 46,
+            .equal = {.nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
                       .kept_zero = 6,
@@ -509,17 +513,17 @@ std::array<form_budgets, 3> form_table() {
                          .negated_sum = 0,
                          .kept_zero = 1,
                          .zero_coefficient = 0},
-            .print = {.zero = 162,
-                      .nested_power = 2,
+            .print = {.zero = 6,
+                      .nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 2,
-                      .rest = 16},
-            .equal = {.zero = 162,
-                      .nested_power = 2,
+                      .rest = 17},
+            .equal = {.zero = 21,
+                      .nested_power = 0,
                       .zero_base = 4,
                       .negated_sum = 2,
                       .same_print = 5,
-                      .rest = 27}},
+                      .rest = 28}},
            {.domain = sorts::tensor,
             .grouping = {.scaled_power = 0,
                          .rounding = 0,
@@ -529,11 +533,11 @@ std::array<form_budgets, 3> form_table() {
                          .sum_and_copy = 0,
                          .one_base = 0},
             .print = {.no_tensor_parse = 1552,
-                      .zero = 403,
+                      .zero = 0,
                       .nested_power = 1,
                       .zero_base = 0},
             .equal = {.no_tensor_parse = 1552,
-                      .zero = 403,
+                      .zero = 0,
                       .nested_power = 1,
                       .zero_base = 0,
                       .same_print = 0}}}};

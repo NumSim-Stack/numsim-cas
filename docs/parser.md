@@ -216,6 +216,11 @@ integer literals as their `dim` / `rank` arguments. A non-integer
 literal, non-constant expression, or non-positive value raises
 `type_mismatch_error` from the dispatch.
 
+The printer writes the zero tensor as `zero_tensor(dim,rank)`, so it reads
+back as the same node. `parse_t2s` reads a scalar text as a tensor-to-scalar
+expression through the scalar wrapper: a tensor-to-scalar expression that
+folds to a number (`det(A)*0` prints `0`) reads back.
+
 **Round-trip caveat (deferred to β-2d).** Five of the scalar functions —
 `log10`, `macauley_plus`, `macauley_minus`, `heaviside`,
 `smoothed_macauley` — have no dedicated AST node. The factory lowers them to compound
@@ -276,7 +281,7 @@ which itself inherits from `cas_error`. Each carries `position()`,
 | Subclass | When fired | Extra fields |
 |----------|-----------|--------------|
 | `lexical_error` | malformed literal: `[0, …]` (1-based index), bracket-list overflow, decimal literal out of range | — |
-| `syntax_error` | unexpected token, missing `)` / `}` / `]`, premature EOF, zero rank/dim in tensor decl, duplicate `rank=` / `dim=` keyword, PEGTL `must<>` failure | — |
+| `syntax_error` | unexpected token, missing `)` / `}` / `]`, premature EOF, zero rank/dim in tensor decl, duplicate `rank=` / `dim=` keyword, PEGTL `must<>` failure, nesting deeper than `max_expression_depth()` node levels, where one written level can cost more than one (see [the depth limit](core.md#expression-depth-limit-coreexpression_depthh)) | — |
 | `unknown_function_error` | identifier in call position not in the registry | `name()` |
 | `arity_error` | function called with wrong number of arguments | `function()`, `expected_arity()` (smallest), `expected_arities()` (all registered), `actual_arity()` |
 | `type_mismatch_error` | wrong domain for an operator or function argument (e.g. `sin(A{…})`) | — |

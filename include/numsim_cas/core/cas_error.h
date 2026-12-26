@@ -33,6 +33,12 @@ class internal_error : public cas_error {
   using cas_error::cas_error;
 };
 
+// Thrown when building a node would nest it deeper than
+// max_expression_depth() (see expression_depth.h).
+class depth_limit_error : public cas_error {
+  using cas_error::cas_error;
+};
+
 } // namespace numsim::cas
 
 // Every error class with its base, for bindings; the API test checks that the
@@ -43,6 +49,7 @@ class internal_error : public cas_error {
   X(not_implemented_error, cas_error)                                          \
   X(invalid_expression_error, cas_error)                                       \
   X(invalid_assumption_error, cas_error)                                       \
-  X(internal_error, cas_error)
+  X(internal_error, cas_error)                                                 \
+  X(depth_limit_error, cas_error)
 
 #endif // CAS_ERROR_H

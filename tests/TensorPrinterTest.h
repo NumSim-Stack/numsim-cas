@@ -43,7 +43,7 @@ TEST(TensorPrinterAudit, Tensor) {
 TEST(TensorPrinterAudit, TensorZero) {
   auto Z = make_expression<tensor_zero>(3, 2);
   auto s = print(Z);
-  EXPECT_NE(s.find("0"), std::string::npos) << "got: " << s;
+  EXPECT_EQ(s, "zero_tensor(3,2)");
 }
 
 TEST(TensorPrinterAudit, IdentityTensor) {
