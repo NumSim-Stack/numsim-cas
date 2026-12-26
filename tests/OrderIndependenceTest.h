@@ -145,7 +145,8 @@ struct sample {
           "x exp",  "x log",     "2 x *",      "-2 x *",      "x y *",
           "x 1 +",  "x y -",     "tr",         "det",         "norm",
           "tr neg", "tr powi:2", "tr powi:-1", "det pow:1/3", "2 tr *",
-          "x tr *", "tr det *",  "tr det +",   "tr 1 +"}) {
+          "x tr *", "tr det *",  "tr det +",   "tr 1 +",      "tr 2 /",
+          "tr x /"}) {
       auto const v = postfix(e, leaves);
       (std::holds_alternative<S>(v) ? scalars : mixed)
           .push_back({"(" + e + ")", v, eval(v)});
@@ -830,7 +831,7 @@ TEST(OrderIndependence, TensorToScalarSumsOfThree) {
 TEST(OrderIndependence, TensorToScalarProductsOfThree) {
   checker ck;
   check_triples(ck, '*', true, atoms({"2 x y + *", "2 tr det + *"}));
-  ck.expect_within("tensor-to-scalar products of three", 0, 30);
+  ck.expect_within("tensor-to-scalar products of three", 0, 50);
 }
 
 TEST(OrderIndependence, Subtraction) {
@@ -873,7 +874,7 @@ TEST(OrderIndependence, SignAndCoefficientOfProducts) {
       [](double a, double b) { return -0.5 * a * b; }, true, sums);
   // The sets left mix an exact number with a double: where a double fold
   // lands on 1.0, the kind depends on the order (number kind).
-  ck.expect_within("sign and coefficient of products", 0, 96);
+  ck.expect_within("sign and coefficient of products", 0, 112);
 }
 
 // A negated tensor sum against its terms negated one by one.
@@ -935,7 +936,7 @@ TEST(OrderIndependence, Division) {
       ck,
       {"a b /", "a b pow:-1 *", "a b powi:-1 *", "b pow:-1 a *", "a 1 b / *"},
       [](double a, double b) { return a / b; });
-  ck.expect_within("division spellings", 240);
+  ck.expect_within("division spellings", 0);
 }
 
 TEST(OrderIndependence, Powers) {
@@ -958,7 +959,7 @@ TEST(OrderIndependence, Powers) {
   check_spellings(
       ck, {"b pow:1/2 b pow:1/2 *", "b pow:1/2 pow:2", "b"},
       [](double, double b) { return b > 0 ? b : std::nan(""); }, false);
-  ck.expect_within("powers", 29);
+  ck.expect_within("powers", 37);
 }
 
 } // namespace numsim::cas

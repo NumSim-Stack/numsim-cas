@@ -2,11 +2,13 @@
 #define PRINT_MUL_FRACTIONS_H
 
 #include <algorithm>
+#include <iterator>
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/scalar_number.h>
 #include <numsim_cas/printer_base.h>
 #include <optional>
+#include <ranges>
 #include <utility>
 #include <vector>
 
@@ -105,6 +107,29 @@ auto partition_mul_fractions(Factors const &factors)
       numerator.push_back(std::move(split[i].child));
   }
   return {std::move(numerator), std::move(denominator)};
+}
+
+// A wrapped scalar factor of a product, split as its own domain prints a
+// product: the coefficient and numerator factors, then the reciprocal
+// factors. order sorts the factors of a product for print.
+template <typename Traits, typename Order>
+requires requires { typename Traits::inner_traits; }
+auto wrapped_fractions(typename Traits::expr_holder_t const &wrapped,
+                       Order order) {
+  using inner = typename Traits::inner_traits;
+  using holder_t = typename inner::expr_holder_t;
+  auto const &scalar =
+      wrapped.template get<typename Traits::constant_type>().expr();
+  std::vector<holder_t> numerator, factors{scalar};
+  if (is_same<typename inner::mul_type>(scalar)) {
+    auto const &product = scalar.template get<typename inner::mul_type>();
+    if (product.coeff().is_valid())
+      numerator.push_back(product.coeff());
+    factors = order(product.symbol_map() | std::views::values);
+  }
+  auto [rest, reciprocals] = partition_mul_fractions<inner>(factors);
+  std::ranges::move(rest, std::back_inserter(numerator));
+  return std::pair{std::move(numerator), std::move(reciprocals)};
 }
 
 // Prints the denominator of a product: b, sqrt(b), pow(b,k) or

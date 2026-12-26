@@ -9,3 +9,4 @@
 #include "TensorToScalarProductSignTest.h"
 #include "TensorToScalarSubstitutionTest.h"
 #include "TensorToScalarSumFormTest.h"
+#include "TensorToScalarWrappedPowerTest.h"
