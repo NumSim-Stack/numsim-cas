@@ -171,6 +171,21 @@ template <typename Traits> struct merge_negative_power {
   }
 };
 
+// x^a * x^b -> x^(a+b) with a symbolic exponent that may be negative: the sum
+// may be >= 0 where an exponent is not, so x = 0 would gain a value
+// (x^y * x^-y -> 1). A numeric exponent < 0 keeps the pole in the merged form.
+template <typename Traits> struct merge_signed_power {
+  using facts = needs<fact_nonzero>;
+  using holder = typename Traits::expr_holder_t;
+
+  static std::optional<rule_guard<holder>>
+  match(holder const &base, bool signed_exponent, bool pole_kept) {
+    if (signed_exponent && !pole_kept)
+      return rule_guard<holder>{{{base}}};
+    return std::nullopt;
+  }
+};
+
 // x^a * x^b -> 1 with a+b = 0 and an exponent < 0 drops x, so x must be
 // defined: exp(log(x))/exp(log(x)) has no value at x <= 0.
 template <typename Traits> struct cancel_negative_power {
