@@ -1,6 +1,7 @@
 #include <numsim_cas/core/scalar_number.h>
 
 #include "big_rational.h"
+#include <numsim_cas/core/number_text.h>
 
 #include <algorithm>
 #include <array>
@@ -528,34 +529,52 @@ scalar_number operator-(scalar_number const &a) {
 
 // ─── I/O ─────────────────────────────────────────────────────────
 
-std::ostream &write_number(std::ostream &os, scalar_number const &value,
-                           number_format format) {
+namespace {
+// Shortest spelling that reads back to the same double.
+void append_double(std::string &out, double val, bool mark_whole) {
+  std::array<char, 32> buf{};
+  auto const [end, ec] =
+      std::to_chars(buf.data(), buf.data() + buf.size(), val);
+  std::string_view const digits(buf.data(), end);
+  out += digits;
+  if (mark_whole && std::isfinite(val) &&
+      digits.find_first_of(".e") == std::string_view::npos)
+    out += ".0";
+}
+} // namespace
+
+std::string number_string(scalar_number const &value, number_format format) {
+  std::string out;
   std::visit(
       [&](auto const &val) {
         using T = std::decay_t<decltype(val)>;
         if constexpr (is_rat_v<T>) {
-          os << val.num << "/" << val.den;
+          out = detail::integer_string(val.num) + "/" +
+                detail::integer_string(val.den);
         } else if constexpr (is_big_v<T>) {
-          os << boost::multiprecision::numerator(to_big(val)).str();
+          out = boost::multiprecision::numerator(to_big(val)).str();
           if (!val.is_integer())
-            os << "/" << boost::multiprecision::denominator(to_big(val)).str();
+            out += "/" + boost::multiprecision::denominator(to_big(val)).str();
         } else if constexpr (is_dbl_v<T>) {
-          std::array<char, 32> buf{};
-          auto [end, ec] =
-              std::to_chars(buf.data(), buf.data() + buf.size() - 2, val);
-          std::string_view const digits(buf.data(), end);
-          if (format.mark_whole_double && std::isfinite(val) &&
-              digits.find_first_of(".e") == std::string_view::npos) {
-            *end++ = '.';
-            *end++ = '0';
-          }
-          os << std::string_view(buf.data(), end);
+          append_double(out, val, format.mark_whole_double);
+        } else if constexpr (is_cplx_v<T>) {
+          out += '(';
+          append_double(out, val.real(), false);
+          out += ',';
+          append_double(out, val.imag(), false);
+          out += ')';
         } else {
-          os << val;
+          out = detail::integer_string(val);
         }
       },
       value.raw());
-  return os;
+  return out;
+}
+
+// One insertion of finished text: a field width pads the whole number.
+std::ostream &write_number(std::ostream &os, scalar_number const &value,
+                           number_format format) {
+  return os << number_string(value, format);
 }
 
 // The form that parse reads back to the same number.

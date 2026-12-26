@@ -9,6 +9,7 @@
 #include <memory>
 #include <numeric>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <variant>
@@ -177,9 +178,15 @@ struct number_format {
   bool mark_whole_double{true};
 };
 
-/// Writes a number in the given format. A double is written in the shortest
-/// spelling that reads back to the same value, in one insertion and
-/// independent of the stream's precision and locale.
+/// The text of a number in the given format. No stream is involved, so no
+/// locale or format flag can change the digits. A double, and each part of a
+/// complex number, takes the shortest spelling that reads back to the same
+/// value.
+[[nodiscard]] std::string number_string(scalar_number const &value,
+                                        number_format format = {});
+
+/// Writes number_string in one insertion, so only the stream's field width
+/// applies, to the number as a whole.
 std::ostream &write_number(std::ostream &os, scalar_number const &value,
                            number_format format);
 

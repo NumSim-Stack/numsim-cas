@@ -1,4 +1,5 @@
 // Parser and printers.
+#include "LocaleFreeNumberTest.h"
 #include "ParserTest.h"
 #include "ScalarLatexPrinterTest.h"
 #include "ScalarPrinterTest.h"
