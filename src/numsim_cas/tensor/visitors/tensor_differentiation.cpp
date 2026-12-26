@@ -352,9 +352,15 @@ void tensor_differentiation::operator()(
   auto dB = diff(visitable.expr(), m_arg);
   if (!dB.is_valid() || is_same<tensor_zero>(dB))
     return;
-  auto tangent = isotropic_tangent(visitable.expr(), visitable.kind());
-  m_result = inner_product(std::move(tangent), sequence{3, 4}, std::move(dB),
-                           sequence{1, 2});
+  m_result = isotropic_derivative(visitable.expr(), visitable.kind(), dB);
+}
+
+void tensor_differentiation::operator()(
+    tensor_spectral_guard const &visitable) {
+  auto dT = diff(visitable.expr_lhs(), m_arg);
+  if (!dT.is_valid() || is_same<tensor_zero>(dT))
+    return;
+  m_result = spectral_guard(dT, visitable.expr_rhs(), visitable.kind());
 }
 
 void tensor_differentiation::operator()(tensor_inv const &visitable) {

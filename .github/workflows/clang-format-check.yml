@@ -20,6 +20,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check changelog fragments
+        run: python3 tools/assemble_changelog.py --check
+
       # Pinned to the exact version .pre-commit-config.yaml uses: Ubuntu's
       # clang-format-18 is 18.1.3, and the two patch levels format some
       # constructs differently, so a hook-clean commit could still fail here.

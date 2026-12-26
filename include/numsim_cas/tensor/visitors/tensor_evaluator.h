@@ -389,6 +389,21 @@ public:
                   m_kernel.outside_domain(name(v.kind())));
   }
 
+  // The guarded derivative is evaluated only where the policy leaves it a
+  // value; elsewhere every entry is the policy's.
+  void operator()(tensor_spectral_guard const &v) override {
+    auto arg = apply(v.expr_rhs());
+    tensor_data_spectral_guard_wrapper<ValueType> guard(*arg, v.kind(),
+                                                        m_kernel);
+    if (auto const value = guard.evaluate(arg->dim(), arg->rank())) {
+      m_result = make_tensor_data<ValueType>(v.dim(), v.rank());
+      std::fill_n(m_result->raw_data(), compute_size(v.dim(), v.rank()),
+                  *value);
+      return;
+    }
+    m_result = apply(v.expr_lhs());
+  }
+
   // ─── Cross-domain ────────────────────────────────────────────
 
   // f * A where f is tensor_to_scalar (scalar-valued), A is tensor

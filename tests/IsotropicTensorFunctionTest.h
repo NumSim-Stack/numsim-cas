@@ -8,6 +8,7 @@
 
 #include <numsim_cas/core/diff.h>
 #include <numsim_cas/eigen_decomposition.h>
+#include <numsim_cas/numsim_cas.h>
 #include <numsim_cas/tensor/tensor_definitions.h>
 #include <numsim_cas/tensor/tensor_diff.h>
 #include <numsim_cas/tensor/tensor_functions.h>
@@ -506,6 +507,54 @@ TEST(IsotropicFn, Printing) {
   EXPECT_EQ(to_string(log(A)), "log(A)");
   EXPECT_EQ(to_string(exp(A)), "exp(A)");
   EXPECT_EQ(to_string(sqrt(A)), "sqrt(A)");
+}
+
+// ─── Spectral guard ────────────────────────────────────────────────────
+TEST(IsotropicFn, TangentOfLogAndSqrtIsGuardedAndPrintsAsItsValue) {
+  auto A = make_expression<tensor>("A", 3, 2);
+  for (auto const kind : {isotropic_kind::log, isotropic_kind::sqrt}) {
+    auto const f = kind == isotropic_kind::log ? log(A) : sqrt(A);
+    std::vector<expression_holder<tensor_expression>> derivatives{
+        isotropic_tangent(A, kind), diff(f, A)};
+    for (auto &d : derivatives) {
+      ASSERT_TRUE(is_same<tensor_spectral_guard>(d)) << to_string(d);
+      auto const &guard = d.get<tensor_spectral_guard>();
+      EXPECT_EQ(guard.kind(), kind);
+      EXPECT_TRUE(guard.expr_rhs() == A);
+      auto value = guard.expr_lhs();
+      EXPECT_EQ(to_string(d), to_string(value));
+      EXPECT_EQ(to_latex(d), to_latex(value));
+    }
+    // The second derivative is guarded as well.
+    EXPECT_TRUE(is_same<tensor_spectral_guard>(diff(diff(f, A), A)));
+  }
+  // exp has a derivative everywhere: no guard.
+  EXPECT_FALSE(is_same<tensor_spectral_guard>(diff(exp(A), A)));
+}
+
+TEST(IsotropicFn, SpectralGuardFactoryDropsNeedlessGuards) {
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto const T = isotropic_tangent(A, isotropic_kind::log);
+  auto const zero = make_expression<tensor_zero>(3, 4);
+  EXPECT_TRUE(spectral_guard(T, A, isotropic_kind::log) == T);
+  EXPECT_TRUE(
+      is_same<tensor_zero>(spectral_guard(zero, A, isotropic_kind::log)));
+  EXPECT_TRUE(spectral_guard(B, A, isotropic_kind::exp) == B);
+  // Another argument or function keeps the outer guard.
+  EXPECT_FALSE(spectral_guard(T, B, isotropic_kind::log) == T);
+  EXPECT_FALSE(spectral_guard(T, A, isotropic_kind::sqrt) == T);
+}
+
+TEST(IsotropicFn, SpectralGuardSurvivesSubstitution) {
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto const d = diff(log(A), A);
+  auto s = substitute(d, A, B);
+  ASSERT_TRUE(is_same<tensor_spectral_guard>(s)) << to_string(s);
+  EXPECT_TRUE(s.get<tensor_spectral_guard>().expr_rhs() == B);
+  EXPECT_TRUE(contains_expression(d, A));
+  EXPECT_FALSE(contains_expression(s, A));
 }
 
 } // namespace numsim::cas

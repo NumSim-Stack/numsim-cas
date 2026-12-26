@@ -563,6 +563,11 @@ public:
     m_out << ")";
   }
 
+  // A spectral guard prints as the derivative it guards.
+  void operator()(tensor_spectral_guard const &visitable) override {
+    apply(visitable.expr_lhs(), m_parent_precedence);
+  }
+
   /**
    * @brief Prints a zero tensor.
    *
