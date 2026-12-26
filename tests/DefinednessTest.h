@@ -764,9 +764,9 @@ TEST(Definedness, AnnihilatingFoldsNeedADefinedOperand) {
     EXPECT_TRUE(std::isnan(value->raw_data()[i])) << "entry " << i;
 }
 
-// skew(inv(X)) folds to 0 for a symmetric X, invertible or not; a
-// non-symmetric X keeps the form. The other annihilating folds still need a
-// defined operand.
+// skew(inv(X)) folds to 0 for a symmetric, defined X, invertible or not; a
+// non-symmetric or undefined X keeps the form. The other annihilating folds
+// still need a defined operand.
 TEST(Definedness, SkewOfTheInverseOfASymmetricTensorIsZero) {
   auto const A = make_expression<tensor>("A", 3, 2);
   auto const C = make_expression<tensor>("C", 3, 2);
@@ -781,8 +781,8 @@ TEST(Definedness, SkewOfTheInverseOfASymmetricTensorIsZero) {
 
   EXPECT_TRUE(is_same<tensor_zero>(skew(inv(C))));
   EXPECT_TRUE(is_same<tensor_zero>(skew(inv(D))));
-  EXPECT_TRUE(is_same<tensor_zero>(skew(inv(inv(C)))));
   EXPECT_TRUE(is_same<tensor_zero>(skew(inv(C + D))));
+  EXPECT_TRUE(is_same<tensor_zero>(skew(inv(exp(C)))));
   EXPECT_TRUE(is_same<tensor_zero>(skew(-inv(C))));
   EXPECT_TRUE(is_same<tensor_zero>(skew(2 * inv(C))));
 
@@ -790,6 +790,16 @@ TEST(Definedness, SkewOfTheInverseOfASymmetricTensorIsZero) {
   EXPECT_FALSE(is_same<tensor_zero>(skew(inv(C + A))));
   EXPECT_FALSE(is_same<tensor_zero>(skew(inv(C) + inv(A))));
   EXPECT_FALSE(is_same<tensor_zero>(skew(inv(C) * A)));
+
+  // X symmetric but not known defined: log(C), sqrt(C) of a C not known
+  // positive definite, or inv(C) of a C not known invertible.
+  ASSERT_TRUE(is_symmetric(log(C)));
+  EXPECT_FALSE(is_same<tensor_zero>(skew(inv(log(C)))));
+  EXPECT_FALSE(is_same<tensor_zero>(skew(inv(sqrt(C)))));
+  EXPECT_FALSE(is_same<tensor_zero>(skew(-inv(log(C)))));
+  EXPECT_FALSE(is_same<tensor_zero>(skew(2 * inv(log(C)))));
+  EXPECT_FALSE(is_same<tensor_zero>(skew(inv(log(C) + D))));
+  EXPECT_FALSE(is_same<tensor_zero>(skew(inv(inv(C)))));
 
   // Only skew of an inverse: the rule asks nothing of the other folds.
   EXPECT_FALSE(is_same<tensor_zero>(skew(log(C))));

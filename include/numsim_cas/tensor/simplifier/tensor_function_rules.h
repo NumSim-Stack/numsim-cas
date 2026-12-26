@@ -80,16 +80,18 @@ struct projector_pair {
 // give a constant and drop the operand.
 using drops_operand = detail::drop_operand_rule<traits>;
 
-// Whether a fold that drops e keeps the domain.
+// Whether a fold that drops e keeps the domain: e holds no inf or NaN
+// number and is defined, whatever the domain's drop_needs_defined says.
 inline bool may_drop(holder const &e) {
-  return detail::rule_permits<drops_operand, traits>(e);
+  return !detail::holds_nonfinite(e) &&
+         detail::rule_permits<drops_operand, traits>(e);
 }
 
-// skew(inv(X)) -> 0 for a symmetric X, with no fact asked of X: X is in
+// skew(inv(X)) -> 0 for a symmetric, defined X, invertible or not: X is in
 // practice a positive-definite deformation tensor, singular only for wrong
-// input (owner-accepted rule). The match is inv(X).
+// input. log(C) of a C not known positive definite stays. The match is X.
 struct skew_of_symmetric_inverse {
-  using facts = detail::needs<>;
+  using facts = detail::needs<detail::fact_defined>;
 
   static std::optional<detail::rule_guard<holder>> match(holder const &e);
 };

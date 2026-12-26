@@ -25,14 +25,16 @@ scalar, the tensor-to-scalar and the tensor domain.
 | `pow(A,a) * pow(A,b) -> pow(A,a+b)` with a negative exponent and `a+b >= 0` (so `A * pow(A,-1) -> I`) | `A` invertible | the product |
 | `sign(e) -> 1` or `-1`, a comparison decided by the signs of its operands (`heaviside(e) -> 1`) | `e` defined everywhere | kept |
 | `skew(S) -> 0` for a symmetric `S`, `vol(D) -> 0` for a deviatoric `D` and the other projections that annihilate their operand's space; `det(A) -> 0` for a provably singular `A` | operand defined everywhere | kept (`skew(log(S))`) |
-| `skew(inv(X)) -> 0` for a symmetric `X` | none (accepted exception, below) | |
+| `skew(inv(X)) -> 0` for a symmetric `X` | `X` defined everywhere, invertible or not (accepted exception, below) | kept (`skew(inv(log(C)))`) |
 | `log(exp(x)) -> x`, `tan(atan(x)) -> x` | none | |
 
 `skew(inv(X)) -> 0` is an exception the project owner accepted: it folds for
-every `X` whose space facts make it symmetric, invertible or not, although at a
-singular `X` the input has no value. In practice `X` is a positive-definite
-deformation tensor, singular only for wrong input. A non-symmetric `X` keeps
-the form, and the exception is for `skew` of an inverse only.
+every defined `X` whose space facts make it symmetric, invertible or not,
+although at a singular `X` the input has no value. In practice `X` is a
+positive-definite deformation tensor, singular only for wrong input. A
+non-symmetric `X` keeps the form, and so does an `X` without a value at some
+point, such as `log(C)` of a `C` not known positive definite. The exception is
+for `skew` of an inverse only.
 
 Facts come from the assumptions of a symbol (`positive`, `nonzero`, ...), from
 the sign tags of a tensor-to-scalar expression (`det` of a positive definite
