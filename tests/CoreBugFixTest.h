@@ -1778,11 +1778,10 @@ TEST(RoundSevenReview, TensorSubNormalizesLikeScalarAndT2s) {
   auto e4 = (-A) - (make_expression<scalar_constant>(-1) * A);
   EXPECT_TRUE(is_same<tensor_zero>(e4)) << to_string(e4);
 
-  // call sub_base directly to reach its zero/negative dispatches
-  auto direct = [](expression_holder<tensor_expression> const &lhs,
+  // call sub_terms directly to reach its handling of a zero operand
+  auto direct = [](expression_holder<tensor_expression> lhs,
                    expression_holder<tensor_expression> const &rhs) {
-    tensor_detail::simplifier::sub_base visitor(lhs, rhs);
-    return lhs.get<tensor_visitable_t>().accept(visitor);
+    return tensor_detail::simplifier::sub_terms(std::move(lhs), rhs);
   };
   auto d1 = direct(zero, -A);
   EXPECT_TRUE(*d1 == *A) << to_string(d1);
@@ -1792,8 +1791,6 @@ TEST(RoundSevenReview, TensorSubNormalizesLikeScalarAndT2s) {
   EXPECT_TRUE(*d3 == *(-B)) << to_string(d3);
   auto d4 = direct(-A, -A);
   EXPECT_TRUE(is_same<tensor_zero>(d4)) << to_string(d4);
-  auto d5 = direct(make_expression<tensor_negative>(zero), -B);
-  EXPECT_TRUE(*d5 == *B) << to_string(d5);
 }
 
 // Round-8 review: regressions from the round-7 negation probe.

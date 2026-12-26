@@ -36,23 +36,13 @@ live in `scalar/scalar_domain_traits.h` and `tensor/tensor_domain_traits.h`.
 
 ## Generic dispatcher inventory
 
-### Add — 7 dispatchers ([`simplifier_add.h`](../include/numsim_cas/core/simplifier/simplifier_add.h))
+### Add, Sub — no dispatcher
 
-| Dispatcher | LHS | Key overloads (rhs type) | Source |
-|---|---|---|---|
-| `add_dispatch` | base | `Expr` (fallback), `zero_type`, `negative_type`, `add_type` | `:19` |
-| `constant_add_dispatch` | constant | `constant_type`, `add_type`, `one_type`, `negative_type` | `:111` |
-| `one_add_dispatch` | one | `constant_type`, `add_type`, `one_type`, `negative_type` | `:185` |
-| `n_ary_add_dispatch` | add (n-ary sum) | `constant_type`, `one_type`, `symbol_type`, `add_type`, `negative_type` | `:245` |
-| `n_ary_mul_add_dispatch` | mul | `symbol_type`, `mul_type` | `:349` |
-| `symbol_add_dispatch` | symbol | `symbol_type`, `mul_type` | `:403` |
-| `negative_add_dispatch` | negative | `negative_type`, `add_type`, `constant_type` | `:452` |
-
-### Sub — no dispatcher
-
-The generic subtraction dispatchers are removed: scalar and tensor-to-scalar
-differences are built by `sum_form`, and the tensor domain has its own
-subtraction visitors.
+The generic addition and subtraction dispatchers are removed: the sums and
+differences of every domain are built by `sum_form`
+([`sum_form.h`](../include/numsim_cas/core/simplifier/sum_form.h)). A domain
+whose scaled term is not its n-ary product specializes `normal_form_traits`,
+and the rules on two terms of a sum are the list `function_rules<fn_sum>`.
 
 ### Mul — 1 dispatcher ([`simplifier_mul.h`](../include/numsim_cas/core/simplifier/simplifier_mul.h))
 
@@ -86,8 +76,7 @@ expressions (e.g. mul × mul, symbol × mul) goes through the base dispatcher's
 
 | Family | Wrapper classes | Notes |
 |---|---|---|
-| Add | `add_default<Derived>`, `n_ary_add`, `symbol_add`, **`tensor_scalar_mul_add`**, `add_negative` | **Does not inherit generic.** Hand-written because `tensor_traits::mul_type` is `void` (no n-ary scalar multiplication node in this domain — see [`tensor_domain_traits.h`](../include/numsim_cas/tensor/tensor_domain_traits.h)). `tensor_scalar_mul_add` is domain-specific. |
-| Sub | `sub_default<Derived>`, `negative_sub`, `n_ary_sub`, `symbol_sub` | Same architectural note as add. |
+| Add, Sub | none | Sums are built by `sum_form`. **Domain-specific**: `tensor_traits::mul_type` is `void`, so [`tensor_sum_form.h`](../include/numsim_cas/tensor/simplifier/tensor_sum_form.h) specializes `normal_form_traits` for the scaled term `c*T` with a scalar expression `c`; `P:A + Q:A` of two projectors is the rule `projector_pair_sum` of `function_rules<fn_sum>`. |
 | Mul | `mul_default<Derived>`, `tensor_pow_mul`, `identity_tensor_mul`, `symbol_mul`, `n_ary_mul` | Hand-written. `identity_tensor_mul` handles index contraction; `symbol_mul`: `x·x → pow(x,2)`. |
 | Pow | **— absent —** | No `tensor_simplifier_pow.h` file. Rules like `pow(pow(A,m), n) → pow(A, m·n)` and `pow(inv(A), n)` have no construction-time handling. → tracked separately. |
 
@@ -122,8 +111,7 @@ a tracking issue.
 2. **No `n_ary_mul_mul_dispatch`.** The mul family has only the base
    `mul_dispatch` ([`simplifier_mul.h:16`](../include/numsim_cas/core/simplifier/simplifier_mul.h)).
    Rules like `(c₁·x·y) · (c₂·x·z) → c₁·c₂·pow(x,2)·y·z` aren't reachable
-   without a dedicated LHS=mul dispatcher. Compare with the add side's
-   `n_ary_add_dispatch`, which exists.
+   without a dedicated LHS=mul dispatcher. Sums have `sum_form` for this.
    Tracked as [#97](https://github.com/NumSim-Stack/numsim-cas/issues/97).
 
 3. **The Pythagorean identity is scalar-only.** `sin²(x) + cos²(x) → 1`
