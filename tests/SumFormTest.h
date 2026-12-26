@@ -234,7 +234,8 @@ struct like_terms {
   }
 
   // Every spelling is `expected`, plus y and z where they are in it, and has
-  // the value of the sum. The value is checked where a long double holds it.
+  // the value of the sum. The value is checked where a long double holds it
+  // and every product on the way to it.
   void expect_one_form(holder const &expected) const {
     long double sum = 0, size = 0;
     for (auto const &c : coeffs) {
@@ -257,7 +258,13 @@ struct like_terms {
           ev.set(y, 0.25L);
           ev.set(z, 0.125L);
           auto const at = ev.apply(x);
-          if (!std::isfinite(size * std::fabs(at)))
+          // Where long double has the range of a double, a product inside a
+          // sum of numbers near that range overflows before the sum is taken.
+          using wide = std::numeric_limits<long double>;
+          bool const has_headroom =
+              wide::max_exponent > std::numeric_limits<double>::max_exponent;
+          if (!std::isfinite(size * std::fabs(at)) ||
+              (!has_headroom && size > 1e300L))
             return;
           auto const want =
               sum * at + (has_y ? 0.25L : 0.0L) + (has_z ? 0.125L : 0.0L);
