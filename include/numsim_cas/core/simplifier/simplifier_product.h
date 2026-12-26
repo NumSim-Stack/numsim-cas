@@ -254,20 +254,61 @@ private:
     return numeric_less(v, scalar_number{0});
   }
 
-  // c*T for c > 0 as (false, T), -(c*T) as (true, T), any other e as e.
-  static std::pair<bool, expr_holder_t> sign_class(expr_holder_t const &e) {
+  // The number and the rest of a term: (2, y) for 2*y, (-1, y) for -y.
+  static std::pair<scalar_number, expr_holder_t>
+  coefficient_of(expr_holder_t const &e) {
     using negative_type = typename Traits::negative_type;
-    bool const negated = is_same<negative_type>(e);
-    auto const &term = negated ? e.template get<negative_type>().expr() : e;
-    if (auto const split = split_coefficient<Traits>(term);
-        split && negative(scalar_number{0} - split->first))
-      return {negated, split->second};
-    return {negated, term};
+    if (is_same<negative_type>(e)) {
+      auto [c, rest] = coefficient_of(e.template get<negative_type>().expr());
+      return {-c, std::move(rest)};
+    }
+    if (auto split = split_coefficient<Traits>(e))
+      return std::move(*split);
+    return {scalar_number{1}, e};
+  }
+
+  // A sum over its smallest coefficient magnitude g > 0, so S and k*S with
+  // k > 0 give one sum: -2+2*y and -1+y both give -1+y.
+  static expr_holder_t primitive_sum(expr_holder_t const &e) {
+    using add_type = typename Traits::add_type;
+    auto const *sum = as<add_type>(e);
+    if (!sum || sum->symbol_map().empty())
+      return e;
+    std::optional<scalar_number> number;
+    if (sum->coeff().is_valid()) {
+      number = Traits::try_numeric(sum->coeff());
+      if (!number)
+        return e;
+    }
+    std::vector<std::pair<scalar_number, expr_holder_t>> terms;
+    for (auto const &t : sum->symbol_map() | std::views::values)
+      terms.push_back(coefficient_of(t));
+    auto g = terms.front().first.abs();
+    for (auto const &term : terms)
+      if (numeric_less(term.first.abs(), g))
+        g = term.first.abs();
+    if (g == scalar_number{1} || g == scalar_number{0})
+      return e;
+    expr_holder_t out;
+    if (number)
+      out = Traits::make_constant(*number / g);
+    for (auto const &[c, rest] : terms) {
+      auto const scaled = Traits::make_constant(c / g) * rest;
+      out = out.is_valid() ? out + scaled : scaled;
+    }
+    return out;
+  }
+
+  // c*T for c > 0 as (false, T), c*T for c < 0 as (true, T), with a sum T
+  // taken over its smallest coefficient magnitude.
+  static std::pair<bool, expr_holder_t> sign_class(expr_holder_t const &e) {
+    auto const [c, rest] = coefficient_of(e);
+    return {negative(c), primitive_sum(rest)};
   }
 
   // Exponents of one sign class add: c*T and d*T with c, d > 0 are negative
-  // at the same points as their sum, so x = 0 gains nothing. Equal exponents
-  // always meet, so no two results are equal.
+  // at the same points as their sum, so x = 0 gains nothing. Each class
+  // leaves one exponent, whatever the order of the factors.
   static std::vector<expr_holder_t>
   merged_by_sign(std::vector<expr_holder_t> exponents) {
     while (merge_one_pair(exponents)) {
@@ -382,8 +423,8 @@ public:
   }
 
   // Stores r, a power of f, if r keeps the base of f: in one normal form only
-  // a group with a non-integer or a negative exponent has more factors of a
-  // base.
+  // a group with a non-integer or a negative exponent, or with a symbolic
+  // exponent that may be negative, has more factors of a base.
   bool insert_if_base_kept(expr_holder_t const &f, expr_holder_t const &r) {
     if (Traits::try_numeric(r) || numeric_power(r) || group::restricted(f) ||
         group::reciprocal(f) || group::base_of(r) != group::base_of(f))

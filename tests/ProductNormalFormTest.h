@@ -456,9 +456,9 @@ TEST(ProductNormalForm, SymbolicExponentOrderSweep) {
   exponent_sweep sweep;
   sweep.symbolic = {y, -y, y + half, y - half};
   // Exponents of one sign still merge over a negative base; a zero base
-  // gains no value.
+  // gains no finite value (pow(0,-1) evaluates to inf).
   sweep.allow_widening = [&points](std::size_t k) { return points[k][0] < 0; };
-  sweep.allow_infinite = [](std::size_t) { return true; };
+  sweep.allow_infinite = [&points](std::size_t k) { return points[k][0] == 0; };
   sweep.run<product_holder>({x}, scalar_values, 60);
   sweep.run<product_holder>({x, p}, scalar_values, 60);
 

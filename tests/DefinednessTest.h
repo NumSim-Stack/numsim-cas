@@ -436,6 +436,32 @@ TEST(Definedness, SymbolicExponentsMergeOverANonzeroBase) {
   }
 }
 
+// A merged sum is stored expanded (y-1 twice is -2+2*y) and still meets the
+// exponents of its sign class: -2+2*y is 2*(-1+y), negative where -1+y is.
+TEST(Definedness, MergedSymbolicSumsKeepTheirSignClass) {
+  auto [x, y, a, b] = make_scalar_variable("x", "y", "a", "b");
+  auto const one = make_scalar_constant(1);
+  auto const two = make_scalar_constant(2);
+  definedness_holder const u = pow(x, y - one);
+  definedness_holder const v = pow(x, a + b);
+  definedness_holder const w = pow(x, one + y);
+  definedness_holder const w2 = pow(x, two + two * y);
+  for (auto const &f : std::vector<std::array<definedness_holder, 3>>{
+           {u, u, u}, {v, v, v}, {w, w2, w}, {w2, w, w2}}) {
+    EXPECT_EQ(forms_of_three<definedness_holder>(f), 1u)
+        << to_string(f[0] * f[1] * f[2]);
+    EXPECT_TRUE(is_same<scalar_pow>(f[0] * f[1] * f[2]))
+        << to_string(f[0] * f[1] * f[2]);
+  }
+  EXPECT_EQ(u * u * u, u * (u * u));
+  EXPECT_EQ(u * u * u * u, (u * u) * (u * u));
+  EXPECT_TRUE(is_same<scalar_pow>(u * u * u * u));
+  EXPECT_TRUE(is_same<scalar_pow>(w * w2));
+  EXPECT_EQ(w * w2, w2 * w);
+  // Opposite signs stay apart.
+  EXPECT_FALSE(is_same<scalar_pow>(u * pow(x, one - y)));
+}
+
 // Tensor-to-scalar products follow the same rule.
 TEST(Definedness, TensorToScalarSymbolicExponentsMergeOverANonzeroBase) {
   auto [y, z] = make_scalar_variable("y", "z");
