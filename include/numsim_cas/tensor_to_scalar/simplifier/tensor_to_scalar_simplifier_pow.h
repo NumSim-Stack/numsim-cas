@@ -47,22 +47,6 @@ public:
 #undef NUMSIM_LOOP_OVER
 };
 
-// Thin wrapper: LHS is mul — extract nested pow factors
-// Virtual function bodies defined in .cpp to keep pow() ADL in that TU.
-class mul_pow_visitor final
-    : public tensor_to_scalar_visitor_return_expr_t,
-      public detail::mul_pow_dispatch<tensor_to_scalar_traits> {
-  using algo = detail::mul_pow_dispatch<tensor_to_scalar_traits>;
-
-public:
-  using expr_holder_t = expression_holder<tensor_to_scalar_expression>;
-  using algo::algo;
-
-#define NUMSIM_LOOP_OVER(T) expr_holder_t operator()(T const &n) override;
-  NUMSIM_CAS_TENSOR_TO_SCALAR_NODE_LIST(NUMSIM_LOOP_OVER, NUMSIM_LOOP_OVER)
-#undef NUMSIM_LOOP_OVER
-};
-
 // Dispatcher: analyzes LHS type and creates appropriate specialized visitor
 struct pow_base final : public tensor_to_scalar_visitor_return_expr_t {
   using expr_holder_t = expression_holder<tensor_to_scalar_expression>;

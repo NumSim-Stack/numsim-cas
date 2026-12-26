@@ -55,13 +55,14 @@ and applies the rules of `function_rules<fn_product>`.
 keeps the split of a power of a product. Tensor products are handled per
 domain.
 
-### Pow — 3 dispatchers ([`simplifier_pow.h`](../include/numsim_cas/core/simplifier/simplifier_pow.h))
+### Pow — 2 dispatchers ([`simplifier_pow.h`](../include/numsim_cas/core/simplifier/simplifier_pow.h))
 
 | Dispatcher | LHS | Key overloads (rhs type) | Source |
 |---|---|---|---|
 | `pow_dispatch` | base | `Expr` (fallback) | `:15` |
 | `pow_pow_dispatch` | pow | `Expr`, `negative_type` | `:67` |
-| `mul_pow_dispatch` | mul | `negative_type`, `Expr` | `:97` |
+
+A power of a product has no dispatcher: `pow_of_product` in [`simplifier_product.h`](../include/numsim_cas/core/simplifier/simplifier_product.h) builds it for both domains, through `distribute_pow` (the product of the factor powers for an integer exponent, or for a finite one over positive factors; the power is kept whole where a number would leave the range of a double).
 
 ## Per-domain wrappers
 
@@ -71,7 +72,7 @@ domain.
 |---|---|---|
 | Add, Sub | none | Sums are built by `sum_form` ([`sum_form.h`](../include/numsim_cas/core/simplifier/sum_form.h)); `sin²(x) + cos²(x) → 1` is the rule `pythagorean_sum` of `function_rules<fn_sum>`. |
 | Mul | none | Products are built by `product_form` ([`simplifier_product.h`](../include/numsim_cas/core/simplifier/simplifier_product.h)), which includes `exp(a)·exp(b) → exp(a+b)` and `pow(x,a)·pow(x,b) → pow(x,a+b)`. |
-| Pow | `pow_default<Derived>`, `pow_pow`, `mul_pow` | Inherits generic; subclasses specialise. |
+| Pow | `pow_default<Derived>`, `pow_pow` | Inherits generic; subclasses specialise. A power of a product is `pow_of_product`. |
 
 ### Tensor — hand-written; no pow simplifier
 
@@ -93,7 +94,7 @@ Additional domain-specific simplifiers (not in the dispatcher hierarchy):
 |---|---|---|
 | Add, Sub | none | Sums are built by `sum_form` ([`sum_form.h`](../include/numsim_cas/core/simplifier/sum_form.h)). **Domain-specific**: the rule `wrapped_scalar_sum` of `function_rules<fn_sum>` joins the wrapped scalars of a sum in the scalar domain and rewraps them. |
 | Mul | none | Products are built by `product_form`. **Domain-specific**: the rule `wrapped_scalar_product` of `function_rules<fn_product>` joins the wrapped scalars of a product in the scalar domain and rewraps them, and a product whose number is zero keeps its factors (`keeps_zero_product`). |
-| Pow | `pow_default_visitor`, `pow_pow_visitor`, `mul_pow_visitor` | Virtual overrides in `.cpp` for `pow()` ADL resolution. |
+| Pow | `pow_default_visitor`, `pow_pow_visitor` | Virtual overrides in `.cpp` for `pow()` ADL resolution. A power of a product is `pow_of_product`, as in the scalar domain. |
 
 ## Asymmetry findings
 

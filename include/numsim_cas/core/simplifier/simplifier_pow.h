@@ -240,19 +240,6 @@ root_power_normal_form(typename Traits::expr_holder_t const &base,
              Traits::make_constant(*a * *n * scalar_number{2}));
 }
 
-// Extracting pow(z,c) out of pow(x*pow(z,c), n) composes c with n, so each
-// nested factor needs the same real-domain check.
-template <typename Traits, typename PowList>
-bool pow_factors_compose(PowList const &pows,
-                         typename Traits::expr_holder_t const &outer_exp) {
-  using view = power_view<Traits>;
-  for (auto const &entry : pows)
-    if (!pow_exponents_compose<Traits>(view::base(entry), view::exponent(entry),
-                                       outer_exp))
-      return false;
-  return true;
-}
-
 // An exact, non-integer rational q as floor(q) + r with 0 < r < 1.
 class rational_exponent_split {
 public:
@@ -537,111 +524,6 @@ protected:
   }
 
   typename Traits::pow_type const &lhs;
-};
-
-//==============================================================================
-// mul_pow_dispatch<Traits> — LHS is mul
-//==============================================================================
-template <typename Traits>
-requires arithmetic_expression_domain<typename Traits::expression_type>
-class mul_pow_dispatch : public pow_dispatch<Traits, mul_pow_dispatch<Traits>> {
-  using base = pow_dispatch<Traits, mul_pow_dispatch<Traits>>;
-
-public:
-  using expr_holder_t = typename Traits::expr_holder_t;
-  using base::dispatch;
-  using base::get_default;
-
-  mul_pow_dispatch(expr_holder_t lhs_in, expr_holder_t rhs)
-      : base(std::move(lhs_in), std::move(rhs)),
-        lhs{base::m_lhs.template get<typename Traits::mul_type>()} {}
-
-  // (a*b)^n = a^n * b^n only holds for all reals when n is an integer (#345)
-  [[nodiscard]] bool integer_outer_exponent() const {
-    auto val = Traits::try_numeric(this->m_rhs);
-    return val && is_integer_exponent_number(*val);
-  }
-
-  // pow(mul, -rhs)
-  expr_holder_t dispatch(typename Traits::negative_type const &rhs) {
-    auto inner_val = Traits::try_numeric(rhs.expr());
-    const bool int_exp{integer_outer_exponent() ||
-                       (inner_val && is_integer_exponent_number(*inner_val))};
-    auto mul_expr{make_expression<typename Traits::mul_type>(lhs)};
-    auto &mul{mul_expr.template get<typename Traits::mul_type>()};
-    // pow(x*y*pow(z,base), rhs) --> pow(x*y, rhs) * pow(z,base*rhs)
-    const auto pows{power_view<Traits>::of(lhs)};
-    if (!pows.empty() && int_exp &&
-        pow_factors_compose<Traits>(pows, this->m_rhs)) {
-      expr_holder_t result;
-      for (const auto &expr : pows) {
-        mul.erase_term(expr);
-        mul.invalidate_hash();
-        auto pow_n{pow(power_view<Traits>::base(expr),
-                       power_view<Traits>::exponent(expr) * this->m_rhs)};
-        if (!result.is_valid()) {
-          result = std::move(pow_n);
-        } else {
-          result = result * std::move(pow_n);
-        }
-      }
-      // If mul has only coeff left (no children), collapse to coeff
-      if (mul.symbol_map().empty()) {
-        if (mul.coeff().is_valid())
-          return pow(mul.coeff(), this->m_rhs) * result;
-        return result;
-      }
-      // single remaining child: pow(mul{y}, n) is non-canonical and never
-      // cancels against pow(y, n) (round-2 review on #345)
-      if (mul.symbol_map().size() == 1 && !mul.coeff().is_valid()) {
-        return pow(mul.symbol_map().begin()->second, this->m_rhs) * result;
-      }
-      return pow(mul_expr, this->m_rhs) * result;
-    }
-
-    return this->get_default();
-  }
-
-  template <typename Expr>
-  expr_holder_t dispatch([[maybe_unused]] Expr const &rhs) {
-    auto mul_expr{make_expression<typename Traits::mul_type>(lhs)};
-    auto &mul{mul_expr.template get<typename Traits::mul_type>()};
-
-    // pow(x*y*pow(z,base), rhs) --> pow(x*y, rhs) * pow(z,base*rhs)
-    const auto pows{power_view<Traits>::of(lhs)};
-    if (!pows.empty() && integer_outer_exponent() &&
-        pow_factors_compose<Traits>(pows, this->m_rhs)) {
-      expr_holder_t result;
-      for (const auto &expr : pows) {
-        mul.erase_term(expr);
-        mul.invalidate_hash();
-        auto pow_n{pow(power_view<Traits>::base(expr),
-                       power_view<Traits>::exponent(expr) * this->m_rhs)};
-        if (!result.is_valid()) {
-          result = std::move(pow_n);
-        } else {
-          result = result * std::move(pow_n);
-        }
-      }
-      // If mul has only coeff left (no children), collapse to coeff
-      if (mul.symbol_map().empty()) {
-        if (mul.coeff().is_valid())
-          return pow(mul.coeff(), this->m_rhs) * result;
-        return result;
-      }
-      // single remaining child: pow(mul{y}, n) is non-canonical and never
-      // cancels against pow(y, n) (round-2 review on #345)
-      if (mul.symbol_map().size() == 1 && !mul.coeff().is_valid()) {
-        return pow(mul.symbol_map().begin()->second, this->m_rhs) * result;
-      }
-      return pow(mul_expr, this->m_rhs) * result;
-    }
-
-    return this->get_default();
-  }
-
-protected:
-  typename Traits::mul_type const &lhs;
 };
 
 } // namespace detail

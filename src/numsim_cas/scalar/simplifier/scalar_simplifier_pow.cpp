@@ -83,91 +83,6 @@ pow_pow::expr_holder_t pow_pow::dispatch(scalar_negative const &) {
   return compose();
 }
 
-mul_pow::mul_pow(expr_holder_t lhs, expr_holder_t rhs)
-    : base(std::move(lhs), std::move(rhs)),
-      m_lhs_node{base::m_lhs.template get<scalar_mul>()} {}
-
-/// Each extracted factor composes its exponent with the outer one, so it
-/// needs the same real-domain check as pow(pow(x,a),b).
-bool mul_pow::factors_compose(std::vector<expr_holder_t> const &pows) const {
-  for (auto const &entry : pows) {
-    auto const &p{entry.get<scalar_pow>()};
-    if (!detail::pow_exponents_compose<scalar_traits>(p.expr_lhs(),
-                                                      p.expr_rhs(), m_rhs))
-      return false;
-  }
-  return true;
-}
-
-// pow(scalar_mul, -rhs)
-mul_pow::expr_holder_t
-mul_pow::dispatch([[maybe_unused]] scalar_negative const &rhs) {
-  const bool int_exp{try_int_constant(m_rhs).has_value()};
-  auto mul_expr{make_expression<scalar_mul>(m_lhs_node)};
-  auto &mul{mul_expr.template get<scalar_mul>()};
-  // pow(x*y*pow(z,base), rhs) --> pow(x*y, rhs) * pos(z,base*rhs)
-  const auto pows{get_all<scalar_pow>(m_lhs_node)};
-  if (!pows.empty() && int_exp && factors_compose(pows)) {
-    expr_holder_t result;
-    for (const auto &expr : pows) {
-      const auto &pow_expr{expr.get<scalar_pow>()};
-      mul.erase_term(expr);
-      mul.invalidate_hash();
-      auto pow_n{pow(pow_expr.expr_lhs(), pow_expr.expr_rhs() * m_rhs)};
-      if (!result.is_valid()) {
-        result = std::move(pow_n);
-      } else {
-        result = result * std::move(pow_n);
-      }
-    }
-    if (mul.symbol_map().empty()) {
-      return (mul.coeff().is_valid() ? pow(mul.coeff(), m_rhs)
-                                     : get_scalar_one()) *
-             result;
-    }
-    if (mul.symbol_map().size() == 1 && !mul.coeff().is_valid()) {
-      return pow(mul.symbol_map().begin()->second, m_rhs) * result;
-    }
-    return pow(mul_expr, m_rhs) * result;
-  }
-
-  return get_default();
-}
-
-template <typename Expr>
-mul_pow::expr_holder_t mul_pow::dispatch([[maybe_unused]] Expr const &rhs) {
-  auto mul_expr{make_expression<scalar_mul>(m_lhs_node)};
-  auto &mul{mul_expr.template get<scalar_mul>()};
-
-  // pow(x*y*pow(z,base), rhs) --> pow(x*y, rhs) * pos(z,base*rhs)
-  const auto pows{get_all<scalar_pow>(m_lhs_node)};
-  if (!pows.empty() && try_int_constant(m_rhs) && factors_compose(pows)) {
-    expr_holder_t result;
-    for (const auto &expr : pows) {
-      const auto &pow_expr{expr.get<scalar_pow>()};
-      mul.erase_term(expr);
-      mul.invalidate_hash();
-      auto pow_n{pow(pow_expr.expr_lhs(), pow_expr.expr_rhs() * m_rhs)};
-      if (!result.is_valid()) {
-        result = std::move(pow_n);
-      } else {
-        result = result * std::move(pow_n);
-      }
-    }
-    if (mul.symbol_map().empty()) {
-      return (mul.coeff().is_valid() ? pow(mul.coeff(), m_rhs)
-                                     : get_scalar_one()) *
-             result;
-    }
-    if (mul.symbol_map().size() == 1 && !mul.coeff().is_valid()) {
-      return pow(mul.symbol_map().begin()->second, m_rhs) * result;
-    }
-    return pow(mul_expr, m_rhs) * result;
-  }
-
-  return get_default();
-}
-
 pow_base::pow_base(expr_holder_t lhs, expr_holder_t rhs)
     : m_lhs(std::move(lhs)), m_rhs(std::move(rhs)) {}
 
@@ -192,17 +107,9 @@ pow_base::expr_holder_t pow_base::dispatch(scalar_pow const &) {
   return _rhs.accept(visitor);
 }
 
-pow_base::expr_holder_t pow_base::dispatch(scalar_mul const &mul) {
-  auto const positive = [](expr_holder_t const &e) { return is_positive(e); };
-  // A split numeric power takes its whole part back from the coefficient
-  // first, so its exponents compose instead of the coefficient being raised.
-  auto const joined = detail::rejoined_powers<scalar_traits>::of(mul);
-  if (joined && !is_same<scalar_mul>(*joined))
-    return pow(*joined, m_rhs);
-  auto const &product = joined ? joined->template get<scalar_mul>() : mul;
-  if (auto r = detail::distribute_pow<scalar_traits>(product, m_rhs, positive))
-    return std::move(*r);
-  return make_expression<scalar_pow>(std::move(m_lhs), std::move(m_rhs));
+pow_base::expr_holder_t pow_base::dispatch(scalar_mul const &) {
+  return detail::pow_of_product<scalar_traits>(std::move(m_lhs),
+                                               std::move(m_rhs));
 }
 
 } // namespace numsim::cas::simplifier
