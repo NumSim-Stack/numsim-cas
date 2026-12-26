@@ -17,13 +17,15 @@
 namespace numsim::cas::detail {
 
 // A fact about an operand: admits(v) is its meaning for a number v,
-// admits_value(v) the same for an evaluated double (±inf included), and
+// admits_value(v) the same for an evaluated value (±inf included), and
 // holds(e) is true for a number it admits or when the domain knows the fact.
 struct fact_positive {
   static bool admits(scalar_number const &v) {
     return numeric_less(scalar_number{0}, v);
   }
-  static bool admits_value(double v) { return v > 0.0; }
+  template <std::floating_point V> static bool admits_value(V v) {
+    return v > V{0};
+  }
   template <typename Traits>
   static bool known(typename Traits::expr_holder_t const &e) {
     return Traits::positive(e);
@@ -34,7 +36,9 @@ struct fact_negative {
   static bool admits(scalar_number const &v) {
     return numeric_less(v, scalar_number{0});
   }
-  static bool admits_value(double v) { return v < 0.0; }
+  template <std::floating_point V> static bool admits_value(V v) {
+    return v < V{0};
+  }
   template <typename Traits>
   static bool known(typename Traits::expr_holder_t const &e) {
     return Traits::negative(e);
@@ -45,7 +49,9 @@ struct fact_nonnegative {
   static bool admits(scalar_number const &v) {
     return !numeric_less(v, scalar_number{0});
   }
-  static bool admits_value(double v) { return v >= 0.0; }
+  template <std::floating_point V> static bool admits_value(V v) {
+    return v >= V{0};
+  }
   template <typename Traits>
   static bool known(typename Traits::expr_holder_t const &e) {
     return Traits::nonnegative(e);
@@ -56,7 +62,9 @@ struct fact_nonpositive {
   static bool admits(scalar_number const &v) {
     return !numeric_less(scalar_number{0}, v);
   }
-  static bool admits_value(double v) { return v <= 0.0; }
+  template <std::floating_point V> static bool admits_value(V v) {
+    return v <= V{0};
+  }
   template <typename Traits>
   static bool known(typename Traits::expr_holder_t const &e) {
     return Traits::nonpositive(e);
@@ -65,7 +73,9 @@ struct fact_nonpositive {
 
 struct fact_nonzero {
   static bool admits(scalar_number const &v) { return v != scalar_number{0}; }
-  static bool admits_value(double v) { return v != 0.0; }
+  template <std::floating_point V> static bool admits_value(V v) {
+    return v != V{0};
+  }
   template <typename Traits>
   static bool known(typename Traits::expr_holder_t const &e) {
     return Traits::nonzero(e);
@@ -78,7 +88,9 @@ struct fact_unit_interval {
     return !numeric_less(v, scalar_number{-1}) &&
            !numeric_less(scalar_number{1}, v);
   }
-  static bool admits_value(double v) { return v >= -1.0 && v <= 1.0; }
+  template <std::floating_point V> static bool admits_value(V v) {
+    return v >= V{-1} && v <= V{1};
+  }
   template <typename Traits>
   static bool known(typename Traits::expr_holder_t const &) {
     return false;
@@ -126,8 +138,9 @@ template <typename... Facts> struct needs {
   static bool admit([[maybe_unused]] scalar_number const &v) {
     return (Facts::admits(v) && ...);
   }
-  // The same for an evaluated double.
-  static bool admit_value([[maybe_unused]] double v) {
+  // The same for an evaluated value, in its own type: it is not rounded.
+  template <std::floating_point V>
+  static bool admit_value([[maybe_unused]] V v) {
     return (Facts::admits_value(v) && ...);
   }
 };

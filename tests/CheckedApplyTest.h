@@ -198,6 +198,49 @@ TEST(CheckedApply, AsksThePolicyAtPolesAndOutsideTheDomain) {
             -inf);
 }
 
+// A long double point is checked as it is, not rounded to a double first:
+// rounding would move a point just outside a domain onto its edge or a pole.
+TEST(CheckedApply, LongDoublePointsAreNotRoundedToDouble) {
+  using limits = std::numeric_limits<long double>;
+  if (limits::digits == std::numeric_limits<double>::digits)
+    GTEST_SKIP() << "long double is double here";
+  using kernel = piecewise_kernel<long double>;
+  long double const tiny = limits::min();
+  long double const above_one = 1.0L + limits::epsilon();
+  long double const below_one = 1.0L - limits::epsilon();
+  ASSERT_EQ(static_cast<double>(tiny), 0.0);
+  ASSERT_EQ(static_cast<double>(above_one), 1.0);
+  ASSERT_EQ(static_cast<double>(below_one), 1.0);
+
+  // as a double, -tiny is -0: inside dom sqrt, and a pole of log
+  EXPECT_TRUE(kernel::outside_domain_of<detail::fn_sqrt>(-tiny));
+  EXPECT_TRUE(kernel::outside_domain_of<detail::fn_log>(-tiny));
+  EXPECT_FALSE(kernel::outside_domain_of<detail::fn_sqrt>(tiny));
+  // as doubles, these are the edge 1 of asin, acos and acosh and the pole 1
+  // of atanh
+  EXPECT_TRUE(kernel::outside_domain_of<detail::fn_asin>(above_one));
+  EXPECT_TRUE(kernel::outside_domain_of<detail::fn_acos>(-above_one));
+  EXPECT_TRUE(kernel::outside_domain_of<detail::fn_atanh>(above_one));
+  EXPECT_TRUE(kernel::outside_domain_of<detail::fn_acosh>(below_one));
+  EXPECT_FALSE(kernel::outside_domain_of<detail::fn_acosh>(above_one));
+  // a negative base with an exponent that is an integer only as a double
+  EXPECT_TRUE(kernel::outside_domain_of<detail::fn_pow>(-2.0L, above_one));
+
+  // throw_on_undefined sees no pole at a point next to one
+  const throw_on_undefined<long double> strict;
+  const kernel k(strict);
+  EXPECT_EQ(k.checked_apply<detail::fn_log>(tiny), std::log(tiny));
+  EXPECT_EQ(k.checked_apply<detail::fn_atanh>(below_one),
+            std::atanh(below_one));
+  EXPECT_EQ(k.checked_apply<detail::fn_pow>(tiny, -1.0L), 1.0L / tiny);
+  EXPECT_THROW([[maybe_unused]] auto const v =
+                   k.checked_apply<detail::fn_sqrt>(-tiny),
+               evaluation_error);
+  EXPECT_THROW([[maybe_unused]] auto const v =
+                   k.checked_apply<detail::fn_log>(0.0L),
+               evaluation_error);
+}
+
 } // namespace numsim::cas
 
 #endif // CHECKEDAPPLYTEST_H

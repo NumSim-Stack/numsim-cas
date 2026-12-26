@@ -6,6 +6,7 @@
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/core/promote_expr.h>
 #include <numsim_cas/core/simplifier/simplifier_numbers.h>
+#include <numsim_cas/core/simplifier/sum_form.h>
 
 #include <numsim_cas/scalar/scalar_binary_simplify_fwd.h>
 #include <numsim_cas/scalar/scalar_constant.h>
@@ -15,10 +16,8 @@
 #include <numsim_cas/scalar/scalar_globals.h>
 #include <numsim_cas/scalar/scalar_negative.h>
 
-#include <numsim_cas/scalar/simplifier/scalar_simplifier_add.h>
 #include <numsim_cas/scalar/simplifier/scalar_simplifier_mul.h>
 #include <numsim_cas/scalar/simplifier/scalar_simplifier_pow.h>
-#include <numsim_cas/scalar/simplifier/scalar_simplifier_sub.h>
 
 namespace numsim::cas::detail {
 
@@ -40,21 +39,14 @@ inline expression_holder<scalar_expression> tag_invoke(add_fn, L &&lhs,
   if (auto folded =
           fold_numbers_add<domain_traits<scalar_expression>>(lhs, rhs))
     return *folded;
-  if (is_same<scalar_negative>(rhs) &&
-      lhs == rhs.template get<scalar_negative>().expr() &&
-      !holds_nonfinite(lhs)) {
-    return get_scalar_zero();
-  }
-
-  if (is_same<scalar_negative>(lhs) &&
-      rhs == lhs.template get<scalar_negative>().expr() &&
-      !holds_nonfinite(rhs)) {
-    return get_scalar_zero();
-  }
-
-  auto &_lhs{lhs.template get<scalar_visitable_t>()};
-  simplifier::add_base visitor(std::forward<L>(lhs), std::forward<R>(rhs));
-  return _lhs.accept(visitor);
+  // Only a non-const rvalue lhs may be consumed; add_fn never passes one
+  // holder as an rvalue and as rhs (x += x).
+  if constexpr (std::is_lvalue_reference_v<L> ||
+                std::is_const_v<std::remove_reference_t<L>>)
+    return binary_scalar_add_simplify(expression_holder<scalar_expression>(lhs),
+                                      rhs);
+  else
+    return binary_scalar_add_simplify(std::forward<L>(lhs), rhs);
 }
 
 template <class L, class R>
@@ -67,9 +59,14 @@ inline expression_holder<scalar_expression> tag_invoke(sub_fn, L &&lhs,
   if (auto folded =
           fold_numbers_sub<domain_traits<scalar_expression>>(lhs, rhs))
     return *folded;
-  auto &_lhs{lhs.template get<scalar_visitable_t>()};
-  simplifier::sub_base visitor(std::forward<L>(lhs), std::forward<R>(rhs));
-  return _lhs.accept(visitor);
+  // Only a non-const rvalue lhs may be consumed; sub_fn never passes one
+  // holder as an rvalue and as rhs (x -= x).
+  if constexpr (std::is_lvalue_reference_v<L> ||
+                std::is_const_v<std::remove_reference_t<L>>)
+    return binary_scalar_sub_simplify(expression_holder<scalar_expression>(lhs),
+                                      rhs);
+  else
+    return binary_scalar_sub_simplify(std::forward<L>(lhs), rhs);
 }
 
 template <class L, class R>

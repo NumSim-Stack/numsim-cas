@@ -3,9 +3,12 @@
 // Doubling n doubles the work of a linear algorithm and quadruples that of a
 // quadratic one; each test allows a factor of 2.6. Not built against a
 // Windows DLL, whose allocations do not reach the replaced operator new.
+// A search that allocates nothing is measured in comparisons of expressions,
+// over a wider step.
 #include <gtest/gtest.h>
 #include <numsim_cas/numsim_cas.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdlib>
 #include <new>
@@ -72,6 +75,9 @@ namespace numsim::cas {
 namespace {
 using holder = expression_holder<scalar_expression>;
 constexpr double linear_growth{2.6};
+// Four times the terms: 4 for a linear algorithm, about 5 with the lookups
+// of an ordered map, 16 for a quadratic one.
+constexpr double quadrupled_linear_growth{8.0};
 
 std::vector<holder> symbols(std::size_t n) {
   std::vector<holder> v;
@@ -94,6 +100,30 @@ template <typename Run> double growth(std::size_t n, Run run) {
   auto const b = allocations([&] { run(large); });
   return static_cast<double>(b) / static_cast<double>(a);
 }
+
+// The comparisons of expressions in the run prepare(symbols) returns for n
+// symbols over those for n / 4, each on fresh symbols; prepare builds the
+// operands, which are not counted.
+template <typename Prepare>
+double comparison_growth(std::size_t n, Prepare prepare) {
+  auto const count = [&prepare](std::size_t size) {
+    auto const run = prepare(symbols(size));
+    auto const before = detail::comparison_count();
+    run();
+    return static_cast<double>(detail::comparison_count() - before);
+  };
+  auto const small = count(n / 4);
+  return count(n) / small;
+}
+
+// sin(v)^2 and cos(v)^2 in turn, each of a symbol of its own: terms the
+// Pythagorean rule of a sum looks at, of which no two are a pair.
+std::vector<holder> rule_terms(std::vector<holder> const &v) {
+  std::vector<holder> terms;
+  for (std::size_t i = 0; i < v.size(); ++i)
+    terms.push_back(pow(i % 2 ? cos(v[i]) : sin(v[i]), 2));
+  return terms;
+}
 } // namespace
 
 TEST(Complexity, SumAppendIsLinear) {
@@ -104,6 +134,58 @@ TEST(Complexity, SumAppendIsLinear) {
     ASSERT_EQ(s.get<scalar_add>().size(), v.size());
   });
   EXPECT_LT(ratio, linear_growth);
+}
+
+// A negated or scaled term is appended like a bare one: the sum is not
+// copied, and neither is it searched term by term for its sign.
+TEST(Complexity, SumAppendOfNegatedTermsIsLinear) {
+  auto const ratio = growth(400, [](std::vector<holder> const &v) {
+    auto s = v[0];
+    for (std::size_t i = 1; i < v.size(); ++i)
+      s += -v[i];
+    ASSERT_EQ(s.get<scalar_add>().size(), v.size());
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
+TEST(Complexity, SumAppendOfAlternatingSignsIsLinear) {
+  auto const ratio = growth(400, [](std::vector<holder> const &v) {
+    auto s = v[0];
+    for (std::size_t i = 1; i < v.size(); ++i)
+      s += i % 2 ? -(2 * v[i]) : v[i];
+    ASSERT_EQ(s.get<scalar_add>().size(), v.size());
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
+// A sum finds the cos(v)^2 of a sin(v)^2 by its key. A search term by term
+// allocates nothing, so these two count comparisons: four times the terms
+// take about five times as many, and sixteen times with a search per term.
+TEST(Complexity, SumAppendOfRuleTermsIsLinear) {
+  auto const ratio = comparison_growth(4000, [](std::vector<holder> const &v) {
+    auto const terms = rule_terms(v);
+    return [terms] {
+      auto s = terms[0];
+      for (std::size_t i = 1; i < terms.size(); ++i)
+        s += terms[i];
+      ASSERT_EQ(s.get<scalar_add>().size(), terms.size());
+    };
+  });
+  EXPECT_LT(ratio, quadrupled_linear_growth);
+}
+
+TEST(Complexity, SumMergeOfRuleTermsIsLinear) {
+  auto const ratio = comparison_growth(4000, [](std::vector<holder> const &v) {
+    auto const terms = rule_terms(v);
+    holder a, b;
+    for (std::size_t i = 0; i < terms.size(); ++i)
+      (i % 2 ? a : b) += terms[i];
+    return [a, b, n = terms.size()] {
+      auto const sum = a + b;
+      ASSERT_EQ(sum.get<scalar_add>().size(), n);
+    };
+  });
+  EXPECT_LT(ratio, quadrupled_linear_growth);
 }
 
 TEST(Complexity, ProductAppendIsLinear) {

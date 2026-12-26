@@ -8,6 +8,7 @@
 #include "ProductNormalFormTest.h"
 #include "ProductScalarFactorTest.h"
 #include "ScaledLikeTermsTest.h"
+#include "SumFormTest.h"
 #include "TensorMatrixProductFormTest.h"
 #include "TensorSignedSumTest.h"
 #include "TensorTransposeFormTest.h"

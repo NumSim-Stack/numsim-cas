@@ -83,16 +83,24 @@ public:
 
   // A stored term with the sign and core of `key`, or null.
   [[nodiscard]] holder_t const *find(key_t const &key) const {
+    return find(key, [](holder_t const &) { return true; });
+  }
+
+  // The same among the terms `accept` takes.
+  template <typename Accept>
+  [[nodiscard]] holder_t const *find(key_t const &key,
+                                     Accept const &accept) const {
     for (auto const &[k, term] : m_added) {
       if (k.negated == key.negated && k.hash == key.hash &&
-          *k.core == *key.core)
+          *k.core == *key.core && accept(term))
         return &term;
     }
     if (!m_shared)
       return nullptr;
     auto [first, last] = m_shared->equal_range(key);
     for (auto it = first; it != last; ++it) {
-      if (*it->first.core == *key.core && !is_removed(it->second))
+      if (*it->first.core == *key.core && !is_removed(it->second) &&
+          accept(it->second))
         return &it->second;
     }
     return nullptr;

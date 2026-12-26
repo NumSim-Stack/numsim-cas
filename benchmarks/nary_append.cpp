@@ -1,6 +1,7 @@
 // Cost of building and differentiating n-ary nodes: appending n bare, scaled
-// or negated symbols to a sum or a product, merging two sums of n terms, and
-// the derivative of a product of n symbols with respect to one of them.
+// or negated symbols or squared sines to a sum or a product, merging two sums
+// of n terms, and the derivative of a product of n symbols with respect to
+// one of them.
 // Prints the median time, its coefficient of variation and the heap
 // allocations of one run.
 //
@@ -139,6 +140,16 @@ int main(int argc, char **argv) {
     auto const bare_sum = sum_of(v);
     auto const unrelated_sum = sum_of(symbols(n, "w"));
     auto const scaled_sum = sum_of(scaled);
+    // sin(v)^2: each is a term the Pythagorean rule of a sum looks at
+    auto const squared_sines = [](std::vector<holder> const &symbols) {
+      std::vector<holder> terms;
+      for (auto const &x : symbols)
+        terms.push_back(pow(sin(x), 2));
+      return terms;
+    };
+    auto const squares = squared_sines(v);
+    auto const squares_sum = sum_of(squares);
+    auto const other_squares_sum = sum_of(squared_sines(symbols(n, "w")));
     char const *only = std::getenv("NARY_APPEND_CASE");
     auto const run = [&](char const *name, auto &&once) {
       if (only != nullptr && std::string_view{only} != name)
@@ -158,6 +169,9 @@ int main(int argc, char **argv) {
         [&] { g_sink = (bare_sum + unrelated_sum).is_valid(); });
     run("merge_scaled_like",
         [&] { g_sink = (bare_sum + scaled_sum).is_valid(); });
+    run("sum_append_squares", [&] { g_sink = sum_append(squares).is_valid(); });
+    run("merge_squares",
+        [&] { g_sink = (squares_sum + other_squares_sum).is_valid(); });
     run("product_append", [&] { g_sink = product_append(v).is_valid(); });
     run("diff_product", [&] { g_sink = diff(product, v[0]).is_valid(); });
   }

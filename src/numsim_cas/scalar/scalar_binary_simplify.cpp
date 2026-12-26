@@ -1,4 +1,5 @@
 #include <numsim_cas/core/simplifier/simplifier_product.h>
+#include <numsim_cas/core/simplifier/sum_form.h>
 #include <numsim_cas/scalar/scalar_binary_simplify_fwd.h>
 #include <numsim_cas/scalar/scalar_domain_traits.h>
 #include <numsim_cas/scalar/scalar_operators.h>
@@ -45,6 +46,20 @@ binary_scalar_mul_simplify(expression_holder<scalar_expression> &&lhs,
                            expression_holder<scalar_expression> const &rhs) {
   return detail::multiply<domain_traits<scalar_expression>>(std::move(lhs),
                                                             rhs);
+}
+
+expression_holder<scalar_expression>
+binary_scalar_add_simplify(expression_holder<scalar_expression> &&lhs,
+                           expression_holder<scalar_expression> const &rhs) {
+  return detail::add_terms<domain_traits<scalar_expression>>(std::move(lhs),
+                                                             rhs);
+}
+
+expression_holder<scalar_expression>
+binary_scalar_sub_simplify(expression_holder<scalar_expression> &&lhs,
+                           expression_holder<scalar_expression> const &rhs) {
+  return detail::sub_terms<domain_traits<scalar_expression>>(std::move(lhs),
+                                                             rhs);
 }
 
 } // namespace numsim::cas

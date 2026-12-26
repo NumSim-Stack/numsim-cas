@@ -107,12 +107,13 @@ Operators are implemented via the `tag_invoke` CPO pattern in
 
 ### Addition (`tag_invoke(add_fn, ...)`)
 
-- Pre-checks for `(-x) + x = 0` cancellation.
-- Dispatches via `simplifier::add_base` visitor.
+- Folds two numbers and drops a zero (`fold_numbers_add`).
+- Builds the sum normal form (`detail::add_terms`).
 
 ### Subtraction (`tag_invoke(sub_fn, ...)`)
 
-- Dispatches via `simplifier::sub_base` visitor.
+- Folds two numbers and drops a zero (`fold_numbers_sub`).
+- Builds the sum normal form (`detail::sub_terms`).
 
 ### Multiplication (`tag_invoke(mul_fn, ...)`)
 
@@ -132,24 +133,18 @@ Operators are implemented via the `tag_invoke` CPO pattern in
 Simplifiers are visitor-based classes that analyze the left-hand operand type
 and dispatch to specialized rules. They live in `scalar/simplifier/`.
 
-### Add Simplifier (`scalar_simplifier_add.h`)
+### Sums (`core/simplifier/sum_form.h`)
 
-Dispatcher `add_base` analyzes the LHS node type and creates the appropriate
-specialized visitor:
-
-| LHS Type | Visitor | Key Simplification |
-|----------|---------|-------------------|
-| `scalar_constant` | `constant_add` | Constant folding |
-| `scalar_one` | `add_scalar_one` | `1 + c = c+1` |
-| `scalar_add` | `n_ary_add` | Merge nested additions |
-| `scalar_mul` | `n_ary_mul_add` | Combine like terms |
-| `scalar` | `symbol_add` | `x + x = 2*x` |
-| `scalar_negative` | `add_negative` | `(-a) + b` simplification |
-| `scalar_zero` | (direct) | `0 + x = x` |
-| (other) | `add_default_visitor` | Default: create new add node |
-
-All visitors inherit `scalar_visitor_return_expr_t` and a generic dispatch
-algorithm from `core/simplifier/simplifier_add.h`.
+Sums have no dispatcher: `sum_form` collects the operands of `+` and `-` into
+one add node, flattening a sum operand and flipping the terms of a subtracted
+one. A term joins the like term the node already has (`x + 2*x` is `3*x`,
+`2*x - 2*x` drops), numbers go through `number_policy::join_sum` into the
+coefficient, and the rules of `function_rules<fn_sum>` run on the terms
+(`pow(sin(x),2) + pow(cos(x),2)` is `1` wherever the two stand in the
+operands). A sum that no other handle holds is edited in place.
+`normal_form_traits` names what a domain supplies: how a term splits into a
+coefficient and a core, how a scaled term is built, and whether a cancelled
+term is kept.
 
 ### Products (`core/simplifier/simplifier_product.h`)
 
@@ -167,11 +162,6 @@ Uses CRTP template `pow_default<Derived>`:
 | `scalar_pow` | `pow_pow` | `pow(pow(x,a),b) = pow(x,a*b)` |
 | `scalar_mul` | `mul_pow` | `pow(a*b, n)` distribution |
 | (other) | `pow_default<void>` | Default: `1^x=1`, `x^0=1`, `x^1=x` |
-
-### Sub Simplifier (`scalar_simplifier_sub.h`)
-
-Analogous structure to add. Key rules: `x - x = 0`, `0 - x = -x`,
-`(-x) - y = -(x + y)`.
 
 ## Domain Traits
 
@@ -487,8 +477,7 @@ throws. Constants are classified by their value, not by user assertion.
 | `scalar/scalar_mul.h` | N-ary multiplication node |
 | `scalar/scalar_power.h` | Binary power node |
 | `scalar/scalar_negative.h` | Unary negation node |
-| `scalar/simplifier/scalar_simplifier_add.h` | Add simplifier visitors |
-| `scalar/simplifier/scalar_simplifier_sub.h` | Sub simplifier visitors |
+| `core/simplifier/sum_form.h` | Normal form of sums |
 | `scalar/simplifier/scalar_simplifier_mul.h` | Splitting a power of a product |
 | `scalar/simplifier/scalar_simplifier_pow.h` | Pow simplifier visitors |
 | `scalar/visitors/scalar_printer.h` | String output visitor |

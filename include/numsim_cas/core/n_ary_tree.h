@@ -167,11 +167,22 @@ public:
   }
 
   [[nodiscard]] auto find_like(expression_holder<expr_t> const &entry) const {
-    if (auto it = find_like_by_hash(entry, true); it != m_symbol_map.end())
+    return find_like(entry,
+                     [](expression_holder<expr_t> const &) { return true; });
+  }
+
+  // The same among the terms `accept` takes: a sum that keeps like terms
+  // apart asks each of them in turn.
+  template <typename Accept>
+  [[nodiscard]] auto find_like(expression_holder<expr_t> const &entry,
+                               Accept const &accept) const {
+    if (auto it = find_like_by_hash(entry, accept, true);
+        it != m_symbol_map.end())
       return it;
     if constexpr (pairs_like_terms) {
       if (!m_like_terms.empty()) {
-        if (auto const *term = m_like_terms.find(like_index_t::key_of(entry))) {
+        if (auto const *term =
+                m_like_terms.find(like_index_t::key_of(entry), accept)) {
           auto const it = m_symbol_map.find(*term);
           assert(it != m_symbol_map.end() && "like-term index out of step");
           if (it != m_symbol_map.end())
@@ -180,7 +191,7 @@ public:
       }
       // a bare T for an incoming c*T
       if (auto const *core = like_index_t::scaled_core_of(entry))
-        return find_like_by_hash(*core);
+        return find_like_by_hash(*core, accept);
     }
     return m_symbol_map.end();
   }
@@ -386,23 +397,25 @@ private:
   // Exact or like term of the same node type: the equal-hash run around
   // lower_bound. With `own_key`, the term with entry's key counts even where
   // like_term_of misses it, as == does for NaN.
+  template <typename Accept>
   [[nodiscard]] const_iterator
   find_like_by_hash(expression_holder<expr_t> const &entry,
-                    bool own_key = false) const {
+                    Accept const &accept, bool own_key = false) const {
     const auto h = entry.get().hash_value();
     const auto pos = m_symbol_map.lower_bound(entry);
-    if (own_key && pos != m_symbol_map.end() && same_term(pos->second, entry))
+    if (own_key && pos != m_symbol_map.end() && same_term(pos->second, entry) &&
+        accept(pos->second))
       return pos;
     for (auto it = pos;
          it != m_symbol_map.end() && it->second.get().hash_value() == h; ++it) {
-      if (is_like(it->second, entry))
+      if (is_like(it->second, entry) && accept(it->second))
         return it;
     }
     for (auto it = pos; it != m_symbol_map.begin();) {
       --it;
       if (it->second.get().hash_value() != h)
         break;
-      if (is_like(it->second, entry))
+      if (is_like(it->second, entry) && accept(it->second))
         return it;
     }
     return m_symbol_map.end();

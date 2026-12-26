@@ -7,6 +7,7 @@
 #include <numsim_cas/core/simplifier/simplifier_pow.h>
 #include <numsim_cas/functions.h>
 
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -26,6 +27,12 @@ namespace numsim::cas::detail {
 struct fn_product {
   static constexpr std::string_view name = "product";
   template <typename Traits> using node = typename Traits::mul_type;
+};
+
+// A sum, whose rules read two of its terms.
+struct fn_sum {
+  static constexpr std::string_view name = "sum";
+  template <typename Traits> using node = typename Traits::add_type;
 };
 
 template <typename Traits, typename Fn>
@@ -450,6 +457,77 @@ struct sign_abs_product {
   };
 };
 
+// sin(x)^2 + cos(x)^2 = 1 for two terms of a sum, and -1 for the two negated.
+// The one has the kind of the exponents: exact for two exact 2, else a double.
+struct pythagorean_sum {
+  static constexpr std::string_view name = "sin(x)^2+cos(x)^2";
+  template <typename Traits>
+  requires has_function<Traits, fn_sin> && has_function<Traits, fn_cos>
+  struct rule {
+    using facts = needs<>;
+    using holder = typename Traits::expr_holder_t;
+
+    // t as sin(x)^2 (is_sin) or cos(x)^2 or the negation of one, with x and
+    // whether the 2 is exact.
+    struct part {
+      holder argument;
+      bool is_sin;
+      bool exact;
+      bool negated;
+    };
+    static std::optional<part> classify(holder const &t) {
+      auto const *negative = as<typename Traits::negative_type>(t);
+      auto const *p =
+          as<typename Traits::pow_type>(negative ? negative->expr() : t);
+      if (!p)
+        return std::nullopt;
+      auto const n = Traits::try_numeric(p->expr_rhs());
+      if (!n || *n != scalar_number{2})
+        return std::nullopt;
+      bool const negated = negative != nullptr;
+      if (auto const *s = as<function_node<Traits, fn_sin>>(p->expr_lhs()))
+        return part{s->expr(), true, is_exact(*n), negated};
+      if (auto const *c = as<function_node<Traits, fn_cos>>(p->expr_lhs()))
+        return part{c->expr(), false, is_exact(*n), negated};
+      return std::nullopt;
+    }
+
+    // The terms t is a pair with: the other function of its argument under
+    // the sign of t, squared by a 2 of either kind. A sum finds them by key.
+    static std::array<holder, 2> partners(holder const &t) {
+      auto const x = classify(t);
+      if (!x)
+        return {};
+      auto const other =
+          x->is_sin
+              ? make_expression<function_node<Traits, fn_cos>>(x->argument)
+              : make_expression<function_node<Traits, fn_sin>>(x->argument);
+      std::array<holder, 2> terms{Traits::make_constant(scalar_number{2}),
+                                  Traits::make_constant(scalar_number{2.0})};
+      for (auto &term : terms) {
+        term =
+            make_expression<typename Traits::pow_type>(other, std::move(term));
+        if (x->negated)
+          term =
+              make_expression<typename Traits::negative_type>(std::move(term));
+      }
+      return terms;
+    }
+
+    static std::optional<rule_match<holder>> match(holder const &a,
+                                                   holder const &b) {
+      auto const x = classify(a);
+      auto const y = classify(b);
+      if (!x || !y || x->is_sin == y->is_sin || x->negated != y->negated ||
+          x->argument != y->argument)
+        return std::nullopt;
+      auto one = x->exact && y->exact ? scalar_number{1} : scalar_number{1.0};
+      return folds_to(
+          Traits::make_constant(x->negated ? -one : std::move(one)));
+    }
+  };
+};
+
 // ── The rule list of each function, in the order they are tried. ─────────
 
 template <typename... Entries> struct rule_list {};
@@ -463,7 +541,7 @@ constexpr bool listed<Fn, rule_list<Fns...>> = (std::is_same_v<Fn, Fns> || ...);
 using all_functions =
     rule_list<fn_exp, fn_log, fn_sqrt, fn_sin, fn_cos, fn_tan, fn_asin, fn_acos,
               fn_atan, fn_sinh, fn_cosh, fn_tanh, fn_asinh, fn_acosh, fn_atanh,
-              fn_hypot1, fn_abs, fn_sign, fn_pow, fn_product>;
+              fn_hypot1, fn_abs, fn_sign, fn_pow, fn_product, fn_sum>;
 
 template <typename Fn>
 requires listed<Fn, all_functions>
@@ -536,6 +614,9 @@ template <> struct function_rules<fn_pow> {
 };
 template <> struct function_rules<fn_product> {
   using type = rule_list<sign_abs_product>;
+};
+template <> struct function_rules<fn_sum> {
+  using type = rule_list<pythagorean_sum>;
 };
 
 // A function's list has the parity fold exactly when the table gives it a

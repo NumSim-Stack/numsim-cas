@@ -120,38 +120,45 @@ void join_numbers(typename Traits::add_type &add, scalar_number const &delta) {
   }
 }
 
+// The number rules of an n-ary node, shared by the domains: each node type
+// has one function here, which its normal form calls.
+template <typename Traits> struct number_policy {
+  // Joins the number delta into the numbers of the sum `add`: into its
+  // coefficient, or into kept forms when it does not fold. A symbolic
+  // coefficient (t2s) is combined as an expression.
+  static void join_sum(typename Traits::add_type &add,
+                       scalar_number const &delta) {
+    if (add.coeff().is_valid() && !Traits::try_numeric(add.coeff())) {
+      auto sym = add.coeff();
+      add.set_coeff({});
+      add.set_coeff(sym + Traits::make_constant(delta));
+      return;
+    }
+    auto const coeff = get_coefficient<Traits>(add, 0);
+    auto const value = joined_sum(coeff, delta);
+    auto const numeric = [](auto const &t) {
+      return Traits::try_numeric(t).has_value();
+    };
+    // Only a sum that ever held a constant term is searched for one.
+    if (!value ||
+        (add.template may_hold<typename Traits::constant_type>() &&
+         std::ranges::any_of(add.symbol_map() | std::views::values, numeric)))
+      return join_numbers<Traits>(add, delta);
+    add.set_coeff({});
+    if (*value != 0) {
+      add.set_coeff(Traits::make_constant(*value));
+    }
+  }
+};
+
 // Fold a numeric delta into the coefficient of `expr` (an add node).
-// A valid-but-non-numeric coefficient (symbolic, t2s) is combined as an
-// expression — get_coefficient reports 0 for it, and the old free()/
-// set_coeff pattern silently deleted it (round-6 review).
 template <typename Traits>
 [[nodiscard]] expression_holder<typename Traits::expression_type>
 fold_constant_into_add_coeff(
     expression_holder<typename Traits::expression_type> expr,
     scalar_number const &delta) {
-  auto &add = expr.template get<typename Traits::add_type>();
-  if (add.coeff().is_valid() && !Traits::try_numeric(add.coeff())) {
-    auto sym = add.coeff();
-    add.set_coeff({});
-    add.set_coeff(sym + Traits::make_constant(delta));
-    return finalize_add<Traits>(std::move(expr));
-  }
-  auto const coeff = get_coefficient<Traits>(add, 0);
-  auto const value = joined_sum(coeff, delta);
-  auto const numeric = [](auto const &t) {
-    return Traits::try_numeric(t).has_value();
-  };
-  // Only a sum that ever held a constant term is searched for one.
-  if (!value ||
-      (add.template may_hold<typename Traits::constant_type>() &&
-       std::ranges::any_of(add.symbol_map() | std::views::values, numeric))) {
-    join_numbers<Traits>(add, delta);
-    return finalize_add<Traits>(std::move(expr));
-  }
-  add.set_coeff({});
-  if (*value != 0) {
-    add.set_coeff(Traits::make_constant(*value));
-  }
+  number_policy<Traits>::join_sum(
+      expr.template get<typename Traits::add_type>(), delta);
   return finalize_add<Traits>(std::move(expr));
 }
 
