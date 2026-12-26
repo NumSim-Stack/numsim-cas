@@ -293,9 +293,11 @@ TEST(FunctionRules, CoverageTableListsEveryRule) {
       {{"tensor-to-scalar", "pow"},
        "the rules are on abs, sign and comparisons, which have no "
        "tensor-to-scalar node (#497)"},
-      {{"tensor-to-scalar", "sum"},
+      {{"tensor-to-scalar", "sum: sin(x)^2+cos(x)^2"},
        "the rule is on sin and cos, which have no tensor-to-scalar "
        "node (#497)"},
+      {{"scalar", "sum: w(s)+w(t) = w(s+t)"},
+       "the scalar domain wraps no other domain"},
       {{"tensor-to-scalar", "product"},
        "the rule is on abs and sign, which have no tensor-to-scalar "
        "node (#497)"},
@@ -307,11 +309,16 @@ TEST(FunctionRules, CoverageTableListsEveryRule) {
 
   auto const check = [&](std::string const &domain, auto const &rows) {
     for (auto const &row : rows) {
-      key const k{domain, std::string(row.function)};
-      std::string const what = domain + " " + std::string(row.function) + ": " +
-                               std::string(row.rule);
+      std::string const rule =
+          std::string(row.function) + ": " + std::string(row.rule);
+      std::string const what = domain + " " + rule;
+      // A reason is listed for a function, or for one rule of it.
+      key const of_function{domain, std::string(row.function)};
+      key const k = not_applicable.contains(key{domain, rule})
+                        ? key{domain, rule}
+                        : of_function;
       if (row.has_function && row.applies) {
-        ++applied[k];
+        ++applied[of_function];
         EXPECT_FALSE(not_applicable.contains(k))
             << what << " applies, but is listed as not applicable";
         continue;

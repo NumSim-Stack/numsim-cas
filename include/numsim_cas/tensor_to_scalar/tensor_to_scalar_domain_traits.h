@@ -33,6 +33,8 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
   using hypot1_type = tensor_to_scalar_hypot1;
   using function_table = tensor_to_scalar_function_table;
   using symbol_type = void; // no single symbol type
+  // The domain of the scalars a constant_type node wraps.
+  using inner_traits = domain_traits<scalar_expression>;
   using visitable_t = tensor_to_scalar_visitable_t;
   using visitor_return_expr_t = tensor_to_scalar_visitor_return_expr_t;
   static expr_holder_t zero() {

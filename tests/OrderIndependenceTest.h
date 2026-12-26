@@ -831,4 +831,119 @@ TEST(OrderIndependence, Powers) {
 
 } // namespace numsim::cas
 
+// Temporary: removed with the pairwise tensor-to-scalar sum dispatchers.
+#include <numsim_cas/tensor_to_scalar/simplifier/tensor_to_scalar_simplifier_add.h>
+#include <numsim_cas/tensor_to_scalar/simplifier/tensor_to_scalar_simplifier_sub.h>
+namespace numsim::cas::normal_form_migration {
+using T = expression_holder<tensor_to_scalar_expression>;
+using traits = domain_traits<tensor_to_scalar_expression>;
+
+inline std::string shown(T const &e) {
+  return e.is_valid() ? to_string(e) : std::string{"<invalid>"};
+}
+} // namespace numsim::cas::normal_form_migration
+
+// Every sum and difference of two operands of the pools, through sum_form and
+// through the pairwise dispatchers: a difference must be a form that another
+// spelling of the value already has.
+TEST(NormalFormMigration, TensorToScalar) {
+  using namespace numsim::cas;
+  using namespace numsim::cas::normal_form_migration;
+  namespace old = tensor_to_scalar_detail::simplifier;
+  auto &smp = order_independence::the_sample();
+  std::map<std::string, T> pool;
+  auto const keep = [&](T const &e) { pool.emplace(shown(e), e); };
+  for (auto const &a : smp.mixed)
+    keep(std::get<T>(a.expr));
+  for (auto const &a : smp.scalars)
+    keep(traits::from_scalar(std::get<order_independence::S>(a.expr)));
+  double const inf = std::numeric_limits<double>::infinity();
+  for (std::string e : {"3 tr * neg",       "tr 1/2 *",         "tr 0.5 *",
+                        "tr x +",           "tr x -",           "tr x + 2 +",
+                        "tr det - x +",     "x 2 + tr *",       "tr det + 2 *",
+                        "tr det + 3 * neg", "tr det * 2 *",     "tr det * neg",
+                        "norm x * 3 *",     "norm x y + +",     "norm x y - -",
+                        "tr 2 - det -",     "tr tr powi:2 +",   "tr x 1 + +",
+                        "det x 1 + -",      "tr powi:2 2 * 1 -"})
+    keep(std::get<T>(order_independence::postfix(e, smp.leaves)));
+  auto const tr = std::get<T>(smp.leaves.at("tr"));
+  keep(traits::from_scalar(smp.x + smp.y));
+  keep(traits::from_scalar(smp.x - smp.y + 2));
+  keep(traits::from_scalar(-(smp.x + 3)));
+  keep(traits::from_scalar(2 * smp.x + smp.y));
+  keep(traits::make_constant(inf));
+  keep(traits::make_constant(-inf));
+  keep(traits::make_constant(std::numeric_limits<double>::quiet_NaN()));
+  keep(traits::make_constant(inf) * tr);
+  keep(tr + traits::make_constant(inf));
+  keep(traits::from_scalar(smp.x + order_independence::num(inf)));
+  keep(tr + traits::from_scalar(smp.x + order_independence::num(inf)));
+  std::vector<T> first;
+  for (auto const &[name, e] : pool)
+    first.push_back(e);
+  for (auto const &a : first)
+    for (auto const &b : first) {
+      keep(a + b);
+      keep(a - b);
+    }
+  std::vector<T> second;
+  for (auto const &[name, e] : pool)
+    second.push_back(e);
+
+  std::map<std::string, int> kinds;
+  std::map<std::string, std::string> examples;
+  std::vector<std::string> lines;
+  int pairs = 0;
+  auto const compare = [&](char op, T const &a, T const &b) {
+    ++pairs;
+    std::string now, before;
+    try {
+      now = shown(op == '+' ? a + b : a - b);
+    } catch (std::exception const &ex) {
+      now = std::string{"throws "} + ex.what();
+    }
+    try {
+      before = shown(op == '+' ? old::add(a, b) : old::subtract(a, b));
+    } catch (std::exception const &ex) {
+      before = std::string{"throws "} + ex.what();
+    }
+    if (now == before)
+      return;
+    // The forms that change, each to one another spelling has on main: a
+    // kept number is a number of the sum and never joins a wrapped scalar,
+    // and a refused join leaves no sum inside the sum; 2*S - 3*S of a sum S
+    // is -S term by term; x*tr(A) has no 1.
+    auto const has = [](std::string const &s, char const *part) {
+      return s.find(part) != std::string::npos;
+    };
+    auto const text = shown(a) + " " + shown(b);
+    auto const line = "(" + shown(a) + ") " + op + " (" + shown(b) + "): new " +
+                      now + " | old " + before;
+    char const *kind = has(text, "inf") || has(text, "nan") ? "non-finite"
+                       : has(before, "*(tr(A)+det(A))")     ? "scaled sum"
+                       : has(before, "1*")                  ? "unit coefficient"
+                                                            : nullptr;
+    if (kind) {
+      ++kinds[kind];
+      examples.emplace(kind, line);
+    } else {
+      lines.push_back(line);
+    }
+  };
+  for (auto const &a : second)
+    for (auto const &b : first) {
+      compare('+', a, b);
+      compare('-', a, b);
+      compare('+', b, a);
+      compare('-', b, a);
+    }
+  for (auto const &[kind, n] : kinds)
+    std::cout << "[  NOTE    ] " << n << " of " << pairs
+              << " pairs differ: " << kind << ", e.g. " << examples[kind]
+              << "\n";
+  for (std::size_t i = 0; i < lines.size() && i < 20; ++i)
+    std::cout << "[  DIFF    ] " << lines[i] << "\n";
+  EXPECT_TRUE(lines.empty()) << lines.size() << " of " << pairs;
+}
+
 #endif // ORDERINDEPENDENCETEST_H

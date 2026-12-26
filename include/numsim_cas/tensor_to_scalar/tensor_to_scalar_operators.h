@@ -19,6 +19,19 @@
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_positivity_propagation.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_std.h>
 
+namespace numsim::cas::tensor_to_scalar_detail::simplifier {
+
+// lhs + rhs and lhs - rhs in the normal form of sums; a sum lhs that no other
+// handle holds is edited in place. rhs must not be lhs.
+[[nodiscard]] expression_holder<tensor_to_scalar_expression>
+add_terms(expression_holder<tensor_to_scalar_expression> &&lhs,
+          expression_holder<tensor_to_scalar_expression> const &rhs);
+[[nodiscard]] expression_holder<tensor_to_scalar_expression>
+sub_terms(expression_holder<tensor_to_scalar_expression> &&lhs,
+          expression_holder<tensor_to_scalar_expression> const &rhs);
+
+} // namespace numsim::cas::tensor_to_scalar_detail::simplifier
+
 namespace numsim::cas::detail {
 // scalar binary ops
 template <class L, class R>
@@ -27,9 +40,20 @@ requires std::same_as<std::remove_cvref_t<L>,
          std::same_as<std::remove_cvref_t<R>,
                       expression_holder<tensor_to_scalar_expression>>
 inline expression_holder<tensor_to_scalar_expression>
-tag_invoke(add_fn, [[maybe_unused]] L &&lhs, [[maybe_unused]] R &&rhs) {
-  return tensor_to_scalar_detail::simplifier::add(std::forward<L>(lhs),
-                                                  std::forward<R>(rhs));
+tag_invoke(add_fn, L &&lhs, R &&rhs) {
+  using holder = expression_holder<tensor_to_scalar_expression>;
+  if (auto folded =
+          fold_numbers_add<domain_traits<tensor_to_scalar_expression>>(lhs,
+                                                                       rhs))
+    return *folded;
+  // Only a non-const rvalue lhs may be consumed; add_fn never passes one
+  // holder as an rvalue and as rhs (x += x).
+  if constexpr (std::is_lvalue_reference_v<L> ||
+                std::is_const_v<std::remove_reference_t<L>>)
+    return tensor_to_scalar_detail::simplifier::add_terms(holder(lhs), rhs);
+  else
+    return tensor_to_scalar_detail::simplifier::add_terms(std::forward<L>(lhs),
+                                                          rhs);
 }
 
 template <class L, class R>
@@ -61,9 +85,20 @@ requires std::same_as<std::remove_cvref_t<L>,
          std::same_as<std::remove_cvref_t<R>,
                       expression_holder<tensor_to_scalar_expression>>
 inline expression_holder<tensor_to_scalar_expression>
-tag_invoke(sub_fn, [[maybe_unused]] L &&lhs, [[maybe_unused]] R &&rhs) {
-  return tensor_to_scalar_detail::simplifier::subtract(std::forward<L>(lhs),
-                                                       std::forward<R>(rhs));
+tag_invoke(sub_fn, L &&lhs, R &&rhs) {
+  using holder = expression_holder<tensor_to_scalar_expression>;
+  if (auto folded =
+          fold_numbers_sub<domain_traits<tensor_to_scalar_expression>>(lhs,
+                                                                       rhs))
+    return *folded;
+  // Only a non-const rvalue lhs may be consumed; sub_fn never passes one
+  // holder as an rvalue and as rhs (x -= x).
+  if constexpr (std::is_lvalue_reference_v<L> ||
+                std::is_const_v<std::remove_reference_t<L>>)
+    return tensor_to_scalar_detail::simplifier::sub_terms(holder(lhs), rhs);
+  else
+    return tensor_to_scalar_detail::simplifier::sub_terms(std::forward<L>(lhs),
+                                                          rhs);
 }
 
 template <class L, class R>
