@@ -78,7 +78,9 @@ std::string latex_text(Expr const &expr, bool loud) {
     make_loud(os);
     os.width(12);
   }
-  Printer<std::ostream> printer(os);
+  // Named: the printer keeps a reference to its config.
+  auto const config = latex_config::default_config();
+  Printer<std::ostream> printer(os, config);
   printer.apply(expr);
   return os.str();
 }
@@ -300,7 +302,8 @@ TEST(LocaleFreeNumber, TheCallersStreamKeepsItsState) {
   for (auto const &e : s.tensors())
     check(e);
   os.width(30);
-  scalar_latex_printer<std::ostream> printer(os);
+  auto const config = latex_config::default_config();
+  scalar_latex_printer<std::ostream> printer(os, config);
   printer.apply(s.scalars()[7]);
   EXPECT_EQ(os.flags(), flags);
   EXPECT_EQ(os.getloc(), locale);
