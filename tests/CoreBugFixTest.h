@@ -1778,7 +1778,7 @@ TEST(RoundSevenReview, TensorSubNormalizesLikeScalarAndT2s) {
   auto e4 = (-A) - (make_expression<scalar_constant>(-1) * A);
   EXPECT_TRUE(is_same<tensor_zero>(e4)) << to_string(e4);
 
-  // call sub_terms directly to reach its handling of a zero operand
+  // call sub_terms directly to reach its zero/negative handling
   auto direct = [](expression_holder<tensor_expression> lhs,
                    expression_holder<tensor_expression> const &rhs) {
     return tensor_detail::simplifier::sub_terms(std::move(lhs), rhs);
@@ -1791,6 +1791,16 @@ TEST(RoundSevenReview, TensorSubNormalizesLikeScalarAndT2s) {
   EXPECT_TRUE(*d3 == *(-B)) << to_string(d3);
   auto d4 = direct(-A, -A);
   EXPECT_TRUE(is_same<tensor_zero>(d4)) << to_string(d4);
+  // a hand-built -(0) is the zero, here and through the operators
+  auto const neg_zero = make_expression<tensor_negative>(zero);
+  auto d5 = direct(neg_zero, -B);
+  EXPECT_TRUE(*d5 == *B) << to_string(d5);
+  EXPECT_TRUE(*(neg_zero - (-B)) == *B);
+  EXPECT_TRUE(*(B + neg_zero) == *B);
+  EXPECT_TRUE(is_same<tensor_zero>(neg_zero - neg_zero));
+  EXPECT_TRUE(is_same<tensor_zero>(neg_zero + neg_zero));
+  EXPECT_TRUE(*(neg_zero - (A + B)) == *(-(A + B)));
+  EXPECT_TRUE(*((A + B) - neg_zero) == *(A + B));
 }
 
 // Round-8 review: regressions from the round-7 negation probe.

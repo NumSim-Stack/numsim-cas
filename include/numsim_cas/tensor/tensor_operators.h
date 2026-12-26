@@ -38,7 +38,8 @@
 namespace numsim::cas::tensor_detail::simplifier {
 
 // lhs + rhs and lhs - rhs in the normal form of sums; a sum lhs that no other
-// handle holds is edited in place. rhs must not be lhs.
+// handle holds is edited in place. rhs must not be lhs. An operand of a form
+// the operators never build is first taken as they build it.
 [[nodiscard]] expression_holder<tensor_expression>
 add_terms(expression_holder<tensor_expression> &&lhs,
           expression_holder<tensor_expression> const &rhs);
@@ -203,10 +204,6 @@ inline expression_holder<tensor_expression> tag_invoke(add_fn, L &&lhs,
                                                        R &&rhs) {
   using holder = expression_holder<tensor_expression>;
   validate_same_shape("tensor operator+", lhs.get(), rhs.get());
-  if (is_same<tensor_zero>(lhs))
-    return std::forward<R>(rhs);
-  if (is_same<tensor_zero>(rhs))
-    return std::forward<L>(lhs);
   // Only a non-const rvalue lhs may be consumed; add_fn never passes one
   // holder as an rvalue and as rhs (x += x).
   if constexpr (std::is_lvalue_reference_v<L> ||
@@ -225,10 +222,6 @@ inline expression_holder<tensor_expression> tag_invoke(sub_fn, L &&lhs,
                                                        R &&rhs) {
   using holder = expression_holder<tensor_expression>;
   validate_same_shape("tensor operator-", lhs.get(), rhs.get());
-  if (is_same<tensor_zero>(rhs))
-    return std::forward<L>(lhs);
-  if (is_same<tensor_zero>(lhs))
-    return -std::forward<R>(rhs);
   // Only a non-const rvalue lhs may be consumed; sub_fn never passes one
   // holder as an rvalue and as rhs (x -= x).
   if constexpr (std::is_lvalue_reference_v<L> ||

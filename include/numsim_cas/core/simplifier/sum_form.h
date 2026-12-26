@@ -350,6 +350,15 @@ private:
                 ...);
       }(sum_rules{}),
       "a sum rule names partners or set_aside");
+  // What the rules set aside give is absorbed after the pairs by key are
+  // found, so a domain has rules of one of the two ways only.
+  static_assert(
+      []<typename... Entries>(rule_list<Entries...>) {
+        return !((rule_applies<Entries, Traits> && pairs_by_key<Entries>) ||
+                 ...) ||
+               !((rule_applies<Entries, Traits> && sets_aside<Entries>) || ...);
+      }(sum_rules{}),
+      "a domain with both kinds of sum rule must pair again after the join");
 
   add_type &node() { return m_sum.template get<add_type>(); }
 

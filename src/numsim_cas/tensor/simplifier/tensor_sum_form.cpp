@@ -36,13 +36,16 @@ std::optional<projector_term> projector_term_of(tensor_holder_t const &t) {
   return projector_term{kind, info->argument, negative != nullptr};
 }
 
-// c*(-T) and c*(d*T), which the operators never build, as they build them:
-// -(c*T) and (d*c)*T.
+// c*(-T), c*(d*T) and -(0), which the operators never build, as they build
+// them: -(c*T), (d*c)*T and 0.
 tensor_holder_t as_built(tensor_holder_t e) {
   if (auto const *mul = detail::as<tensor_scalar_mul>(e);
       mul && (is_same<tensor_negative>(mul->expr_rhs()) ||
               is_same<tensor_scalar_mul>(mul->expr_rhs())))
     return mul->expr_lhs() * mul->expr_rhs();
+  if (auto const *negative = detail::as<tensor_negative>(e);
+      negative && is_same<tensor_zero>(negative->expr()))
+    return negative->expr();
   return e;
 }
 
@@ -51,7 +54,7 @@ tensor_holder_t as_built(tensor_holder_t e) {
 tensor_form::split_term tensor_form::split(holder_t const &term) {
   if (auto const *negative = detail::as<tensor_negative>(term)) {
     auto s = split(negative->expr());
-    s.coeff = -s.coeff;
+    s.negated = !s.negated;
     return s;
   }
   if (auto const *mul = detail::as<tensor_scalar_mul>(term)) {
@@ -63,7 +66,12 @@ tensor_form::split_term tensor_form::split(holder_t const &term) {
 }
 
 bool tensor_form::join(split_term &x, split_term const &y) {
-  x.coeff = x.coeff + y.coeff;
+  if (x.negated == y.negated) {
+    x.coeff = x.coeff + y.coeff;
+  } else {
+    x.coeff = x.negated ? y.coeff - x.coeff : x.coeff - y.coeff;
+    x.negated = false;
+  }
   return true;
 }
 
@@ -73,9 +81,9 @@ bool tensor_form::is_zero(split_term const &s) {
 }
 
 tensor_holder_t tensor_form::scale(split_term const &s) {
-  if (auto const *negative = detail::as<scalar_negative>(s.coeff))
-    return -(negative->expr() * s.core);
-  return s.coeff * s.core;
+  auto const *negative = detail::as<scalar_negative>(s.coeff);
+  auto body = negative ? -(negative->expr() * s.core) : s.coeff * s.core;
+  return s.negated ? -body : body;
 }
 
 bool tensor_form::keeps_cancelled(holder_t const &core) {
@@ -132,15 +140,25 @@ namespace tensor_detail::simplifier {
 expression_holder<tensor_expression>
 add_terms(expression_holder<tensor_expression> &&lhs,
           expression_holder<tensor_expression> const &rhs) {
-  return detail::add_terms<tensor_traits>(as_built(std::move(lhs)),
-                                          as_built(rhs));
+  auto l = as_built(std::move(lhs));
+  auto const r = as_built(rhs);
+  if (is_same<tensor_zero>(l))
+    return r;
+  if (is_same<tensor_zero>(r))
+    return l;
+  return detail::add_terms<tensor_traits>(std::move(l), r);
 }
 
 expression_holder<tensor_expression>
 sub_terms(expression_holder<tensor_expression> &&lhs,
           expression_holder<tensor_expression> const &rhs) {
-  return detail::sub_terms<tensor_traits>(as_built(std::move(lhs)),
-                                          as_built(rhs));
+  auto l = as_built(std::move(lhs));
+  auto const r = as_built(rhs);
+  if (is_same<tensor_zero>(r))
+    return l;
+  if (is_same<tensor_zero>(l))
+    return -r;
+  return detail::sub_terms<tensor_traits>(std::move(l), r);
 }
 
 } // namespace tensor_detail::simplifier

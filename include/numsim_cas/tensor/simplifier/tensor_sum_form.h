@@ -16,14 +16,20 @@ template <> struct normal_form_traits<domain_traits<tensor_expression>> {
   using holder_t = expression_holder<tensor_expression>;
   using coeff_t = expression_holder<scalar_expression>;
 
+  // A term as coeff * core, negated as a whole if `negated`: the sign of a
+  // negated term stays beside its coefficient, so -(c*T) and -(d*T) join to
+  // -((c+d)*T) whatever c and d are.
   struct split_term {
     coeff_t coeff;
     holder_t core;
+    bool negated{false};
   };
 
-  // c*u is (c*c_u, T_u), -(u) is (-c_u, T_u), T is (1, T).
+  // c*u is (c*c_u, T_u), -(u) flips the sign of u, T is (1, T).
   static split_term split(holder_t const &term);
 
+  // Two terms of one sign add their coefficients under it; of two signs the
+  // negated coefficient is subtracted from the other.
   static bool join(split_term &x, split_term const &y);
 
   static bool is_zero(split_term const &s);

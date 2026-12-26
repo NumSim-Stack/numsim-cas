@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -80,6 +81,30 @@ TEST(TensorSumForm, LikeTermsJoinUnderScalarCoefficients) {
   for (auto s : sums_of({A, -(2 * A), A}))
     EXPECT_TRUE(is_same<tensor_zero>(s)) << to_string(s);
   EXPECT_EQ((A + B) - (x * A + B), A - x * A);
+}
+
+// The sign of a negated term stays outside the joined coefficient, also for
+// a coefficient that is no real number: every order has one form.
+TEST(TensorSumForm, NegatedTermsWithNaNCoefficientsHaveOneForm) {
+  using namespace tensor_sum_form_test;
+  auto [y] = make_scalar_variable("y");
+  auto const A = make_expression<tensor>("A", 3, 2);
+  auto const B = make_expression<tensor>("B", 3, 2);
+  auto const nan =
+      make_scalar_constant(std::numeric_limits<double>::quiet_NaN());
+  auto const text = [](X e) { return to_string(e); };
+  for (auto const &terms : {std::array<X, 3>{-(nan * A), -(y * A), B},
+                            std::array<X, 3>{nan * A, y * A, B},
+                            std::array<X, 3>{nan * A, -(y * A), B},
+                            std::array<X, 3>{-(nan * A), y * A, B},
+                            std::array<X, 3>{-(nan * A), -(y * A), -A}}) {
+    auto const sums = sums_of(terms);
+    for (auto const &s : sums)
+      EXPECT_EQ(text(s), text(sums.front()));
+  }
+  EXPECT_EQ(text(-(nan * A) - y * A), "-(nan+y)*A");
+  EXPECT_EQ(text(-(-(nan * A) - y * A)), text(nan * A + y * A));
+  EXPECT_EQ(text(-(nan * A) - y * A), text(-(nan * A + y * A)));
 }
 
 // A sum that no other handle holds takes a term in place; a shared one is
