@@ -14,6 +14,9 @@
 
 namespace numsim::cas {
 
+template <typename ValueType> class tensor_evaluator;
+template <typename ValueType> class tensor_to_scalar_evaluator;
+
 template <typename ValueType>
 class scalar_evaluator final : public scalar_visitor_const_t,
                                public evaluator_base<ValueType> {
@@ -36,8 +39,14 @@ public:
 
   ValueType apply(expr_holder_t const &expr) {
     require_valid("scalar_evaluator::apply", expr);
+    auto const call = m_memo->values.enter();
+    if (auto const *known = m_memo->values.find(expr))
+      return m_result = *known;
     base::m_current_expr = base::to_base_holder(expr);
     expr.template get<scalar_visitable_t>().accept(*this);
+    if (call.descended() && m_memo->values.shared(expr) &&
+        m_memo->values.revisited(expr))
+      m_memo->values.store(expr, m_result);
     return m_result;
   }
 
@@ -226,7 +235,14 @@ public:
   }
 
 private:
+  friend class tensor_evaluator<ValueType>;
+  friend class tensor_to_scalar_evaluator<ValueType>;
+
   using kernel_t = piecewise_kernel<ValueType>;
+  using memo_t = detail::evaluation_memo<ValueType>;
+
+  // Work in the tables of the evaluator this one is a part of.
+  void share_memo(memo_t &memo) noexcept { m_memo.share(memo); }
 
   // A function node of the table: its argument, then the kernel's check of
   // the poles and the domain the table gives.
@@ -247,6 +263,8 @@ private:
   }
 
   kernel_t m_kernel;
+  // Finished values of the running call.
+  detail::memo_handle<memo_t> m_memo;
 };
 
 } // namespace numsim::cas

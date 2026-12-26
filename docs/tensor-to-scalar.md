@@ -184,6 +184,10 @@ negation of the product with a positive one (`(-1)*tr(A) = -tr(A)`), and a
 product of wrapped scalars alone is one wrapped scalar. A product whose
 number comes out zero keeps its factors (`0.0*x*tr(A)` is not a number where
 `x` is not finite); the scalar product drops factors that are all finite.
+The powers of a number and of a wrapped scalar stay apart
+(`pow(-2,tr(A))*pow(-2,det(A))` is two factors: their merge would have a value
+where they have none), and a number that does not fold is a factor of the
+product, never of its wrapped scalar.
 
 A power of numbers and wrapped scalars is one wrapped scalar as well
 (`pow(w(x), w(y)) = w(pow(x,y))`), so a scalar divisor is a factor of the

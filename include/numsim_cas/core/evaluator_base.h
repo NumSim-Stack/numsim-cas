@@ -7,8 +7,35 @@
 #include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/core/expression.h>
 #include <numsim_cas/core/expression_holder.h>
+#include <numsim_cas/core/node_memo.h>
 
 namespace numsim::cas {
+
+template <typename ValueType> class tensor_data_base;
+
+namespace detail {
+
+// The tables of an evaluation call, shared by its evaluators of all domains:
+// the values of scalar and tensor_to_scalar nodes, and those of tensor nodes.
+// Every evaluator enters `values`, so its scope tells a node with operands.
+template <typename ValueType> class evaluation_memo {
+public:
+  using tensor_value = std::shared_ptr<tensor_data_base<ValueType> const>;
+
+  struct scope {
+    typename node_memo<ValueType>::scope values;
+    typename node_memo<tensor_value>::scope tensors;
+  };
+
+  [[nodiscard]] scope enter() noexcept {
+    return {values.enter(), tensors.enter()};
+  }
+
+  node_memo<ValueType> values;
+  node_memo<tensor_value> tensors;
+};
+
+} // namespace detail
 
 template <typename ValueType> class evaluator_base {
 public:

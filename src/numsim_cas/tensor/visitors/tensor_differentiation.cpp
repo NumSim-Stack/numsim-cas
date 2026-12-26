@@ -39,13 +39,13 @@ void tensor_differentiation::operator()(tensor_pow const &visitable) {
   // n < 0; the inverse rule differentiates the same value written as
   // inv(pow(A, -n)) and differentiates A itself, so dA is not computed here.
   if (int_n && *int_n < 0) {
-    m_result = diff(
+    m_result = detail::diff_operand(
         detail::negative_power_as_inverse(A, static_cast<std::int64_t>(*int_n)),
-        m_arg);
+        m_variable, *m_memo);
     return;
   }
 
-  auto dA = diff(A, m_arg);
+  auto dA = detail::diff_operand(A, m_variable, *m_memo);
   if (!dA.is_valid()) {
     return;
   }
@@ -93,7 +93,7 @@ void tensor_differentiation::operator()(tensor_mul const &visitable) {
   tensor_holder_t sum;
 
   for (std::size_t j = 0; j < factors.size(); ++j) {
-    auto dAj = diff(factors[j], m_arg);
+    auto dAj = detail::diff_operand(factors[j], m_variable, *m_memo);
     if (!dAj.is_valid()) {
       continue;
     }
@@ -184,7 +184,7 @@ void tensor_differentiation::operator()(simple_outer_product const &visitable) {
   tensor_holder_t sum;
 
   for (std::size_t j = 0; j < factors.size(); ++j) {
-    auto dAj = diff(factors[j], m_arg);
+    auto dAj = detail::diff_operand(factors[j], m_variable, *m_memo);
     if (!dAj.is_valid()) {
       continue;
     }
@@ -328,7 +328,7 @@ void tensor_differentiation::operator()(simple_outer_product const &visitable) {
 // ∂E_a/∂B is rank-4 (eigen_decomposition::basis_derivative); chain it with
 // dB/dX over the B indices.
 void tensor_differentiation::operator()(tensor_eigenprojection const &v) {
-  auto dB = diff(v.expr(), m_arg);
+  auto dB = detail::diff_operand(v.expr(), m_variable, *m_memo);
   if (!dB.is_valid() || is_same<tensor_zero>(dB))
     return;
   auto dEdB = eigen_decomposition(v.expr()).basis_derivative(v.index());
@@ -350,7 +350,7 @@ void tensor_differentiation::operator()(
 // result again gives d²f/dA² for free (generic chain rule).
 void tensor_differentiation::operator()(
     tensor_isotropic_function const &visitable) {
-  auto dB = diff(visitable.expr(), m_arg);
+  auto dB = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
   if (!dB.is_valid() || is_same<tensor_zero>(dB))
     return;
   m_result = isotropic_derivative(visitable.expr(), visitable.kind(), dB);
@@ -358,7 +358,7 @@ void tensor_differentiation::operator()(
 
 void tensor_differentiation::operator()(
     tensor_spectral_guard const &visitable) {
-  auto dT = diff(visitable.expr_lhs(), m_arg);
+  auto dT = detail::diff_operand(visitable.expr_lhs(), m_variable, *m_memo);
   if (!dT.is_valid() || is_same<tensor_zero>(dT))
     return;
   m_result = spectral_guard(dT, visitable.expr_rhs(), visitable.kind());
@@ -366,12 +366,13 @@ void tensor_differentiation::operator()(
 
 // cof(A) is differentiated as its Cayley-Hamilton polynomial in A.
 void tensor_differentiation::operator()(tensor_cof const &visitable) {
-  m_result = diff(detail::cofactor_polynomial(visitable.expr()), m_arg);
+  m_result = detail::diff_operand(detail::cofactor_polynomial(visitable.expr()),
+                                  m_variable, *m_memo);
 }
 
 void tensor_differentiation::operator()(tensor_inv const &visitable) {
   auto const &A = visitable.expr();
-  auto dA = diff(A, m_arg);
+  auto dA = detail::diff_operand(A, m_variable, *m_memo);
   if (!dA.is_valid()) {
     return;
   }
@@ -522,8 +523,8 @@ void tensor_differentiation::operator()(
   auto const &seq_lhs = visitable.indices_lhs();
   auto const &seq_rhs = visitable.indices_rhs();
 
-  auto dA = diff(expr_lhs, m_arg);
-  auto dB = diff(expr_rhs, m_arg);
+  auto dA = detail::diff_operand(expr_lhs, m_variable, *m_memo);
+  auto dB = detail::diff_operand(expr_rhs, m_variable, *m_memo);
 
   const auto rank_lhs = expr_lhs.get().rank();
   const auto rank_rhs = expr_rhs.get().rank();
@@ -588,7 +589,7 @@ void tensor_differentiation::operator()(
   auto const &child = visitable.expr();
   auto const &indices = visitable.indices();
 
-  auto dA = diff(child, m_arg);
+  auto dA = detail::diff_operand(child, m_variable, *m_memo);
   if (!dA.is_valid()) {
     return;
   }
@@ -613,8 +614,8 @@ void tensor_differentiation::operator()(
   auto const &seq_lhs = visitable.indices_lhs();
   auto const &seq_rhs = visitable.indices_rhs();
 
-  auto dA = diff(expr_lhs, m_arg);
-  auto dB = diff(expr_rhs, m_arg);
+  auto dA = detail::diff_operand(expr_lhs, m_variable, *m_memo);
+  auto dB = detail::diff_operand(expr_rhs, m_variable, *m_memo);
 
   const auto rank_lhs = expr_lhs.get().rank();
   const auto rank_rhs = expr_rhs.get().rank();
@@ -665,8 +666,9 @@ void tensor_differentiation::operator()(
   auto const &A = visitable.expr_lhs(); // tensor
   auto const &f = visitable.expr_rhs(); // tensor_to_scalar
 
-  auto dA = diff(A, m_arg);
-  auto df = diff(f, m_arg); // returns tensor (cross-domain)
+  auto dA = detail::diff_operand(A, m_variable, *m_memo);
+  auto df = detail::diff_operand(f, m_variable,
+                                 *m_memo); // returns tensor (cross-domain)
 
   tensor_holder_t result;
 

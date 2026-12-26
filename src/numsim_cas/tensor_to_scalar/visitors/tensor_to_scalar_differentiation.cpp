@@ -41,7 +41,7 @@ void tensor_to_scalar_differentiation::operator()(
 // Negation: d(-f)/dX = -df/dX
 void tensor_to_scalar_differentiation::operator()(
     tensor_to_scalar_negative const &visitable) {
-  auto df = diff(visitable.expr(), m_arg);
+  auto df = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
   if (!is_same<tensor_zero>(df)) {
     m_result = -df;
   }
@@ -56,7 +56,7 @@ void tensor_to_scalar_differentiation::operator()(
   // identity-inits instead). Keep new tensor accumulators consistent.
   tensor_holder_t sum;
   for (auto &child : visitable.symbol_map() | std::views::values) {
-    auto d = diff(child, m_arg);
+    auto d = detail::diff_operand(child, m_variable, *m_memo);
     if (is_same<tensor_zero>(d))
       continue;
     if (sum.is_valid())
@@ -77,7 +77,7 @@ void tensor_to_scalar_differentiation::operator()(
       visitable,
       [this](expression_holder<tensor_to_scalar_expression> const &factor)
           -> std::optional<tensor_holder_t> {
-        auto d_aj = diff(factor, m_arg);
+        auto d_aj = detail::diff_operand(factor, m_variable, *m_memo);
         if (is_same<tensor_zero>(d_aj))
           return std::nullopt;
         return d_aj;
@@ -104,8 +104,8 @@ void tensor_to_scalar_differentiation::operator()(
 
   auto one = make_expression<tensor_to_scalar_one>();
 
-  auto dg = diff(g, m_arg);
-  auto dh = diff(h, m_arg);
+  auto dg = detail::diff_operand(g, m_variable, *m_memo);
+  auto dh = detail::diff_operand(h, m_variable, *m_memo);
 
   bool dh_is_zero = is_same<tensor_zero>(dh);
   bool dg_is_zero = is_same<tensor_zero>(dg);
@@ -149,7 +149,7 @@ void tensor_to_scalar_differentiation::operator()(
 // Log: d(log(g))/dX = dg/dX / g = (1/g) * dg/dX
 void tensor_to_scalar_differentiation::operator()(
     tensor_to_scalar_log const &visitable) {
-  auto dg = diff(visitable.expr(), m_arg);
+  auto dg = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
   if (is_same<tensor_zero>(dg)) {
     return;
   }
@@ -161,7 +161,7 @@ void tensor_to_scalar_differentiation::operator()(
 // Exp: d(exp(g))/dX = exp(g) * dg/dX
 void tensor_to_scalar_differentiation::operator()(
     tensor_to_scalar_exp const &visitable) {
-  auto dg = diff(visitable.expr(), m_arg);
+  auto dg = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
   if (is_same<tensor_zero>(dg)) {
     return;
   }
@@ -172,7 +172,7 @@ void tensor_to_scalar_differentiation::operator()(
 // Sqrt: d(sqrt(g))/dX = 1/(2*sqrt(g)) * dg/dX
 void tensor_to_scalar_differentiation::operator()(
     tensor_to_scalar_sqrt const &visitable) {
-  auto dg = diff(visitable.expr(), m_arg);
+  auto dg = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
   if (is_same<tensor_zero>(dg)) {
     return;
   }
@@ -185,7 +185,7 @@ void tensor_to_scalar_differentiation::operator()(
 
 template <typename Node>
 void tensor_to_scalar_differentiation::chain_rule(Node const &visitable) {
-  auto dg = diff(visitable.expr(), m_arg);
+  auto dg = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
   if (is_same<tensor_zero>(dg)) {
     return;
   }
@@ -230,7 +230,7 @@ void tensor_to_scalar_differentiation::operator()(
 // Trace: d(tr(A))/dX = I : dA/dX = inner(I, {1,2}, dA, {1,2})
 void tensor_to_scalar_differentiation::operator()(
     tensor_trace const &visitable) {
-  auto dA = diff(visitable.expr(), m_arg);
+  auto dA = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
   if (is_same<tensor_zero>(dA)) {
     return; // zero
   }
@@ -239,7 +239,7 @@ void tensor_to_scalar_differentiation::operator()(
 
 // Dot: d(A:A)/dX = 2 * A : dA/dX = 2 * inner(A, idx, dA, idx)
 void tensor_to_scalar_differentiation::operator()(tensor_dot const &visitable) {
-  auto dA = diff(visitable.expr(), m_arg);
+  auto dA = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
   if (is_same<tensor_zero>(dA)) {
     return;
   }
@@ -254,7 +254,7 @@ void tensor_to_scalar_differentiation::operator()(tensor_dot const &visitable) {
 // Norm: d(||A||)/dX = (A : dA/dX) / ||A||
 void tensor_to_scalar_differentiation::operator()(
     tensor_norm const &visitable) {
-  auto dA = diff(visitable.expr(), m_arg);
+  auto dA = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
   if (is_same<tensor_zero>(dA)) {
     return;
   }
@@ -272,7 +272,7 @@ void tensor_to_scalar_differentiation::operator()(
 
 // Det: d(det(A))/dX = cof(A) : dA/dX, defined at a singular A as well.
 void tensor_to_scalar_differentiation::operator()(tensor_det const &visitable) {
-  auto dA = diff(visitable.expr(), m_arg);
+  auto dA = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
   if (is_same<tensor_zero>(dA)) {
     return;
   }
@@ -287,7 +287,7 @@ void tensor_to_scalar_differentiation::operator()(tensor_det const &visitable) {
 // eigenprojection (∂λ_i/∂B). Chain rule over the inner tensor B.
 void tensor_to_scalar_differentiation::operator()(
     tensor_to_scalar_eigenvalue const &visitable) {
-  auto dB = diff(visitable.expr(), m_arg);
+  auto dB = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
   if (is_same<tensor_zero>(dB)) {
     return;
   }
@@ -315,7 +315,8 @@ void tensor_to_scalar_differentiation::operator()(
       ++mult;
       ++p;
     }
-    auto dlam = diff(eig.value(k), m_arg); // tensor
+    auto dlam =
+        detail::diff_operand(eig.value(k), m_variable, *m_memo); // tensor
     if (!dlam.is_valid() || is_same<tensor_zero>(dlam))
       continue;
     std::vector<std::size_t> m_plus = M;
@@ -335,8 +336,8 @@ void tensor_to_scalar_differentiation::operator()(
 // = inner(dA, idx_a, B, idx_b) + inner(A, idx_a, dB, idx_b)
 void tensor_to_scalar_differentiation::operator()(
     tensor_inner_product_to_scalar const &visitable) {
-  auto dA = diff(visitable.expr_lhs(), m_arg);
-  auto dB = diff(visitable.expr_rhs(), m_arg);
+  auto dA = detail::diff_operand(visitable.expr_lhs(), m_variable, *m_memo);
+  auto dB = detail::diff_operand(visitable.expr_rhs(), m_variable, *m_memo);
 
   // Stored indices are already 0-based; inner_product passes them through
   sequence const &seq_lhs = visitable.indices_lhs();
@@ -378,8 +379,8 @@ void tensor_to_scalar_differentiation::operator()(
 // measure-zero set.
 void tensor_to_scalar_differentiation::operator()(
     tensor_to_scalar_if_then_else const &v) {
-  auto da = diff(v.expr_then(), m_arg);
-  auto db = diff(v.expr_else(), m_arg);
+  auto da = detail::diff_operand(v.expr_then(), m_variable, *m_memo);
+  auto db = detail::diff_operand(v.expr_else(), m_variable, *m_memo);
   if (!da.is_valid() || !db.is_valid())
     return;
   m_result = if_then_else(v.expr_cond(), std::move(da), std::move(db));

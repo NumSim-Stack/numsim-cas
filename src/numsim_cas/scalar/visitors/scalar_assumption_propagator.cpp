@@ -18,6 +18,9 @@ scalar_assumption_propagator::apply(expr_holder_t const &expr) {
     m_result = {};
     return m_result;
   }
+  auto const call = m_memo.enter();
+  if (auto const *known = m_memo.find(expr))
+    return m_result = *known;
   expr.template get<scalar_visitable_t>().accept(*this);
   // Leaves and function ranges may hold partial sets; report them closed.
   m_result = sign_rules::closed(m_result);
@@ -27,6 +30,8 @@ scalar_assumption_propagator::apply(expr_holder_t const &expr) {
   if (!expr.get().is_symbol())
     expr.data()->assumptions().replace_derived(
         m_result, detail::current_assumption_epoch());
+  if (call.descended())
+    m_memo.store(expr, m_result);
   return m_result;
 }
 

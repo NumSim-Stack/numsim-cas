@@ -31,6 +31,21 @@ tag_invoke(detail::diff_fn, std::type_identity<tensor_to_scalar_expression>,
            expression_holder<tensor_to_scalar_expression> const &,
            differentiation_variable<tensor_expression> const &);
 
+// The same for an operand inside a running call.
+expression_holder<tensor_expression>
+tag_invoke(detail::diff_fn, std::type_identity<tensor_expression>,
+           std::type_identity<tensor_expression>,
+           expression_holder<tensor_expression> const &,
+           differentiation_variable<tensor_expression> const &,
+           detail::derivative_memo &);
+
+expression_holder<tensor_expression>
+tag_invoke(detail::diff_fn, std::type_identity<tensor_to_scalar_expression>,
+           std::type_identity<tensor_expression>,
+           expression_holder<tensor_to_scalar_expression> const &,
+           differentiation_variable<tensor_expression> const &,
+           detail::derivative_memo &);
+
 } // namespace numsim::cas
 
 namespace numsim::cas {
@@ -45,10 +60,16 @@ public:
   // symbol check of diff().
   explicit tensor_differentiation(
       differentiation_variable<tensor_expression> const &variable)
-      : m_arg(variable.holder()) {
-    m_dim = m_arg.get().dim();
-    m_rank_arg = m_arg.get().rank();
-    m_I = make_expression<identity_tensor>(m_dim, std::size_t{2});
+      : m_variable(variable), m_arg(variable.holder()) {
+    init();
+  }
+
+  /// For an operand inside a running call, whose table it shares.
+  tensor_differentiation(
+      differentiation_variable<tensor_expression> const &variable,
+      detail::derivative_memo &memo)
+      : m_variable(variable), m_arg(variable.holder()), m_memo(memo) {
+    init();
   }
 
   tensor_differentiation(tensor_differentiation const &) = delete;
@@ -57,16 +78,18 @@ public:
   operator=(tensor_differentiation const &) = delete;
 
   [[nodiscard]] tensor_holder_t apply(tensor_holder_t const &expr) {
-    m_result = tensor_holder_t{};
-    if (expr.is_valid()) {
-      m_expr = expr;
-      m_rank_result = expr.get().rank() + m_rank_arg;
-      expr.get<tensor_visitable_t>().accept(*this);
-    }
-    if (!m_result.is_valid()) {
-      return make_expression<tensor_zero>(m_dim, m_rank_result);
-    }
-    return m_result;
+    return m_memo->result<tensor_expression>(expr, [&]() -> tensor_holder_t {
+      m_result = tensor_holder_t{};
+      if (expr.is_valid()) {
+        m_expr = expr;
+        m_rank_result = expr.get().rank() + m_rank_arg;
+        expr.get<tensor_visitable_t>().accept(*this);
+      }
+      if (!m_result.is_valid()) {
+        return make_expression<tensor_zero>(m_dim, m_rank_result);
+      }
+      return m_result;
+    });
   }
 
   // --- Simple nodes defined in header ---
@@ -151,7 +174,7 @@ public:
   void operator()(tensor_add const &visitable) override {
     tensor_holder_t sum;
     for (auto &child : visitable.symbol_map() | std::views::values) {
-      auto d = diff(child, m_arg);
+      auto d = detail::diff_operand(child, m_variable, *m_memo);
       if (d.is_valid()) {
         sum += d;
       }
@@ -160,7 +183,7 @@ public:
   }
 
   void operator()(tensor_negative const &visitable) override {
-    auto d = diff(visitable.expr(), m_arg);
+    auto d = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
     if (d.is_valid()) {
       m_result = -d;
     }
@@ -173,8 +196,8 @@ public:
   // both arms' derivatives because the cond value isn't fixed at
   // differentiation time.
   void operator()(tensor_if_then_else_scalar const &visitable) override {
-    auto dt = diff(visitable.expr_then(), m_arg);
-    auto de = diff(visitable.expr_else(), m_arg);
+    auto dt = detail::diff_operand(visitable.expr_then(), m_variable, *m_memo);
+    auto de = detail::diff_operand(visitable.expr_else(), m_variable, *m_memo);
     if (dt.is_valid() && de.is_valid()) {
       m_result =
           if_then_else(visitable.expr_cond(), std::move(dt), std::move(de));
@@ -186,8 +209,8 @@ public:
   // contribute their derivatives, cond is passed through (we ignore
   // its dependence on m_arg under the same measure-zero convention).
   void operator()(tensor_if_then_else_t2s const &visitable) override {
-    auto dt = diff(visitable.expr_then(), m_arg);
-    auto de = diff(visitable.expr_else(), m_arg);
+    auto dt = detail::diff_operand(visitable.expr_then(), m_variable, *m_memo);
+    auto de = detail::diff_operand(visitable.expr_else(), m_variable, *m_memo);
     if (dt.is_valid() && de.is_valid()) {
       m_result =
           if_then_else(visitable.expr_cond(), std::move(dt), std::move(de));
@@ -197,7 +220,7 @@ public:
   void operator()(tensor_scalar_mul const &visitable) override {
     // (scalar * tensor)' = scalar * tensor' (scalar is constant w.r.t. tensor
     // arg)
-    auto dt = diff(visitable.expr_rhs(), m_arg);
+    auto dt = detail::diff_operand(visitable.expr_rhs(), m_variable, *m_memo);
     if (dt.is_valid()) {
       m_result = visitable.expr_lhs() * dt;
     }
@@ -220,7 +243,16 @@ public:
   void operator()(tensor_to_scalar_with_tensor_mul const &visitable) override;
 
 private:
+  void init() {
+    m_dim = m_arg.get().dim();
+    m_rank_arg = m_arg.get().rank();
+    m_I = make_expression<identity_tensor>(m_dim, std::size_t{2});
+  }
+
+  differentiation_variable<tensor_expression> const &m_variable;
   tensor_holder_t const &m_arg;
+  // Finished derivatives of the running call.
+  detail::memo_handle<detail::derivative_memo> m_memo;
   std::size_t m_dim{0};
   std::size_t m_rank_result{0};
   std::size_t m_rank_arg{0};

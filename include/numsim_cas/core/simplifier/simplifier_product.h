@@ -6,9 +6,9 @@
 #include <numsim_cas/core/scalar_number.h>
 #include <numsim_cas/core/simplifier/function_rules.h>
 #include <numsim_cas/core/simplifier/simplifier_pow.h>
-#include <numsim_cas/core/simplifier/sum_form.h>
 
 #include <algorithm>
+#include <cassert>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -474,13 +474,19 @@ public:
 
   // Zero, a number, a single factor or a product; the sign stays outside.
   [[nodiscard]] expr_holder_t rebuild() {
-    if (auto whole = join_set_aside())
-      return std::move(*whole);
-    settle_numbers();
+    // What settling the numbers absorbs may be set aside again, so the join
+    // repeats until no factor is left aside.
+    do {
+      if (auto whole = join_set_aside())
+        return std::move(*whole);
+      settle_numbers();
+    } while (!m_set_aside.empty());
     normalize_signs();
+    if (!m_set_aside.empty())
+      throw internal_error("product_form: a factor set aside was not joined");
     if (m_factors.empty())
       return Traits::make_constant(m_number);
-    if (m_number == scalar_number{0} && !form::keeps_zero_product &&
+    if (m_number == scalar_number{0} && !keeps_zero_product &&
         std::ranges::none_of(m_factors | std::views::values,
                              [](auto const &f) { return holds_nonfinite(f); }))
       return Traits::make_constant(m_number);
@@ -489,7 +495,22 @@ public:
 
 private:
   using group = power_group<Traits>;
-  using form = normal_form_traits<Traits>;
+
+  // Whether a product whose number is zero keeps its factors, because
+  // dropping them would make the product defined on more points. A domain
+  // that keeps them says so; the others drop factors that are all finite.
+  static constexpr bool keeps_zero_product =
+      requires { requires Traits::keeps_zero_product; };
+
+  // Whether the powers of base merge. A domain may keep those of a number
+  // and of a constant_type node apart.
+  static bool groups_powers(expr_holder_t const &base) {
+    if constexpr (requires { requires Traits::keeps_constant_powers_apart; })
+      return !Traits::try_numeric(base) &&
+             !is_same<typename Traits::constant_type>(base);
+    else
+      return true;
+  }
   using product_rules = typename function_rules<fn_product>::type;
   using factor_map = std::remove_cvref_t<
       decltype(std::declval<mul_type const &>().symbol_map())>;
@@ -576,8 +597,11 @@ private:
       // if the rule takes it, else absorbed: a number.
       expr_holder_t joined;
       for (auto &f : kept) {
-        if (joined.is_valid())
-          f = *apply_rule<rule, Traits>(joined, f);
+        if (joined.is_valid()) {
+          auto pair = apply_rule<rule, Traits>(joined, f);
+          assert(pair && "the rule joins any two factors it sets aside");
+          f = std::move(*pair);
+        }
         joined = rule::classify(f) ? std::move(f) : expr_holder_t{};
         if (!joined.is_valid())
           absorb(f);
@@ -821,6 +845,19 @@ private:
   // depends only on these factors; a factor alone is kept as it is.
   void merge_same_base(expr_holder_t const &f) {
     auto const &base = group::base_of(f);
+    // A base whose powers stay apart: only an equal factor meets f, and the
+    // two are its square, kept as written.
+    if (!groups_powers(base)) {
+      auto r = f;
+      for (auto it = m_factors.find(r); it != m_factors.end();
+           it = m_factors.find(r)) {
+        m_factors.erase(it);
+        r = make_expression<pow_type>(r,
+                                      Traits::make_constant(scalar_number{2}));
+      }
+      m_factors.emplace(r, r);
+      return;
+    }
     group g;
     if (!g.collect(m_factors, base,
                    [this](auto const &key) { m_factors.erase(key); })) {
