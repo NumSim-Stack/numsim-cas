@@ -22,6 +22,38 @@ namespace numsim::cas::detail {
 template <typename Traits>
 concept has_exp_type = requires { typename Traits::exp_type; };
 
+// exp(a)*exp(b) -> exp(a+b). The sum can cancel a term of a against one of b
+// and so drop it (exp(log(x))*exp(-log(x)) would be 1), so a and b must be
+// defined.
+template <typename Traits> struct merge_exponentials {
+  using facts = needs<fact_defined>;
+  using holder = typename Traits::expr_holder_t;
+
+  static std::optional<rule_guard<holder>> match(holder const &lhs,
+                                                 holder const &rhs) {
+    using exp_type = typename Traits::exp_type;
+    if (!is_same<exp_type>(lhs) || !is_same<exp_type>(rhs))
+      return std::nullopt;
+    return rule_guard<holder>{{{lhs.template get<exp_type>().expr(),
+                                rhs.template get<exp_type>().expr()}}};
+  }
+};
+
+// exp(a+b) for two exponentials that merge; nothing otherwise.
+template <typename Traits>
+requires has_exp_type<Traits>
+std::optional<typename Traits::expr_holder_t>
+merged_exponentials(typename Traits::expr_holder_t const &lhs,
+                    typename Traits::expr_holder_t const &rhs) {
+  using rule = merge_exponentials<Traits>;
+  using exp_type = typename Traits::exp_type;
+  auto const m = rule::match(lhs, rhs);
+  if (!m || !facts_hold<rule, Traits>(*m))
+    return std::nullopt;
+  return exp(lhs.template get<exp_type>().expr() +
+             rhs.template get<exp_type>().expr());
+}
+
 // The factors of one base as the sum of their numeric exponents, the sum of
 // their symbolic exponents, each kept whole, whether a numeric exponent is not
 // an integer (real only for a base >= 0) and whether one is negative (undefined
@@ -525,21 +557,18 @@ private:
       return false;
   }
 
-  // For an exponential f, takes the one in the map out and returns the two
-  // combined: the arguments add.
+  // For an exponential f, takes the one in the map it merges with out and
+  // returns the two combined: the arguments add.
   std::optional<expr_holder_t> merge_exp(expr_holder_t const &f) {
     if constexpr (has_exp_type<Traits>) {
-      using exp_type = typename Traits::exp_type;
       if (!is_exp(f))
         return std::nullopt;
-      auto const it = std::ranges::find_if(
-          m_factors, [](auto const &kv) { return is_exp(kv.second); });
-      if (it == m_factors.end())
-        return std::nullopt;
-      auto merged = exp(it->second.template get<exp_type>().expr() +
-                        f.template get<exp_type>().expr());
-      m_factors.erase(it);
-      return merged;
+      for (auto it = m_factors.begin(); it != m_factors.end(); ++it) {
+        if (auto merged = merged_exponentials<Traits>(it->second, f)) {
+          m_factors.erase(it);
+          return merged;
+        }
+      }
     }
     return std::nullopt;
   }

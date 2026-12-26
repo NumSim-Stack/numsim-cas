@@ -143,9 +143,10 @@ bool may_be_negative(typename Traits::expr_holder_t const &e) {
 }
 
 // (x^a)^n -> x^(a*n) with a possibly negative and n not known positive: the
-// input is undefined at x = 0 where the result may not be.
+// input is undefined at x = 0 where the result may not be. With a*n = 0 the
+// result drops x, so x must also be defined.
 template <typename Traits> struct compose_negative_powers {
-  using facts = needs<fact_nonzero>;
+  using facts = needs<fact_nonzero, fact_defined>;
   using holder = typename Traits::expr_holder_t;
 
   static std::optional<rule_guard<holder>>
@@ -158,9 +159,10 @@ template <typename Traits> struct compose_negative_powers {
 };
 
 // x^a * x^b -> x^(a+b) with an exponent < 0 whose pole at x = 0 the merged
-// numbers no longer hold. x/x -> 1 is the case a+b = 0.
+// numbers no longer hold. x/x -> 1 is the case a+b = 0, which drops x, so x
+// must also be defined: exp(log(x))/exp(log(x)) is not 1 at x <= 0.
 template <typename Traits> struct merge_negative_power {
-  using facts = needs<fact_nonzero>;
+  using facts = needs<fact_nonzero, fact_defined>;
   using holder = typename Traits::expr_holder_t;
 
   static std::optional<rule_guard<holder>>

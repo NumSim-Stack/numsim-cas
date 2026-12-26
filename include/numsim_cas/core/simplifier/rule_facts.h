@@ -85,8 +85,10 @@ struct fact_unit_interval {
   }
 };
 
-// Defined at every point: a rewrite that drops the operand needs it.
+// Defined at every point: a rewrite that drops the operand needs it. Every
+// finite number has a value.
 struct fact_defined {
+  static bool admits(scalar_number const &) { return true; }
   template <typename Traits>
   static bool known(typename Traits::expr_holder_t const &e) {
     return Traits::defined(e);
