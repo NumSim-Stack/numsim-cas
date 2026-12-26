@@ -854,6 +854,156 @@ TEST(Definedness, NonFiniteNumbersAreNotDefined) {
   }
 }
 
+namespace {
+
+// A domain whose drops need a defined operand.
+template <typename Expr> struct defined_drops : domain_traits<Expr> {
+  static constexpr bool drop_needs_defined = true;
+};
+
+} // namespace
+
+// A fold that drops an operand asks one rule in every domain, and the rule
+// needs the operand defined.
+TEST(Definedness, ADropNeedsADefinedOperand) {
+  using st = domain_traits<scalar_expression>;
+  using t2st = domain_traits<tensor_to_scalar_expression>;
+  using tt = domain_traits<tensor_expression>;
+  auto [x, p] = make_scalar_variable("x", "p");
+  p.assumption(positive{});
+  auto const A = make_expression<tensor>("A", 3, 2);
+  auto const C = make_expression<tensor>("C", 3, 2);
+  assume_positive_definite(C);
+  t2s_definedness_holder const tr = trace(A);
+  constexpr double inf = std::numeric_limits<double>::infinity();
+
+  EXPECT_FALSE(detail::drop_operand_rule<st>::facts::none);
+  auto const permits = []<typename Traits>(
+                           typename Traits::expr_holder_t const &e) {
+    return detail::rule_permits<detail::drop_operand_rule<Traits>, Traits>(e);
+  };
+  EXPECT_TRUE(permits.operator()<st>(x * exp(x)));
+  EXPECT_TRUE(permits.operator()<st>(log(p)));
+  EXPECT_TRUE(permits.operator()<st>(make_scalar_constant(2)));
+  EXPECT_FALSE(permits.operator()<st>(log(x)));
+  EXPECT_FALSE(permits.operator()<st>(pow(x, -1)));
+  EXPECT_FALSE(permits.operator()<st>(make_scalar_constant(inf)));
+  EXPECT_TRUE(permits.operator()<t2st>(tr));
+  EXPECT_FALSE(permits.operator()<t2st>(sqrt(tr)));
+  EXPECT_TRUE(permits.operator()<tt>(A));
+  EXPECT_TRUE(permits.operator()<tt>(inv(C)));
+  EXPECT_FALSE(permits.operator()<tt>(inv(A)));
+}
+
+// may_drop refuses an operand that holds an inf or NaN number, and asks the
+// rule only in a domain that switches the fact on; none does.
+TEST(Definedness, MayDropAsksForADefinedOperandOnlyWhereSwitchedOn) {
+  using st = domain_traits<scalar_expression>;
+  using t2st = domain_traits<tensor_to_scalar_expression>;
+  using tt = domain_traits<tensor_expression>;
+  using strict = defined_drops<scalar_expression>;
+  using t2s_strict = defined_drops<tensor_to_scalar_expression>;
+  using tensor_strict = defined_drops<tensor_expression>;
+  static_assert(!st::drop_needs_defined && !t2st::drop_needs_defined &&
+                !tt::drop_needs_defined);
+  auto [x, p] = make_scalar_variable("x", "p");
+  p.assumption(positive{});
+  auto const A = make_expression<tensor>("A", 3, 2);
+  auto const C = make_expression<tensor>("C", 3, 2);
+  assume_positive_definite(C);
+  t2s_definedness_holder const tr = trace(A);
+  constexpr double inf = std::numeric_limits<double>::infinity();
+  auto const n = sqrt(make_scalar_constant(-2));
+  auto const big = make_scalar_constant(1e300) * make_scalar_constant(1e300);
+
+  for (auto const &e : {x, log(p), log(x), pow(x, -1), tan(x)})
+    EXPECT_TRUE(detail::may_drop<st>(e)) << to_string(e);
+  for (auto const &e : {n, n * x, big, make_scalar_constant(inf) * x}) {
+    EXPECT_FALSE(detail::may_drop<st>(e)) << to_string(e);
+    EXPECT_FALSE(detail::may_drop<strict>(e)) << to_string(e);
+  }
+  for (auto const &e : {x, log(p), x * exp(x)})
+    EXPECT_TRUE(detail::may_drop<strict>(e)) << to_string(e);
+  for (auto const &e : {log(x), pow(x, -1), tan(x), x + log(x)})
+    EXPECT_FALSE(detail::may_drop<strict>(e)) << to_string(e);
+
+  EXPECT_TRUE(detail::may_drop<t2st>(sqrt(tr)));
+  EXPECT_FALSE(detail::may_drop<t2st>(n * tr));
+  EXPECT_TRUE(detail::may_drop<t2s_strict>(tr));
+  EXPECT_FALSE(detail::may_drop<t2s_strict>(sqrt(tr)));
+  EXPECT_FALSE(detail::may_drop<t2s_strict>(n * tr));
+
+  EXPECT_TRUE(detail::may_drop<tt>(inv(A)));
+  EXPECT_FALSE(detail::may_drop<tt>(n * A));
+  EXPECT_TRUE(detail::may_drop<tensor_strict>(inv(C)));
+  EXPECT_FALSE(detail::may_drop<tensor_strict>(inv(A)));
+  EXPECT_FALSE(detail::may_drop<tensor_strict>(n * A));
+}
+
+// The zero of a dropping fold is the number, of its kind, when the operand
+// may be dropped, and the product 0*e as the operators keep it when not.
+TEST(Definedness, AKeptZeroKeepsTheOperandThatMayNotBeDropped) {
+  using st = domain_traits<scalar_expression>;
+  using t2st = domain_traits<tensor_to_scalar_expression>;
+  using strict = defined_drops<scalar_expression>;
+  auto [x, p] = make_scalar_variable("x", "p");
+  p.assumption(positive{});
+  auto const A = make_expression<tensor>("A", 3, 2);
+  t2s_definedness_holder const tr = trace(A);
+  auto const zero = st::zero();
+  auto const zero_double = make_scalar_constant(0.0);
+  auto const n = sqrt(make_scalar_constant(-2));
+
+  EXPECT_TRUE(is_same<scalar_zero>(detail::kept_zero<st>(zero, x)));
+  EXPECT_TRUE(is_same<scalar_zero>(detail::kept_zero<st>(zero, log(x))));
+  auto const dropped_double = detail::kept_zero<st>(zero_double, x);
+  ASSERT_TRUE(st::try_numeric(dropped_double));
+  EXPECT_FALSE(is_exact(*st::try_numeric(dropped_double)));
+  EXPECT_EQ(*st::try_numeric(dropped_double), scalar_number{0});
+
+  auto const kept = detail::kept_zero<st>(zero, n);
+  EXPECT_TRUE(is_same<scalar_mul>(kept));
+  EXPECT_EQ(kept, zero * n);
+  EXPECT_EQ(kept, n * zero);
+  EXPECT_EQ(to_string(kept), "0*sqrt(-2)");
+  EXPECT_EQ(detail::kept_zero<st>(zero_double, n), zero_double * n);
+  EXPECT_NE(detail::kept_zero<st>(zero_double, n), kept);
+
+  EXPECT_TRUE(is_same<scalar_zero>(detail::kept_zero<strict>(zero, log(p))));
+  auto const kept_log = detail::kept_zero<strict>(zero, log(x));
+  EXPECT_TRUE(is_same<scalar_mul>(kept_log));
+  EXPECT_EQ(to_string(kept_log), "0*log(x)");
+  EXPECT_EQ(to_string(detail::kept_zero<strict>(zero, pow(x, -1))), "0/x");
+
+  auto const t2s_zero = t2st::zero();
+  auto const tn = t2st::from_scalar(n) * tr;
+  EXPECT_TRUE(
+      is_same<tensor_to_scalar_zero>(detail::kept_zero<t2st>(t2s_zero, tr)));
+  EXPECT_TRUE(
+      is_same<tensor_to_scalar_mul>(detail::kept_zero<t2st>(t2s_zero, tn)));
+  EXPECT_EQ(detail::kept_zero<t2st>(t2s_zero, tn), t2s_zero * tn);
+}
+
+// The one of a dropping fold is 1, and 1 + 0*e when e may not be dropped.
+TEST(Definedness, AOneKeepsTheOperandThatMayNotBeDropped) {
+  using st = domain_traits<scalar_expression>;
+  using t2st = domain_traits<tensor_to_scalar_expression>;
+  auto const x = make_expression<scalar>("x");
+  auto const A = make_expression<tensor>("A", 3, 2);
+  auto const n = sqrt(make_scalar_constant(-2));
+
+  EXPECT_TRUE(is_same<scalar_one>(detail::one_keeping<st>(x)));
+  EXPECT_TRUE(is_same<scalar_one>(detail::one_keeping<st>(log(x))));
+  auto const kept = detail::one_keeping<st>(n);
+  EXPECT_EQ(kept, st::one() + st::zero() * n);
+  EXPECT_EQ(to_string(kept), "1+0*sqrt(-2)");
+  scalar_evaluator<double> ev;
+  EXPECT_TRUE(std::isnan(ev.apply(kept)));
+
+  EXPECT_TRUE(is_same<tensor_to_scalar_one>(
+      detail::one_keeping<t2st>(t2s_definedness_holder{trace(A)})));
+}
+
 // The answer is kept on the node, dropped by an edit and not copied.
 TEST(Definedness, NodesKeepTheirAnswerUntilAnEdit) {
   using st = domain_traits<scalar_expression>;

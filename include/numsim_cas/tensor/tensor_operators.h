@@ -313,7 +313,8 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
       (is_same<scalar_zero>(lhs) ||
        (is_same<scalar_constant>(lhs) &&
         lhs.template get<scalar_constant>().value() == 0))) {
-    if (detail::holds_nonfinite(lhs) || detail::holds_nonfinite(rhs))
+    if (!detail::may_drop<domain_traits<scalar_expression>>(lhs) ||
+        !detail::may_drop<domain_traits<tensor_expression>>(rhs))
       return make_expression<tensor_scalar_mul>(std::forward<L>(lhs),
                                                 std::forward<R>(rhs));
     return make_expression<tensor_zero>(rhs.get().dim(), rhs.get().rank());

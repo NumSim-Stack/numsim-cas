@@ -5,6 +5,7 @@
 #include <numsim_cas/core/make_constant.h>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/core/promote_expr.h>
+#include <numsim_cas/core/simplifier/rule_facts.h>
 #include <numsim_cas/core/simplifier/simplifier_numbers.h>
 
 #include <numsim_cas/scalar/scalar_globals.h>

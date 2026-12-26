@@ -136,6 +136,29 @@ kept_operation(typename Traits::expr_holder_t a,
   return e;
 }
 
+// Whether a fold may drop e; rule_facts.h defines it on top of this header.
+template <typename Traits>
+bool may_drop(typename Traits::expr_holder_t const &e);
+
+// zero*e after the fold: the number zero, of its kind, when e may be dropped,
+// else the product kept as written, which has no value where e has none.
+template <typename Traits>
+requires(!std::is_void_v<typename Traits::mul_type>)
+[[nodiscard]] typename Traits::expr_holder_t
+kept_zero(typename Traits::expr_holder_t const &zero,
+          typename Traits::expr_holder_t const &e) {
+  if (may_drop<Traits>(e))
+    return Traits::make_constant(*Traits::try_numeric(zero));
+  return kept_operation<Traits, typename Traits::mul_type>(zero, e);
+}
+
+// The one of a fold that drops e, such as pow(e,0): 1 plus the kept zero.
+template <typename Traits>
+[[nodiscard]] typename Traits::expr_holder_t
+one_keeping(typename Traits::expr_holder_t const &e) {
+  return Traits::one() + kept_zero<Traits>(Traits::zero(), e);
+}
+
 // The numbers of lhs and rhs added, as a number, zero if they cancel, or the
 // sum kept as written when it does not fold.
 template <typename Traits>
@@ -226,11 +249,9 @@ fold_numbers_mul(typename Traits::expr_holder_t const &lhs,
   }
   // A zero factor keeps its own kind: 0.0*x is 0.0.
   if (acts_as(a, 0))
-    return holds_nonfinite(rhs) ? kept_operation<Traits, mul_type>(lhs, rhs)
-                                : Traits::make_constant(*a);
+    return kept_zero<Traits>(lhs, rhs);
   if (acts_as(b, 0))
-    return holds_nonfinite(lhs) ? kept_operation<Traits, mul_type>(rhs, lhs)
-                                : Traits::make_constant(*b);
+    return kept_zero<Traits>(rhs, lhs);
   if (acts_as(a, 1) && (!b || drops_next_to(*a, 1, *b)))
     return rhs;
   if (acts_as(b, 1))

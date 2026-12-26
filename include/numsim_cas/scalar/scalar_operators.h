@@ -5,6 +5,7 @@
 #include <numsim_cas/core/make_constant.h>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/core/promote_expr.h>
+#include <numsim_cas/core/simplifier/rule_facts.h>
 #include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <numsim_cas/core/simplifier/sum_form.h>
 
@@ -101,7 +102,7 @@ requires std::same_as<std::remove_cvref_t<L>,
 inline expression_holder<scalar_expression> tag_invoke(div_fn, L &&lhs,
                                                        R &&rhs) {
   using traits = domain_traits<scalar_expression>;
-  if (is_same<scalar_zero>(lhs) && !holds_nonfinite(rhs)) {
+  if (is_same<scalar_zero>(lhs) && detail::may_drop<traits>(rhs)) {
     return lhs;
   }
   // x / 1 → x for a one of any kind, which keeps the kind of x

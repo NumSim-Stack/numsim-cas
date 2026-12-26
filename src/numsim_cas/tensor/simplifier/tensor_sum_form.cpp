@@ -87,7 +87,7 @@ tensor_holder_t tensor_form::scale(split_term const &s) {
 }
 
 bool tensor_form::keeps_cancelled(holder_t const &core) {
-  return detail::holds_nonfinite(core);
+  return !detail::may_drop<domain_traits<tensor_expression>>(core);
 }
 
 tensor_holder_t tensor_form::twice(holder_t const &term) {
