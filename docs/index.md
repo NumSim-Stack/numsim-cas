@@ -1,9 +1,11 @@
 # numsim-cas Documentation
 
-**numsim-cas** is a C++23 header-only computer algebra system (CAS) for symbolic
+**numsim-cas** is a C++23 computer algebra system (CAS) for symbolic
 computation in continuum mechanics. It provides three expression domains for
 building, simplifying, differentiating, and evaluating symbolic expressions
-involving scalars and tensors.
+involving scalars and tensors. It is a compiled library, `NumSim_CAS` (static by
+default), with an optional parser library, `NumSim_CAS_Parser`; see
+[Library layout](core.md#library-layout).
 
 ## Architecture Overview
 

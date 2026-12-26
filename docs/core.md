@@ -69,6 +69,30 @@ classDiagram
     expression_holder o-- expression
 ```
 
+## Library layout
+
+The library is compiled, not header-only. Headers are in `include/numsim_cas/`
+and sources in `src/numsim_cas/`; a consumer includes the headers and links the
+library.
+
+| Target | Sources | Built |
+|--------|---------|-------|
+| `NumSim_CAS` | `core/`, `scalar/`, `tensor/`, `tensor_to_scalar/` and the files next to them | always |
+| `NumSim_CAS_Parser` | `parser/` | with `NUMSIM_CAS_BUILD_PARSER=ON` |
+
+How much of a domain is in headers differs:
+
+- **Scalar**: many factories (`sin`, `exp`, ...) are templates in
+  `scalar_std.h` that accept any scalar holder, so they are compiled in the
+  consumer's code.
+- **Tensor-to-scalar**: factories such as `trace`, `det`, `norm` and `dot` take
+  fixed argument types and are defined in
+  `tensor_to_scalar_functions.cpp`.
+- **Tensor**: a mix of templates in headers and functions in `.cpp` files.
+
+Evaluators and most visitors are templates or header code, so a change to
+either the headers or the library needs a rebuild of the consumer.
+
 ## Expression System
 
 ### `expression` (`core/expression.h`)

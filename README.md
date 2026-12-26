@@ -94,7 +94,10 @@ ctest --test-dir build
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `NUMSIM_CAS_BUILD_TESTS` | `ON` | Build test suite |
+| `NUMSIM_CAS_BUILD_TESTS` | `ON` if top-level, else `OFF` | Build test suite |
+| `NUMSIM_CAS_BUILD_PARSER` | `OFF` | Build the string parser library `NumSim_CAS_Parser` (fetches [PEGTL](https://github.com/taocpp/PEGTL) if not installed); see [docs/parser.md](docs/parser.md) |
+| `NUMSIM_CAS_INSTALL_LIBRARY` | `ON` if top-level, else `OFF` | Add the install rules and the CMake package |
+| `NUMSIM_CAS_ENABLE_PACKAGE_SMOKE_TEST` | `OFF` | Register the installed-package smoke test with CTest (needs a tmech that `find_package(tmech)` finds) |
 | `NUMSIM_CAS_BUILD_EXAMPLES` | `OFF` | Build example programs |
 | `NUMSIM_CAS_BUILD_BENCHMARK` | `OFF` | Build benchmarks |
 | `NUMSIM_CAS_SANITIZERS` | `OFF` | Enable ASAN + UBSAN |
@@ -124,8 +127,8 @@ APIs (`decompose_ascending`, `isotropic_scalar_derivative`, and
 `confluent_divided_difference`). An older tmech is rejected at configure time;
 it would also lack the rank-4 inverse fix (#283/#248).
 See [the spectral runtime migration notes](docs/spectral-runtime.md).
-Packaging supports the default parser-off build; enabling
-`NUMSIM_CAS_BUILD_PARSER` additionally requires a findable `taocpp::pegtl`.
+The installed package exports `NumSim_CAS::NumSim_CAS` and, if built with the
+parser, `NumSim_CAS::NumSim_CAS_Parser`. Its consumers need no PEGTL.
 
 ## Architecture
 
