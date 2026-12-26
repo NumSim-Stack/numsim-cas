@@ -1338,7 +1338,6 @@ GitHub Actions workflow runs on every push and PR:
 | File | Purpose |
 |------|---------|
 | `simplifier_add.h` | Generic addition simplification (~510 LOC) |
-| `simplifier_sub.h` | Generic subtraction simplification (~419 LOC) |
 | `simplifier_mul.h` | Generic multiplication simplification (~88 LOC) |
 | `simplifier_pow.h` | Generic power simplification (~179 LOC) |
 | `simplifier_product.h` | Product normal form: one factor per base, used by the scalar domain |
