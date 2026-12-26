@@ -99,6 +99,12 @@ TEST(TensorToScalarPowerOfProduct, PowersKeptApartStayApart) {
   // tr = 2.5 and det = 0.5: neither power is real, merged they would be 64
   EXPECT_TRUE(std::isnan(value(squared, A, x, 1, 0.5)));
 
+  // the power of a product and the product written out are one tree
+  auto const f = pow(c(-2), tr), g = pow(wx, nm);
+  EXPECT_EQ(pow(f * g, 3), f * f * f * g * g * g);
+  EXPECT_EQ(pow(f * g, 2), (f * g) * (f * g));
+  EXPECT_EQ(pow(f * dt, 3), f * dt * f * dt * f * dt);
+
   auto const q = (wx * dt) * pow(wx, nm);
   auto const cubed = pow(q, 3);
   EXPECT_EQ(cubed, pow(wx, 3) * pow(dt, 3) * pow(pow(wx, nm), 3));
