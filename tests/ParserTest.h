@@ -774,6 +774,26 @@ TEST(ParserGrammar, ParseT2sOnTensorExpressionThrows) {
       type_mismatch_error);
 }
 
+// A kept nested power reads back as itself (#647).
+TEST(ParserGrammar, NestedPowerPrintReadsBack) {
+  symbol_table syms;
+  auto y = syms.get_or_declare_scalar("y");
+  auto x = syms.get_or_declare_scalar("x");
+  using numsim::cas::make_scalar_constant;
+  auto const four = make_scalar_constant(4);
+  auto const minus_one = make_scalar_constant(-1);
+  auto const two = make_scalar_constant(2);
+  auto const inv_y = pow(y, minus_one);
+  for (auto const &e :
+       {four * pow(inv_y, -two), x / pow(inv_y, two) / y, x / inv_y,
+        x / inv_y / y, pow(pow(x, -two), -two) / x}) {
+    EXPECT_TRUE(*parse_scalar(numsim::cas::to_string(e), syms) == *e)
+        << numsim::cas::to_string(e);
+  }
+  EXPECT_EQ(numsim::cas::to_string(four * pow(inv_y, -two)),
+            "4*pow(pow(y,-1),-2)");
+}
+
 // Expressions that fold to zero read back from their print (#662).
 TEST(ParserGrammar, ZeroPrintsReadBack) {
   symbol_table syms;
