@@ -22,20 +22,27 @@ namespace numsim::cas::detail {
 template <typename Traits>
 concept has_exp_type = requires { typename Traits::exp_type; };
 
-// exp(a)*exp(b) -> exp(a+b). The sum can cancel a term of a against one of b
-// and so drop it (exp(log(x))*exp(-log(x)) would be 1), so a and b must be
-// defined.
+// exp(a)*exp(b) -> exp(a+b). Where like terms of a and b combine, the sum
+// can cancel one and drop it (exp(log(x))*exp(-log(x)) would be 1). A sum
+// only combines like terms, so it drops nothing if one of a and b is defined.
 template <typename Traits> struct merge_exponentials {
   using facts = needs<fact_defined>;
   using holder = typename Traits::expr_holder_t;
 
-  static std::optional<rule_guard<holder>> match(holder const &lhs,
-                                                 holder const &rhs) {
-    using exp_type = typename Traits::exp_type;
-    if (!is_same<exp_type>(lhs) || !is_same<exp_type>(rhs))
-      return std::nullopt;
-    return rule_guard<holder>{{{lhs.template get<exp_type>().expr(),
-                                rhs.template get<exp_type>().expr()}}};
+  // The non-numeric terms of a sum, or of a single term.
+  static std::size_t terms(holder const &e) {
+    using add_type = typename Traits::add_type;
+    if (Traits::try_numeric(e))
+      return 0;
+    if (is_same<add_type>(e))
+      return e.template get<add_type>().symbol_map().size();
+    return 1;
+  }
+
+  // Whether exp(a)*exp(b) may become exp(sum), sum = a+b as built.
+  static bool permits(holder const &a, holder const &b, holder const &sum) {
+    return terms(sum) == terms(a) + terms(b) ||
+           facts::template hold<Traits>(a) || facts::template hold<Traits>(b);
   }
 };
 
@@ -45,13 +52,15 @@ requires has_exp_type<Traits>
 std::optional<typename Traits::expr_holder_t>
 merged_exponentials(typename Traits::expr_holder_t const &lhs,
                     typename Traits::expr_holder_t const &rhs) {
-  using rule = merge_exponentials<Traits>;
   using exp_type = typename Traits::exp_type;
-  auto const m = rule::match(lhs, rhs);
-  if (!m || !facts_hold<rule, Traits>(*m))
+  if (!is_same<exp_type>(lhs) || !is_same<exp_type>(rhs))
     return std::nullopt;
-  return exp(lhs.template get<exp_type>().expr() +
-             rhs.template get<exp_type>().expr());
+  auto const &a = lhs.template get<exp_type>().expr();
+  auto const &b = rhs.template get<exp_type>().expr();
+  auto sum = a + b;
+  if (!merge_exponentials<Traits>::permits(a, b, sum))
+    return std::nullopt;
+  return exp(std::move(sum));
 }
 
 // The factors of one base as the sum of their numeric exponents, the sum of
@@ -158,8 +167,12 @@ public:
     bool const numbers_hold_pole =
         merged ? !symbolic.is_valid() && negative(number)
                : !negative(scalar_number{0} - number);
+    bool const cancel =
+        merged && !symbolic.is_valid() && number == scalar_number{0};
     bool const pole = !rule_permits<merge_negative_power<Traits>, Traits>(
-        base, m_negative, numbers_hold_pole);
+                          base, m_negative, numbers_hold_pole) ||
+                      !rule_permits<cancel_negative_power<Traits>, Traits>(
+                          base, m_negative, cancel);
     std::vector<expr_holder_t> out;
     if (pole) {
       // base^-1 takes the kind of the sum, so a double sum stays a double.

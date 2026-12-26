@@ -25,6 +25,8 @@ bool exponents_add(tensor_rules::holder const &base,
                    std::optional<std::int64_t> b) {
   return a && b &&
          detail::rule_permits<tensor_rules::merge_negative_power,
+                              tensor_rules::traits>(base, *a, *b) &&
+         detail::rule_permits<tensor_rules::cancel_negative_power,
                               tensor_rules::traits>(base, *a, *b);
 }
 

@@ -333,7 +333,13 @@ TEST(Definedness, DroppingMergesNeedADefinedBase) {
   EXPECT_EQ(to_string(e / e), "exp(log(x))*exp(-log(x))");
   EXPECT_NE(cosh(log(x)) / cosh(log(x)), get_scalar_one());
   EXPECT_NE(exp(sqrt(x)) / exp(sqrt(x)), get_scalar_one());
-  EXPECT_NE(pow(cosh(sqrt(x)), 2) / cosh(sqrt(x)), cosh(sqrt(x)));
+  // A merge that keeps the base keeps its domain: only a cancelling one
+  // needs the base defined.
+  auto const c = cosh(sqrt(x));
+  EXPECT_EQ(pow(c, 2) / c, c);
+  EXPECT_EQ(c / pow(c, 3), pow(c, -2));
+  EXPECT_EQ(pow(pow(c, -1), -1), c);
+  EXPECT_EQ(pow(pow(c, -2), -3), pow(c, 6));
   // Over a defined base the merges are unchanged.
   EXPECT_EQ(exp(log(p)) / exp(log(p)), get_scalar_one());
   EXPECT_EQ(exp(x) / exp(x), get_scalar_one());
@@ -341,6 +347,26 @@ TEST(Definedness, DroppingMergesNeedADefinedBase) {
   EXPECT_EQ(hypot1(x) / hypot1(x), get_scalar_one());
   EXPECT_EQ(pow(cosh(x), 2) / cosh(x), cosh(x));
   EXPECT_EQ(exp(x) * exp(p), exp(x + p));
+  // Exponentials merge unless like terms of two undefined arguments combine:
+  // a defined argument cancels no undefined term.
+  auto [y] = make_scalar_variable("y");
+  auto const r = sqrt(x);
+  EXPECT_EQ(exp(r) * exp(y), exp(y + r));
+  EXPECT_EQ(exp(r + y) * exp(-y), exp(r));
+  EXPECT_EQ(exp(r) * exp(log(x)), exp(r + log(x)));
+  EXPECT_EQ(to_string(exp(r) * exp(-r)), "exp(sqrt(x))*exp(-sqrt(x))");
+  EXPECT_EQ(to_string(exp(r + y) * exp(-r)), "exp(y+sqrt(x))*exp(-sqrt(x))");
+  // Every order of the factors gives one form.
+  for (auto const &[f, g, h, expected] :
+       std::vector<std::array<definedness_holder, 4>>{
+           {exp(r), exp(y), exp(-y), exp(r)},
+           {exp(r), exp(log(x)), exp(y), exp(r + log(x) + y)},
+           {exp(r), exp(2 * y), exp(-y), exp(r + y)}}) {
+    EXPECT_EQ((f * g) * h, expected);
+    EXPECT_EQ((g * h) * f, expected);
+    EXPECT_EQ((h * f) * g, expected);
+    EXPECT_EQ(f * (h * g), expected);
+  }
 
   auto const at = [x](definedness_holder const &f) {
     return [x, f](double v) {
@@ -362,10 +388,9 @@ TEST(Definedness, DroppingMergesNeedADefinedBase) {
             one, at(cosh(sqrt(x)) / cosh(sqrt(x))), true},
        })
     expect_facts_match(c);
-  static_assert(
-      std::same_as<
-          detail::merge_negative_power<domain_traits<scalar_expression>>::facts,
-          detail::needs<detail::fact_nonzero, detail::fact_defined>>);
+  static_assert(std::same_as<detail::cancel_negative_power<
+                                 domain_traits<scalar_expression>>::facts,
+                             detail::needs<detail::fact_defined>>);
   static_assert(
       std::same_as<
           detail::merge_exponentials<domain_traits<scalar_expression>>::facts,
@@ -391,6 +416,16 @@ TEST(Definedness, TensorToScalarRangesCancelOverADefinedArgument) {
   EXPECT_EQ(exp(tr) * exp(d), exp(tr + d));
   EXPECT_EQ(exp(d) * exp(tr), exp(tr + d));
   EXPECT_EQ(exp(tr) * (exp(d) * exp(-tr)), exp(d));
+  // As for scalars: a merge that keeps the base, or exponentials of which
+  // one argument is defined, merge over an undefined argument too.
+  auto const c = cosh(sqrt(tr));
+  EXPECT_EQ(pow(c, 2) / c, c);
+  EXPECT_EQ(pow(pow(c, -1), -1), c);
+  EXPECT_EQ(exp(sqrt(tr)) * exp(d), exp(sqrt(tr) + d));
+  EXPECT_EQ(exp(sqrt(tr) + d) * exp(-d), exp(sqrt(tr)));
+  EXPECT_EQ((exp(d) * exp(sqrt(tr))) * exp(-d), exp(sqrt(tr)));
+  EXPECT_EQ((exp(-d) * exp(d)) * exp(sqrt(tr)), exp(sqrt(tr)));
+  EXPECT_NE(to_string(exp(sqrt(tr)) * exp(-sqrt(tr))), "1");
   // An argument that may be undefined, or a value that may be zero, keeps
   // the quotient.
   auto const g = exp(log(tr));
@@ -419,10 +454,9 @@ TEST(Definedness, TensorToScalarRangesCancelOverADefinedArgument) {
   }
 }
 
-// A tensor product that would drop an inverse needs the inverse defined.
-static_assert(
-    std::same_as<tensor_rules::merge_negative_power::facts,
-                 detail::needs<detail::fact_invertible, detail::fact_defined>>);
+// A tensor product that would cancel a base needs the base defined.
+static_assert(std::same_as<tensor_rules::cancel_negative_power::facts,
+                           detail::needs<detail::fact_defined>>);
 
 // A fold that drops its operand needs the operand defined everywhere:
 // sqrt(x) is undefined for x < 0, so its sign decides nothing.
