@@ -180,7 +180,7 @@ std::optional<bool> gram_definiteness(expr_vector<holder> const &f) {
   if (n % 2 == 0 || semidefinite(f[n / 2]))
     return !*sign;
   if (neg_semidefinite(f[n / 2]))
-    return *sign;
+    return sign;
   return std::nullopt;
 }
 

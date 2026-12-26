@@ -52,25 +52,11 @@ transpose_parity(expression_holder<tensor_expression> const &a,
 std::optional<bool> sum_transpose_parity(tensor_add const &a,
                                          tensor_add const &x);
 
-// transpose_parity of two operands without an outer sign.
+// transpose_parity of two rank-2 operands of one node type, read off their
+// operands.
 inline std::optional<bool>
-unsigned_transpose_parity(expression_holder<tensor_expression> const &a,
-                          expression_holder<tensor_expression> const &x) {
-  if (is_transpose_node(a) &&
-      a.template get<permute_indices_wrapper>().expr() == x)
-    return false;
-  if (a.get().rank() != 2 || x.get().rank() != 2)
-    return std::nullopt;
-  if (is_transpose_node(x) &&
-      x.template get<permute_indices_wrapper>().expr() == a)
-    return false;
-  // trans() keeps a symmetric operand and negates a skew one
-  if (auto const &sp = tensor_facts(x).space) {
-    if (std::holds_alternative<Symmetric>(sp->perm))
-      return a == x ? std::optional<bool>{false} : std::nullopt;
-    if (std::holds_alternative<Skew>(sp->perm))
-      return a == x ? std::optional<bool>{true} : std::nullopt;
-  }
+operand_transpose_parity(expression_holder<tensor_expression> const &a,
+                         expression_holder<tensor_expression> const &x) {
   if (auto const *n = as<tensor_scalar_mul>(x)) {
     auto const *m = as<tensor_scalar_mul>(a);
     if (!m || !(m->expr_lhs() == n->expr_lhs()))
@@ -125,6 +111,33 @@ unsigned_transpose_parity(expression_holder<tensor_expression> const &a,
   return std::nullopt;
 }
 
+// transpose_parity of two operands without an outer sign.
+inline std::optional<bool>
+unsigned_transpose_parity(expression_holder<tensor_expression> const &a,
+                          expression_holder<tensor_expression> const &x) {
+  if (is_transpose_node(a) &&
+      a.template get<permute_indices_wrapper>().expr() == x)
+    return false;
+  if (a.get().rank() != 2 || x.get().rank() != 2)
+    return std::nullopt;
+  if (is_transpose_node(x) &&
+      x.template get<permute_indices_wrapper>().expr() == a)
+    return false;
+  // trans() keeps a symmetric operand and negates a skew one. The facts of x
+  // are read only where they decide: they cost more than the structure.
+  auto const self = a == x;
+  auto const p = self ? std::nullopt : operand_transpose_parity(a, x);
+  if (!self && !p)
+    return std::nullopt;
+  if (auto const &sp = tensor_facts(x).space) {
+    if (std::holds_alternative<Symmetric>(sp->perm))
+      return self ? std::optional<bool>{false} : std::nullopt;
+    if (std::holds_alternative<Skew>(sp->perm))
+      return self ? std::optional<bool>{true} : std::nullopt;
+  }
+  return self ? operand_transpose_parity(a, x) : p;
+}
+
 // Whether a is trans(x) (false) or -trans(x) (true), read off the structure
 // of trans()'s normal form without building it; nullopt when neither is seen.
 // Linear in the size of x.
@@ -154,16 +167,18 @@ transpose_parity(expression_holder<tensor_expression> const &a,
 inline bool
 is_trans_of(expression_holder<tensor_expression> const &a,
             expression_holder<tensor_expression> const &inner_target) {
+  // the structure first: the facts of a long product cost more to derive
+  if (transpose_parity(a, inner_target) != std::optional<bool>{false})
+    return false;
   // a symmetric or skew operand is its own transpose up to the sign, and its
   // sums and products keep their finer tags (Dev, Vol) through the operators
   auto const *core = &inner_target;
   while (auto const *n = as<tensor_negative>(*core))
     core = &n->expr();
   if (auto const &sp = tensor_facts(*core).space)
-    if (std::holds_alternative<Symmetric>(sp->perm) ||
-        std::holds_alternative<Skew>(sp->perm))
-      return false;
-  return transpose_parity(a, inner_target) == std::optional<bool>{false};
+    return !std::holds_alternative<Symmetric>(sp->perm) &&
+           !std::holds_alternative<Skew>(sp->perm);
+  return true;
 }
 
 // scalar binary ops
@@ -268,9 +283,9 @@ tag_invoke(mul_fn, L &&lhs, [[maybe_unused]] R &&rhs) {
   //   "no fold for generic orthogonal squared" — extending to cover
   //   sym+orth would need a separate gate, not a relaxation of this one.
   if (lhs.get().rank() == 2 && rhs.get().rank() == 2) {
-    if (is_orthogonal(lhs) && is_trans_of(rhs, lhs))
+    if (is_trans_of(rhs, lhs) && is_orthogonal(lhs))
       return make_expression<identity_tensor>(lhs.get().dim(), std::size_t{2});
-    if (is_orthogonal(rhs) && is_trans_of(lhs, rhs))
+    if (is_trans_of(lhs, rhs) && is_orthogonal(rhs))
       return make_expression<identity_tensor>(rhs.get().dim(), std::size_t{2});
   }
   auto &_lhs{lhs.template get<tensor_visitable_t>()};
