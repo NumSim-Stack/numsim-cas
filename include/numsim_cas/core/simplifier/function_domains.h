@@ -80,17 +80,21 @@ struct domain_unstated {};
 // ── Poles: the numbers u where f(u) is ±inf. ─────────────────────────────
 
 struct no_poles {
-  static bool at(double) { return false; }
+  template <std::floating_point V> static bool at(V) { return false; }
 };
 struct pole_at_zero {
-  static bool at(double u) { return u == 0.0; }
+  template <std::floating_point V> static bool at(V u) { return u == V{0}; }
 };
 struct poles_at_unit {
-  static bool at(double u) { return std::abs(u) == 1.0; }
+  template <std::floating_point V> static bool at(V u) {
+    return std::abs(u) == V{1};
+  }
 };
 // ±0 to a negative power.
 struct poles_of_power {
-  static bool at(double a, double b) { return a == 0.0 && b < 0.0; }
+  template <std::floating_point V> static bool at(V a, V b) {
+    return a == V{0} && b < V{0};
+  }
 };
 
 // ── Values: the numbers at which the evaluator takes the IEEE value of f. ─
@@ -101,15 +105,17 @@ struct poles_of_power {
 
 // u >= 1: acosh.
 struct values_from_one {
-  static bool admit_value(double u) { return u >= 1.0; }
+  template <std::floating_point V> static bool admit_value(V u) {
+    return u >= V{1};
+  }
 };
 
 // Every base and exponent, except a negative base with a finite non-integer
 // exponent, where IEEE gives NaN or, for a base of -inf, a value although
 // there is none.
 struct values_of_power {
-  static bool admit_value(double a, double b) {
-    return !(a < 0.0 && std::isfinite(b) && b != std::trunc(b));
+  template <std::floating_point V> static bool admit_value(V a, V b) {
+    return !(a < V{0} && std::isfinite(b) && b != std::trunc(b));
   }
 };
 
