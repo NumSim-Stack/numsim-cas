@@ -502,7 +502,7 @@ std::array<form_budgets, 3> form_table() {
                       .zero_base = 0,
                       .negated_sum = 0,
                       .kept_zero = 6,
-                      .same_print = 1,
+                      .same_print = 0,
                       .rest = 1}},
            {.domain = sorts::t2s,
             .grouping = {.rounding = 0,
@@ -533,7 +533,7 @@ std::array<form_budgets, 3> form_table() {
             .equal = {.no_tensor_parse = 1620,
                       .zero = 0,
                       .zero_base = 0,
-                      .same_print = 3}}}};
+                      .same_print = 0}}}};
 }
 
 void add_grouping_gaps(budget_table &t, std::string const &domain,
