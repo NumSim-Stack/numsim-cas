@@ -157,9 +157,7 @@ TEST(TensorToScalarProductForm, ComputedZeroKeepsItsFactors) {
   auto A = make_expression<tensor>("A", 3, 2);
   auto const t = trace(A);
   double const inf = std::numeric_limits<double>::infinity();
-  static_assert(normal_form_traits<traits>::keeps_zero_product);
-  static_assert(!normal_form_traits<
-                domain_traits<scalar_expression>>::keeps_zero_product);
+  static_assert(traits::keeps_zero_product);
 
   auto const underflow = (c(1e-200) * x * t) * (c(1e-200) * y);
   EXPECT_FALSE(is_same<tensor_to_scalar_zero>(underflow));
@@ -182,6 +180,79 @@ TEST(TensorToScalarProductForm, ComputedZeroKeepsItsFactors) {
   auto const scalar_underflow = (c(1e-200) * x) * (c(1e-200) * y);
   EXPECT_EQ(domain_traits<scalar_expression>::try_numeric(scalar_underflow),
             scalar_number{0.0});
+}
+
+// A number that does not fold is kept as a factor; kept twice it is squared,
+// which is a wrapped scalar. No factor is lost on the way.
+TEST(TensorToScalarProductForm, NumbersKeptTwiceLoseNoFactor) {
+  using namespace product_form_test;
+  auto [x, y] = make_scalar_variable("x", "y");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  auto const d = det(A);
+  double const inf = std::numeric_limits<double>::infinity();
+  auto const number = [](double v) { return traits::make_constant(v); };
+  auto const at = [&](T const &e) { return value(e, A, x, 1, y, 1, 0.5); };
+
+  EXPECT_EQ(at(number(inf) * (number(inf) * t)), inf);
+  EXPECT_TRUE(
+      std::isnan(at(number(std::nan("")) * (number(std::nan("")) * t))));
+  EXPECT_EQ(at((number(inf) * t) * (number(inf) * d)), inf);
+  EXPECT_EQ(at((number(-inf) * t) * (number(inf) * d)), -inf);
+  EXPECT_EQ(at((number(1e300) * number(1e300)) * number(1e300)), inf);
+  EXPECT_EQ(at(number(1e300) * (number(1e300) * (number(1e300) * t))), inf);
+  EXPECT_EQ(at(number(1e300) * (number(-1e300) * (number(1e300) * t))), -inf);
+  EXPECT_NE(number(inf) * (number(inf) * t), t);
+  EXPECT_NE((number(inf) * t) * (number(inf) * d), t * d);
+  EXPECT_NE(number(1e300) * (number(1e300) * (number(1e300) * t)),
+            number(1e300) * t);
+}
+
+// A kept number is a factor of the product, whichever operand brought it.
+TEST(TensorToScalarProductForm, KeptNumberIsAFactorInEveryGrouping) {
+  using namespace product_form_test;
+  auto [x] = make_scalar_variable("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  double const inf = std::numeric_limits<double>::infinity();
+  auto const number = [](double v) { return traits::make_constant(v); };
+  auto const a = number(inf) * (x * t);
+  auto const b = (number(inf) * w(x)) * t;
+  EXPECT_EQ(a, b);
+  EXPECT_EQ(a, w(c(inf) * x) * t);
+  EXPECT_EQ(a, (number(inf) * t) * x);
+  EXPECT_EQ(to_string(a), to_string(b));
+  EXPECT_EQ(number(1e300) * (number(1e300) * (x * t)),
+            w(c(1e300) * c(1e300) * x) * t);
+}
+
+// The powers of a number and of a wrapped scalar stay apart: merged, the
+// product would have a value where a factor has none.
+TEST(TensorToScalarProductForm, PowersOfANumberOrAWrappedScalarStayApart) {
+  using namespace product_form_test;
+  auto [x, y] = make_scalar_variable("x", "y");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  auto const d = det(A);
+  auto const n = norm(A);
+  auto const minus_two = traits::make_constant(scalar_number{-2});
+  auto const p = pow(minus_two, t) * pow(minus_two, d);
+  ASSERT_TRUE(is_same<tensor_to_scalar_mul>(p));
+  EXPECT_EQ(p.get<tensor_to_scalar_mul>().size(), 2u);
+  // tr = 2.5 and det = 0.5: neither power is real, their merge would be -8
+  EXPECT_TRUE(std::isnan(value(p, A, x, 1, y, 1, 0.5)));
+  // an equal factor is squared: tr = 3
+  EXPECT_DOUBLE_EQ(
+      value(pow(minus_two, t) * pow(minus_two, t), A, x, 1, y, 1, 1.0), 64.0);
+
+  // the wrapped scalar of a product does not meet a power of itself
+  auto const left = (x * d) * pow(w(x), n);
+  auto const right = x * (pow(w(x), n) * d);
+  EXPECT_EQ(left, right);
+  EXPECT_EQ(left, (pow(w(x), n) * x) * d);
+  EXPECT_EQ(to_string(left), to_string(right));
+  ASSERT_TRUE(is_same<tensor_to_scalar_mul>(left));
+  EXPECT_EQ(left.get<tensor_to_scalar_mul>().size(), 3u);
 }
 
 // A factor next to the wrapped scalar of a product is appended in place.

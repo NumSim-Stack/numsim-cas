@@ -772,16 +772,47 @@ struct wrapped_scalar_product {
     }
 
     // Next to other factors the number and the sign of a joined scalar
-    // belong to the product.
+    // belong to the product, and so does a number the scalar product kept
+    // as a factor: inf*(x*f) and (inf*x)*f are one product.
     static std::vector<holder> parts(holder t) {
       auto [c, s] = product_number<inner>::split(*classify(t));
       if (auto flipped = flipped_sum<inner>(s)) {
         c = -c;
         s = std::move(*flipped);
       }
-      if (c == scalar_number{1})
+      std::vector<holder> out;
+      if (c != scalar_number{1})
+        out.push_back(Traits::make_constant(c));
+      for (auto &number : kept_numbers(s))
+        out.push_back(Traits::from_scalar(std::move(number)));
+      if (out.empty())
         return {std::move(t)};
-      return {Traits::make_constant(c), Traits::from_scalar(std::move(s))};
+      out.push_back(Traits::from_scalar(std::move(s)));
+      return out;
+    }
+
+  private:
+    // Takes the number factors of a scalar product s without coefficient
+    // out of it; s is left as the rest.
+    static std::vector<inner_holder> kept_numbers(inner_holder &s) {
+      using mul_type = typename inner::mul_type;
+      std::vector<inner_holder> numbers;
+      auto const *mul = as<mul_type>(s);
+      if (!mul || mul->coeff().is_valid())
+        return numbers;
+      for (auto const &f : mul->symbol_map() | std::views::values)
+        if (inner::try_numeric(f))
+          numbers.push_back(f);
+      if (numbers.empty())
+        return numbers;
+      auto rest = make_expression<mul_type>(*mul);
+      auto &factors = rest.template get<mul_type>();
+      for (auto const &number : numbers)
+        factors.erase_term(number);
+      s = factors.size() == 0   ? inner::make_constant(scalar_number{1})
+          : factors.size() == 1 ? factors.symbol_map().begin()->second
+                                : rest;
+      return numbers;
     }
   };
 };
