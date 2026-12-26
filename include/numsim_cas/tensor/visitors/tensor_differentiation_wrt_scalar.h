@@ -164,6 +164,7 @@ public:
   void operator()(tensor_mul const &visitable) override;
   void operator()(simple_outer_product const &visitable) override;
   void operator()(tensor_inv const &visitable) override;
+  void operator()(tensor_cof const &visitable) override;
   void operator()(tensor_eigenprojection const &visitable) override;
   void operator()(tensor_eigenvector const &visitable) override;
   void operator()(tensor_isotropic_function const &visitable) override;

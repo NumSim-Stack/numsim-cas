@@ -293,21 +293,18 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
   m_result = std::move(contraction) * inv_norm;
 }
 
-// det(A): d/ds = det(A) * (inv(A^T) : dA/ds)  (Jacobi's formula).
+// det(A): d/ds = cof(A) : dA/ds (Jacobi's formula), defined at a singular A.
 void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     tensor_det const &visitable) {
   auto dA = diff(visitable.expr(), m_arg);
   if (!dA.is_valid() || is_same<tensor_zero>(dA)) {
     return;
   }
-  // det(A) is 0 for every admissible A when the operand of the inverse is
-  // provably singular, so the derivative is 0; inv would reject that operand
-  auto AT = trans(visitable.expr());
-  if (is_provably_singular(AT))
+  // det(A) is 0 for every admissible A when A is provably singular
+  if (is_provably_singular(visitable.expr()))
     return;
-  auto invAT = inv(AT);
-  auto contracted = dot_product(invAT, sequence{1, 2}, dA, sequence{1, 2});
-  m_result = m_expr * std::move(contracted);
+  m_result =
+      dot_product(cof(visitable.expr()), sequence{1, 2}, dA, sequence{1, 2});
 }
 
 // λ_i(B): d/ds = E_i(B) : dB/ds, where E_i = n_i ⊗ n_i is the

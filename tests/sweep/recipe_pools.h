@@ -93,7 +93,8 @@ template <> struct sweep_domain<tensor_expression> {
                          {"mul", tensor, {tensor, scalar}, 1, true},
                          {"mul", tensor, {t2s, tensor}, 1, true},
                          {"mul", tensor, {tensor, t2s}, 1, true}});
-    for (auto const *f : {"neg", "trans", "sym", "skew", "dev", "vol", "inv"})
+    for (auto const *f :
+         {"neg", "trans", "sym", "skew", "dev", "vol", "inv", "cof"})
       p.operations.push_back({f, tensor, {tensor}});
     return p;
   }

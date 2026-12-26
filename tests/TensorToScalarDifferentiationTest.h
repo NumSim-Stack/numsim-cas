@@ -657,20 +657,20 @@ TEST_F(TensorToScalarDifferentiationTest,
 }
 
 // Chain-rule factors meet in one t2s product, (X f) g = X (f g), instead of
-// nesting; det(Y)*pow(det(Y),-1) itself is not cancelled by t2s products yet.
+// nesting.
 TEST_F(TensorToScalarDifferentiationTest, ChainRuleFactorsShareOneProduct) {
   auto d = diff(log(detY), Y);
   auto contracted =
-      inner_product(inv(trans(Y)), sequence{1, 2}, diff(Y, Y), sequence{1, 2});
-  EXPECT_EQ(d, contracted * (detY * pow(detY, make_scalar_constant(-1))));
+      inner_product(cof(Y), sequence{1, 2}, diff(Y, Y), sequence{1, 2});
+  EXPECT_EQ(d, contracted * pow(detY, make_scalar_constant(-1)));
 }
 
-// det(Y)' = det(Y) inv(Y)^T: the contraction with dY/dY = I{4} is gone.
+// det(Y)' = cof(Y): the contraction with dY/dY = I{4} is gone.
 TEST_F(TensorToScalarDifferentiationTest,
        DetDerivativeHasNoIdentityContraction) {
   auto d = diff(detY, Y);
   auto I4 = make_expression<identity_tensor>(dim, std::size_t{4});
-  EXPECT_EQ(d, inv(trans(Y)) * detY);
+  EXPECT_EQ(d, cof(Y));
   EXPECT_FALSE(contains_expression(d, I4));
 }
 
