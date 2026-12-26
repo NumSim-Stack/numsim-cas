@@ -30,8 +30,6 @@ public:
     if (this->expr_rhs().get().rank() != 2)
       throw invalid_expression_error(
           "tensor_spectral_guard: the spectral argument must be rank 2");
-    if (auto const &space = this->expr_lhs().get().space())
-      this->set_space(*space);
   }
 
   tensor_spectral_guard(tensor_spectral_guard const &e)

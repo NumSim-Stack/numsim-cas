@@ -235,10 +235,13 @@ assume_positive_semidefinite(expression_holder<tensor_expression> const &expr) {
 }
 
 // Remove a single algebra assumption. Mirrors scalar_assume.h's
-// remove_assumption. A symbol's facts are monotone, so this throws on a
-// symbol and only applies to derived facts on other nodes.
+// remove_assumption. A symbol's facts are monotone and a compound's are
+// derived, so this throws on both.
 inline void remove_assumption(expression_holder<tensor_expression> const &expr,
                               tensor_algebra_assumption const &a) {
+  if (!expr.get().carries_own_facts())
+    throw invalid_assumption_error(
+        "remove_assumption on a compound: its facts follow from its operands");
   expr.data()->tensor_algebra_assumptions().erase(a);
 }
 

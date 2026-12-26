@@ -95,10 +95,8 @@ projector_function(Expr &&expr) {
   if (is_same<tensor_zero>(expr))
     return zero(expr.get().dim());
   auto d = expr.get().dim();
-  auto result = inner_product(Projection::projector(d), sequence{3, 4},
-                              std::forward<Expr>(expr), sequence{1, 2});
-  result.data()->set_space(space_for_kind(Projection::kind));
-  return result;
+  return inner_product(Projection::projector(d), sequence{3, 4},
+                       std::forward<Expr>(expr), sequence{1, 2});
 }
 
 template <tensor_expr_holder Expr>
@@ -391,25 +389,13 @@ template <tensor_expr_holder Expr>
     throw invalid_expression_error(
         "trans: only rank-2 tensors are supported (got rank " +
         std::to_string(expr.get().rank()) + ")");
-  // Capture orthogonal annotation BEFORE forwarding — trans(orthogonal R)
-  // is itself orthogonal (algebra: (R^T)^T = R = R^{-1}^{-T}, so R^T is
-  // also orthogonal). Propagate via post-construction insert on whichever
-  // branch produces a fresh node. The Symmetric short-circuit returns
-  // the input directly, which already carries the annotation; tensor_zero
-  // can't be orthogonal so we skip propagation there.
-  const bool propagate_orthogonal = is_orthogonal(expr);
   // trans(X) = X when X is symmetric (or any symmetric subspace)
   // trans(X) = -X when X is skew-symmetric
   if (auto const &sp = tensor_facts(expr).space) {
     if (std::holds_alternative<Symmetric>(sp->perm))
       return std::forward<Expr>(expr);
-    if (std::holds_alternative<Skew>(sp->perm)) {
-      auto result = -std::forward<Expr>(expr);
-      if (propagate_orthogonal)
-        result.data()->tensor_algebra_assumptions().insert_derived(
-            orthogonal{});
-      return result;
-    }
+    if (std::holds_alternative<Skew>(sp->perm))
+      return -std::forward<Expr>(expr);
   }
   if (is_same<tensor_zero>(expr))
     return make_expression<tensor_zero>(expr.get().dim(), expr.get().rank());
@@ -418,16 +404,10 @@ template <tensor_expr_holder Expr>
     if (bc.indices() == sequence{2, 1})
       return bc.expr();
   }
-  if (auto r = detail::try_transpose_form(expr)) {
-    if (propagate_orthogonal)
-      r->data()->tensor_algebra_assumptions().insert_derived(orthogonal{});
+  if (auto r = detail::try_transpose_form(expr))
     return std::move(*r);
-  }
-  auto result = make_expression<permute_indices_wrapper>(
-      std::forward<Expr>(expr), sequence{2, 1});
-  if (propagate_orthogonal)
-    result.data()->tensor_algebra_assumptions().insert_derived(orthogonal{});
-  return result;
+  return make_expression<permute_indices_wrapper>(std::forward<Expr>(expr),
+                                                  sequence{2, 1});
 }
 
 template <tensor_expr_holder Expr>

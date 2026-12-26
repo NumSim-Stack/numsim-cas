@@ -564,23 +564,11 @@ make_data(value const &v, std::size_t dim, std::size_t rank) {
 
 struct fact_report {
   std::size_t checked{0}, checked_rank4{0};
-  std::vector<std::string> unsound, inferred_more, written_more;
+  std::vector<std::string> unsound;
 };
 
-std::string describe_space(std::optional<tensor_space> const &sp) {
-  auto const name = [](auto const &v) {
-    return std::visit(
-        [](auto const &a) {
-          return std::string(
-              detail::tag_name<std::decay_t<decltype(a)>>::value);
-        },
-        v);
-  };
-  return sp ? name(sp->perm) + "/" + name(sp->trace) : "none";
-}
-
 // Checks every inferred fact of every distinct rank-2 and rank-4 node at a few
-// sample points and compares the inferred facts with the written ones.
+// sample points.
 fact_report check_facts(fact_corpus const &c) {
   fact_report r;
   sampler s{c.dim};
@@ -596,7 +584,7 @@ fact_report check_facts(fact_corpus const &c) {
     points.push_back(std::move(ev));
   }
   std::set<void const *> seen;
-  std::set<std::string> unsound, more, less;
+  std::set<std::string> unsound;
   for (auto const &e : c.expressions)
     for_each_tensor_node(e, [&](fact_holder const &n) {
       // each node once: one form built two ways may carry other facts
@@ -605,40 +593,6 @@ fact_report check_facts(fact_corpus const &c) {
       auto copy = n;
       auto const text = to_string(copy);
       auto const inferred = detail::inferred_tensor_facts_of(n);
-      auto const written = tensor_facts(n);
-      auto const facts = [](tensor_algebra_assumption_manager const &m) {
-        std::set<std::string> names;
-        for (auto const &f : m.data())
-          names.insert(std::visit(
-              [](auto const &a) {
-                return std::string(
-                    detail::tag_name<std::decay_t<decltype(a)>>::value);
-              },
-              f));
-        return names;
-      };
-      auto const fi = facts(inferred.algebra), fw = facts(written.algebra);
-      bool const space_differs = inferred.space != written.space;
-      for (auto const &f : fi)
-        if (!fw.contains(f))
-          more.insert(text + ": inferred " + f);
-      for (auto const &f : fw)
-        if (!fi.contains(f))
-          less.insert(text + ": written " + f);
-      // a finer space counts as more
-      if (space_differs) {
-        auto const &i = inferred.space;
-        auto const &w = written.space;
-        auto const join = i && w ? join_tensor_space(*i, *w) : std::nullopt;
-        bool const finer = i && (!w || join == w);
-        bool const coarser = w && (!i || join == i);
-        if (finer || !coarser)
-          more.insert(text + ": inferred " + describe_space(i) + ", written " +
-                      describe_space(w));
-        if (coarser || !finer)
-          less.insert(text + ": written " + describe_space(w) + ", inferred " +
-                      describe_space(i));
-      }
       auto const rank = n.get().rank();
       if ((rank != 2 && rank != 4) || n.get().dim() != c.dim)
         return;
@@ -661,8 +615,6 @@ fact_report check_facts(fact_corpus const &c) {
       }
     });
   r.unsound = {unsound.begin(), unsound.end()};
-  r.inferred_more = {more.begin(), more.end()};
-  r.written_more = {less.begin(), less.end()};
   return r;
 }
 
@@ -673,32 +625,20 @@ std::string all_lines(std::vector<std::string> const &lines) {
   return s;
 }
 
-// The differences from the written facts may only fall; they go when the
-// operators stop writing facts (G5-b2).
-void expect_report(fact_report const &r, std::size_t inferred_more,
-                   std::vector<std::string> const &written_more) {
+void expect_sound(fact_report const &r) {
   EXPECT_GT(r.checked, 0u);
   EXPECT_TRUE(r.unsound.empty()) << all_lines(r.unsound);
-  EXPECT_LE(r.inferred_more.size(), inferred_more)
-      << all_lines(r.inferred_more);
-  EXPECT_EQ(r.written_more, written_more) << all_lines(r.written_more);
   std::cout << "[ facts    ] " << r.checked << " values checked ("
-            << r.checked_rank4 << " rank 4); inferred more "
-            << r.inferred_more.size() << " (budget " << inferred_more
-            << "), written more " << r.written_more.size() << "\n";
+            << r.checked_rank4 << " rank 4)\n";
 }
 
-TEST(TensorFactInference, AnnotatedFormsAreSoundAndDifferAsListed) {
-  expect_report(check_facts(annotated_corpus()), 12126,
-                {"W*Ps*pow(W,2)*Ps*W: written positive_semidefinite",
-                 "W*V*pow(W,2)*V*W: written positive_semidefinite",
-                 "W*trans(A)*pow(W,2)*A*W: written positive_semidefinite"});
+TEST(TensorFactInference, AnnotatedFormsAreSound) {
+  expect_sound(check_facts(annotated_corpus()));
 }
 
-TEST(TensorFactInference, SweepPoolsAreSoundAndDifferAsListed) {
-  expect_report(check_facts(sweep_corpus(
-                    {609, 12000, 12001, 12002, 12003, 12004, 12005}, 4000)),
-                29, {});
+TEST(TensorFactInference, SweepPoolsAreSound) {
+  expect_sound(check_facts(
+      sweep_corpus({609, 12000, 12001, 12002, 12003, 12004, 12005}, 4000)));
 }
 
 TEST(TensorFactInference, AnnotatedFormsAreSoundInTwoDimensions) {
@@ -744,6 +684,139 @@ TEST(TensorFactInference, FactsReadBeforeAnEditStayValid) {
   EXPECT_TRUE(std::holds_alternative<Symmetric>(before.space->perm));
   EXPECT_EQ(space, before.space);
   EXPECT_FALSE(detail::inferred_tensor_facts_of(e).space.has_value());
+}
+
+// Operators write no facts: a compound's own fact storage stays empty, also
+// on a node that an operation returns shared.
+bool stores_no_facts(fact_holder const &e) {
+  return e.get().tensor_algebra_assumptions().data().empty();
+}
+
+TEST(TensorFactInference, TransposeOfASharedOrthogonalLeavesItUnchanged) {
+  auto [Q] = make_tensor_variable(std::tuple{"Q", 3, 2});
+  Q.assumption(orthogonal{});
+  auto [W] = make_tensor_variable(std::tuple{"W", 2, 2});
+  W.assumption(Skew{}, orthogonal{});
+  auto [A, C] =
+      make_tensor_variable(std::tuple{"A", 2, 2}, std::tuple{"C", 3, 2});
+  // T and R are shared with other expressions when they are transposed
+  auto const T = trans(Q);
+  auto const R = -W;
+  auto const uses_T = T * C;
+  auto const uses_R = R + A;
+  ASSERT_TRUE(is_orthogonal(T));
+  ASSERT_TRUE(is_orthogonal(R) && is_skew(R));
+  auto const back = trans(T);
+  auto const flipped = trans(R);
+  EXPECT_EQ(back, Q);
+  EXPECT_EQ(flipped, W);
+  EXPECT_TRUE(is_orthogonal(back) && is_orthogonal(flipped));
+  for (auto e : {T, R, uses_T, uses_R})
+    EXPECT_TRUE(stores_no_facts(e)) << to_string(e);
+  EXPECT_TRUE(is_orthogonal(T) && is_orthogonal(R));
+  EXPECT_FALSE(is_orthogonal(uses_R));
+  EXPECT_TRUE(is_orthogonal(trans(trans(T))));
+}
+
+TEST(TensorFactInference, ScaledTensorReturningAnOperandLeavesItUnchanged) {
+  auto [A] = make_tensor_variable(std::tuple{"A", 3, 2});
+  auto [x] = make_scalar_variable("x");
+  x.assumption(positive{});
+  // a symmetric PSD compound, not PD
+  auto const G = trans(A) * A;
+  ASSERT_TRUE(is_positive_semidefinite(G));
+  ASSERT_FALSE(is_positive_definite(G));
+  for (auto r : {2 * (0.5 * G), -(-G), x * (G / x), -1 * (-G)}) {
+    EXPECT_EQ(r, G) << to_string(r);
+    EXPECT_TRUE(stores_no_facts(r)) << to_string(r);
+  }
+  EXPECT_TRUE(stores_no_facts(G));
+  EXPECT_TRUE(is_positive_semidefinite(G) && is_symmetric(G));
+  EXPECT_FALSE(is_positive_definite(G));
+  // a fresh c*T derives its facts
+  EXPECT_TRUE(is_positive_semidefinite(x * G));
+  EXPECT_TRUE(stores_no_facts(x * G));
+}
+
+TEST(TensorFactInference, ProductFoldedToAnOperandLeavesItUnchanged) {
+  auto [A, B] =
+      make_tensor_variable(std::tuple{"A", 3, 2}, std::tuple{"B", 3, 2});
+  auto const S = A + B;
+  auto const I = make_expression<identity_tensor>(3, 2);
+  ASSERT_FALSE(is_symmetric(S));
+  for (auto r : {S * I, I * S}) {
+    EXPECT_EQ(r, S) << to_string(r);
+    EXPECT_FALSE(is_symmetric(r) || is_positive_semidefinite(r));
+  }
+  EXPECT_TRUE(stores_no_facts(S));
+}
+
+TEST(TensorFactInference, CompoundsAndConstantsRefuseASpace) {
+  auto [A, B] =
+      make_tensor_variable(std::tuple{"A", 3, 2}, std::tuple{"B", 3, 2});
+  auto const sum = A + B;
+  EXPECT_THROW(sum.data()->set_space({Symmetric{}, AnyTraceTag{}}),
+               invalid_assumption_error);
+  EXPECT_FALSE(sum.get().space().has_value());
+  auto const zero = make_expression<tensor_zero>(3, 2);
+  EXPECT_THROW(zero.data()->set_space({Skew{}, AnyTraceTag{}}),
+               invalid_assumption_error);
+  EXPECT_FALSE(zero.get().space().has_value());
+  auto const eps = make_expression<levi_civita_tensor>(3);
+  EXPECT_THROW(eps.data()->set_space({General{}, AnyTraceTag{}}),
+               invalid_assumption_error);
+}
+
+// A copy of a compound derives the facts of the original.
+TEST(TensorFactInference, ACopyOfAGramProductKeepsItsFacts) {
+  auto [A] = make_tensor_variable(std::tuple{"A", 3, 2});
+  auto const G = trans(A) * A;
+  ASSERT_TRUE(is_same<tensor_mul>(G));
+  fact_holder const copy = make_expression<tensor_mul>(G.get<tensor_mul>());
+  EXPECT_TRUE(is_symmetric(copy) && is_positive_semidefinite(copy));
+  EXPECT_TRUE(stores_no_facts(copy));
+}
+
+// g*T keeps the PSD of T for an even power g of a tensor-to-scalar, not for
+// an odd one.
+TEST(TensorFactInference, EvenPowerOfATensorToScalarFactorKeepsPsd) {
+  auto [A] = make_tensor_variable(std::tuple{"A", 3, 2});
+  auto const [Ps] =
+      make_tensor_variable(std::tuple{"Ps", 3, 2}, positive_semidefinite{});
+  EXPECT_TRUE(is_positive_semidefinite(pow(trace(A), 2) * Ps));
+  EXPECT_FALSE(is_positive_semidefinite(pow(trace(A), 3) * Ps));
+  EXPECT_FALSE(is_positive_definite(pow(trace(A), 2) * Ps));
+}
+
+TEST(TensorFactInference, CompoundFactsCannotBeRemoved) {
+  auto [A] = make_tensor_variable(std::tuple{"A", 3, 2});
+  auto const G = trans(A) * A;
+  EXPECT_THROW(remove_assumption(G, positive_semidefinite{}),
+               invalid_assumption_error);
+  EXPECT_TRUE(is_positive_semidefinite(G));
+}
+
+// One form has one set of facts, however it is built; a query computes them
+// once and does not advance the assumption epoch.
+TEST(TensorFactInference, FactsDoNotDependOnTheBuildPath) {
+  auto [B, W] =
+      make_tensor_variable(std::tuple{"B", 3, 2}, std::tuple{"W", 3, 2});
+  W.assumption(Skew{});
+  auto [n] = make_scalar_variable("n");
+  n.assumption(negative{});
+  auto const [P] =
+      make_tensor_variable(std::tuple{"P", 3, 2}, positive_definite{});
+  auto const before = detail::current_assumption_epoch();
+  auto const sym1 = B + trans(B);
+  auto const sym2 = trans(B) - (-B);
+  EXPECT_EQ(sym1, sym2);
+  EXPECT_TRUE(is_symmetric(sym1) && is_symmetric(sym2));
+  EXPECT_TRUE(is_symmetric(pow(W, 2)) && is_symmetric(-pow(W, 2)));
+  EXPECT_TRUE(is_positive_semidefinite(pow(W, 4)));
+  EXPECT_TRUE(is_positive_definite(-(n * P)));
+  EXPECT_TRUE(is_positive_definite((-n) * P));
+  EXPECT_TRUE(is_symmetric(sym1));
+  EXPECT_EQ(detail::current_assumption_epoch(), before);
 }
 
 } // namespace

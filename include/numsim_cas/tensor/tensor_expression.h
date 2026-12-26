@@ -55,6 +55,13 @@ private:
 };
 } // namespace detail
 
+class tensor_expression;
+namespace detail {
+// The space infer_tensor_facts derived for a compound.
+[[nodiscard]] std::optional<tensor_space> const &
+derived_space(tensor_expression const &node);
+} // namespace detail
+
 class tensor_expression : public expression {
 public:
   using expr_t = tensor_expression;
@@ -99,8 +106,17 @@ public:
     return m_rank;
   }
 
-  [[nodiscard]] std::optional<tensor_space> const &space() const noexcept {
-    return m_tensor_space;
+  // A symbol's asserted space, a constant's intrinsic one, else the space
+  // derived from the operands.
+  [[nodiscard]] std::optional<tensor_space> const &space() const {
+    if (carries_own_facts())
+      return m_tensor_space;
+    return detail::derived_space(*this);
+  }
+  // Symbols and closed-form constants hold their facts; a compound's facts
+  // follow from its operands.
+  [[nodiscard]] bool carries_own_facts() const noexcept {
+    return is_symbol() || has_intrinsic_space();
   }
   void set_space(tensor_space s) {
     // A closed-form constant's space is part of its value (== and the cached
@@ -137,7 +153,8 @@ public:
       detail::advance_assumption_epoch();
       return;
     }
-    m_tensor_space = std::move(s);
+    throw invalid_assumption_error(
+        "set_space on a compound: its space follows from its operands");
   }
   // A no-op on closed-form constants: clearing would make is_symmetric(I)
   // false and leave tensor_projector::space() without a value.
@@ -171,8 +188,8 @@ public:
   }
 
 protected:
-  // True on closed-form constants (identity_tensor, tensor_projector), whose
-  // space is fixed by their type and constructor arguments.
+  // True on closed-form constants (identity, projectors, zero, Levi-Civita),
+  // whose space is fixed by their type and constructor arguments.
   [[nodiscard]] virtual bool has_intrinsic_space() const noexcept {
     return false;
   }

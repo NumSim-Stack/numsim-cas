@@ -1205,21 +1205,6 @@ TEST(SymbolIdentity, EvaluatorKeepsBindingsPerTensorShape) {
   EXPECT_DOUBLE_EQ(t2s.apply(trace(A22)), 14.0);
 }
 
-// #93 — a tensor_mul's space() must survive copy reconstruction
-// (tensor_add did this; mul dropped it).
-TEST(CoreBugFix, TensorMulCopyPreservesSpaceAnnotation) {
-  auto A = make_expression<tensor>("A", 3, 2);
-  auto B = make_expression<tensor>("B", 3, 2);
-  auto prod = A * B;
-  ASSERT_TRUE(is_same<tensor_mul>(prod));
-  prod.data()->set_space({Skew{}, AnyTraceTag{}});
-
-  auto copy = make_expression<tensor_mul>(prod.get<tensor_mul>());
-  ASSERT_TRUE(copy.get().space().has_value())
-      << "tensor_mul copy ctor dropped space() (#93)";
-  EXPECT_TRUE(std::holds_alternative<Skew>(copy.get().space()->perm));
-}
-
 // #266 — inner_product's hash must include its contraction indices; two
 // products differing only in their contraction sequences must hash
 // differently (the default binary_op hash ignored them, causing cache
