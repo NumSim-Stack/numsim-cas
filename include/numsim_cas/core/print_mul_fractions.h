@@ -87,6 +87,7 @@ auto partition_mul_fractions(Factors const &factors)
     });
   };
   std::vector<bool> divides;
+  divides.reserve(split.size());
   for (auto const &f : split)
     divides.push_back(f.divisor && !(zero_stays && f.zero) &&
                       !(f.nested && shares_base(f)));
