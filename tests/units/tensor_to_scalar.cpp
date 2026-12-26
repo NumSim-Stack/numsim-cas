@@ -6,6 +6,7 @@
 #include "TensorToScalarFactInferenceTest.h"
 #include "TensorToScalarHyperbolicTest.h"
 #include "TensorToScalarMulOperatorTest.h"
+#include "TensorToScalarPowerOfProductTest.h"
 #include "TensorToScalarProductFormTest.h"
 #include "TensorToScalarProductSignTest.h"
 #include "TensorToScalarSubstitutionTest.h"

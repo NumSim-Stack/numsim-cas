@@ -63,6 +63,9 @@ public:
 #undef NUMSIM_LOOP_OVER
 };
 
+// Temporary: while set, a power of a product takes the pairwise path.
+[[nodiscard]] bool &pairwise_product_powers();
+
 // Dispatcher: analyzes LHS type and creates appropriate specialized visitor
 struct pow_base final : public tensor_to_scalar_visitor_return_expr_t {
   using expr_holder_t = expression_holder<tensor_to_scalar_expression>;

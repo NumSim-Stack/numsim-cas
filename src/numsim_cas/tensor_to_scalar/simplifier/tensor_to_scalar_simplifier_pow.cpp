@@ -1,4 +1,5 @@
 #include <numsim_cas/core/operators.h>
+#include <numsim_cas/core/simplifier/simplifier_product.h>
 #include <numsim_cas/tensor_to_scalar/simplifier/tensor_to_scalar_simplifier_pow.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
 
@@ -51,7 +52,16 @@ pow_base::expr_holder_t pow_base::dispatch(tensor_to_scalar_sqrt const &) {
   return _rhs.accept(visitor);
 }
 
+// Temporary: while set, a power of a product takes the pairwise path.
+bool &pairwise_product_powers() {
+  static thread_local bool on = false;
+  return on;
+}
+
 pow_base::expr_holder_t pow_base::dispatch(tensor_to_scalar_mul const &) {
+  if (!pairwise_product_powers())
+    return detail::pow_of_product<domain_traits<tensor_to_scalar_expression>>(
+        std::move(m_lhs), std::move(m_rhs));
   auto &_rhs{m_rhs.template get<tensor_to_scalar_visitable_t>()};
   mul_pow_visitor visitor(std::move(m_lhs), std::move(m_rhs));
   return _rhs.accept(visitor);
