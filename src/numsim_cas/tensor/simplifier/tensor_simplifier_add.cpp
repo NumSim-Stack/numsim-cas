@@ -60,7 +60,6 @@ try_merge_like_terms(expression_holder<tensor_expression> const &a,
 finish_sum(expression_holder<tensor_expression> sum) {
   auto &add{sum.get<tensor_add>()};
   add.invalidate_hash();
-  add.recompute_space();
   if (add.size() == 0) {
     return tensor_traits::zero(sum);
   }

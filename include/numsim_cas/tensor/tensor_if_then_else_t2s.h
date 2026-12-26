@@ -85,14 +85,6 @@ public:
           std::to_string(this->expr_else().get().dim()) + "/" +
           std::to_string(this->expr_else().get().rank()) + ")");
     }
-    // #297 — propagate the space annotation when both arms carry one: the
-    // result is whichever arm cond selects, so it lies in their join.
-    auto const &then_sp = this->expr_then().get().space();
-    auto const &else_sp = this->expr_else().get().space();
-    if (then_sp && else_sp) {
-      if (auto joined = join_tensor_space(*then_sp, *else_sp))
-        this->set_space(*joined);
-    }
   }
 
   tensor_if_then_else_t2s(tensor_if_then_else_t2s const &expr)

@@ -104,8 +104,7 @@ make_empty_like(Tree const &tree) {
 }
 
 /// `sum` with its coefficient and every term negated, in a fresh tree: a copy
-/// would carry the facts of `sum`. Negation keeps a tensor space, so the
-/// flipped sum gets back the space of `sum` that its edits dropped.
+/// would carry the facts of `sum`.
 template <typename Tree>
 [[nodiscard]] expression_holder<typename Tree::expr_t>
 negate_terms(Tree const &sum) {
@@ -116,11 +115,6 @@ negate_terms(Tree const &sum) {
   for (auto const &term : sum.symbol_map() | std::views::values)
     tree.push_back(-term);
   tree.invalidate_hash();
-  if constexpr (requires { tree.recompute_space(); }) {
-    tree.recompute_space();
-    if (auto const &sp = sum.space())
-      tree.set_space(*sp);
-  }
   return flipped;
 }
 

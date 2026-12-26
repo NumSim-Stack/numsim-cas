@@ -108,6 +108,12 @@ public:
     hash_combine(base::m_hash_value, this->dim());
     // rank == dim, no need to fold it in separately.
   }
+
+private:
+  // A constant: its space (none) is fixed, set_space cannot change it.
+  [[nodiscard]] bool has_intrinsic_space() const noexcept override {
+    return true;
+  }
 };
 
 // Hash first; the field tie-break is defensive, no collision is known.

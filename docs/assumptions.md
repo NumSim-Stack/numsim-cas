@@ -55,9 +55,10 @@ Tensor spaces follow the same monotone contract. Compatible constraints are
 combined: Symmetric followed by Volumetric stays Volumetric when Symmetric is
 asserted again; Minor followed by Major becomes MinorMajor. A constraint that
 cannot be combined without losing existing information is rejected.
-`clear_space()` on a symbol throws. Compounds and constants may still discard
-stored information; identity/projector space clearing remains a no-op, and a
-`set_space` that changes an identity or projector space throws.
+`clear_space()` on a symbol throws. A constant's space (identity, projectors,
+zero, Levi-Civita) is fixed: clearing it is a no-op and a `set_space` that
+changes it throws. A compound's space is derived, so `set_space` on a compound
+throws.
 
 A t2s scalar wrapper forwards user assertions to its inner scalar symbol. Its
 own numeric manager holds derived information and does not own those assertions.
@@ -96,11 +97,9 @@ seal never reopens. A parent caches the hash of each operand, its facts about
 it and its position in an ordered map, so an operand's structure cannot change.
 Moving from a used node copies its operands instead of taking them. Copy the
 node with `make_expression<Node>(node)` and edit the copy. The rule covers
-structure only: raw fact managers and `set_space` / `clear_space` on a compound
-are not gated by it. A successful edit drops both hashes and the derived facts,
-the tensor space and algebra facts included. A tensor sum's `push_back` keeps
-its running space join and `erase_term` rebuilds the join from the remaining
-terms; other tree edits clear the space, and `recompute_space` rebuilds it.
+structure only: raw fact managers on a compound are not gated by it. A
+successful edit drops both hashes and the derived facts, the tensor space and
+algebra facts included; the next query derives them from the new operands.
 
 Numeric and tensor-algebra fact sets use atomic bitmasks; inference unions facts
 before publishing its completion epoch. This supports concurrent inference on
@@ -116,10 +115,16 @@ inferred facts when built, for direct reads of the fact set; no operator
 writes facts of its own, so they do not depend on the build path (operators,
 rebuild, differentiation or substitution).
 
+Tensor facts are inferred too: `tensor_facts(e)`, `space()` and the `is_*`
+queries of a compound derive its space and algebra facts (orthogonal, PD, PSD,
+rotations) from its type and its operands' facts, once per node, without
+advancing the epoch. No operator or constructor writes tensor facts, so one
+form has one set of facts however it is built, and a node returned shared by
+an operation is never changed.
+
 ## Current completeness limits
 
-Tensor compound annotations remain eager.
-They see the final facts of the symbols they are built from, because a used
-symbol takes no new facts. Construction-time folds are never revisited.
+Construction-time folds read the final facts of the symbols they are built
+from, because a used symbol takes no new facts; they are never revisited.
 Substitution changes the expression and must separately check that replacements
 satisfy the old symbol's assumptions (#461/#446).
