@@ -307,16 +307,18 @@ by `pow(scalar, -1)`.
 
 Located in `tensor/simplifier/`.
 
-### Add Simplifier (`tensor_simplifier_add.h`)
+### Sums (`tensor_sum_form.h`)
 
-| LHS Type | Visitor | Key Rule |
-|----------|---------|----------|
-| `tensor_add` | `n_ary_add` | Merge nested additions |
-| `tensor` | `symbol_add` | `X + X = 2*X` |
-| `tensor_scalar_mul` | `tensor_scalar_mul_add` | Combine coefficients |
-| `tensor_negative` | `add_negative` | `(-A) + B` simplification |
-| `tensor_zero` | (direct) | `0 + A = A` |
-| (other) | `add_default<void>` | Create new add node |
+`A + B` and `A - B` are built by `sum_form` (`core/simplifier/sum_form.h`),
+as in the other domains: the sum is stored flat, and a term is appended to a
+sum that no other handle holds in place.
+
+| Terms | Rule |
+|-------|------|
+| `c*T` and `d*T`, `T`, `-T` | Like terms join: `(c+d)*T`, with scalar expressions `c`, `d` |
+| `T` and `-T` | Cancel; no term gives the zero tensor |
+| `vol(A)` and `dev(A)` | `sym(A)` (`projector_pair_sum`), wherever they stand in the sum |
+| `sym(A)` and `skew(A)` | `A` |
 
 ### Mul Simplifier (`tensor_simplifier_mul.h`)
 
@@ -327,11 +329,6 @@ Located in `tensor/simplifier/`.
 | `tensor` | `symbol_mul` | `X * X = pow(X, 2)` |
 | `tensor_mul` | `n_ary_mul` | Merge products |
 | (other) | `mul_default<void>` | Default product |
-
-### Sub Simplifier (`tensor_simplifier_sub.h`)
-
-Converts subtraction to addition of negation. Key rules: `A - A = 0`,
-`0 - A = -A`, `(-A) - B = -(A + B)`.
 
 ## Visitors
 
@@ -589,8 +586,7 @@ Space tags propagate through compounds at construction time:
 | `tensor/visitors/tensor_evaluator.h` | Numeric evaluation visitor |
 | `tensor/visitors/tensor_differentiation.h` | Symbolic differentiation visitor |
 | `tensor/visitors/tensor_substitution.h` | Expression substitution visitor |
-| `tensor/simplifier/tensor_simplifier_add.h` | Add simplifier |
+| `tensor/simplifier/tensor_sum_form.h` | Scaled terms of a sum for `sum_form` |
 | `tensor/simplifier/tensor_simplifier_mul.h` | Mul simplifier |
-| `tensor/simplifier/tensor_simplifier_sub.h` | Sub simplifier |
 | `tensor/operators/scalar/tensor_scalar_mul.h` | Scalar-tensor multiplication node |
 | `tensor/operators/tensor_to_scalar/tensor_to_scalar_with_tensor_mul.h` | T2S-tensor multiplication node |

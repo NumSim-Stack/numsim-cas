@@ -43,7 +43,7 @@ finalize_add(expression_holder<typename Traits::expression_type> expr) {
   // cached hash is stale either way (round-2 review on #339)
   add.invalidate_hash();
   if (add.symbol_map().empty()) {
-    return add.coeff().is_valid() ? add.coeff() : Traits::zero();
+    return add.coeff().is_valid() ? add.coeff() : Traits::zero(expr);
   }
   if (add.symbol_map().size() == 1 && !add.coeff().is_valid()) {
     return add.symbol_map().begin()->second;

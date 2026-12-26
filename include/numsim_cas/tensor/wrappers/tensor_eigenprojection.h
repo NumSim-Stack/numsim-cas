@@ -31,8 +31,6 @@ public:
     if (this->expr().get().rank() != 2)
       throw invalid_expression_error(
           "tensor_eigenprojection: input must be a rank-2 tensor");
-    // E_i = n_i ⊗ n_i is symmetric by construction.
-    this->set_space({Symmetric{}, AnyTraceTag{}});
   }
 
   tensor_eigenprojection(tensor_eigenprojection const &e)
