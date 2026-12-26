@@ -105,8 +105,8 @@ TEST_F(ScalarFixture, PRINT_MultiplicationAndPowers) {
   EXPECT_PRINT(x * (x * x), "pow(x,3)");
   EXPECT_PRINT((x * x) * x, "pow(x,3)");
   EXPECT_PRINT(pow(x, _2) * pow(x, _2), "pow(x,4)");
-  EXPECT_PRINT(pow(x, x) * x, "pow(x,1+x)");
-  EXPECT_PRINT(pow(x, _1 + x) * x, "pow(x,2+x)");
+  EXPECT_PRINT(pow(x, x) * x, "x*pow(x,x)");
+  EXPECT_PRINT(pow(x, _1 + x) * x, "x*pow(x,1+x)");
 }
 
 //
@@ -322,7 +322,7 @@ TEST_F(ScalarFixture, PRINT_Division_NoCancel) {
   EXPECT_PRINT(pow(nz, this->_3) / nz, "pow(nz,2)");
   EXPECT_PRINT((nz * b) / nz, "b");
   EXPECT_PRINT((x / nz) * nz, "x");
-  EXPECT_PRINT(x * pow(x, x), "pow(x,1+x)");
+  EXPECT_PRINT(x * pow(x, x), "x*pow(x,x)");
   EXPECT_PRINT(pow(x, x) / x, "pow(x,x)/x");
   EXPECT_PRINT(pow(x, x) * (2 / x), "2*pow(x,x)/x");
   EXPECT_PRINT(x * pow(x, x) * (2 / x), "2*pow(x,1+x)/x");

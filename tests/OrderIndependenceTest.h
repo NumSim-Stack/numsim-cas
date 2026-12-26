@@ -567,7 +567,7 @@ TEST(OrderIndependence, ProductsOfAbsAndSign) {
   EXPECT_TRUE(wrong.empty()) << wrong.size() << ", first: " << wrong.front();
   rest.expect_within("products of abs and sign", 0);
   pole.expect_within("products of abs and sign with a pole (#682)", 64);
-  power.expect_within("products of abs and sign with a power (#683)", 62);
+  power.expect_within("products of abs and sign with a power (#683)", 60);
 }
 
 TEST(OrderIndependence, SumsOfThree) {
