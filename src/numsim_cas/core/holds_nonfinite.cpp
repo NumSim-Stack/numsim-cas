@@ -16,6 +16,7 @@
 #include <complex>
 #include <cstddef>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <ranges>
 #include <type_traits>
@@ -161,8 +162,14 @@ private:
     if constexpr (!std::is_void_v<typename traits::mul_type>)
       if (auto const *m = as<typename traits::mul_type>(e))
         return nary(*m, 1.0, std::multiplies<>{});
-    if (auto const *a = as<typename traits::add_type>(e))
-      return nary(*a, 0.0, std::plus<>{});
+    if (auto const *a = as<typename traits::add_type>(e)) {
+      auto v = nary(*a, 0.0, std::plus<>{});
+      // Exact parts that underflow or cancel as doubles leave the sign of
+      // their sum unknown.
+      if (v && !v->inexact && v->value == 0.0)
+        v->value = std::numeric_limits<double>::quiet_NaN();
+      return v;
+    }
     node_operands<typename traits::visitor_return_expr_t>::of(e, *this);
     return std::nullopt;
   }
