@@ -1016,7 +1016,8 @@ template <class AddRule> caused_widenings widenings_caused_by(AddRule add) {
   };
   auto generator = sound.generator(ci_seed);
   caused_widenings out;
-  for (long i = 0; i < 20000 / divisor; ++i) {
+  // exp(log(e)) is rare among the functions: the sample has to hold some.
+  for (long i = 0; i < 100000 / divisor; ++i) {
     auto const recipe = generator.next();
     auto const v = widens(changed, recipe);
     if (v.holds || !widens(sound, recipe).holds)
