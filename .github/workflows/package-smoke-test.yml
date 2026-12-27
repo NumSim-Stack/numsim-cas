@@ -16,8 +16,9 @@ on:
 # A new push to a pull request supersedes its run. On main the group is per
 # commit: a shared group would cancel the pending run of an earlier merge.
 # The prefix is fixed: in a called workflow github.workflow names the caller.
+# A called run is grouped by the caller's run, so no other run displaces it.
 concurrency:
-  group: smoke-${{ inputs.ref || (github.ref == 'refs/heads/main' && github.sha) || github.ref }}
+  group: smoke-${{ inputs.ref && github.run_id || (github.ref == 'refs/heads/main' && github.sha) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
