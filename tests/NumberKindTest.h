@@ -446,10 +446,33 @@ inline double_fold_row const acosh_row{{1.0, above_one, 2.0, 1e300},
 inline double_fold_row const atanh_row{{0.5, -0.5, below_one, -below_one},
                                        {1.0, -1.0, above_one, 2.0}};
 
+// Fn at 0.0 and at -0.0 (a negated 0.0): a double equal to the evaluator's
+// value of the node, or, at a pole or outside the domain, no number.
+template <typename Traits, typename Evaluator, typename Fn>
+void expect_zero_folds(bool folds) {
+  using node_type = detail::function_node<Traits, Fn>;
+  auto const zero = Traits::make_constant(scalar_number{0.0});
+  for (auto const &arg :
+       {zero, make_expression<typename Traits::negative_type>(zero)}) {
+    SCOPED_TRACE(std::string{Fn::name} + "(" + to_string(arg) + ")");
+    auto const built = Fn::call(arg);
+    auto const v = Traits::try_numeric(built);
+    if (!folds) {
+      EXPECT_FALSE(v) << to_string(built);
+      continue;
+    }
+    ASSERT_TRUE(v.has_value()) << to_string(built);
+    auto const *d = std::get_if<double>(&v->raw());
+    ASSERT_NE(d, nullptr) << to_string(built);
+    Evaluator ev;
+    EXPECT_EQ(*d, ev.apply(make_expression<node_type>(arg)));
+  }
+}
+
 } // namespace double_fold_test
 
-// A function of a nonzero double folds to the double the evaluator gives
-// where the function has a real value and no pole; elsewhere it stays.
+// A function of a double folds to the double the evaluator gives where the
+// function has a real value and no pole; elsewhere it stays.
 TEST(NumberKind, ScalarFunctionsOfADoubleFoldInsideTheirDomain) {
   using T = domain_traits<scalar_expression>;
   using E = scalar_evaluator<double>;
@@ -471,7 +494,23 @@ TEST(NumberKind, ScalarFunctionsOfADoubleFoldInsideTheirDomain) {
   expect_double_folds<T, E, fn_acos>(unit_row);
   expect_double_folds<T, E, fn_acosh>(acosh_row);
   expect_double_folds<T, E, fn_atanh>(atanh_row);
-  // a pole at zero stays; a zero of the other functions is value_at_zero's
+  // at a zero of either sign alike; log has its pole there
+  expect_zero_folds<T, E, fn_exp>(true);
+  expect_zero_folds<T, E, fn_sin>(true);
+  expect_zero_folds<T, E, fn_cos>(true);
+  expect_zero_folds<T, E, fn_tan>(true);
+  expect_zero_folds<T, E, fn_atan>(true);
+  expect_zero_folds<T, E, fn_sinh>(true);
+  expect_zero_folds<T, E, fn_cosh>(true);
+  expect_zero_folds<T, E, fn_tanh>(true);
+  expect_zero_folds<T, E, fn_asinh>(true);
+  expect_zero_folds<T, E, fn_hypot1>(true);
+  expect_zero_folds<T, E, fn_sqrt>(true);
+  expect_zero_folds<T, E, fn_asin>(true);
+  expect_zero_folds<T, E, fn_acos>(true);
+  expect_zero_folds<T, E, fn_atanh>(true);
+  expect_zero_folds<T, E, fn_log>(false);
+  expect_zero_folds<T, E, fn_acosh>(false);
   EXPECT_TRUE(is_same<scalar_log>(log(make_scalar_constant(0.0))));
   EXPECT_TRUE(is_same<scalar_log>(log(-make_scalar_constant(0.0))));
   // #602: a double 1 gives a double
@@ -482,6 +521,10 @@ TEST(NumberKind, ScalarFunctionsOfADoubleFoldInsideTheirDomain) {
   EXPECT_EQ(acosh(one), make_scalar_constant(0.0));
   EXPECT_EQ(sqrt(one), make_scalar_constant(1.0));
   EXPECT_EQ(number_kind(sqrt(make_scalar_constant(4.0))), "double");
+  // one form next to a tiny argument with the same value
+  auto const a0 = acos(make_scalar_constant(0.0));
+  EXPECT_EQ(a0, make_scalar_constant(1.5707963267948966));
+  EXPECT_EQ(to_string(a0 - acos(make_scalar_constant(1e-310))), "0.0");
   // sign takes no value: it stays the exact -1, 0 or 1
   EXPECT_TRUE(is_same<scalar_one>(sign(make_scalar_constant(2.5))));
 }
@@ -501,6 +544,16 @@ TEST(NumberKind, TensorToScalarFunctionsOfADoubleFoldInsideTheirDomain) {
   expect_double_folds<T, E, fn_log>(log_row);
   expect_double_folds<T, E, fn_acosh>(acosh_row);
   expect_double_folds<T, E, fn_atanh>(atanh_row);
+  expect_zero_folds<T, E, fn_exp>(true);
+  expect_zero_folds<T, E, fn_sinh>(true);
+  expect_zero_folds<T, E, fn_cosh>(true);
+  expect_zero_folds<T, E, fn_tanh>(true);
+  expect_zero_folds<T, E, fn_asinh>(true);
+  expect_zero_folds<T, E, fn_hypot1>(true);
+  expect_zero_folds<T, E, fn_sqrt>(true);
+  expect_zero_folds<T, E, fn_atanh>(true);
+  expect_zero_folds<T, E, fn_log>(false);
+  expect_zero_folds<T, E, fn_acosh>(false);
   EXPECT_EQ(log(T::make_constant(1.0)), T::make_constant(0.0));
   EXPECT_EQ(sqrt(T::make_constant(1.0)), T::make_constant(1.0));
 }

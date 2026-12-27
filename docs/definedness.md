@@ -85,13 +85,13 @@ double is meant.
 
 A function of a double is the double the evaluator gives, where the function
 has a real value and no pole: `sin(1.0)` is `0.8414709848078965`, `log(1.0)`
-is `0.0`, `sqrt(4.0)` is `2.0` and `asin(1.0)` is `1.5707963267948966`.
-Outside its real domain or at a pole it stays as written (`sqrt(-2.0)`,
-`asin(1.0000000000000002)`, `acosh(0.5)`, `log(0.0)`, `atanh(1.0)`), as the
-evaluator gives no value there. At `inf` it is the C result (`sin(inf)` is
-`nan`, `exp(-inf)` is `0.0`, `atan(inf)` is `1.5707963267948966`), and a
-function of `nan` is `nan`. `sign` of a nonzero double is the exact `1` or
-`-1`.
+is `0.0`, `sqrt(4.0)` is `2.0`, and `asin(1.0)` and `acos(0.0)` are
+`1.5707963267948966`. Outside its real domain or at a pole it stays as written
+(`sqrt(-2.0)`, `asin(1.0000000000000002)`, `acosh(0.5)`, `log(0.0)`,
+`atanh(1.0)`), as the evaluator gives no value there. A numeric function at
+`inf` is the C result (`sin(inf)` is `nan`, `exp(-inf)` is `0.0`, `atan(inf)`
+is `1.5707963267948966`), and a function of `nan` is `nan`. `sign` of a
+nonzero double is the exact `1` or `-1`.
 
 Exact numbers (integers and rationals) are unbounded, so a fold of exact
 numbers is exact: `2^62*4` is `18446744073709551616`, `pow(10,400)` is the
@@ -111,9 +111,9 @@ A fold that orders numbers gives `nan` for a NaN operand in either position:
 any other exponent is 1.
 `0*e` and `e/e` do not drop or cancel a symbolic operand that holds one, in
 any operand of any domain. Like terms join whatever numbers they hold
-(`2*sin(inf)+3*sin(inf)` is `5*sin(inf)`); where their coefficients cancel,
-the zero stays beside such an operand as in `0*e`: `sin(inf)-sin(inf)` is
-`0*sin(inf)`.
+(`2*asin(inf)+3*asin(inf)` is `5*asin(inf)`); where their coefficients cancel,
+the zero stays beside such an operand as in `0*e`: `asin(inf)-asin(inf)` is
+`0*asin(inf)`.
 `core/simplifier/simplifier_numbers.h` states the folds and
 `core/holds_nonfinite.h` the check.
 

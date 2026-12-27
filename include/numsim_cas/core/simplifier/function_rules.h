@@ -134,16 +134,16 @@ concept numeric_function = requires(double u) {
   { Fn::value(u) } -> std::same_as<double>;
 };
 
-// f(u) for a nonzero double u where the table admits a value and f has no
-// pole: the double the evaluator gives, so no domain is widened. inf gives
-// the C result and NaN gives NaN; a zero is left to value_at_zero.
+// f(u) for a double u where the table admits a value and f has no pole: the
+// double the evaluator gives, so no domain is widened. inf gives the C result
+// and NaN gives NaN; a zero of either sign folds as any double (acos(0.0)).
 template <typename Traits, numeric_function Fn>
 std::optional<typename Traits::expr_holder_t>
 fold_function_at_double(typename Traits::expr_holder_t const &e) {
   using properties = function_properties<Fn>;
   auto const v = Traits::try_numeric(e);
   auto const *u = v ? std::get_if<double>(&v->raw()) : nullptr;
-  if (!u || *u == 0.0)
+  if (!u)
     return std::nullopt;
   if (!std::isnan(*u) &&
       (properties::poles::at(*u) || !properties::values::admit_value(*u)))
