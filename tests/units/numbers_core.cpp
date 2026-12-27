@@ -14,3 +14,4 @@
 #include "UmbrellaHeaderTest.h"
 #include "UnboundedExactNumberTest.h"
 #include "ValueHashTest.h"
+#include "VersionTest.h"

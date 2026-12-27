@@ -58,6 +58,7 @@ if [ "$PARSER" = "ON" ]; then
   cat > "$CONS/main.cpp" <<'EOF'
 #include <numsim_cas/numsim_cas.h>
 #include <numsim_cas/parser/parser.h>
+#include <numsim_cas/version.h>
 #include <cstdio>
 int main() {
   using namespace numsim::cas;
@@ -71,9 +72,11 @@ else
   LINK_TGT="NumSim_CAS::NumSim_CAS"
   cat > "$CONS/main.cpp" <<'EOF'
 #include <numsim_cas/numsim_cas.h>
+#include <numsim_cas/version.h>
 #include <cstdio>
 int main() {
   using namespace numsim::cas;
+  std::printf("version %s\\n", NUMSIM_CAS_VERSION_STRING);
   auto x = make_expression<scalar>("x");
   auto d = diff(pow(x, 3), x);
   std::printf("consumer OK: %s\n", to_string(d).c_str());

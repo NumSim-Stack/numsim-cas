@@ -6,6 +6,7 @@
 
 // result of solve, shared by the scalar and the tensor solver
 #include <numsim_cas/solve_result.h>
+#include <numsim_cas/version.h>
 
 // scalar expression
 #include <numsim_cas/scalar/scalar.h>
