@@ -51,7 +51,7 @@ inline std::pair<std::size_t, std::size_t> hashes(V const &v) {
 }
 
 inline scalar_number parse_number(std::string const &s) {
-  if (s.find('.') != std::string::npos)
+  if (s.find_first_of(".e") != std::string::npos)
     return std::stod(s);
   auto const slash = s.find('/');
   if (slash == std::string::npos)
@@ -1286,6 +1286,42 @@ TEST(OrderIndependence, ProductsOfThree) {
   checker ck;
   check_triples(ck, '*', false, atoms({"2 x y + *"}));
   ck.expect_within("scalar products of three", 0, 39);
+}
+
+// Sums and products with a double out of the double range have no accurate
+// value: every order and bracketing builds without a throw, and == ones hash
+// alike. The forms that depend on the order are counted (#772 policy, out of
+// range); the budgets only go down.
+TEST(OrderIndependence, DoublesOutOfTheDoubleRange) {
+  auto const pool = atoms({"1e200", "1e-200", "1e300", "1e-300", "2", "-1",
+                           "1/3", "0.5", "x", "tr"});
+  std::size_t const out_of_range = 4;
+  for (auto const &[op, budget] : {std::pair{'+', 2}, std::pair{'*', 22}}) {
+    int sets = 0, not_independent = 0;
+    auto const spellings = orders_of_three(op);
+    for (std::size_t i = 0; i < out_of_range; ++i)
+      for (std::size_t j = i; j < pool.size(); ++j)
+        for (std::size_t k = j; k < pool.size(); ++k) {
+          names const args{
+              {"a", pool[i].expr}, {"b", pool[j].expr}, {"c", pool[k].expr}};
+          std::vector<V> reps;
+          for (auto const &spelling : spellings) {
+            V e;
+            ASSERT_NO_THROW(e = postfix(spelling, args)) << spelling;
+            auto const rep = std::ranges::find(reps, e);
+            if (rep == reps.end())
+              reps.push_back(e);
+            else
+              EXPECT_EQ(hashes(*rep), hashes(e)) << spelling;
+          }
+          ++sets;
+          not_independent += reps.size() > 1 ? 1 : 0;
+        }
+    EXPECT_LE(not_independent, budget) << op << ", of " << sets << " sets";
+    if (not_independent < budget)
+      std::cout << "[ order    ] out of range " << op << ": " << not_independent
+                << " of " << sets << " sets, budget " << budget << "\n";
+  }
 }
 
 TEST(OrderIndependence, TensorToScalarSumsOfThree) {
