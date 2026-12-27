@@ -1208,19 +1208,37 @@ TEST(NonFiniteNumber, ZeroKeepsAPowerOfNumbersPastTheRangeOfADouble) {
     EXPECT_EQ(scalar, tensor_) << str(p);
     return scalar || t2s_ || tensor_;
   };
+  auto const one = c(1);
+  auto const r2 = sqrt(c(2));
+  auto const r3 = sqrt(c(3));
+  auto const p53 = pow(c(2), c(53));
+  auto const p3 = pow(c(3), huge);
   for (auto const &p :
        {pow(tiny - other, c(0.5)), sqrt(c(-1e-200) * tiny),
-        pow(c(-2), (huge + c(1)) / c(2)), pow(c(-2), tiny), pow(-tiny, c(0.5)),
-        pow(c(-2), sqrt(c(2)) * tiny), pow(c(-2), sqrt(c(2)) * huge)})
+        pow(c(-2), (huge + one) / c(2)), pow(c(-2), tiny), pow(-tiny, c(0.5)),
+        pow(c(-2), r2 * tiny), pow(c(-2), r2 * huge),
+        // an exponent is an integer by its structure, not by its double
+        pow(c(-2), one + tiny), pow(c(-2), c(2) - tiny),
+        pow(c(-2), -one - tiny), pow(c(-2), c(3) * (one + tiny)),
+        pow(c(-2), one + tiny * tiny), pow(c(-2), p53 - one + tiny),
+        pow(-r3, one + tiny), pow(one - r3, one + tiny),
+        pow(c(-2), one + r2 * tiny), pow(c(-2), one + r2 * pow(c(2), c(-2000))),
+        pow(c(-2), one + r2 / huge), pow(c(-2), one + c(1e-200) * tiny),
+        // the sign of a sum of underflowed parts is not known
+        sqrt(c(1e-200) * tiny + c(1e-200) * other)})
     EXPECT_FALSE(dropped(p)) << str(p);
-  // the sign of an odd power past 2^53 is not read from the double
-  EXPECT_FALSE(dropped(sqrt(pow(-sqrt(c(3)) / c(2), huge + c(1)))));
+  // the sign of an odd power past 2^53 comes from the exact exponent
+  EXPECT_FALSE(dropped(sqrt(pow(-r3 / c(2), huge + one))));
   // real powers still drop
   auto const half = c(scalar_number{1, 2});
   for (auto const &p :
        {sqrt(c(2)), pow(c(2), half), tiny, pow(c(2), tiny), pow(c(-2), huge),
-        pow(c(2), (huge + c(1)) / c(2)), sqrt(sqrt(c(2)) * tiny),
-        sqrt(pow(-sqrt(c(3)) / c(2), huge))})
+        pow(c(2), (huge + one) / c(2)), sqrt(r2 * tiny),
+        sqrt(pow(-r3 / c(2), huge)), sqrt(pow(one - r3, p53 + c(2))),
+        sqrt(pow(one - r3, huge)),
+        // unfolded powers of integers are integers
+        pow(c(-2), pow(c(2), huge)), pow(c(-2), p3), pow(c(-2), p53 * p3),
+        pow(c(-2), pow(c(2), c(100)) + p3), pow(c(-2), pow(c(-2), p53 + one))})
     EXPECT_TRUE(dropped(p)) << str(p);
 }
 

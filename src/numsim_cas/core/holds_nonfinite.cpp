@@ -107,8 +107,11 @@ struct number_value {
   bool inexact;
   // A value that is not zero, but whose double underflowed to 0.
   bool lost = false;
-  // Known for an exact number; else read from the double.
-  std::optional<bool> integer{};
+  // Known to be an integer from its structure, never from its double: a
+  // number, or a sum, product or non-negative power of integers.
+  bool integer = false;
+  // Known for an exact integer number.
+  std::optional<bool> odd{};
 
   [[nodiscard]] bool nonfinite() const {
     return inexact && !std::isfinite(value);
@@ -117,18 +120,6 @@ struct number_value {
   // or cancel has no known sign.
   [[nodiscard]] bool may_be_negative() const {
     return std::signbit(value) || std::isnan(value);
-  }
-  // The double of an exact part tells an integer only while it is a nonzero
-  // integer below 2^53, where it is exact.
-  [[nodiscard]] bool may_be_fraction() const {
-    if (integer)
-      return !*integer;
-    if (lost || std::isnan(value))
-      return true;
-    if (inexact)
-      return value != std::trunc(value);
-    return value == 0.0 || std::abs(value) >= 0x1p53 ||
-           value != std::trunc(value);
   }
   [[nodiscard]] bool pole() const { return value == 0.0 && !lost; }
 };
@@ -161,9 +152,13 @@ private:
       // An exact 0 is the int64 0: any other exact number at 0.0 underflowed.
       bool const lost = d == 0.0 && is_exact(*v) &&
                         !std::holds_alternative<std::int64_t>(v->raw());
-      return number_value{d, !is_exact(*v), lost,
-                          is_exact(*v) ? std::optional{is_integer(*v)}
-                                       : std::nullopt};
+      if (!is_exact(*v))
+        return number_value{d, true, false,
+                            std::isfinite(d) && d == std::trunc(d)};
+      if (!is_integer(*v))
+        return number_value{d, false, lost};
+      return number_value{d, false, lost, true,
+                          !is_integer(*v / scalar_number(std::int64_t{2}))};
     }
     if (auto const *n = as<typename traits::negative_type>(e)) {
       auto v = (*this)(n->expr());
@@ -202,7 +197,9 @@ private:
     auto const x = (*this)(p.expr_rhs());
     if (!b || !x || b->pole())
       return std::nullopt;
-    return real_power(*b, *x, std::pow(b->value, x->value));
+    auto v = real_power(*b, *x, std::pow(b->value, x->value));
+    v.integer = b->integer && x->integer && !x->may_be_negative();
+    return v;
   }
 
   // sqrt(b) is the power b^(1/2) (docs/canonical-spellings.md).
@@ -210,19 +207,19 @@ private:
     auto const b = (*this)(r.expr());
     if (!b || b->pole())
       return std::nullopt;
-    return real_power(*b, number_value{0.5, false, false, false},
-                      std::sqrt(b->value));
+    return real_power(*b, number_value{0.5, false}, std::sqrt(b->value));
   }
 
   number_value real_power(number_value const &b, number_value const &x,
                           double value) {
     number_value v{value, b.inexact || x.inexact, value == 0.0};
-    // the double of an integer past 2^53 is even: the sign is unknown
-    if (!v.inexact && b.may_be_negative() && !x.may_be_fraction() &&
-        std::abs(x.value) >= 0x1p53)
-      v.value = std::numeric_limits<double>::quiet_NaN();
-    found =
-        found || v.nonfinite() || (b.may_be_negative() && x.may_be_fraction());
+    // The sign of an exact power of a negative base is that of the parity of
+    // the exponent, which the double of an integer past 2^53 does not keep.
+    if (!v.inexact && b.may_be_negative() && x.integer)
+      v.value = !x.odd   ? std::numeric_limits<double>::quiet_NaN()
+                : *x.odd ? -std::abs(v.value)
+                         : std::abs(v.value);
+    found = found || v.nonfinite() || (b.may_be_negative() && !x.integer);
     return v;
   }
 
@@ -230,13 +227,13 @@ private:
   // 0.0 of parts that are not zero underflowed.
   template <typename Nary, typename Op>
   std::optional<number_value> nary(Nary const &n, double unit, Op op) {
-    number_value part{unit, false};
+    number_value part{unit, false, false, true};
     bool numbers_only = true;
     bool zero_part = false;
     auto const take = [&](auto const &t) {
       if (auto const w = (*this)(t)) {
         part = {op(part.value, w->value), part.inexact || w->inexact,
-                part.lost || w->lost};
+                part.lost || w->lost, part.integer && w->integer};
         zero_part = zero_part || w->pole();
       } else
         numbers_only = false;
