@@ -58,8 +58,8 @@ namespace numsim::cas::detail {
 // v joined into the running sum or product acc: v drops if it is the
 // identity, a zero absorbs a product of finite numbers and keeps its kind (a
 // double if either zero is), else the fold: zero times inf or NaN is NaN.
-[[nodiscard]] inline std::optional<scalar_number>
-joined_sum(scalar_number const &acc, scalar_number const &v) {
+[[nodiscard]] inline scalar_number joined_sum(scalar_number const &acc,
+                                              scalar_number const &v) {
   if (drops_next_to(v, 0, acc))
     return acc;
   return acc + v;
@@ -88,12 +88,7 @@ number_power(scalar_number const &base, scalar_number const &exponent) {
   return pow(base, exponent);
 }
 
-// a + b and a * b of two operands: either may drop as the identity.
-[[nodiscard]] inline std::optional<scalar_number>
-number_sum(scalar_number const &a, scalar_number const &b) {
-  return drops_next_to(a, 0, b) ? b : joined_sum(a, b);
-}
-
+// a * b of two operands: either may drop as the identity.
 [[nodiscard]] inline std::optional<scalar_number>
 number_product(scalar_number const &a, scalar_number const &b) {
   if (a != scalar_number{0} && b != scalar_number{0} && drops_next_to(a, 1, b))
@@ -101,47 +96,30 @@ number_product(scalar_number const &a, scalar_number const &b) {
   return joined_product(a, b);
 }
 
-// Whether a and b are the same inf, or both NaN: a + b is then a.
-[[nodiscard]] inline bool same_nonfinite(scalar_number const &a,
-                                         scalar_number const &b) {
-  return !is_finite(a) && !is_finite(b) && (is_nan(a) ? is_nan(b) : a == b);
-}
-
-// a op b kept as written: the n-ary node of op with the number a and the
-// term b. Two numbers go in term order, so b op a gives the same node, and
-// a sum of the same inf or of two NaN is the first of them.
-template <typename Traits, typename Nary>
-[[nodiscard]] typename Traits::expr_holder_t
-kept_operation(typename Traits::expr_holder_t a,
-               typename Traits::expr_holder_t b) {
-  auto const x = Traits::try_numeric(a);
-  auto const y = Traits::try_numeric(b);
-  if (x && y && b < a)
-    std::swap(a, b);
-  if constexpr (std::is_same_v<Nary, typename Traits::add_type>)
-    if (x && y && same_nonfinite(*x, *y))
-      return a;
-  auto e = make_expression<Nary>();
-  auto &n = e.template get<Nary>();
-  n.set_coeff(std::move(a));
-  n.push_back(std::move(b));
-  return e;
-}
-
 // Whether a fold may drop e; rule_facts.h defines it on top of this header.
 template <typename Traits>
 bool may_drop(typename Traits::expr_holder_t const &e);
 
 // zero*e after the fold: the number zero, of its kind, when e may be dropped,
-// else the product kept as written, which has no value where e has none.
+// else the product kept as written, which has no value where e has none. A
+// product e without a coefficient takes the zero as its coefficient, so the
+// kept zero is a like term of every c*e.
 template <typename Traits>
 requires(!std::is_void_v<typename Traits::mul_type>)
 [[nodiscard]] typename Traits::expr_holder_t
 kept_zero(typename Traits::expr_holder_t const &zero,
           typename Traits::expr_holder_t const &e) {
+  using mul_type = typename Traits::mul_type;
   if (may_drop<Traits>(e))
     return Traits::make_constant(*Traits::try_numeric(zero));
-  return kept_operation<Traits, typename Traits::mul_type>(zero, e);
+  bool const flat =
+      is_same<mul_type>(e) && !e.template get<mul_type>().coeff().is_valid();
+  auto kept = flat ? make_expression<mul_type>(e.template get<mul_type>())
+                   : make_expression<mul_type>();
+  if (!flat)
+    kept.template get<mul_type>().push_back(e);
+  kept.template get<mul_type>().set_coeff(zero);
+  return kept;
 }
 
 // The one of a fold that drops e, such as pow(e,0): 1 plus the kept zero.
@@ -149,19 +127,6 @@ template <typename Traits>
 [[nodiscard]] typename Traits::expr_holder_t
 one_keeping(typename Traits::expr_holder_t const &e) {
   return Traits::one() + kept_zero<Traits>(Traits::zero(), e);
-}
-
-// The numbers of lhs and rhs added, as a number, zero if they cancel, or the
-// sum kept as written when it does not fold.
-template <typename Traits>
-[[nodiscard]] typename Traits::expr_holder_t
-add_numbers(typename Traits::expr_holder_t const &lhs,
-            typename Traits::expr_holder_t const &rhs) {
-  auto const a = *Traits::try_numeric(lhs);
-  auto const b = *Traits::try_numeric(rhs);
-  if (auto const v = number_sum(a, b))
-    return *v == scalar_number{0} ? Traits::zero() : Traits::make_constant(*v);
-  return kept_operation<Traits, typename Traits::add_type>(lhs, rhs);
 }
 
 // Zero by value, of any kind: a cancelled coefficient or term is dropped.
@@ -224,14 +189,10 @@ template <typename Traits>
 std::optional<typename Traits::expr_holder_t>
 fold_numbers_mul(typename Traits::expr_holder_t const &lhs,
                  typename Traits::expr_holder_t const &rhs) {
-  using mul_type = typename Traits::mul_type;
   auto const a = Traits::try_numeric(lhs);
   auto const b = Traits::try_numeric(rhs);
-  if (a && b && (acts_as(a, 0) || acts_as(b, 0))) {
-    if (auto const v = number_product(*a, *b))
-      return Traits::make_constant(*v);
-    return kept_operation<Traits, mul_type>(lhs, rhs);
-  }
+  if (a && b && (acts_as(a, 0) || acts_as(b, 0)))
+    return Traits::make_constant(*number_product(*a, *b));
   // A zero factor keeps its own kind: 0.0*x is 0.0.
   if (acts_as(a, 0))
     return kept_zero<Traits>(lhs, rhs);

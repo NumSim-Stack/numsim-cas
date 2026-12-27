@@ -704,6 +704,115 @@ TEST(NonFiniteNumber, OverflowingNumbersHaveOneFormInEveryGrouping) {
   expect({c(1e308) * A, c(1.5e308) * A, c(1e308) * A}, '+', "inf*A");
 }
 
+// Like terms join whatever numbers they hold: the coefficients add, and a
+// zero coefficient keeps the zero beside a core that holds inf or NaN, as
+// zero*core does, in every domain.
+TEST(NonFiniteNumber, LikeTermsHoldingInfOrNaNJoin) {
+  using namespace nonfinite_test;
+  using t2s_traits = domain_traits<tensor_to_scalar_expression>;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  for (auto const &[s, name] :
+       std::vector<std::pair<scalar_holder, std::string>>{
+           {sin(c(inf)), "sin(inf)"},
+           {exp(c(nan)), "exp(nan)"},
+           {sqrt(c(-2)), "sqrt(-2)"}}) {
+    EXPECT_EQ(s - s, c(0) * s) << name;
+    EXPECT_EQ(str(s - s), "0*" + name);
+    EXPECT_EQ(s + (-s), c(0) * s) << name;
+    EXPECT_EQ((x + s) - s, x + c(0) * s) << name;
+    EXPECT_EQ(c(2.0) * s - c(2.0) * s, c(0.0) * s) << name;
+    EXPECT_EQ(str(c(2) * s + c(3) * s), "5*" + name);
+    EXPECT_EQ((c(2) * s + x) + c(3) * s, c(5) * s + x) << name;
+    EXPECT_EQ(x * s - s * x, c(0) * (x * s)) << name;
+    EXPECT_EQ(x * s + s * x, c(2) * (x * s)) << name;
+    expect_ieee(eval(s - s, x, 2.0), 0.0 * eval(s), name + "-" + name);
+    // one form in every order and grouping
+    groupings::expect_one({s, x, -s}, '+', str(x + c(0) * s), "s+x-s");
+    groupings::expect_one({s, -s, s}, '+', name, "s-s+s");
+    groupings::expect_one({c(2) * s, x, c(-2) * s}, '+', str(x + c(0) * s),
+                          "2s+x-2s");
+    groupings::expect_one({c(2) * s, x, c(3) * s}, '+', str(c(5) * s + x),
+                          "2s+x+3s");
+  }
+  EXPECT_EQ(str((c(2) + c(inf)) * x), "inf*x");
+  EXPECT_EQ(str(c(1e308) * x + c(1.5e308) * x), "inf*x");
+  EXPECT_EQ(str(c(inf) * x - c(inf) * x), "nan*x");
+  // c*S - S for a sum S that holds inf
+  auto const S = x + sin(c(inf));
+  EXPECT_EQ((c(3) * S) - S, c(2) * S);
+  EXPECT_EQ(str((c(3) * S) - S), "2*(x+sin(inf))");
+
+  auto const p = pow(t, c(inf));
+  auto const t2s_zero = t2s_traits::zero();
+  EXPECT_EQ(p - p, t2s_zero * p);
+  EXPECT_EQ(str(p - p), "0*pow(tr(A),inf)");
+  EXPECT_EQ(str(c(2) * p + c(3) * p), "5*pow(tr(A),inf)");
+  EXPECT_EQ(str((c(2) + c(inf)) * t), "inf*tr(A)");
+  EXPECT_EQ(str(c(inf) * t - c(inf) * t), "nan*tr(A)");
+  expect_ieee(eval(p - p, A), nan, "p-p");
+  groupings::expect_one({p, t, -p}, '+', str(t + t2s_zero * p), "p+t-p");
+
+  auto const T = p * A;
+  EXPECT_EQ(str(T - T), "0*pow(tr(A),inf)*A");
+  EXPECT_EQ(str(c(2) * T + c(3) * T), "5*pow(tr(A),inf)*A");
+  expect_ieee(T - T, A, [](double) { return nan; }, "T-T");
+  groupings::expect_one({T, A, -T}, '+', str(A + (T - T)), "T+A-T");
+}
+
+// A kept zero is a like term of every c*e, also for a core of several
+// factors, and is its own negation: every spelling of a set gives one form,
+// in every domain.
+TEST(NonFiniteNumber, KeptZerosJoinAndHaveNoSign) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto y = make_expression<scalar>("y");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto const all_one = [](auto const &want, auto const &forms,
+                          std::string const &what) {
+    for (std::size_t i = 0; i < forms.size(); ++i) {
+      EXPECT_EQ(forms[i], want) << what << " #" << i << ": " << str(forms[i]);
+      EXPECT_EQ(str(forms[i]), str(want)) << what << " #" << i;
+    }
+  };
+  auto const sets = [&](auto const &u, auto const &w, std::string const &what) {
+    using H = std::decay_t<decltype(u)>;
+    auto const two = c(2);
+    auto const three = c(3);
+    all_one(w + (u - u),
+            std::vector<H>{w - (u - u), (w - u) + u, (w + u) - u, w + (u - u),
+                           w - (u + (-u)), -(u - u) + w, (w - u) - (-u),
+                           w + (-u + u)},
+            what + ": w and u-u");
+    all_one(u - u, std::vector<H>{-(u - u), u + (-u), -u + u, (-u) - (-u)},
+            what + ": u-u");
+    all_one(three * u,
+            std::vector<H>{(two * u - two * u) + three * u,
+                           (two * u + three * u) - two * u,
+                           three * u + (two * u - two * u), (u - u) + three * u,
+                           three * u - (u - u), three * u + (u - u),
+                           (three * u - two * u) + two * u,
+                           two * u + (three * u - two * u)},
+            what + ": 2u-2u+3u");
+    groupings::expect_one({two * u, w, -(two * u)}, '+', str(w + (u - u)),
+                          what + ": 2u+w-2u");
+    groupings::expect_one({two * u, -(two * u), three * u}, '+', str(three * u),
+                          what + ": 2u-2u+3u");
+  };
+  auto const s = sin(c(inf));
+  sets(s, x, "s");
+  sets(y * s, x, "y*s");
+  sets(x * y * s, y, "x*y*s");
+  auto const p = pow(trace(A), c(inf));
+  sets(p, trace(B), "p");
+  sets(trace(B) * p, det(A), "tr(B)*p");
+  sets(p * A, B, "p*A");
+  sets((x * s) * A, B, "x*s*A");
+  sets((trace(B) * p) * A, B, "tr(B)*p*A");
+}
+
 // There is one NaN: it has no sign, is equal to itself and has one hash,
 // whatever builds it.
 TEST(NonFiniteNumber, NaNIsOneNumber) {
