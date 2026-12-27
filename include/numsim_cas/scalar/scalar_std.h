@@ -69,6 +69,10 @@ template <scalar_expr_holder L, scalar_expr_holder R>
     return std::move(*folded);
 
   if (is_constant_one(expr_lhs)) {
+    // pow(1, nan) is NaN, as every function of NaN; pow(1, x) is 1.
+    if (auto const e = detail::try_extract_scalar_number(expr_rhs);
+        e && detail::is_nan(*e))
+      return expression_holder<scalar_expression>{std::forward<R>(expr_rhs)};
     return get_scalar_one();
   }
 

@@ -85,7 +85,8 @@ is `pow(inf,-1)*e`, the fold `pow(inf,-1)` is `0.0`, and `0.0*e` drops an `e`
 that holds no `inf` or `nan`, so `x/inf`, `log(x)/inf` and `A/inf` are `0.0`.
 A fold that orders numbers gives `nan` for a NaN operand in either position:
 `max(1,nan)`, `min(nan,1)` and `if_then_else(nan,a,b)` are `nan`, and
-`sign(nan*x)` keeps its argument.
+`sign(nan*x)` keeps its argument. `pow(1,nan)` is `nan` too; `pow(1,x)` for
+any other exponent is 1.
 `0*e`, `e-e`, `e+(-e)`, `e/e` and the merge of like terms do not drop or
 cancel a symbolic operand that holds one, in any operand of any domain.
 `core/simplifier/simplifier_numbers.h` states the folds and

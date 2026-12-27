@@ -958,6 +958,14 @@ TEST(NonFiniteNumber, OrderedFoldsOfNaNAreNaN) {
     EXPECT_EQ(macauley_minus(n), c(nan)) << at;
     EXPECT_EQ(if_then_else(n, x, c(1)), c(nan)) << at;
     EXPECT_EQ(if_then_else(n, c(1), c(0)), c(nan)) << at;
+    // a one base does not hide a NaN exponent, in either number kind
+    EXPECT_EQ(pow(c(1), n), c(nan)) << at;
+    EXPECT_EQ(pow(c(1.0), n), c(nan)) << at;
+    auto const t2s_nan =
+        domain_traits<tensor_to_scalar_expression>::from_scalar(n);
+    auto const t2s_one =
+        domain_traits<tensor_to_scalar_expression>::make_constant(1);
+    EXPECT_EQ(str(pow(t2s_one, t2s_nan)), "nan") << at;
 
     // these stay as written and evaluate to NaN
     std::vector<std::pair<std::string, scalar_holder>> const kept{
@@ -990,6 +998,10 @@ TEST(NonFiniteNumber, OrderedFoldsOfNaNAreNaN) {
       expect_ieee(eval(e, x, 2.0), nan, name + " for " + at + ": " + str(e));
     }
   }
+  // a one base with any other exponent is 1, as it was
+  EXPECT_TRUE(is_same<scalar_one>(pow(c(1), x)));
+  EXPECT_TRUE(is_same<scalar_one>(pow(c(1), big)));
+  EXPECT_TRUE(is_same<scalar_one>(pow(c(1), c(2.5))));
   // inf has an order
   EXPECT_EQ(max(big, c(1)), c(inf));
   EXPECT_EQ(max(c(1), big), c(inf));
