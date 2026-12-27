@@ -36,6 +36,10 @@ bool domain_traits<scalar_expression>::negative(expr_holder_t const &e) {
   return is_negative(e);
 }
 
+bool domain_traits<scalar_expression>::integer(expr_holder_t const &e) {
+  return is_integer(e);
+}
+
 bool domain_traits<scalar_expression>::nonpositive(expr_holder_t const &e) {
   return is_nonpositive(e) || is_negative(e);
 }

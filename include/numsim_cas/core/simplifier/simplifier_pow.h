@@ -142,6 +142,49 @@ bool may_be_negative(typename Traits::expr_holder_t const &e) {
   return !nonnegative_power_base<Traits>(e);
 }
 
+// Whether e is an integer at every point: a number, a fact of the domain, or a
+// sum, product or natural power of such. The facts of a sum or product hold no
+// integer, so x^n*x^n -> x^(2*n) would else lose it.
+template <typename Traits>
+bool integer_valued(typename Traits::expr_holder_t const &e) {
+  if (auto const v = Traits::try_numeric(e))
+    return is_integer_exponent_number(*v);
+  auto const all = [](auto const &node) {
+    return (!node.coeff().is_valid() || integer_valued<Traits>(node.coeff())) &&
+           std::ranges::all_of(
+               node.symbol_map() | std::views::values,
+               [](auto const &c) { return integer_valued<Traits>(c); });
+  };
+  if (is_same<typename Traits::negative_type>(e))
+    return integer_valued<Traits>(
+        e.template get<typename Traits::negative_type>().expr());
+  if (is_same<typename Traits::add_type>(e))
+    return all(e.template get<typename Traits::add_type>());
+  if (is_same<typename Traits::mul_type>(e))
+    return all(e.template get<typename Traits::mul_type>());
+  if (is_same<typename Traits::pow_type>(e)) {
+    auto const &p = e.template get<typename Traits::pow_type>();
+    auto const k = Traits::try_numeric(p.expr_rhs());
+    if (k && is_integer_exponent_number(*k) &&
+        !numeric_less(*k, scalar_number{0}))
+      return integer_valued<Traits>(p.expr_lhs());
+  }
+  return Traits::integer(e);
+}
+
+// Whether the power f stays apart from the other powers of its base: the base
+// is not known nonnegative and the symbolic exponent not known to be an
+// integer. x^y*x^y is real only for an integer y, x^(2*y) also for y = 1/2.
+template <typename Traits>
+bool keeps_power_apart(typename Traits::expr_holder_t const &f) {
+  using view = power_view<Traits>;
+  if (!view::is_power(f) || view::numeric_exponent(f))
+    return false;
+  return !nonnegative_power_base<Traits>(view::base(f)) &&
+         !integer_valued<Traits>(
+             f.template get<typename Traits::pow_type>().expr_rhs());
+}
+
 // (x^a)^n -> x^(a*n) with a possibly negative and n not known positive: the
 // input is undefined at x = 0 where the result may not be.
 template <typename Traits> struct compose_negative_powers {

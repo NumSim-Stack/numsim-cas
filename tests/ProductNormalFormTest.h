@@ -441,7 +441,7 @@ TEST(ProductNormalForm, ExponentOrderSweep) {
   // Ratchet: a double exponent sum may round differently by order. The pool's
   // doubles are dyadic and add exactly; these sets mix them with exact
   // non-dyadic rationals (1/3, 1/6), rounded into the sum at different steps.
-  EXPECT_LE(sweep.with_double, 141) << "of " << sweep.sets << " sets";
+  EXPECT_LE(sweep.with_double, 132) << "of " << sweep.sets << " sets";
 }
 
 // Symbolic exponents such as y-1/2 may be integers, so they never decide the
@@ -457,9 +457,8 @@ TEST(ProductNormalForm, SymbolicExponentOrderSweep) {
   scalar_values const scalar_values{x, y, p, points};
   exponent_sweep sweep;
   sweep.symbolic = {y, -y, y + half, y - half};
-  // Exponents of one sign still merge over a negative base; a zero base
-  // gains no finite value (pow(0,-1) evaluates to inf).
-  sweep.allow_widening = [&points](std::size_t k) { return points[k][0] < 0; };
+  // A negative base gains no value; a zero base gains no finite one
+  // (pow(0,-1) evaluates to inf).
   sweep.allow_infinite = [&points](std::size_t k) { return points[k][0] == 0; };
   sweep.run<product_holder>({x}, scalar_values, 60);
   sweep.run<product_holder>({x, p}, scalar_values, 60);
@@ -469,11 +468,99 @@ TEST(ProductNormalForm, SymbolicExponentOrderSweep) {
   EXPECT_TRUE(sweep.unrounded.empty())
       << sweep.unrounded.size()
       << " sets differ, first: " << sweep.unrounded.front();
-  // Ratchets: an integer exponent joins base^S when no non-integer number is
-  // present yet, so the split between S and the numbers depends on the order;
-  // and the sum y-1/2+y-y is not always folded to y-1/2.
-  EXPECT_LE(sweep.dependent, 2) << "of " << sweep.sets << " sets";
+  // Ratchet: mixed double and exact exponents may round by order.
+  EXPECT_EQ(sweep.dependent, 0) << "of " << sweep.sets << " sets";
   EXPECT_LE(sweep.with_double, 26) << "of " << sweep.sets << " sets";
+}
+
+// x^y*x^y is real only for an integer y, x^(2*y) also for y = 1/2: over a base
+// not known nonnegative only exponents known to be integers add. Every order
+// and grouping gives one form.
+TEST(ProductNormalForm, PowersOfABaseOfUnknownSignDoNotMerge) {
+  auto [x, y, z, n, m, u] = make_scalar_variable("x", "y", "z", "n", "m", "u");
+  x.assumption(negative{});
+  n.assumption(integer{});
+  m.assumption(integer{});
+  for (product_holder const &b : {x, make_scalar_constant(-2), u, -u}) {
+    auto const by = pow(b, y);
+    EXPECT_EQ(by * by, pow(by, 2)) << to_string(by * by);
+    EXPECT_EQ(by * by * by, pow(by, 3));
+    EXPECT_EQ((by * by) * (by * by), pow(by, 4));
+    EXPECT_EQ(pow(by * by, 2), pow(by, 4));
+    EXPECT_NE(by * pow(b, -y), make_scalar_constant(1));
+    EXPECT_EQ(pow(b, n) * pow(b, n), pow(b, 2 * n));
+    // exponents of unknown sign add only where the base is nonzero
+    if (b != u && b != -u) {
+      EXPECT_EQ(pow(b, n) * pow(b, m), pow(b, n + m));
+    }
+
+    std::vector<product_holder> const pool{
+        by,         pow(b, z),     pow(b, n),  pow(b, m),
+        pow(b, -y), pow(b, y + y), pow(b, -n), pow(by, 2),
+        pow(by, z), 1 / by,        sqrt(by),   b};
+    for (std::size_t i = 0; i < pool.size(); ++i)
+      for (std::size_t j = i; j < pool.size(); ++j)
+        for (std::size_t k = j; k < pool.size(); ++k) {
+          auto const &f = pool[i], &g = pool[j], &h = pool[k];
+          auto const reference = (f * g) * h;
+          for (auto const &other : {f * (g * h), (f * h) * g, (h * g) * f})
+            EXPECT_EQ(other, reference)
+                << to_string(f) << ", " << to_string(g) << ", " << to_string(h);
+        }
+  }
+  auto const half = exact(-1, 2);
+  EXPECT_EQ(to_string(pow(half, y) * pow(half, z)), "pow(-1/2,y)*pow(-1/2,z)");
+}
+
+TEST(ProductNormalForm, SymbolicExponentsStayApartWithoutAnIdentity) {
+  auto [x, y, p, q, u] = make_scalar_variable("x", "y", "p", "q", "u");
+  p.assumption(positive{});
+  q.assumption(positive{});
+  u.assumption(positive{});
+  // x^(1/3) three times and x^1, p = q = 1/2, y = -1/2
+  auto const xy = pow(x, y);
+  EXPECT_EQ(xy * xy * xy, pow(xy, 3));
+  EXPECT_EQ(to_string(pow(x, p) * pow(x, q)), "pow(x,p)*pow(x,q)");
+  auto const shifted = pow(x, y + exact(1, 2));
+  EXPECT_EQ(shifted * shifted, pow(shifted, 2)) << to_string(shifted * shifted);
+  auto const sign = pow(exact(-1), y);
+  EXPECT_EQ(sign * sign, pow(sign, 2)) << to_string(sign * sign);
+
+  EXPECT_EQ(to_string(sqrt(x) * sqrt(x)), "pow(sqrt(x),2)");
+  EXPECT_EQ(pow(sqrt(x), 2), sqrt(x) * sqrt(x));
+  EXPECT_EQ(sqrt(u) * sqrt(u), u);
+  EXPECT_EQ(to_string(pow(xy, 2)), "pow(pow(x,y),2)");
+  EXPECT_EQ(pow(pow(u, y), 2), pow(u, 2 * y));
+}
+
+// A base known nonnegative merges all its powers, in both domains.
+TEST(ProductNormalForm, PowersOfANonnegativeBaseMerge) {
+  auto [x, y, p, q] = make_scalar_variable("x", "y", "p", "q");
+  p.assumption(positive{});
+  q.assumption(nonnegative{});
+  for (product_holder const &b : {p, q, make_scalar_constant(2)}) {
+    EXPECT_EQ(pow(b, y) * pow(b, y), pow(b, 2 * y));
+    EXPECT_EQ(pow(b, 2 * y) * pow(b, y), pow(b, 3 * y));
+  }
+
+  auto const X = make_expression<tensor>("X", 3, 2);
+  auto const t = trace(X);
+  auto const positive_power = pow(exp(t), t);
+  EXPECT_EQ(positive_power * positive_power, pow(exp(t), 2 * t));
+  auto const unknown_power = pow(t, t);
+  EXPECT_EQ(unknown_power * unknown_power, pow(unknown_power, 2))
+      << to_string(unknown_power * unknown_power);
+}
+
+// Substituting into the kept form gives what the substituted factors give.
+TEST(ProductNormalForm, KeptPowersAgreeUnderSubstitution) {
+  auto [x, y, p] = make_scalar_variable("x", "y", "p");
+  p.assumption(positive{});
+  auto const kept = pow(x, y) * pow(x, y);
+  auto const half = exact(1, 2);
+  EXPECT_EQ(substitute(kept, y, half), sqrt(x) * sqrt(x));
+  EXPECT_EQ(substitute(kept, x, p), pow(p, y) * pow(p, y))
+      << to_string(substitute(kept, x, p));
 }
 
 // A symbolic exponent keeps its number part: the products below are defined
@@ -504,8 +591,7 @@ TEST(ProductNormalForm, SymbolicExponentsKeepTheirNumberPart) {
     EXPECT_NEAR(ev.apply(product), reference, 1e-12)
         << i << ": " << to_string(product);
   }
-  EXPECT_EQ(pow(x, y - half) * pow(x, y - half),
-            pow(x, (y - half) + (y - half)));
+  EXPECT_EQ(pow(x, y - half) * pow(x, y - half), pow(pow(x, y - half), 2));
 }
 
 } // namespace numsim::cas

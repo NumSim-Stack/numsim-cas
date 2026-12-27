@@ -30,6 +30,14 @@ bool domain_traits<tensor_to_scalar_expression>::nonzero(
          tags.contains(cas::negative{});
 }
 
+// A wrapped scalar is read as a scalar, which also sees a sum of integers.
+bool domain_traits<tensor_to_scalar_expression>::integer(
+    expr_holder_t const &e) {
+  if (auto const *w = detail::as<tensor_to_scalar_scalar_wrapper>(e))
+    return detail::integer_valued<domain_traits<scalar_expression>>(w->expr());
+  return positivity::read(e).contains(cas::integer{});
+}
+
 namespace tensor_to_scalar_detail {
 namespace simplifier {
 

@@ -158,7 +158,8 @@ public:
   bool collect(Map const &map, expr_holder_t const &base, Erase erase) {
     std::vector<expr_holder_t> keys;
     for (auto const &[key, factor] : map)
-      if (same_term(base_of(factor), base))
+      if (same_term(base_of(factor), base) &&
+          !keeps_power_apart<Traits>(factor))
         keys.push_back(key);
     for (auto const &key : keys) {
       add(map.find(key)->second);
@@ -861,17 +862,25 @@ private:
     return std::nullopt;
   }
 
-  // f as g^k for a factor g whose base keeps its powers apart and a count
+  // Whether f is counted with its equals and meets no other exponent: also a
+  // power of a power that stays apart, whose count must not feed a merge.
+  static bool counted(expr_holder_t const &f) {
+    auto const &base = group::base_of(f);
+    return !groups_powers(base) || keeps_power_apart<Traits>(f) ||
+           keeps_power_apart<Traits>(base);
+  }
+
+  // f as g^k for such a factor g and a count
   // k >= 1: g itself, or pow(g,k) with an integer k >= 2. Nothing for any
   // other factor.
   static std::optional<std::pair<expr_holder_t, std::int64_t>>
   apart_count(expr_holder_t const &f) {
     if (auto const *p = as<pow_type>(f)) {
       auto const k = integer_exponent<Traits>(p->expr_rhs());
-      if (k && *k >= 2 && !groups_powers(group::base_of(p->expr_lhs())))
+      if (k && *k >= 2 && counted(p->expr_lhs()))
         return std::pair{p->expr_lhs(), *k};
     }
-    if (!groups_powers(group::base_of(f)))
+    if (counted(f))
       return std::pair{f, std::int64_t{1}};
     return std::nullopt;
   }

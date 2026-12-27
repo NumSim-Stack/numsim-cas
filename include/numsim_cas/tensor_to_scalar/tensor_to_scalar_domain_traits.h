@@ -47,6 +47,7 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
   static bool nonnegative(expr_holder_t const &base);
   static bool positive(expr_holder_t const &e);
   static bool nonzero(expr_holder_t const &e);
+  static bool integer(expr_holder_t const &e);
 
   // Whether an expression has a value at every point of its symbols.
   static bool defined(expr_holder_t const &e);

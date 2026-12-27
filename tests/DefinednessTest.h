@@ -297,9 +297,9 @@ TEST(Definedness, ProductsKeepThePoleOfABaseThatMayBeZero) {
   EXPECT_EQ((pow(x, 2) / x) / x, x / x);
   EXPECT_EQ(pow(pow(x, 2) / x, 2), pow(x, 3) / x);
   // A symbolic exponent joins the power next to the pole.
-  EXPECT_EQ(pow(x, y) * pow(x, 2) * pow(x, -1), pow(x, y + 2) / x);
-  EXPECT_EQ(pow(x, 2) * pow(x, -1) * pow(x, y), pow(x, y + 2) / x);
-  EXPECT_EQ(pow(nz, y) * pow(nz, 2) * pow(nz, -1), pow(nz, y + 1));
+  EXPECT_EQ(pow(q, y) * pow(q, 2) * pow(q, -1), pow(q, y + 2) / q);
+  EXPECT_EQ(pow(q, 2) * pow(q, -1) * pow(q, y), pow(q, y + 2) / q);
+  EXPECT_EQ(pow(p, y) * pow(p, 2) * pow(p, -1), pow(p, y + 1));
   // A root keeps its own restriction next to the pole.
   auto const half = make_scalar_constant(scalar_number{1, 2});
   EXPECT_EQ(pow(q, half) * pow(q, -half), q / q);
@@ -353,8 +353,9 @@ template <typename Holder> std::size_t forms_of_three(std::array<Holder, 3> f) {
 // base only where the base is nonzero: x^y * x^-y is undefined at x = 0 for
 // y != 0, where 1 is not.
 TEST(Definedness, SymbolicExponentsMergeOverANonzeroBase) {
-  auto [x, y, z, w, nz, p, q, r] =
-      make_scalar_variable("x", "y", "z", "w", "nz", "p", "q", "r");
+  auto [x, y, z, w, nz, p, q, r, s] =
+      make_scalar_variable("x", "y", "z", "w", "nz", "p", "q", "r", "s");
+  s.assumption(nonnegative{});
   nz.assumption(nonzero{});
   p.assumption(positive{});
   q.assumption(nonnegative{});
@@ -367,37 +368,43 @@ TEST(Definedness, SymbolicExponentsMergeOverANonzeroBase) {
   EXPECT_EQ(to_string(x * pow(x, y)), "x*pow(x,y)");
   auto const zero = make_scalar_constant(0);
   EXPECT_EQ(to_string(pow(zero, y) * pow(zero, -y)), "pow(0,y)*pow(0,-y)");
-  // A nonzero base merges as before.
-  EXPECT_EQ(pow(nz, y) * pow(nz, z), pow(nz, y + z));
-  EXPECT_EQ(pow(nz, y) * pow(nz, -y), get_scalar_one());
-  EXPECT_EQ(pow(nz, y) * pow(nz, two), pow(nz, y + two));
+  // A nonzero base of unknown sign keeps them apart too.
+  EXPECT_EQ(to_string(pow(nz, y) * pow(nz, z)), "pow(nz,y)*pow(nz,z)");
+  EXPECT_EQ(to_string(pow(nz, y) * pow(nz, -y)), "pow(nz,y)*pow(nz,-y)");
+  EXPECT_EQ(to_string(pow(nz, y) * pow(nz, two)), "pow(nz,y)*pow(nz,2)");
   EXPECT_EQ(pow(p, y) * pow(p, -y), get_scalar_one());
   EXPECT_EQ(pow(p, y) * pow(p, z), pow(p, y + z));
   EXPECT_EQ(pow(two, y) * pow(two, -y), get_scalar_one());
   // Nonnegative exponents merge, and so do exponents of one sign.
-  EXPECT_EQ(pow(x, q) * pow(x, r), pow(x, q + r));
-  EXPECT_EQ(pow(x, q) * pow(x, two), pow(x, q + two));
-  EXPECT_EQ(pow(x, y) * pow(x, y), pow(x, 2 * y));
-  EXPECT_EQ(pow(x, 2 * y) * pow(x, y), pow(x, 3 * y));
-  EXPECT_EQ(pow(x, -y) * pow(x, -y), pow(x, -(2 * y)));
+  EXPECT_EQ(pow(s, q) * pow(s, r), pow(s, q + r));
+  EXPECT_EQ(pow(s, q) * pow(s, two), pow(s, q + two));
+  EXPECT_EQ(pow(s, y) * pow(s, y), pow(s, 2 * y));
+  EXPECT_EQ(pow(s, 2 * y) * pow(s, y), pow(s, 3 * y));
+  EXPECT_EQ(pow(s, -y) * pow(s, -y), pow(s, -(2 * y)));
+  // Over a base of unknown sign the same powers stay as they are.
+  EXPECT_EQ(to_string(pow(x, q) * pow(x, r)), "pow(x,q)*pow(x,r)");
+  EXPECT_EQ(to_string(pow(x, q) * pow(x, two)), "pow(x,q)*pow(x,2)");
+  EXPECT_EQ(pow(x, y) * pow(x, y), pow(pow(x, y), 2));
+  EXPECT_EQ(to_string(pow(x, 2 * y) * pow(x, y)), "pow(x,y)*pow(x,2*y)");
+  EXPECT_EQ(pow(x, -y) * pow(x, -y), pow(pow(x, -y), 2));
   EXPECT_EQ(to_string(pow(x, y) * pow(x, q)), "pow(x,q)*pow(x,y)");
   // A numeric exponent < 0 keeps the pole, so the rest merges.
-  EXPECT_EQ(pow(x, y) * pow(x, z) * pow(x, -1), pow(x, y + z) / x);
+  EXPECT_EQ(pow(s, y) * pow(s, z) * pow(s, -1), pow(s, y + z) / s);
 
   // Every order and bracketing of three factors gives one form.
-  for (auto const &base : {x, nz}) {
+  for (auto const &base : {x, nz, p}) {
     std::vector<definedness_holder> const pool{
         pow(base, y),     pow(base, z),   pow(base, w),        pow(base, -y),
         pow(base, 2 * y), pow(base, two), pow(base, y + half), pow(base, q)};
     for (std::size_t a = 0; a < pool.size(); ++a)
       for (std::size_t b = a + 1; b < pool.size(); ++b)
         for (std::size_t c = b + 1; c < pool.size(); ++c) {
-          // Over a nonzero base y+1/2 and -y sum to a number, which joins
+          // Over a positive base y+1/2 and -y sum to a number, which joins
           // the other numbers in one order only.
           auto const holds = [&](std::size_t i) {
             return a == i || b == i || c == i;
           };
-          if (base == nz && holds(3) && holds(6))
+          if (base == p && holds(3) && holds(6))
             continue;
           EXPECT_EQ(
               forms_of_three<definedness_holder>({pool[a], pool[b], pool[c]}),
@@ -440,6 +447,7 @@ TEST(Definedness, SymbolicExponentsMergeOverANonzeroBase) {
 // exponents of its sign class: -2+2*y is 2*(-1+y), negative where -1+y is.
 TEST(Definedness, MergedSymbolicSumsKeepTheirSignClass) {
   auto [x, y, a, b] = make_scalar_variable("x", "y", "a", "b");
+  x.assumption(nonnegative{});
   auto const one = make_scalar_constant(1);
   auto const two = make_scalar_constant(2);
   definedness_holder const u = pow(x, y - one);
