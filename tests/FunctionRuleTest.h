@@ -80,6 +80,34 @@ TEST(FunctionRules, SignRulesSeeThroughNegationAndScaling) {
   EXPECT_EQ(to_string(pow(abs(x), -3)), "pow(abs(x),-3)");
 }
 
+// sign(c)*sign(0)^-1 is pow(0,-1), the pole again: sign(c/0) stays a node.
+TEST(FunctionRules, SignOfANumberOverZeroStays) {
+  auto [x] = make_scalar_variable("x");
+  auto const zero = make_scalar_constant(0);
+  auto const zero_d = make_scalar_constant(0.0);
+  std::vector<std::pair<function_rule_holder, double>> const poles{
+      {make_scalar_constant(1) / zero, 1},
+      {make_scalar_constant(-1) / zero, -1},
+      {make_scalar_constant(scalar_number{-1, 2}) / zero, -1},
+      {make_scalar_constant(-0.5) / zero, -1},
+      {make_scalar_constant(2) / zero_d, 1},
+      {make_scalar_constant(-2.0) / zero_d, -1},
+      {pow(zero, make_scalar_constant(-2)), 1},
+  };
+  for (auto const &[pole, sgn] : poles) {
+    function_rule_holder const s = sign(pole);
+    ASSERT_TRUE(is_same<scalar_sign>(s)) << to_string(pole);
+    EXPECT_EQ(s.get<scalar_sign>().expr(), pole) << to_string(pole);
+    EXPECT_FALSE(domain_traits<scalar_expression>::try_numeric(atan(s)))
+        << to_string(pole);
+    EXPECT_TRUE(is_same<scalar_atan>(atan(s))) << to_string(pole);
+    scalar_evaluator<double> ev;
+    EXPECT_EQ(ev.apply(s), sgn) << to_string(pole);
+  }
+  // A symbol in the base is no literal pole.
+  EXPECT_EQ(sign(1 / x), pow(sign(x), -1));
+}
+
 // sign(b)^m*|b|^n*b^k has one form for every order and bracketing.
 TEST(FunctionRules, SignAbsProductsHaveOneForm) {
   auto [x, y] = make_scalar_variable("x", "y");

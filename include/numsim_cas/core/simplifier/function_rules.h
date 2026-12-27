@@ -276,7 +276,6 @@ template <typename Fn> struct scaled_argument {
   };
 };
 
-// sign(b^n) = sign(b)^n for an integer n.
 // sign(|b|) = sign(b)^2: |b| is 0 exactly where b is.
 struct sign_of_abs {
   static constexpr std::string_view name = "sign(|b|) = sign(b)^2";
@@ -316,6 +315,40 @@ template <typename Fn> struct of_sign {
   };
 };
 
+// Whether e is c*pow(0, -k) for numbers c and k > 0: a number over zero, or a
+// negation of one.
+template <typename Traits>
+bool number_over_zero(typename Traits::expr_holder_t const &e) {
+  if (auto const *negative = as<typename Traits::negative_type>(e))
+    return number_over_zero<Traits>(negative->expr());
+  if (auto const *mul = as<typename Traits::mul_type>(e))
+    return mul->symbol_map().size() == 1 &&
+           number_over_zero<Traits>(mul->symbol_map().begin()->second);
+  auto const *p = as<typename Traits::pow_type>(e);
+  if (!p)
+    return false;
+  auto const b = Traits::try_numeric(p->expr_lhs());
+  auto const n = Traits::try_numeric(p->expr_rhs());
+  return b && n && fact_nonnegative::admits(*b) &&
+         fact_nonpositive::admits(*b) && fact_negative::admits(*n);
+}
+
+// sign(c/0) stays as it is: moved inside, sign(c)*sign(0)^-1 is the pole again.
+struct sign_of_pole {
+  static constexpr std::string_view name = "sign(c/0) stays";
+  template <typename Traits> struct rule {
+    using facts = needs<>;
+    using holder = typename Traits::expr_holder_t;
+    static std::optional<rule_match<holder>> match(holder const &e) {
+      if (!number_over_zero<Traits>(e))
+        return std::nullopt;
+      return folds_to(
+          make_expression<function_node<Traits, fn_sign>>(holder{e}));
+    }
+  };
+};
+
+// sign(b^n) = sign(b)^n for an integer n.
 struct sign_of_power {
   static constexpr std::string_view name = "sign(b^n) = sign(b)^n";
   template <typename Traits> struct rule {
@@ -925,10 +958,10 @@ template <> struct function_rules<fn_abs> {
                          scaled_argument<fn_abs>, of_sign<fn_abs>>;
 };
 template <> struct function_rules<fn_sign> {
-  using type = rule_list<value_at_zero<0>, sign_of_signed<fact_positive, 1>,
-                         sign_of_signed<fact_negative, -1>, parity<fn_sign>,
-                         scaled_argument<fn_sign>, sign_of_power,
-                         of_sign<fn_sign>, sign_of_abs>;
+  using type = rule_list<
+      sign_of_pole, value_at_zero<0>, sign_of_signed<fact_positive, 1>,
+      sign_of_signed<fact_negative, -1>, parity<fn_sign>,
+      scaled_argument<fn_sign>, sign_of_power, of_sign<fn_sign>, sign_of_abs>;
 };
 template <> struct function_rules<fn_pow> {
   using type =
