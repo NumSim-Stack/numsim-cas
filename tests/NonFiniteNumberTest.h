@@ -1061,6 +1061,21 @@ TEST(NonFiniteNumber, ZeroKeepsAPowerOfNumbersThatIsNotReal) {
   auto const tiny = pow(c(3), c(-100000));
   EXPECT_FALSE(is_number(c(0) * pow(-tiny, half)));
   EXPECT_EQ(c(0) * pow(tiny, half), c(0));
+  // so does a sum of such bases, in every domain and as e - e
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  auto const other = pow(c(2), c(-100000));
+  for (auto const &base : {-tiny - other, tiny - other}) {
+    auto const root = pow(base, half);
+    EXPECT_FALSE(is_number(c(0) * root)) << str(root);
+    EXPECT_FALSE(is_number(root - root)) << str(root);
+    using t2s = domain_traits<tensor_to_scalar_expression>;
+    EXPECT_FALSE(t2s::try_numeric(c(0) * (t * root)).has_value()) << str(root);
+    EXPECT_FALSE(t2s::try_numeric(t * root - t * root).has_value())
+        << str(root);
+    EXPECT_FALSE(is_same<tensor_zero>(c(0) * (root * A))) << str(root);
+    EXPECT_FALSE(is_same<tensor_zero>(root * A - root * A)) << str(root);
+  }
 }
 
 } // namespace numsim::cas

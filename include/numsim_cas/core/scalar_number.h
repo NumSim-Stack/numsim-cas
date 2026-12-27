@@ -54,8 +54,6 @@ public:
   /// The nearest double, rounded once (ties to even, subnormals included);
   /// +-inf past the double range.
   [[nodiscard]] double to_double() const;
-  /// m with |m| in [0.5, 1) and exponent e such that the value is m * 2^e.
-  [[nodiscard]] double frexp(std::int64_t &exponent) const;
   [[nodiscard]] bool is_integer() const;
   [[nodiscard]] int sign() const;
 

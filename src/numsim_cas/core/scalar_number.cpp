@@ -417,27 +417,6 @@ double big_exact::to_double() const {
                         boost::multiprecision::denominator(value().value));
 }
 
-double big_exact::frexp(std::int64_t &exponent) const {
-  auto const &q = value().value;
-  big_int const &n = boost::multiprecision::numerator(q);
-  big_int const &d = boost::multiprecision::denominator(q);
-  big_int const magnitude = boost::multiprecision::abs(n);
-  auto const shift =
-      static_cast<std::int64_t>(boost::multiprecision::msb(magnitude)) -
-      static_cast<std::int64_t>(boost::multiprecision::msb(d));
-  // q / 2^shift lies in (1/2, 2), well inside the double range.
-  big_q const scaled =
-      shift >= 0 ? big_q(n, big_int(d << static_cast<unsigned>(shift)))
-                 : big_q(big_int(n << static_cast<unsigned>(-shift)), d);
-  int k = 0;
-  double const m =
-      std::frexp(nearest_double(boost::multiprecision::numerator(scaled),
-                                boost::multiprecision::denominator(scaled)),
-                 &k);
-  exponent = shift + k;
-  return m;
-}
-
 bool big_exact::is_integer() const {
   return boost::multiprecision::denominator(value().value) == 1;
 }
