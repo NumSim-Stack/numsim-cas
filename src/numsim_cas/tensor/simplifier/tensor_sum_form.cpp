@@ -93,14 +93,13 @@ tensor_form::split_term tensor_form::split(holder_t const &term) {
   return {get_scalar_one(), term};
 }
 
-bool tensor_form::join(split_term &x, split_term const &y) {
+void tensor_form::join(split_term &x, split_term const &y) {
   if (x.negated == y.negated) {
     x.coeff = x.coeff + y.coeff;
   } else {
     x.coeff = x.negated ? y.coeff - x.coeff : x.coeff - y.coeff;
     x.negated = false;
   }
-  return true;
 }
 
 bool tensor_form::is_zero(split_term const &s) {
@@ -114,8 +113,10 @@ tensor_holder_t tensor_form::scale(split_term const &s) {
   return s.negated ? -body : body;
 }
 
-bool tensor_form::keeps_cancelled(holder_t const &core) {
-  return !detail::may_drop<domain_traits<tensor_expression>>(core);
+tensor_holder_t tensor_form::cancelled(split_term const &s) {
+  if (detail::may_drop<tensor_traits>(s.core))
+    return {};
+  return scale(s);
 }
 
 namespace {

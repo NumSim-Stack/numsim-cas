@@ -422,9 +422,10 @@ TEST(SumForm, LikeTermsWithOverflowingCoefficientsJoinInEveryOrder) {
   EXPECT_EQ(to_string(3 * x + inf * x + 2 * x), "inf*sd_x");
 }
 
-// Like terms next to a like term that stays apart (its number is past the
-// range of a double) still join each other, in every order and grouping.
-TEST(SumForm, LikeTermsJoinNextToATermThatStaysApart) {
+// Like terms whose value is past the range of a double, as 1.5e308*sqrt(2),
+// join as any like terms do, in every order and grouping: the coefficient is
+// the double sum.
+TEST(SumForm, LikeTermsJoinWhenTheirValueIsPastTheRange) {
   using namespace sum_form_test;
   auto [x, y, z] = make_scalar_variable("sa_x", "sa_y", "sa_z");
   scalar_number const a{1.5e308};
@@ -439,14 +440,14 @@ TEST(SumForm, LikeTermsJoinNextToATermThatStaysApart) {
     EXPECT_EQ(to_string(expected), printed);
     like_terms{core, y, z, std::move(coeffs), inner}.expect_one_form(expected);
   };
-  expect(root, {a, 2, 3}, 5 * root + c(a) * root, "5*sqrt(2)+1.5e+308*sqrt(2)");
+  expect(root, {a, 2, 3}, 5 * root + c(a) * root, "1.5e+308*sqrt(2)");
   expect(root, {a, 1, -1}, c(a) * root, "1.5e+308*sqrt(2)");
   expect(root, {a, third, 1}, c(scalar_number{4, 3}) * root + c(a) * root,
-         "(4/3)*sqrt(2)+1.5e+308*sqrt(2)");
+         "1.5e+308*sqrt(2)");
   expect(cube_root, {a, 2, 3}, 5 * cube_root + c(a) * cube_root,
-         "5*pow(2,1/3)+1.5e+308*pow(2,1/3)");
+         "1.5e+308*pow(2,1/3)");
   expect(root * x, {a, 2, 3}, 5 * (root * x) + c(a) * (root * x),
-         "5*sa_x*sqrt(2)+1.5e+308*sa_x*sqrt(2)", x);
+         "1.5e+308*sa_x*sqrt(2)", x);
 }
 
 // The wrapped scalars of a tensor-to-scalar sum are one term, wherever they
@@ -479,8 +480,8 @@ TEST(SumForm, WrappedScalarsOfATensorToScalarSumAreOneTerm) {
   EXPECT_EQ((tr + w(x) + 2) - w(x), tr + 2);
 }
 
-// A refused join of like terms that hold a number that is not finite keeps
-// them as terms of the one flat tensor-to-scalar sum, in every grouping.
+// Like terms that hold a number that is not finite join within the one flat
+// tensor-to-scalar sum, in every grouping.
 TEST(SumForm, RefusedJoinKeepsATensorToScalarSumFlat) {
   using traits = domain_traits<tensor_to_scalar_expression>;
   using holder = expression_holder<tensor_to_scalar_expression>;

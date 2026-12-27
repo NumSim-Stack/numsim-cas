@@ -87,8 +87,11 @@ A fold that orders numbers gives `nan` for a NaN operand in either position:
 `max(1,nan)`, `min(nan,1)` and `if_then_else(nan,a,b)` are `nan`, and
 `sign(nan*x)` keeps its argument. `pow(1,nan)` is `nan` too; `pow(1,x)` for
 any other exponent is 1.
-`0*e`, `e-e`, `e+(-e)`, `e/e` and the merge of like terms do not drop or
-cancel a symbolic operand that holds one, in any operand of any domain.
+`0*e` and `e/e` do not drop or cancel a symbolic operand that holds one, in
+any operand of any domain. Like terms join whatever numbers they hold
+(`2*sin(inf)+3*sin(inf)` is `5*sin(inf)`); where their coefficients cancel,
+the zero stays beside such an operand as in `0*e`: `sin(inf)-sin(inf)` is
+`0*sin(inf)`.
 `core/simplifier/simplifier_numbers.h` states the folds and
 `core/holds_nonfinite.h` the check.
 
