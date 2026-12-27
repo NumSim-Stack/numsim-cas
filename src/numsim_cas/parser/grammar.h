@@ -178,8 +178,9 @@ struct tensor_decl
 // so `name(` / `name{` prefixes aren't consumed as bare scalar
 // variables. Both compound alternatives backtrack cleanly when their
 // distinguishing token (`(` or `{`) doesn't follow the name.
+struct paren_open : pegtl::one<'('> {};
 struct paren_expression
-    : pegtl::seq<pegtl::one<'('>, ws, expression, ws, pegtl::one<')'>> {};
+    : pegtl::seq<paren_open, ws, expression, ws, pegtl::one<')'>> {};
 
 struct primary : pegtl::sor<number_literal, function_call, tensor_decl,
                             identifier, paren_expression> {};

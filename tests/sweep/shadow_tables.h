@@ -104,6 +104,66 @@ inline shadow_value inverse(components const &a) {
   return shadow_value::of(scaled(1 / d, transposed(cofactor(a))));
 }
 
+// f(sym(a)) = sum of f(l) n n^T over the eigenpairs (l, n) of sym(a), found
+// by cyclic Jacobi rotations. With `restricted` (log, sqrt) an eigenvalue
+// below 0 has no value and one next to 0 is an edge.
+template <class F>
+shadow_value isotropic(components const &a, bool restricted, F f) {
+  double m[3][3], v[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+  double scale = 0;
+  for (std::size_t i = 0; i < 3; ++i)
+    for (std::size_t j = 0; j < 3; ++j) {
+      m[i][j] = 0.5 * (a[3 * i + j] + a[3 * j + i]);
+      scale = std::max(scale, std::abs(m[i][j]));
+    }
+  for (int sweep = 0; sweep < 64; ++sweep) {
+    double const off =
+        std::abs(m[0][1]) + std::abs(m[0][2]) + std::abs(m[1][2]);
+    if (off <= 1e-17 * scale)
+      break;
+    for (auto const &[p, q] : {std::pair{0, 1}, {0, 2}, {1, 2}}) {
+      if (m[p][q] == 0)
+        continue;
+      double const theta = (m[q][q] - m[p][p]) / (2 * m[p][q]);
+      double const t = (theta >= 0 ? 1.0 : -1.0) /
+                       (std::abs(theta) + std::sqrt(theta * theta + 1));
+      double const c = 1 / std::sqrt(t * t + 1), s = t * c;
+      for (int k = 0; k < 3; ++k) {
+        double const kp = m[k][p], kq = m[k][q];
+        m[k][p] = c * kp - s * kq;
+        m[k][q] = s * kp + c * kq;
+      }
+      for (int k = 0; k < 3; ++k) {
+        double const pk = m[p][k], qk = m[q][k];
+        m[p][k] = c * pk - s * qk;
+        m[q][k] = s * pk + c * qk;
+      }
+      for (int k = 0; k < 3; ++k) {
+        double const kp = v[k][p], kq = v[k][q];
+        v[k][p] = c * kp - s * kq;
+        v[k][q] = s * kp + c * kq;
+      }
+    }
+  }
+  double values[3];
+  for (int k = 0; k < 3; ++k) {
+    double const l = m[k][k];
+    if (restricted && near(l, false))
+      return shadow_value::unreliable();
+    if (restricted && l < 0)
+      return shadow_value::undefined();
+    values[k] = f(l);
+    if (!std::isfinite(values[k]))
+      return shadow_value::unreliable();
+  }
+  components r(9, 0.0);
+  for (int i = 0; i < 3; ++i)
+    for (int j = 0; j < 3; ++j)
+      for (int k = 0; k < 3; ++k)
+        r[3 * i + j] += values[k] * v[i][k] * v[j][k];
+  return shadow_value::of(std::move(r));
+}
+
 } // namespace shadow_detail
 
 // The operations of all three domains in plain double arithmetic.
@@ -199,6 +259,15 @@ inline shadow_operations make_shadow_operations() {
     return shadow_value::of(scaled(a[1].value[0], a[0].value));
   });
   t.define("inv", {9}, [](args a) { return inverse(a[0].value); });
+  t.define("log", {9}, [](args a) {
+    return isotropic(a[0].value, true, [](double l) { return std::log(l); });
+  });
+  t.define("sqrt", {9}, [](args a) {
+    return isotropic(a[0].value, true, [](double l) { return std::sqrt(l); });
+  });
+  t.define("exp", {9}, [](args a) {
+    return isotropic(a[0].value, false, [](double l) { return std::exp(l); });
+  });
   matrix("neg", [](components const &a) { return scaled(-1, a); });
   matrix("trans", transposed);
   matrix("cof", cofactor);

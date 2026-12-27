@@ -75,15 +75,20 @@ projector_function(Expr &&expr) {
       if (*rule == ContractionRule::Idempotent ||
           *rule == ContractionRule::RhsSubspace)
         return expr;
-      if (*rule == ContractionRule::Zero)
+      if (*rule == ContractionRule::Zero &&
+          (Projection::kind == ProjKind::Skew
+               ? tensor_rules::skew_may_drop(expr)
+               : detail::may_drop_defined<domain_traits<tensor_expression>>(
+                     expr)))
         return zero(expr.get().dim());
       // LhsSubspace: the projector is stricter, so it is applied below.
     }
   }
   if (auto simp = try_simplify_projector_contraction(Projection::kind, expr)) {
-    if (simp->rule == ContractionRule::Zero)
+    if (simp->rule != ContractionRule::Zero)
+      return apply_projection(simp->result_kind, simp->argument);
+    if (detail::may_drop_defined<domain_traits<tensor_expression>>(expr))
       return zero(simp->dim);
-    return apply_projection(simp->result_kind, simp->argument);
   }
   if (is_same<tensor_scalar_mul>(expr)) {
     auto const &sm = expr.template get<tensor_scalar_mul>();

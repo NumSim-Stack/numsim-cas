@@ -24,7 +24,17 @@ scalar, the tensor-to-scalar and the tensor domain.
 | `pow(pow(A,a),n) -> pow(A,a*n)` with `a < 0` and `n < 0` | `A` invertible | kept |
 | `pow(A,a) * pow(A,b) -> pow(A,a+b)` with a negative exponent and `a+b >= 0` (so `A * pow(A,-1) -> I`) | `A` invertible | the product |
 | `sign(e) -> 1` or `-1`, a comparison decided by the signs of its operands (`heaviside(e) -> 1`) | `e` defined everywhere | kept |
+| `skew(S) -> 0` for a symmetric `S`, `vol(D) -> 0` for a deviatoric `D` and the other projections that annihilate their operand's space; `det(A) -> 0` for a provably singular `A` and `det(u⊗v) -> 0` | operand defined everywhere, except through a scalar coefficient (below) | kept (`skew(log(S))`) |
+| `skew(inv(X)) -> 0` for a symmetric `X` | `X` defined everywhere, invertible or not (accepted exception, below) | kept (`skew(inv(log(C)))`) |
 | `log(exp(x)) -> x`, `tan(atan(x)) -> x` | none | |
+
+`skew(inv(X)) -> 0` is an exception the project owner accepted: it folds for
+every defined `X` whose space facts make it symmetric, invertible or not,
+although at a singular `X` the input has no value. In practice `X` is a
+positive-definite deformation tensor, singular only for wrong input. A
+non-symmetric `X` keeps the form, and so does an `X` without a value at some
+point, such as `log(C)` of a `C` not known positive definite. The exception is
+for `skew` of an inverse only.
 
 Facts come from the assumptions of a symbol (`positive`, `nonzero`, ...), from
 the sign tags of a tensor-to-scalar expression (`det` of a positive definite
@@ -132,7 +142,7 @@ Every guarded rewrite is one of these rule types:
 | `sign_of_positive`, `sign_of_negative` | `scalar_function_rules.h` |
 | `comparison_fold<Op>` (guards both operands) | `scalar_std.h` |
 | `compose_negative_powers<Traits>`, `merge_negative_power<Traits>`, `merge_signed_power<Traits>` | `core/simplifier/simplifier_pow.h` |
-| `inv_of_inv`, `compose_negative_powers`, `merge_negative_power` of `tensor_rules` | `tensor/simplifier/tensor_function_rules.h` |
+| `inv_of_inv`, `compose_negative_powers`, `merge_negative_power`, `drops_operand`, `skew_of_symmetric_inverse` of `tensor_rules` | `tensor/simplifier/tensor_function_rules.h` |
 
 What each unary function is, is stated once, in
 `core/simplifier/function_domains.h`: for every function, the facts its
@@ -144,7 +154,11 @@ of its scalar counterpart. The inverse pairs take their facts from the table,
 the parity folds their sign, the scalar fact inference its range facts, and
 `defined_everywhere(e)`, which answers `fact_defined`, walks an expression with
 it. A function whose domain no fact states, such as `tan`, `acosh` or `atanh`,
-is not known to be defined.
+is not known to be defined. A piecewise node is defined where its condition and
+both branches are. The tensor `exp(A)` is defined where `A` is, and `log(A)`
+and `sqrt(A)` where `A` is and positive definite. Eigenprojections, eigenvectors
+and spectral guards are not followed: `E_i(A)` has no unique value where
+eigenvalues of `A` coincide.
 
 A new widening rewrite adds a rule with its facts; a new kind of precondition
 adds a fact type and one traits query.
@@ -169,6 +183,9 @@ does and keeps 1 for `pow(1, NaN)` and `pow(NaN, 0)`.
 - Some folds still drop an operand that is undefined somewhere: `e - e -> 0`,
   `0 * e -> 0`, `pow(e, 0) -> 1`, `pow(1, e) -> 1` (scalar and
   tensor-to-scalar), the tensor `pow(A, 0) -> I`, `if_then_else(c, a, a) -> a`, and `exp(a) * exp(-a) -> 1`.
+- A scalar coefficient bypasses the defined-operand check of the annihilating
+  tensor folds: `skew(log(x)*S)` is `log(x)*skew(S)`, and `c*0 -> 0` drops
+  `log(x)`.
 - The scalar evaluator computes `pow(0, -1)` as `inf` and `pow(inf, -1)` as
   `0`, so the kept `pow(pow(x,-1),-1)` evaluates to `0` at `x = 0`.
 - At poles (`log(0)`, `atanh(±1)`, `pow(0, a)` with `a < 0`) the evaluators

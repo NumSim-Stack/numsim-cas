@@ -54,12 +54,13 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
   // fold keeps only an operand that holds an inf or NaN number.
   static constexpr bool drop_needs_defined = false;
   // Besides sums, products, powers and functions: the nodes defined_everywhere
-  // follows. Eigenvalues, divided differences and piecewise nodes are not.
+  // follows. Eigenvalues and divided differences are not.
   using defined_nodes = type_list<
       detail::defined_where<tensor_trace>, detail::defined_where<tensor_dot>,
       detail::defined_where<tensor_det>, detail::defined_where<tensor_norm>,
       detail::defined_where<tensor_inner_product_to_scalar>,
-      detail::defined_where<tensor_to_scalar_scalar_wrapper>>;
+      detail::defined_where<tensor_to_scalar_scalar_wrapper>,
+      detail::defined_where<tensor_to_scalar_if_then_else>>;
 
   // A term without its outer sign, for the sign rule of a sum: -u gives u,
   // and a wrapped negative w(-s) gives w(s).
