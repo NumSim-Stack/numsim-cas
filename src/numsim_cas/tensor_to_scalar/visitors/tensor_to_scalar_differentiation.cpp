@@ -33,9 +33,14 @@ void tensor_to_scalar_differentiation::operator()(
   // constant -> zero
 }
 
+// A scalar has no tensor dependency: zero, but NaN of the shape for NaN,
+// which took the operands of its product or sum with it.
 void tensor_to_scalar_differentiation::operator()(
-    [[maybe_unused]] tensor_to_scalar_scalar_wrapper const &visitable) {
-  // pure scalar, no tensor dependency -> zero
+    tensor_to_scalar_scalar_wrapper const &visitable) {
+  auto const v = domain_traits<scalar_expression>::try_numeric(visitable.expr());
+  if (v && detail::is_nan(*v))
+    m_result = domain_traits<tensor_expression>::nan_form(
+        make_expression<tensor_zero>(m_dim, m_rank_arg));
 }
 
 // Negation: d(-f)/dX = -df/dX

@@ -14,6 +14,8 @@
 #include <limits>
 #include <memory>
 #include <numeric>
+#include <optional>
+#include <random>
 #include <set>
 #include <span>
 #include <stdexcept>
@@ -632,18 +634,18 @@ TEST(NonFiniteNumber, FoldsAreTheDoubleResult) {
   EXPECT_EQ(str((c(1e200) * t) * c(-1e200)), "-(inf*tr(A))");
   EXPECT_EQ(str(c(1e300) * (c(1e300) * A)), "inf*A");
   EXPECT_EQ(str((c(1e300) * c(-1e300)) * A), "-inf*A");
-  EXPECT_EQ(str((c(inf) - c(inf)) * x), "nan*x");
-  EXPECT_EQ(str((c(inf) - c(inf)) * t), "nan*tr(A)");
-  EXPECT_EQ(str((c(inf) - c(inf)) * A), "nan*A");
+  EXPECT_EQ(str((c(inf) - c(inf)) * x), "nan");
+  EXPECT_EQ(str((c(inf) - c(inf)) * t), "nan");
+  EXPECT_EQ(str((c(inf) - c(inf)) * A), "nan*zero_tensor(3,2)");
 
   // like terms add their coefficients as numbers
   EXPECT_EQ(str(c(1e308) * x + c(1e308) * x), "inf*x");
   EXPECT_EQ(str(c(2) * x + c(inf) * x), "inf*x");
-  EXPECT_EQ(str(c(inf) * x - c(inf) * x), "nan*x");
+  EXPECT_EQ(str(c(inf) * x - c(inf) * x), "nan");
   EXPECT_EQ(str(c(1e308) * t + c(1e308) * t), "inf*tr(A)");
-  EXPECT_EQ(str(c(inf) * t - c(inf) * t), "nan*tr(A)");
+  EXPECT_EQ(str(c(inf) * t - c(inf) * t), "nan");
   EXPECT_EQ(str(c(1e308) * A + c(1e308) * A), "inf*A");
-  EXPECT_EQ(str(c(inf) * A - c(inf) * A), "nan*A");
+  EXPECT_EQ(str(c(inf) * A - c(inf) * A), "nan*zero_tensor(3,2)");
 
   // a division by zero is no fold of numbers, and a zero power is the exact 1
   EXPECT_EQ(str(c(1.0) / c(0.0)), "pow(0.0,-1)");
@@ -691,9 +693,10 @@ TEST(NonFiniteNumber, OverflowingNumbersHaveOneFormInEveryGrouping) {
     expect({c(2), c(-1e308), c(2), symbol}, '*', negative);
     expect({c(2), c(-1e308), c(1e308), symbol}, '*', negative);
     expect({c(2), c(3), c(1e300), c(1e300), symbol}, '*', "inf*" + name);
-    expect({c(inf), c(-2), c(nan), symbol}, '*', "nan*" + name);
+    expect({c(inf), c(-2), c(nan), symbol}, '*',
+           name == "A" ? "nan*zero_tensor(3,2)" : "nan");
     if (name != "A") {
-      expect({symbol, c(inf), c(-inf)}, '+', "nan+" + name);
+      expect({symbol, c(inf), c(-inf)}, '+', "nan");
       expect({symbol, c(1e308), c(1e308), c(1e308)}, '+', "inf+" + name);
       expect({symbol, b, c(-2), b, c(3)}, '+', "13835058055282163713+" + name);
     }
@@ -738,7 +741,7 @@ TEST(NonFiniteNumber, LikeTermsHoldingInfOrNaNJoin) {
   }
   EXPECT_EQ(str((c(2) + c(inf)) * x), "inf*x");
   EXPECT_EQ(str(c(1e308) * x + c(1.5e308) * x), "inf*x");
-  EXPECT_EQ(str(c(inf) * x - c(inf) * x), "nan*x");
+  EXPECT_EQ(str(c(inf) * x - c(inf) * x), "nan");
   // c*S - S for a sum S that holds inf
   auto const S = x + sin(c(inf));
   EXPECT_EQ((c(3) * S) - S, c(2) * S);
@@ -750,7 +753,7 @@ TEST(NonFiniteNumber, LikeTermsHoldingInfOrNaNJoin) {
   EXPECT_EQ(str(p - p), "0*pow(tr(A),inf)");
   EXPECT_EQ(str(c(2) * p + c(3) * p), "5*pow(tr(A),inf)");
   EXPECT_EQ(str((c(2) + c(inf)) * t), "inf*tr(A)");
-  EXPECT_EQ(str(c(inf) * t - c(inf) * t), "nan*tr(A)");
+  EXPECT_EQ(str(c(inf) * t - c(inf) * t), "nan");
   expect_ieee(eval(p - p, A), nan, "p-p");
   groupings::expect_one({p, t, -p}, '+', str(t + t2s_zero * p), "p+t-p");
 
@@ -1118,6 +1121,262 @@ TEST(NonFiniteNumber, ZeroKeepsAPowerOfNumbersThatIsNotReal) {
   auto const tiny = pow(c(3), c(-100000));
   EXPECT_FALSE(is_number(c(0) * pow(-tiny, half)));
   EXPECT_EQ(c(0) * pow(tiny, half), c(0));
+}
+
+// A NaN takes a sum or a product it is in with it: nan*x and nan+x are nan in
+// the scalar and tensor-to-scalar domains. A tensor keeps its shape only, as
+// nan times the zero tensor, so a zero, inf and A give one form in every
+// grouping.
+TEST(NonFiniteNumber, NaNTakesASumOrAProductWithIt) {
+  using namespace nonfinite_test;
+  using operand = groupings::operand;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto const t = trace(A);
+  auto const r = pow(c(-0.5), c(rational_t{1, 2}));
+  for (auto const &e :
+       {c(nan) * x, c(nan) + x, x * c(nan) * x, c(nan) * sin(c(inf)),
+        c(nan) * r, c(nan) * (c(0.0) * r), c(inf) * x - c(inf) * x,
+        x + c(inf) + c(-inf), (c(0.0) * c(inf)) * x, pow(c(nan) * x, c(2)),
+        c(1e308) * x + c(1e308) * x - c(inf) * x}) {
+    EXPECT_EQ(str(e), "nan");
+    EXPECT_EQ(e, c(nan)) << str(e);
+  }
+  auto const t2s_nan =
+      domain_traits<tensor_to_scalar_expression>::make_constant(
+          scalar_number{nan});
+  for (auto const &e :
+       {c(nan) * t, c(nan) + t, c(inf) * t - c(inf) * t, t + c(inf) - c(inf),
+        (c(0.0) * c(inf)) * t, trace(c(nan) * A)}) {
+    EXPECT_EQ(str(e), "nan");
+    EXPECT_EQ(e, t2s_nan) << str(e);
+  }
+  tensor_holder const zero_tensor = make_expression<tensor_zero>(3, 2);
+  tensor_holder const tensor_nan = c(nan) * A;
+  EXPECT_EQ(str(tensor_nan), "nan*zero_tensor(3,2)");
+  for (auto const &e :
+       {c(nan) * B, c(nan) * A + B, c(inf) * A - c(inf) * A, -(c(nan) * A),
+        c(inf) * zero_tensor, (c(0.0) * A) * c(nan), c(nan) * A * c(0.0),
+        c(0.0) * -(c(inf) * A), zero_tensor * (t2s_nan + t)}) {
+    EXPECT_EQ(e, tensor_nan) << str(e);
+    expect_ieee(e, A, [](double) { return nan; }, str(e));
+  }
+  // a zero next to finite numbers and A is the zero tensor, as it was
+  EXPECT_EQ(c(0.0) * (c(2) * A), zero_tensor);
+
+  for (auto const &[symbol, want] :
+       std::vector<std::pair<operand, std::string>>{
+           {x, "nan"}, {t, "nan"}, {A, "nan*zero_tensor(3,2)"}}) {
+    groupings::expect_one({c(0.0), c(inf), symbol}, '*', want, want);
+    groupings::expect_one({c(inf), c(-2), c(nan), symbol}, '*', want, want);
+    groupings::expect_one({c(0), c(2), c(-inf), symbol}, '*', want, want);
+  }
+  groupings::expect_one({x, c(inf), c(-inf)}, '+', "nan", "x+inf-inf");
+  groupings::expect_one({t, c(nan), c(2)}, '+', "nan", "tr(A)+nan+2");
+  groupings::expect_one({c(nan) * A, B, c(2) * A}, '+', "nan*zero_tensor(3,2)",
+                        "nan*A+B+2*A");
+}
+
+namespace nonfinite_test {
+
+// Sets of three numbers drawn from a pool, with at most one symbol, built in
+// every order and bracketing. A set has one form, unless the double values C
+// computes for its groupings differ too (a partial fold leaves the range or
+// rounds): such sets are counted apart.
+struct grouping_sweep {
+  using operand = groupings::operand;
+  using valued = std::pair<operand, double>;
+
+  // Every bracketing of ops in their order, each with its C value.
+  static std::vector<valued> bracketings(std::span<valued const> ops, char op) {
+    if (ops.size() == 1)
+      return {ops.front()};
+    std::vector<valued> out;
+    for (std::size_t k = 1; k < ops.size(); ++k)
+      for (auto const &[l, lv] : bracketings(ops.first(k), op))
+        for (auto const &[r, rv] : bracketings(ops.subspan(k), op))
+          out.emplace_back(groupings::apply(op, l, r),
+                           op == '+' ? lv + rv : lv * rv);
+    return out;
+  }
+
+  // The value at x = 2 and A = I (tr(A) = 3); a tensor is not evaluated.
+  scalar_holder x;
+  tensor_holder A;
+  std::optional<double> value(operand const &e) const {
+    if (auto const *s = std::get_if<scalar_holder>(&e))
+      return eval(*s, x, 2.0);
+    if (auto const *t = std::get_if<t2s_holder>(&e)) {
+      tensor_to_scalar_evaluator<double> ev;
+      ev.set(A, identity_data());
+      ev.set_scalar(x, 2.0);
+      return ev.apply(*t);
+    }
+    return std::nullopt;
+  }
+
+  // NaN where C gives NaN, the same inf, else the value up to the rounding
+  // that an exact number avoids.
+  static bool same_value(double got, double want, double scale) {
+    if (std::isnan(want) || std::isinf(want))
+      return std::isnan(want) ? std::isnan(got) : got == want;
+    return std::abs(got - want) <= 1e-12 * std::max(std::abs(want), scale);
+  }
+
+  static std::string listed(std::vector<valued> const &ops) {
+    std::string set;
+    for (auto const &o : ops)
+      set += std::visit([](auto e) { return str(e); }, o.first) + ", ";
+    return set;
+  }
+
+  int differing = 0, out_of_range = 0, sets = 0, wrong_values = 0;
+  std::vector<std::string> first, wrong;
+
+  // One set: its forms over every order and bracketing, and its C values.
+  void check(std::string const &what, std::vector<valued> const &ops, char op,
+             auto const &wrap) {
+    std::vector<std::size_t> order(ops.size());
+    std::iota(order.begin(), order.end(), std::size_t{0});
+    std::set<std::string> forms;
+    std::set<std::string> c_values;
+    std::vector<valued> built;
+    do {
+      std::vector<valued> ordered;
+      for (auto const i : order)
+        ordered.push_back(ops[i]);
+      for (auto &b : bracketings(ordered, op)) {
+        forms.insert(groupings::form(wrap(b.first)));
+        c_values.insert(std::isnan(b.second) ? "nan"
+                                             : std::to_string(b.second));
+        built.push_back(std::move(b));
+      }
+    } while (std::ranges::next_permutation(order).found);
+    ++sets;
+    if (c_values.size() > 1) {
+      out_of_range += forms.size() > 1;
+      return;
+    }
+    if (forms.size() > 1) {
+      ++differing;
+      if (first.size() < 6)
+        first.push_back(what + " of " + listed(ops) + *forms.begin() + " | " +
+                        *forms.rbegin());
+    }
+    double scale = 0.0;
+    for (auto const &o : ops)
+      if (std::isfinite(o.second))
+        scale = std::max(scale, std::abs(o.second));
+    for (auto const &[e, want] : built)
+      if (auto const got = value(e); got && !same_value(*got, want, scale)) {
+        ++wrong_values;
+        if (wrong.size() < 6)
+          wrong.push_back(what + " of " + listed(ops) + groupings::form(e) +
+                          " is " + std::to_string(*got) + ", not " +
+                          std::to_string(want));
+      }
+  }
+
+  // count sets of three operands from pool, each lifted into its operand,
+  // and the symbol if it is valid. The draw takes the raw output of the
+  // engine, so it is one on every platform.
+  void run(std::string const &what, char op,
+           std::vector<scalar_holder> const &pool, operand const &symbol,
+           double symbol_value, int count, auto const &wrap, auto const &lift) {
+    std::mt19937 draw(741);
+    for (int s = 0; s < count; ++s) {
+      std::vector<valued> ops;
+      for (int i = 0; i < 3; ++i) {
+        auto const &n = pool[draw() % pool.size()];
+        ops.emplace_back(lift(n), eval(n));
+      }
+      if (std::visit([](auto const &e) { return e.is_valid(); }, symbol))
+        ops.emplace_back(symbol, symbol_value);
+      check(what, ops, op, wrap);
+    }
+  }
+};
+
+} // namespace nonfinite_test
+
+// Numbers, inf, NaN and zeros beside them have one form whatever the order
+// and bracketing they come in, in a sum and a product of each domain, and
+// that form has the value C computes. Only where C itself gives values that
+// depend on the grouping may the forms differ (#772 policy, out of range).
+TEST(NonFiniteNumber, NumbersHaveOneFormInEveryGrouping) {
+  using namespace nonfinite_test;
+  using operand = grouping_sweep::operand;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  // 3*2^61: its sums and products leave the 64-bit range in both signs.
+  std::int64_t const big = std::int64_t{3} << 61;
+  std::vector<scalar_holder> const products{
+      c(inf),   c(-inf), c(nan), c(1e308), c(-1e308),
+      c(1e300), c(2),    c(-2),  c(-1),    c(big)};
+  std::vector<scalar_holder> const sums{c(inf), c(-inf), c(nan), c(1e308),
+                                        c(big), c(-big), c(2),   c(-2),
+                                        c(3),   c(-1)};
+  // A zero next to a power that is not real is kept, and so is its product.
+  auto const root = pow(c(-0.5), c(rational_t{1, 2}));
+  std::vector<scalar_holder> const zeros{c(0),  c(0.0), root,   c(2),
+                                         c(-2), c(inf), c(nan), c(1e308)};
+  // Small values that do not round or underflow (powers of two), a zero of
+  // each sign, and exact rationals whose sums can leave the 64-bit range.
+  double const tiny = std::ldexp(1.0, -340);
+  std::vector<scalar_holder> const tiny_products{
+      c(tiny), c(-tiny), c(-0.0), c(inf), c(nan), c(2), c(-1)};
+  std::vector<scalar_holder> const tiny_sums{c(tiny), c(-tiny), c(-0.0),
+                                             c(inf),  c(nan),   c(1e308)};
+  std::int64_t const p31 = std::int64_t{1} << 31;
+  std::vector<scalar_holder> const rationals{c(rational_t{-1, p31}),
+                                             c(rational_t{-1, 4 * p31 + 1}),
+                                             c(rational_t{1, p31})};
+  // Numbers for tensor sums n*A.
+  std::vector<scalar_holder> const tensor_sums{
+      c(inf), c(-inf), c(nan), c(1e308), c(big), c(2), c(-3), c(tiny)};
+  // Negated zero products, kept or not, and the -1 that negates them.
+  std::vector<scalar_holder> const negated_zeros{
+      -(c(0.0) * root), -(c(0) * c(inf)), c(0), root, c(-1), c(inf)};
+  auto const same = [](operand const &e) { return e; };
+  auto const of_sign = [](operand const &e) -> operand {
+    return sign(std::get<scalar_holder>(e));
+  };
+  auto const as_is = [](scalar_holder const &n) -> operand { return n; };
+  auto const times_A = [&A](scalar_holder const &n) -> operand {
+    return n * A;
+  };
+  auto const wx = domain_traits<tensor_to_scalar_expression>::from_scalar(x);
+  grouping_sweep g;
+  g.x = x;
+  g.A = A;
+  for (auto const &[what, pool, op] :
+       {std::tuple{"product", products, '*'}, std::tuple{"sum", sums, '+'},
+        std::tuple{"zero product", zeros, '*'},
+        std::tuple{"tiny product", tiny_products, '*'},
+        std::tuple{"tiny sum", tiny_sums, '+'},
+        std::tuple{"rational sum", rationals, '+'},
+        std::tuple{"negated zero product", negated_zeros, '*'}}) {
+    std::string const w = what;
+    g.run("scalar " + w, op, pool, scalar_holder{}, 0.0, 40, same, as_is);
+    g.run("scalar " + w + " with x", op, pool, x, 2.0, 40, same, as_is);
+    g.run("t2s " + w, op, pool, trace(A), 3.0, 40, same, as_is);
+    g.run("t2s " + w + " with wrapped x", op, pool, wx, 2.0, 40, same, as_is);
+    if (op == '*')
+      g.run("tensor " + w, op, pool, A, 1.0, 40, same, as_is);
+  }
+  g.run("tensor sum", '+', tensor_sums, tensor_holder{}, 0.0, 40, same,
+        times_A);
+  g.run("sign of a zero product", '*', zeros, x, 2.0, 40, of_sign, as_is);
+  auto const report = [](std::vector<std::string> const &lines) {
+    std::string s;
+    for (auto const &l : lines)
+      s += l + "\n";
+    return s;
+  };
+  EXPECT_EQ(g.differing, 0) << "of " << g.sets << " sets, first:\n"
+                            << report(g.first);
+  EXPECT_EQ(g.wrong_values, 0) << report(g.wrong);
 }
 
 } // namespace numsim::cas

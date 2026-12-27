@@ -504,7 +504,8 @@ public:
     normalize_signs();
     if (!m_set_aside.empty())
       throw internal_error("product_form: a factor set aside was not joined");
-    if (m_factors.empty())
+    // a NaN number takes the factors with it: nan*x is nan
+    if (m_factors.empty() || is_nan(m_number))
       return Traits::make_constant(m_number);
     if (m_number == scalar_number{0} && !keeps_zero_product &&
         std::ranges::all_of(m_factors | std::views::values,

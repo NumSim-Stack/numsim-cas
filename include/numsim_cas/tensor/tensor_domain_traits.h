@@ -61,6 +61,11 @@ template <> struct domain_traits<tensor_expression> {
   // Whether e is its own negation: s*T for a NaN s or one without a sign.
   static bool has_no_sign(expr_holder_t const &e);
 
+  // The NaN of a shape: nan times the zero tensor. A NaN coefficient takes
+  // its tensor with it and keeps only the shape, as nan*x is nan.
+  static expr_holder_t nan_form(expr_holder_t const &like);
+  static bool is_nan_form(expr_holder_t const &e);
+
   // Whether an expression has a value at every point of its symbols.
   static bool defined(expr_holder_t const &e);
   // Whether a fold that drops an operand needs it defined (may_drop); off, a
