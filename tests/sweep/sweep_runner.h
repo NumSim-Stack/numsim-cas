@@ -45,8 +45,8 @@ struct known_gap {
   // Whether it reads the failure after shrinking, where the recipe shows
   // little more than the cause.
   bool reads_reduced = false;
-  // Takes what no other gap of its list explains: a named remainder, so it
-  // overlaps none of them.
+  // Takes what it explains where no other gap of its list does: a named
+  // remainder, so it overlaps none of them.
   bool remainder = false;
 };
 
@@ -76,9 +76,11 @@ inline classification classify(gap_list const &list, failure const &f,
   for (std::size_t i = 0;
        i < list.gaps.size() && !(list.ranked && !out.matching.empty()); ++i) {
     auto const &g = list.gaps[i];
+    if (!g.explains(g.reads_reduced ? reduced : f))
+      continue;
     if (g.remainder)
       remainder = i;
-    else if (g.explains(g.reads_reduced ? reduced : f))
+    else
       out.matching.push_back(i);
   }
   if (out.matching.size() == 1 || (list.ranked && !out.matching.empty()))

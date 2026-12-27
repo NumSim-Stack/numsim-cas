@@ -116,9 +116,10 @@ struct widening_counts {
       inverse_pair_or_sign, inverse_of_an_infinite_multiple = 0;
 };
 
-// One known gap per class of widening. The classes refine one another, so
-// the list is ranked: the first that matches takes the failure, and the
-// classes that say most come first. A widening of no class is not allowed.
+// One known gap per class of widening, in a ranked list: the first that
+// matches takes the failure. The #684 classes refine one another, so the
+// ones that say most come first; #629, #607, #563 and #813 simply take what
+// the classes before them leave. A widening of no class is not allowed.
 void allow_widening(budget_table &t, std::string const &domain,
                     widening_counts const &n) {
   auto const &w = widening();
@@ -354,8 +355,10 @@ bool same_print_with_a_double(failure const &f) {
 
 bool zero_base_or_divisor(failure const &f) {
   // A zero factor keeps its kind, so the zero may print as 0.0.
-  return has(f.detail, "pow(0,") || has(f.detail, "pow(0.0,") ||
-         has(f.detail, "/0") || has(f.detail, "(0*") || has(f.detail, "(0.0*");
+  return two_forms::of(f) &&
+         (has(f.detail, "pow(0,") || has(f.detail, "pow(0.0,") ||
+          has(f.detail, "/0") || has(f.detail, "(0*") ||
+          has(f.detail, "(0.0*"));
 }
 
 // The prints differ only in how equal numbers are written (#663).
@@ -397,54 +400,88 @@ expression_recipe with_exact_leaves(expression_recipe r) {
   return r;
 }
 
-// Policy of #772: doubles fold in the order they meet, so the bracketing
-// decides which double folds happen. That is the cause where the failure
-// goes away once every double leaf of both bracketings is exact.
-bool caused_by_double_leaves(failure const &f) {
+// Whether a bracketing failure goes away once one change is made to every
+// leaf of both bracketings; never where the change leaves the recipe as it
+// is.
+bool vanishes_with(failure const &f,
+                   expression_recipe (*change)(expression_recipe)) {
   static const library_leaves leaves = make_library_leaves();
   static const library_operations operations = make_library_operations();
   static const library_builder builder{leaves, operations};
   auto const from = f.detail.find(" from ");
-  if (from == std::string::npos || with_exact_leaves(f.recipe) == f.recipe)
+  if (from == std::string::npos || change(f.recipe) == f.recipe)
     return false;
   auto const line = f.detail.substr(from + 6, f.detail.find('\n') - from - 6);
   std::size_t at = 0;
   try {
     auto const other = parse_recipe(line, at);
-    return builder.interpret(with_exact_leaves(f.recipe)) ==
-           builder.interpret(with_exact_leaves(other));
+    return builder.interpret(change(f.recipe)) ==
+           builder.interpret(change(other));
   } catch (std::exception const &) {
     return false;
   }
 }
 
-// A double fold with another value in each bracketing: the prints differ
-// in the value of a number, compared exactly (6.333333333333333 against
-// 6.333333333333334).
+// Policy of #772: doubles fold in the order they meet, so the bracketing
+// decides which double folds happen. That is the cause where the failure
+// goes away once every double leaf of both bracketings is exact.
+bool caused_by_double_leaves(failure const &f) {
+  return vanishes_with(f, with_exact_leaves);
+}
+
+// The recipe with each zero leaf replaced by a nonzero one of its kind.
+expression_recipe with_nonzero_zeros(expression_recipe r) {
+  if (r.op == "0" || r.op == "0.0")
+    return {r.op == "0" ? "2" : "2.0", {}};
+  for (auto &a : r.args)
+    a = with_nonzero_zeros(std::move(a));
+  return r;
+}
+
+// The recipe with each negative base of a power or root made positive.
+expression_recipe with_positive_bases(expression_recipe r) {
+  for (auto &a : r.args)
+    a = with_positive_bases(std::move(a));
+  if ((r.op == "pow" || r.op == "sqrt") && !r.args.empty()) {
+    auto &base = r.args[0];
+    if (base.op == "neg" && base.args.size() == 1)
+      base = expression_recipe{base.args[0]};
+    else if (base.is_leaf() && base.op.starts_with('-'))
+      base = {"neg", {base}};
+  }
+  return r;
+}
+
+// A double fold with another value in each bracketing: the prints are alike
+// around their numbers, and a number differs in exact value, though by no
+// more than rounding (6.333333333333333 against 6.333333333333334).
 bool rounding_only(failure const &f) {
   auto const forms = two_forms::of(f);
-  return forms &&
-         number_comparison::of(forms->first, forms->second).values_differ &&
+  if (!forms)
+    return false;
+  auto const numbers = number_comparison::of(forms->first, forms->second);
+  return numbers.aligned && numbers.values_differ && numbers.within_rounding &&
          caused_by_double_leaves(f);
 }
 
-// A double fold of the same value in both bracketings, whose number kind
+// A double fold of the same values in both bracketings, whose number kind
 // depends on the bracketing (6.0 against 6, -0.5 against -(1/2)): a double 0
-// or 1 drops whatever its neighbour. Not where a print keeps a double 0 or 1
-// that should have dropped, nor where the same numbers only stand in
-// another order: those did not fold (#741).
+// or 1 drops whatever its neighbour. The two prints hold the same exact
+// values, each in its place where they are alike around them. Not where a
+// print keeps a double 0 or 1 that should have dropped, nor where the same
+// numbers only stand in another order: those did not fold (#741).
 bool number_kind_of_a_double_fold(failure const &f) {
   auto const forms = two_forms::of(f);
   if (!forms || keeps_a_double_identity(forms->first) ||
       keeps_a_double_identity(forms->second))
     return false;
   auto const numbers = number_comparison::of(forms->first, forms->second);
-  return !numbers.values_differ && (numbers.kinds_differ || !numbers.aligned) &&
-         caused_by_double_leaves(f);
+  return numbers.same_values && !numbers.values_differ &&
+         numbers.kinds_differ && caused_by_double_leaves(f);
 }
 
 // A zero kept next to a power that is not real, whose numbers then stay in
-// more than one form (#741).
+// more than one form (#741), as the prints show it.
 bool kept_zero(failure const &f) {
   // A zero leaf in the recipe, or one that folded out of it and is printed.
   static const std::regex leaf{R"([(, ]0(\.0)?[,)])"};
@@ -452,9 +489,24 @@ bool kept_zero(failure const &f) {
       R"((^|[^\d.])0(\.0)?[*/]|/0(\.0)?([^\d.]|$)|zero_tensor\(|pow\(0,)"};
   static const std::regex not_real{
       R"(pow\(-\d[\d./]*,((\([\d./]+\)\*|[\d./]+\*)?(pow|sqrt)\(|-?\d*[./]\d+)|sqrt\(-\d)"};
-  return !only_number_kind(f) && std::regex_search(f.detail, not_real) &&
+  return two_forms::of(f) && !only_number_kind(f) &&
+         std::regex_search(f.detail, not_real) &&
          (std::regex_search(f.detail, printed) ||
           std::regex_search(f.recipe.to_string(), leaf));
+}
+
+// The same, where a rebuild shows the cause: the failure goes away once
+// every zero leaf of both bracketings is nonzero, or every negative base
+// of a power is positive. Where neither change applies, as for a zero that
+// folded out of the recipe (sub(B, B)) next to a base that is no leaf
+// (pow(mul(1/2, -0.5), k3/2)), the prints alone tell.
+bool kept_zero_shown(failure const &f) {
+  if (!kept_zero(f))
+    return false;
+  bool const rebuilt = with_nonzero_zeros(f.recipe) != f.recipe ||
+                       with_positive_bases(f.recipe) != f.recipe;
+  return !rebuilt || vanishes_with(f, with_nonzero_zeros) ||
+         vanishes_with(f, with_positive_bases);
 }
 
 // Budgets of the bracketing classes, which do not overlap. Absent: the
@@ -552,19 +604,18 @@ template <class Budgets> struct failure_class {
   bool remainder = false;
 };
 
-// A zero kept next to a power that is not real keeps a product apart, so a
-// negated sum, a sign or a scaled power that differs with it is its symptom.
+// A double fold or a kept zero, each shown by a rebuild, is the cause of a
+// negated sum, a sign or a scaled power that differs with it.
 std::vector<failure_class<grouping_budgets>> const &grouping_classes() {
   using b = grouping_budgets;
-  static const failure_pattern zero = unless(double_fold, kept_zero);
   auto const symptom = [](failure_pattern p) {
-    return unless(double_fold, unless(kept_zero, std::move(p)));
+    return unless(double_fold, unless(kept_zero_shown, std::move(p)));
   };
   static const std::vector<failure_class<b>> classes{
       {"#772 policy, rounding only", rounding_only, &b::rounding},
       {"#772 policy, number kind of a double fold",
        number_kind_of_a_double_fold, &b::kind},
-      {"#741", zero, &b::kept_zero},
+      {"#741", kept_zero_shown, &b::kept_zero},
       {"#701", symptom(negated_sum), &b::negated_sum},
       {"#731", symptom(scaled_power), &b::scaled_power},
       {"#709", symptom(sum_and_copy_apart), &b::sum_and_copy},
@@ -577,8 +628,9 @@ std::vector<failure_class<grouping_budgets>> const &grouping_classes() {
 
 // A print the parser cannot read is no read-back of a zero base or divisor,
 // and a zero that is not read back, or kept next to a power that is not
-// real, is the cause of a print that reads back to another expression. The
-// remainder takes what none of the other classes explains.
+// real, is the cause of a print that reads back to another expression. A
+// round trip has no bracketings to rebuild, so the prints tell the kept
+// zero. The remainder takes a read-back that none of the others explains.
 std::vector<failure_class<round_trip_budgets>> const &round_trip_classes() {
   using b = round_trip_budgets;
   static const std::vector<failure_class<b>> classes{
@@ -593,7 +645,9 @@ std::vector<failure_class<round_trip_budgets>> const &round_trip_classes() {
        unless(kept_zero,
               unless(zero_is_not_read_back, same_print_with_a_double)),
        &b::same_print},
-      {"#554, remainder", any, &b::rest, true}};
+      {"#554, remainder",
+       [](failure const &f) { return two_forms::of(f).has_value(); }, &b::rest,
+       true}};
   return classes;
 }
 
@@ -603,8 +657,10 @@ void add_gaps(budget_table &t, std::string const &domain,
               std::string const &property,
               std::vector<failure_class<Budgets>> const &classes,
               Budgets const &n) {
+  // A remainder without budget would file what it takes under its name,
+  // which is no known gap.
   for (auto const &c : classes)
-    if (auto const count = n.*c.budget)
+    if (auto const count = n.*c.budget; count && (!c.remainder || *count > 0))
       t.allow(domain, property,
               {c.issue, c.explains, *count, false, c.remainder});
 }
@@ -1037,6 +1093,8 @@ TEST(FormSweep, NumbersOfTwoPrintsCompareExactly) {
   EXPECT_EQ(exact_value("(1/2)"), "1/2");
   EXPECT_EQ(exact_value("81.0"), "81");
   EXPECT_EQ(exact_value("1e+20"), "100000000000000000000");
+  EXPECT_EQ(exact_value("(2/4)"), "1/2");
+  EXPECT_EQ(print_numbers::of("x/3/0+1/0.5").text, "x/#/#+#/#");
   EXPECT_NE(exact_value("0.1"), "1/10");
   EXPECT_NE(exact_value("4.333333333333333"), exact_value("4.333333333333334"));
   EXPECT_EQ(print_numbers::of("hypot1(1/3)*x2/0.0").text, "hypot1(#)*x2/#");
@@ -1049,7 +1107,16 @@ TEST(FormSweep, NumbersOfTwoPrintsCompareExactly) {
   EXPECT_FALSE(differ_in_number_kind_only("x/2", "0.5*x"));
   auto const rounded =
       number_comparison::of("6.333333333333333+x", "6.333333333333334+x");
-  EXPECT_TRUE(rounded.aligned && rounded.values_differ);
+  EXPECT_TRUE(rounded.aligned && rounded.values_differ &&
+              rounded.within_rounding);
+  EXPECT_FALSE(
+      number_comparison::of("1.298074214633707e+33", "3.2451855365842673e+32")
+          .within_rounding);
+  // Prints of another shape hold the same values or not.
+  EXPECT_TRUE(number_comparison::of("x/2.0", "(2*x)").same_values);
+  EXPECT_FALSE(
+      number_comparison::of("3*sqrt(1/3)", "pow(0.3333333333333335,-1/2)")
+          .same_values);
 }
 
 // A list of classes that overlap files a failure under none of them; the
@@ -1089,6 +1156,8 @@ expression_recipe recipe_of(std::string const &text) {
 }
 
 // Each bracketing class takes its known example and no other class does.
+// The examples are failures of the sweep as it printed them, except those
+// marked as written by hand to the shape of their issue.
 TEST(FormSweep, GroupingClassesTellTheCausesApart) {
   struct example {
     std::string domain, issue, recipe, detail;
@@ -1120,16 +1189,19 @@ TEST(FormSweep, GroupingClassesTellTheCausesApart) {
        "mul(0, mul(pow(-2, k1/3), mul(-2, add(1/3, x))))"},
       // Numbers that only swap places did not fold, though exact leaves
       // would fold them.
-      {sorts::scalar, "#741", "mul(mul(tan(0.0), pow(-2, k3/2)), 0)",
-       "0.0*0*pow(-2,3/2) against 0*0.0*pow(-2,3/2) from mul(tan(0.0), "
-       "mul(pow(-2, k3/2), 0))"},
+      {sorts::scalar, "#741", "mul(tan(0.0), mul(pow(-2, k3/2), 0))",
+       "0.0*0*pow(-2,3/2) against 0*0.0*pow(-2,3/2) from "
+       "mul(mul(tan(0.0), pow(-2, k3/2)), 0)"},
+      // No leaf to change: the zero folded out of sub(B, B), the base is
+      // no leaf. The prints tell.
+      {sorts::tensor, "#741",
+       "mul(pow(mul(1/2, -0.5), k3/2), mul(sub(B, B), 2))",
+       "pow(-0.25,3/2)*zero_tensor(3,2) against "
+       "2*pow(-0.25,3/2)*zero_tensor(3,2) from "
+       "mul(mul(pow(mul(1/2, -0.5), k3/2), sub(B, B)), 2)"},
       {sorts::tensor, "#741", "mul(mul(B, mul(0, A)), tanh(pow(-2, k1/3)))",
        "tanh(pow(-2,1/3))*zero_tensor(3,2) against zero_tensor(3,2) from "
        "mul(mul(B, 0), mul(A, tanh(pow(-2, k1/3))))"},
-      {sorts::scalar, "#701", "mul(mul(-1, sub(mul(2, x), y)), p)",
-       "-(2*x-y)*p against (y-2*x)*p from mul(-1, mul(sub(mul(2, x), y), p))"},
-      {sorts::tensor, "#731", "mul(mul(mul(2, A), 2), A)",
-       "pow(2*A,2) against 4*pow(A,2) from mul(mul(2, A), mul(2, A))"},
       {sorts::tensor, "#709", "add(vol(mul(x, B)), add(vol(B), dev(B)))",
        "sym(B)+x*vol(B) against (1+x)*vol(B)+dev(B) from "
        "add(add(vol(mul(x, B)), vol(B)), dev(B))"},
@@ -1137,6 +1209,11 @@ TEST(FormSweep, GroupingClassesTellTheCausesApart) {
        "mul(neg(x), mul(sign(x), pow(x, k-2)))",
        "-sign(x)/x against -abs(x)/pow(x,2) from mul(mul(neg(x), sign(x)), "
        "pow(x, k-2))"},
+      // Written by hand.
+      {sorts::scalar, "#701", "mul(mul(-1, sub(mul(2, x), y)), p)",
+       "-(2*x-y)*p against (y-2*x)*p from mul(-1, mul(sub(mul(2, x), y), p))"},
+      {sorts::tensor, "#731", "mul(mul(mul(2, A), 2), A)",
+       "pow(2*A,2) against 4*pow(A,2) from mul(mul(2, A), mul(2, A))"},
       {sorts::tensor, "#554, powers of one base", "mul(mul(A, A), A)",
        "A*pow(A,2) against pow(A,2)*A from mul(A, mul(A, A))"},
       {sorts::t2s, "#554, zero coefficient", "mul(mul(0, norm(A)), x)",
@@ -1149,7 +1226,9 @@ TEST(FormSweep, GroupingClassesTellTheCausesApart) {
 }
 
 // Each round-trip class takes its known example and no other class does;
-// the remainder takes a failure of no class.
+// the remainder takes a read-back of no class, and a throw is no read-back.
+// The examples are failures of the sweep, except those marked as written
+// by hand.
 TEST(FormSweep, RoundTripClassesTellTheCausesApart) {
   struct example {
     std::string domain, property, issue, recipe, detail;
@@ -1167,20 +1246,23 @@ TEST(FormSweep, RoundTripClassesTellTheCausesApart) {
        "acosh(0.0) is read back as acosh(0.0)"},
       {sorts::t2s, by_equality, "#662", "log(mul(0, norm(A)))",
        "log(0) is read back as log(0)"},
-      {sorts::scalar, by_print, "#647", "div(4, pow(pow(y, k-1), k2))",
+      // Written by hand.
+      {sorts::scalar, by_print, "#647", "div(mul(2, 2), pow(pow(y, k-1), k2))",
        "4/pow(pow(y,-1),2) is read back as 4*pow(y,2)"},
       {sorts::scalar, by_print, "#661", "div(x, mul(0, y))",
        "x/(0*y) is read back as 0*x/y"},
       {sorts::scalar, by_print, "#701", "neg(sub(mul(2, x), y))",
        "-(2*x-y) is read back as y-2*x"},
+      {sorts::scalar, by_equality, "#754", "mul(2.0, x)",
+       "2.0*x is read back as 2.0*x"},
+      {sorts::scalar, by_print, "none", "neg(mul(sqrt(-2), 0))",
+       "-0*sqrt(-2) throws: parse error at 1:2: unexpected input"},
       // A kept zero, though it prints alike with a double.
       {sorts::scalar, by_print, "#741", "neg(mul(sqrt(-2), 0))",
        "-0*sqrt(-2) is read back as 0*sqrt(-2)"},
       {sorts::scalar, by_equality, "#741",
        "mul(neg(tanh(0.0)), mul(sqrt(-1), hypot1(1/3)))",
        "0.0*sqrt(-1)*hypot1(1/3) is read back as 0.0*sqrt(-1)*hypot1(1/3)"},
-      {sorts::scalar, by_equality, "#754", "mul(2.0, x)",
-       "2.0*x is read back as 2.0*x"},
       {sorts::scalar, by_equality, "#554, remainder",
        "mul(asinh(mul(x, 2)), div(pow(x, -2), sign(x)))",
        "asinh(2*x)/(pow(x,2)*sign(x)) is read back as asinh(2*x)/(x*abs(x))"}};

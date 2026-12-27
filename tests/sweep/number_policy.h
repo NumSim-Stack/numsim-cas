@@ -6,6 +6,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <numeric>
+#include <optional>
 #include <regex>
 #include <string>
 #include <vector>
@@ -29,42 +31,88 @@ struct print_numbers {
   std::vector<std::string> numbers;
 
   static print_numbers of(std::string const &print) {
-    // p/q, a double, an integer; not the digits of a name.
-    static const std::regex number{
-        R"(\d+/\d+(?![\d.])|\d+(\.\d+)?(e[+-]?\d+)?)"};
-    print_numbers out;
-    std::size_t last = 0;
+    auto const size = print.size();
+    auto const digit = [&](std::size_t i) {
+      return i < size && std::isdigit(static_cast<unsigned char>(print[i]));
+    };
     auto const name = [&](std::size_t i) {
       auto const c = static_cast<unsigned char>(print[i]);
       return std::isalnum(c) != 0 || c == '_' || c == '.';
     };
-    for (std::sregex_iterator it{print.begin(), print.end(), number}, end;
-         it != end; ++it) {
-      auto at = static_cast<std::size_t>(it->position());
-      auto size = it->str().size();
-      if (at > 0 && name(at - 1))
+    auto const digits_end = [&](std::size_t i) {
+      while (digit(i))
+        ++i;
+      return i;
+    };
+    print_numbers out;
+    for (std::size_t i = 0; i < size;) {
+      // The digits of a name stay in the text.
+      if (!digit(i) || (i > 0 && name(i - 1))) {
+        out.text += print[i++];
         continue;
-      // (p/q) as a factor is one number; f(p/q) is a call.
-      if (it->str().find('/') != std::string::npos && at > 0 &&
-          print[at - 1] == '(' && at + size < print.size() &&
-          print[at + size] == ')' && !(at > 1 && name(at - 2))) {
-        --at;
-        size += 2;
       }
-      out.text += print.substr(last, at - last) + "#";
-      out.numbers.push_back(print.substr(at, size));
-      last = at + size;
+      auto end = digits_end(i);
+      // p/q is one number; p/0 and p/0.5 are a quotient.
+      if (end < size && print[end] == '/' && digit(end + 1)) {
+        auto const q_end = digits_end(end + 1);
+        bool const zero = print.find_first_not_of('0', end + 1) >= q_end;
+        if (!zero &&
+            !(q_end < size && (print[q_end] == '.' || print[q_end] == 'e'))) {
+          // (p/q) as a factor is one number; f(p/q) is a call.
+          bool const wrapped = i > 0 && print[i - 1] == '(' && q_end < size &&
+                               print[q_end] == ')' && !(i > 1 && name(i - 2));
+          auto const from = wrapped ? i - 1 : i;
+          auto const to = wrapped ? q_end + 1 : q_end;
+          if (wrapped)
+            out.text.pop_back();
+          out.text += '#';
+          out.numbers.push_back(print.substr(from, to - from));
+          i = to;
+          continue;
+        }
+      }
+      if (end < size && print[end] == '.' && digit(end + 1))
+        end = digits_end(end + 1);
+      if (end < size && print[end] == 'e') {
+        auto k = end + 1;
+        if (k < size && (print[k] == '+' || print[k] == '-'))
+          ++k;
+        if (digit(k))
+          end = digits_end(k);
+      }
+      out.text += '#';
+      out.numbers.push_back(print.substr(i, end - i));
+      i = end;
     }
-    out.text += print.substr(last);
     return out;
   }
 };
+
+// p/q in lowest terms, where p and q fit an integer; as written otherwise.
+inline std::string reduced_fraction(std::string const &number) {
+  auto const slash = number.find('/');
+  auto const read =
+      [](std::string const &digits) -> std::optional<unsigned long long> {
+    if (digits.size() > 18)
+      return std::nullopt;
+    return std::stoull(digits);
+  };
+  auto const p = read(number.substr(0, slash)),
+             q = read(number.substr(slash + 1));
+  if (!p || !q || *q == 0)
+    return number;
+  auto const g = std::gcd(*p, *q);
+  auto const out = std::to_string(*p / g);
+  return *q == g ? out : out + "/" + std::to_string(*q / g);
+}
 
 // The exact value of a printed number, as "p" or "p/q" in lowest terms. A
 // double counts by its binary value: 0.5 is 1/2, 0.1 is no tenth.
 inline std::string exact_value(std::string number) {
   if (number.front() == '(')
     number = number.substr(1, number.size() - 2);
+  if (number.find('/') != std::string::npos)
+    return reduced_fraction(number);
   if (number.find_first_of(".e") == std::string::npos)
     return number;
   double d = std::strtod(number.c_str(), nullptr);
@@ -85,38 +133,69 @@ inline std::string exact_value(std::string number) {
   return out + "/" + buffer;
 }
 
-// How the numbers of two prints compare, where the prints are alike around
-// them: whether a number has another value in the other print, and whether
-// the numbers are written in other kinds (3.0 against 3, 0.5 against 1/2).
+// The value of a printed number as a double.
+inline double approximate_value(std::string number) {
+  if (number.front() == '(')
+    number = number.substr(1, number.size() - 2);
+  auto const slash = number.find('/');
+  if (slash == std::string::npos)
+    return std::strtod(number.c_str(), nullptr);
+  return std::strtod(number.substr(0, slash).c_str(), nullptr) /
+         std::strtod(number.substr(slash + 1).c_str(), nullptr);
+}
+
+// How far a rounding may move a number, relative to it. A fold rounds by
+// half an ulp (1.1e-16), and a recipe of depth 3 holds a few folds: 1e-9
+// leaves six orders of magnitude for error growth, and is far below the
+// gap between two distinct numbers of the pools.
+inline constexpr double rounding_bound = 1e-9;
+
+// How the numbers of two prints compare. Where the prints are alike around
+// them (aligned): whether a number has another exact value in the other
+// print, and whether each such pair is within rounding. In any case:
+// whether the two hold the same exact values, and whether the numbers are
+// written in other kinds (3.0 against 3, 0.5 against 1/2), in any order.
 struct number_comparison {
   bool aligned = false;
   bool values_differ = false;
+  bool within_rounding = true;
+  bool same_values = false;
   bool kinds_differ = false;
 
   static number_comparison of(std::string const &first,
                               std::string const &second) {
-    auto a = print_numbers::of(first), b = print_numbers::of(second);
+    auto const a = print_numbers::of(first), b = print_numbers::of(second);
     number_comparison out;
     out.aligned = a.text == b.text;
-    if (!out.aligned)
-      return out;
-    for (std::size_t i = 0; i < a.numbers.size(); ++i)
-      out.values_differ = out.values_differ || exact_value(a.numbers[i]) !=
-                                                   exact_value(b.numbers[i]);
-    // As written, in any order: factors that only swap places are no kind.
-    auto const written = [](std::vector<std::string> numbers) {
+    for (std::size_t i = 0; out.aligned && i < a.numbers.size(); ++i) {
+      if (exact_value(a.numbers[i]) == exact_value(b.numbers[i]))
+        continue;
+      out.values_differ = true;
+      auto const u = approximate_value(a.numbers[i]),
+                 v = approximate_value(b.numbers[i]);
+      out.within_rounding =
+          out.within_rounding &&
+          std::abs(u - v) <=
+              rounding_bound * std::max(std::abs(u), std::abs(v));
+    }
+    auto const sorted = [](std::vector<std::string> numbers, auto read) {
       for (auto &n : numbers)
-        if (n.front() == '(')
-          n = n.substr(1, n.size() - 2);
+        n = read(n);
       std::ranges::sort(numbers);
       return numbers;
     };
-    out.kinds_differ = written(a.numbers) != written(b.numbers);
+    auto const exact = [](std::string const &n) { return exact_value(n); };
+    auto const written = [](std::string const &n) {
+      return n.front() == '(' ? n.substr(1, n.size() - 2) : n;
+    };
+    out.same_values = sorted(a.numbers, exact) == sorted(b.numbers, exact);
+    out.kinds_differ = sorted(a.numbers, written) != sorted(b.numbers, written);
     return out;
   }
 };
 
-// Two prints that differ only in the kind of equal numbers.
+// Two prints alike around their numbers, which differ only in the kind of
+// equal numbers.
 inline bool differ_in_number_kind_only(std::string const &first,
                                        std::string const &second) {
   auto const c = number_comparison::of(first, second);
