@@ -6,6 +6,7 @@
 #include <exception>
 #include <functional>
 #include <map>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <vector>
@@ -44,7 +45,50 @@ struct known_gap {
   // Whether it reads the failure after shrinking, where the recipe shows
   // little more than the cause.
   bool reads_reduced = false;
+  // Takes what it explains where no other gap of its list does: a named
+  // remainder, so it overlaps none of them.
+  bool remainder = false;
 };
+
+// The known gaps of one property in one domain. Their classes must not
+// overlap: a failure that two of them explain is ambiguous. A ranked list
+// gives it to the first instead, for classes that refine one another.
+struct gap_list {
+  std::vector<known_gap> gaps;
+  bool ranked = false;
+};
+
+// Which gap of a list takes a failure: one that explains it alone, or the
+// remainder where no other does. matching holds the others that explain it.
+struct classification {
+  std::vector<std::size_t> matching;
+  std::optional<std::size_t> gap;
+
+  [[nodiscard]] bool ambiguous() const { return matching.size() > 1 && !gap; }
+};
+
+// reduced: the failure after shrinking, for the gaps that read it.
+inline classification classify(gap_list const &list, failure const &f,
+                               failure const &reduced) {
+  classification out;
+  std::optional<std::size_t> remainder;
+  // A ranked list stops at the first gap that explains the failure.
+  for (std::size_t i = 0;
+       i < list.gaps.size() && !(list.ranked && !out.matching.empty()); ++i) {
+    auto const &g = list.gaps[i];
+    if (!g.explains(g.reads_reduced ? reduced : f))
+      continue;
+    if (g.remainder)
+      remainder = i;
+    else
+      out.matching.push_back(i);
+  }
+  if (out.matching.size() == 1 || (list.ranked && !out.matching.empty()))
+    out.gap = out.matching.front();
+  else if (out.matching.empty())
+    out.gap = remainder;
+  return out;
+}
 
 // The known gaps per domain and property; a failure none of them explains
 // is not allowed.
@@ -52,18 +96,23 @@ class budget_table {
 public:
   void allow(std::string const &domain, std::string const &property,
              known_gap gap) {
-    m_gaps[{domain, property}].push_back(std::move(gap));
+    m_gaps[{domain, property}].gaps.push_back(std::move(gap));
   }
 
-  [[nodiscard]] std::vector<known_gap> const &
-  gaps(std::string const &domain, std::string const &property) const {
-    static const std::vector<known_gap> none;
+  // The first gap of the list that explains a failure takes it.
+  void rank(std::string const &domain, std::string const &property) {
+    m_gaps[{domain, property}].ranked = true;
+  }
+
+  [[nodiscard]] gap_list const &gaps(std::string const &domain,
+                                     std::string const &property) const {
+    static const gap_list none;
     auto const it = m_gaps.find({domain, property});
     return it == m_gaps.end() ? none : it->second;
   }
 
 private:
-  std::map<std::pair<std::string, std::string>, std::vector<known_gap>> m_gaps;
+  std::map<std::pair<std::string, std::string>, gap_list> m_gaps;
 };
 
 // Whether a recipe may refuse to build.
