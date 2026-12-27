@@ -103,8 +103,10 @@ template <typename Traits> struct normal_form_traits {
   }
 
   // coeff * core, the only builder of a scaled term: the sign is outside,
-  // and a magnitude of 1 is no coefficient.
+  // a magnitude of 1 is no coefficient, and a NaN takes the core with it.
   static holder_t scale(coeff_t const &coeff, holder_t const &core) {
+    if (detail::is_nan(coeff))
+      return Traits::make_constant(coeff);
     bool const negative = is_negative(coeff);
     auto const magnitude = negative ? -coeff : coeff;
     auto body = magnitude == scalar_number{1}
@@ -316,6 +318,10 @@ public:
   }
 
   void absorb(expr_holder_t const &e) {
+    if (detail::is_nan_form<Traits>(e)) {
+      m_nan = e;
+      return;
+    }
     if (set_aside(e))
       return;
     if (is_number(e)) {
@@ -342,10 +348,16 @@ public:
 
   // Zero, a number, a single term or the sum.
   [[nodiscard]] expr_holder_t rebuild() {
+    // a NaN takes the whole sum with it: nan+x is nan
+    if (m_nan.is_valid())
+      return std::move(m_nan);
     pair_by_key();
     if (auto whole = join_set_aside())
       return std::move(*whole);
     join_numbers();
+    if (auto const c = node().coeff();
+        c.is_valid() && detail::is_nan_form<Traits>(c))
+      return c;
     form::finish(node());
     return finalize_add<Traits>(std::move(m_sum));
   }
@@ -604,6 +616,7 @@ private:
   }
 
   expr_holder_t m_sum;
+  expr_holder_t m_nan;
   std::vector<expr_holder_t> m_numbers;
   std::vector<expr_holder_t> m_rule_terms;
   std::vector<expr_holder_t> m_set_aside;

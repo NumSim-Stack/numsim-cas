@@ -21,6 +21,7 @@
 #include "function_registry.h"
 #include "grammar.h"
 
+#include <limits>
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/parser/parse_error.h>
 #include <numsim_cas/parser/parser.h>
@@ -307,6 +308,13 @@ template <> struct action<grammar::identifier> {
   template <typename Input>
   static void apply(Input const &in, parser_state &state) {
     auto name = in.string_view();
+    // inf and nan are the numbers they print, so a print reads back
+    if (name == "inf" || name == "nan") {
+      state.values.emplace_back(make_scalar_constant(
+          name == "inf" ? std::numeric_limits<double>::infinity()
+                        : std::numeric_limits<double>::quiet_NaN()));
+      return;
+    }
     if (auto existing = state.syms.get(name)) {
       std::visit([&](auto const &expr) { state.values.emplace_back(expr); },
                  *existing);

@@ -72,6 +72,19 @@ template <typename Traits>
   }
 }
 
+/// Whether t is the NaN of its domain, which takes a sum or a product it is
+/// in with it: the NaN number, or the form a domain without numbers names in
+/// `traits::is_nan_form`.
+template <typename Traits>
+[[nodiscard]] bool is_nan_form(typename Traits::expr_holder_t const &t) {
+  if constexpr (requires { Traits::is_nan_form(t); }) {
+    return Traits::is_nan_form(t);
+  } else {
+    auto const v = Traits::try_numeric(t);
+    return v && is_nan(*v);
+  }
+}
+
 /// Whether the sign of a sum is taken out where a sign matters, as for the
 /// argument of an odd or even function: S is read as -(sum of the flipped
 /// terms) iff its negated terms outnumber the positive ones; on a tie the

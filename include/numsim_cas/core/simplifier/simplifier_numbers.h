@@ -100,26 +100,24 @@ number_product(scalar_number const &a, scalar_number const &b) {
 template <typename Traits>
 bool may_drop(typename Traits::expr_holder_t const &e);
 
+// zero*e as the product form builds it, where the numbers fold first:
+// 0.0*(inf*x) is nan. simplifier_product.h defines it.
+template <typename Traits>
+typename Traits::expr_holder_t
+zero_product(typename Traits::expr_holder_t const &zero,
+             typename Traits::expr_holder_t const &e);
+
 // zero*e after the fold: the number zero, of its kind, when e may be dropped,
-// else the product kept as written, which has no value where e has none. A
-// product e without a coefficient takes the zero as its coefficient, so the
+// else the product, which has no value where e has none. It is flat, so the
 // kept zero is a like term of every c*e.
 template <typename Traits>
 requires(!std::is_void_v<typename Traits::mul_type>)
 [[nodiscard]] typename Traits::expr_holder_t
 kept_zero(typename Traits::expr_holder_t const &zero,
           typename Traits::expr_holder_t const &e) {
-  using mul_type = typename Traits::mul_type;
   if (may_drop<Traits>(e))
     return Traits::make_constant(*Traits::try_numeric(zero));
-  bool const flat =
-      is_same<mul_type>(e) && !e.template get<mul_type>().coeff().is_valid();
-  auto kept = flat ? make_expression<mul_type>(e.template get<mul_type>())
-                   : make_expression<mul_type>();
-  if (!flat)
-    kept.template get<mul_type>().push_back(e);
-  kept.template get<mul_type>().set_coeff(zero);
-  return kept;
+  return zero_product<Traits>(zero, e);
 }
 
 // The one of a fold that drops e, such as pow(e,0): 1 plus the kept zero.

@@ -504,7 +504,8 @@ public:
     normalize_signs();
     if (!m_set_aside.empty())
       throw internal_error("product_form: a factor set aside was not joined");
-    if (m_factors.empty())
+    // a NaN number takes the factors with it: nan*x is nan
+    if (m_factors.empty() || is_nan(m_number))
       return Traits::make_constant(m_number);
     if (m_number == scalar_number{0} && !keeps_zero_product &&
         std::ranges::all_of(m_factors | std::views::values,
@@ -931,6 +932,16 @@ append_unmerged(typename Traits::expr_holder_t &lhs,
       !product_form<Traits>::appends_unmerged(lhs.template get<mul_type>(), f))
     return std::nullopt;
   return edited<mul_type>(lhs, [&f](mul_type &mul) { mul.push_back(f); });
+}
+
+template <typename Traits>
+typename Traits::expr_holder_t
+zero_product(typename Traits::expr_holder_t const &zero,
+             typename Traits::expr_holder_t const &e) {
+  product_form<Traits> p;
+  p.absorb(zero);
+  p.absorb(e);
+  return p.rebuild();
 }
 
 // lhs * rhs in normal form; the larger product is absorbed first, so it is
