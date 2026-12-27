@@ -130,6 +130,15 @@ public:
                         std::memory_order_relaxed);
   }
 
+  // Whether holds_nonfinite (core/holds_nonfinite.h) found this node free of
+  // inf and NaN and not a value of numbers alone, so a walk skips it.
+  [[nodiscard]] bool cached_finite() const noexcept {
+    return m_finite.load(std::memory_order_relaxed);
+  }
+  void cache_finite() const noexcept {
+    m_finite.store(true, std::memory_order_relaxed);
+  }
+
   bool operator==(expression const &rhs) const;
 
   bool operator!=(expression const &rhs) const;
@@ -179,6 +188,7 @@ protected:
   virtual void drop_derived_facts() noexcept {
     m_assumption.reset_derived();
     m_definedness.store(definedness_unknown, std::memory_order_relaxed);
+    m_finite.store(false, std::memory_order_relaxed);
   }
 
   // Throws depth_limit_error if operand h would nest this node deeper than
@@ -226,6 +236,8 @@ protected:
   // Atomic: threads that share a node may fill it at once, with one answer,
   // and publish nothing else through it. Not hashed, compared or copied.
   mutable std::atomic<std::uint8_t> m_definedness{definedness_unknown};
+  // The same for cached_finite.
+  mutable std::atomic<bool> m_finite{false};
   // Copied: a copy has the same operands.
   std::uint32_t m_depth{0};
   // NOTE: lazy hash caching (both caches) is not thread-safe. If

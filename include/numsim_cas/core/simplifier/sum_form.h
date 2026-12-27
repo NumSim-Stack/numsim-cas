@@ -9,6 +9,7 @@
 #include <numsim_cas/functions.h>
 
 #include <algorithm>
+#include <bit>
 #include <iterator>
 #include <limits>
 #include <numeric>
@@ -143,6 +144,37 @@ template <typename Traits> struct normal_form_traits {
         detail::term_factors<Traits>(zero), [&of_t](holder_t const &f) {
           return std::ranges::find(of_t, f) != of_t.end();
         });
+  }
+
+  // Whether the sum may hold a kept zero that the term t covers, looked up
+  // by the products of the factors of t that may not be dropped, as a kept
+  // zero keeps only such factors; a wrapped zero is not looked up.
+  static bool may_hold_covered(typename Traits::add_type const &sum,
+                               holder_t const &t) {
+    using mul_type = typename Traits::mul_type;
+    if constexpr (requires { Traits::wraps_kept_zero(t); })
+      if (sum.template may_hold<typename Traits::constant_type>())
+        return true;
+    std::vector<holder_t> kept;
+    for (auto &f : detail::term_factors<Traits>(t))
+      if (!detail::may_drop<Traits>(f))
+        kept.push_back(std::move(f));
+    if (kept.size() > 4)
+      return true;
+    for (unsigned mask = 1; mask < (1u << kept.size()); ++mask) {
+      holder_t q;
+      if (std::has_single_bit(mask)) {
+        q = kept[static_cast<std::size_t>(std::countr_zero(mask))];
+      } else {
+        q = make_expression<mul_type>();
+        for (std::size_t i = 0; i < kept.size(); ++i)
+          if (mask & (1u << i))
+            q.template get<mul_type>().push_back(kept[i]);
+      }
+      if (sum.find_like(q, zero_term) != sum.symbol_map().end())
+        return true;
+    }
+    return false;
   }
 
   // A sum without terms, of the shape of `like`.
@@ -515,7 +547,8 @@ private:
       note_rule_term(entry);
       // a kept zero, or a term that may cover one, asks for the pass
       m_check_zeros = m_check_zeros || form::zero_term(entry) ||
-                      !detail::may_drop<Traits>(entry);
+                      (!detail::may_drop<Traits>(entry) &&
+                       form::may_hold_covered(add, entry));
       add.push_back(entry);
       return;
     }
@@ -663,9 +696,10 @@ private:
       }
       for (auto &term : joined)
         for (auto &part : rule::parts(std::move(term))) {
-          if (rule::classify(part))
+          if (rule::classify(part)) {
+            m_check_zeros = m_check_zeros || form::zero_term(part);
             add.push_back(std::move(part));
-          else
+          } else
             absorb(part);
         }
     }

@@ -20,6 +20,10 @@ template <typename Expr>
 [[nodiscard]] std::optional<bool>
 numbers_alone_real(expression_holder<Expr> const &e);
 
+// Whether e holds a symbol of any domain: x in log(x), A in tr(A).
+template <typename Expr>
+[[nodiscard]] bool holds_symbol(expression_holder<Expr> const &e);
+
 } // namespace numsim::cas::detail
 
 #endif // NUMSIM_CAS_CORE_HOLDS_NONFINITE_H

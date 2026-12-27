@@ -735,6 +735,10 @@ TEST(NonFiniteNumber, LikeTermsHoldingInfOrNaNJoin) {
     EXPECT_EQ((x * s - s * x) + x * s, x * s) << name;
     EXPECT_EQ((x * s + x * s) - s * x, x * s) << name;
     EXPECT_EQ(x * s + (x * s - s * x), x * s) << name;
+    auto const y = make_expression<scalar>("y");
+    EXPECT_EQ((y + (x * s - s * x)) + x * s, y + x * s) << name;
+    EXPECT_EQ((y + x * s * log(y)) + (x * s - s * x), y + x * s * log(y))
+        << name;
     auto const ts = t2s_traits::from_scalar(x * s) * t;
     EXPECT_EQ(ts - ts, c(0) * ts) << name;
     EXPECT_EQ((ts - ts) + ts, ts) << name;
@@ -832,6 +836,26 @@ TEST(NonFiniteNumber, KeptZerosJoinAndHaveNoSign) {
   sets((trace(B) * p) * A, B, "tr(B)*p*A");
 }
 
+// A base that is not zero has a value at pow(n,1+y) where it has one at
+// pow(n,y), and no base at pow(x,1+k) for a constant k without a value: a
+// zero keeps the power without the integer addend.
+TEST(NonFiniteNumber, ZeroKeepsASymbolicPowerWithoutItsIntegerAddend) {
+  using namespace nonfinite_test;
+  auto n = make_expression<scalar>("n");
+  n.assumption(negative{});
+  auto x = make_expression<scalar>("x");
+  auto y = make_expression<scalar>("y");
+  for (auto const &z : {c(0), c(0.0)}) {
+    EXPECT_EQ((z * n) * pow(n, y), z * (n * pow(n, y))) << str(z);
+    EXPECT_EQ(str(z * pow(n, c(1) + y)), str(z * pow(n, y))) << str(z);
+    // x may be zero: pow(x,1+y) has a value at x = 0 for y = 0
+    EXPECT_EQ(str(z * pow(x, c(1) + y)), str(z) + "*pow(x,1+y)") << str(z);
+    // an exponent of constants without a value: no power of x has one
+    auto const k = atanh(c(3));
+    EXPECT_EQ((pow(x, k) * z) * x, pow(x, k) * (z * x)) << str(z);
+  }
+}
+
 // A zero meets a tensor times a tensor-to-scalar in any grouping alike: a
 // factor that may be dropped goes, the others stay beside the zero tensor.
 TEST(NonFiniteNumber, ZeroTimesATensorProductHasOneForm) {
@@ -852,6 +876,13 @@ TEST(NonFiniteNumber, ZeroTimesATensorProductHasOneForm) {
     }
   }
   EXPECT_EQ(str(c(0) * (B * log(trace(A)))), "log(tr(A))*zero_tensor(3,2)");
+  // a kept zero has no sign, also beside a sum
+  auto const S = sqrt(A) - B;
+  for (auto const &z : {c(0), c(0.0)})
+    for (auto const &form : {z * (-S), z * (c(2) * S), (z * c(2)) * S}) {
+      EXPECT_EQ(form, z * S) << str(form);
+      EXPECT_EQ(str(form), str(z * S));
+    }
 }
 
 // Factors that meet a zero tensor in any order and grouping give one form:

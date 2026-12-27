@@ -1,6 +1,7 @@
 #ifndef DEFINEDNESSTEST_H
 #define DEFINEDNESSTEST_H
 
+#include "numsim_cas/core/holds_nonfinite.h"
 #include "numsim_cas/core/simplifier/rule_facts.h"
 #include "numsim_cas/core/simplifier/simplifier_product.h"
 #include "numsim_cas/numsim_cas.h"
@@ -1287,6 +1288,16 @@ TEST(Definedness, DerivativesOfConstantsStayZero) {
   EXPECT_EQ(diff(x * log(y), x), log(y));
   EXPECT_TRUE(is_same<tensor_zero>(diff(log(trace(B)), A)));
   EXPECT_TRUE(is_same<tensor_zero>(diff(inv(B), A)));
+  // a kept zero in a power: its zero derivative takes the chain rule along
+  auto const z = make_scalar_constant(0.0);
+  auto n = make_expression<scalar>("n");
+  n.assumption(negative{});
+  for (auto const &d :
+       {diff(pow(make_scalar_constant(-0.5), tan(x) * z), x),
+        diff(pow(y, z * sqrt(x)), x), diff(pow(tan(n) * z, y), n)}) {
+    auto const v = domain_traits<scalar_expression>::try_numeric(d);
+    EXPECT_TRUE(v && *v == scalar_number{0}) << to_string(d);
+  }
 }
 
 // The answer is kept on the node, dropped by an edit and not copied.
@@ -1307,6 +1318,26 @@ TEST(Definedness, NodesKeepTheirAnswerUntilAnEdit) {
   EXPECT_FALSE(sum.get().cached_definedness());
   EXPECT_FALSE(st::defined(sum));
   EXPECT_EQ(sum.get().cached_definedness(), std::optional<bool>{false});
+}
+
+// A walk that finds no inf or NaN is kept on the node until an edit.
+TEST(Definedness, NodesKeepAFiniteWalkUntilAnEdit) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  auto sum = make_expression<scalar_add>();
+  sum.get<scalar_add>().push_back(x);
+  EXPECT_FALSE(sum.get().cached_finite());
+  EXPECT_FALSE(detail::holds_nonfinite(sum));
+  EXPECT_TRUE(sum.get().cached_finite());
+  auto const copy =
+      make_expression<scalar_add>(std::as_const(sum).get<scalar_add>());
+  EXPECT_FALSE(copy.get().cached_finite());
+
+  auto const inf =
+      make_scalar_constant(std::numeric_limits<double>::infinity());
+  sum.get<scalar_add>().push_back(asin(inf) * y);
+  EXPECT_FALSE(sum.get().cached_finite());
+  EXPECT_TRUE(detail::holds_nonfinite(sum));
+  EXPECT_FALSE(sum.get().cached_finite());
 }
 
 // Threads that share operands, each with its own copy of the root, fill the

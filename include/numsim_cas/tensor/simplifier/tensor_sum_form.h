@@ -44,6 +44,7 @@ template <> struct normal_form_traits<domain_traits<tensor_expression>> {
   // the term t, which then covers it (see sum_form).
   static bool zero_term(holder_t const &t);
   static bool covers(holder_t const &zero, holder_t const &t);
+  static bool may_hold_covered(tensor_add const &sum, holder_t const &t);
 
   static holder_t empty_sum(holder_t const &like) {
     return make_expression<tensor_add>(like.get().dim(), like.get().rank());

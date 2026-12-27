@@ -139,18 +139,29 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
   auto dg = detail::diff_operand(g, m_variable, *m_memo);
   auto dh = detail::diff_operand(h, m_variable, *m_memo);
 
-  const bool dg_is_zero = !dg.is_valid() || is_same<tensor_to_scalar_zero>(dg);
-  const bool dh_is_zero = !dh.is_valid() || is_same<tensor_to_scalar_zero>(dh);
+  // a zero number of any kind: the derivative of 0.0*tan(x) is 0.0
+  auto const zero = [](t2s_holder_t const &d) {
+    return !d.is_valid() ||
+           detail::acts_as(
+               domain_traits<tensor_to_scalar_expression>::try_numeric(d), 0);
+  };
+  const bool dg_is_zero = zero(dg);
+  const bool dh_is_zero = zero(dh);
   if (dg_is_zero && dh_is_zero) {
     return;
   }
 
   auto one = wrap_scalar(get_scalar_one());
+  // a zero inner derivative gives the zero, also where the outer one has
+  // no value
+  auto const times = [](t2s_holder_t const &a, t2s_holder_t const &b) {
+    return detail::derivative_times<domain_traits<tensor_to_scalar_expression>>(
+        a, b);
+  };
 
   if (dh_is_zero) {
     // Constant exponent: h * g^(h-1) * dg
-    auto g_pow = pow(g, h - one);
-    m_result = h * g_pow * std::move(dg);
+    m_result = times(h * pow(g, h - one), dg);
   } else if (dg_is_zero &&
              (detail::is_zero_number<
                   domain_traits<tensor_to_scalar_expression>>(g) ||
@@ -162,15 +173,15 @@ void tensor_to_scalar_differentiation_wrt_scalar::operator()(
     auto g_pow = pow(g, h - one);
     t2s_holder_t bracket;
     if (!dg_is_zero) {
-      bracket = h * std::move(dg);
+      bracket = times(h, dg);
     }
-    auto dh_term = std::move(dh) * log(g) * g;
+    auto dh_term = times(log(g) * g, dh);
     if (bracket.is_valid()) {
       bracket += dh_term;
     } else {
       bracket = std::move(dh_term);
     }
-    m_result = std::move(g_pow) * std::move(bracket);
+    m_result = times(g_pow, bracket);
   }
 }
 

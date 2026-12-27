@@ -146,6 +146,9 @@ public:
     bool const root = root_power(f);
     auto const &base = root ? view::base(view::base(f)) : view::base(f);
     auto const k = view::numeric_exponent(f);
+    if (!k && !Traits::try_numeric(base))
+      if (auto bare = without_integer_addend(view::exponent(f), base))
+        return {view::node(base, std::move(*bare))};
     // a base of numbers alone keeps its power whole: pow(-2,-1/2)
     if (Traits::try_numeric(base) || !k || !is_finite(*k) ||
         numbers_alone_real(base))
@@ -175,6 +178,34 @@ public:
     if (out.empty() || (out.size() == 1 && out.front() == f))
       return {f};
     return out;
+  }
+
+  // A symbolic exponent without its integer number, for a base that is not
+  // zero or an exponent of constants without a value: pow(n,1+y) has a value
+  // where pow(n,y) has one.
+  static std::optional<expr_holder_t>
+  without_integer_addend(expr_holder_t const &e, expr_holder_t const &base) {
+    using add_type = typename Traits::add_type;
+    auto const *sum = as<add_type>(e);
+    if (!sum || !sum->coeff().is_valid())
+      return std::nullopt;
+    auto const c = Traits::try_numeric(sum->coeff());
+    if (!c || !is_exact(*c) || !integer(*c))
+      return std::nullopt;
+    expr_holder_t bare;
+    if (sum->size() == 1) {
+      bare = sum->symbol_map().begin()->second;
+    } else {
+      bare = make_expression<add_type>(*sum);
+      bare.template get<add_type>().set_coeff({});
+    }
+    bool nonzero = false;
+    if constexpr (requires { Traits::nonzero(base); })
+      nonzero = Traits::nonzero(base);
+    // an exponent of constants without a value: no power has one
+    if (nonzero || (!may_drop<Traits>(bare) && !holds_symbol(bare)))
+      return bare;
+    return std::nullopt;
   }
 
   // The base of a pole without its number and sign: -0.5*x has the pole of

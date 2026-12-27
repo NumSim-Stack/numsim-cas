@@ -64,6 +64,10 @@ where the zero has none: `(x*asin(inf) - asin(inf)*x) + x*asin(inf)` is
 `x*asin(inf)`. A tensor solve reads such a kept zero as no constant term:
 `log(x)*X = 0` gives the zero tensor, as `y*log(x) = 0` gives 0.
 
+A power of a base that is not zero has a value at `pow(n,1+y)` where it has
+one at `pow(n,y)`, so a zero keeps `0*pow(n,y)` for a negative `n`; for a
+base that may be zero the exponent stays whole (`0*pow(x,1+y)`).
+
 A product keeps the pole of a base that may be zero as one factor `base^-1`:
 `x^3 * x^-2` is stored as `pow(x,2)/x`, `x/x` stays `x/x`, and
 `x^y * x^2 * x^-1` is `pow(x,2+y)/x`. A group whose numbers sum to a negative
@@ -225,7 +229,8 @@ A derivative is the derivative of the function's real extension, so its domain c
 
 For the same reason the chain rule's product with a zero derivative is 0 and
 keeps no operand: `diff(log(y), x)` and `diff(pow(y,-1), x)` are 0, and so is
-the derivative of a kept zero such as `0*log(x)`.
+the derivative of a kept zero such as `0*log(x)`, also inside a power:
+`diff(pow(-0.5, 0.0*tan(x)), x)` is `0.0`.
 
 ## Evaluation
 

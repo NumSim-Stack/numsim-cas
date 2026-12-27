@@ -8,7 +8,10 @@
 #include <numsim_cas/tensor/tensor_domain_traits.h>
 #include <numsim_cas/tensor/tensor_expression.h>
 #include <numsim_cas/tensor/tensor_negative.h>
+#include <numsim_cas/tensor/tensor_operators.h>
 #include <numsim_cas/tensor/tensor_zero.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_domain_traits.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
 
 #include <limits>
 
@@ -67,5 +70,45 @@ tag_invoke(detail::neg_fn, std::type_identity<tensor_expression>,
 
   return make_expression<tensor_negative>(e);
 }
+
+namespace detail {
+namespace {
+expression_holder<tensor_expression>
+times_zero_term(expression_holder<tensor_to_scalar_expression> const &f,
+                expression_holder<tensor_expression> t) {
+  using t2s_traits = domain_traits<tensor_to_scalar_expression>;
+  if (auto const *n = as<tensor_negative>(t))
+    t = n->expr();
+  if (auto const *m = as<tensor_scalar_mul>(t))
+    return zero_tensor_times<t2s_traits>(
+        t2s_traits::from_scalar(m->expr_lhs()) * f, m->expr_rhs(),
+        t2s_beside_zero);
+  auto const &g = t.get<tensor_to_scalar_with_tensor_mul>();
+  return zero_tensor_times<t2s_traits>(g.expr_rhs() * f, g.expr_lhs(),
+                                       t2s_beside_zero);
+}
+} // namespace
+
+expression_holder<tensor_expression>
+zero_term_times(expression_holder<scalar_expression> const &f,
+                expression_holder<tensor_expression> t) {
+  if (auto const *n = as<tensor_negative>(t))
+    t = n->expr();
+  if (auto const *m = as<tensor_scalar_mul>(t))
+    return zero_tensor_times<domain_traits<scalar_expression>>(
+        f * m->expr_lhs(), m->expr_rhs(), [](auto factors, auto zero) {
+          return make_expression<tensor_scalar_mul>(std::move(factors),
+                                                    std::move(zero));
+        });
+  return times_zero_term(
+      domain_traits<tensor_to_scalar_expression>::from_scalar(f), t);
+}
+
+expression_holder<tensor_expression>
+zero_term_times(expression_holder<tensor_to_scalar_expression> const &f,
+                expression_holder<tensor_expression> t) {
+  return times_zero_term(f, std::move(t));
+}
+} // namespace detail
 
 } // namespace numsim::cas

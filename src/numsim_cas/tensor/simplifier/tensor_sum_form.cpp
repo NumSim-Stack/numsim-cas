@@ -158,6 +158,13 @@ bool tensor_form::zero_term(holder_t const &t) {
   return detail::is_zero_tensor_term(t);
 }
 
+bool tensor_form::may_hold_covered(tensor_add const &sum, holder_t const &t) {
+  // s*zero_tensor is found under its core, the zero tensor
+  return sum.may_hold<tensor_to_scalar_with_tensor_mul>() ||
+         sum.find_like(detail::zero_tensor_like(t), zero_term) !=
+             sum.symbol_map().end();
+}
+
 bool tensor_form::covers(holder_t const &zero, holder_t const &t) {
   std::vector<expression_holder<scalar_expression>> zs, ts;
   std::vector<expression_holder<tensor_to_scalar_expression>> zg, tg;
