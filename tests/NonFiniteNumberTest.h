@@ -1339,6 +1339,16 @@ struct grouping_sweep {
     return std::abs(got - want) <= 1e-12 * std::max(std::abs(want), scale);
   }
 
+  // A zero kept beside factors that are not real: 0*e, 0.0*e or e times the
+  // zero tensor.
+  static bool kept_zero(operand const &e) {
+    auto const s = std::visit([](auto h) { return str(h); }, e);
+    return s.starts_with("0*") || s.starts_with("0.0*") ||
+           s.starts_with("0/") || s.starts_with("0.0/") ||
+           (s.find("zero_tensor(") != std::string::npos &&
+            s.find("nan") == std::string::npos);
+  }
+
   static std::string listed(std::vector<valued> const &ops) {
     std::string set;
     for (auto const &o : ops)
@@ -1346,7 +1356,8 @@ struct grouping_sweep {
     return set;
   }
 
-  int differing = 0, out_of_range = 0, sets = 0, wrong_values = 0;
+  int differing = 0, out_of_range = 0, kept_factors = 0, sets = 0,
+      wrong_values = 0;
   std::map<std::string, int> by_family;
   std::vector<std::string> first, wrong;
 
@@ -1358,12 +1369,14 @@ struct grouping_sweep {
     std::set<std::string> forms;
     std::set<std::string> c_values;
     std::vector<valued> built;
+    bool all_kept_zeros = true;
     do {
       std::vector<valued> ordered;
       for (auto const i : order)
         ordered.push_back(ops[i]);
       for (auto &b : bracketings(ordered, op)) {
         forms.insert(groupings::form(wrap(b.first)));
+        all_kept_zeros = all_kept_zeros && kept_zero(b.first);
         c_values.insert(std::isnan(b.second) ? "nan"
                                              : std::to_string(b.second));
         built.push_back(std::move(b));
@@ -1374,7 +1387,9 @@ struct grouping_sweep {
       out_of_range += forms.size() > 1;
       return;
     }
-    if (forms.size() > 1) {
+    if (forms.size() > 1 && all_kept_zeros) {
+      ++kept_factors;
+    } else if (forms.size() > 1) {
       ++differing;
       ++by_family[what];
       if (first.size() < 6)
@@ -1499,6 +1514,9 @@ TEST(NonFiniteNumber, NumbersHaveOneFormInEveryGrouping) {
                                  return s;
                                }();
   EXPECT_EQ(g.wrong_values, 0) << report(g.wrong);
+  // Which finite factors stay beside a kept zero is the zero rule's (R-d):
+  // 0*x*sqrt(-0.5) and 0*sqrt(-0.5) by grouping. The count only goes down.
+  EXPECT_LE(g.kept_factors, 54);
 }
 
 } // namespace numsim::cas

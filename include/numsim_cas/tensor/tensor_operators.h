@@ -360,6 +360,27 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
     return tensor_traits::is_nan_form(rhs) ? std::forward<R>(rhs)
                                            : tensor_traits::nan_form(rhs);
   bool const zero_number = number && *number == scalar_number{0};
+  // s times the zero tensor for an s that is kept: as 0*s, its numbers fold
+  // into the zero (0*inf is NaN) and it has no sign
+  if (is_same<tensor_zero>(rhs) && !number &&
+      !detail::may_drop<domain_traits<scalar_expression>>(lhs)) {
+    auto const zero =
+        domain_traits<scalar_expression>::make_constant(scalar_number{0}) * lhs;
+    if (auto const v = domain_traits<scalar_expression>::try_numeric(zero))
+      return detail::is_nan(*v) ? tensor_traits::nan_form(rhs)
+                                : std::forward<R>(rhs);
+    auto const *kept = detail::as<scalar_mul>(zero);
+    if (!kept || kept->size() == 0)
+      return make_expression<tensor_scalar_mul>(std::forward<L>(lhs),
+                                                std::forward<R>(rhs));
+    expression_holder<scalar_expression> factors =
+        kept->size() == 1 ? kept->symbol_map().begin()->second
+                          : make_expression<scalar_mul>(*kept);
+    if (is_same<scalar_mul>(factors) && kept->size() > 1)
+      factors.template get<scalar_mul>().set_coeff({});
+    return make_expression<tensor_scalar_mul>(std::move(factors),
+                                              std::forward<R>(rhs));
+  }
   if (is_same<tensor_zero>(rhs) || zero_number) {
     if (detail::may_drop<domain_traits<scalar_expression>>(lhs) &&
         detail::may_drop<tensor_traits>(rhs))

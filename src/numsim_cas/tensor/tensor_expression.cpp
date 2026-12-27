@@ -17,6 +17,9 @@ bool domain_traits<tensor_expression>::has_no_sign(expr_holder_t const &e) {
   auto const *scaled = detail::as<tensor_scalar_mul>(e);
   if (!scaled)
     return false;
+  // s times the zero tensor is a kept zero
+  if (is_same<tensor_zero>(scaled->expr_rhs()))
+    return true;
   using scalar_traits = domain_traits<scalar_expression>;
   auto const v = scalar_traits::try_numeric(scaled->expr_lhs());
   return v ? detail::is_nan(*v) || *v == scalar_number{0}
