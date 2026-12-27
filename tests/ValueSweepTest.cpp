@@ -745,7 +745,7 @@ struct form_budgets {
 // Measured counts on the fixed seed.
 std::array<form_budgets, 3> form_table() {
   return {{{.domain = sorts::scalar,
-            .grouping = {.double_fold = 17,
+            .grouping = {.double_fold = 11,
                          .negated_sum = 0,
                          .kept_zero = 2,
                          .sign_factors = 0},
@@ -763,7 +763,7 @@ std::array<form_budgets, 3> form_table() {
                       .range = 0,
                       .rest = 0}},
            {.domain = sorts::t2s,
-            .grouping = {.double_fold = 2,
+            .grouping = {.double_fold = 1,
                          .negated_sum = 0,
                          .kept_zero = 0,
                          .zero_coefficient = 0},
@@ -897,7 +897,7 @@ void add_form_gaps(budget_table &t) {
 budget_table const &budgets() {
   static const budget_table table = [] {
     budget_table t;
-    allow_widening(t, sorts::scalar, {11, 191, 273, 0});
+    allow_widening(t, sorts::scalar, {11, 191, 268, 0});
     allow_widening(t, sorts::t2s, {0, 2, 5, 0});
     allow_widening(t, sorts::tensor, {0, 1, 28, 0, 0});
     for (auto const *property : {"value_agrees", "derivative_agrees"})

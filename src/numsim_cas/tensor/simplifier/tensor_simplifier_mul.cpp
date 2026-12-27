@@ -186,7 +186,7 @@ struct product_operand {
   explicit product_operand(tensor_holder_t e, bool content_as_scalar = false)
       : bare(std::move(e)) {
     read();
-    if (content_as_scalar && content != scalar_number{1}) {
+    if (content_as_scalar && !is_one(content)) {
       scalar = times(domain_traits<scalar_expression>::make_constant(content),
                      scalar);
       content = scalar_number{1};
@@ -219,8 +219,7 @@ struct product_operand {
   }
 
   [[nodiscard]] bool has_factor() const {
-    return negative || scalar.is_valid() || t2s.is_valid() ||
-           content != scalar_number{1};
+    return negative || scalar.is_valid() || t2s.is_valid() || !is_one(content);
   }
 
   template <typename Holder>
@@ -307,8 +306,7 @@ std::optional<tensor_holder_t> factor_out_scalars(tensor_holder_t const &lhs,
   if (l.negative != r.negative)
     product = -std::move(product);
   auto const content = l.content * r.content;
-  return content == scalar_number{1} ? product
-                                     : with_factor(content, std::move(product));
+  return is_one(content) ? product : with_factor(content, std::move(product));
 }
 
 std::optional<tensor_holder_t>

@@ -71,7 +71,7 @@ flat_coefficient(expression_holder<scalar_expression> c) {
     return c;
   auto const k = form::plain_number(mul->coeff());
   auto const *sum = detail::as<scalar_add>(mul->symbol_map().begin()->second);
-  if (!k || *k == scalar_number{1} || !sum || !form::plain(*sum) ||
+  if (!k || is_one(*k) || !sum || !form::plain(*sum) ||
       !std::ranges::all_of(sum->symbol_map() | std::views::values,
                            scalar_traits::defined))
     return c;
@@ -191,7 +191,7 @@ tensor_form::content_number(tensor_add const &sum) {
   for (auto const &term : sum.symbol_map() | std::views::values) {
     // At a content of 1 only a fraction can lower it: the terms are then
     // only scanned for one, and the sum is read again as a whole.
-    if (!whole && g == scalar_number{1}) {
+    if (!whole && is_one(g)) {
       if (integer_coefficient(term))
         continue;
       whole = true;
@@ -211,9 +211,8 @@ tensor_form::content_number(tensor_add const &sum) {
   }
   // S and g*S' become one form and cancel against each other: only where
   // no term can lack a value, so that no such term is dropped.
-  if (g == scalar_number{1} ||
-      !std::ranges::all_of(sum.symbol_map() | std::views::values,
-                           tensor_traits::defined))
+  if (is_one(g) || !std::ranges::all_of(sum.symbol_map() | std::views::values,
+                                        tensor_traits::defined))
     return std::nullopt;
   return g;
 }
@@ -324,7 +323,7 @@ sum_holder scaled_sum(scalar_number const &c, sum_holder const &sum) {
 }
 
 sum_holder with_factor(scalar_number const &c, sum_holder t) {
-  if (c == scalar_number{-1})
+  if (is_one(-c))
     return -std::move(t);
   bool const negative = numeric_less(c, scalar_number{0});
   auto const *minus = detail::as<tensor_negative>(t);

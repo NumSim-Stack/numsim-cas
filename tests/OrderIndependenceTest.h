@@ -1237,7 +1237,7 @@ TEST(OrderIndependence, ScalarSumsAgainstScaledCopies) {
              "2 x y - *", "-2 x y - *", "1/2 x y - *", "0.5 x y - *",
              "3 x y - *", "x sin x y - *", "x sin x y - * neg",
              "x y - x sin +"}),
-      5, 14, 2);
+      5, 8, 1);
 }
 
 TEST(OrderIndependence, TensorToScalarSumsAgainstScaledCopies) {
@@ -1247,7 +1247,7 @@ TEST(OrderIndependence, TensorToScalarSumsAgainstScaledCopies) {
              "tr det - neg", "2 tr det - *", "-2 tr det - *", "1/2 tr det - *",
              "0.5 tr det - *", "3 tr det - *", "x tr det - *",
              "x tr det - * neg", "tr det - norm +", "tr x -", "2 tr x - *"}),
-      5, 14, 2);
+      5, 8, 1);
 }
 
 TEST(OrderIndependence, TensorSumsAgainstScaledCopies) {
@@ -1290,13 +1290,13 @@ TEST(OrderIndependence, TensorSumsAgainstScaledCopies) {
       << ck.hard.size() << " hard failures, first: " << ck.hard.front();
   tensor_checker::report("tensor sum and copy, pairs", pairs, pair_sets, 0);
   tensor_checker::report("tensor sum and copy, sums of three", triples,
-                         triple_sets, 26);
+                         triple_sets, 15);
 }
 
 TEST(OrderIndependence, ProductsOfThree) {
   checker ck;
   check_triples(ck, '*', false, atoms({"2 x y + *"}));
-  ck.expect_within("scalar products of three", 0, 39);
+  ck.expect_within("scalar products of three", 0, 0);
 }
 
 // Sums and products with a double out of the double range have no accurate
@@ -1340,7 +1340,7 @@ TEST(OrderIndependence, DoublesOutOfTheDoubleRange) {
     char op;
     int range, identity, rounding;
   };
-  for (auto const &budget : {budgets{'+', 0, 0, 2}, budgets{'*', 13, 0, 9}}) {
+  for (auto const &budget : {budgets{'+', 0, 0, 2}, budgets{'*', 13, 0, 5}}) {
     int sets = 0, range = 0, identity = 0, rounding = 0;
     auto const spellings = orders_of_three(budget.op);
     for (std::size_t i = 0; i < out_of_range; ++i)
@@ -1399,7 +1399,7 @@ TEST(OrderIndependence, TensorToScalarSumsOfThree) {
 TEST(OrderIndependence, TensorToScalarProductsOfThree) {
   checker ck;
   check_triples(ck, '*', true, atoms({"2 x y + *", "2 tr det + *"}));
-  ck.expect_within("tensor-to-scalar products of three", 0, 50);
+  ck.expect_within("tensor-to-scalar products of three", 0, 0);
 }
 
 TEST(OrderIndependence, Subtraction) {
@@ -1416,7 +1416,7 @@ TEST(OrderIndependence, Negation) {
                   [](double a, double b) { return -(a + b); });
   check_spellings(ck, {"a b * neg", "a neg b *", "a b neg *", "-1 a b * *"},
                   [](double a, double b) { return -(a * b); });
-  ck.expect_within("negation spellings", 0, 6);
+  ck.expect_within("negation spellings", 0, 0);
 }
 
 // The sign and the numbers of a product, wherever they enter: on either
@@ -1440,9 +1440,9 @@ TEST(OrderIndependence, SignAndCoefficientOfProducts) {
       {"-0.5 a * b *", "a b * -0.5 *", "a -0.5 b * *", "a b * 0.5 * neg",
        "a 0.5 * b neg *"},
       [](double a, double b) { return -0.5 * a * b; }, true, sums);
-  // The sets left mix an exact number with a double: where a double fold
-  // lands on 1.0, the kind depends on the order (number kind).
-  ck.expect_within("sign and coefficient of products", 0, 112);
+  // A double fold that lands on 1.0 keeps its kind, so no set depends on
+  // the order, in kind either.
+  ck.expect_within("sign and coefficient of products", 0, 0);
 }
 
 // A negated tensor sum against its terms negated one by one.

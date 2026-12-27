@@ -649,7 +649,7 @@ TEST(NonFiniteNumber, FoldsAreTheDoubleResult) {
   EXPECT_EQ(str(c(inf) * A - c(inf) * A), "nan*zero_tensor(3,2)");
 
   // a division by zero is no fold of numbers, and a zero power is the exact 1
-  EXPECT_EQ(str(c(1.0) / c(0.0)), "pow(0.0,-1)");
+  EXPECT_EQ(str(c(1.0) / c(0.0)), "1.0/0.0");
   EXPECT_EQ(str(c(1) / c(0)), "pow(0,-1)");
   EXPECT_EQ(str(pow(c(0.0), c(-1))), "pow(0.0,-1)");
   EXPECT_TRUE(is_same<scalar_one>(pow(c(inf), c(0))));

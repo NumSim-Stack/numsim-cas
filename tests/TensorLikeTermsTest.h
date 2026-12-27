@@ -67,7 +67,7 @@ TEST(TensorLikeTerms, EqualCoefficientsAdd) {
   auto const c = [](auto v) { return make_scalar_constant(v); };
   auto [a] = make_scalar_variable("a");
   EXPECT_EQ(c(2) * X + c(2) * X, c(4) * X);
-  EXPECT_EQ(c(0.5) * X + c(0.5) * X, X);
+  EXPECT_EQ(c(0.5) * X + c(0.5) * X, c(1.0) * X);
   EXPECT_EQ((c(1) / c(2)) * X + (c(1) / c(2)) * X, X);
   EXPECT_EQ(a * X + a * X, (c(2) * a) * X);
   EXPECT_EQ((c(2) * X + Y) + c(2) * X, c(4) * X + Y);

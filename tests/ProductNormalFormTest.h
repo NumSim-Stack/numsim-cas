@@ -83,8 +83,10 @@ TEST(ProductNormalForm, SignStaysOutside) {
 TEST(ProductNormalForm, UnitCoefficientDrops) {
   auto [x] = make_scalar_variable("x");
   EXPECT_EQ((x * exact(2)) * exact(1, 2), x);
+  EXPECT_EQ(exact(-2) * (exact(1, 2) * log(x)), -log(x));
+  // a double coefficient that lands on -1.0 stays: only the exact 1 drops
   EXPECT_EQ(make_scalar_constant(2.0) * (make_scalar_constant(-0.5) * log(x)),
-            -log(x));
+            make_scalar_constant(-1.0) * log(x));
 }
 
 // A cancelled factor leaves the rest, never an empty or one-child product.

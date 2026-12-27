@@ -392,9 +392,7 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
       return make_expression<tensor_scalar_mul>(std::forward<L>(lhs),
                                                 std::forward<R>(rhs));
   }
-  if (is_same<scalar_one>(lhs) ||
-      (is_same<scalar_constant>(lhs) &&
-       lhs.template get<scalar_constant>().value() == 1)) {
+  if (is_constant_one(lhs)) {
     return std::forward<R>(rhs);
   }
   // (-c)*T -> -(c*T): a negative coefficient moves out as in scalar products,
@@ -402,7 +400,7 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
   // sign as a product's factor does, and a scalar sum its numeric content.
   if (auto const c = numeric_operand<domain_traits<scalar_expression>>(lhs)) {
     auto rest = c->second * std::forward<R>(rhs);
-    if (c->first == scalar_number{-1})
+    if (is_one(-c->first))
       return -std::move(rest);
     return domain_traits<scalar_expression>::make_constant(c->first) *
            std::move(rest);
@@ -503,9 +501,7 @@ inline expression_holder<tensor_expression> tag_invoke(div_fn, L &&lhs,
   if (is_same<tensor_zero>(lhs)) {
     return lhs;
   }
-  if (is_same<scalar_one>(rhs) ||
-      (is_same<scalar_constant>(rhs) &&
-       rhs.template get<scalar_constant>().value() == 1)) {
+  if (is_constant_one(rhs)) {
     return std::forward<L>(lhs);
   }
   return lhs * pow(rhs, -get_scalar_one());

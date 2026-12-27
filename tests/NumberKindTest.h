@@ -49,16 +49,20 @@ std::string exponent_kind(scalar_holder const &expr) {
 
 } // namespace
 
-// Simplifications by value: exact, whatever the kind of the number.
-TEST(NumberKind, NeutralNumbersAreDroppedWhateverTheirKind) {
+// A zero of any kind drops from a sum; only the exact 1 drops from a
+// product or an exponent, a double 1.0 is kept.
+TEST(NumberKind, ADoubleOneIsKeptAndAZeroOfAnyKindDrops) {
   auto [x] = make_scalar_variable("x");
   auto const c = [](auto v) { return make_scalar_constant(v); };
-  EXPECT_EQ(c(1.0) * x, x);
-  EXPECT_EQ(x * c(1.0), x);
+  EXPECT_EQ(coefficient_kind(c(1.0) * x), "double");
+  EXPECT_EQ(coefficient_kind(x * c(1.0)), "double");
+  EXPECT_EQ(coefficient_kind(x / c(1.0)), "double");
+  EXPECT_EQ(c(1) * x, x);
   EXPECT_EQ(x + c(0.0), x);
-  EXPECT_EQ(pow(x, c(1.0)), x);
+  EXPECT_EQ(exponent_kind(pow(x, c(1.0))), "double");
+  EXPECT_EQ(pow(x, c(1)), x);
   EXPECT_EQ(number_kind(c(0.0) * x), "double");
-  EXPECT_EQ(c(0.5) * x + c(0.5) * x, x);
+  EXPECT_EQ(coefficient_kind(c(0.5) * x + c(0.5) * x), "double");
   EXPECT_TRUE(is_same<scalar_zero>(x - x));
 }
 
@@ -87,28 +91,31 @@ TEST(NumberKind, LikeTermsMergeAcrossKinds) {
   EXPECT_TRUE(is_same<scalar_zero>(c(2.0) * x * y - c(2) * x * y));
 }
 
-TEST(NumberKind, TensorNeutralNumbersAreDroppedWhateverTheirKind) {
+TEST(NumberKind, TensorKeepsADoubleOneAndDropsAZeroOfAnyKind) {
   auto [X] =
       make_tensor_variable(std::tuple{"X", std::size_t{3}, std::size_t{2}});
   auto const c = [](auto v) { return make_scalar_constant(v); };
-  EXPECT_EQ(c(1.0) * X, X);
-  EXPECT_EQ(pow(X, c(1.0)), X);
+  EXPECT_NE(c(1.0) * X, X);
+  EXPECT_EQ(c(1) * X, X);
+  EXPECT_NE(pow(X, c(1.0)), X);
+  EXPECT_EQ(pow(X, c(1)), X);
   EXPECT_TRUE(is_same<tensor_zero>(c(0.0) * X));
   EXPECT_TRUE(is_same<tensor_zero>(c(2) * X - c(2.0) * X));
 }
 
-// A double 0 or 1 never changes the kind of the other operand, so the
-// bracketing does not decide the kind; a zero factor keeps its own kind.
-TEST(NumberKind, ADoubleIdentityKeepsTheKindOfTheOtherOperand) {
+// A double 0 of a sum never changes the kind of the other operand, and a
+// double 1 of a product spreads, so the bracketing does not decide the kind;
+// a zero factor keeps its own kind.
+TEST(NumberKind, ADoubleZeroDropsAndADoubleOneSpreads) {
   auto [y] = make_scalar_variable("y");
   auto const c = [](auto v) { return make_scalar_constant(v); };
   EXPECT_EQ(number_kind(c(0.0) + c(3)), "int");
   EXPECT_EQ(number_kind(c(3) + c(0.0)), "int");
   EXPECT_EQ(number_kind(c(3) - c(0.0)), "int");
   EXPECT_EQ(number_kind(c(0.0) - c(3)), "-int");
-  EXPECT_EQ(number_kind(c(1.0) * c(3)), "int");
-  EXPECT_EQ(number_kind(c(3) * c(1.0)), "int");
-  EXPECT_EQ(number_kind(c(3) / c(1.0)), "int");
+  EXPECT_EQ(number_kind(c(1.0) * c(3)), "double");
+  EXPECT_EQ(number_kind(c(3) * c(1.0)), "double");
+  EXPECT_EQ(number_kind(c(3) / c(1.0)), "double");
   EXPECT_EQ(number_kind(c(0) + c(0.0)), "double");
   EXPECT_EQ(number_kind(c(0.0) + c(0)), "double");
   EXPECT_EQ(number_kind(c(1) * c(1.0)), "double");
@@ -122,16 +129,16 @@ TEST(NumberKind, ADoubleIdentityKeepsTheKindOfTheOtherOperand) {
   EXPECT_EQ(y + (c(0.0) + c(3)), (y + c(0.0)) + c(3));
   EXPECT_EQ(y + (c(0.0) + c(3)), c(3) + y);
   EXPECT_EQ((c(3) + y) + c(0.0), c(3) + y);
-  EXPECT_EQ((c(3) * y) * c(1.0), c(3) * y);
+  EXPECT_EQ((c(3) * y) * c(1.0), c(3.0) * y);
   EXPECT_EQ(y * (c(1.0) * c(3)), (y * c(1.0)) * c(3));
   auto [X] =
       make_tensor_variable(std::tuple{"X", std::size_t{3}, std::size_t{2}});
   auto const tr = trace(X);
   EXPECT_EQ(tr + (c(0.0) + c(3)), (tr + c(0.0)) + c(3));
   EXPECT_EQ((c(3) + tr) + c(0.0), c(3) + tr);
-  EXPECT_EQ((c(3) * tr) * c(1.0), c(3) * tr);
+  EXPECT_EQ((c(3) * tr) * c(1.0), c(3.0) * tr);
   EXPECT_EQ((c(0.0) + c(3)) * X, c(3) * X);
-  EXPECT_EQ(c(1.0) * (c(3) * X), c(3) * X);
+  EXPECT_EQ(c(1.0) * (c(3) * X), c(3.0) * X);
 }
 
 TEST(NumberKind, ExactNumbersAndDoublesAreDifferentConstants) {

@@ -727,7 +727,8 @@ TEST(TensorFactInference, ScaledTensorReturningAnOperandLeavesItUnchanged) {
   auto const G = trans(A) * A;
   ASSERT_TRUE(is_positive_semidefinite(G));
   ASSERT_FALSE(is_positive_definite(G));
-  for (auto r : {2 * (0.5 * G), -(-G), x * (G / x), -1 * (-G)}) {
+  auto const half = make_scalar_constant(rational_t{1, 2});
+  for (auto r : {2 * (half * G), -(-G), x * (G / x), -1 * (-G)}) {
     EXPECT_EQ(r, G) << to_string(r);
     EXPECT_TRUE(stores_no_facts(r)) << to_string(r);
   }

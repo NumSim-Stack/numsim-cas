@@ -509,7 +509,7 @@ template <tensor_expr_holder Expr>
   // a sum gives its sign; one with numeric content is read as the scaled
   // sum it equals
   if (auto const sum = tensor_detail::simplifier::sum_factor(expr)) {
-    if (sum->first == scalar_number{-1})
+    if (is_one(-sum->first))
       return -inv(sum->second);
     return inv(tensor_detail::simplifier::scaled_sum(sum->first, sum->second));
   }
