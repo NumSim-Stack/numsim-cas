@@ -29,7 +29,7 @@ jobs:
       tag_object: ${{ steps.v.outputs.tag_object }}
       version: ${{ steps.v.outputs.version }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       with:
         ref: ${{ inputs.ref || github.ref }}
         fetch-depth: 0 # every branch, for the containment check
@@ -38,6 +38,7 @@ jobs:
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
+        TAGGER_EMAIL: 98174228+petlenz@users.noreply.github.com
       run: |
         # A failed check stops a tag run; a rehearsal only reports it.
         check_failed() {
@@ -56,10 +57,12 @@ jobs:
           read -r type object <<< "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" \
             --jq '"\(.object.type) \(.object.sha)"')"
           [ "$type" = tag ] || check_failed "the tag is not annotated"
-          read -r verified reason target <<< "$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$object" \
-            --jq '"\(.verification.verified) \(.verification.reason) \(.object.sha)"')"
+          read -r verified reason target tagger <<< "$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$object" \
+            --jq '"\(.verification.verified) \(.verification.reason) \(.object.sha) \(.tagger.email)"')"
           [ "$verified" = true ] || check_failed "the tag signature is not verified ($reason)"
           [ "$target" = "$sha" ] || check_failed "the tag does not point at $sha"
+          # Any verified key passes the signature check; only the owner may release.
+          [ "$tagger" = "$TAGGER_EMAIL" ] || check_failed "the tagger is $tagger, not $TAGGER_EMAIL"
           echo "tag_object=$object" >> "$GITHUB_OUTPUT"
         fi
 
@@ -67,8 +70,16 @@ jobs:
           || check_failed "the commit is not on main or a release branch"
         grep -qE "^## \[${version//./\\.}\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md \
           || check_failed "CHANGELOG.md has no dated [$version] section"
-        [ -z "$(find changelog.d -type f ! -name README.md)" ] \
+        [ -z "$(find changelog.d -type f ! -name README.md ! -name '.*')" ] \
           || check_failed "changelog.d holds unassembled fragments"
+        grep -qx '## \[Unreleased\]' CHANGELOG.md \
+          || check_failed "CHANGELOG.md has no [Unreleased] heading"
+        unreleased=$(awk '$0 == "## [Unreleased]" {f=1; next} /^## \[/ || /^\[[^]]+\]: / {f=0} f' CHANGELOG.md)
+        [ -z "${unreleased//[[:space:]]/}" ] || check_failed "the [Unreleased] section is not empty"
+        if [ -f CITATION.cff ]; then
+          cited=$(sed -n 's/^version:[[:space:]]*//p' CITATION.cff | tr -d "\"' \r")
+          [ "$cited" = "$version" ] || check_failed "CITATION.cff states version '$cited', not $version"
+        fi
         grep -qxF "> **Version**: $version" DOCUMENTATION.md \
           || check_failed "DOCUMENTATION.md does not state version $version"
         python3 tools/assemble_changelog.py --check
@@ -102,7 +113,7 @@ jobs:
       CXX: g++-14
       V: ${{ needs.verify.outputs.version }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       with:
         ref: ${{ needs.verify.outputs.sha }}
     - name: Source archive
@@ -129,7 +140,7 @@ jobs:
     - name: Build and test from the archive
       run: |
         cmake --build "$RUNNER_TEMP/b" --parallel 4
-        ctest --test-dir "$RUNNER_TEMP/b" --parallel 4 --output-on-failure --timeout 600
+        ctest --test-dir "$RUNNER_TEMP/b" --parallel 4 --output-on-failure --timeout 600 --no-tests=error
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: release-archive
@@ -155,15 +166,22 @@ jobs:
         GH_TOKEN: ${{ github.token }}
         V: ${{ needs.verify.outputs.version }}
         TAG_OBJECT: ${{ needs.verify.outputs.tag_object }}
+        SHA: ${{ needs.verify.outputs.sha }}
       run: |
         now=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq .object.sha)
         [ "$now" = "$TAG_OBJECT" ] || { echo "::error::the tag changed since it was checked"; exit 1; }
+        # Drafts are listed only to a token that may write, so this is checked here.
+        existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+          --jq '.[] | select(.tag_name == env.GITHUB_REF_NAME) | .html_url')
+        [ -z "$existing" ] || { echo "::error::$GITHUB_REF_NAME already has a release: $existing"; exit 1; }
+        printf '\nBuilt from commit %s.\n' "$SHA" >> notes.md
         assets=("numsim-cas-$V.tar.gz" SHA256SUMS)
         # GitHub rejects a release description over 125000 characters.
         if [ "$(wc -c < notes.md)" -gt 125000 ]; then
           mv notes.md release-notes.md
           assets+=(release-notes.md)
-          echo "The release notes are attached as release-notes.md." > notes.md
+          printf '%s\n' "The release notes are attached as release-notes.md." "" \
+            "Built from commit $SHA." > notes.md
         fi
         gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
           --title "NumSim-CAS $V" --notes-file notes.md "${assets[@]}"
