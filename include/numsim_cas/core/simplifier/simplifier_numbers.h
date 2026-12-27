@@ -128,6 +128,18 @@ one_keeping(typename Traits::expr_holder_t const &e) {
   return Traits::one() + kept_zero<Traits>(Traits::zero(), e);
 }
 
+// A product whose number is zero: the kept zero 0*e of a scalar or
+// tensor-to-scalar e.
+template <typename Traits>
+requires(!std::is_void_v<typename Traits::mul_type>)
+bool is_kept_zero(typename Traits::expr_holder_t const &e) {
+  using mul_type = typename Traits::mul_type;
+  if (!is_same<mul_type>(e) || !e.template get<mul_type>().coeff().is_valid())
+    return false;
+  auto const v = Traits::try_numeric(e.template get<mul_type>().coeff());
+  return v && *v == scalar_number{0};
+}
+
 // Zero by value, of any kind: a cancelled coefficient or term is dropped.
 template <typename Traits>
 bool is_zero_number(typename Traits::expr_holder_t const &e) {

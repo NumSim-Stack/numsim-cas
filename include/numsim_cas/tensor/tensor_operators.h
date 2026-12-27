@@ -235,15 +235,11 @@ is_trans_of(expression_holder<tensor_expression> const &a,
   return true;
 }
 
-// A product whose number is zero: the kept zero 0*e of a scalar or
-// tensor-to-scalar e.
-template <typename Traits>
-bool is_kept_zero(typename Traits::expr_holder_t const &e) {
-  auto const *mul = as<typename Traits::mul_type>(e);
-  if (!mul || !mul->coeff().is_valid())
-    return false;
-  auto const v = Traits::try_numeric(mul->coeff());
-  return v && *v == scalar_number{0};
+// A tensor scaled by a zero number: the kept zero 0*T.
+inline bool is_zero_scaled(expression_holder<tensor_expression> const &t) {
+  auto const *mul = as<tensor_scalar_mul>(t);
+  return mul && domain_traits<scalar_expression>::try_numeric(
+                    mul->expr_lhs()) == scalar_number{0};
 }
 
 // The zero tensor of the shape of t.
@@ -265,6 +261,14 @@ zero_tensor_times(typename Traits::expr_holder_t const &s,
       kept_zero<Traits>(Traits::make_constant(scalar_number{0}), s);
   if (auto const v = Traits::try_numeric(kept))
     return is_nan(*v) ? domain_traits<tensor_expression>::nan_form(zero) : zero;
+  // a kept zero of a wrapped scalar is the scalar factor
+  if constexpr (requires { typename Traits::inner_traits; })
+    if (auto const *w = as<typename Traits::constant_type>(kept))
+      return zero_tensor_times<typename Traits::inner_traits>(
+          w->expr(), std::move(zero), [](auto factors, auto z) {
+            return make_expression<tensor_scalar_mul>(std::move(factors),
+                                                      std::move(z));
+          });
   auto const *mul = as<mul_type>(kept);
   if (!mul || mul->size() == 0)
     return build(s, std::move(zero));
@@ -410,6 +414,13 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
           return make_expression<tensor_scalar_mul>(std::move(factors),
                                                     std::move(zero));
         });
+  // a zero drops a tensor-to-scalar factor that may be dropped: 0*(T*tr(A))
+  if (zero_number && is_same<tensor_to_scalar_with_tensor_mul>(rhs)) {
+    auto const &m = rhs.template get<tensor_to_scalar_with_tensor_mul>();
+    if (detail::may_drop<domain_traits<tensor_to_scalar_expression>>(
+            m.expr_rhs()))
+      return std::forward<L>(lhs) * m.expr_lhs();
+  }
   if (is_same<tensor_zero>(rhs) || zero_number) {
     if (detail::may_drop<domain_traits<scalar_expression>>(lhs) &&
         detail::may_drop<tensor_traits>(rhs))
@@ -424,6 +435,10 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
   if (is_constant_one(lhs)) {
     return std::forward<R>(rhs);
   }
+  // a kept zero tensor drops a factor that may be dropped: x*(0*inv(A))
+  if (!number && is_zero_scaled(rhs) &&
+      detail::may_drop<domain_traits<scalar_expression>>(lhs))
+    return std::forward<R>(rhs);
   // (-c)*T -> -(c*T): a negative coefficient moves out as in scalar products,
   // so c(-1)*A is -A and c(-3)*A is -(3*A); a sum on either side gives its
   // sign as a product's factor does, and a scalar sum its numeric content.
@@ -476,10 +491,18 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
       (is_kept_zero<domain_traits<tensor_to_scalar_expression>>(rhs) &&
        detail::may_drop<domain_traits<tensor_expression>>(lhs)))
     return zero_tensor_times<domain_traits<tensor_to_scalar_expression>>(
-        rhs, zero_tensor_like(lhs), [](auto factors, auto zero) {
+        rhs, zero_tensor_like(lhs),
+        [](auto factors, auto zero) -> expression_holder<tensor_expression> {
+          // a wrapped scalar is the scalar factor, as in tensor * scalar
+          if (auto const *w = as<tensor_to_scalar_scalar_wrapper>(factors))
+            return make_expression<tensor_scalar_mul>(w->expr(),
+                                                      std::move(zero));
           return make_expression<tensor_to_scalar_with_tensor_mul>(
               std::move(zero), std::move(factors));
         });
+  if (is_zero_scaled(lhs) &&
+      detail::may_drop<domain_traits<tensor_to_scalar_expression>>(rhs))
+    return std::forward<L>(lhs);
   if (is_same<tensor_to_scalar_one>(rhs)) {
     return std::forward<L>(lhs);
   }

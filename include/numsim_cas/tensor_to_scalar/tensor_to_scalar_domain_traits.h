@@ -69,6 +69,14 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
   inner_product(expression_holder<scalar_expression> const &s,
                 expression_holder<scalar_expression> const &t);
 
+  // What a zero keeps beside the wrapped scalar w(s), wrapped again:
+  // w(pow(x,2)/x) leaves w(1/x). Out of line, as inner_product.
+  static expr_holder_t zero_carriers(expr_holder_t const &w);
+  // zero*w(s) as the wrapped scalar w(zero*s), the one form of a product of
+  // a number and a wrapped scalar.
+  static expr_holder_t wrapped_zero(scalar_number const &zero,
+                                    expr_holder_t const &w);
+
   // The powers of a number or of a wrapped scalar do not merge in a product:
   // pow(-2,tr(A))*pow(-2,det(A)) is not pow(-2,tr(A)+det(A)), which has a
   // value where the two factors have none.

@@ -63,6 +63,6 @@ binary_scalar_sub_simplify(expression_holder<scalar_expression> &&lhs,
 template domain_traits<scalar_expression>::expr_holder_t
 detail::zero_product<domain_traits<scalar_expression>>(
     domain_traits<scalar_expression>::expr_holder_t const &,
-    domain_traits<scalar_expression>::expr_holder_t const &);
+    domain_traits<scalar_expression>::expr_holder_t const &, bool);
 
 } // namespace numsim::cas

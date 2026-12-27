@@ -1140,8 +1140,9 @@ TEST(Definedness, AKeptZeroKeepsTheOperandThatMayNotBeDropped) {
   auto const tn = t2st::from_scalar(n) * tr;
   EXPECT_TRUE(
       is_same<tensor_to_scalar_zero>(detail::kept_zero<t2st>(t2s_zero, tr)));
-  EXPECT_TRUE(
-      is_same<tensor_to_scalar_mul>(detail::kept_zero<t2st>(t2s_zero, tn)));
+  // tr(A) goes; the zero of a wrapped scalar is the wrapped scalar 0*n
+  EXPECT_TRUE(is_same<tensor_to_scalar_scalar_wrapper>(
+      detail::kept_zero<t2st>(t2s_zero, tn)));
   EXPECT_EQ(detail::kept_zero<t2st>(t2s_zero, tn), t2s_zero * tn);
 }
 

@@ -729,7 +729,10 @@ TEST(NonFiniteNumber, LikeTermsHoldingInfOrNaNJoin) {
     EXPECT_EQ(c(2.0) * s - c(2.0) * s, c(0.0) * s) << name;
     EXPECT_EQ(str(c(2) * s + c(3) * s), "5*" + name);
     EXPECT_EQ((c(2) * s + x) + c(3) * s, c(5) * s + x) << name;
-    EXPECT_EQ(x * s - s * x, c(0) * (x * s)) << name;
+    // the cancelled slot keeps the whole core, a zero product only the
+    // factors that may not be dropped
+    EXPECT_EQ(str(x * s - s * x), "0*x*" + name);
+    EXPECT_EQ(c(0) * (x * s), c(0) * s) << name;
     EXPECT_EQ(x * s + s * x, c(2) * (x * s)) << name;
     expect_ieee(eval(s - s, x, 2.0), 0.0 * eval(s), name + "-" + name);
     // one form in every order and grouping
@@ -1227,7 +1230,7 @@ TEST(NonFiniteNumber, NegatedZeroProductsHaveNoSign) {
   auto const q = pow(c(-1e300) * s, c(-3));
   EXPECT_EQ(q, pow(c(1e300) * s, c(-3))) << str(q);
   EXPECT_EQ(q, c(0.0) / pow(s, c(3))) << str(q);
-  EXPECT_EQ(str(q), "0.0/sin(inf)");
+  EXPECT_EQ(str(q), "0.0/pow(sin(inf),3)");
   // a zero meets the number of the product it is kept beside
   for (auto const &e : {c(0.0) * (x * c(inf)), c(0.0) * (c(inf) * r),
                         c(0) * -(c(inf) * r), (c(0.0) * r) * c(inf)}) {
@@ -1510,16 +1513,15 @@ TEST(NonFiniteNumber, NumbersHaveOneFormInEveryGrouping) {
       s += l + "\n";
     return s;
   };
-  // Sets whose forms differ though C gives one value: which finite factors
-  // stay beside a kept zero is the zero rule's (R-d), as 0*x*sqrt(-0.5)
-  // against 0*sqrt(-0.5). The bound only goes down.
-  EXPECT_LE(g.differing, 54) << "of " << g.sets << " sets, first:\n"
-                             << report(g.first) << [&g] {
-                                  std::string s;
-                                  for (auto const &[w, n] : g.by_family)
-                                    s += w + ": " + std::to_string(n) + "\n";
-                                  return s;
-                                }();
+  // No set has forms that differ though C gives one value: a kept zero keeps
+  // the same factors in every grouping, 0*sqrt(-0.5) for 0*x*sqrt(-0.5).
+  EXPECT_EQ(g.differing, 0) << "of " << g.sets << " sets, first:\n"
+                            << report(g.first) << [&g] {
+                                 std::string s;
+                                 for (auto const &[w, n] : g.by_family)
+                                   s += w + ": " + std::to_string(n) + "\n";
+                                 return s;
+                               }();
   // Sets whose C values depend on the grouping and whose forms differ (#772
   // policy, out of range); the bound only goes down.
   EXPECT_LE(g.out_of_range, 0) << "out of range";

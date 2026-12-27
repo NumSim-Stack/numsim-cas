@@ -74,6 +74,30 @@ domain_traits<tensor_to_scalar_expression>::inner_product(
   return s * t;
 }
 
+expression_holder<tensor_to_scalar_expression>
+domain_traits<tensor_to_scalar_expression>::zero_carriers(
+    expression_holder<tensor_to_scalar_expression> const &w) {
+  auto const kept =
+      get_scalar_zero() * w.get<tensor_to_scalar_scalar_wrapper>().expr();
+  auto const *mul = detail::as<scalar_mul>(kept);
+  if (!mul || !domain_traits<scalar_expression>::try_numeric(mul->coeff()))
+    return w;
+  if (mul->size() == 1)
+    return make_expression<tensor_to_scalar_scalar_wrapper>(
+        mul->symbol_map().begin()->second);
+  auto factors = make_expression<scalar_mul>(*mul);
+  factors.get<scalar_mul>().set_coeff({});
+  return make_expression<tensor_to_scalar_scalar_wrapper>(std::move(factors));
+}
+
+expression_holder<tensor_to_scalar_expression>
+domain_traits<tensor_to_scalar_expression>::wrapped_zero(
+    scalar_number const &zero,
+    expression_holder<tensor_to_scalar_expression> const &w) {
+  return from_scalar(make_scalar_constant(zero) *
+                     w.get<tensor_to_scalar_scalar_wrapper>().expr());
+}
+
 namespace tensor_to_scalar_detail::simplifier {
 
 expression_holder<tensor_to_scalar_expression>

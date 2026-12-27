@@ -126,8 +126,10 @@ void tensor_to_scalar_differentiation::operator()(
     // h * g^{h-1} is t2s, dg is tensor -> need t2s * tensor
     m_result = std::move(dg) * (h * g_pow);
   } else if (dg_is_zero &&
-             detail::is_zero_number<domain_traits<tensor_to_scalar_expression>>(
-                 g)) {
+             (detail::is_zero_number<
+                  domain_traits<tensor_to_scalar_expression>>(g) ||
+              detail::is_kept_zero<domain_traits<tensor_to_scalar_expression>>(
+                  g))) {
     m_result = detail::zero_base_power_derivative(g, h, std::move(dh));
   } else {
     // General case: g^{h-1} * (h * dg + dh * log(g) * g)

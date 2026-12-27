@@ -108,6 +108,10 @@ bool tensor_form::is_zero(split_term const &s) {
 }
 
 tensor_holder_t tensor_form::scale(split_term const &s) {
+  // a kept zero stays the coefficient of the whole core, a like term of
+  // every c*core; it has no sign
+  if (detail::is_kept_zero<scalar_traits>(s.coeff))
+    return make_expression<tensor_scalar_mul>(s.coeff, s.core);
   auto const *negative = detail::as<scalar_negative>(s.coeff);
   auto body = negative ? -(negative->expr() * s.core) : s.coeff * s.core;
   return s.negated ? -body : body;

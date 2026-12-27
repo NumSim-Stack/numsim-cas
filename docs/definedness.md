@@ -226,9 +226,10 @@ does and keeps 1 for `pow(1, NaN)` and `pow(NaN, 0)`.
 - Some folds still drop an operand that is undefined somewhere: `e - e -> 0`,
   `pow(e, 0) -> 1`, `pow(1, e) -> 1` (scalar and
   tensor-to-scalar), the tensor `pow(A, 0) -> I`, `if_then_else(c, a, a) -> a`, and `exp(a) * exp(-a) -> 1`.
-- A scalar coefficient bypasses the defined-operand check of the annihilating
-  tensor folds: `skew(log(x)*S)` is `log(x)*skew(S)`, which keeps `log(x)`
-  beside the zero tensor.
+- A zero tensor operand of a tensor product drops the other operand:
+  `(A-A)*inv(A)` is the zero tensor, while `0*(A*inv(A))` keeps `inv(A)`.
+  The sum of a cancelled pair keeps its whole term (`x*sin(inf) -
+  sin(inf)*x` is `0*x*sin(inf)`).
 - The scalar evaluator computes `pow(0, -1)` as `inf` and `pow(inf, -1)` as
   `0`, so the kept `pow(pow(x,-1),-1)` evaluates to `0` at `x = 0`.
 - At poles (`log(0)`, `atanh(±1)`, `pow(0, a)` with `a < 0`) the evaluators

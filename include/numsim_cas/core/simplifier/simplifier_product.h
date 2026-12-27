@@ -3,6 +3,7 @@
 
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/domain_traits.h>
+#include <numsim_cas/core/holds_nonfinite.h>
 #include <numsim_cas/core/scalar_number.h>
 #include <numsim_cas/core/simplifier/function_rules.h>
 #include <numsim_cas/core/simplifier/simplifier_pow.h>
@@ -137,20 +138,31 @@ public:
   // base^(k - floor(k)) if k is no integer, so 0*pow(x,4/3) is
   // 0*pow(x,1/3) and 0*pow(x,-2) is 0/x. Other factors carry themselves.
   static std::vector<expr_holder_t> domain_carriers(expr_holder_t const &f) {
+    if constexpr (requires { Traits::zero_carriers(f); })
+      if (is_same<typename Traits::constant_type>(f))
+        return {Traits::zero_carriers(f)};
     if (!view::is_power(f))
       return {f};
     bool const root = root_power(f);
     auto const &base = root ? view::base(view::base(f)) : view::base(f);
     auto const k = view::numeric_exponent(f);
-    if (Traits::try_numeric(base) || !k || !is_finite(*k))
+    // a base of numbers alone keeps its power whole: pow(-2,-1/2)
+    if (Traits::try_numeric(base) || !k || !is_finite(*k) ||
+        numbers_alone_real(base))
       return {f};
     auto const a = root ? *view::numeric_exponent(view::base(f)) : *k;
     auto const exponent = root ? a * *k : *k;
     bool const exact = is_exact(exponent);
     std::vector<expr_holder_t> out;
+    auto const pole = pole_base(base);
+    // the reciprocal of a sum or product is no normal form: 1/(-x+y)
+    if ((negative(a) || negative(*k)) &&
+        (is_same<typename Traits::add_type>(pole) ||
+         is_same<typename Traits::mul_type>(pole)))
+      return {f};
     if (negative(a) || negative(*k))
       out.push_back(
-          view::node(base, Traits::make_constant(exact ? scalar_number{-1}
+          view::node(pole, Traits::make_constant(exact ? scalar_number{-1}
                                                        : scalar_number{-1.0})));
     if (root || !integer(exponent)) {
       auto part =
@@ -163,6 +175,21 @@ public:
     if (out.empty() || (out.size() == 1 && out.front() == f))
       return {f};
     return out;
+  }
+
+  // The base of a pole without its number and sign: -0.5*x has the pole of
+  // x, and pow(-0.5*x,-1) is no normal form.
+  static expr_holder_t pole_base(expr_holder_t const &base) {
+    if (auto const *n = as<typename Traits::negative_type>(base))
+      return pole_base(n->expr());
+    auto const *m = as<typename Traits::mul_type>(base);
+    if (!m || !m->coeff().is_valid() || !Traits::try_numeric(m->coeff()))
+      return base;
+    if (m->size() == 1)
+      return m->symbol_map().begin()->second;
+    auto bare = make_expression<typename Traits::mul_type>(*m);
+    bare.template get<typename Traits::mul_type>().set_coeff({});
+    return bare;
   }
 
   void add(expr_holder_t const &f) {
@@ -567,12 +594,26 @@ private:
   // 0*log(x). Without such a factor it is the number.
   expr_holder_t kept_zero() {
     factor_map kept;
-    for (auto const &f : m_factors | std::views::values)
-      if (!may_drop<Traits>(f))
-        for (auto &c : group::domain_carriers(f))
-          kept.emplace(c, c);
+    for (auto const &f : m_factors | std::views::values) {
+      if (may_drop<Traits>(f))
+        continue;
+      // a carrier that is defined everywhere goes too: sqrt(norm(A))
+      auto carriers = group::domain_carriers(f);
+      std::erase_if(carriers,
+                    [](auto const &c) { return may_drop<Traits>(c); });
+      if (carriers.empty())
+        carriers.push_back(f);
+      for (auto &c : carriers)
+        kept.emplace(c, c);
+    }
     if (kept.empty())
       return Traits::make_constant(m_number);
+    if constexpr (requires {
+                    Traits::wrapped_zero(m_number, kept.begin()->second);
+                  })
+      if (kept.size() == 1 &&
+          is_same<typename Traits::constant_type>(kept.begin()->second))
+        return Traits::wrapped_zero(m_number, kept.begin()->second);
     return signed_product<Traits>(m_number, std::move(kept));
   }
 
