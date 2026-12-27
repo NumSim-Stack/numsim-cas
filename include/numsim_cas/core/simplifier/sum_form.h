@@ -21,6 +21,19 @@
 
 namespace numsim::cas {
 
+namespace detail {
+// One more coefficient c of a sum whose content so far is g (0 at first):
+// g becomes the largest number of which g and c are integer multiples.
+inline void join_content(scalar_number &g, scalar_number const &c) {
+  auto const *a = std::get_if<std::int64_t>(&g.raw());
+  auto const *b = std::get_if<std::int64_t>(&c.raw());
+  if (a && b && *b != std::numeric_limits<std::int64_t>::min())
+    g = scalar_number{std::gcd(*a, *b)};
+  else
+    g = *exact_gcd(g, c);
+}
+} // namespace detail
+
 // What the normal form of a sum asks of a domain. The primary serves a domain
 // whose scaled term is its n-ary product with a number as the coefficient; a
 // domain with another scaled term or a finish step specializes it.
@@ -194,15 +207,9 @@ template <typename Traits> struct normal_form_traits {
   content_number(typename Traits::add_type const &sum, bool whole = false) {
     coeff_t g{0};
     auto const take = [&g](std::optional<coeff_t> const &c) {
-      if (!c)
-        return false;
-      auto const *a = std::get_if<std::int64_t>(&g.raw());
-      auto const *b = std::get_if<std::int64_t>(&c->raw());
-      if (a && b && *b != std::numeric_limits<std::int64_t>::min())
-        g = coeff_t{std::gcd(*a, *b)};
-      else
-        g = *exact_gcd(g, *c);
-      return true;
+      if (c)
+        detail::join_content(g, *c);
+      return c.has_value();
     };
     if (sum.coeff().is_valid() && !take(plain_number(sum.coeff())))
       return std::nullopt;

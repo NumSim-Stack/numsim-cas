@@ -178,9 +178,24 @@ std::optional<t2s_holder> try_norm_scalar_mul(tensor_holder const &e) {
   }
   return {};
 }
+// -A gives its sign up; a sum gives its sign, and its numeric content as the
+// scaled sum it equals
+std::optional<tensor_holder> without_sign(tensor_holder const &e,
+                                          bool &negative) {
+  negative = true;
+  if (auto const *minus = detail::as<tensor_negative>(e))
+    return minus->expr();
+  auto const sum = tensor_detail::simplifier::sum_factor(e);
+  if (!sum)
+    return std::nullopt;
+  if (sum->first == scalar_number{-1})
+    return sum->second;
+  negative = false;
+  return tensor_detail::simplifier::scaled_sum(sum->first, sum->second);
+}
 std::optional<t2s_holder> try_norm_negative(tensor_holder const &e) {
-  if (auto const u =
-          detail::unsigned_operand<domain_traits<tensor_expression>>(e))
+  bool negative{};
+  if (auto const u = without_sign(e, negative))
     return norm(*u);
   return {};
 }
@@ -257,9 +272,9 @@ std::optional<t2s_holder> try_det_mul(tensor_holder const &e) {
   return {};
 }
 std::optional<t2s_holder> try_det_negative(tensor_holder const &e) {
-  if (auto const u =
-          detail::unsigned_operand<domain_traits<tensor_expression>>(e)) {
-    if (u->get().dim() % 2 == 0)
+  bool negative{};
+  if (auto const u = without_sign(e, negative)) {
+    if (!negative || u->get().dim() % 2 == 0)
       return det(*u);
     return -det(*u);
   }
