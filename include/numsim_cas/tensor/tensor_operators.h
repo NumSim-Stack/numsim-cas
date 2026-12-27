@@ -375,8 +375,15 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
     return domain_traits<scalar_expression>::make_constant(c->first) *
            std::move(rest);
   }
-  if (auto const t = flipped_sum<domain_traits<tensor_expression>>(rhs))
-    return -(std::forward<L>(lhs) * *t);
+  // a tensor sum gives its content to a coefficient that is no number: a
+  // number times one sum keeps the flat sum
+  if (domain_traits<scalar_expression>::try_numeric(lhs)) {
+    if (auto const t = flipped_sum<domain_traits<tensor_expression>>(rhs))
+      return -(std::forward<L>(lhs) * *t);
+  } else if (auto const t = tensor_detail::simplifier::sum_factor(rhs)) {
+    return tensor_detail::simplifier::with_factor(
+        t->first, std::forward<L>(lhs) * t->second);
+  }
 
   auto &_rhs{rhs.template get<tensor_visitable_t>()};
   tensor_with_scalar_detail::simplifier::mul_base visitor(std::forward<L>(lhs),
@@ -421,9 +428,11 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
           tensor_with_tensor_to_scalar_detail::simplifier::scalar_factor_out(
               lhs, rhs))
     return std::move(*product);
-  // a sum gives its sign as a product's factor does: (B-A)*g is -((A-B)*g)
-  if (auto const t = flipped_sum<domain_traits<tensor_expression>>(lhs))
-    return -(*t * std::forward<R>(rhs));
+  // a sum gives its sign and its numeric content as a product's factor does:
+  // (2*B-2*A)*g is -2*((A-B)*g)
+  if (auto const t = tensor_detail::simplifier::sum_factor(lhs))
+    return tensor_detail::simplifier::with_factor(
+        t->first, t->second * std::forward<R>(rhs));
 
   // `_lhs` references the object owned by `lhs`'s shared_ptr; we then
   // forward `lhs` into the visitor's constructor, which moves the
