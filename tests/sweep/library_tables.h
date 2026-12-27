@@ -24,6 +24,17 @@ inline library_leaves make_library_leaves() {
   l.constant("2.0", c(2.0));
   l.constant("-0.5", c(-0.5));
   l.constant("0.0", c(0.0));
+  // Out of the double range in a product or a quotient.
+  for (auto const &[id, v] :
+       {std::pair{"1e200", 1e200}, std::pair{"1e-200", 1e-200},
+        std::pair{"1e300", 1e300}, std::pair{"1e-300", 1e-300}})
+    l.constant(id, c(v));
+  // Their exact counterparts, which only a rebuild uses.
+  for (int k : {200, 300}) {
+    auto const large = pow(c(10), c(k));
+    l.constant("10^" + std::to_string(k), large);
+    l.constant("10^-" + std::to_string(k), c(1) / large);
+  }
   l.constant("1/2", c(1) / c(2));
   l.constant("1/3", c(1) / c(3));
   l.constant("k1/2", c(1) / c(2));

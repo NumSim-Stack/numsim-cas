@@ -37,6 +37,35 @@ public:
   }
 };
 
+// The recipe's symbols with their facts, as the parser will resolve them.
+inline parser::symbol_table recipe_symbols(library_leaves const &leaves) {
+  parser::symbol_table table;
+  for (auto const &[id, entry] : leaves.scalars()) {
+    auto s = table.get_or_declare_scalar(id);
+    if (entry.assume)
+      entry.assume(s);
+  }
+  for (auto const &[id, symbol] : leaves.tensors())
+    table.get_or_declare_tensor(id, symbol.get().rank(), symbol.get().dim());
+  return table;
+}
+
+// The text parsed in the domain of built.
+inline library_value read_back(library_value const &built,
+                               std::string const &text,
+                               parser::symbol_table &table) {
+  return std::visit(
+      [&]<class Holder>(Holder const &) -> library_value {
+        if constexpr (std::is_same_v<Holder, scalar_holder>)
+          return parser::parse_scalar(text, table);
+        else if constexpr (std::is_same_v<Holder, t2s_holder>)
+          return parser::parse_t2s(text, table);
+        else
+          return parser::parse_tensor(text, table);
+      },
+      built);
+}
+
 // Building an expression again from its own printed form gives the same
 // expression.
 class reconstruction_is_fixed_point final : public property {
@@ -51,9 +80,8 @@ public:
     auto const text = print(built);
     library_value again;
     try {
-      again = std::visit(
-          [&](auto const &e) -> library_value { return parse_as(e, text); },
-          built);
+      auto table = recipe_symbols(m_env.builder.leaves());
+      again = read_back(built, text, table);
     } catch (std::exception const &error) {
       // The print stays with the error, so a gap can tell what was not read.
       return verdict::fail(text + " throws: " + error.what());
@@ -64,32 +92,6 @@ public:
   }
 
 private:
-  // The recipe's symbols with their facts, as the parser will resolve them.
-  [[nodiscard]] parser::symbol_table symbols() const {
-    parser::symbol_table table;
-    for (auto const &[id, entry] : m_env.builder.leaves().scalars()) {
-      auto s = table.get_or_declare_scalar(id);
-      if (entry.assume)
-        entry.assume(s);
-    }
-    for (auto const &[id, symbol] : m_env.builder.leaves().tensors())
-      table.get_or_declare_tensor(id, symbol.get().rank(), symbol.get().dim());
-    return table;
-  }
-
-  library_value parse_as(scalar_holder const &, std::string const &text) const {
-    auto table = symbols();
-    return parser::parse_scalar(text, table);
-  }
-  library_value parse_as(t2s_holder const &, std::string const &text) const {
-    auto table = symbols();
-    return parser::parse_t2s(text, table);
-  }
-  library_value parse_as(tensor_holder const &, std::string const &text) const {
-    auto table = symbols();
-    return parser::parse_tensor(text, table);
-  }
-
   sweep_environment const &m_env;
   sameness const &m_compare;
 };
