@@ -1187,6 +1187,43 @@ TEST(NonFiniteNumber, ZeroKeepsAPowerOfNumbersThatIsNotReal) {
   }
 }
 
+// A base that underflows as a double keeps its sign, and an exponent that
+// underflows or passes 2^53 is not read as an integer: a power of numbers
+// that is not real keeps the zero beside it in every domain.
+TEST(NonFiniteNumber, ZeroKeepsAPowerOfNumbersPastTheRangeOfADouble) {
+  using namespace nonfinite_test;
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  auto const tiny = pow(c(3), c(-100000));
+  auto const other = pow(c(2), c(-100000));
+  auto const huge = pow(c(2), c(60));
+  using t2s = domain_traits<tensor_to_scalar_expression>;
+  auto const dropped = [&](scalar_holder const &p) {
+    bool const scalar = is_number(c(0) * p) && is_number(p - p);
+    bool const t2s_ = t2s::try_numeric(c(0) * (t * p)).has_value() &&
+                      t2s::try_numeric(t * p - t * p).has_value();
+    bool const tensor_ = is_same<tensor_zero>(c(0) * (p * A)) &&
+                         is_same<tensor_zero>(p * A - p * A);
+    EXPECT_EQ(scalar, t2s_) << str(p);
+    EXPECT_EQ(scalar, tensor_) << str(p);
+    return scalar || t2s_ || tensor_;
+  };
+  for (auto const &p :
+       {pow(tiny - other, c(0.5)), sqrt(c(-1e-200) * tiny),
+        pow(c(-2), (huge + c(1)) / c(2)), pow(c(-2), tiny), pow(-tiny, c(0.5)),
+        pow(c(-2), sqrt(c(2)) * tiny), pow(c(-2), sqrt(c(2)) * huge)})
+    EXPECT_FALSE(dropped(p)) << str(p);
+  // the sign of an odd power past 2^53 is not read from the double
+  EXPECT_FALSE(dropped(sqrt(pow(-sqrt(c(3)) / c(2), huge + c(1)))));
+  // real powers still drop
+  auto const half = c(scalar_number{1, 2});
+  for (auto const &p :
+       {sqrt(c(2)), pow(c(2), half), tiny, pow(c(2), tiny), pow(c(-2), huge),
+        pow(c(2), (huge + c(1)) / c(2)), sqrt(sqrt(c(2)) * tiny),
+        sqrt(pow(-sqrt(c(3)) / c(2), huge))})
+    EXPECT_TRUE(dropped(p)) << str(p);
+}
+
 } // namespace numsim::cas
 
 #endif // NONFINITENUMBERTEST_H
