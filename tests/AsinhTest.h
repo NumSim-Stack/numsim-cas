@@ -175,7 +175,7 @@ TEST(ScalarAsinh, AssumptionsAndLimits) {
   using pt = limit_target::point;
   auto x = make_expression<scalar>("x");
   auto p = make_expression<scalar>("p");
-  assume(p, positive{});
+  p.assumption(positive{});
   EXPECT_TRUE(is_positive(asinh(p)));
   EXPECT_TRUE(is_negative(asinh(-p)));
   EXPECT_FALSE(is_positive(asinh(x)));

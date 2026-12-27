@@ -91,14 +91,7 @@ foreach(target numsim_cas_test numsim_cas_fuzz_test numsim_cas_library_constant_
         numsim_cas_sweep_test numsim_cas_depth_limit_test)
     numsim_target_warnings(${target} WERROR)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-        # Deprecation warnings stay visible but don't fail the build.
-        # Step 7 of the SymPy assumption-system redesign marked the
-        # legacy assume(holder, tag) and assume_*(holder) helpers as
-        # [[deprecated]] in favor of expression_holder::assumption().
-        # ~200 existing test call sites use them and would all become
-        # errors under -Werror; downgrade just this one warning so the
-        # soft-deprecation signal stays present without breaking CI.
-        target_compile_options(${target} PRIVATE -Wuninitialized -Werror=uninitialized -pedantic -Wno-error=comment -Wno-error=overloaded-virtual -Wno-error=pessimizing-move -Wno-error=deprecated-declarations)
+        target_compile_options(${target} PRIVATE -Wuninitialized -Werror=uninitialized -pedantic -Wno-error=comment -Wno-error=overloaded-virtual -Wno-error=pessimizing-move)
     elseif(CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
         target_compile_options(${target} PRIVATE /WX /bigobj /Zc:preprocessor)
     endif()
@@ -114,28 +107,6 @@ if(NUMSIM_CAS_BUILD_PARSER)
     target_link_libraries(numsim_cas_sweep_test PRIVATE NumSim_CAS::Parser)
     target_compile_definitions(numsim_cas_depth_limit_test PRIVATE NUMSIM_CAS_PARSER_ENABLED)
     target_link_libraries(numsim_cas_depth_limit_test PRIVATE NumSim_CAS::Parser)
-endif()
-
-# The deprecated scalar assume() must keep warning. The probe builds a call
-# to it with deprecation warnings as errors and must fail; the control builds
-# the same file through assumption() and must pass.
-if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-  foreach(probe deprecated_assume_probe deprecated_assume_control)
-    add_library(numsim_cas_${probe} OBJECT EXCLUDE_FROM_ALL
-                DeprecatedAssumeProbe.cpp)
-    target_link_libraries(numsim_cas_${probe} PRIVATE NumSim_CAS)
-    target_compile_options(numsim_cas_${probe}
-                           PRIVATE -Werror=deprecated-declarations)
-    add_test(NAME DeprecatedScalarAssume.${probe}
-             COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR}
-                     --target numsim_cas_${probe} --config $<CONFIG>)
-    set_tests_properties(DeprecatedScalarAssume.${probe} PROPERTIES
-                         RESOURCE_LOCK numsim_cas_build_tree)
-  endforeach()
-  target_compile_definitions(numsim_cas_deprecated_assume_control
-                             PRIVATE NUMSIM_CAS_PROBE_CONTROL)
-  set_tests_properties(DeprecatedScalarAssume.deprecated_assume_probe
-                       PROPERTIES WILL_FAIL TRUE)
 endif()
 
 # Public API manifest (#615): the dump tool lists the API from the

@@ -287,18 +287,18 @@ private:
     };
     auto add_var_minor4 = [&](std::string name) {
       auto expr = make_expression<tensor>(name, FDIM, 4);
-      assume_minor(expr);
+      expr.assumption(Minor{});
       m_vars.push_back({std::move(name), 4, expr, make_minor4_projection()});
     };
     auto add_var_minor_major4 = [&](std::string name) {
       auto expr = make_expression<tensor>(name, FDIM, 4);
-      assume_minor_major(expr);
+      expr.assumption(MinorMajor{});
       m_vars.push_back(
           {std::move(name), 4, expr, make_minor_major4_projection()});
     };
     auto add_var_major4 = [&](std::string name) {
       auto expr = make_expression<tensor>(name, FDIM, 4);
-      assume_major(expr);
+      expr.assumption(Major{});
       m_vars.push_back({std::move(name), 4, expr, make_major4_projection()});
     };
 

@@ -121,8 +121,8 @@ TEST(CoreBugFix, AllocatingPathsAreNotNoexcept) {
   auto [A, B] =
       make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
                            std::tuple{"B", std::size_t{3}, std::size_t{2}});
-  assume_symmetric(A);
-  assume_symmetric(B);
+  A.assumption(Symmetric{});
+  B.assumption(Symmetric{});
   auto sum = A + B;
   ASSERT_TRUE(is_same<tensor_add>(sum));
   ASSERT_TRUE(sum.get().space().has_value());

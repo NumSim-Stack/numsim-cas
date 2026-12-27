@@ -390,13 +390,7 @@ The variadic `assumption()` method:
 - Constrained by the `assumption_fact_for<scalar_expression, T>` concept
   so invalid tags produce a clean diagnostic.
 
-The legacy `assume(holder, fact)` free-function form remains:
-
-```cpp
-assume(x, positive{});   // equivalent to x.assumption(positive{})
-```
-
-Both routes take the same write path, `detail::assert_scalar_fact`: it
+`assumption()` has one write path, `detail::assert_scalar_fact`: it
 checks that the target is a symbol, rejects contradictions, and commits the
 fact together with its implication chain (`positive` → `nonnegative` +
 `nonzero` + `real_tag`). The epoch advances once per assertion that adds a
@@ -459,7 +453,7 @@ inference can add newly provable facts.
 - `scalar_constant(std::complex<double>{1, 1})` → empty set (complex values
   are not orderable and not real in general)
 
-User code cannot call `assume()` on a constant — the `require_symbol` guard
+User code cannot call `assumption()` on a constant — the `require_symbol` guard
 throws. Constants are classified by their value, not by user assertion.
 
 ## File Reference

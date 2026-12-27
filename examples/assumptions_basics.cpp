@@ -9,9 +9,6 @@
 //   3. Implication chains:    positive → nonzero → real_tag
 //   4. Throw-on-non-Symbol:   compounds and constants reject assertions
 //   5. Closed-form constants: scalar_constant(5) self-classifies
-//
-// The legacy assume(holder, tag) / assume_*(holder) helpers still work
-// but are now [[deprecated]] — use expression_holder::assumption().
 
 #include <numsim_cas/numsim_cas.h>
 
