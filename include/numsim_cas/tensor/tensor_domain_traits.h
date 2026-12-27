@@ -58,6 +58,9 @@ template <> struct domain_traits<tensor_expression> {
            a.contains(improper_rotation{});
   }
 
+  // Whether e is its own negation: s*T for a NaN s or one without a sign.
+  static bool has_no_sign(expr_holder_t const &e);
+
   // Whether an expression has a value at every point of its symbols.
   static bool defined(expr_holder_t const &e);
   // Whether a fold that drops an operand needs it defined (may_drop); off, a

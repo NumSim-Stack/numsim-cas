@@ -14,9 +14,9 @@
 
 namespace numsim::cas::detail {
 
-// Numbers fold as reals: an inf or NaN constant is kept as built, and a fold
-// to inf or NaN is not done; the operation stays as written, as 1/0 does
-// (docs/definedness.md). Exact numbers are unbounded, so their folds are exact.
+// A fold with a double among its numbers is the IEEE-754 double result, so
+// inf and NaN are numbers like any other (docs/definedness.md). Exact numbers
+// are unbounded, so their folds are exact.
 [[nodiscard]] inline bool is_finite(scalar_number const &v) {
   return std::visit(
       [](auto const &x) {
@@ -47,15 +47,6 @@ namespace numsim::cas::detail {
       v.raw());
 }
 
-// The result of a fold of numbers, or nothing when the fold is not done.
-template <typename... Operands>
-[[nodiscard]] std::optional<scalar_number> folded(scalar_number const &result,
-                                                  Operands const &...operands) {
-  if (!is_finite(result) || !(is_finite(operands) && ...))
-    return std::nullopt;
-  return result;
-}
-
 // Whether v is the identity n (0 of +, 1 of *) that drops next to other: a
 // 0 or 1 of any kind does, so a double one never changes the kind of the
 // other operand; of two, the exact one drops and a double one stays.
@@ -65,28 +56,36 @@ template <typename... Operands>
 }
 
 // v joined into the running sum or product acc: v drops if it is the
-// identity, a zero absorbs a product and keeps its kind (a double if either
-// zero is), else the fold; nothing when it is not done. acc never drops, so a
-// running 0 or 1 does not adopt an inf or NaN.
+// identity, a zero absorbs a product of finite numbers and keeps its kind (a
+// double if either zero is), else the fold: zero times inf or NaN is NaN.
 [[nodiscard]] inline std::optional<scalar_number>
 joined_sum(scalar_number const &acc, scalar_number const &v) {
   if (drops_next_to(v, 0, acc))
     return acc;
-  return folded(acc + v, acc, v);
+  return acc + v;
 }
 
 [[nodiscard]] inline std::optional<scalar_number>
 joined_product(scalar_number const &acc, scalar_number const &v) {
   if (acc == scalar_number{0} || v == scalar_number{0}) {
     if (!is_finite(acc) || !is_finite(v))
-      return std::nullopt;
+      return acc * v;
     if (acc != scalar_number{0})
       return v;
     return v == scalar_number{0} && is_exact(acc) ? v : acc;
   }
   if (drops_next_to(v, 1, acc))
     return acc;
-  return folded(acc * v, acc, v);
+  return acc * v;
+}
+
+// pow(base, exponent) of numbers where it folds. The zero power of inf or NaN
+// is left to the rule for pow(e,0), as that of any base.
+[[nodiscard]] inline std::optional<scalar_number>
+number_power(scalar_number const &base, scalar_number const &exponent) {
+  if (exponent == scalar_number{0} && !is_finite(base))
+    return std::nullopt;
+  return pow(base, exponent);
 }
 
 // a + b and a * b of two operands: either may drop as the identity.
@@ -105,29 +104,7 @@ number_product(scalar_number const &a, scalar_number const &b) {
 // Whether a and b are the same inf, or both NaN: a + b is then a.
 [[nodiscard]] inline bool same_nonfinite(scalar_number const &a,
                                          scalar_number const &b) {
-  auto const nan = [](scalar_number const &v) {
-    return std::visit(
-        [](auto const &x) {
-          using T = std::decay_t<decltype(x)>;
-          if constexpr (std::is_same_v<T, double>)
-            return std::isnan(x);
-          else if constexpr (std::is_same_v<T, std::complex<double>>)
-            return std::isnan(x.real()) || std::isnan(x.imag());
-          else
-            return false;
-        },
-        v.raw());
-  };
-  return !is_finite(a) && !is_finite(b) && (nan(a) ? nan(b) : a == b);
-}
-
-// Whether b and not a is kept of two that are the same_nonfinite: of nan and
-// -nan the one without a sign, so the kept form does not depend on order.
-[[nodiscard]] inline bool kept_instead(scalar_number const &a,
-                                       scalar_number const &b) {
-  auto const *x = std::get_if<double>(&a.raw());
-  auto const *y = std::get_if<double>(&b.raw());
-  return x && y && std::signbit(*x) && !std::signbit(*y);
+  return !is_finite(a) && !is_finite(b) && (is_nan(a) ? is_nan(b) : a == b);
 }
 
 // a op b kept as written: the n-ary node of op with the number a and the
@@ -143,8 +120,7 @@ kept_operation(typename Traits::expr_holder_t a,
     std::swap(a, b);
   if constexpr (std::is_same_v<Nary, typename Traits::add_type>)
     if (x && y && same_nonfinite(*x, *y))
-      return kept_instead(*Traits::try_numeric(a), *Traits::try_numeric(b)) ? b
-                                                                            : a;
+      return a;
   auto e = make_expression<Nary>();
   auto &n = e.template get<Nary>();
   n.set_coeff(std::move(a));
@@ -224,11 +200,8 @@ fold_numbers_add(typename Traits::expr_holder_t const &lhs,
     return rhs;
   if (acts_as(b, 0))
     return lhs;
-  if (a && b) {
-    if (auto const v = folded(*a + *b, *a, *b))
-      return Traits::make_constant(*v);
-    return kept_operation<Traits, typename Traits::add_type>(lhs, rhs);
-  }
+  if (a && b)
+    return Traits::make_constant(*a + *b);
   return std::nullopt;
 }
 
@@ -242,12 +215,8 @@ fold_numbers_sub(typename Traits::expr_holder_t const &lhs,
     return lhs;
   if (acts_as(a, 0))
     return -rhs;
-  if (a && b) {
-    if (auto const v = folded(*a - *b, *a, *b))
-      return Traits::make_constant(*v);
-    return kept_operation<Traits, typename Traits::add_type>(
-        lhs, Traits::make_constant(-*b));
-  }
+  if (a && b)
+    return Traits::make_constant(*a - *b);
   return std::nullopt;
 }
 
@@ -272,11 +241,8 @@ fold_numbers_mul(typename Traits::expr_holder_t const &lhs,
     return rhs;
   if (acts_as(b, 1))
     return lhs;
-  if (a && b) {
-    if (auto const v = folded(*a * *b, *a, *b))
-      return Traits::make_constant(*v);
-    return kept_operation<Traits, mul_type>(lhs, rhs);
-  }
+  if (a && b)
+    return Traits::make_constant(*a * *b);
   return std::nullopt;
 }
 

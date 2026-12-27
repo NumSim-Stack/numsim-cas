@@ -584,8 +584,13 @@ std::ostream &operator<<(std::ostream &os, scalar_number const &a) {
 
 // ─── Comparison ──────────────────────────────────────────────────
 
-// Exact values across kinds: no value is rounded onto another.
+// Exact values across kinds: no value is rounded onto another. There is one
+// NaN constant, and it is equal to itself.
 bool operator==(scalar_number const &a, scalar_number const &b) {
+  auto const *x = std::get_if<double>(&a.v_);
+  auto const *y = std::get_if<double>(&b.v_);
+  if (x && y && *x != *x && *y != *y)
+    return true;
   return compare(a.v_, b.v_) == 0;
 }
 

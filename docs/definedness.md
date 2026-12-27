@@ -60,25 +60,30 @@ Exponents known to be nonnegative merge (`x^q * x^2` is `pow(x,2+q)` for
 
 ## Numbers that are not finite
 
-Numbers fold as real numbers. Exact numbers (integers and rationals) are
-unbounded, so a fold of exact numbers is exact: `2^62*4` is
-`18446744073709551616`, `pow(10,400)` is the integer it stands for, and
-`0*pow(10,400)` and `pow(10,400)-pow(10,400)` are 0. Only an exact power whose
-numerator or denominator would need more than 65536 bits stays a power node,
-such as `pow(3,100000)`. A fold whose result is not finite is not done, and
-the operation stays as written, as `1/0` does: `1e300*1e300` is kept, and so is
-`1e-300*10^400`, whose exact factor is inf as a double. A constant
-that is `inf` or `nan`, a kept fold with a double in it whose real value is not
-finite in a double (so `1e-300*10^400`, which is 1e100, is finite), and an
-exact power that is not real, such as `pow(-1,-1/2)`, are kept as built: no
-fold computes with them, an `inf` or `nan` constant has no fact and is not defined, and `0*e`,
-`e-e`, `e+(-e)`, `e/e` and the merge of like terms do not drop or cancel an
-operand that holds one, in any operand of any domain. Numbers that do not fold
-are kept in term order, so `2*1e308` and `1e308*2` give one form, and the same
-`inf`, or a second `nan`, adds once to a sum. With three or more numbers the
-form can still depend on the grouping (#741).
-`core/simplifier/simplifier_numbers.h` states the folds (`is_finite`,
-`folded`) and `core/holds_nonfinite.h` the check.
+A fold of two numbers with a double among them is the IEEE-754 double result;
+`inf` and NaN are numbers, and there is one NaN. So `1e300*1e300` is `inf`,
+`1e-300*1e-300` is `0.0`, `inf-inf` and `0*inf` are `nan`, and `-nan` is `nan`,
+which is equal to itself. An exact number next to a double is rounded to the
+nearest double first: `1e-300*10^400` is `inf`. Outside the range of a double
+the folds promise no accurate value, only one form for one construction, and
+the form of three or more such numbers can depend on their grouping as it
+does in C (`1e300*1e300*1e-300*1e-300` is `0.0`, `1.0`, `inf` or `nan`).
+Division by zero is not such a fold: `1.0/0.0` stays `pow(0.0,-1)`. A zero
+power is 1 for every base, so `pow(inf,0)` and `pow(nan,0)` are the exact 1.
+
+Exact numbers (integers and rationals) are unbounded, so a fold of exact
+numbers is exact: `2^62*4` is `18446744073709551616`, `pow(10,400)` is the
+integer it stands for, and `0*pow(10,400)` and `pow(10,400)-pow(10,400)` are
+0. Only an exact power whose numerator or denominator would need more than
+65536 bits stays a power node, such as `pow(3,100000)`.
+
+A constant that is `inf` or `nan` and an exact power that is not real, such as
+`pow(-1,-1/2)`, have no fact and are not defined, so a fold to `inf` or `nan`
+can make an expression less defined than its real value and never more.
+`0*e`, `e-e`, `e+(-e)`, `e/e` and the merge of like terms do not drop or
+cancel a symbolic operand that holds one, in any operand of any domain.
+`core/simplifier/simplifier_numbers.h` states the folds and
+`core/holds_nonfinite.h` the check.
 
 A non-integer exact power is one power node with an exponent between 0 and 1,
 and its whole powers are a number in the coefficient. The powers of its base
