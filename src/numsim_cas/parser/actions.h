@@ -88,8 +88,8 @@ struct parser_state {
   symbol_table &syms;
   std::string_view source;
 
-  // The parse stops with a syntax_error before its stack reaches below this
-  // address; 0 means no check (see parser.cpp).
+  // The parse stops with a depth_limit_error before its stack reaches below
+  // this address; 0 means no check (see parser.cpp).
   std::uintptr_t stack_floor = 0;
 
   explicit parser_state(symbol_table &s, std::string_view src) noexcept

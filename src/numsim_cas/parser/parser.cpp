@@ -128,6 +128,15 @@ constexpr bool opens_level =
     std::is_same_v<Rule, grammar::minus_op> ||
     std::is_same_v<Rule, grammar::caret_op>;
 
+// Stops a parse before it runs out of stack. The input is valid, so this is a
+// depth_limit_error, not a syntax_error; the offset is the token's.
+[[noreturn]] void throw_stack_limit_error(std::size_t byte) {
+  throw depth_limit_error(
+      "expression nesting too deep for the thread's stack at byte " +
+      std::to_string(byte) +
+      " of the input; parse it on a thread with a larger stack");
+}
+
 // Reports a node past the depth limit, built by an action, as a syntax error
 // at the start of the rule whose action built it, and stops a parse before it
 // runs out of stack.
@@ -136,9 +145,7 @@ template <typename Rule> struct depth_reporting : pegtl::normal<Rule> {
   static void success(ParseInput const &in, actions::parser_state &state) {
     if constexpr (opens_level<Rule>) {
       if (stack::position() < state.stack_floor)
-        throw syntax_error("expression nesting too deep for the thread's "
-                           "stack; parse it on a thread with a larger stack",
-                           in.byte() - 1, state.source);
+        throw_stack_limit_error(in.byte() - 1);
     }
   }
 
