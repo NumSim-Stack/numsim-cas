@@ -303,26 +303,38 @@ private:
   }
 
   // A sum over its smallest coefficient magnitude g > 0, so S and k*S with
-  // k > 0 give one sum: -2+2*y and -1+y both give -1+y.
+  // k > 0 give one sum: -2+2*y and -1+y both give -1+y. The numbers are read
+  // by value, as exact numbers, so 1.0*y+z and 2*y+2.0*z give y+z too.
   static expr_holder_t primitive_sum(expr_holder_t const &e) {
     using add_type = typename Traits::add_type;
     auto const *sum = as<add_type>(e);
     if (!sum || sum->symbol_map().empty())
       return e;
+    bool had_double = false;
+    auto const exact = [&had_double](scalar_number const &c) {
+      had_double = had_double || !is_exact(c);
+      return exact_value(c);
+    };
     std::optional<scalar_number> number;
     if (sum->coeff().is_valid()) {
-      number = Traits::try_numeric(sum->coeff());
+      auto const n = Traits::try_numeric(sum->coeff());
+      number = n ? exact(*n) : std::nullopt;
       if (!number)
         return e;
     }
     std::vector<std::pair<scalar_number, expr_holder_t>> terms;
-    for (auto const &t : sum->symbol_map() | std::views::values)
-      terms.push_back(coefficient_of(t));
+    for (auto const &t : sum->symbol_map() | std::views::values) {
+      auto [c, rest] = coefficient_of(t);
+      auto const v = exact(c);
+      if (!v)
+        return e;
+      terms.emplace_back(*v, std::move(rest));
+    }
     auto g = terms.front().first.abs();
     for (auto const &term : terms)
       if (numeric_less(term.first.abs(), g))
         g = term.first.abs();
-    if (g == scalar_number{1} || g == scalar_number{0})
+    if (g == scalar_number{0} || (is_one(g) && !had_double))
       return e;
     expr_holder_t out;
     if (number)
