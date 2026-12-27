@@ -202,6 +202,10 @@ Entry points the lists above do not reach; the `PublicApi` tests use each of the
 | `function` | `solve` | `tensor` |
 | `type` | `solve_result` | `any` |
 | `function` | `deep_copy` | `scalar` |
+| `function` | `version` | `any` |
+| `function` | `version_major` | `any` |
+| `function` | `version_minor` | `any` |
+| `function` | `version_patch` | `any` |
 | `function` | `max_expression_depth` | `any` |
 | `function` | `set_max_expression_depth` | `any` |
 | `function` | `to_string` | `scalar` |
