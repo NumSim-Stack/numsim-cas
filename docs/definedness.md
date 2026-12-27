@@ -63,7 +63,10 @@ Exponents known to be nonnegative merge (`x^q * x^2` is `pow(x,2+q)` for
 A fold of two numbers with a double among them is the IEEE-754 double result;
 `inf` and NaN are numbers, and there is one NaN. So `1e300*1e300` is `inf`,
 `1e-300*1e-300` is `0.0`, `inf-inf` and `0*inf` are `nan`, and `-nan` is `nan`,
-which is equal to itself. An exact number next to a double is rounded to the
+which is equal to itself. A NaN takes a sum or a product it is in with it:
+`nan*x`, `nan+x` and `0.0*inf*x` are `nan` in every grouping, a tensor keeps
+only its shape (`nan*A` is `nan*zero_tensor(3,2)`), and the derivative of
+`nan` is `nan`. An exact number next to a double is rounded to the
 nearest double first: `1e-300*10^400` is `inf`. Outside the range of a double
 the folds promise no accurate value, only one form for one construction, and
 the form of three or more such numbers can depend on their grouping as it

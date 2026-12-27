@@ -9,16 +9,38 @@
 #include <numsim_cas/tensor/tensor_negative.h>
 #include <numsim_cas/tensor/tensor_zero.h>
 
+#include <limits>
+
 namespace numsim::cas {
 
 bool domain_traits<tensor_expression>::has_no_sign(expr_holder_t const &e) {
   auto const *scaled = detail::as<tensor_scalar_mul>(e);
   if (!scaled)
     return false;
+  // s times the zero tensor is a kept zero
+  if (is_same<tensor_zero>(scaled->expr_rhs()))
+    return true;
   using scalar_traits = domain_traits<scalar_expression>;
   auto const v = scalar_traits::try_numeric(scaled->expr_lhs());
   return v ? detail::is_nan(*v) || *v == scalar_number{0}
            : detail::has_no_sign<scalar_traits>(scaled->expr_lhs());
+}
+
+expression_holder<tensor_expression>
+domain_traits<tensor_expression>::nan_form(expr_holder_t const &like) {
+  return make_expression<tensor_scalar_mul>(
+      domain_traits<scalar_expression>::make_constant(
+          scalar_number{std::numeric_limits<double>::quiet_NaN()}),
+      make_expression<tensor_zero>(like.get().dim(), like.get().rank()));
+}
+
+bool domain_traits<tensor_expression>::is_nan_form(expr_holder_t const &e) {
+  auto const *scaled = detail::as<tensor_scalar_mul>(e);
+  if (!scaled || !is_same<tensor_zero>(scaled->expr_rhs()))
+    return false;
+  auto const v =
+      domain_traits<scalar_expression>::try_numeric(scaled->expr_lhs());
+  return v && detail::is_nan(*v);
 }
 
 expression_holder<tensor_expression>

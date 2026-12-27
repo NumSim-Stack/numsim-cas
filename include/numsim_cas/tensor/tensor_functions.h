@@ -476,6 +476,9 @@ template <tensor_expr_holder Expr>
   // (skew odd-dim ⇒ det = 0; orthogonal ⇒ det = ±1). Honoring the
   // skew claim and throwing is safer than silently folding to trans(R)
   // via the orthogonal claim and hiding the contradiction.
+  // the NaN of a shape is its own inverse, as pow(nan*A,-1) is
+  if (domain_traits<tensor_expression>::is_nan_form(expr))
+    return std::forward<Expr>(expr);
   if (is_provably_singular(expr)) {
     throw invalid_expression_error(
         "inv: operand contains a skew-symmetric factor in odd dimensions "

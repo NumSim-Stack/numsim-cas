@@ -134,10 +134,17 @@ public:
     m_result = apply_scalar(v.expr_lhs()) * apply(v.expr_rhs());
   }
 
-  // Binary tensor x t2s -> tensor (cross-domain!)
+  // Binary tensor x t2s -> tensor (cross-domain!). A factor that became a
+  // number or the NaN of a shape goes through the product, so it folds.
   void operator()(tensor_to_scalar_with_tensor_mul const &v) override {
-    m_result = make_expression<tensor_to_scalar_with_tensor_mul>(
-        apply(v.expr_lhs()), apply_t2s(v.expr_rhs()));
+    auto lhs = apply(v.expr_lhs());
+    auto rhs = apply_t2s(v.expr_rhs());
+    if (domain_traits<tensor_to_scalar_expression>::try_numeric(rhs) ||
+        domain_traits<tensor_expression>::is_nan_form(lhs))
+      m_result = std::move(lhs) * std::move(rhs);
+    else
+      m_result = make_expression<tensor_to_scalar_with_tensor_mul>(
+          std::move(lhs), std::move(rhs));
   }
 
   // N-ary tensor ops

@@ -83,11 +83,12 @@ public:
   }
 
   /**
-   * @brief Derivative of a constant.
+   * @brief Derivative of a constant: zero, but NaN for NaN, which took the
+   * operands of its product or sum with it (d(nan*x) is nan).
    * @param visitable Constant node.
    */
-  void operator()([[maybe_unused]] scalar_constant const &visitable) override {
-    m_result = get_scalar_zero();
+  void operator()(scalar_constant const &visitable) override {
+    m_result = detail::is_nan(visitable.value()) ? m_expr : get_scalar_zero();
   }
 
   /**

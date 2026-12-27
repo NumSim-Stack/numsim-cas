@@ -350,15 +350,47 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<tensor_expression>>
 inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
                                                        R &&rhs) {
-  if (is_same<tensor_zero>(rhs) ||
-      (is_same<scalar_zero>(lhs) ||
-       (is_same<scalar_constant>(lhs) &&
-        lhs.template get<scalar_constant>().value() == 0))) {
-    if (!detail::may_drop<domain_traits<scalar_expression>>(lhs) ||
-        !detail::may_drop<domain_traits<tensor_expression>>(rhs))
+  using tensor_traits = domain_traits<tensor_expression>;
+  auto const number = domain_traits<scalar_expression>::try_numeric(lhs);
+  // a NaN takes the tensor with it and keeps its shape, as nan*x is nan; so
+  // does zero times inf, which is NaN
+  if (number &&
+      (detail::is_nan(*number) || (is_same<tensor_zero>(rhs) &&
+                                   detail::is_nan(*number * scalar_number{0}))))
+    return tensor_traits::is_nan_form(rhs) ? std::forward<R>(rhs)
+                                           : tensor_traits::nan_form(rhs);
+  bool const zero_number = number && *number == scalar_number{0};
+  // s times the zero tensor for an s that is kept: as 0*s, its numbers fold
+  // into the zero (0*inf is NaN) and it has no sign
+  if (is_same<tensor_zero>(rhs) && !number &&
+      !detail::may_drop<domain_traits<scalar_expression>>(lhs)) {
+    auto const zero =
+        domain_traits<scalar_expression>::make_constant(scalar_number{0}) * lhs;
+    if (auto const v = domain_traits<scalar_expression>::try_numeric(zero))
+      return detail::is_nan(*v) ? tensor_traits::nan_form(rhs)
+                                : std::forward<R>(rhs);
+    auto const *kept = detail::as<scalar_mul>(zero);
+    if (!kept || kept->size() == 0)
       return make_expression<tensor_scalar_mul>(std::forward<L>(lhs),
                                                 std::forward<R>(rhs));
-    return make_expression<tensor_zero>(rhs.get().dim(), rhs.get().rank());
+    expression_holder<scalar_expression> factors =
+        kept->size() == 1 ? kept->symbol_map().begin()->second
+                          : make_expression<scalar_mul>(*kept);
+    if (is_same<scalar_mul>(factors) && kept->size() > 1)
+      factors.template get<scalar_mul>().set_coeff({});
+    return make_expression<tensor_scalar_mul>(std::move(factors),
+                                              std::forward<R>(rhs));
+  }
+  if (is_same<tensor_zero>(rhs) || zero_number) {
+    if (detail::may_drop<domain_traits<scalar_expression>>(lhs) &&
+        detail::may_drop<tensor_traits>(rhs))
+      return make_expression<tensor_zero>(rhs.get().dim(), rhs.get().rank());
+    // a zero meets the coefficient of a scaled tensor first: 0.0*(inf*A)
+    // is (0.0*inf)*A
+    if (!zero_number ||
+        (!is_same<tensor_scalar_mul>(rhs) && !is_same<tensor_negative>(rhs)))
+      return make_expression<tensor_scalar_mul>(std::forward<L>(lhs),
+                                                std::forward<R>(rhs));
   }
   if (is_same<scalar_one>(lhs) ||
       (is_same<scalar_constant>(lhs) &&
@@ -406,6 +438,11 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<tensor_to_scalar_expression>>
 inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
                                                        R &&rhs) {
+  // a wrapped number is a scalar factor, so zero times inf is NaN here too
+  if (is_same<tensor_to_scalar_scalar_wrapper>(rhs) &&
+      domain_traits<tensor_to_scalar_expression>::try_numeric(rhs))
+    return std::forward<L>(lhs) *
+           rhs.template get<tensor_to_scalar_scalar_wrapper>().expr();
   if (is_same<tensor_zero>(lhs) || is_same<tensor_to_scalar_zero>(rhs)) {
     return make_expression<tensor_zero>(lhs.get().dim(), lhs.get().rank());
   }

@@ -102,7 +102,7 @@ TEST(TensorSumForm, NegatedTermsWithNaNCoefficientsHaveOneForm) {
     for (auto const &s : sums)
       EXPECT_EQ(text(s), text(sums.front()));
   }
-  EXPECT_EQ(text(-(nan * A) - y * A), "-(nan+y)*A");
+  EXPECT_EQ(text(-(nan * A) - y * A), "nan*zero_tensor(3,2)");
   EXPECT_EQ(text(-(-(nan * A) - y * A)), text(nan * A + y * A));
   EXPECT_EQ(text(-(nan * A) - y * A), text(-(nan * A + y * A)));
 }

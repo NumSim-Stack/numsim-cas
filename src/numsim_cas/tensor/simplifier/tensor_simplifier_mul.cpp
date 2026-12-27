@@ -237,6 +237,14 @@ struct product_operand {
   tensor_holder_t bare;
 };
 
+// Whether the scalar factor of a product or power is NaN, which takes the
+// tensor with it.
+bool is_nan_factor(expression_holder<scalar_expression> const &s) {
+  auto const v = s.is_valid() ? domain_traits<scalar_expression>::try_numeric(s)
+                              : std::nullopt;
+  return v && detail::is_nan(*v);
+}
+
 // Whether a factor folded of the operands may move out of a product or power:
 // a zero would leave the tensor factors in a zero product that drops them, as
 // 1e-200^2 = 0.0 does in pow(1e-200*A,2). An invalid factor is 1.
@@ -287,6 +295,8 @@ std::optional<tensor_holder_t> factor_out_scalars(tensor_holder_t const &lhs,
   if (!movable_factor(g) || !movable_factor(s))
     return std::nullopt;
   auto product = l.bare * r.bare;
+  if (is_nan_factor(s))
+    return domain_traits<tensor_expression>::nan_form(product);
   // A zero product would drop factors that may be undefined somewhere.
   if (is_same<tensor_zero>(product))
     return std::nullopt;
@@ -323,6 +333,8 @@ factor_out_of_power(tensor_holder_t const &base,
   if (!movable_factor(g) || !movable_factor(s))
     return std::nullopt;
   auto power = pow(b.bare, exponent);
+  if (is_nan_factor(s))
+    return domain_traits<tensor_expression>::nan_form(power);
   // As in a product, a zero power would drop factors undefined somewhere.
   if (is_same<tensor_zero>(power))
     return std::nullopt;
