@@ -118,6 +118,132 @@ bool tensor_form::keeps_cancelled(holder_t const &core) {
   return !detail::may_drop<domain_traits<tensor_expression>>(core);
 }
 
+namespace {
+// The exact number in the coefficient of a term; nothing for a term that
+// leaves the sum without content: a number times a sum, or a coefficient
+// that is not exact, is 0 or keeps a number as a factor.
+std::optional<scalar_number> plain_coefficient(tensor_holder_t const &term) {
+  using scalar_form = normal_form_traits<scalar_traits>;
+  if (auto const *negative = detail::as<tensor_negative>(term)) {
+    auto c = plain_coefficient(negative->expr());
+    if (c)
+      c = -*c;
+    return c;
+  }
+  if (is_same<tensor_add>(term))
+    return std::nullopt;
+  auto const *mul = detail::as<tensor_scalar_mul>(term);
+  if (!mul)
+    return scalar_number{1};
+  auto const &c = mul->expr_lhs();
+  auto const &body = mul->expr_rhs();
+  if (is_same<tensor_negative>(body) || is_same<tensor_scalar_mul>(body))
+    return std::nullopt;
+  if (scalar_traits::try_numeric(c))
+    return is_same<tensor_add>(body) ? std::nullopt
+                                     : scalar_form::plain_number(c);
+  auto const *product = detail::as<scalar_mul>(c);
+  if (!product)
+    return is_same<scalar_negative>(c) ? std::nullopt
+                                       : std::optional{scalar_number{1}};
+  if (std::ranges::any_of(product->symbol_map() | std::views::values,
+                          [](auto const &f) {
+                            return scalar_traits::try_numeric(f).has_value();
+                          }))
+    return std::nullopt;
+  if (!product->coeff().is_valid())
+    return scalar_number{1};
+  return scalar_form::plain_number(product->coeff());
+}
+
+// The term with its coefficient times the exact number k other than 0, as
+// the operators build it.
+tensor_holder_t scaled_term(tensor_holder_t const &term,
+                            scalar_number const &k) {
+  if (auto const *negative = detail::as<tensor_negative>(term))
+    return scaled_term(negative->expr(), -k);
+  return scalar_traits::make_constant(k) * term;
+}
+
+// Whether the number in the coefficient of a term is a 64-bit integer, or 1.
+bool integer_coefficient(tensor_holder_t const &term) {
+  if (auto const *negative = detail::as<tensor_negative>(term))
+    return integer_coefficient(negative->expr());
+  auto const *mul = detail::as<tensor_scalar_mul>(term);
+  if (!mul)
+    return true;
+  auto const *product = detail::as<scalar_mul>(mul->expr_lhs());
+  if (product && !product->coeff().is_valid())
+    return true;
+  auto const c =
+      scalar_traits::try_numeric(product ? product->coeff() : mul->expr_lhs());
+  return !c || std::holds_alternative<std::int64_t>(c->raw());
+}
+} // namespace
+
+std::optional<scalar_number>
+tensor_form::content_number(tensor_add const &sum) {
+  if (sum.coeff().is_valid())
+    return std::nullopt;
+  scalar_number g{0};
+  bool whole{false};
+  for (auto const &term : sum.symbol_map() | std::views::values) {
+    // At a content of 1 only a fraction can lower it: the terms are then
+    // only scanned for one, and the sum is read again as a whole.
+    if (!whole && g == scalar_number{1}) {
+      if (integer_coefficient(term))
+        continue;
+      whole = true;
+      g = scalar_number{0};
+      for (auto const &t : sum.symbol_map() | std::views::values) {
+        auto const c = plain_coefficient(t);
+        if (!c)
+          return std::nullopt;
+        detail::join_content(g, *c);
+      }
+      break;
+    }
+    auto const c = plain_coefficient(term);
+    if (!c)
+      return std::nullopt;
+    detail::join_content(g, *c);
+  }
+  // S and g*S' become one form and cancel against each other: only where
+  // no term can lack a value, so that no such term is dropped.
+  if (g == scalar_number{1} ||
+      !std::ranges::all_of(sum.symbol_map() | std::views::values,
+                           tensor_traits::defined))
+    return std::nullopt;
+  return g;
+}
+
+std::optional<std::pair<scalar_number, tensor_holder_t>>
+tensor_form::content(tensor_add const &sum) {
+  auto const g = content_number(sum);
+  if (!g)
+    return std::nullopt;
+  return std::pair{*g, with_content(scalar_number{1} / *g, sum)};
+}
+
+bool tensor_form::plain(tensor_add const &sum) {
+  return !sum.coeff().is_valid() &&
+         std::ranges::all_of(sum.symbol_map() | std::views::values,
+                             [](holder_t const &t) {
+                               return plain_coefficient(t).has_value();
+                             });
+}
+
+// The cores stay distinct, so the sum is filled without a search.
+tensor_holder_t tensor_form::with_content(scalar_number const &g,
+                                          tensor_add const &sum) {
+  auto scaled{detail::make_empty_like(sum)};
+  auto &tree{scaled.template get<tensor_add>()};
+  for (auto const &term : sum.symbol_map() | std::views::values)
+    tree.push_back(scaled_term(term, g));
+  tree.invalidate_hash();
+  return scaled;
+}
+
 tensor_holder_t tensor_form::twice(holder_t const &term) {
   return scalar_traits::make_constant(scalar_number{2}) * term;
 }
@@ -187,6 +313,34 @@ sub_terms(expression_holder<tensor_expression> &&lhs,
   if (is_same<tensor_zero>(l))
     return -r;
   return detail::sub_terms<tensor_traits>(std::move(l), r);
+}
+
+std::optional<std::pair<scalar_number, sum_holder>>
+sum_factor(sum_holder const &e) {
+  return detail::sum_operand<tensor_traits>(e);
+}
+
+sum_holder scaled_sum(scalar_number const &c, sum_holder const &sum) {
+  bool const negative = numeric_less(c, scalar_number{0});
+  auto stored = scalar_traits::make_constant(negative ? -c : c) * sum;
+  return negative ? -std::move(stored) : stored;
+}
+
+sum_holder with_factor(scalar_number const &c, sum_holder t) {
+  if (c == scalar_number{-1})
+    return -std::move(t);
+  bool const negative = numeric_less(c, scalar_number{0});
+  auto const *minus = detail::as<tensor_negative>(t);
+  auto const &inner = minus ? minus->expr() : t;
+  auto const *mul = detail::as<tensor_scalar_mul>(inner);
+  bool const number = mul && scalar_traits::try_numeric(mul->expr_lhs());
+  auto const *sum = detail::as<tensor_add>(number ? mul->expr_rhs() : inner);
+  if (!sum || !tensor_form::plain(*sum))
+    return scalar_traits::make_constant(c) * std::move(t);
+  auto flat = tensor_form::with_content(negative ? -c : c, *sum);
+  if (number)
+    flat = mul->expr_lhs() * std::move(flat);
+  return negative != (minus != nullptr) ? -std::move(flat) : flat;
 }
 
 } // namespace tensor_detail::simplifier

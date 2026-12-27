@@ -854,6 +854,143 @@ TEST(SumContent, TensorCoefficientTakesTheContentOfASum) {
   EXPECT_EQ(A - x / two * A, (num(scalar_number{1}) - x / two) * A);
 }
 
+// Tensors A, B, C with invertible sums, and a tensor D that stands for a sum:
+// f(D) at the value of the sum is the reference for f(sum).
+struct tensor_content_sample {
+  using X = tensor_checker::X;
+  tensor_checker ck;
+  X D = make_expression<tensor>("D", 3, 2);
+  tensor_to_scalar_evaluator<double> t2s;
+
+  tensor_content_sample() {
+    double const entries[3][9] = {
+        {1.64, -0.013, -0.057, -0.07, 1.37, -0.024, -0.145, 0.008, 1.61},
+        {0.31, 0.22, -0.11, 0.05, -0.47, 0.19, 0.27, -0.09, 0.83},
+        {-0.52, 0.14, 0.33, 0.21, 0.92, -0.18, 0.07, 0.26, -0.71}};
+    std::size_t i = 0;
+    for (auto const &t : {ck.A, ck.B, ck.C})
+      bind(t, entries[i++]);
+    t2s.set_scalar(ck.x, 0.7);
+  }
+
+  void bind(X const &t, double const *entries) {
+    auto data = std::make_shared<tensor_data<double, 3, 2>>();
+    std::copy_n(entries, 9, data->raw_data());
+    ck.ev.set(t, data);
+    t2s.set(t, data);
+  }
+
+  // The entries of a tensor, or the one value of a tensor-to-scalar.
+  std::vector<double> value(std::variant<X, T> const &e) {
+    if (auto const *g = std::get_if<T>(&e))
+      return {t2s.apply(*g)};
+    auto const v = ck.eval(std::get<X>(e));
+    return {v.begin(), v.end()};
+  }
+};
+
+using tensor_site =
+    std::pair<std::string, std::function<std::variant<tensor_checker::X, T>(
+                               tensor_checker::X const &)>>;
+
+// The places where a scaled tensor gives its coefficient and a sum its sign.
+inline std::vector<tensor_site> tensor_content_sites(tensor_checker const &ck) {
+  using X = tensor_checker::X;
+  auto const x = ck.x;
+  auto const C = ck.C;
+  return {{"x*", [x](X const &a) { return x * a; }},
+          {"*tr(C)", [C](X const &a) { return a * trace(C); }},
+          {"sym", [](X const &a) { return sym(a); }},
+          {"skew", [](X const &a) { return skew(a); }},
+          {"dev", [](X const &a) { return dev(a); }},
+          {"vol", [](X const &a) { return vol(a); }},
+          {"inv", [](X const &a) { return inv(a); }},
+          {"pow 2", [](X const &a) { return pow(a, 2); }},
+          {"pow 3", [](X const &a) { return pow(a, 3); }},
+          {"pow -1", [](X const &a) { return pow(a, -1); }},
+          {"*C", [C](X const &a) { return a * C; }},
+          {"C*", [C](X const &a) { return C * a; }},
+          {"square", [](X const &a) { return a * a; }},
+          {"det", [](X const &a) { return det(a); }},
+          {"norm", [](X const &a) { return norm(a); }}};
+}
+
+// A tensor sum gives its numeric content where a scaled tensor gives its
+// coefficient: f(S term by term) is f(g*S'), with the value of f at the sum.
+TEST(SumContent, TensorSitesTakeTheContentOfASum) {
+  tensor_content_sample smp;
+  for (auto const &[flat, factored] :
+       {std::pair{"2 A * 2 B * -", "2 A B - *"},
+        std::pair{"2 B * 2 A * -", "-2 A B - *"},
+        std::pair{"1/2 A * 1/2 B * +", "1/2 A B + *"},
+        std::pair{"2/3 A * 4/9 B * -", "2/9 3 A * 2 B * - *"},
+        std::pair{"2 A * 4 B * + 6 C * +", "2 A 2 B * + 3 C * + *"},
+        std::pair{"A B - A B - +", "2 A B - *"}}) {
+    auto const a = smp.ck.parse(flat, {});
+    auto const b = smp.ck.parse(factored, {});
+    EXPECT_NE(a, b) << flat;
+    auto const at = smp.ck.eval(a);
+    smp.bind(smp.D, at.data());
+    for (auto const &[name, f] : tensor_content_sites(smp.ck)) {
+      auto const fa = f(a);
+      EXPECT_TRUE(fa == f(b)) << name << " of " << flat;
+      auto const got = smp.value(fa), ref = smp.value(f(smp.D));
+      for (std::size_t k = 0; k < ref.size(); ++k)
+        EXPECT_NEAR(got[k], ref[k], 1e-9 * std::max(1.0, std::abs(ref[k])))
+            << name << " of " << flat;
+    }
+  }
+}
+
+// A number times one tensor sum keeps the content in the sum, as a scalar
+// sum does, and a coefficient that is no number takes it in every grouping.
+TEST(SumContent, NumberTimesOneTensorSumKeepsTheSum) {
+  tensor_checker ck;
+  auto const flat = ck.parse("2 A * 2 B * -", {});
+  auto const rest = ck.parse("A B -", {});
+  auto const three = num(scalar_number{3});
+  for (auto const &e : {three * flat, flat * three}) {
+    ASSERT_TRUE(is_same<tensor_scalar_mul>(e)) << e;
+    EXPECT_EQ(e.template get<tensor_scalar_mul>().expr_rhs(), flat) << e;
+  }
+  EXPECT_EQ(flat * make_expression<identity_tensor>(3, 2), flat);
+  EXPECT_EQ(make_expression<identity_tensor>(3, 2) * flat, flat);
+  EXPECT_EQ(-flat, ck.parse("2 B * 2 A * -", {}));
+  auto const one_form = num(scalar_number{6}) * (ck.x * rest);
+  EXPECT_EQ(ck.x * (three * flat), one_form);
+  EXPECT_EQ((ck.x * flat) * three, one_form);
+  EXPECT_EQ((three * ck.x) * flat, one_form);
+  EXPECT_EQ(three * (flat * trace(ck.C)),
+            num(scalar_number{6}) * (rest * trace(ck.C)));
+}
+
+// No content: coprime or double coefficients, a number times a sum as a term,
+// and a term that is not defined everywhere, which must not be cancelled
+// between S and g*S'.
+TEST(SumContent, TensorSumsWithoutContentStayWhole) {
+  tensor_checker ck;
+  auto const two = num(scalar_number{2});
+  auto const &A = ck.A, &B = ck.B, &C = ck.C;
+  for (auto const &s :
+       {two * A + num(scalar_number{3}) * B, num(0.5) * A - num(0.5) * B,
+        two * A + two * inv(B), two * A + two * log(ck.x) * B,
+        two * A + two / ck.x * B, two * A + two * (B - C)}) {
+    for (auto const &[name, f] : tensor_content_sites(ck)) {
+      if (name == "det" || name == "norm")
+        continue;
+      auto const e = std::get<tensor_checker::X>(f(s));
+      EXPECT_FALSE(is_same<tensor_scalar_mul>(e) &&
+                   domain_traits<scalar_expression>::try_numeric(
+                       e.template get<tensor_scalar_mul>().expr_lhs()))
+          << name << " of " << s << ": " << e;
+    }
+    EXPECT_TRUE(is_same<tensor_norm>(norm(s))) << norm(s);
+    EXPECT_TRUE(is_same<tensor_det>(det(s))) << det(s);
+  }
+  auto const kept = sym(two * A + two * inv(B)) - two * sym(A + inv(B));
+  EXPECT_FALSE(is_same<tensor_zero>(kept)) << kept;
+}
+
 } // namespace order_independence
 
 using namespace order_independence;

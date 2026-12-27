@@ -182,16 +182,30 @@ namespace {
 using tensor_holder_t = expression_holder<tensor_expression>;
 
 // An operand of a tensor product as its sign, scalar factor, tensor-to-scalar
-// factor and the tensor left; an invalid factor stands for 1.
+// factor and the tensor left; an invalid factor stands for 1. A sum gives its
+// sign and its numeric content.
 struct product_operand {
-  explicit product_operand(tensor_holder_t e) : bare(std::move(e)) {
+  explicit product_operand(tensor_holder_t e, bool content_as_scalar = false)
+      : bare(std::move(e)) {
+    read();
+    if (content_as_scalar && content != scalar_number{1}) {
+      scalar = times(domain_traits<scalar_expression>::make_constant(content),
+                     scalar);
+      content = scalar_number{1};
+    }
+  }
+
+  void read() {
     for (;;) {
       tensor_holder_t next;
-      if (auto const n =
-              detail::unsigned_operand<domain_traits<tensor_expression>>(
-                  bare)) {
+      if (auto const *n = detail::as<tensor_negative>(bare)) {
         negative = !negative;
-        next = *n;
+        next = n->expr();
+      } else if (auto const sum = sum_factor(bare)) {
+        bool const minus = numeric_less(sum->first, scalar_number{0});
+        negative = negative != minus;
+        content = content * (minus ? -sum->first : sum->first);
+        next = sum->second;
       } else if (auto const *m = detail::as<tensor_scalar_mul>(bare)) {
         scalar = times(scalar, m->expr_lhs());
         next = m->expr_rhs();
@@ -207,7 +221,8 @@ struct product_operand {
   }
 
   [[nodiscard]] bool has_factor() const {
-    return negative || scalar.is_valid() || t2s.is_valid();
+    return negative || scalar.is_valid() || t2s.is_valid() ||
+           content != scalar_number{1};
   }
 
   template <typename Holder>
@@ -218,6 +233,7 @@ struct product_operand {
   }
 
   bool negative{false};
+  scalar_number content{1};
   expression_holder<scalar_expression> scalar;
   expression_holder<tensor_to_scalar_expression> t2s;
   tensor_holder_t bare;
@@ -292,7 +308,11 @@ std::optional<tensor_holder_t> factor_out_scalars(tensor_holder_t const &lhs,
     product = std::move(product) * g;
   if (s.is_valid())
     product = s * std::move(product);
-  return l.negative != r.negative ? -std::move(product) : product;
+  if (l.negative != r.negative)
+    product = -std::move(product);
+  auto const content = l.content * r.content;
+  return content == scalar_number{1} ? product
+                                     : with_factor(content, std::move(product));
 }
 
 std::optional<tensor_holder_t>
@@ -304,7 +324,8 @@ factor_out_of_power(tensor_holder_t const &base,
   auto const n = try_int_constant(exponent);
   if (!n || *n == std::numeric_limits<std::int64_t>::min())
     return std::nullopt;
-  product_operand const b{base};
+  // the content of a sum is one more scalar factor of the base
+  product_operand const b{base, true};
   if (!b.has_factor())
     return std::nullopt;
   expression_holder<tensor_to_scalar_expression> g;
