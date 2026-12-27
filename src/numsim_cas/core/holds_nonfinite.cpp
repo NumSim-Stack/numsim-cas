@@ -15,6 +15,7 @@
 #include <cmath>
 #include <complex>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <limits>
 #include <optional>
@@ -104,18 +105,23 @@ double as_double(scalar_number const &v) {
 struct number_value {
   double value;
   bool inexact;
+  // A value that is not zero, but whose double underflowed to 0.
+  bool lost = false;
+  // Known to be an integer from its structure, never from its double: a
+  // number, or a sum, product or non-negative power of integers.
+  bool integer = false;
+  // Known for an exact integer number.
+  std::optional<bool> odd{};
 
   [[nodiscard]] bool nonfinite() const {
     return inexact && !std::isfinite(value);
   }
-  // An exact value that underflows keeps its sign as -0.0; a NaN of exact
-  // parts that overflow has no known sign.
+  // An underflow keeps its sign as -0.0; a NaN of exact parts that overflow
+  // or cancel has no known sign.
   [[nodiscard]] bool may_be_negative() const {
     return std::signbit(value) || std::isnan(value);
   }
-  [[nodiscard]] bool pole() const {
-    return value == 0.0 && (inexact || !std::signbit(value));
-  }
+  [[nodiscard]] bool pole() const { return value == 0.0 && !lost; }
 };
 
 // Walks e once and sets found. A node whose walk gave no number and found
@@ -142,7 +148,17 @@ private:
     using traits = domain_traits<Expr>;
     if (auto const v = traits::try_numeric(e)) {
       found = found || !is_finite(*v);
-      return number_value{as_double(*v), !is_exact(*v)};
+      double const d = as_double(*v);
+      // An exact 0 is the int64 0: any other exact number at 0.0 underflowed.
+      bool const lost = d == 0.0 && is_exact(*v) &&
+                        !std::holds_alternative<std::int64_t>(v->raw());
+      if (!is_exact(*v))
+        return number_value{d, true, false,
+                            std::isfinite(d) && d == std::trunc(d)};
+      if (!is_integer(*v))
+        return number_value{d, false, lost};
+      return number_value{d, false, lost, true,
+                          !is_integer(*v / scalar_number(std::int64_t{2}))};
     }
     if (auto const *n = as<typename traits::negative_type>(e)) {
       auto v = (*this)(n->expr());
@@ -164,9 +180,9 @@ private:
         return nary(*m, 1.0, std::multiplies<>{});
     if (auto const *a = as<typename traits::add_type>(e)) {
       auto v = nary(*a, 0.0, std::plus<>{});
-      // Exact parts that underflow or cancel as doubles leave the sign of
-      // their sum unknown.
-      if (v && !v->inexact && v->value == 0.0)
+      // Exact parts, or parts that underflowed, that cancel as doubles leave
+      // the sign of their sum unknown.
+      if (v && v->value == 0.0 && (!v->inexact || v->lost))
         v->value = std::numeric_limits<double>::quiet_NaN();
       return v;
     }
@@ -174,41 +190,52 @@ private:
     return std::nullopt;
   }
 
-  // A power of 0 is a pole. An exact power is a real number unless a
-  // negative base has a non-integer exponent.
+  // A power of 0 is a pole. A power is a real number unless a base that may
+  // be negative has an exponent that may not be an integer.
   template <typename Pow> std::optional<number_value> power(Pow const &p) {
     auto const b = (*this)(p.expr_lhs());
     auto const x = (*this)(p.expr_rhs());
     if (!b || !x || b->pole())
       return std::nullopt;
-    number_value const v{std::pow(b->value, x->value),
-                         b->inexact || x->inexact};
-    found = found || (v.inexact ? v.nonfinite()
-                                : b->may_be_negative() &&
-                                      x->value != std::trunc(x->value));
+    auto v = real_power(*b, *x, std::pow(b->value, x->value));
+    v.integer = b->integer && x->integer && !x->may_be_negative();
     return v;
   }
 
-  // sqrt(b) is the power b^(1/2) (docs/canonical-spellings.md): not real for
-  // a negative b.
+  // sqrt(b) is the power b^(1/2) (docs/canonical-spellings.md).
   template <typename Root> std::optional<number_value> root(Root const &r) {
     auto const b = (*this)(r.expr());
     if (!b || b->pole())
       return std::nullopt;
-    number_value const v{std::sqrt(b->value), b->inexact};
-    found = found || (v.inexact ? v.nonfinite() : b->may_be_negative());
+    return real_power(*b, number_value{0.5, false}, std::sqrt(b->value));
+  }
+
+  number_value real_power(number_value const &b, number_value const &x,
+                          double value) {
+    number_value v{value, b.inexact || x.inexact, value == 0.0};
+    // The sign of an exact power of a negative base is that of the parity of
+    // the exponent, which the double of an integer past 2^53 does not keep.
+    if (!v.inexact && b.may_be_negative() && x.integer)
+      v.value = !x.odd   ? std::numeric_limits<double>::quiet_NaN()
+                : *x.odd ? -std::abs(v.value)
+                         : std::abs(v.value);
+    found = found || v.nonfinite() || (b.may_be_negative() && !x.integer);
     return v;
   }
 
-  // The parts built of numbers alone combine as the node does.
+  // The parts built of numbers alone combine as the node does. A product
+  // 0.0 of parts that are not zero underflowed.
   template <typename Nary, typename Op>
   std::optional<number_value> nary(Nary const &n, double unit, Op op) {
-    number_value part{unit, false};
+    number_value part{unit, false, false, true};
     bool numbers_only = true;
+    bool zero_part = false;
     auto const take = [&](auto const &t) {
-      if (auto const w = (*this)(t))
-        part = {op(part.value, w->value), part.inexact || w->inexact};
-      else
+      if (auto const w = (*this)(t)) {
+        part = {op(part.value, w->value), part.inexact || w->inexact,
+                part.lost || w->lost, part.integer && w->integer};
+        zero_part = zero_part || w->pole();
+      } else
         numbers_only = false;
     };
     if (n.coeff().is_valid())
@@ -216,6 +243,8 @@ private:
     for (auto const &t : n.symbol_map() | std::views::values)
       take(t);
     found = found || part.nonfinite();
+    constexpr bool product = std::is_same_v<Op, std::multiplies<>>;
+    part.lost = part.value == 0.0 && (part.lost || (product && !zero_part));
     return numbers_only ? std::optional{part} : std::nullopt;
   }
 
