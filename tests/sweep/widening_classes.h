@@ -98,8 +98,14 @@ public:
   [[nodiscard]] bool is_zero(expression_recipe const &r,
                              std::size_t point) const {
     auto const v = at(r, m_points[point]);
-    return has_value(v) && std::ranges::all_of(v.value, [](double x) {
-             return std::abs(x) < rounding;
+    // Within rounding of the numbers it is made of, so 1e-200 is no zero and
+    // a number as written is one only when it is 0.
+    double const tolerance =
+        r.is_leaf()
+            ? 0
+            : rounding * std::min(1.0, largest_leaf(r, m_points[point]));
+    return has_value(v) && std::ranges::all_of(v.value, [&](double x) {
+             return x == 0 || std::abs(x) < tolerance;
            });
   }
 
@@ -220,6 +226,17 @@ public:
 
 private:
   static constexpr double rounding = 1e-12;
+
+  [[nodiscard]] double largest_leaf(expression_recipe const &r,
+                                    sample_point const &point) const {
+    double out = 0;
+    if (r.is_leaf())
+      for (double const x : at(r, point).value)
+        out = std::max(out, std::abs(x));
+    for (auto const &a : r.args)
+      out = std::max(out, largest_leaf(a, point));
+    return out;
+  }
 
   static std::string fill(std::size_t i) { return "?" + std::to_string(i); }
 

@@ -54,6 +54,11 @@ inline scalar_number parse_number(std::string const &s) {
   if (s.find_first_of(".e") != std::string::npos)
     return std::stod(s);
   auto const slash = s.find('/');
+  // Past int64, as the exact value of 1e200.
+  if (s.size() > 18)
+    return slash == std::string::npos ? *scalar_number::from_decimal_integer(s)
+                                      : parse_number(s.substr(0, slash)) /
+                                            parse_number(s.substr(slash + 1));
   if (slash == std::string::npos)
     return std::stoll(s);
   return {std::stoll(s.substr(0, slash)), std::stoll(s.substr(slash + 1))};
@@ -174,11 +179,18 @@ inline sample &the_sample() {
 }
 
 // A postfix token with a double number replaced by its exact value: 0.5 is
-// 1/2, 2.0 is 2.
+// 1/2, 2.0 is 2, 1e-200 is one over its power of ten.
 inline std::string exact_token(std::string const &t) {
   bool const number =
       !t.empty() && (std::isdigit(t[0]) != 0 ||
                      (t.size() > 1 && t[0] == '-' && std::isdigit(t[1]) != 0));
+  if (number && t.find('e') != std::string::npos) {
+    // The mantissas of the pools are 1.
+    auto const k = std::stoi(t.substr(t.find('e') + 1));
+    auto const power =
+        "1" + std::string(static_cast<std::size_t>(std::abs(k)), '0');
+    return k < 0 ? "1/" + power : power;
+  }
   if (!number || t.find('.') == std::string::npos)
     return t;
   double const d = std::stod(t);
@@ -214,13 +226,12 @@ struct checker {
                               std::vector<std::string> const &spellings) {
     auto args = s.leaves;
     for (std::size_t i = 0; i < operands.size(); ++i) {
-      // Only an operand with a double is a postfix name to rebuild.
+      // Only an operand with a double is rebuilt from its postfix name.
       auto const &name = operands[i]->name;
+      auto const spelled = name.substr(1, name.size() - 2);
+      auto const exact = with_exact_numbers(spelled);
       args[std::string{char('a' + i)}] =
-          name.find('.') == std::string::npos
-              ? operands[i]->expr
-              : postfix(with_exact_numbers(name.substr(1, name.size() - 2)),
-                        s.leaves);
+          exact == spelled ? operands[i]->expr : postfix(exact, s.leaves);
     }
     std::optional<V> first;
     for (auto const &spelling : spellings) {
@@ -1290,18 +1301,53 @@ TEST(OrderIndependence, ProductsOfThree) {
 
 // Sums and products with a double out of the double range have no accurate
 // value: every order and bracketing builds without a throw, and == ones hash
-// alike. The forms that depend on the order are counted (#772 policy, out of
-// range); the budgets only go down.
+// alike. The sets whose forms depend on the order are counted by cause; the
+// budgets only go down.
 TEST(OrderIndependence, DoublesOutOfTheDoubleRange) {
+  checker ck;
   auto const pool = atoms({"1e200", "1e-200", "1e300", "1e-300", "2", "-1",
                            "1/3", "0.5", "x", "tr"});
   std::size_t const out_of_range = 4;
-  for (auto const &[op, budget] : {std::pair{'+', 2}, std::pair{'*', 22}}) {
-    int sets = 0, not_independent = 0;
-    auto const spellings = orders_of_three(op);
+  // Whether a fold of the numbers among the operands is inf or 0.
+  auto const leaves_range = [](std::vector<atom const *> const &operands,
+                               char op) {
+    std::vector<double> numbers;
+    for (auto const *a : operands)
+      if (a->name != "(x)" && a->name != "(tr)")
+        numbers.push_back(a->value);
+    auto const fold = [op](double a, double b) {
+      return op == '+' ? a + b : a * b;
+    };
+    auto const lost = [&](double a, double b) {
+      double const r = fold(a, b);
+      return !std::isfinite(r) || (op == '*' && r == 0);
+    };
+    auto const n = numbers.size();
+    for (std::size_t i = 0; i < n; ++i)
+      for (std::size_t j = 0; j < n; ++j) {
+        if (i == j)
+          continue;
+        if (lost(numbers[i], numbers[j]))
+          return true;
+        for (std::size_t k = 0; k < n; ++k)
+          if (k != i && k != j &&
+              lost(fold(numbers[i], numbers[j]), numbers[k]))
+            return true;
+      }
+    return false;
+  };
+  struct budgets {
+    char op;
+    int range, identity, rounding;
+  };
+  for (auto const &budget : {budgets{'+', 0, 0, 2}, budgets{'*', 13, 0, 9}}) {
+    int sets = 0, range = 0, identity = 0, rounding = 0;
+    auto const spellings = orders_of_three(budget.op);
     for (std::size_t i = 0; i < out_of_range; ++i)
       for (std::size_t j = i; j < pool.size(); ++j)
         for (std::size_t k = j; k < pool.size(); ++k) {
+          std::vector<atom const *> const operands{&pool[i], &pool[j],
+                                                   &pool[k]};
           names const args{
               {"a", pool[i].expr}, {"b", pool[j].expr}, {"c", pool[k].expr}};
           std::vector<V> reps;
@@ -1315,12 +1361,32 @@ TEST(OrderIndependence, DoublesOutOfTheDoubleRange) {
               EXPECT_EQ(hashes(*rep), hashes(e)) << spelling;
           }
           ++sets;
-          not_independent += reps.size() > 1 ? 1 : 0;
+          if (reps.size() == 1)
+            continue;
+          auto const keeps_identity = [](V const &e) {
+            std::ostringstream out;
+            std::visit([&](auto const &x) { out << x; }, e);
+            return sweep::keeps_a_double_identity(out.str());
+          };
+          if (std::ranges::any_of(reps, keeps_identity))
+            ++identity;
+          else if (!leaves_range(operands, budget.op) &&
+                   ck.one_with_exact_numbers(operands, spellings))
+            ++rounding;
+          else
+            ++range;
         }
-    EXPECT_LE(not_independent, budget) << op << ", of " << sets << " sets";
-    if (not_independent < budget)
-      std::cout << "[ order    ] out of range " << op << ": " << not_independent
-                << " of " << sets << " sets, budget " << budget << "\n";
+    for (auto const &[cause, count, allowed] :
+         {std::tuple{"out of range", range, budget.range},
+          std::tuple{"double identity", identity, budget.identity},
+          std::tuple{"rounding", rounding, budget.rounding}}) {
+      EXPECT_LE(count, allowed)
+          << budget.op << " " << cause << ", of " << sets << " sets";
+      if (count < allowed)
+        std::cout << "[ order    ] " << budget.op << " " << cause << ": "
+                  << count << " of " << sets << " sets, budget " << allowed
+                  << "\n";
+    }
   }
 }
 

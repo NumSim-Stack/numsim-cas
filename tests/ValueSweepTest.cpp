@@ -35,12 +35,17 @@ constexpr std::uint64_t ci_seed = 609;
 constexpr unsigned depth = 3;
 constexpr long divisor = NUMSIM_CAS_SWEEP_DIVISOR;
 
-// The recipe with each double out of the double range replaced by 2.0.
-expression_recipe with_in_range_leaves(expression_recipe r) {
+[[nodiscard]] bool holds_range_leaf(expression_recipe const &r) {
+  return (r.is_leaf() && r.op.starts_with("1e")) ||
+         std::ranges::any_of(r.args, holds_range_leaf);
+}
+
+// Each double out of the double range replaced by one of its side of 1.
+expression_recipe with_moderate_leaves(expression_recipe r) {
   if (r.is_leaf() && r.op.starts_with("1e"))
-    return {"2.0", {}};
+    return {r.op.starts_with("1e-") ? "1/2" : "2.0", {}};
   for (auto &a : r.args)
-    a = with_in_range_leaves(std::move(a));
+    a = with_moderate_leaves(std::move(a));
   return r;
 }
 
@@ -54,7 +59,7 @@ public:
 
   [[nodiscard]] bool may_throw(expression_recipe const &recipe) const override {
     return m_strict.may_throw(recipe) ||
-           (with_in_range_leaves(recipe) != recipe &&
+           (holds_range_leaf(recipe) &&
             std::ranges::all_of(m_env.points, [&](sample_point const &p) {
               return inverts_a_singular(recipe, p);
             }));
@@ -191,11 +196,6 @@ public:
     return r;
   }
 
-  [[nodiscard]] static bool holds_range_leaf(expression_recipe const &r) {
-    return (r.is_leaf() && r.op.starts_with("1e")) ||
-           std::ranges::any_of(r.args, holds_range_leaf);
-  }
-
 private:
   [[nodiscard]] numeric_factor factor(expression_recipe const &r) const {
     if (r.is_leaf()) {
@@ -209,7 +209,11 @@ private:
       return f;
     }
     if (r.op == "mul" || r.op == "div") {
-      auto const a = factor(r.args[0]), b = factor(r.args[1]);
+      auto const a = factor(r.args[0]);
+      auto b = factor(r.args[1]);
+      // A zero divisor is a pole, not a number the others fold into.
+      if (r.op == "div" && b.number == 0 && !b.rest)
+        b = {1, r.args[1]};
       bool const quotient = r.op == "div";
       numeric_factor out{quotient ? a.number / b.number : a.number * b.number,
                          a.rest};
@@ -233,13 +237,23 @@ private:
   shadow_operations const &m_numbers;
 };
 
-// Each double out of the double range replaced by one of its side of 1.
-expression_recipe with_moderate_leaves(expression_recipe r) {
-  if (r.is_leaf() && r.op.starts_with("1e"))
-    return {r.op.starts_with("1e-") ? "1/2" : "2.0", {}};
-  for (auto &a : r.args)
-    a = with_moderate_leaves(std::move(a));
-  return r;
+// Whether every innermost node without a value in rebuilt had none in the
+// recipe it was made from, which has the same shape.
+bool lacked_values_before(sweep_environment const &env,
+                          expression_recipe const &rebuilt,
+                          expression_recipe const &before,
+                          sample_point const &point) {
+  auto const without_value = [&](expression_recipe const &r) {
+    return !env.shadow_at(r, point).defined;
+  };
+  if (!without_value(rebuilt))
+    return true;
+  if (std::ranges::none_of(rebuilt.args, without_value))
+    return without_value(before);
+  for (std::size_t i = 0; i < rebuilt.args.size(); ++i)
+    if (!lacked_values_before(env, rebuilt.args[i], before.args[i], point))
+      return false;
+  return true;
 }
 
 // A zero drops an operand that has no value (#629), where out-of-range
@@ -247,15 +261,16 @@ expression_recipe with_moderate_leaves(expression_recipe r) {
 // written out and the remaining such numbers moderate, the recipe still
 // widens at the same point, and dropped_operand() takes that.
 bool dropped_behind_range(failure const &f) {
-  if (!f.point || f.detail.starts_with("throws") ||
-      !explicit_zeros::holds_range_leaf(f.recipe))
+  if (!f.point || f.detail.starts_with("throws") || !holds_range_leaf(f.recipe))
     return false;
   static const domain_setup<tensor_expression> d;
-  auto const recipe = with_moderate_leaves(explicit_zeros{d.shadow}(f.recipe));
+  auto const zeroed = explicit_zeros{d.shadow}(f.recipe);
+  auto const recipe = with_moderate_leaves(zeroed);
   try {
     auto const &point = d.points.at(*f.point);
     auto const expected = d.env.shadow_at(recipe, point);
-    if (expected.defined || !expected.reliable)
+    if (expected.defined || !expected.reliable ||
+        !lacked_values_before(d.env, recipe, zeroed, point))
       return false;
     auto const got = d.evaluator.evaluate(d.builder.interpret(recipe), point);
     return property_detail::all_finite(got) &&
@@ -663,16 +678,16 @@ bool kept_zero_shown(failure const &f) {
 
 // Policy of #772: a fold that leaves the double range can leave another form
 // behind, as the 0.0 coefficient of pow(1e-200*det(B), 4). That is the cause
-// where a read-back differs and, with in-range doubles, does not.
+// where a read-back differs and, with moderate doubles, does not.
 bool out_of_range([[maybe_unused]] failure const &f) {
 #ifdef NUMSIM_CAS_PARSER_ENABLED
-  if (!two_forms::of(f) || with_in_range_leaves(f.recipe) == f.recipe)
+  if (!two_forms::of(f) || with_moderate_leaves(f.recipe) == f.recipe)
     return false;
   static const library_leaves leaves = make_library_leaves();
   static const library_operations operations = make_library_operations();
   static const library_builder builder{leaves, operations};
   try {
-    auto const built = builder.interpret(with_in_range_leaves(f.recipe));
+    auto const built = builder.interpret(with_moderate_leaves(f.recipe));
     auto table = recipe_symbols(leaves);
     return read_back(built, print(built), table) == built;
   } catch (std::exception const &) {
@@ -684,11 +699,14 @@ bool out_of_range([[maybe_unused]] failure const &f) {
 }
 
 // The same for a value and a derivative of a scalar recipe: what a fold to
-// inf, nan or 0.0 changes, the property holds for with in-range doubles. A
-// throw is no value.
+// inf, nan or 0.0 changes, the property holds for with moderate doubles,
+// where the recipe still has a value at the failing point. A throw is no
+// value.
 bool out_of_range_value(failure const &f) {
-  if (f.detail.starts_with("throws") ||
-      with_in_range_leaves(f.recipe) == f.recipe)
+  static const std::regex at{R"(at point (\d+))"};
+  std::smatch point;
+  if (f.detail.starts_with("throws") || !holds_range_leaf(f.recipe) ||
+      !std::regex_search(f.detail, point, at))
     return false;
   static const domain_setup<scalar_expression> d;
   static const derivative_agrees derivative{d.env, "x"};
@@ -696,8 +714,10 @@ bool out_of_range_value(failure const &f) {
                                    ? static_cast<property const &>(derivative)
                                    : d.value;
   try {
-    auto const recipe = with_in_range_leaves(f.recipe);
-    return checked(checked_by, recipe, d.builder.interpret(recipe)).holds;
+    auto const recipe = with_moderate_leaves(f.recipe);
+    return d.env.shadow_at(recipe, d.points.at(std::stoul(point[1])))
+               .usable() &&
+           checked(checked_by, recipe, d.builder.interpret(recipe)).holds;
   } catch (std::exception const &) {
     return false;
   }
@@ -751,13 +771,15 @@ std::array<form_budgets, 3> form_table() {
                       .nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
-                      .range = 1},
+                      .range = 1,
+                      .rest = 0},
             .equal = {.zero = 1,
                       .nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
                       .same_print = 0,
-                      .range = 1}},
+                      .range = 1,
+                      .rest = 0}},
            {.domain = sorts::tensor,
             .grouping = {.scaled_power = 0,
                          .double_fold = 0,
@@ -875,7 +897,7 @@ void add_form_gaps(budget_table &t) {
 budget_table const &budgets() {
   static const budget_table table = [] {
     budget_table t;
-    allow_widening(t, sorts::scalar, {11, 184, 280, 0});
+    allow_widening(t, sorts::scalar, {11, 191, 273, 0});
     allow_widening(t, sorts::t2s, {0, 2, 5, 0});
     allow_widening(t, sorts::tensor, {0, 1, 28, 0, 0});
     for (auto const *property : {"value_agrees", "derivative_agrees"})
@@ -1256,6 +1278,17 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
         r{"add", {no_value, r{"asin", {r{"2", {}}}}}}})
     EXPECT_EQ(widening_gap_of(dropped), "#629") << dropped.to_string();
 
+  // A number out of the double range is no zero: 1e-200/0 is a pole.
+  r const tiny{"1e-200", {}};
+  r const one_tiny_over_zero{"div", {tiny, zero}};
+  for (auto const &pole :
+       {r{"atan", {one_tiny_over_zero}},
+        r{"div", {r{"-0.5", {}}, r{"div", {r{"1e-300", {}}, zero}}}},
+        r{"pow",
+          {r{"p", {}}, r{"tanh", {r{"div", {r{"1e-300", {}}, real_zero}}}}}},
+        r{"pow", {r{"pow", {r{"2", {}}, x}}, one_tiny_over_zero}}})
+    EXPECT_EQ(widening_gap_of(pole), "#684") << pole.to_string();
+
   // The patterns on failures the library does not produce today.
   auto const &w = widening();
   auto const at_first_point = [](r const &recipe, double observed) {
@@ -1415,8 +1448,12 @@ expression_recipe recipe_of(std::string const &text) {
 TEST(ValueSweep, AZeroDropsAnOperandBehindOutOfRangeNumbers) {
   for (auto const *text :
        {"pow(mul(1e-200, asin(x)), k3)", "pow(1e-300, mul(0.0, log(x)))",
-        "sub(1e200, mul(acosh(x), 0.0))", "pow(mul(1e200, acosh(y)), k-2)"})
+        "sub(1e200, mul(acosh(x), 0.0))", "pow(mul(1e200, acosh(y)), k-2)",
+        "pow(div(1e-200, 0.0), k2)"})
     EXPECT_EQ(widening_gap_of(recipe_of(text)), "#629") << text;
+  // Not an operand that only the moderate doubles leave without a value.
+  EXPECT_FALSE(dropped_behind_range(
+      failure{recipe_of("mul(0.0, log(sub(1e300, p)))"), "", 0, {0}}));
   // Not where the operand has a value: there is nothing to drop.
   auto const kept = recipe_of("pow(mul(1e-200, asin(x)), k3)");
   EXPECT_FALSE(dropped_behind_range(failure{kept, "", 0, {0}}));
@@ -1498,7 +1535,7 @@ TEST(FormSweep, GroupingClassesTellTheCausesApart) {
 
 // A value that a fold out of the double range changes: pow(1e200*e, 3) is
 // inf*pow(e, 3), which is nan where e rounds to 0.
-TEST(ValueSweep, OutOfRangeTakesAValueThatInRangeDoublesKeep) {
+TEST(ValueSweep, OutOfRangeTakesAValueThatModerateDoublesKeep) {
   auto const recipe = [](char const *factor) {
     return recipe_of(std::string{"pow(mul("} + factor + ", atan(1e-200)), 3)");
   };
@@ -1508,6 +1545,10 @@ TEST(ValueSweep, OutOfRangeTakesAValueThatInRangeDoublesKeep) {
             "#772 policy, out of range");
   EXPECT_EQ(class_of(sorts::scalar, "value_agrees", recipe("1e200"),
                      "throws: " + detail),
+            "none");
+  // Moderate doubles leave log(2.0-p) without a value where p is 2.1.
+  EXPECT_EQ(class_of(sorts::scalar, "value_agrees",
+                     recipe_of("log(sub(1e300, p))"), detail),
             "none");
   EXPECT_EQ(
       class_of(sorts::scalar, "domain_not_widened", recipe("1e200"), detail),
