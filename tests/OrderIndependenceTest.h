@@ -189,7 +189,8 @@ inline std::string exact_token(std::string const &t) {
     auto const k = std::stoi(t.substr(t.find('e') + 1));
     auto const power =
         "1" + std::string(static_cast<std::size_t>(std::abs(k)), '0');
-    return k < 0 ? "1/" + power : power;
+    std::string const sign = t.front() == '-' ? "-" : "";
+    return sign + (k < 0 ? "1/" + power : power);
   }
   if (!number || t.find('.') == std::string::npos)
     return t;
@@ -1299,6 +1300,13 @@ TEST(OrderIndependence, ProductsOfThree) {
   ck.expect_within("scalar products of three", 0, 0);
 }
 
+TEST(OrderIndependence, ExactTokensKeepTheSign) {
+  auto const zeros = std::string(200, '0');
+  EXPECT_EQ(exact_token("-1e200"), "-1" + zeros);
+  EXPECT_EQ(exact_token("-1e-200"), "-1/1" + zeros);
+  EXPECT_EQ(exact_token("1e200"), "1" + zeros);
+}
+
 // Sums and products with a double out of the double range have no accurate
 // value: every order and bracketing builds without a throw, and == ones hash
 // alike. The sets whose forms depend on the order are counted by cause; the
@@ -1370,11 +1378,14 @@ TEST(OrderIndependence, DoublesOutOfTheDoubleRange) {
           };
           if (std::ranges::any_of(reps, keeps_identity))
             ++identity;
-          else if (!leaves_range(operands, budget.op) &&
-                   ck.one_with_exact_numbers(operands, spellings))
+          else if (leaves_range(operands, budget.op))
+            ++range;
+          else if (ck.one_with_exact_numbers(operands, spellings))
             ++rounding;
           else
-            ++range;
+            ADD_FAILURE() << "order-dependent without a cause: " << pool[i].name
+                          << budget.op << pool[j].name << budget.op
+                          << pool[k].name;
         }
     for (auto const &[cause, count, allowed] :
          {std::tuple{"out of range", range, budget.range},

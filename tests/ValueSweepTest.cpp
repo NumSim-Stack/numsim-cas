@@ -1214,6 +1214,11 @@ public:
   }
 };
 
+expression_recipe recipe_of(std::string const &text) {
+  std::size_t at = 0;
+  return parse_recipe(text, at);
+}
+
 // Each class of widening takes its own causes and leaves the others.
 TEST(ValueSweep, WideningClassesTellTheCausesApart) {
   using r = expression_recipe;
@@ -1288,6 +1293,13 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
           {r{"p", {}}, r{"tanh", {r{"div", {r{"1e-300", {}}, real_zero}}}}}},
         r{"pow", {r{"pow", {r{"2", {}}, x}}, one_tiny_over_zero}}})
     EXPECT_EQ(widening_gap_of(pole), "#684") << pole.to_string();
+  // Nor is its product with an ordinary number.
+  for (auto const *text :
+       {"atan(div(mul(2, 1e-200), 0))", "atan(div(mul(1e-200, x), 0))",
+        "div(-0.5, div(mul(1/2, 1e-300), 0))",
+        "pow(pow(2, x), div(mul(3, 1e-200), 0))",
+        "atan(div(mul(2.0, 1e-200), 0.0))"})
+    EXPECT_EQ(widening_gap_of(recipe_of(text)), "#684") << text;
 
   // The patterns on failures the library does not produce today.
   auto const &w = widening();
@@ -1435,11 +1447,6 @@ std::string class_of(std::string const &domain, std::string const &property,
   auto const &list = budgets().gaps(domain, property);
   failure const f{recipe, std::move(detail)};
   return issues_of(list, classify(list, f, f));
-}
-
-expression_recipe recipe_of(std::string const &text) {
-  std::size_t at = 0;
-  return parse_recipe(text, at);
 }
 
 // An operand without a value is dropped by a zero also where out-of-range

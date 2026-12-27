@@ -185,6 +185,17 @@ TYPED_TEST(TensorToScalarLatexPrinterTest, LATEX_ScalarDivisor) {
                                  "\\boldsymbol{X}\\right)}{\\sqrt{x}}");
 }
 
+// A whole double prints with ".0"; an exact number does not.
+TYPED_TEST(TensorToScalarLatexPrinterTest, LATEX_WholeDouble) {
+  auto const tr = numsim::cas::trace(this->X);
+  auto const c = [](double v) { return numsim::cas::make_scalar_constant(v); };
+  std::string const t = "\\operatorname{tr}\\left(\\boldsymbol{X}\\right)";
+  EXPECT_T2S_LATEX(c(1.0) * tr, "1.0 \\cdot " + t);
+  EXPECT_T2S_LATEX(pow(tr, c(1.0)), "{" + t + "}^{1.0}");
+  EXPECT_T2S_LATEX(c(2.0) * tr, "2.0 \\cdot " + t);
+  EXPECT_T2S_LATEX(this->_2 * tr, "2 \\cdot " + t);
+}
+
 #undef EXPECT_T2S_LATEX
 
 TEST(TensorToScalarLatexPrinter, DefaultConfigPrinterAndPublicFunction) {

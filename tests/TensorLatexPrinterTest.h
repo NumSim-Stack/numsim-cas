@@ -174,6 +174,22 @@ TYPED_TEST(TensorLatexPrinterTest, LATEX_CustomConfig) {
   EXPECT_TENSOR_LATEX_CFG(X, cfg, "\\mathbf{X}");
 }
 
+// A whole double prints with ".0"; an exact number does not.
+TYPED_TEST(TensorLatexPrinterTest, LATEX_WholeDouble) {
+  auto &A = this->X;
+  auto const c = [](double v) { return numsim::cas::make_scalar_constant(v); };
+  std::string const a = "\\boldsymbol{X}";
+  EXPECT_TENSOR_LATEX(c(1.0) * A, "1.0 \\cdot " + a);
+  EXPECT_TENSOR_LATEX(c(-1.0) * A, "-1.0 \\cdot " + a);
+  EXPECT_TENSOR_LATEX(c(2.0) * A, "2.0 \\cdot " + a);
+  EXPECT_TENSOR_LATEX(this->_2 * A, "2 \\cdot " + a);
+  EXPECT_TENSOR_LATEX(c(1.0) * numsim::cas::trace(A) * A,
+                      "1.0 \\cdot \\operatorname{tr}\\left(" + a +
+                          "\\right) \\cdot " + a);
+  EXPECT_TENSOR_LATEX(A * pow(this->x, -c(1.0)),
+                      "\\frac{" + a + "}{{x}^{1.0}}");
+}
+
 #undef EXPECT_TENSOR_LATEX
 #undef EXPECT_TENSOR_LATEX_CFG
 

@@ -48,8 +48,7 @@ void scalar_latex_printer<Stream>::operator()(
     m_out << "\\frac{" << *exact_numerator(value) << "}{"
           << *exact_denominator(value) << "}";
   } else {
-    write_number(m_out, visitable.value(),
-                 number_format{.mark_whole_double = false});
+    m_out << value;
   }
 }
 
