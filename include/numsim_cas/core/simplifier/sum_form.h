@@ -41,16 +41,14 @@ template <typename Traits> struct normal_form_traits {
   using holder_t = typename Traits::expr_holder_t;
   using coeff_t = scalar_number;
 
-  // A term as coeff * core, or as coeff * kept * core with coeff 1 or -1 when
-  // the coefficient is a sum of numbers kept as written.
+  // A term as coeff * core.
   struct split_term {
     coeff_t coeff;
     holder_t core;
-    holder_t kept{};
   };
 
   // c*T is (c, T), -(u) is (-c_u, T_u), T is (1, T). A product whose
-  // coefficient is neither a number nor a sum of numbers is a core as a whole.
+  // coefficient is not a number is a core as a whole.
   static split_term split(holder_t const &term) {
     using mul_type = typename Traits::mul_type;
     if (auto const inner = detail::negated_core<Traits>(term)) {
@@ -60,112 +58,39 @@ template <typename Traits> struct normal_form_traits {
     }
     if (is_same<mul_type>(term)) {
       auto const &mul = term.template get<mul_type>();
-      if (mul.coeff().is_valid()) {
-        auto const c = Traits::try_numeric(mul.coeff());
-        if (c || each_number(mul.coeff(), false, [](coeff_t const &) {})) {
-          holder_t core;
-          if (mul.size() == 1) {
-            core = mul.symbol_map().begin()->second;
-          } else {
-            core = make_expression<mul_type>(mul);
-            core.template get<mul_type>().set_coeff({});
-          }
-          if (c)
-            return {*c, std::move(core)};
-          return {scalar_number{1}, std::move(core), mul.coeff()};
+      if (auto const c = mul.coeff().is_valid()
+                             ? Traits::try_numeric(mul.coeff())
+                             : std::nullopt) {
+        holder_t core;
+        if (mul.size() == 1) {
+          core = mul.symbol_map().begin()->second;
+        } else {
+          core = make_expression<mul_type>(mul);
+          core.template get<mul_type>().set_coeff({});
         }
+        return {*c, std::move(core)};
       }
     }
     return {scalar_number{1}, term};
   }
 
-  // The coefficient of two like terms, or nothing if the numbers do not fold.
-  static std::optional<coeff_t> join(coeff_t const &a, coeff_t const &b) {
-    return a + b;
-  }
-
-  // Joins the like term y into x; false if they stay apart: a number of
-  // theirs is not finite, or a sum past the range of a double meets a number
-  // of the other sign.
-  // Coefficients whose sum does not fold join as well: of all their numbers
-  // those that fold are folded and the rest is a sum kept as written, built
-  // in ascending order, whatever order or grouping the terms came in.
-  static bool join(split_term &x, split_term const &y) {
-    if (!x.kept.is_valid() && !y.kept.is_valid()) {
-      if (auto const c = join(x.coeff, y.coeff)) {
-        x.coeff = *c;
-        return true;
-      }
-    }
-    std::vector<coeff_t> numbers;
-    bool finite = true;
-    auto const take = [&](coeff_t const &v) {
-      finite = finite && detail::is_finite(v);
-      numbers.push_back(v);
-    };
-    for (split_term const *s : {&std::as_const(x), &y}) {
-      if (s->kept.is_valid())
-        each_number(s->kept, is_negative(s->coeff), take);
-      else
-        take(s->coeff);
-    }
-    if (!finite)
-      return false;
-    // A kept sum past the range of a double is not a real number: it takes
-    // numbers of its own sign only, and none cancels in it.
-    auto const overflowed = [](split_term const &s) {
-      return s.kept.is_valid() && detail::holds_nonfinite(s.kept);
-    };
-    if ((overflowed(x) || overflowed(y)) &&
-        std::ranges::any_of(numbers, [&](coeff_t const &v) {
-          return is_negative(v) != is_negative(numbers.front());
-        }))
-      return false;
-    cancel_opposites(numbers);
-    // The sign of the number of largest magnitude is outside, so a term and
-    // its negation have one kept sum.
-    auto const magnitude = [](coeff_t const &v) {
-      return is_negative(v) ? -v : v;
-    };
-    auto const largest =
-        std::ranges::max_element(numbers, [&](auto const &a, auto const &b) {
-          return numeric_less(magnitude(a), magnitude(b));
-        });
-    bool const negative = largest != numbers.end() && is_negative(*largest);
-    if (negative)
-      for (auto &v : numbers)
-        v = -v;
-    fold_pairs(numbers);
-    holder_t sum = Traits::make_constant(scalar_number{0});
-    for (auto const &v : numbers)
-      sum = std::move(sum) + Traits::make_constant(v);
-    if (auto const v = Traits::try_numeric(sum)) {
-      x.coeff = negative ? -*v : *v;
-      x.kept = {};
-    } else {
-      x.coeff = scalar_number{negative ? -1 : 1};
-      x.kept = std::move(sum);
-    }
-    return true;
+  // Joins the like term y into x: their coefficients add as numbers do, inf
+  // and NaN included.
+  static void join(split_term &x, split_term const &y) {
+    x.coeff = x.coeff + y.coeff;
   }
 
   static bool is_zero(coeff_t const &c) { return c == scalar_number{0}; }
 
   // Whether the coefficient of a joined term is zero.
-  static bool is_zero(split_term const &s) {
-    return !s.kept.is_valid() && is_zero(s.coeff);
-  }
+  static bool is_zero(split_term const &s) { return is_zero(s.coeff); }
 
-  // Whether a term joins no like term because of a number that is not
-  // finite. A coefficient that is inf or NaN adds as any number does, and a
-  // kept sum of finite numbers as the coefficient is no such number, unless
-  // the core is a number too: that product is kept as a whole.
-  static bool stays_apart(holder_t const &term, split_term const &s) {
-    if (!s.kept.is_valid())
-      return detail::holds_nonfinite(detail::is_finite(s.coeff) ? term
-                                                                : s.core);
-    return detail::holds_nonfinite(s.core) ||
-           Traits::try_numeric(s.core).has_value();
+  // A joined term whose coefficient is zero: dropped where the core may be,
+  // else the zero kept beside it, as zero*core is.
+  static holder_t cancelled(split_term const &s) {
+    auto zero =
+        detail::kept_zero<Traits>(Traits::make_constant(s.coeff), s.core);
+    return Traits::try_numeric(zero) ? holder_t{} : zero;
   }
 
   // term + term for a term that joins no like term.
@@ -193,13 +118,8 @@ template <typename Traits> struct normal_form_traits {
     return negative ? -body : body;
   }
 
-  // The term a split one stands for; a kept sum is the coefficient as it is.
-  static holder_t scale(split_term const &s) {
-    if (!s.kept.is_valid())
-      return scale(s.coeff, s.core);
-    auto body = with_coefficient(s.kept, s.core);
-    return is_negative(s.coeff) ? -body : body;
-  }
+  // The term a split one stands for.
+  static holder_t scale(split_term const &s) { return scale(s.coeff, s.core); }
 
   // The numeric content of a sum: the largest number of which every
   // coefficient, the number of the sum included, is an integer multiple.
@@ -369,67 +289,6 @@ template <typename Traits> struct normal_form_traits {
     return body;
   }
 
-  // Calls f on each number of e times the sign, for e a number or a sum of
-  // numbers kept as written; false if e is anything else.
-  template <typename F>
-  static bool each_number(holder_t const &e, bool negated, F const &f) {
-    using add_type = typename Traits::add_type;
-    if (auto const v = Traits::try_numeric(e)) {
-      f(negated ? -*v : *v);
-      return true;
-    }
-    if (auto const inner = detail::negated_core<Traits>(e))
-      return each_number(*inner, !negated, f);
-    if (!is_same<add_type>(e))
-      return false;
-    auto const &sum = e.template get<add_type>();
-    if (sum.coeff().is_valid() && !each_number(sum.coeff(), negated, f))
-      return false;
-    return std::ranges::all_of(
-        sum.symbol_map() | std::views::values,
-        [&](holder_t const &t) { return each_number(t, negated, f); });
-  }
-
-  // Drops each pair v and -v: their sum is zero whatever stands between.
-  static void cancel_opposites(std::vector<coeff_t> &numbers) {
-    for (auto it = numbers.begin(); it != numbers.end();) {
-      auto const opposite = [&](coeff_t const &v) { return v == -*it; };
-      auto const other = std::find_if(std::next(it), numbers.end(), opposite);
-      if (other == numbers.end()) {
-        ++it;
-        continue;
-      }
-      numbers.erase(other);
-      it = numbers.erase(it);
-    }
-  }
-
-  // Folds, in ascending order, each pair of numbers that folds until none
-  // does: what is left is kept, whichever numbers came first.
-  static void fold_pairs(std::vector<coeff_t> &numbers) {
-    auto const ascending = [](coeff_t const &a, coeff_t const &b) {
-      return numeric_less(a, b) ||
-             (!numeric_less(b, a) && is_exact(a) && !is_exact(b));
-    };
-    auto const fold_one = [&] {
-      for (auto a = numbers.begin(); a != numbers.end(); ++a)
-        for (auto b = std::next(a); b != numbers.end(); ++b)
-          if (auto const sum = join(*a, *b)) {
-            *a = *sum;
-            numbers.erase(b);
-            return true;
-          }
-      return false;
-    };
-    do
-      std::sort(numbers.begin(), numbers.end(), ascending);
-    while (fold_one());
-  }
-
-  // Whether a slot that cancelled stays as 0*core, because dropping the core
-  // would make the sum defined on more points.
-  static bool keeps_cancelled(holder_t const &) { return false; }
-
   // Runs on the sum node after its terms are in normal form.
   static void finish(typename Traits::add_type &) {}
 };
@@ -565,18 +424,14 @@ private:
   }
 
   // Whether the one number absorbed is the coefficient as it came: a sum
-  // without numbers takes a finite one that is not zero.
+  // without a number takes one that is not zero.
   bool lone_number(add_type const &add) const {
-    if (m_numbers.size() != 1 || add.coeff().is_valid() ||
-        add.template may_hold<typename Traits::constant_type>())
-      return false;
-    auto const v = *Traits::try_numeric(m_numbers.front());
-    return is_finite(v) && v != scalar_number{0};
+    return m_numbers.size() == 1 && !add.coeff().is_valid() &&
+           *Traits::try_numeric(m_numbers.front()) != scalar_number{0};
   }
 
   // Stores a term that is no number, no sum and not set aside, joined with a
-  // like term the sum already has: the first that joins it, since like terms
-  // that stay apart share its key. A joined term is absorbed again: it has
+  // like term the sum already has. A joined term is absorbed again: it has
   // another key than the two it came from.
   void insert(expr_holder_t const &entry) {
     auto &add = node();
@@ -611,17 +466,15 @@ private:
   }
 
   // The like terms a and b as one term, an invalid holder if they cancel,
-  // nothing if they do not join and each keeps its own slot.
+  // nothing if they are not like terms.
   static std::optional<expr_holder_t> join(expr_holder_t const &a,
                                            expr_holder_t const &b) {
     auto x = form::split(a);
     auto const y = form::split(b);
-    if (x.core != y.core || form::stays_apart(a, x) ||
-        form::stays_apart(b, y) || !form::join(x, y))
+    if (x.core != y.core)
       return std::nullopt;
-    if (form::is_zero(x) && !form::keeps_cancelled(x.core))
-      return expr_holder_t{};
-    return form::scale(x);
+    form::join(x, y);
+    return form::is_zero(x) ? form::cancelled(x) : form::scale(x);
   }
 
   // A stored term that a rule with partners takes is noted, so a sum that
@@ -802,14 +655,16 @@ scaled_sum_minus_sum(typename Traits::expr_holder_t const &lhs,
   } else {
     using form = normal_form_traits<Traits>;
     auto const *mul = as<typename Traits::mul_type>(lhs);
-    if (!mul || mul->size() != 1 || holds_nonfinite(lhs))
+    if (!mul || mul->size() != 1)
       return std::nullopt;
     auto c = form::split(lhs);
-    if (c.core != rhs || !form::join(c, {scalar_number{-1}, rhs}))
+    if (c.core != rhs)
       return std::nullopt;
-    if (form::is_zero(c))
-      return Traits::zero(lhs);
-    return form::scale(c);
+    form::join(c, {scalar_number{-1}, rhs});
+    if (!form::is_zero(c))
+      return form::scale(c);
+    auto zero = form::cancelled(c);
+    return zero.is_valid() ? zero : Traits::zero(lhs);
   }
 }
 
