@@ -307,6 +307,11 @@ inline shadow_operations make_shadow_operations() {
            {"k4", 4},          {"k1/2", 0.5},      {"k-1/2", -0.5},
            {"k1/3", 1.0 / 3},  {"k3/2", 1.5}})
     t.constant(id, v);
+  // The exact counterparts of the out-of-range doubles.
+  for (int k : {200, 300}) {
+    t.constant("10^" + std::to_string(k), std::pow(10.0, k));
+    t.constant("10^-" + std::to_string(k), std::pow(10.0, -k));
+  }
   return t;
 }
 
