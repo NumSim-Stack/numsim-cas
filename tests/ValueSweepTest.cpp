@@ -472,7 +472,7 @@ bool kept_zero(failure const &f) {
   static const std::regex printed{
       R"((^|[^\d.])0(\.0)?[*/]|/0(\.0)?([^\d.]|$)|zero_tensor\(|pow\(0,)"};
   static const std::regex not_real{
-      R"(pow\(-\d[\d./]*,((\(?[\d./]+\)?\*)?(pow|sqrt)\(|-?\d*[./]\d+)|sqrt\(-\d)"};
+      R"(pow\(-\d[\d./]*,((\([\d./]+\)\*|[\d./]+\*)?(pow|sqrt)\(|-?\d*[./]\d+)|sqrt\(-\d)"};
   return !only_number_kind(f) && std::regex_search(f.detail, not_real) &&
          (std::regex_search(f.detail, printed) ||
           std::regex_search(f.recipe.to_string(), leaf));
@@ -994,6 +994,19 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
       w.merged_powers()(at_first_point({"mul", {power, r{"pow", {x, n}}}}, 0)));
   EXPECT_TRUE(w.merged_powers()(at_first_point(
       {"mul", {r{"mul", {power, x}}, r{"mul", {two, power}}}}, 0)));
+}
+
+// The exponent of a negative base makes a power not real, not a factor that
+// follows the power.
+TEST(ValueSweep, KeptZeroReadsTheExponentOfTheNegativeBase) {
+  auto const of = [](std::string const &power) {
+    return failure{{"0", {}}, "0.0*" + power + " against 0.0*x from x"};
+  };
+  for (auto const *power :
+       {"pow(-2.0,(1/2)*sqrt(1/2))", "pow(-2,2*sqrt(3))", "pow(-2,sqrt(3))"})
+    EXPECT_TRUE(kept_zero(of(power))) << power;
+  for (auto const *power : {"pow(-2,3)*sqrt(x)", "pow(-3,6561)*sqrt(2)"})
+    EXPECT_FALSE(kept_zero(of(power))) << power;
 }
 
 // How many of the widenings that an added rule causes, on the first
