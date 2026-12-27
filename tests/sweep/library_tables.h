@@ -2,6 +2,7 @@
 #define SWEEP_LIBRARY_TABLES_H
 
 #include "library_builder.h"
+#include "recipe_pools.h"
 
 namespace numsim::cas::sweep {
 
@@ -44,6 +45,14 @@ inline library_operations make_library_operations() {
   auto const div = [](auto const &a, auto const &b) { return a / b; };
   auto const power = [](auto const &a, auto const &b) { return pow(a, b); };
   auto const neg = [](auto const &a) { return -a; };
+  // The public function of every entry of a domain table.
+  auto const functions =
+      [&]<class Holder, class Table>(std::type_identity<Holder>, Table table) {
+        for_each_function(table, [&]<class Function>() {
+          t.define<Holder>(operation_tag<Function>(),
+                           [](Holder const &a) { return Function::call(a); });
+        });
+      };
   // One row per operand pairing of a number-valued operation.
   auto const numeric = [&]<class L, class R>(std::type_identity<L>,
                                              std::type_identity<R>) {
@@ -59,23 +68,8 @@ inline library_operations make_library_operations() {
   t.define<S, S>("pow", power);
   t.define<T, S>("pow", power);
 
-  t.define<S>("neg", neg);
-  t.define<S>("sin", [](S const &a) { return sin(a); });
-  t.define<S>("cos", [](S const &a) { return cos(a); });
-  t.define<S>("tan", [](S const &a) { return tan(a); });
-  t.define<S>("exp", [](S const &a) { return exp(a); });
-  t.define<S>("log", [](S const &a) { return log(a); });
-  t.define<S>("sqrt", [](S const &a) { return sqrt(a); });
-  t.define<S>("abs", [](S const &a) { return abs(a); });
-  t.define<S>("sign", [](S const &a) { return sign(a); });
-  t.define<S>("asin", [](S const &a) { return asin(a); });
-  t.define<S>("acos", [](S const &a) { return acos(a); });
-  t.define<S>("atan", [](S const &a) { return atan(a); });
-
-  t.define<T>("neg", neg);
-  t.define<T>("exp", [](T const &a) { return exp(a); });
-  t.define<T>("log", [](T const &a) { return log(a); });
-  t.define<T>("sqrt", [](T const &a) { return sqrt(a); });
+  functions(std::type_identity<S>{}, scalar_function_table{});
+  functions(std::type_identity<T>{}, tensor_to_scalar_function_table{});
   t.define<X>("trace", [](X const &a) { return trace(a); });
   t.define<X>("det", [](X const &a) { return det(a); });
   t.define<X>("norm", [](X const &a) { return norm(a); });

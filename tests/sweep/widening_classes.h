@@ -109,6 +109,13 @@ public:
     return is_scalar(v) && v.value.front() == 1;
   }
 
+  // 1 or -1.
+  [[nodiscard]] bool is_unit(expression_recipe const &r,
+                             std::size_t point) const {
+    auto const v = at(r, m_points[point]);
+    return is_scalar(v) && std::abs(v.value.front()) == 1;
+  }
+
   [[nodiscard]] bool is_negative(expression_recipe const &r,
                                  std::size_t point) const {
     auto const v = at(r, m_points[point]);
@@ -561,6 +568,7 @@ private:
     return (r.op == "div" && m_facts.is_zero(r.args[1], point) &&
             !m_facts.is_zero(r.args[0], point)) ||
            (r.op == "log" && m_facts.is_zero(r.args[0], point)) ||
+           (r.op == "atanh" && m_facts.is_unit(r.args[0], point)) ||
            is_pole_of_a_power(r, point);
   }
 
