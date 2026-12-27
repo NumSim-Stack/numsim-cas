@@ -170,6 +170,7 @@ private:
   exact_numerator(scalar_number const &value);
   friend std::optional<scalar_number>
   exact_denominator(scalar_number const &value);
+  friend std::optional<scalar_number> exact_value(scalar_number const &value);
   friend std::optional<scalar_number> exact_floor(scalar_number const &value);
   friend std::optional<scalar_number> exact_gcd(scalar_number const &a,
                                                 scalar_number const &b);
@@ -219,6 +220,10 @@ std::ostream &write_number(std::ostream &os, scalar_number const &value,
 exact_numerator(scalar_number const &value);
 [[nodiscard]] std::optional<scalar_number>
 exact_denominator(scalar_number const &value);
+/// The exact number equal to a number: itself if exact, the value of a finite
+/// double; nothing for inf, NaN or a complex number.
+[[nodiscard]] std::optional<scalar_number>
+exact_value(scalar_number const &value);
 /// The largest integer not above an exact number.
 [[nodiscard]] std::optional<scalar_number>
 exact_floor(scalar_number const &value);
