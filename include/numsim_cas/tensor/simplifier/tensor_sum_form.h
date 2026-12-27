@@ -37,8 +37,8 @@ template <> struct normal_form_traits<domain_traits<tensor_expression>> {
   // coeff * core as the operators build it: the sign is outside.
   static holder_t scale(split_term const &s);
 
-  // A joined term whose coefficient is zero: dropped where the core may be,
-  // else the slot stays as 0*core.
+  // A joined term whose coefficient is zero: dropped unless the core holds
+  // an inf or NaN number, else the slot stays as 0*core.
   static holder_t cancelled(split_term const &s);
 
   static holder_t empty_sum(holder_t const &like) {

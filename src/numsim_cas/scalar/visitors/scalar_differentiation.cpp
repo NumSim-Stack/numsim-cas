@@ -43,7 +43,8 @@ void scalar_differentiation::operator()(scalar_mul const &visitable) {
 
   // NOTE: This assumes coeff() is constant w.r.t. m_arg
   if (visitable.coeff().is_valid()) {
-    m_result = std::move(expr_result) * visitable.coeff();
+    m_result = detail::derivative_times<domain_traits<scalar_expression>>(
+        expr_result, visitable.coeff());
   } else {
     m_result = std::move(expr_result);
   }

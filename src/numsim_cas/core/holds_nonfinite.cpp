@@ -266,4 +266,22 @@ template bool
 holds_nonfinite(expression_holder<tensor_to_scalar_expression> const &);
 template bool holds_nonfinite(expression_holder<tensor_expression> const &);
 
+template <typename Expr>
+std::optional<bool> numbers_alone_real(expression_holder<Expr> const &e) {
+  nonfinite_walk w;
+  auto const v = w(e);
+  if (w.found)
+    return false;
+  if (!v)
+    return std::nullopt;
+  return true;
+}
+
+template std::optional<bool>
+numbers_alone_real(expression_holder<scalar_expression> const &);
+template std::optional<bool>
+numbers_alone_real(expression_holder<tensor_to_scalar_expression> const &);
+template std::optional<bool>
+numbers_alone_real(expression_holder<tensor_expression> const &);
+
 } // namespace numsim::cas::detail

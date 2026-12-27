@@ -50,9 +50,6 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
 
   // Whether an expression has a value at every point of its symbols.
   static bool defined(expr_holder_t const &e);
-  // Whether a fold that drops an operand needs it defined (may_drop); off, a
-  // fold keeps only an operand that holds an inf or NaN number.
-  static constexpr bool drop_needs_defined = false;
   // Besides sums, products, powers and functions: the nodes defined_everywhere
   // follows. Eigenvalues and divided differences are not.
   using defined_nodes = type_list<
@@ -71,10 +68,6 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
   static expression_holder<scalar_expression>
   inner_product(expression_holder<scalar_expression> const &s,
                 expression_holder<scalar_expression> const &t);
-
-  // A product whose number came out zero keeps its factors: 0.0*x*tr(A) is
-  // not a number where x is not finite.
-  static constexpr bool keeps_zero_product = true;
 
   // The powers of a number or of a wrapped scalar do not merge in a product:
   // pow(-2,tr(A))*pow(-2,det(A)) is not pow(-2,tr(A)+det(A)), which has a

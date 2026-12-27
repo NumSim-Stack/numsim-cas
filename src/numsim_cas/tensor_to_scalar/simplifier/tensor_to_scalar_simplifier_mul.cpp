@@ -90,6 +90,6 @@ scalar_factor(holder_t const &e) {
 template domain_traits<tensor_to_scalar_expression>::expr_holder_t
 detail::zero_product<domain_traits<tensor_to_scalar_expression>>(
     domain_traits<tensor_to_scalar_expression>::expr_holder_t const &,
-    domain_traits<tensor_to_scalar_expression>::expr_holder_t const &);
+    domain_traits<tensor_to_scalar_expression>::expr_holder_t const &, bool);
 
 } // namespace numsim::cas

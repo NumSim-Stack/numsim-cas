@@ -273,6 +273,13 @@ struct checker {
       std::visit([&](auto const &x) { out << x; }, e);
       return sweep::keeps_a_double_identity(out.str());
     };
+    if (reps.size() > 1 && std::getenv("ORDER_DEBUG")) {
+      std::cout << "DBG " << set << ":";
+      for (auto const &r : reps)
+        std::visit([&](auto const &x) { std::cout << " | " << to_string(x); },
+                   r);
+      std::cout << "\n";
+    }
     if (reps.size() > 1)
       ++(std::ranges::none_of(reps, kept_identity) &&
                  one_with_exact_numbers(operands, spellings)

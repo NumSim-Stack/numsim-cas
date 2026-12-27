@@ -114,7 +114,7 @@ tensor_holder_t tensor_form::scale(split_term const &s) {
 }
 
 tensor_holder_t tensor_form::cancelled(split_term const &s) {
-  if (detail::may_drop<tensor_traits>(s.core))
+  if (!detail::holds_nonfinite(s.core))
     return {};
   return scale(s);
 }

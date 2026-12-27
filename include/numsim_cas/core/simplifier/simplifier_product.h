@@ -132,6 +132,39 @@ public:
     return c && *c == scalar_number{-1};
   }
 
+  // What carries the domain of a factor beside a kept zero: a power of a
+  // symbolic base with a numeric exponent k leaves base^-1 if k < 0 and
+  // base^(k - floor(k)) if k is no integer, so 0*pow(x,4/3) is
+  // 0*pow(x,1/3) and 0*pow(x,-2) is 0/x. Other factors carry themselves.
+  static std::vector<expr_holder_t> domain_carriers(expr_holder_t const &f) {
+    if (!view::is_power(f))
+      return {f};
+    bool const root = root_power(f);
+    auto const &base = root ? view::base(view::base(f)) : view::base(f);
+    auto const k = view::numeric_exponent(f);
+    if (Traits::try_numeric(base) || !k || !is_finite(*k))
+      return {f};
+    auto const a = root ? *view::numeric_exponent(view::base(f)) : *k;
+    auto const exponent = root ? a * *k : *k;
+    bool const exact = is_exact(exponent);
+    std::vector<expr_holder_t> out;
+    if (negative(a) || negative(*k))
+      out.push_back(
+          view::node(base, Traits::make_constant(exact ? scalar_number{-1}
+                                                       : scalar_number{-1.0})));
+    if (root || !integer(exponent)) {
+      auto part =
+          exact ? exponent - *exact_floor(exponent)
+                : exponent - scalar_number{std::floor(*as_double(exponent))};
+      if (part == scalar_number{0})
+        part = exact ? scalar_number{1, 2} : scalar_number{0.5};
+      out.push_back(view::node(base, Traits::make_constant(part)));
+    }
+    if (out.empty() || (out.size() == 1 && out.front() == f))
+      return {f};
+    return out;
+  }
+
   void add(expr_holder_t const &f) {
     m_restricted = m_restricted || restricted(f);
     m_numbers = m_numbers || !is_same<pow_type>(f) ||
@@ -488,15 +521,16 @@ public:
     return p.rebuild();
   }
 
-  // Zero, a number, a single factor or a product; the sign stays outside.
-  [[nodiscard]] expr_holder_t rebuild() {
+  // Zero, a number, a single factor or a product; the sign stays outside. A
+  // zero keeps every factor only where whole_zero asks for it.
+  [[nodiscard]] expr_holder_t rebuild(bool whole_zero = false) {
     // The content of the sum factors is a number of the product, unless the
     // product without it is one sum: decided on the finished product, so
     // every grouping of the operands decides alike.
     m_content_settled = true;
     if (auto const content = std::exchange(m_content, scalar_number{1});
         !is_one(content)) {
-      if (auto whole = alone(content, product_form{*this}.rebuild()))
+      if (auto whole = alone(content, product_form{*this}.rebuild(whole_zero)))
         return std::move(*whole);
       absorb_number(content);
     }
@@ -508,21 +542,27 @@ public:
     // a NaN number takes the factors with it: nan*x is nan
     if (m_factors.empty() || is_nan(m_number))
       return Traits::make_constant(m_number);
-    if (m_number == scalar_number{0} && !keeps_zero_product &&
-        std::ranges::all_of(m_factors | std::views::values,
-                            [](auto const &f) { return may_drop<Traits>(f); }))
-      return Traits::make_constant(m_number);
+    if (m_number == scalar_number{0} && !whole_zero)
+      return kept_zero();
     return signed_product<Traits>(m_number, std::move(m_factors));
   }
 
 private:
   using group = power_group<Traits>;
 
-  // Whether a product whose number is zero keeps its factors, because
-  // dropping them would make the product defined on more points. A domain
-  // that keeps them says so; the others drop factors that are all finite.
-  static constexpr bool keeps_zero_product =
-      requires { requires Traits::keeps_zero_product; };
+  // A zero product keeps the factors that may not be dropped, each as what
+  // carries its domain, and no sign: 0*x*log(x) and -(0*log(x)) are
+  // 0*log(x). Without such a factor it is the number.
+  expr_holder_t kept_zero() {
+    factor_map kept;
+    for (auto const &f : m_factors | std::views::values)
+      if (!may_drop<Traits>(f))
+        for (auto &c : group::domain_carriers(f))
+          kept.emplace(c, c);
+    if (kept.empty())
+      return Traits::make_constant(m_number);
+    return signed_product<Traits>(m_number, std::move(kept));
+  }
 
   // Whether the powers of base merge. A domain may keep those of a number
   // and of a constant_type node apart.
@@ -938,11 +978,11 @@ append_unmerged(typename Traits::expr_holder_t &lhs,
 template <typename Traits>
 typename Traits::expr_holder_t
 zero_product(typename Traits::expr_holder_t const &zero,
-             typename Traits::expr_holder_t const &e) {
+             typename Traits::expr_holder_t const &e, bool whole) {
   product_form<Traits> p;
   p.absorb(zero);
   p.absorb(e);
-  return p.rebuild();
+  return p.rebuild(whole);
 }
 
 // lhs * rhs in normal form; the larger product is absorbed first, so it is

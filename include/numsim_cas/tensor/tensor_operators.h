@@ -235,6 +235,46 @@ is_trans_of(expression_holder<tensor_expression> const &a,
   return true;
 }
 
+// A product whose number is zero: the kept zero 0*e of a scalar or
+// tensor-to-scalar e.
+template <typename Traits>
+bool is_kept_zero(typename Traits::expr_holder_t const &e) {
+  auto const *mul = as<typename Traits::mul_type>(e);
+  if (!mul || !mul->coeff().is_valid())
+    return false;
+  auto const v = Traits::try_numeric(mul->coeff());
+  return v && *v == scalar_number{0};
+}
+
+// The zero tensor of the shape of t.
+inline expression_holder<tensor_expression>
+zero_tensor_like(expression_holder<tensor_expression> const &t) {
+  return make_expression<tensor_zero>(t.get().dim(), t.get().rank());
+}
+
+// zero*s for the zero tensor and a scalar or tensor-to-scalar s: as 0*s, the
+// numbers of s fold into the zero (0*inf is NaN) and it has no sign, the
+// factors s keeps beside a zero stay beside the zero tensor (build), and the
+// zero tensor alone where s may be dropped.
+template <typename Traits, typename Build>
+expression_holder<tensor_expression>
+zero_tensor_times(typename Traits::expr_holder_t const &s,
+                  expression_holder<tensor_expression> zero, Build build) {
+  using mul_type = typename Traits::mul_type;
+  auto const kept =
+      kept_zero<Traits>(Traits::make_constant(scalar_number{0}), s);
+  if (auto const v = Traits::try_numeric(kept))
+    return is_nan(*v) ? domain_traits<tensor_expression>::nan_form(zero) : zero;
+  auto const *mul = as<mul_type>(kept);
+  if (!mul || mul->size() == 0)
+    return build(s, std::move(zero));
+  if (mul->size() == 1)
+    return build(mul->symbol_map().begin()->second, std::move(zero));
+  auto factors = make_expression<mul_type>(*mul);
+  factors.template get<mul_type>().set_coeff({});
+  return build(std::move(factors), std::move(zero));
+}
+
 // scalar binary ops
 template <class L, class R>
 requires std::same_as<std::remove_cvref_t<L>,
@@ -360,27 +400,16 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
     return tensor_traits::is_nan_form(rhs) ? std::forward<R>(rhs)
                                            : tensor_traits::nan_form(rhs);
   bool const zero_number = number && *number == scalar_number{0};
-  // s times the zero tensor for an s that is kept: as 0*s, its numbers fold
-  // into the zero (0*inf is NaN) and it has no sign
-  if (is_same<tensor_zero>(rhs) && !number &&
-      !detail::may_drop<domain_traits<scalar_expression>>(lhs)) {
-    auto const zero =
-        domain_traits<scalar_expression>::make_constant(scalar_number{0}) * lhs;
-    if (auto const v = domain_traits<scalar_expression>::try_numeric(zero))
-      return detail::is_nan(*v) ? tensor_traits::nan_form(rhs)
-                                : std::forward<R>(rhs);
-    auto const *kept = detail::as<scalar_mul>(zero);
-    if (!kept || kept->size() == 0)
-      return make_expression<tensor_scalar_mul>(std::forward<L>(lhs),
-                                                std::forward<R>(rhs));
-    expression_holder<scalar_expression> factors =
-        kept->size() == 1 ? kept->symbol_map().begin()->second
-                          : make_expression<scalar_mul>(*kept);
-    if (is_same<scalar_mul>(factors) && kept->size() > 1)
-      factors.template get<scalar_mul>().set_coeff({});
-    return make_expression<tensor_scalar_mul>(std::move(factors),
-                                              std::forward<R>(rhs));
-  }
+  // a kept zero times a tensor that may be dropped is the zero tensor beside
+  // the kept factors, as the zero tensor times the factors is
+  if ((is_same<tensor_zero>(rhs) && !number) ||
+      (is_kept_zero<domain_traits<scalar_expression>>(lhs) &&
+       detail::may_drop<tensor_traits>(rhs)))
+    return zero_tensor_times<domain_traits<scalar_expression>>(
+        lhs, zero_tensor_like(rhs), [](auto factors, auto zero) {
+          return make_expression<tensor_scalar_mul>(std::move(factors),
+                                                    std::move(zero));
+        });
   if (is_same<tensor_zero>(rhs) || zero_number) {
     if (detail::may_drop<domain_traits<scalar_expression>>(lhs) &&
         detail::may_drop<tensor_traits>(rhs))
@@ -441,9 +470,16 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
       domain_traits<tensor_to_scalar_expression>::try_numeric(rhs))
     return std::forward<L>(lhs) *
            rhs.template get<tensor_to_scalar_scalar_wrapper>().expr();
-  if (is_same<tensor_zero>(lhs) || is_same<tensor_to_scalar_zero>(rhs)) {
-    return make_expression<tensor_zero>(lhs.get().dim(), lhs.get().rank());
-  }
+  if (is_same<tensor_to_scalar_zero>(rhs))
+    return domain_traits<scalar_expression>::zero() * std::forward<L>(lhs);
+  if (is_same<tensor_zero>(lhs) ||
+      (is_kept_zero<domain_traits<tensor_to_scalar_expression>>(rhs) &&
+       detail::may_drop<domain_traits<tensor_expression>>(lhs)))
+    return zero_tensor_times<domain_traits<tensor_to_scalar_expression>>(
+        rhs, zero_tensor_like(lhs), [](auto factors, auto zero) {
+          return make_expression<tensor_to_scalar_with_tensor_mul>(
+              std::move(zero), std::move(factors));
+        });
   if (is_same<tensor_to_scalar_one>(rhs)) {
     return std::forward<L>(lhs);
   }
@@ -498,9 +534,6 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<scalar_expression>>
 inline expression_holder<tensor_expression> tag_invoke(div_fn, L &&lhs,
                                                        R &&rhs) {
-  if (is_same<tensor_zero>(lhs)) {
-    return lhs;
-  }
   if (is_constant_one(rhs)) {
     return std::forward<L>(lhs);
   }
@@ -524,9 +557,6 @@ requires std::same_as<std::remove_cvref_t<L>,
                       expression_holder<tensor_to_scalar_expression>>
 inline expression_holder<tensor_expression> tag_invoke(div_fn, L &&lhs,
                                                        R &&rhs) {
-  if (is_same<tensor_zero>(lhs)) {
-    return std::forward<L>(lhs);
-  }
   if (is_same<tensor_to_scalar_one>(rhs)) {
     return std::forward<L>(lhs);
   }

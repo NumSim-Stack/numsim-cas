@@ -101,11 +101,12 @@ template <typename Traits>
 bool may_drop(typename Traits::expr_holder_t const &e);
 
 // zero*e as the product form builds it, where the numbers fold first:
-// 0.0*(inf*x) is nan. simplifier_product.h defines it.
+// 0.0*(inf*x) is nan; whole keeps every factor of e beside the zero.
+// simplifier_product.h defines it.
 template <typename Traits>
 typename Traits::expr_holder_t
 zero_product(typename Traits::expr_holder_t const &zero,
-             typename Traits::expr_holder_t const &e);
+             typename Traits::expr_holder_t const &e, bool whole = false);
 
 // zero*e after the fold: the number zero, of its kind, when e may be dropped,
 // else the product, which has no value where e has none. It is flat, so the
@@ -204,6 +205,22 @@ fold_numbers_mul(typename Traits::expr_holder_t const &lhs,
   if (a && b)
     return Traits::make_constant(*a * *b);
   return std::nullopt;
+}
+
+// a*b in a derivative: a zero factor beside an expression gives the zero, so
+// F'(u)*u' is 0 for a constant u also where F'(u) has no value; a derivative
+// is that of the real extension (docs/definedness.md, Derivatives).
+template <typename Traits>
+[[nodiscard]] typename Traits::expr_holder_t
+derivative_times(typename Traits::expr_holder_t const &a,
+                 typename Traits::expr_holder_t const &b) {
+  auto const x = Traits::try_numeric(a);
+  auto const y = Traits::try_numeric(b);
+  if (acts_as(x, 0) && !y)
+    return a;
+  if (acts_as(y, 0) && !x)
+    return b;
+  return a * b;
 }
 
 } // namespace numsim::cas::detail

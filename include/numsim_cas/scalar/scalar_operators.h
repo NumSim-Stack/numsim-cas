@@ -102,9 +102,6 @@ requires std::same_as<std::remove_cvref_t<L>,
 inline expression_holder<scalar_expression> tag_invoke(div_fn, L &&lhs,
                                                        R &&rhs) {
   using traits = domain_traits<scalar_expression>;
-  if (is_same<scalar_zero>(lhs) && detail::may_drop<traits>(rhs)) {
-    return lhs;
-  }
   // x / 1 → x for the exact 1; x / 1.0 is 1.0*x
   auto lhs_val = traits::try_numeric(lhs);
   auto rhs_val = traits::try_numeric(rhs);
