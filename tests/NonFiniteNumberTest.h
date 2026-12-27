@@ -761,6 +761,58 @@ TEST(NonFiniteNumber, LikeTermsHoldingInfOrNaNJoin) {
   groupings::expect_one({T, A, -T}, '+', str(A + (T - T)), "T+A-T");
 }
 
+// A kept zero is a like term of every c*e, also for a core of several
+// factors, and is its own negation: every spelling of a set gives one form,
+// in every domain.
+TEST(NonFiniteNumber, KeptZerosJoinAndHaveNoSign) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto y = make_expression<scalar>("y");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto const all_one = [](auto const &want, auto const &forms,
+                          std::string const &what) {
+    for (std::size_t i = 0; i < forms.size(); ++i) {
+      EXPECT_EQ(forms[i], want) << what << " #" << i << ": " << str(forms[i]);
+      EXPECT_EQ(str(forms[i]), str(want)) << what << " #" << i;
+    }
+  };
+  auto const sets = [&](auto const &u, auto const &w, std::string const &what) {
+    using H = std::decay_t<decltype(u)>;
+    auto const two = c(2);
+    auto const three = c(3);
+    all_one(w + (u - u),
+            std::vector<H>{w - (u - u), (w - u) + u, (w + u) - u, w + (u - u),
+                           w - (u + (-u)), -(u - u) + w, (w - u) - (-u),
+                           w + (-u + u)},
+            what + ": w and u-u");
+    all_one(u - u, std::vector<H>{-(u - u), u + (-u), -u + u, (-u) - (-u)},
+            what + ": u-u");
+    all_one(three * u,
+            std::vector<H>{(two * u - two * u) + three * u,
+                           (two * u + three * u) - two * u,
+                           three * u + (two * u - two * u), (u - u) + three * u,
+                           three * u - (u - u), three * u + (u - u),
+                           (three * u - two * u) + two * u,
+                           two * u + (three * u - two * u)},
+            what + ": 2u-2u+3u");
+    groupings::expect_one({two * u, w, -(two * u)}, '+', str(w + (u - u)),
+                          what + ": 2u+w-2u");
+    groupings::expect_one({two * u, -(two * u), three * u}, '+', str(three * u),
+                          what + ": 2u-2u+3u");
+  };
+  auto const s = sin(c(inf));
+  sets(s, x, "s");
+  sets(y * s, x, "y*s");
+  sets(x * y * s, y, "x*y*s");
+  auto const p = pow(trace(A), c(inf));
+  sets(p, trace(B), "p");
+  sets(trace(B) * p, det(A), "tr(B)*p");
+  sets(p * A, B, "p*A");
+  sets((x * s) * A, B, "x*s*A");
+  sets((trace(B) * p) * A, B, "tr(B)*p*A");
+}
+
 // There is one NaN: it has no sign, is equal to itself and has one hash,
 // whatever builds it.
 TEST(NonFiniteNumber, NaNIsOneNumber) {

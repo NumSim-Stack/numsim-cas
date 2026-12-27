@@ -482,7 +482,7 @@ TEST(SumForm, WrappedScalarsOfATensorToScalarSumAreOneTerm) {
 
 // Like terms that hold a number that is not finite join within the one flat
 // tensor-to-scalar sum, in every grouping.
-TEST(SumForm, RefusedJoinKeepsATensorToScalarSumFlat) {
+TEST(SumForm, JoinedLikeTermsKeepATensorToScalarSumFlat) {
   using traits = domain_traits<tensor_to_scalar_expression>;
   using holder = expression_holder<tensor_to_scalar_expression>;
   auto const A = make_expression<tensor>("sr_A", 3, 2);
