@@ -173,8 +173,8 @@ template <tensor_to_scalar_expr_holder Expr>
 }
 
 // sqrt(e) is pow(e,1/2): the power is simplified, and a power that stays is
-// the sqrt node (docs/canonical-spellings.md). A double radicand keeps the
-// function rules: a double argument gives no exact result.
+// the sqrt node (docs/canonical-spellings.md). A double radicand takes the
+// function rules, which fold it to the double root inside the domain.
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto sqrt(Expr &&expr) {
   require_valid("sqrt", expr);

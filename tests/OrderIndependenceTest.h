@@ -1538,7 +1538,9 @@ TEST(OrderIndependence, Powers) {
   check_spellings(
       ck, {"b pow:1/2 b pow:1/2 *", "b pow:1/2 pow:2", "b"},
       [](double, double b) { return b > 0 ? b : std::nan(""); }, false);
-  ck.expect_within("powers", 23);
+  // the root of a double folds and rounds: pow(pow(2.0,1/2),2) is
+  // 2.0000000000000004, b is 2.0 (#772 policy, double fold)
+  ck.expect_within("powers", 23, 2);
 }
 
 } // namespace numsim::cas

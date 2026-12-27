@@ -745,7 +745,7 @@ struct form_budgets {
 // Measured counts on the fixed seed.
 std::array<form_budgets, 3> form_table() {
   return {{{.domain = sorts::scalar,
-            .grouping = {.double_fold = 11,
+            .grouping = {.double_fold = 13,
                          .negated_sum = 0,
                          .kept_zero = 2,
                          .sign_factors = 0},
@@ -763,7 +763,7 @@ std::array<form_budgets, 3> form_table() {
                       .range = 0,
                       .rest = 0}},
            {.domain = sorts::t2s,
-            .grouping = {.double_fold = 1,
+            .grouping = {.double_fold = 3,
                          .negated_sum = 0,
                          .kept_zero = 0,
                          .zero_coefficient = 0},
@@ -771,14 +771,14 @@ std::array<form_budgets, 3> form_table() {
                       .nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
-                      .range = 1,
+                      .range = 3,
                       .rest = 0},
-            .equal = {.zero = 1,
+            .equal = {.zero = 2,
                       .nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
                       .same_print = 0,
-                      .range = 1,
+                      .range = 3,
                       .rest = 0}},
            {.domain = sorts::tensor,
             .grouping = {.scaled_power = 0,
@@ -787,12 +787,12 @@ std::array<form_budgets, 3> form_table() {
                          .kept_zero = 0,
                          .sum_and_copy = 0,
                          .one_base = 0},
-            .print = {.no_tensor_parse = 1397,
+            .print = {.no_tensor_parse = 1396,
                       .zero = 0,
                       .nested_power = 0,
                       .zero_base = 0,
                       .range = 0},
-            .equal = {.no_tensor_parse = 1397,
+            .equal = {.no_tensor_parse = 1396,
                       .zero = 0,
                       .nested_power = 0,
                       .zero_base = 0,
@@ -897,9 +897,9 @@ void add_form_gaps(budget_table &t) {
 budget_table const &budgets() {
   static const budget_table table = [] {
     budget_table t;
-    allow_widening(t, sorts::scalar, {11, 191, 268, 0});
+    allow_widening(t, sorts::scalar, {11, 191, 267, 0});
     allow_widening(t, sorts::t2s, {0, 2, 5, 0});
-    allow_widening(t, sorts::tensor, {0, 1, 28, 0, 0});
+    allow_widening(t, sorts::tensor, {0, 1, 29, 0, 0});
     for (auto const *property : {"value_agrees", "derivative_agrees"})
       t.allow(sorts::scalar, property,
               {"#772 policy, out of range", out_of_range_value, 0});

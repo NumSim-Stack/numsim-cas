@@ -18,6 +18,7 @@
 // yet (phase 2d wires up the full type-coercion table); for now
 // every value on the stack is scalar.
 
+#include "decimal_literal.h"
 #include "function_registry.h"
 #include "grammar.h"
 
@@ -267,8 +268,8 @@ template <typename Rule> struct action : pegtl::nothing<Rule> {};
 
 // ─── Operand actions ──────────────────────────────────────────────
 
-// number_literal: parse the matched range locale-independently (std::from_chars
-// for a decimal) and push a scalar_constant.
+// number_literal: parse the matched range locale-independently and push a
+// scalar_constant.
 template <> struct action<grammar::number_literal> {
   template <typename Input>
   static void apply(Input const &in, parser_state &state) {
@@ -277,12 +278,12 @@ template <> struct action<grammar::number_literal> {
     // such rather than as garbage.
     if (sv.find_first_of(".eE") != std::string_view::npos) {
       double value = 0.0;
-      auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), value);
+      auto const ec = decimal::parse_decimal(sv, value);
       if (ec == std::errc::result_out_of_range) {
         throw lexical_error("decimal literal exceeds representable range",
                             in.position().byte, state.source);
       }
-      if (ec != std::errc{} || ptr != sv.data() + sv.size()) {
+      if (ec != std::errc{}) {
         throw lexical_error("malformed decimal literal", in.position().byte,
                             state.source);
       }
