@@ -589,10 +589,11 @@ private:
     // a negation and its like terms have another key: 2*x for -(3*x); a
     // term that is its own negation, as nan*x, is looked up as one too
     if (pos == add.symbol_map().end()) {
-      auto negated = -entry;
-      if (negated == entry)
-        negated = make_expression<typename Traits::negative_type>(entry);
-      pos = add.find_like(negated, joins);
+      pos = add.find_like(
+          detail::has_no_sign<Traits>(entry)
+              ? make_expression<typename Traits::negative_type>(entry)
+              : -entry,
+          joins);
     }
     if (pos == add.symbol_map().end()) {
       // twice the same term is 2*T; other terms that do not join stay apart

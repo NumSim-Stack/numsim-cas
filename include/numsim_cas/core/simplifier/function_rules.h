@@ -267,6 +267,9 @@ template <typename Fn> struct scaled_argument {
       if (!split)
         return std::nullopt;
       auto const &[c, x] = *split;
+      // NaN has no sign to take out: sign(nan*x) stays, and is NaN.
+      if (is_nan(c))
+        return std::nullopt;
       bool const negative = numeric_less(c, scalar_number{0});
       auto const factor = std::is_same_v<Fn, fn_abs>
                               ? (negative ? -c : c)

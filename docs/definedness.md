@@ -79,7 +79,13 @@ integer it stands for, and `0*pow(10,400)` and `pow(10,400)-pow(10,400)` are
 
 A constant that is `inf` or `nan` and an exact power that is not real, such as
 `pow(-1,-1/2)`, have no fact and are not defined, so a fold to `inf` or `nan`
-can make an expression less defined than its real value and never more.
+makes an expression less defined than its real value, not more. One path
+still goes the other way until the zero rule is settled (#629, R-d): `e/inf`
+is `pow(inf,-1)*e`, the fold `pow(inf,-1)` is `0.0`, and `0.0*e` drops an `e`
+that holds no `inf` or `nan`, so `x/inf`, `log(x)/inf` and `A/inf` are `0.0`.
+A fold that orders numbers gives `nan` for a NaN operand in either position:
+`max(1,nan)`, `min(nan,1)` and `if_then_else(nan,a,b)` are `nan`, and
+`sign(nan*x)` keeps its argument.
 `0*e`, `e-e`, `e+(-e)`, `e/e` and the merge of like terms do not drop or
 cancel a symbolic operand that holds one, in any operand of any domain.
 `core/simplifier/simplifier_numbers.h` states the folds and

@@ -931,6 +931,74 @@ TEST(NonFiniteNumber, NoPathLeavesASignOnNaN) {
   }
 }
 
+// A fold that orders numbers gives NaN for a NaN operand, wherever it
+// stands: the fold does not depend on the order of the operands, and no
+// function of NaN gets a value.
+TEST(NonFiniteNumber, OrderedFoldsOfNaNAreNaN) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto const big = c(1e300) * c(1e300);
+  std::vector<std::pair<std::string, scalar_holder>> const nans{
+      {"nan", c(nan)},
+      {"big-big", big - big},
+      {"0.0*inf", c(0.0) * c(inf)},
+      {"1e308+1e308-inf", c(1e308) + c(1e308) - c(inf)}};
+  for (auto const &[at, n] : nans) {
+    ASSERT_EQ(n, c(nan)) << at;
+    for (auto const &other : {c(1), c(2), c(3), c(0), c(-2.5), big, -big, x}) {
+      std::string const with = at + " with " + str(other);
+      EXPECT_EQ(max(other, n), c(nan)) << with;
+      EXPECT_EQ(max(n, other), c(nan)) << with;
+      EXPECT_EQ(min(other, n), c(nan)) << with;
+      EXPECT_EQ(min(n, other), c(nan)) << with;
+    }
+    EXPECT_EQ(max(n, n), c(nan)) << at;
+    EXPECT_EQ(min(n, n), c(nan)) << at;
+    EXPECT_EQ(macauley_plus(n), c(nan)) << at;
+    EXPECT_EQ(macauley_minus(n), c(nan)) << at;
+    EXPECT_EQ(if_then_else(n, x, c(1)), c(nan)) << at;
+    EXPECT_EQ(if_then_else(n, c(1), c(0)), c(nan)) << at;
+
+    // these stay as written and evaluate to NaN
+    std::vector<std::pair<std::string, scalar_holder>> const kept{
+        {"lt(n,1)", lt(n, c(1))},
+        {"lt(1,n)", lt(c(1), n)},
+        {"gt(n,1)", gt(n, c(1))},
+        {"gt(1,n)", gt(c(1), n)},
+        {"le(n,1)", le(n, c(1))},
+        {"le(1,n)", le(c(1), n)},
+        {"ge(n,1)", ge(n, c(1))},
+        {"ge(1,n)", ge(c(1), n)},
+        {"eq(n,1)", eq(n, c(1))},
+        {"eq(1,n)", eq(c(1), n)},
+        {"ne(n,1)", ne(n, c(1))},
+        {"ne(1,n)", ne(c(1), n)},
+        {"heaviside(n)", heaviside(n)},
+        {"abs(n)", abs(n)},
+        {"sign(n)", sign(n)},
+        {"sign(n*x)", sign(n * x)},
+        {"sign(x*n)", sign(x * n)},
+        {"abs(n*x)", abs(n * x)},
+        {"sqrt(n)", sqrt(n)},
+        {"pow(2,n)", pow(c(2), n)},
+        {"pow(x,n)", pow(x, n)},
+        {"if(lt(n,1),x,1)", if_then_else(lt(n, c(1)), x, c(1))},
+        {"if(ge(n,1),x,1)", if_then_else(ge(n, c(1)), x, c(1))}};
+    for (auto const &[name, e] : kept) {
+      EXPECT_TRUE(shows_nonfinite(e))
+          << name << " for " << at << ": " << str(e);
+      expect_ieee(eval(e, x, 2.0), nan, name + " for " + at + ": " + str(e));
+    }
+  }
+  // inf has an order
+  EXPECT_EQ(max(big, c(1)), c(inf));
+  EXPECT_EQ(max(c(1), big), c(inf));
+  EXPECT_EQ(min(-big, c(1)), c(-inf));
+  EXPECT_EQ(min(c(1), -big), c(-inf));
+  EXPECT_EQ(min(big, c(1)), c(1));
+  EXPECT_EQ(max(-big, c(1)), c(1));
+}
+
 } // namespace numsim::cas
 
 #endif // NONFINITENUMBERTEST_H
