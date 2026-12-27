@@ -527,7 +527,7 @@ private:
                    auto leaf = m.generate_leaf_at_rank(2);
                    if (!leaf || !is_same<tensor>(leaf->expr))
                      return std::nullopt;
-                   std::uniform_int_distribution<int> exp_dist(-3, -1);
+                   fuzzy_detail::uniform_int<int> exp_dist(-3, -1);
                    int exponent = exp_dist(m.rng());
                    auto &sub = *leaf;
                    try {

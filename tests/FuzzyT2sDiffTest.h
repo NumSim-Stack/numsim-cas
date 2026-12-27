@@ -321,7 +321,7 @@ private:
   // u / sqrt(u^2 + 1) lands in (-1, 1) without an overflowing intermediate.
   // t2s primitives reach the hundreds (trace of a diagonally boosted
   // tensor), where the composed hyperbolics lose their derivative to
-  // overflow (#480); squashing keeps the fuzz on the differentiation rules.
+  // overflow; squashing keeps the fuzz on the differentiation rules.
   static expression_holder<tensor_to_scalar_expression>
   squash(expression_holder<tensor_to_scalar_expression> const &u) {
     return u / sqrt(u * u + t2s_one_expr());

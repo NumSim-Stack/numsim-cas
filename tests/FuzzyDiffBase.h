@@ -69,8 +69,8 @@ inline void record_op(std::string const &name) { global_op_counts()[name]++; }
 
 // Skips are silent by construction: a capability-limit exception returns
 // Skip, so an op that never produces an evaluable expression would look
-// green. Counting them per op makes that visible; FuzzyOpHealth asserts on
-// it per op.
+// green. Counting them per op makes that visible in the coverage summary,
+// keyed by the root operation.
 inline std::map<std::string, int> &global_skip_counts() {
   static std::map<std::string, int> counts;
   return counts;
@@ -88,15 +88,15 @@ inline int &global_kink_skips() {
   return count;
 }
 
-// A non-finite value makes a sample unverifiable: verification returns pass
-// without ever comparing anything. Counted so an op cannot look healthy
-// while every one of its samples evaluated to NaN or infinity.
 // Runs whose derivative was actually compared against finite differences.
 inline int &global_verified() {
   static int count = 0;
   return count;
 }
 
+// A non-finite value makes a sample unverifiable: verification returns pass
+// without ever comparing anything. Counted so an op cannot look healthy
+// while every one of its samples evaluated to NaN or infinity.
 inline int &global_unverified() {
   static int count = 0;
   return count;
@@ -526,7 +526,7 @@ public:
         dynamic_cast<evaluation_error const *>(&e) ||
         dynamic_cast<invalid_expression_error const *>(&e)) {
       m_skip_reason = phase + ": " + e.what();
-      record_skip(m_op_trace.empty() ? "<leaf>" : m_op_trace.front());
+      record_skip(m_op_trace.empty() ? "<leaf>" : m_op_trace.back());
       return TestResult::Skip;
     }
     return handle_unexpected(e, phase);
