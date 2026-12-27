@@ -227,6 +227,35 @@ TEST(ExactOneIdentity, OneFormOverEveryGrouping) {
   EXPECT_EQ(sums(std::array{c(0.5) * A, c(0.5) * A, A}), names{"2.0*A"});
 }
 
+// Exponents of one sign class merge whatever the kind of their numbers:
+// the class reads the coefficients by value.
+TEST(ExactOneIdentity, ExponentsMergeWhateverTheKindOfTheirNumbers) {
+  using namespace exact_one_test;
+  auto [x, y, z] = make_scalar_variable("x", "y", "z");
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  std::vector<std::pair<expression_holder<scalar_expression>,
+                        expression_holder<scalar_expression>>> const pairs{
+      {y + z, c(2.0) * y + c(2.0) * z},
+      {c(1.0) * y + z, c(2.0) * y + c(2) * z},
+      {c(1.0) * y + c(2) * z, y + c(2) * z}};
+  for (auto const &[a, b] : pairs) {
+    auto const product = pow(x, a) * pow(x, b);
+    EXPECT_TRUE(is_same<scalar_pow>(product)) << str(product);
+    EXPECT_EQ(product, pow(x, a + b)) << str(product);
+  }
+  EXPECT_EQ(str(pow(x, y + z) * pow(x, c(2.0) * y + c(2.0) * z)),
+            "pow(x,3.0*y+3.0*z)");
+}
+
+// pow(A,1.0) is A by value, and so is its derivative.
+TEST(ExactOneIdentity, DerivativeOfATensorToTheDoubleOne) {
+  auto [A] =
+      make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}});
+  auto const d = diff(pow(A, make_scalar_constant(1.0)), A);
+  EXPECT_EQ(d, diff(A, A));
+  EXPECT_TRUE(is_same<tensor_zero>(d - diff(A, A)));
+}
+
 #ifdef NUMSIM_CAS_PARSER_ENABLED
 // The print of a kept double one reads back to the same expression.
 TEST(ExactOneIdentity, PrintReadsBackWithTheDoubleOne) {
@@ -266,23 +295,26 @@ TEST(ExactOneIdentity, PrintReadsBackWithTheDoubleOne) {
 #ifdef NUMSIM_CAS_INCLUDE_DIR
 // An identity is decided by is_one alone: a comparison of a number with 1 or
 // -1 by value is left only where a one of either kind is meant (printers, the
-// number layer, the NaN exponent of pow, an exponent -1 of either kind).
+// number layer, the NaN exponent of pow, an exponent -1 of either kind). The
+// scan reads scalar_number{1}, value() and a dereferenced *c against 1.
 TEST(ExactOneIdentity, OnlyIsOneDecidesTheIdentity) {
   namespace fs = std::filesystem;
   std::map<std::string, int> const allowed{
       {"include/numsim_cas/core/scalar_number.h", 1},
       {"include/numsim_cas/core/print_mul_fractions.h", 5},
-      {"include/numsim_cas/core/simplifier/simplifier_product.h", 2},
+      {"include/numsim_cas/core/simplifier/simplifier_product.h", 1},
       {"include/numsim_cas/scalar/scalar_std.h", 1},
       {"include/numsim_cas/tensor_to_scalar/tensor_to_scalar_std.h", 1},
+      {"include/numsim_cas/tensor/visitors/tensor_latex_printer.h", 1},
       {"src/numsim_cas/core/scalar_number.cpp", 2},
       {"src/numsim_cas/scalar/visitors/scalar_latex_printer.cpp", 1},
       {"src/numsim_cas/tensor_to_scalar/visitors/"
        "tensor_to_scalar_latex_printer.cpp",
        1}};
-  std::regex const by_value{
-      R"((==|!=)\s*scalar_number\{-?1\}|scalar_number\{-?1\}\s*(==|!=))"
-      R"(|value\(\)\s*(==|!=)\s*-?1\b)"};
+  std::regex const by_value{R"((==|!=)\s*scalar_number\{-?1(\.0)?\})"
+                            R"(|scalar_number\{-?1(\.0)?\}\s*(==|!=))"
+                            R"(|(value\(\)|\*\w+)\s*(==|!=)\s*-?1\b(?!\.[1-9]))"
+                            R"(|\b-?1(\.0)?\s*(==|!=)\s*\*\w+)"};
   fs::path const root = fs::path{NUMSIM_CAS_INCLUDE_DIR}.parent_path();
   std::map<std::string, int> found;
   for (auto const *dir : {"include", "src"}) {
