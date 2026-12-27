@@ -103,6 +103,9 @@ endforeach()
 if(NUMSIM_CAS_BUILD_PARSER)
     target_compile_definitions(numsim_cas_test PRIVATE NUMSIM_CAS_PARSER_ENABLED)
     target_link_libraries(numsim_cas_test PRIVATE NumSim_CAS::Parser)
+    # The src-private decimal-literal reader is tested directly.
+    target_include_directories(numsim_cas_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../src/numsim_cas/parser)
     target_compile_definitions(numsim_cas_sweep_test PRIVATE NUMSIM_CAS_PARSER_ENABLED)
     target_link_libraries(numsim_cas_sweep_test PRIVATE NumSim_CAS::Parser)
     target_compile_definitions(numsim_cas_depth_limit_test PRIVATE NUMSIM_CAS_PARSER_ENABLED)
