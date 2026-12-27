@@ -29,6 +29,7 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <locale>
 #include <memory>
 #include <stdexcept>
@@ -951,6 +952,30 @@ TEST(ParserGrammar, UnaryMinusOnTensorSum) {
   auto A = syms.get_or_declare_tensor("A", 2, 3);
   auto B = syms.get_or_declare_tensor("B", 2, 3);
   EXPECT_TRUE(*parsed == *(-(A + B)));
+}
+
+// inf and nan read back as the numbers they print, so the NaN of a shape
+// survives a round trip.
+TEST(ParserGrammar, InfAndNaNReadBackAsNumbers) {
+  symbol_table syms;
+  double const inf = std::numeric_limits<double>::infinity();
+  double const nan = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_EQ(parse_scalar("nan", syms), make_scalar_constant(nan));
+  EXPECT_EQ(parse_scalar("inf", syms), make_scalar_constant(inf));
+  EXPECT_EQ(parse_scalar("-inf", syms), make_scalar_constant(-inf));
+  EXPECT_EQ(parse_scalar("x+nan", syms), make_scalar_constant(nan));
+  EXPECT_EQ(to_string(parse_scalar("2*inf*x", syms)), "inf*x");
+  auto const A = syms.get_or_declare_tensor("A", 2, 3);
+  auto const B = syms.get_or_declare_tensor("B", 2, 3);
+  auto const nan_tensor = make_scalar_constant(nan) * A;
+  for (auto e :
+       {nan_tensor, nan_tensor + B, -(make_scalar_constant(inf) * A)}) {
+    auto const text = to_string(e);
+    EXPECT_EQ(parse_tensor(text, syms), e) << text;
+  }
+  EXPECT_EQ(to_string(parse_tensor("nan*zero_tensor(3,2)+B", syms)),
+            "nan*zero_tensor(3,2)");
+  EXPECT_EQ(to_string(parse_t2s("inf*trace(A)-inf*trace(A)", syms)), "nan");
 }
 
 TEST(ParserGrammar, DoubleUnaryMinusOnTensorCancels) {

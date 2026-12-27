@@ -240,9 +240,8 @@ struct product_operand {
 // Whether the scalar factor of a product or power is NaN, which takes the
 // tensor with it.
 bool is_nan_factor(expression_holder<scalar_expression> const &s) {
-  auto const v = s.is_valid()
-                     ? domain_traits<scalar_expression>::try_numeric(s)
-                     : std::nullopt;
+  auto const v = s.is_valid() ? domain_traits<scalar_expression>::try_numeric(s)
+                              : std::nullopt;
   return v && detail::is_nan(*v);
 }
 
