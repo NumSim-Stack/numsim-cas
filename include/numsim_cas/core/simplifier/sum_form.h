@@ -149,8 +149,8 @@ template <typename Traits> struct normal_form_traits {
   // the core is a number too: that product is kept as a whole.
   static bool stays_apart(holder_t const &term, split_term const &s) {
     if (!s.kept.is_valid())
-      return detail::holds_nonfinite(s.core) ||
-             (detail::is_finite(s.coeff) && detail::holds_nonfinite(term));
+      return detail::holds_nonfinite(detail::is_finite(s.coeff) ? term
+                                                                : s.core);
     return detail::holds_nonfinite(s.core) ||
            Traits::try_numeric(s.core).has_value();
   }
