@@ -37,7 +37,7 @@ std::optional<holder> fold_power(holder const &b, holder const &n) {
 }
 
 std::optional<holder> try_value_at_zero(holder const &e, int value) {
-  return detail::fold_function_at_zero<traits>(e, value);
+  return detail::fold_function_at<traits>(e, 0, value);
 }
 
 namespace {

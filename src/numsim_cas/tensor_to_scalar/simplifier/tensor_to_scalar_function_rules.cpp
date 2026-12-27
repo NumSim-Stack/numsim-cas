@@ -282,8 +282,8 @@ std::optional<t2s_holder> try_det_negative(tensor_holder const &e) {
 }
 
 std::optional<t2s_holder> try_value_at_zero(t2s_holder const &e, int value) {
-  return detail::fold_function_at_zero<
-      domain_traits<tensor_to_scalar_expression>>(e, value);
+  return detail::fold_function_at<domain_traits<tensor_to_scalar_expression>>(
+      e, 0, value);
 }
 
 template <typename Fn> std::optional<t2s_holder> fold(t2s_holder const &e) {

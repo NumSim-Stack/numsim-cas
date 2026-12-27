@@ -104,7 +104,7 @@ template <int Value> struct value_at_zero {
     using facts = needs<>;
     using holder = typename Traits::expr_holder_t;
     static std::optional<rule_match<holder>> match(holder const &e) {
-      if (auto r = fold_function_at_zero<Traits>(e, Value))
+      if (auto r = fold_function_at<Traits>(e, 0, Value))
         return folds_to(std::move(*r));
       return std::nullopt;
     }
@@ -120,9 +120,11 @@ template <int Value> struct value_at_one {
     using holder = typename Traits::expr_holder_t;
     static std::optional<rule_match<holder>> match(holder const &e) {
       auto const v = Traits::try_numeric(e);
-      if (!v || !is_exact(*v) || *v != scalar_number{1})
+      if (!v || !is_exact(*v))
         return std::nullopt;
-      return folds_to(Traits::make_constant(scalar_number{Value}));
+      if (auto r = fold_function_at<Traits>(e, 1, Value))
+        return folds_to(std::move(*r));
+      return std::nullopt;
     }
   };
 };
@@ -248,6 +250,9 @@ template <typename Fact, int Sign> struct sign_of_signed {
     using facts = needs<Fact, fact_defined>;
     using holder = typename Traits::expr_holder_t;
     static std::optional<rule_match<holder>> match(holder const &e) {
+      // a double number gives a double sign
+      if (auto const v = Traits::try_numeric(e))
+        return folds_to(e, Traits::make_constant(in_kind_of(*v, Sign)));
       return folds_to(e, Sign > 0 ? Traits::one() : -Traits::one());
     }
   };

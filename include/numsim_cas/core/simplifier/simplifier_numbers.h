@@ -196,16 +196,20 @@ bool is_zero_number(typename Traits::expr_holder_t const &e) {
          (v && *v == scalar_number{0});
 }
 
-// The value v of a function whose argument is a zero of any kind, as a number
-// of the argument's kind (an exact 0 gives an exact v, a double 0 a double).
+// The exact integer v in the number kind of a: a double a gives a double.
+inline scalar_number in_kind_of(scalar_number const &a, int v) {
+  return is_exact(a) ? scalar_number{v} : scalar_number{double(v)};
+}
+
+// The value v of a function whose argument is the number `at` of any kind, as a
+// number of the argument's kind (an exact argument gives an exact v).
 template <typename Traits>
 std::optional<typename Traits::expr_holder_t>
-fold_function_at_zero(typename Traits::expr_holder_t const &e, int v) {
+fold_function_at(typename Traits::expr_holder_t const &e, int at, int v) {
   auto const a = Traits::try_numeric(e);
-  if (!a || *a != scalar_number{0})
+  if (!a || *a != scalar_number{at})
     return std::nullopt;
-  return Traits::make_constant(is_exact(*a) ? scalar_number{v}
-                                            : scalar_number{double(v)});
+  return Traits::make_constant(in_kind_of(*a, v));
 }
 
 // Whether a number is the identity or annihilator n, of any kind.

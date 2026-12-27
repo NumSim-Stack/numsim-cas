@@ -331,6 +331,23 @@ TEST(NumberKind, ScalarFunctionsAtZeroKeepTheArgumentKind) {
   }
 }
 
+TEST(NumberKind, SignOfANumberKeepsTheArgumentKind) {
+  for (double v : {2.5, 1.0, 1e-300, -1e-300, -1.0, -2.5}) {
+    SCOPED_TRACE(v);
+    auto const s = sign(make_scalar_constant(v));
+    auto const n = domain_traits<scalar_expression>::try_numeric(s);
+    ASSERT_TRUE(n.has_value());
+    EXPECT_FALSE(is_exact(*n));
+    EXPECT_EQ(*n, scalar_number{v > 0 ? 1.0 : -1.0});
+  }
+  EXPECT_EQ(sign(make_scalar_constant(3)), get_scalar_one());
+  EXPECT_EQ(sign(make_scalar_constant(rational_t{-5, 2})), -get_scalar_one());
+  // a symbol's sign is exact
+  auto p = make_expression<scalar>("p");
+  p.assumption(positive{});
+  EXPECT_EQ(sign(p), get_scalar_one());
+}
+
 TEST(NumberKind, TensorToScalarFunctionsAtZeroKeepTheArgumentKind) {
   using t2s = expression_holder<tensor_to_scalar_expression>;
   using traits = domain_traits<tensor_to_scalar_expression>;
