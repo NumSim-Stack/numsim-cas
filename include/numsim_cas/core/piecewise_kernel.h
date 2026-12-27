@@ -85,8 +85,9 @@ public:
   /// The function Fn of the function table (detail::fn_log, ...) at
   /// `operands`: its IEEE value, except at a pole the table names, where the
   /// policy's on_pole decides given that value, and outside the values the
-  /// table admits, where its on_domain_error decides. A NaN operand
-  /// propagates without asking the policy.
+  /// table admits, where its on_domain_error decides. A NaN operand gives NaN
+  /// without asking the policy, also where C gives a number (pow(1, NaN) and
+  /// pow(NaN, 0) are 1 there); pow(inf, 0) is 1.
   template <typename Fn, typename... Operands>
   [[nodiscard]] ValueType checked_apply(Operands const &...operands) const {
     if (auto const value = apply_inside_domain<Fn>(operands...))
@@ -100,12 +101,15 @@ public:
   [[nodiscard]] std::optional<ValueType>
   apply_inside_domain(Operands const &...operands) const {
     using properties = detail::function_properties<Fn>;
-    if (!(unordered(operands) || ...)) {
-      if (properties::poles::at(operands...))
-        return m_policy->on_pole(Fn::name, Fn::value(operands...));
-      if (!properties::values::admit_value(operands...))
-        return std::nullopt;
+    if ((unordered(operands) || ...)) {
+      auto const value = Fn::value(operands...);
+      return unordered(value) ? value
+                              : std::numeric_limits<ValueType>::quiet_NaN();
     }
+    if (properties::poles::at(operands...))
+      return m_policy->on_pole(Fn::name, Fn::value(operands...));
+    if (!properties::values::admit_value(operands...))
+      return std::nullopt;
     return Fn::value(operands...);
   }
 

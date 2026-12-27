@@ -153,6 +153,14 @@ adds a fact type and one traits query.
 
 A derivative is the derivative of the function's real extension, so its domain can be wider than the function's: `log'(x) = 1/x` is the derivative of `log|x|` and is finite for `x < 0`, and `atanh'(x) = -1/(x^2-1)` is the derivative of `(1/2)*log|(1+x)/(1-x)|` and is finite for `|x| > 1`. Where the extension is not real, as for `acosh` below `-1`, the derivative evaluates a function outside its domain, and the evaluator's `undefined_policy` decides (NaN by default). Evaluate the function itself to see whether a point is in its domain.
 
+## Evaluation
+
+The evaluators give NaN for any function of a NaN operand, so a point where an
+operand has no value has no value: `pow(1, NaN)` and `pow(NaN, 0)` are NaN,
+and so is the tensor `pow(A, n)` at `n = 0` for an `A` with a NaN entry.
+`pow(inf, 0)` and `pow(1, inf)` stay 1. Generated code computes `pow` as C
+does and keeps 1 for `pow(1, NaN)` and `pow(NaN, 0)`.
+
 ## Not covered yet
 
 - Symbolic exponents of a base that may be negative still merge:
