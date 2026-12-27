@@ -7,4 +7,4 @@ repos:
     rev: v18.1.8
     hooks:
       - id: clang-format
-        files: ^(include/|tests/|benchmark/|examples/).*\.(cpp|h|hpp|c|cc)$
+        files: ^(include/|src/|tests/|benchmark/|examples/).*\.(cpp|h|hpp|c|cc)$
