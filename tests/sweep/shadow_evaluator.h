@@ -33,9 +33,14 @@ struct shadow_value {
   bool reliable = true;
   bool exact = false;
   bool singular = false;
+  // Unreliable only by its magnitude, and finite: a zero still absorbs it.
+  bool large = false;
 
   static shadow_value undefined() { return {{}, false, true, false, false}; }
   static shadow_value unreliable() { return {{}, true, false, false, false}; }
+  static shadow_value too_large() {
+    return {{}, true, false, false, false, true};
+  }
   static shadow_value at_singular_matrix() {
     return {{}, true, false, false, true};
   }
@@ -178,7 +183,7 @@ public:
     std::vector<shadow_value> args;
     std::vector<std::size_t> sizes;
     shadow_value out;
-    bool all_exact = true, exact_zero = false;
+    bool all_exact = true, exact_zero = false, finite = true;
     for (auto const &a : recipe.args) {
       args.push_back(interpret(a));
       auto const &v = args.back();
@@ -186,11 +191,18 @@ public:
       out.reliable = out.reliable && v.reliable;
       out.singular = out.singular || v.singular;
       all_exact = all_exact && v.exact;
+      finite = finite && (v.usable() || v.large);
       exact_zero = exact_zero || (v.exact && is_zero(v.value));
       sizes.push_back(v.value.size());
     }
-    if (!out.usable())
+    if (!out.usable()) {
+      // A zero matrix times a finite number too large to compare.
+      if (finite && !out.singular && m_operations.is_absorbing(recipe.op))
+        for (auto const &v : args)
+          if (v.exact && v.value.size() == 9 && is_zero(v.value))
+            return v;
       return out;
+    }
     auto const *f = m_operations.find(recipe.op, sizes);
     if (!f)
       throw std::invalid_argument("shadow: no operation for " +
@@ -207,7 +219,8 @@ public:
                 cancels(recipe);
     for (double c : out.value)
       if (!(std::abs(c) <= magnitude_limit))
-        return shadow_value::unreliable();
+        return std::isfinite(c) ? shadow_value::too_large()
+                                : shadow_value::unreliable();
     return out;
   }
 

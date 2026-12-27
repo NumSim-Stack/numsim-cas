@@ -151,7 +151,7 @@ bool has(std::string const &text, char const *part) {
 // counts: pow(x,0.0) and cos(0.0) fold to 1.0, which rounds in a sum.
 bool has_double_leaf(failure const &f) {
   auto const r = f.recipe.to_string();
-  return has(r, "2.0") || has(r, "0.5") || has(r, "0.0");
+  return has(r, "2.0") || has(r, "0.5") || has(r, "0.0") || has(r, "1e");
 }
 
 bool parser_reads_no_tensor_product(failure const &f) {
@@ -387,6 +387,8 @@ expression_recipe with_exact_leaves(expression_recipe r) {
       return {"0", {}};
     if (r.op == "-0.5")
       return {"neg", {{"1/2", {}}}};
+    if (r.op.starts_with("1e"))
+      return {"10^" + r.op.substr(2), {}};
     return r;
   }
   for (auto &a : r.args)
@@ -455,7 +457,7 @@ bool kept_zero(failure const &f) {
   static const std::regex printed{
       R"((^|[^\d.])0(\.0)?[*/]|/0(\.0)?([^\d.]|$)|zero_tensor\(|pow\(0,)"};
   static const std::regex not_real{
-      R"(pow\(-\d[\d./]*,((\([\d./]+\)\*|[\d./]+\*)?(pow|sqrt)\(|-?\d*[./]\d+)|sqrt\(-\d)"};
+      R"(pow\(-\d[\d./]*,((\([\d./]+\)\*|[\d./]+\*)?(pow|sqrt)\(|-?\d*[./]\d+|\d+e-\d)|sqrt\(-\d)"};
   return two_forms::of(f) && std::regex_search(f.detail, not_real) &&
          (std::regex_search(f.detail, printed) ||
           std::regex_search(f.recipe.to_string(), leaf));
@@ -475,6 +477,48 @@ bool kept_zero_shown(failure const &f) {
          vanishes_with(f, with_positive_bases);
 }
 
+// A print that holds inf or nan, which the parser reads as symbols (#775).
+bool prints_non_finite(failure const &f) {
+  static const std::regex word{R"(\b(inf|nan)\b)"};
+  auto const forms = two_forms::of(f);
+  return forms && std::regex_search(forms->first, word);
+}
+
+// The same, where that is the cause: with the two symbols of the read-back
+// replaced by their numbers it is the built expression again.
+bool non_finite_read_as_symbol([[maybe_unused]] failure const &f) {
+#ifdef NUMSIM_CAS_PARSER_ENABLED
+  if (!prints_non_finite(f))
+    return false;
+  static const library_leaves leaves = make_library_leaves();
+  static const library_operations operations = make_library_operations();
+  static const library_builder builder{leaves, operations};
+  try {
+    auto const built = builder.interpret(f.recipe);
+    auto table = recipe_symbols(leaves);
+    auto const again = read_back(built, print(built), table);
+    auto const inf =
+        make_scalar_constant(std::numeric_limits<double>::infinity());
+    auto const nan =
+        make_scalar_constant(std::numeric_limits<double>::quiet_NaN());
+    return std::visit(
+        [&]<class Holder>(Holder const &e) {
+          auto out = std::get<Holder>(again);
+          if (table.has("inf"))
+            out = substitute(out, table.get_or_declare_scalar("inf"), inf);
+          if (table.has("nan"))
+            out = substitute(out, table.get_or_declare_scalar("nan"), nan);
+          return (table.has("inf") || table.has("nan")) && out == e;
+        },
+        built);
+  } catch (std::exception const &) {
+    return false;
+  }
+#else
+  return false;
+#endif
+}
+
 // Budgets of the bracketing classes, which do not overlap. Absent: the
 // class is not known in the domain; 0: it shows on further seeds only.
 struct grouping_budgets {
@@ -485,7 +529,7 @@ struct grouping_budgets {
 // Budgets of the round trip, by print or by ==, in the same sense.
 struct round_trip_budgets {
   std::optional<long> no_tensor_parse{}, zero{}, nested_power{}, zero_base{},
-      negated_sum{}, kept_zero{}, same_print{}, rest{};
+      negated_sum{}, kept_zero{}, same_print{}, non_finite{}, rest{};
 };
 
 struct form_budgets {
@@ -505,12 +549,14 @@ std::array<form_budgets, 3> form_table() {
                       .zero_base = 0,
                       .negated_sum = 0,
                       .kept_zero = 2,
+                      .non_finite = 0,
                       .rest = 1},
             .equal = {.nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
                       .kept_zero = 2,
                       .same_print = 0,
+                      .non_finite = 0,
                       .rest = 1}},
            {.domain = sorts::t2s,
             .grouping = {.double_fold = 0,
@@ -521,12 +567,14 @@ std::array<form_budgets, 3> form_table() {
                       .nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
+                      .non_finite = 0,
                       .rest = 0},
             .equal = {.zero = 5,
                       .nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
                       .same_print = 0,
+                      .non_finite = 0,
                       .rest = 0}},
            {.domain = sorts::tensor,
             .grouping = {.scaled_power = 0,
@@ -538,12 +586,14 @@ std::array<form_budgets, 3> form_table() {
             .print = {.no_tensor_parse = 1387,
                       .zero = 0,
                       .nested_power = 0,
-                      .zero_base = 0},
+                      .zero_base = 0,
+                      .non_finite = 0},
             .equal = {.no_tensor_parse = 1387,
                       .zero = 0,
                       .nested_power = 0,
                       .zero_base = 0,
-                      .same_print = 0}}}};
+                      .same_print = 0,
+                      .non_finite = 0}}}};
 }
 
 // pattern, except where cause explains the failure: a class of what a
@@ -586,20 +636,28 @@ std::vector<failure_class<grouping_budgets>> const &grouping_classes() {
 // and a zero that is not read back, or kept next to a power that is not
 // real, is the cause of a print that reads back to another expression. A
 // round trip has no bracketings to rebuild, so the prints tell the kept
-// zero. The remainder takes a read-back that none of the others explains.
+// zero. An inf or nan read as a symbol, shown by giving the symbol its
+// number, is the cause of whatever else differs. The remainder takes a
+// read-back that none of the others explains.
 std::vector<failure_class<round_trip_budgets>> const &round_trip_classes() {
   using b = round_trip_budgets;
+  auto const other = [](failure_pattern p) {
+    return unless(non_finite_read_as_symbol, std::move(p));
+  };
   static const std::vector<failure_class<b>> classes{
+      {"#775, inf or nan read back as a symbol", non_finite_read_as_symbol,
+       &b::non_finite},
       {"#649", parser_reads_no_tensor_product, &b::no_tensor_parse},
-      {"#662", zero_is_not_read_back, &b::zero},
-      {"#647", nested_power, &b::nested_power},
-      {"#661", unless(parser_reads_no_tensor_product, zero_base_or_divisor),
+      {"#662", other(zero_is_not_read_back), &b::zero},
+      {"#647", other(nested_power), &b::nested_power},
+      {"#661",
+       other(unless(parser_reads_no_tensor_product, zero_base_or_divisor)),
        &b::zero_base},
-      {"#701", unless(kept_zero, negated_sum), &b::negated_sum},
-      {"#741", kept_zero, &b::kept_zero},
+      {"#701", other(unless(kept_zero, negated_sum)), &b::negated_sum},
+      {"#741", other(kept_zero), &b::kept_zero},
       {"#754",
-       unless(kept_zero,
-              unless(zero_is_not_read_back, same_print_with_a_double)),
+       other(unless(kept_zero,
+                    unless(zero_is_not_read_back, same_print_with_a_double))),
        &b::same_print},
       {"#554, remainder",
        [](failure const &f) { return two_forms::of(f).has_value(); }, &b::rest,
