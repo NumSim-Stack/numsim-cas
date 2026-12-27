@@ -11,6 +11,7 @@
 #include <exception>
 #include <functional>
 #include <limits>
+#include <map>
 #include <memory>
 #include <string>
 #include <type_traits>
@@ -120,12 +121,23 @@ public:
     return plain_evaluator{m_operations, m_plain, m_points[point]}.interpret(r);
   }
 
+  // The same with further leaves, given by their values.
+  [[nodiscard]] components
+  plain_value(expression_recipe const &r, std::size_t point,
+              std::map<std::string, components> const &leaves) const {
+    auto with_leaves = m_points[point];
+    for (auto const &[id, value] : leaves)
+      with_leaves.symbols[id] = value;
+    return plain_evaluator{m_operations, m_plain, with_leaves}.interpret(r);
+  }
+
   // Whether the value does not depend on the operands that have none at
-  // the point: with other values in their place, of both signs, it is there
-  // and always the same.
+  // the point: with other values in their place, of both signs, it is there,
+  // always the same, and the value that was observed.
   [[nodiscard]] bool
   ignores_operands_without_value(expression_recipe const &spelled,
-                                 std::size_t point) const {
+                                 std::size_t point,
+                                 components const &observed) const {
     auto const &at_point = m_points[point];
     std::vector<expression_recipe> without_value;
     collect_without_value(spelled, at_point, without_value);
@@ -157,7 +169,7 @@ public:
       if (auto const v = at(filled, trial); has_value(v))
         seen.push_back(v.value);
     }
-    return seen.size() >= 2 &&
+    return seen.size() >= 2 && close(seen[0], observed) &&
            std::ranges::all_of(
                seen, [&](components const &c) { return close(c, seen[0]); });
   }
@@ -383,7 +395,8 @@ public:
   [[nodiscard]] failure_pattern dropped_operand() const {
     return [this](failure const &f) {
       return f.point &&
-             (m_facts.ignores_operands_without_value(f.recipe, *f.point) ||
+             (m_facts.ignores_operands_without_value(f.recipe, *f.point,
+                                                     f.observed) ||
               anywhere(f.recipe, *f.point,
                        [this](auto const &r, std::size_t point) {
                          return (r.op == "div" &&

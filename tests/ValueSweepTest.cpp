@@ -19,6 +19,7 @@
 #include <cctype>
 #include <cstdio>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <optional>
 #include <regex>
@@ -153,22 +154,56 @@ bool has_double_leaf(failure const &f) {
 
 // Policy of #772: doubles fold with rounding, so a zero of the recipe may be
 // built as a small number, which is no pole: pow((1/3-0.5)+(1/2-1/3),-2).
-// Some node is zero in the recipe and a rounding residue in the library.
+// The zero is a divisor, the base of a negative power or the argument of a
+// log, and with the library's number in its place plain arithmetic gives
+// the observed value, so the residue is what makes the value.
 bool rounded_zero(failure const &f) {
   static const domain_setup<scalar_expression> d;
-  auto const residue = [](expression_recipe const &r, std::size_t point) {
-    if (r.is_leaf() || !shadow_facts().is_zero(r, point))
-      return false;
+  if (!f.point || !has_double_leaf(f))
+    return false;
+  auto const point = *f.point;
+  auto const &facts = shadow_facts();
+  std::map<std::string, components> residues;
+  // The number the library builds a zero of the recipe to, as a leaf.
+  auto const as_residue = [&](expression_recipe const &r) {
+    if (r.is_leaf() || !facts.is_zero(r, point))
+      return r;
     try {
       auto const built =
           d.evaluator.evaluate(d.builder.interpret(r), d.points[point]);
-      return std::ranges::any_of(
-          built, [](double x) { return x != 0 && std::abs(x) < 1e-9; });
+      if (built.size() != 1 || built.front() == 0 ||
+          !(std::abs(built.front()) < 1e-9))
+        return r;
+      auto const id = "?r" + std::to_string(residues.size());
+      residues[id] = built;
+      return expression_recipe{id, {}};
     } catch (std::exception const &) {
-      return false;
+      return r;
     }
   };
-  return f.point && has_double_leaf(f) && anywhere(f.recipe, *f.point, residue);
+  std::function<expression_recipe(expression_recipe const &)> const filled =
+      [&](expression_recipe const &r) {
+        auto out = r;
+        for (auto &a : out.args)
+          a = filled(a);
+        if (r.op == "div")
+          out.args[1] = as_residue(r.args[1]);
+        else if (r.op == "log" ||
+                 (r.op == "pow" && facts.is_negative(r.args[1], point)))
+          out.args[0] = as_residue(r.args[0]);
+        return out;
+      };
+  auto const with_residues = filled(f.recipe);
+  if (residues.empty())
+    return false;
+  try {
+    auto const plain = facts.plain_value(with_residues, point, residues);
+    return std::ranges::all_of(plain,
+                               [](double x) { return std::isfinite(x); }) &&
+           recipe_facts::close(plain, f.observed);
+  } catch (std::exception const &) {
+    return false;
+  }
 }
 
 bool parser_reads_no_tensor_product(failure const &f) {
@@ -436,10 +471,9 @@ std::optional<expression_recipe> other_bracketing(failure const &f) {
 // A number next to one sum is in the terms on one side and outside on the
 // other, once a factor between them cancelled (#851): (1/2)*(1+2*p) against
 // 1/2+p. One print has a number times a sum, and the quotient of the two
-// folds to a number or to one sum over itself.
+// folds to 1 or to one sum over itself: the value is the same.
 bool content_of_one_sum(failure const &f) {
   static const std::regex scaled_sum{R"((^|[^\w.)])\(?\d[\d./]*\)?\*\()"};
-  static const std::regex number{R"(-?\(?\d[\d./e+-]*\)?)"};
   static const library_leaves leaves = make_library_leaves();
   static const library_operations operations = make_library_operations();
   static const library_builder builder{leaves, operations};
@@ -461,7 +495,7 @@ bool content_of_one_sum(failure const &f) {
         },
         builder.interpret(f.recipe), builder.interpret(*other));
     auto const half = quotient.size() / 2;
-    return std::regex_match(quotient, number) ||
+    return quotient == "1" || quotient == "1.0" ||
            (quotient.size() % 2 == 1 && quotient[half] == '/' &&
             quotient.substr(0, half) == quotient.substr(half + 1));
   } catch (std::exception const &) {
@@ -1049,6 +1083,28 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
   EXPECT_FALSE(rounded_zero(at_first_point({"div", {two, real_zero}}, 0)));
   EXPECT_FALSE(
       rounded_zero(at_first_point({"div", {two, r{"sub", {half, half}}}}, 0)));
+  // A residue that is there but does not make the value: beside a dropped
+  // pair of poles, and under a factor whose value is a rule's.
+  r const minus_pole{"div", {r{"-1", {}}, zero}};
+  EXPECT_FALSE(rounded_zero(
+      at_first_point({"add", {r{"sub", {minus_pole, minus_pole}}, residue}},
+                     -2.7755575615628914e-17)));
+  r const sign_of_pole{"sign", {r{"div", {r{"-0.5", {}}, zero}}}};
+  r const beside_a_rule{
+      "mul", {r{"atan", {sign_of_pole}}, r{"pow", {residue, r{"k-2", {}}}}}};
+  EXPECT_NE(widening_gap_of(beside_a_rule), "#772 policy, a zero by rounding");
+  // The same value from plain arithmetic alone is the residue's.
+  EXPECT_TRUE(rounded_zero(at_first_point(
+      {"mul", {r{"atan", {r{"-1", {}}}}, r{"pow", {residue, r{"k-2", {}}}}}},
+      std::atan(-1.0) * 1.298074214633707e+33)));
+  // -1/0 and sign(-0.5/0) are one term, but their sum keeps it.
+  EXPECT_FALSE(w.dropped_operand()(
+      at_first_point({"add", {minus_pole, sign_of_pole}}, 0)));
+  // A value that no fill gives is not the dropped operand's.
+  EXPECT_FALSE(w.dropped_operand()(
+      at_first_point({"add", {two, r{"sub", {no_value, no_value}}}}, 3)));
+  EXPECT_TRUE(w.dropped_operand()(
+      at_first_point({"add", {two, r{"sub", {no_value, no_value}}}}, 2)));
 
   r const huge{"pow", {r{"pow", {r{"3", {}}, r{"k4", {}}}}, r{"k2", {}}}};
   EXPECT_TRUE(w.overflowing_power()(at_first_point({"pow", {x, huge}}, 0)));
@@ -1094,6 +1150,27 @@ TEST(FormSweep, GroupingClassesTakeTheirForms) {
             "#851, content of one sum");
   EXPECT_EQ(grouping_gap_of({"mul", {sum_over_n, r{"mul", {real_two, n}}}}),
             "#851, content of one sum");
+  // Two forms of other values are not that class, whatever their prints.
+  r const sum{"add", {r{"1/2", {}}, p}};
+  auto const against = [&](r const &recipe, char const *print) {
+    return failure{recipe, std::string{print} + " against 1/2+p from " +
+                               sum.to_string()};
+  };
+  EXPECT_TRUE(
+      content_of_one_sum(against({"mul", {sum_over_n, n}}, "(1/2)*(1+2*p)")));
+  EXPECT_FALSE(content_of_one_sum(against({"mul", {two, sum}}, "2*(1/2+p)")));
+  EXPECT_FALSE(
+      content_of_one_sum(against({"mul", {real_two, sum}}, "2.0*(1/2+p)")));
+  EXPECT_FALSE(content_of_one_sum(against({"neg", {sum}}, "-1*(1/2+p)")));
+  // A double zero that a sum keeps is no difference of kind alone; a zero
+  // divisor is kept by rule.
+  EXPECT_TRUE(keeps_a_double_identity("p+0.0"));
+  EXPECT_TRUE(keeps_a_double_identity("0.0+p"));
+  EXPECT_TRUE(keeps_a_double_identity("2/(0.0+p)"));
+  EXPECT_FALSE(keeps_a_double_identity("-2.0/0.0+p"));
+  r const plus_zero{"add", {p, r{"0.0", {}}}};
+  EXPECT_FALSE(number_kind_of_a_double_fold(
+      failure{plus_zero, "p+0.0 against p from " + plus_zero.to_string()}));
 }
 
 // How many of the widenings that an added rule causes, on the first
