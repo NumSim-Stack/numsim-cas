@@ -76,7 +76,7 @@ else
 #include <cstdio>
 int main() {
   using namespace numsim::cas;
-  std::printf("version %s\\n", NUMSIM_CAS_VERSION_STRING);
+  std::printf("version %s\n", NUMSIM_CAS_VERSION_STRING);
   auto x = make_expression<scalar>("x");
   auto d = diff(pow(x, 3), x);
   std::printf("consumer OK: %s\n", to_string(d).c_str());
