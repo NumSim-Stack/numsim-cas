@@ -203,17 +203,23 @@ template <typename Traits> struct drop_operand_rule {
   }
 };
 
-// Whether a fold may drop e: e holds no inf or NaN number and, in a domain
-// whose drops need a defined operand, the rule permits it. A kept fold of
-// numbers such as 1e300*1e300 is defined to the walk, so both are asked.
+// Strict, in every domain: a fold may drop e only if e holds no inf or NaN
+// number and is defined everywhere. A kept fold of numbers such as
+// 1e300*1e300 is defined to the walk, so both are asked.
+template <typename Traits>
+bool may_drop_defined(typename Traits::expr_holder_t const &e) {
+  return !holds_nonfinite(e) &&
+         rule_permits<drop_operand_rule<Traits>, Traits>(e);
+}
+
+// By the domain's policy: strict where Traits::drop_needs_defined, else a
+// fold keeps only an operand that holds an inf or NaN number.
 template <typename Traits>
 bool may_drop(typename Traits::expr_holder_t const &e) {
-  if (holds_nonfinite(e))
-    return false;
   if constexpr (Traits::drop_needs_defined)
-    return rule_permits<drop_operand_rule<Traits>, Traits>(e);
+    return may_drop_defined<Traits>(e);
   else
-    return true;
+    return !holds_nonfinite(e);
 }
 
 // f(g(x)) -> x for a node g of type Inner; Needs makes g(x) defined.

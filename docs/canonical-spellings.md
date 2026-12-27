@@ -11,7 +11,8 @@ spelling reaches it. There are two ways:
   as `power_group` reads `sqrt(b)` as the power `(b, 1/2)`.
 
 All spellings of one value then compare `==`, hash alike and print alike. A
-rewrite may not widen the domain (see [definedness](definedness.md)). A new
+rewrite may not widen the domain (see [definedness](definedness.md)); the one
+owner-accepted exception is `skew(inv(X)) -> 0` for a symmetric, defined `X`. A new
 node that overlaps with existing ones adds its entry here, and its entry in the
 sweep pools, before it is merged.
 

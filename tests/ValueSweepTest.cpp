@@ -529,14 +529,14 @@ std::array<form_budgets, 3> form_table() {
                          .rounding = 0,
                          .kind = 0,
                          .negated_sum = 0,
-                         .kept_zero = 0,
+                         .kept_zero = 2,
                          .sum_and_copy = 0,
                          .one_base = 0},
-            .print = {.no_tensor_parse = 1552,
+            .print = {.no_tensor_parse = 1399,
                       .zero = 0,
                       .nested_power = 0,
                       .zero_base = 0},
-            .equal = {.no_tensor_parse = 1552,
+            .equal = {.no_tensor_parse = 1399,
                       .zero = 0,
                       .nested_power = 0,
                       .zero_base = 0,
@@ -600,7 +600,7 @@ budget_table const &budgets() {
     budget_table t;
     allow_widening(t, sorts::scalar, {43, 346, 563, 0});
     allow_widening(t, sorts::t2s, {1, 16, 11, 0});
-    allow_widening(t, sorts::tensor, {1, 2, 15, 0, 1});
+    allow_widening(t, sorts::tensor, {0, 2, 36, 0, 0});
     add_form_gaps(t);
     return t;
   }();

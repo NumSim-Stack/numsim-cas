@@ -40,8 +40,9 @@ bool operand_defined(Holder const &h) {
   return h.is_valid() && Facts::template hold<traits>(h) && traits::defined(h);
 }
 
-// The terms and the coefficient of an n-ary node, the two operands of a
-// binary one, or the operand of a unary one.
+// The terms and the coefficient of an n-ary node, the condition and both
+// branches of a piecewise one, the two operands of a binary one, or the
+// operand of a unary one.
 template <typename Facts, typename Node> bool operands_defined(Node const &n) {
   auto const coefficient_defined = [](auto const &nary) {
     return !nary.coeff().is_valid() || operand_defined<Facts>(nary.coeff());
@@ -59,6 +60,14 @@ template <typename Facts, typename Node> bool operands_defined(Node const &n) {
       if (!operand_defined<Facts>(term))
         return false;
     return coefficient_defined(n);
+  } else if constexpr (requires {
+                         n.expr_cond();
+                         n.expr_then();
+                         n.expr_else();
+                       }) {
+    return operand_defined<Facts>(n.expr_cond()) &&
+           operand_defined<Facts>(n.expr_then()) &&
+           operand_defined<Facts>(n.expr_else());
   } else if constexpr (requires {
                          n.expr_lhs();
                          n.expr_rhs();
@@ -103,8 +112,13 @@ bool listed_node_defined(Holder const &e) {
   using node = typename Entry::node;
   if (!is_same<node>(e))
     return false;
+  auto const &n = e.template get<node>();
+  // An entry may take only some nodes of its type, by their fields.
+  if constexpr (requires { Entry::admits(n); })
+    if (!Entry::admits(n))
+      return false;
   if constexpr (requires { typename Entry::facts; })
-    return operands_defined<typename Entry::facts>(e.template get<node>());
+    return operands_defined<typename Entry::facts>(n);
   else
     return true;
 }

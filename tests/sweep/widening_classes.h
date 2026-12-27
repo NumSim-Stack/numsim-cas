@@ -6,6 +6,7 @@
 #include "sweep_runner.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <exception>
 #include <functional>
@@ -119,9 +120,9 @@ public:
     return plain_evaluator{m_operations, m_plain, m_points[point]}.interpret(r);
   }
 
-  // Whether the value does not depend on the scalar operands that have
-  // none at the point: with other numbers in their place, of both signs,
-  // it is there and always the same.
+  // Whether the value does not depend on the operands that have none at
+  // the point: with other values in their place, of both signs, it is there
+  // and always the same.
   [[nodiscard]] bool ignores_operands_without_value(expression_recipe const &r,
                                                     std::size_t point) const {
     auto const &at_point = m_points[point];
@@ -132,7 +133,9 @@ public:
     // The fill leaves are not numbers while the operands are compared.
     auto unfilled = at_point;
     for (std::size_t i = 0; i < without_value.size(); ++i)
-      unfilled.symbols[fill(i)] = {std::numeric_limits<double>::quiet_NaN()};
+      unfilled.symbols[fill(i)] =
+          components(fill_size(without_value[i], at_point),
+                     std::numeric_limits<double>::quiet_NaN());
     auto filled = r;
     std::size_t fills = 0;
     for (auto const &operand : without_value)
@@ -141,7 +144,9 @@ public:
     for (double const value : {-1.3, 0.61, 1.7}) {
       auto trial = at_point;
       for (std::size_t i = 0; i < fills; ++i)
-        trial.symbols[fill(i)] = {value * (1 + 0.37 * static_cast<double>(i))};
+        trial.symbols[fill(i)] =
+            filler(fill_size(without_value[i], at_point),
+                   value * (1 + 0.37 * static_cast<double>(i)));
       if (auto const v = at(filled, trial); has_value(v))
         seen.push_back(v.value);
     }
@@ -162,6 +167,26 @@ private:
 
   static std::string fill(std::size_t i) { return "?" + std::to_string(i); }
 
+  // A node without a value has the shape of its first operand: a scalar
+  // function a scalar, a tensor function (log, sqrt) a tensor.
+  [[nodiscard]] std::size_t fill_size(expression_recipe const &r,
+                                      sample_point const &point) const {
+    return at(r.args.front(), point).value.size();
+  }
+
+  // A number, or a symmetric tensor scaled by it: the tensor functions
+  // without a value give symmetric tensors.
+  static components filler(std::size_t size, double value) {
+    if (size == 1)
+      return {value};
+    static constexpr std::array<double, 9> symmetric{1.0, 0.3,  -0.2, 0.3, -0.7,
+                                                     0.5, -0.2, 0.5,  0.9};
+    components c(size);
+    for (std::size_t k = 0; k < size; ++k)
+      c[k] = value * symmetric[k % symmetric.size()];
+    return c;
+  }
+
   static bool has_value(shadow_value const &v) {
     return v.usable() && !v.singular;
   }
@@ -181,14 +206,14 @@ private:
         r.args, [&](auto const &a) { return is_scalar(at(a, point)); });
   }
 
-  // The innermost nodes without a value: their operands are scalars that
-  // all have one.
+  // The innermost nodes without a value: their operands all have one.
   void collect_without_value(expression_recipe const &r,
                              sample_point const &point,
                              std::vector<expression_recipe> &out) const {
     if (r.is_leaf() || at(r, point).defined)
       return;
-    if (is_scalar_function(r, point))
+    if (std::ranges::all_of(
+            r.args, [&](auto const &a) { return has_value(at(a, point)); }))
       out.push_back(r);
     for (auto const &a : r.args)
       collect_without_value(a, point, out);
