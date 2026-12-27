@@ -10,7 +10,7 @@ if(NOT DEFINED internal)
   set(internal
       # helpers of the simplifiers and the number layer
       is_constant is_constant_one is_constant_zero is_exact is_identity_sum
-      is_integer_exponent is_provably_singular is_provably_skew
+      is_integer_exponent is_one is_provably_singular is_provably_skew
       is_scalar_constant make_function make_tensor_data
       # C++ type tests, not bindable
       is_same is_same_r)
