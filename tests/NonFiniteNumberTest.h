@@ -1187,6 +1187,61 @@ TEST(NonFiniteNumber, ZeroKeepsAPowerOfNumbersThatIsNotReal) {
   }
 }
 
+// A base that underflows as a double keeps its sign, and an exponent that
+// underflows or passes 2^53 is not read as an integer: a power of numbers
+// that is not real keeps the zero beside it in every domain.
+TEST(NonFiniteNumber, ZeroKeepsAPowerOfNumbersPastTheRangeOfADouble) {
+  using namespace nonfinite_test;
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  auto const tiny = pow(c(3), c(-100000));
+  auto const other = pow(c(2), c(-100000));
+  auto const huge = pow(c(2), c(60));
+  using t2s = domain_traits<tensor_to_scalar_expression>;
+  auto const dropped = [&](scalar_holder const &p) {
+    bool const scalar = is_number(c(0) * p) && is_number(p - p);
+    bool const t2s_ = t2s::try_numeric(c(0) * (t * p)).has_value() &&
+                      t2s::try_numeric(t * p - t * p).has_value();
+    bool const tensor_ = is_same<tensor_zero>(c(0) * (p * A)) &&
+                         is_same<tensor_zero>(p * A - p * A);
+    EXPECT_EQ(scalar, t2s_) << str(p);
+    EXPECT_EQ(scalar, tensor_) << str(p);
+    return scalar || t2s_ || tensor_;
+  };
+  auto const one = c(1);
+  auto const r2 = sqrt(c(2));
+  auto const r3 = sqrt(c(3));
+  auto const p53 = pow(c(2), c(53));
+  auto const p3 = pow(c(3), huge);
+  for (auto const &p :
+       {pow(tiny - other, c(0.5)), sqrt(c(-1e-200) * tiny),
+        pow(c(-2), (huge + one) / c(2)), pow(c(-2), tiny), pow(-tiny, c(0.5)),
+        pow(c(-2), r2 * tiny), pow(c(-2), r2 * huge),
+        // an exponent is an integer by its structure, not by its double
+        pow(c(-2), one + tiny), pow(c(-2), c(2) - tiny),
+        pow(c(-2), -one - tiny), pow(c(-2), c(3) * (one + tiny)),
+        pow(c(-2), one + tiny * tiny), pow(c(-2), p53 - one + tiny),
+        pow(-r3, one + tiny), pow(one - r3, one + tiny),
+        pow(c(-2), one + r2 * tiny), pow(c(-2), one + r2 * pow(c(2), c(-2000))),
+        pow(c(-2), one + r2 / huge), pow(c(-2), one + c(1e-200) * tiny),
+        // the sign of a sum of underflowed parts is not known
+        sqrt(c(1e-200) * tiny + c(1e-200) * other)})
+    EXPECT_FALSE(dropped(p)) << str(p);
+  // the sign of an odd power past 2^53 comes from the exact exponent
+  EXPECT_FALSE(dropped(sqrt(pow(-r3 / c(2), huge + one))));
+  // real powers still drop
+  auto const half = c(scalar_number{1, 2});
+  for (auto const &p :
+       {sqrt(c(2)), pow(c(2), half), tiny, pow(c(2), tiny), pow(c(-2), huge),
+        pow(c(2), (huge + one) / c(2)), sqrt(r2 * tiny),
+        sqrt(pow(-r3 / c(2), huge)), sqrt(pow(one - r3, p53 + c(2))),
+        sqrt(pow(one - r3, huge)),
+        // unfolded powers of integers are integers
+        pow(c(-2), pow(c(2), huge)), pow(c(-2), p3), pow(c(-2), p53 * p3),
+        pow(c(-2), pow(c(2), c(100)) + p3), pow(c(-2), pow(c(-2), p53 + one))})
+    EXPECT_TRUE(dropped(p)) << str(p);
+}
+
 } // namespace numsim::cas
 
 #endif // NONFINITENUMBERTEST_H
