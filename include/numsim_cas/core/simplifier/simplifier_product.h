@@ -501,7 +501,6 @@ public:
     }
     if (auto whole = join_set_aside())
       return std::move(*whole);
-    settle_numbers();
     normalize_signs();
     if (!m_set_aside.empty())
       throw internal_error("product_form: a factor set aside was not joined");
@@ -635,8 +634,7 @@ private:
       if (!joined.is_valid())
         return std::nullopt;
       if (m_factors.empty())
-        if (auto whole = rule::whole(
-                m_refused ? m_numbers : std::vector{m_number}, joined))
+        if (auto whole = rule::whole(m_number, joined))
           return whole;
       for (auto &part : rule::parts(std::move(joined))) {
         if (rule::classify(part))
@@ -653,12 +651,8 @@ private:
   void absorb_product(mul_type const &mul) {
     if (mul.coeff().is_valid())
       absorb(mul.coeff());
-    auto const numeric = [](auto const &f) {
-      return Traits::try_numeric(f).has_value();
-    };
     // a lone sum factor may hold content: it is read as an operand is
-    if (m_factors.empty() && mul.size() != 1 &&
-        std::ranges::none_of(mul.symbol_map() | std::views::values, numeric)) {
+    if (m_factors.empty() && mul.size() != 1) {
       m_factors = mul.symbol_map();
       return;
     }
@@ -666,21 +660,9 @@ private:
       absorb(f);
   }
 
-  // Numbers fold as they come; once one does not fold, all of them fold
-  // again in term order when the product is rebuilt, so the kept form does
-  // not depend on the order of the operands.
+  // Numbers fold as they come, as C computes them.
   void absorb_number(scalar_number const &v) {
-    if (m_settling) {
-      keep_number(v);
-      return;
-    }
-    m_numbers.push_back(v);
-    if (m_refused)
-      return;
-    if (auto const n = joined_product(m_number, v))
-      m_number = *n;
-    else
-      m_refused = true;
+    m_number = *joined_product(m_number, v);
   }
 
   // content*e for the product e the other operands make, where e is a plain
@@ -717,46 +699,10 @@ private:
     return body;
   }
 
-  void settle_numbers() {
-    if (!m_refused)
-      return;
-    auto numbers = std::exchange(m_numbers, {});
-    std::sort(numbers.begin(), numbers.end(), [](auto const &a, auto const &b) {
-      return Traits::make_constant(a) < Traits::make_constant(b);
-    });
-    m_number = scalar_number{1};
-    m_refused = false;
-    m_settling = true;
-    for (auto const &v : numbers)
-      keep_number(v);
-    m_settling = false;
-  }
-
-  // v folded into the number, or a factor of its own with its sign outside.
-  void keep_number(scalar_number v) {
-    if (numeric_less(v, scalar_number{0}) && !joined_product(m_number, v)) {
-      m_number = -m_number;
-      v = -v;
-    }
-    if (auto const n = joined_product(m_number, v)) {
-      m_number = *n;
-      return;
-    }
-    auto const f = Traits::make_constant(v);
-    if (!m_factors.contains(f))
-      m_factors.emplace(f, f);
-    else
-      merge_same_base(f);
-  }
-
   void absorb_factor(expr_holder_t const &f) {
     if (auto const v = numeric_power(f)) {
-      if (auto const n = joined_product(m_number, *v); n && !m_refused) {
-        m_number = *n;
-        if (!m_settling)
-          m_numbers.push_back(*v);
-        return;
-      }
+      absorb_number(*v);
+      return;
     }
     if (auto merged = merge_exp(f))
       absorb(*merged);
@@ -875,8 +821,7 @@ private:
     auto const e = group::view::numeric_exponent(f);
     if (!b || !e)
       return std::nullopt;
-    auto const v = pow(*b, *e);
-    return v ? folded(*v, *b, *e) : std::nullopt;
+    return number_power(*b, *e);
   }
 
   static bool is_exp(expr_holder_t const &f) {
@@ -960,9 +905,6 @@ private:
   // The content of the sum factors, a number of the product from rebuild on.
   scalar_number m_content{1};
   bool m_content_settled = false;
-  std::vector<scalar_number> m_numbers;
-  bool m_refused = false;
-  bool m_settling = false;
   factor_map m_factors;
   std::vector<expr_holder_t> m_set_aside;
 };
@@ -1008,27 +950,9 @@ multiply(typename Traits::expr_holder_t &&lhs,
   return p.rebuild();
 }
 
-// Whether pow(c, n), folded to p or kept as a power, stays in the range of a
-// double. Exact numbers have no range; with a double among them the value
-// must be normal: finite, not zero and not subnormal.
-inline bool power_in_range(scalar_number const &c, scalar_number const &n,
-                           std::optional<scalar_number> const &p) {
-  if (p && (!is_finite(*p) || *p == scalar_number{0}))
-    return false;
-  if (is_exact(c) && is_exact(n) && (!p || is_exact(*p)))
-    return true;
-  auto const base = as_double(c), exponent = as_double(n);
-  auto const value = p ? as_double(*p)
-                     : base && exponent
-                         ? std::optional{std::pow(*base, *exponent)}
-                         : std::nullopt;
-  return value ? std::isnormal(*value) : p.has_value();
-}
-
 // pow(S, n) for an integer n and a sum S that gives a number c (sum_operand):
-// pow(c, n)*pow(S', n). Where the power of the content is no number in the
-// normal range of a double only the sign goes out, an integer power being
-// even or odd in it.
+// pow(c, n)*pow(S', n), as the written product gives it. A sum that gives
+// only its sign gives it to an odd power.
 template <typename Traits>
 std::optional<typename Traits::expr_holder_t>
 sum_power(typename Traits::expr_holder_t const &base,
@@ -1044,14 +968,8 @@ sum_power(typename Traits::expr_holder_t const &base,
     auto const g = negative ? -sum->first : sum->first;
     if (g == scalar_number{1})
       return signed_power(pow(sum->second, n), negative);
-    // also for an exact content: the factors are evaluated as doubles
-    auto const d = as_double(g);
-    if (d && std::isnormal(std::pow(*d, static_cast<double>(*k)))) {
-      auto const c = pow(Traits::make_constant(g), n);
-      if (auto const p = Traits::try_numeric(c);
-          p && power_in_range(g, *Traits::try_numeric(n), p))
-        return signed_power(c * pow(sum->second, n), negative);
-    }
+    return signed_power(pow(Traits::make_constant(g), n) * pow(sum->second, n),
+                        negative);
   }
   if (auto const flipped = flipped_sum<Traits>(base))
     return signed_power(pow(*flipped, n), true);
@@ -1059,11 +977,9 @@ sum_power(typename Traits::expr_holder_t const &base,
 }
 
 // pow(product, n) as the product of the factor powers, for an integer n, or
-// for any numeric n when the coefficient and every factor are positive.
-// Nothing where a number would leave the range of a double: for a non-finite
-// n, a number the product keeps as a factor, a kept zero coefficient, or a
-// coefficient whose power is not in range (power_in_range). The factor powers
-// would then be 0*inf where the power of the product has a value.
+// for any numeric n when the coefficient and every factor are positive; the
+// coefficient power folds as C computes it. Nothing for a non-finite n or a
+// kept zero coefficient.
 template <typename Traits>
 std::optional<typename Traits::expr_holder_t>
 distribute_pow(typename Traits::mul_type const &mul,
@@ -1071,16 +987,12 @@ distribute_pow(typename Traits::mul_type const &mul,
   auto const v = Traits::try_numeric(n);
   if (!v || !is_finite(*v))
     return std::nullopt;
-  for (auto const &f : mul.symbol_map() | std::views::values)
-    if (Traits::try_numeric(f))
-      return std::nullopt;
   typename Traits::expr_holder_t coeff_power;
   if (mul.coeff().is_valid()) {
     auto const c = Traits::try_numeric(mul.coeff());
-    coeff_power = pow(mul.coeff(), n);
-    auto const p = Traits::try_numeric(coeff_power);
-    if (!c || *c == scalar_number{0} || !power_in_range(*c, *v, p))
+    if (!c || *c == scalar_number{0})
       return std::nullopt;
+    coeff_power = pow(mul.coeff(), n);
     if (!is_integer_exponent_number(*v) && !numeric_less(scalar_number{0}, *c))
       return std::nullopt;
   }

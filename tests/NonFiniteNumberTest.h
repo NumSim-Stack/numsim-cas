@@ -13,9 +13,14 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <numeric>
+#include <set>
+#include <span>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace numsim::cas {
@@ -99,31 +104,32 @@ struct counting_scalar_traits : domain_traits<scalar_expression> {
 
 } // namespace nonfinite_test
 
-// A fold whose result is not finite is not done; the kept operation has the
-// IEEE value of the expression.
-TEST(NonFiniteNumber, OverflowingFoldsStaySymbolic) {
+// A fold whose result leaves the range of a double is done and is the IEEE
+// value of the expression; a zero next to a power that is not real is kept.
+TEST(NonFiniteNumber, OverflowingFoldsAreTheDoubleResult) {
   using namespace nonfinite_test;
   auto const square = c(1e300) * c(1e300);
   auto const cancelled = c(1e300) * c(1e300) - c(1e300) * c(1e300);
   auto const quotient = c(1e300) / c(1e-300);
   auto const sum = c(1e308) + c(1e308);
   auto const dropped = c(0.0) * asin(pow(c(-1), c(-1) / c(2)));
-  for (auto const &[name, e, want] :
-       std::vector<std::tuple<std::string, scalar_holder, double>>{
-           {"1e300*1e300", square, 1e300 * 1e300},
-           {"1e300*1e300-1e300*1e300", cancelled,
-            1e300 * 1e300 - 1e300 * 1e300},
-           {"1e300/1e-300", quotient, 1e300 / 1e-300},
-           {"1e308+1e308", sum, 1e308 + 1e308},
+  for (auto const &[name, e, want, folds] :
+       std::vector<std::tuple<std::string, scalar_holder, double, bool>>{
+           {"1e300*1e300", square, 1e300 * 1e300, true},
+           {"1e300*1e300-1e300*1e300", cancelled, 1e300 * 1e300 - 1e300 * 1e300,
+            true},
+           {"1e300/1e-300", quotient, 1e300 / 1e-300, true},
+           {"1e308+1e308", sum, 1e308 + 1e308, true},
            {"0.0*asin(pow(-1,-1/2))", dropped,
-            0.0 * std::asin(std::pow(-1.0, -0.5))}}) {
-    EXPECT_FALSE(is_number(e)) << name << " gave " << str(e);
-    EXPECT_FALSE(shows_nonfinite(e)) << name;
+            0.0 * std::asin(std::pow(-1.0, -0.5)), false}}) {
+    EXPECT_EQ(is_number(e), folds) << name << " gave " << str(e);
+    EXPECT_EQ(shows_nonfinite(e), folds) << name;
     expect_ieee(eval(e), want, name);
   }
 }
 
-// An exact value that a double cannot hold is not folded to 0 or inf.
+// An exact value that a double cannot hold is not folded to 0 or inf, until
+// it meets a double.
 TEST(NonFiniteNumber, ExactValuesAreNotLostToADouble) {
   using namespace nonfinite_test;
   auto x = make_expression<scalar>("x");
@@ -146,10 +152,12 @@ TEST(NonFiniteNumber, ExactValuesAreNotLostToADouble) {
   EXPECT_EQ((x + p) + (-p), x) << str((x + p) + (-p));
   EXPECT_TRUE(is_same<scalar_one>(p / p)) << str(p / p);
 
-  // A double times such an exact number is judged by its real value, 1e100.
+  // A double times such an exact number is the double result: the exact
+  // number is rounded to the nearest double, inf, first.
   auto const q = c(1e-300) * p;
-  EXPECT_TRUE(is_same<scalar_zero>(c(0) * q)) << str(c(0) * q);
-  EXPECT_TRUE(is_same<scalar_zero>(q - q)) << str(q - q);
+  EXPECT_EQ(q, c(inf)) << str(q);
+  EXPECT_EQ(c(0) * q, c(nan)) << str(c(0) * q);
+  EXPECT_EQ(q - q, c(nan)) << str(q - q);
 
   // An exact product past the 64-bit range stays exact, so a + 1 - a is 1.
   auto const a = c(std::int64_t{1} << 62) * c(4);
@@ -158,9 +166,9 @@ TEST(NonFiniteNumber, ExactValuesAreNotLostToADouble) {
   EXPECT_EQ(((a + c(1)) - a) * x, x) << str(((a + c(1)) - a) * x);
 }
 
-// (1e300*1e300)*T keeps its factors in the scalar, the tensor-to-scalar and
-// the tensor domain.
-TEST(NonFiniteNumber, OverflowingCoefficientsStaySymbolic) {
+// (1e300*1e300)*T is inf*T in the scalar, the tensor-to-scalar and the
+// tensor domain.
+TEST(NonFiniteNumber, OverflowingCoefficientsAreTheDoubleResult) {
   using namespace nonfinite_test;
   auto x = make_expression<scalar>("x");
   auto A = make_expression<tensor>("A", 3, 2);
@@ -168,27 +176,27 @@ TEST(NonFiniteNumber, OverflowingCoefficientsStaySymbolic) {
   double const kv = 1e300 * 1e300;
 
   auto const s = k * x;
-  EXPECT_FALSE(shows_nonfinite(s)) << str(s);
+  EXPECT_EQ(str(s), "inf*x");
   expect_ieee(eval(s, x, 2.0), kv * 2.0, "k*x");
   auto const s2 = c(1e200) * (c(1e200) * x);
-  EXPECT_FALSE(shows_nonfinite(s2)) << str(s2);
+  EXPECT_EQ(str(s2), "inf*x");
 
   auto const t = k * trace(A);
-  EXPECT_FALSE(shows_nonfinite(t)) << str(t);
+  EXPECT_EQ(str(t), "inf*tr(A)");
   expect_ieee(eval(t, A), kv * 3.0, "k*tr(A)");
   auto const t2 = (c(1e200) * trace(A)) * c(1e200);
-  EXPECT_FALSE(shows_nonfinite(t2)) << str(t2);
+  EXPECT_EQ(str(t2), "inf*tr(A)");
   expect_ieee(eval(t2, A), 1e200 * 3.0 * 1e200, "(1e200*tr(A))*1e200");
 
   auto const T = k * A;
-  EXPECT_FALSE(shows_nonfinite(T)) << str(T);
+  EXPECT_EQ(str(T), "inf*A");
   expect_ieee(T, A, [&](double a) { return kv * a; }, "k*A");
 
-  // Kept number terms join again once they fold.
+  // Number terms fold as they come: inf-1e308-1e308 is inf, not 0.
   auto const joined = (((x + c(1e308)) + c(1e308)) - c(1e308)) - c(1e308);
-  EXPECT_EQ(joined, x) << str(joined);
+  EXPECT_EQ(joined, x + c(inf)) << str(joined);
 
-  // The kept factor is not cancelled either.
+  // The inf factor is not cancelled either.
   expect_ieee(eval(s - s, x, 2.0), kv * 2.0 - kv * 2.0, "k*x-k*x");
   expect_ieee(eval(t - t, A), kv * 3.0 - kv * 3.0, "k*tr(A)-k*tr(A)");
   expect_ieee(T - T, A, [&](double a) { return kv * a - kv * a; }, "k*A-k*A");
@@ -494,6 +502,689 @@ TEST(NonFiniteNumber, SeparatelyBuiltNaNFactorsMultiply) {
       expect_ieee(eval(e, A), nan, name + ": " + str(e));
   }
   EXPECT_EQ(str((t + n1) * (t + n2)), str(pow(t + n1, c(2))));
+}
+
+namespace nonfinite_test {
+
+// Products and sums of a few operands in every order and every bracketing.
+// An operand is of any domain; at most one of a product is a tensor.
+struct groupings {
+  using operand = std::variant<scalar_holder, t2s_holder, tensor_holder>;
+
+  static operand apply(char op, operand const &a, operand const &b) {
+    return std::visit(
+        [op](auto const &l, auto const &r) -> operand {
+          using L = std::decay_t<decltype(l)>;
+          using R = std::decay_t<decltype(r)>;
+          constexpr int tensors = std::is_same_v<L, tensor_holder> +
+                                  std::is_same_v<R, tensor_holder>;
+          if constexpr (tensors != 1)
+            if (op == '+')
+              return l + r;
+          if constexpr (tensors < 2)
+            if (op == '*')
+              return l * r;
+          throw std::logic_error("no such operation of these operands");
+        },
+        a, b);
+  }
+
+  static std::vector<operand> bracketings(std::span<operand const> ops,
+                                          char op) {
+    if (ops.size() == 1)
+      return {ops.front()};
+    std::vector<operand> out;
+    for (std::size_t k = 1; k < ops.size(); ++k)
+      for (auto const &l : bracketings(ops.first(k), op))
+        for (auto const &r : bracketings(ops.subspan(k), op))
+          out.push_back(apply(op, l, r));
+    return out;
+  }
+
+  // A form is the print and the hash of an expression.
+  static std::string form(operand const &e) {
+    return std::visit(
+        [](auto h) {
+          return str(h) + " #" + std::to_string(h.get().hash_value());
+        },
+        e);
+  }
+
+  // The forms of ops under op, and how many expressions were built.
+  static std::pair<std::set<std::string>, int> forms(std::vector<operand> ops,
+                                                     char op) {
+    std::vector<std::size_t> order(ops.size());
+    std::iota(order.begin(), order.end(), std::size_t{0});
+    std::set<std::string> out;
+    int built = 0;
+    do {
+      std::vector<operand> ordered;
+      for (auto const i : order)
+        ordered.push_back(ops[i]);
+      for (auto const &e : bracketings(ordered, op)) {
+        out.insert(form(e));
+        ++built;
+      }
+    } while (std::ranges::next_permutation(order).found);
+    return {out, built};
+  }
+
+  // Every order and bracketing of ops gives the one form printed as `want`.
+  static void expect_one(std::vector<operand> const &ops, char op,
+                         std::string const &want, std::string const &what) {
+    auto const [got, built] = forms(ops, op);
+    ASSERT_FALSE(got.empty()) << what;
+    EXPECT_EQ(got.size(), 1u)
+        << what << ": " << *got.begin() << " | " << *got.rbegin();
+    EXPECT_EQ(got.begin()->substr(0, got.begin()->find(" #")), want) << what;
+    EXPECT_GT(built, 1) << what;
+  }
+};
+
+} // namespace nonfinite_test
+
+// A fold of numbers with a double among them is the double result: an
+// overflow is inf, inf and NaN are numbers, and an exact number next to a
+// double is rounded to the nearest double first.
+TEST(NonFiniteNumber, FoldsAreTheDoubleResult) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  for (auto const &[e, want] : std::vector<std::pair<scalar_holder, double>>{
+           {c(1e300) * c(1e300), inf},
+           {c(-1e300) * c(1e300), -inf},
+           {c(1e300) / c(1e-300), inf},
+           {c(1e308) + c(1e308), inf},
+           {c(-1e308) - c(1e308), -inf},
+           {pow(c(1e300), c(2)), inf},
+           {pow(c(-1e300), c(3)), -inf},
+           {pow(c(10), c(400)) * c(1e-300), inf},
+           {c(2) * c(inf), inf},
+           {c(inf) + c(1), inf},
+           {c(inf) + c(inf), inf},
+           {c(inf) * c(-inf), -inf},
+           {pow(c(inf), c(2)), inf},
+           {pow(c(inf), c(-1)), 0.0},
+           {c(inf) - c(inf), nan},
+           {c(inf) + c(-inf), nan},
+           {c(0.0) * c(inf), nan},
+           {c(0) * c(inf), nan},
+           {c(inf) * c(0), nan},
+           {c(0) * c(nan), nan},
+           {c(inf) / c(inf), nan},
+           {c(nan) + c(1), nan},
+           {c(2) * c(nan), nan},
+           {c(1e300) * c(1e300) - c(1e300) * c(1e300), nan}}) {
+    ASSERT_TRUE(is_number(e)) << str(e);
+    expect_ieee(eval(e), want, str(e));
+    EXPECT_EQ(e, c(want)) << str(e);
+    EXPECT_EQ(e.get().hash_value(), c(want).get().hash_value()) << str(e);
+  }
+  // an underflow is a zero or a subnormal, as it was
+  EXPECT_EQ(str(c(1e-300) * c(1e-300)), "0.0");
+  EXPECT_EQ(c(1e-160) * c(1e-160), c(1e-160 * 1e-160));
+
+  // the coefficient of a term is such a number in every domain
+  EXPECT_EQ(str(c(1e300) * c(1e300) * x), "inf*x");
+  EXPECT_EQ(str((c(1e200) * x) * (c(1e200) * x)), "inf*pow(x,2)");
+  EXPECT_EQ(str(c(1e300) * (c(1e300) * t)), "inf*tr(A)");
+  EXPECT_EQ(str((c(1e200) * t) * c(-1e200)), "-(inf*tr(A))");
+  EXPECT_EQ(str(c(1e300) * (c(1e300) * A)), "inf*A");
+  EXPECT_EQ(str((c(1e300) * c(-1e300)) * A), "-inf*A");
+  EXPECT_EQ(str((c(inf) - c(inf)) * x), "nan*x");
+  EXPECT_EQ(str((c(inf) - c(inf)) * t), "nan*tr(A)");
+  EXPECT_EQ(str((c(inf) - c(inf)) * A), "nan*A");
+
+  // like terms add their coefficients as numbers
+  EXPECT_EQ(str(c(1e308) * x + c(1e308) * x), "inf*x");
+  EXPECT_EQ(str(c(2) * x + c(inf) * x), "inf*x");
+  EXPECT_EQ(str(c(inf) * x - c(inf) * x), "nan*x");
+  EXPECT_EQ(str(c(1e308) * t + c(1e308) * t), "inf*tr(A)");
+  EXPECT_EQ(str(c(inf) * t - c(inf) * t), "nan*tr(A)");
+  EXPECT_EQ(str(c(1e308) * A + c(1e308) * A), "inf*A");
+  EXPECT_EQ(str(c(inf) * A - c(inf) * A), "nan*A");
+
+  // a division by zero is no fold of numbers, and a zero power is the exact 1
+  EXPECT_EQ(str(c(1.0) / c(0.0)), "pow(0.0,-1)");
+  EXPECT_EQ(str(c(1) / c(0)), "pow(0,-1)");
+  EXPECT_EQ(str(pow(c(0.0), c(-1))), "pow(0.0,-1)");
+  EXPECT_TRUE(is_same<scalar_one>(pow(c(inf), c(0))));
+  EXPECT_TRUE(is_same<scalar_one>(pow(c(nan), c(0))));
+  EXPECT_TRUE(is_same<scalar_one>(pow(c(-inf), c(0))));
+
+  // a fold inside the range is the double it was
+  EXPECT_EQ(str(c(0.1) + c(0.2)), "0.30000000000000004");
+  EXPECT_EQ(c(1e150) * c(1e150), c(1e150 * 1e150));
+}
+
+// Numbers whose folds leave the range of a double have one form in every
+// order and bracketing, in a product and a sum of each domain (#741, #759).
+TEST(NonFiniteNumber, OverflowingNumbersHaveOneFormInEveryGrouping) {
+  using namespace nonfinite_test;
+  using operand = groupings::operand;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  auto const expect = [](std::vector<operand> const &ops, char op,
+                         std::string const &want) {
+    std::string what;
+    for (auto const &o : ops)
+      what += std::visit([](auto h) { return str(h); }, o) + op;
+    groupings::expect_one(ops, op, want, what);
+  };
+  // 3*2^61: its sums leave the 64-bit range and stay exact.
+  auto const b = c(std::int64_t{3} << 61);
+  expect({c(2), c(3), c(1e300), c(1e300)}, '*', "inf");
+  expect({b, c(-2), b, c(3)}, '+', "13835058055282163713");
+  expect({c(2), c(2), c(-1e308)}, '*', "-inf");
+  expect({c(1e308), c(1e308), c(1e308)}, '+', "inf");
+  expect({c(inf), c(-inf), c(2)}, '+', "nan");
+  for (auto const &[symbol, name] :
+       std::vector<std::pair<operand, std::string>>{
+           {x, "x"}, {t, "tr(A)"}, {A, "A"}}) {
+    // a tensor-to-scalar product prints its sign around the product
+    auto const negative =
+        name == "tr(A)" ? "-(inf*" + name + ")" : "-inf*" + name;
+    expect({c(2), c(2), c(-inf), symbol}, '*', negative);
+    expect({c(2), c(1e308), c(1e308), symbol}, '*', "inf*" + name);
+    expect({c(2), c(-1e308), c(2), symbol}, '*', negative);
+    expect({c(2), c(-1e308), c(1e308), symbol}, '*', negative);
+    expect({c(2), c(3), c(1e300), c(1e300), symbol}, '*', "inf*" + name);
+    expect({c(inf), c(-2), c(nan), symbol}, '*', "nan*" + name);
+    if (name != "A") {
+      expect({symbol, c(inf), c(-inf)}, '+', "nan+" + name);
+      expect({symbol, c(1e308), c(1e308), c(1e308)}, '+', "inf+" + name);
+      expect({symbol, b, c(-2), b, c(3)}, '+', "13835058055282163713+" + name);
+    }
+  }
+  // like terms: the coefficients are such numbers
+  expect({c(1e308) * x, c(1.5e308) * x, c(1e308) * x}, '+', "inf*x");
+  expect({c(1e308) * t, c(1.5e308) * t, c(1e308) * t}, '+', "inf*tr(A)");
+  expect({c(1e308) * A, c(1.5e308) * A, c(1e308) * A}, '+', "inf*A");
+}
+
+// Like terms join whatever numbers they hold: the coefficients add, and a
+// zero coefficient keeps the zero beside a core that holds inf or NaN, as
+// zero*core does, in every domain.
+TEST(NonFiniteNumber, LikeTermsHoldingInfOrNaNJoin) {
+  using namespace nonfinite_test;
+  using t2s_traits = domain_traits<tensor_to_scalar_expression>;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  for (auto const &[s, name] :
+       std::vector<std::pair<scalar_holder, std::string>>{
+           {sin(c(inf)), "sin(inf)"},
+           {exp(c(nan)), "exp(nan)"},
+           {sqrt(c(-2)), "sqrt(-2)"}}) {
+    EXPECT_EQ(s - s, c(0) * s) << name;
+    EXPECT_EQ(str(s - s), "0*" + name);
+    EXPECT_EQ(s + (-s), c(0) * s) << name;
+    EXPECT_EQ((x + s) - s, x + c(0) * s) << name;
+    EXPECT_EQ(c(2.0) * s - c(2.0) * s, c(0.0) * s) << name;
+    EXPECT_EQ(str(c(2) * s + c(3) * s), "5*" + name);
+    EXPECT_EQ((c(2) * s + x) + c(3) * s, c(5) * s + x) << name;
+    EXPECT_EQ(x * s - s * x, c(0) * (x * s)) << name;
+    EXPECT_EQ(x * s + s * x, c(2) * (x * s)) << name;
+    expect_ieee(eval(s - s, x, 2.0), 0.0 * eval(s), name + "-" + name);
+    // one form in every order and grouping
+    groupings::expect_one({s, x, -s}, '+', str(x + c(0) * s), "s+x-s");
+    groupings::expect_one({s, -s, s}, '+', name, "s-s+s");
+    groupings::expect_one({c(2) * s, x, c(-2) * s}, '+', str(x + c(0) * s),
+                          "2s+x-2s");
+    groupings::expect_one({c(2) * s, x, c(3) * s}, '+', str(c(5) * s + x),
+                          "2s+x+3s");
+  }
+  EXPECT_EQ(str((c(2) + c(inf)) * x), "inf*x");
+  EXPECT_EQ(str(c(1e308) * x + c(1.5e308) * x), "inf*x");
+  EXPECT_EQ(str(c(inf) * x - c(inf) * x), "nan*x");
+  // c*S - S for a sum S that holds inf
+  auto const S = x + sin(c(inf));
+  EXPECT_EQ((c(3) * S) - S, c(2) * S);
+  EXPECT_EQ(str((c(3) * S) - S), "2*(x+sin(inf))");
+
+  auto const p = pow(t, c(inf));
+  auto const t2s_zero = t2s_traits::zero();
+  EXPECT_EQ(p - p, t2s_zero * p);
+  EXPECT_EQ(str(p - p), "0*pow(tr(A),inf)");
+  EXPECT_EQ(str(c(2) * p + c(3) * p), "5*pow(tr(A),inf)");
+  EXPECT_EQ(str((c(2) + c(inf)) * t), "inf*tr(A)");
+  EXPECT_EQ(str(c(inf) * t - c(inf) * t), "nan*tr(A)");
+  expect_ieee(eval(p - p, A), nan, "p-p");
+  groupings::expect_one({p, t, -p}, '+', str(t + t2s_zero * p), "p+t-p");
+
+  auto const T = p * A;
+  EXPECT_EQ(str(T - T), "0*pow(tr(A),inf)*A");
+  EXPECT_EQ(str(c(2) * T + c(3) * T), "5*pow(tr(A),inf)*A");
+  expect_ieee(T - T, A, [](double) { return nan; }, "T-T");
+  groupings::expect_one({T, A, -T}, '+', str(A + (T - T)), "T+A-T");
+}
+
+// A kept zero is a like term of every c*e, also for a core of several
+// factors, and is its own negation: every spelling of a set gives one form,
+// in every domain.
+TEST(NonFiniteNumber, KeptZerosJoinAndHaveNoSign) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto y = make_expression<scalar>("y");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto const all_one = [](auto const &want, auto const &forms,
+                          std::string const &what) {
+    for (std::size_t i = 0; i < forms.size(); ++i) {
+      EXPECT_EQ(forms[i], want) << what << " #" << i << ": " << str(forms[i]);
+      EXPECT_EQ(str(forms[i]), str(want)) << what << " #" << i;
+    }
+  };
+  auto const sets = [&](auto const &u, auto const &w, std::string const &what) {
+    using H = std::decay_t<decltype(u)>;
+    auto const two = c(2);
+    auto const three = c(3);
+    all_one(w + (u - u),
+            std::vector<H>{w - (u - u), (w - u) + u, (w + u) - u, w + (u - u),
+                           w - (u + (-u)), -(u - u) + w, (w - u) - (-u),
+                           w + (-u + u)},
+            what + ": w and u-u");
+    all_one(u - u, std::vector<H>{-(u - u), u + (-u), -u + u, (-u) - (-u)},
+            what + ": u-u");
+    all_one(three * u,
+            std::vector<H>{(two * u - two * u) + three * u,
+                           (two * u + three * u) - two * u,
+                           three * u + (two * u - two * u), (u - u) + three * u,
+                           three * u - (u - u), three * u + (u - u),
+                           (three * u - two * u) + two * u,
+                           two * u + (three * u - two * u)},
+            what + ": 2u-2u+3u");
+    groupings::expect_one({two * u, w, -(two * u)}, '+', str(w + (u - u)),
+                          what + ": 2u+w-2u");
+    groupings::expect_one({two * u, -(two * u), three * u}, '+', str(three * u),
+                          what + ": 2u-2u+3u");
+  };
+  auto const s = sin(c(inf));
+  sets(s, x, "s");
+  sets(y * s, x, "y*s");
+  sets(x * y * s, y, "x*y*s");
+  auto const p = pow(trace(A), c(inf));
+  sets(p, trace(B), "p");
+  sets(trace(B) * p, det(A), "tr(B)*p");
+  sets(p * A, B, "p*A");
+  sets((x * s) * A, B, "x*s*A");
+  sets((trace(B) * p) * A, B, "tr(B)*p*A");
+}
+
+// There is one NaN: it has no sign, is equal to itself and has one hash,
+// whatever builds it.
+TEST(NonFiniteNumber, NaNIsOneNumber) {
+  using namespace nonfinite_test;
+  scalar_number const one_nan{nan};
+  scalar_number const infinity{inf};
+  double const signed_nan = std::copysign(nan, -1.0);
+  ASSERT_TRUE(std::signbit(signed_nan));
+  std::vector<std::pair<std::string, scalar_number>> const numbers{
+      {"nan", scalar_number{nan}},
+      {"-nan", scalar_number{signed_nan}},
+      {"float nan", scalar_number{std::numeric_limits<float>::quiet_NaN()}},
+      {"-(nan)", -one_nan},
+      {"-(-nan)", -scalar_number{signed_nan}},
+      {"inf-inf", infinity - infinity},
+      {"-inf+inf", -infinity + infinity},
+      {"0.0*inf", scalar_number{0.0} * infinity},
+      {"0*inf", scalar_number{0} * infinity},
+      {"inf*0", infinity * scalar_number{0}},
+      {"-inf*0.0", -infinity * scalar_number{0.0}},
+      {"inf/inf", infinity / infinity},
+      {"-inf/inf", -infinity / infinity},
+      {"nan+1", one_nan + scalar_number{1}},
+      {"1-nan", scalar_number{1} - one_nan},
+      {"nan-nan", one_nan - one_nan},
+      {"-2*nan", scalar_number{-2} * one_nan},
+      {"nan*-2.5", one_nan * scalar_number{-2.5}},
+      {"nan/-2", one_nan / scalar_number{-2}},
+      {"(1/3)*nan", scalar_number{1, 3} * one_nan},
+      {"2^64*-nan", scalar_number{std::int64_t{1} << 62} * scalar_number{4} *
+                        scalar_number{signed_nan}},
+      {"|nan|", scalar_number{signed_nan}.abs()},
+      {"pow(nan,3)", *pow(scalar_number{signed_nan}, scalar_number{3})},
+      {"pow(-nan,-1)", *pow(-one_nan, scalar_number{-1})}};
+  for (auto const &[name, v] : numbers) {
+    auto const *d = std::get_if<double>(&v.raw());
+    ASSERT_NE(d, nullptr) << name;
+    EXPECT_TRUE(std::isnan(*d)) << name;
+    EXPECT_FALSE(std::signbit(*d)) << name;
+    EXPECT_TRUE(v == one_nan) << name;
+    EXPECT_FALSE(v != one_nan) << name;
+    EXPECT_FALSE(v < one_nan || one_nan < v) << name;
+    EXPECT_EQ(str(c(v)), "nan") << name;
+    EXPECT_EQ(c(v), c(nan)) << name;
+    EXPECT_EQ(c(v).get().hash_value(), c(nan).get().hash_value()) << name;
+  }
+  EXPECT_FALSE(one_nan == infinity);
+  EXPECT_FALSE(one_nan == scalar_number{0.0});
+  EXPECT_FALSE(numeric_less(one_nan, one_nan));
+}
+
+// NaN negated, subtracted and multiplied on every path of the three domains
+// leaves no sign on it: no form prints -nan, and a term and its negation are
+// one form.
+TEST(NonFiniteNumber, NoPathLeavesASignOnNaN) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto y = make_expression<scalar>("y");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  double const signed_nan = std::copysign(nan, -1.0);
+  auto const no_sign = [](auto const &e, std::string const &name) {
+    auto const s = str(e);
+    EXPECT_EQ(s.find("-nan"), std::string::npos) << name << ": " << s;
+    EXPECT_EQ(s.find("-(nan"), std::string::npos) << name << ": " << s;
+    EXPECT_NE(s.find("nan"), std::string::npos) << name << ": " << s;
+  };
+  // each way to a NaN constant, as made_nan(k)
+  std::vector<std::function<scalar_holder()>> const made{
+      [] { return c(nan); },
+      [&] { return c(signed_nan); },
+      [] { return -c(nan); },
+      [] { return c(inf) - c(inf); },
+      [] { return c(0.0) * c(inf); },
+      [] { return c(-inf) * c(0); },
+      [] { return c(-2) * c(nan); },
+      [] { return c(nan) / c(-3); },
+      [] { return pow(-c(nan), c(3)); },
+      [] { return c(1) - c(nan); }};
+  for (std::size_t k = 0; k < made.size(); ++k) {
+    auto const n = made[k]();
+    std::string const at = " for nan " + std::to_string(k);
+    ASSERT_EQ(n, c(nan)) << at;
+
+    auto const T = n * x;
+    std::vector<std::pair<std::string, scalar_holder>> const scalars{
+        {"-n", -n},
+        {"0-n", c(0) - n},
+        {"-1*n", c(-1) * n},
+        {"n*x", T},
+        {"-(n*x)", -T},
+        {"(-n)*x", (-n) * x},
+        {"n*(-x)", n * (-x)},
+        {"-1*(n*x)", c(-1) * T},
+        {"(n*x)*(-2)", T * c(-2)},
+        {"(n*x)/(-2)", T / c(-2)},
+        {"(-x)*n*(-y)", ((-x) * n) * (-y)},
+        {"-(x*n)*y", -(x * n) * y},
+        {"0-n*x", c(0) - T},
+        {"x-n*x", x - T},
+        {"n*x-n*x", T - T},
+        {"-(n*x)-n*x", -T - T},
+        {"y-n*x", y - T},
+        {"-(y+n*x)", -(y + T)},
+        {"-(y-n*x)", -(y - T)},
+        {"x-n", x - n},
+        {"-(x+n)", -(x + n)},
+        {"n-x", n - x},
+        {"-(n-x)", -(n - x)},
+        {"(x-n)-n", (x - n) - n},
+        {"-2*(y-n*x)", c(-2) * (y - T)},
+        {"n*(x-y)", n * (x - y)},
+        {"-(n*(x-y))", -(n * (x - y))},
+        {"n*x*(-2)*y*(-3)", ((T * c(-2)) * y) * c(-3)},
+        {"pow(-(n*x),3)", pow(-T, c(3))},
+        {"-(n*x*y)", -(T * y)},
+        {"d(-(n*x*x))", diff(-(T * x), x)}};
+    for (auto const &[name, e] : scalars) {
+      no_sign(e, name + at);
+      scalar_evaluator<double> ev;
+      ev.set(x, 2.0);
+      ev.set(y, 3.0);
+      expect_ieee(ev.apply(e), nan, name + at);
+    }
+    EXPECT_EQ(-T, T) << at;
+    EXPECT_EQ(c(-1) * T, T) << at;
+    EXPECT_EQ(n * (-x), T) << at;
+    EXPECT_EQ(T - T, T) << at;
+    EXPECT_EQ(x - n, x + n) << at;
+    EXPECT_EQ(y - T, y + T) << at;
+
+    auto const t = trace(A);
+    auto const d = det(A);
+    auto const U = n * t;
+    std::vector<std::pair<std::string, t2s_holder>> const t2s{
+        {"n*tr", U},
+        {"-(n*tr)", -U},
+        {"(-n)*tr", (-n) * t},
+        {"n*(-tr)", n * (-t)},
+        {"-1*(n*tr)", c(-1) * U},
+        {"(n*tr)*(-2)", U * c(-2)},
+        {"(n*tr)/(-2)", U / c(-2)},
+        {"(-tr)*n*(-det)", ((-t) * n) * (-d)},
+        {"-(tr*n)*det", -(t * n) * d},
+        {"(n*x)*tr", T * t},
+        {"-((n*x)*tr)", -(T * t)},
+        {"(-(n*x))*(-tr)", (-T) * (-t)},
+        {"tr-n*tr", t - U},
+        {"n*tr-n*tr", U - U},
+        {"-(n*tr)-n*tr", -U - U},
+        {"det-n*tr", d - U},
+        {"-(det+n*tr)", -(d + U)},
+        {"-(det-n*tr)", -(d - U)},
+        {"tr-n", t - n},
+        {"-(tr+n)", -(t + n)},
+        {"n-tr", n - t},
+        {"-(n-tr)", -(n - t)},
+        {"-2*(det-n*tr)", c(-2) * (d - U)},
+        {"n*(tr-det)", n * (t - d)},
+        {"-(n*(tr-det))", -(n * (t - d))},
+        {"pow(-(n*tr),3)", pow(-U, c(3))},
+        {"-(n*tr*det)", -(U * d)}};
+    for (auto const &[name, e] : t2s) {
+      no_sign(e, name + at);
+      tensor_to_scalar_evaluator<double> ev;
+      ev.set(A, identity_data());
+      ev.set_scalar(x, 2.0);
+      expect_ieee(ev.apply(e), nan, name + at);
+    }
+    EXPECT_EQ(-U, U) << at;
+    EXPECT_EQ(c(-1) * U, U) << at;
+    EXPECT_EQ(n * (-t), U) << at;
+    EXPECT_EQ(U - U, U) << at;
+    EXPECT_EQ(t - n, t + n) << at;
+    EXPECT_EQ(d - U, d + U) << at;
+
+    tensor_holder const S = n * A;
+    std::vector<std::pair<std::string, tensor_holder>> const tensors{
+        {"n*A", S},
+        {"-(n*A)", -S},
+        {"(-n)*A", (-n) * A},
+        {"n*(-A)", n * (-A)},
+        {"-1*(n*A)", c(-1) * S},
+        {"(n*A)*(-2)", S * c(-2)},
+        {"(n*A)/(-2)", S / c(-2)},
+        {"-2*(-(n*A))", c(-2) * (-S)},
+        {"(n*x)*A", T * A},
+        {"-((n*x)*A)", -(T * A)},
+        {"(-(n*x))*(-A)", (-T) * (-A)},
+        {"(n*tr)*A", U * A},
+        {"-((n*tr)*A)", -(U * A)},
+        {"(-tr)*(n*A)", (-t) * S},
+        {"A-n*A", A - S},
+        {"n*A-n*A", S - S},
+        {"-(n*A)-n*A", -S - S},
+        {"B-n*A", B - S},
+        {"-(B+n*A)", -(B + S)},
+        {"-(B-n*A)", -(B - S)},
+        {"-2*(B-n*A)", c(-2) * (B - S)},
+        {"n*(A-B)", n * (A - B)},
+        {"-(n*(A-B))", -(n * (A - B))},
+        {"trans(-(n*A))", trans(-S)},
+        {"-trans(n*A)", -trans(S)},
+        {"(-(n*A))*B", (-S) * B},
+        {"-((n*A)*B)", -(S * B)},
+        {"B*(-(n*A))", B * (-S)}};
+    for (auto const &[name, e] : tensors) {
+      no_sign(e, name + at);
+      tensor_evaluator<double> ev;
+      ev.set(A, identity_data());
+      ev.set(B, identity_data());
+      ev.set_scalar(x, 2.0);
+      auto const value = ev.apply(e);
+      ASSERT_NE(value, nullptr) << name << at;
+      for (std::size_t i = 0; i < 9; ++i)
+        EXPECT_TRUE(std::isnan(value->raw_data()[i]))
+            << name << at << " entry " << i;
+    }
+    EXPECT_EQ(str(-S), str(S)) << at;
+    EXPECT_EQ(-S, S) << at;
+    EXPECT_EQ(c(-1) * S, S) << at;
+    EXPECT_EQ(n * (-A), S) << at;
+    EXPECT_EQ(S - S, S) << at;
+    EXPECT_EQ(B - S, B + S) << at;
+  }
+}
+
+// A fold that orders numbers gives NaN for a NaN operand, wherever it
+// stands: the fold does not depend on the order of the operands, and no
+// function of NaN gets a value.
+TEST(NonFiniteNumber, OrderedFoldsOfNaNAreNaN) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto const big = c(1e300) * c(1e300);
+  std::vector<std::pair<std::string, scalar_holder>> const nans{
+      {"nan", c(nan)},
+      {"big-big", big - big},
+      {"0.0*inf", c(0.0) * c(inf)},
+      {"1e308+1e308-inf", c(1e308) + c(1e308) - c(inf)}};
+  for (auto const &[at, n] : nans) {
+    ASSERT_EQ(n, c(nan)) << at;
+    for (auto const &other : {c(1), c(2), c(3), c(0), c(-2.5), big, -big, x}) {
+      std::string const with = at + " with " + str(other);
+      EXPECT_EQ(max(other, n), c(nan)) << with;
+      EXPECT_EQ(max(n, other), c(nan)) << with;
+      EXPECT_EQ(min(other, n), c(nan)) << with;
+      EXPECT_EQ(min(n, other), c(nan)) << with;
+    }
+    EXPECT_EQ(max(n, n), c(nan)) << at;
+    EXPECT_EQ(min(n, n), c(nan)) << at;
+    EXPECT_EQ(macauley_plus(n), c(nan)) << at;
+    EXPECT_EQ(macauley_minus(n), c(nan)) << at;
+    EXPECT_EQ(if_then_else(n, x, c(1)), c(nan)) << at;
+    EXPECT_EQ(if_then_else(n, c(1), c(0)), c(nan)) << at;
+    // a one base does not hide a NaN exponent, in either number kind
+    EXPECT_EQ(pow(c(1), n), c(nan)) << at;
+    EXPECT_EQ(pow(c(1.0), n), c(nan)) << at;
+    auto const t2s_nan =
+        domain_traits<tensor_to_scalar_expression>::from_scalar(n);
+    auto const t2s_one =
+        domain_traits<tensor_to_scalar_expression>::make_constant(1);
+    EXPECT_EQ(str(pow(t2s_one, t2s_nan)), "nan") << at;
+
+    // these stay as written and evaluate to NaN
+    std::vector<std::pair<std::string, scalar_holder>> const kept{
+        {"lt(n,1)", lt(n, c(1))},
+        {"lt(1,n)", lt(c(1), n)},
+        {"gt(n,1)", gt(n, c(1))},
+        {"gt(1,n)", gt(c(1), n)},
+        {"le(n,1)", le(n, c(1))},
+        {"le(1,n)", le(c(1), n)},
+        {"ge(n,1)", ge(n, c(1))},
+        {"ge(1,n)", ge(c(1), n)},
+        {"eq(n,1)", eq(n, c(1))},
+        {"eq(1,n)", eq(c(1), n)},
+        {"ne(n,1)", ne(n, c(1))},
+        {"ne(1,n)", ne(c(1), n)},
+        {"heaviside(n)", heaviside(n)},
+        {"abs(n)", abs(n)},
+        {"sign(n)", sign(n)},
+        {"sign(n*x)", sign(n * x)},
+        {"sign(x*n)", sign(x * n)},
+        {"abs(n*x)", abs(n * x)},
+        {"sqrt(n)", sqrt(n)},
+        {"pow(2,n)", pow(c(2), n)},
+        {"pow(x,n)", pow(x, n)},
+        {"if(lt(n,1),x,1)", if_then_else(lt(n, c(1)), x, c(1))},
+        {"if(ge(n,1),x,1)", if_then_else(ge(n, c(1)), x, c(1))}};
+    for (auto const &[name, e] : kept) {
+      EXPECT_TRUE(shows_nonfinite(e))
+          << name << " for " << at << ": " << str(e);
+      expect_ieee(eval(e, x, 2.0), nan, name + " for " + at + ": " + str(e));
+    }
+  }
+  // a one base with any other exponent is 1, as it was
+  EXPECT_TRUE(is_same<scalar_one>(pow(c(1), x)));
+  EXPECT_TRUE(is_same<scalar_one>(pow(c(1), big)));
+  EXPECT_TRUE(is_same<scalar_one>(pow(c(1), c(2.5))));
+  // inf has an order
+  EXPECT_EQ(max(big, c(1)), c(inf));
+  EXPECT_EQ(max(c(1), big), c(inf));
+  EXPECT_EQ(min(-big, c(1)), c(-inf));
+  EXPECT_EQ(min(c(1), -big), c(-inf));
+  EXPECT_EQ(min(big, c(1)), c(1));
+  EXPECT_EQ(max(-big, c(1)), c(1));
+}
+
+// pow(c*f,n) has the form of the written product of n copies of c*f in every
+// domain, whatever the power of c folds to: no power is kept for the range
+// of a double.
+TEST(NonFiniteNumber, PowerOfAScaledFactorIsTheWrittenProduct) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto y = make_expression<scalar>("y");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  auto const one_form = [](auto const &f, int n) {
+    auto written = f;
+    for (int k = 1; k < n; ++k)
+      written = written * f;
+    auto const power = pow(f, n);
+    EXPECT_EQ(power, written) << str(f) << " ^ " << n;
+    EXPECT_EQ(str(power), str(written)) << str(f) << " ^ " << n;
+  };
+  for (double const v : {1e200, 1e-200, 1e300, -1e300, 1e-160, inf, nan}) {
+    for (int const n : {2, 3}) {
+      one_form(c(v) * x, n);
+      one_form(c(v) * log(x), n);
+      one_form(c(v) * (x + y), n);
+      one_form(c(v) * t, n);
+      one_form(c(v) * (x * t), n);
+    }
+    one_form(c(v) * A, 2);
+  }
+  EXPECT_EQ(str(pow(c(1e200) * x, 2)), "inf*pow(x,2)");
+  EXPECT_EQ(str(pow(c(1e-200) * x, 2)), "0.0");
+  EXPECT_EQ(str(pow(c(1e200) * t, 2)), "inf*pow(tr(A),2)");
+  EXPECT_EQ(str(pow(c(1e-200) * t, 2)), "0.0*pow(tr(A),2)");
+  // a zero factor stays in the tensor power, which it would drop
+  EXPECT_EQ(str(pow(c(1e200) * A, 2)), "inf*pow(A,2)");
+  EXPECT_EQ(str(pow(c(1e-200) * A, 2)), "pow(1e-200*A,2)");
+}
+
+// A power of numbers that does not fold and is not real, or is not finite
+// as C computes it, keeps the zero beside it.
+TEST(NonFiniteNumber, ZeroKeepsAPowerOfNumbersThatIsNotReal) {
+  using namespace nonfinite_test;
+  auto const half = c(scalar_number{1, 2});
+  auto const negative = c(-2) * pow(c(3), half);
+  EXPECT_EQ(str(c(0.0) * pow(negative, half)), "0.0*sqrt(-2*sqrt(3))");
+  EXPECT_EQ(str(c(0) * pow(c(-2), half)), "0*sqrt(-2)");
+  EXPECT_EQ(str(c(0.0) * pow(c(1e300), c(1.5))), "0.0*pow(1e+300,1.5)");
+  EXPECT_EQ(c(0.0) * pow(c(2.0), c(0.5)), c(0.0));
+  // an exact base below the range of a double keeps its sign
+  auto const tiny = pow(c(3), c(-100000));
+  EXPECT_FALSE(is_number(c(0) * pow(-tiny, half)));
+  EXPECT_EQ(c(0) * pow(tiny, half), c(0));
+  // so does a sum of such bases, in every domain and as e - e
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  auto const other = pow(c(2), c(-100000));
+  for (auto const &base : {-tiny - other, tiny - other}) {
+    auto const root = pow(base, half);
+    EXPECT_FALSE(is_number(c(0) * root)) << str(root);
+    EXPECT_FALSE(is_number(root - root)) << str(root);
+    using t2s = domain_traits<tensor_to_scalar_expression>;
+    EXPECT_FALSE(t2s::try_numeric(c(0) * (t * root)).has_value()) << str(root);
+    EXPECT_FALSE(t2s::try_numeric(t * root - t * root).has_value())
+        << str(root);
+    EXPECT_FALSE(is_same<tensor_zero>(c(0) * (root * A))) << str(root);
+    EXPECT_FALSE(is_same<tensor_zero>(root * A - root * A)) << str(root);
+  }
 }
 
 } // namespace numsim::cas

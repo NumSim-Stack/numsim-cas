@@ -14,9 +14,9 @@
 
 namespace numsim::cas::detail {
 
-// Numbers fold as reals: an inf or NaN constant is kept as built, and a fold
-// to inf or NaN is not done; the operation stays as written, as 1/0 does
-// (docs/definedness.md). Exact numbers are unbounded, so their folds are exact.
+// A fold with a double among its numbers is the IEEE-754 double result, so
+// inf and NaN are numbers like any other (docs/definedness.md). Exact numbers
+// are unbounded, so their folds are exact.
 [[nodiscard]] inline bool is_finite(scalar_number const &v) {
   return std::visit(
       [](auto const &x) {
@@ -47,15 +47,6 @@ namespace numsim::cas::detail {
       v.raw());
 }
 
-// The result of a fold of numbers, or nothing when the fold is not done.
-template <typename... Operands>
-[[nodiscard]] std::optional<scalar_number> folded(scalar_number const &result,
-                                                  Operands const &...operands) {
-  if (!is_finite(result) || !(is_finite(operands) && ...))
-    return std::nullopt;
-  return result;
-}
-
 // Whether v is the identity n (0 of +, 1 of *) that drops next to other: a
 // 0 or 1 of any kind does, so a double one never changes the kind of the
 // other operand; of two, the exact one drops and a double one stays.
@@ -65,36 +56,39 @@ template <typename... Operands>
 }
 
 // v joined into the running sum or product acc: v drops if it is the
-// identity, a zero absorbs a product and keeps its kind (a double if either
-// zero is), else the fold; nothing when it is not done. acc never drops, so a
-// running 0 or 1 does not adopt an inf or NaN.
-[[nodiscard]] inline std::optional<scalar_number>
-joined_sum(scalar_number const &acc, scalar_number const &v) {
+// identity, a zero absorbs a product of finite numbers and keeps its kind (a
+// double if either zero is), else the fold: zero times inf or NaN is NaN.
+[[nodiscard]] inline scalar_number joined_sum(scalar_number const &acc,
+                                              scalar_number const &v) {
   if (drops_next_to(v, 0, acc))
     return acc;
-  return folded(acc + v, acc, v);
+  return acc + v;
 }
 
 [[nodiscard]] inline std::optional<scalar_number>
 joined_product(scalar_number const &acc, scalar_number const &v) {
   if (acc == scalar_number{0} || v == scalar_number{0}) {
     if (!is_finite(acc) || !is_finite(v))
-      return std::nullopt;
+      return acc * v;
     if (acc != scalar_number{0})
       return v;
     return v == scalar_number{0} && is_exact(acc) ? v : acc;
   }
   if (drops_next_to(v, 1, acc))
     return acc;
-  return folded(acc * v, acc, v);
+  return acc * v;
 }
 
-// a + b and a * b of two operands: either may drop as the identity.
+// pow(base, exponent) of numbers where it folds. The zero power of inf or NaN
+// is left to the rule for pow(e,0), as that of any base.
 [[nodiscard]] inline std::optional<scalar_number>
-number_sum(scalar_number const &a, scalar_number const &b) {
-  return drops_next_to(a, 0, b) ? b : joined_sum(a, b);
+number_power(scalar_number const &base, scalar_number const &exponent) {
+  if (exponent == scalar_number{0} && !is_finite(base))
+    return std::nullopt;
+  return pow(base, exponent);
 }
 
+// a * b of two operands: either may drop as the identity.
 [[nodiscard]] inline std::optional<scalar_number>
 number_product(scalar_number const &a, scalar_number const &b) {
   if (a != scalar_number{0} && b != scalar_number{0} && drops_next_to(a, 1, b))
@@ -102,70 +96,30 @@ number_product(scalar_number const &a, scalar_number const &b) {
   return joined_product(a, b);
 }
 
-// Whether a and b are the same inf, or both NaN: a + b is then a.
-[[nodiscard]] inline bool same_nonfinite(scalar_number const &a,
-                                         scalar_number const &b) {
-  auto const nan = [](scalar_number const &v) {
-    return std::visit(
-        [](auto const &x) {
-          using T = std::decay_t<decltype(x)>;
-          if constexpr (std::is_same_v<T, double>)
-            return std::isnan(x);
-          else if constexpr (std::is_same_v<T, std::complex<double>>)
-            return std::isnan(x.real()) || std::isnan(x.imag());
-          else
-            return false;
-        },
-        v.raw());
-  };
-  return !is_finite(a) && !is_finite(b) && (nan(a) ? nan(b) : a == b);
-}
-
-// Whether b and not a is kept of two that are the same_nonfinite: of nan and
-// -nan the one without a sign, so the kept form does not depend on order.
-[[nodiscard]] inline bool kept_instead(scalar_number const &a,
-                                       scalar_number const &b) {
-  auto const *x = std::get_if<double>(&a.raw());
-  auto const *y = std::get_if<double>(&b.raw());
-  return x && y && std::signbit(*x) && !std::signbit(*y);
-}
-
-// a op b kept as written: the n-ary node of op with the number a and the
-// term b. Two numbers go in term order, so b op a gives the same node, and
-// a sum of the same inf or of two NaN is the first of them.
-template <typename Traits, typename Nary>
-[[nodiscard]] typename Traits::expr_holder_t
-kept_operation(typename Traits::expr_holder_t a,
-               typename Traits::expr_holder_t b) {
-  auto const x = Traits::try_numeric(a);
-  auto const y = Traits::try_numeric(b);
-  if (x && y && b < a)
-    std::swap(a, b);
-  if constexpr (std::is_same_v<Nary, typename Traits::add_type>)
-    if (x && y && same_nonfinite(*x, *y))
-      return kept_instead(*Traits::try_numeric(a), *Traits::try_numeric(b)) ? b
-                                                                            : a;
-  auto e = make_expression<Nary>();
-  auto &n = e.template get<Nary>();
-  n.set_coeff(std::move(a));
-  n.push_back(std::move(b));
-  return e;
-}
-
 // Whether a fold may drop e; rule_facts.h defines it on top of this header.
 template <typename Traits>
 bool may_drop(typename Traits::expr_holder_t const &e);
 
 // zero*e after the fold: the number zero, of its kind, when e may be dropped,
-// else the product kept as written, which has no value where e has none.
+// else the product kept as written, which has no value where e has none. A
+// product e without a coefficient takes the zero as its coefficient, so the
+// kept zero is a like term of every c*e.
 template <typename Traits>
 requires(!std::is_void_v<typename Traits::mul_type>)
 [[nodiscard]] typename Traits::expr_holder_t
 kept_zero(typename Traits::expr_holder_t const &zero,
           typename Traits::expr_holder_t const &e) {
+  using mul_type = typename Traits::mul_type;
   if (may_drop<Traits>(e))
     return Traits::make_constant(*Traits::try_numeric(zero));
-  return kept_operation<Traits, typename Traits::mul_type>(zero, e);
+  bool const flat =
+      is_same<mul_type>(e) && !e.template get<mul_type>().coeff().is_valid();
+  auto kept = flat ? make_expression<mul_type>(e.template get<mul_type>())
+                   : make_expression<mul_type>();
+  if (!flat)
+    kept.template get<mul_type>().push_back(e);
+  kept.template get<mul_type>().set_coeff(zero);
+  return kept;
 }
 
 // The one of a fold that drops e, such as pow(e,0): 1 plus the kept zero.
@@ -173,19 +127,6 @@ template <typename Traits>
 [[nodiscard]] typename Traits::expr_holder_t
 one_keeping(typename Traits::expr_holder_t const &e) {
   return Traits::one() + kept_zero<Traits>(Traits::zero(), e);
-}
-
-// The numbers of lhs and rhs added, as a number, zero if they cancel, or the
-// sum kept as written when it does not fold.
-template <typename Traits>
-[[nodiscard]] typename Traits::expr_holder_t
-add_numbers(typename Traits::expr_holder_t const &lhs,
-            typename Traits::expr_holder_t const &rhs) {
-  auto const a = *Traits::try_numeric(lhs);
-  auto const b = *Traits::try_numeric(rhs);
-  if (auto const v = number_sum(a, b))
-    return *v == scalar_number{0} ? Traits::zero() : Traits::make_constant(*v);
-  return kept_operation<Traits, typename Traits::add_type>(lhs, rhs);
 }
 
 // Zero by value, of any kind: a cancelled coefficient or term is dropped.
@@ -224,11 +165,8 @@ fold_numbers_add(typename Traits::expr_holder_t const &lhs,
     return rhs;
   if (acts_as(b, 0))
     return lhs;
-  if (a && b) {
-    if (auto const v = folded(*a + *b, *a, *b))
-      return Traits::make_constant(*v);
-    return kept_operation<Traits, typename Traits::add_type>(lhs, rhs);
-  }
+  if (a && b)
+    return Traits::make_constant(*a + *b);
   return std::nullopt;
 }
 
@@ -242,12 +180,8 @@ fold_numbers_sub(typename Traits::expr_holder_t const &lhs,
     return lhs;
   if (acts_as(a, 0))
     return -rhs;
-  if (a && b) {
-    if (auto const v = folded(*a - *b, *a, *b))
-      return Traits::make_constant(*v);
-    return kept_operation<Traits, typename Traits::add_type>(
-        lhs, Traits::make_constant(-*b));
-  }
+  if (a && b)
+    return Traits::make_constant(*a - *b);
   return std::nullopt;
 }
 
@@ -255,14 +189,10 @@ template <typename Traits>
 std::optional<typename Traits::expr_holder_t>
 fold_numbers_mul(typename Traits::expr_holder_t const &lhs,
                  typename Traits::expr_holder_t const &rhs) {
-  using mul_type = typename Traits::mul_type;
   auto const a = Traits::try_numeric(lhs);
   auto const b = Traits::try_numeric(rhs);
-  if (a && b && (acts_as(a, 0) || acts_as(b, 0))) {
-    if (auto const v = number_product(*a, *b))
-      return Traits::make_constant(*v);
-    return kept_operation<Traits, mul_type>(lhs, rhs);
-  }
+  if (a && b && (acts_as(a, 0) || acts_as(b, 0)))
+    return Traits::make_constant(*number_product(*a, *b));
   // A zero factor keeps its own kind: 0.0*x is 0.0.
   if (acts_as(a, 0))
     return kept_zero<Traits>(lhs, rhs);
@@ -272,11 +202,8 @@ fold_numbers_mul(typename Traits::expr_holder_t const &lhs,
     return rhs;
   if (acts_as(b, 1))
     return lhs;
-  if (a && b) {
-    if (auto const v = folded(*a * *b, *a, *b))
-      return Traits::make_constant(*v);
-    return kept_operation<Traits, mul_type>(lhs, rhs);
-  }
+  if (a && b)
+    return Traits::make_constant(*a * *b);
   return std::nullopt;
 }
 

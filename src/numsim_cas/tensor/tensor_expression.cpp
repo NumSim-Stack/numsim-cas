@@ -1,6 +1,8 @@
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/tag_invoke.h>
 #include <numsim_cas/functions.h>
+#include <numsim_cas/scalar/scalar_domain_traits.h>
+#include <numsim_cas/tensor/operators/scalar/tensor_scalar_mul.h>
 #include <numsim_cas/tensor/operators/tensor/tensor_add.h>
 #include <numsim_cas/tensor/tensor_domain_traits.h>
 #include <numsim_cas/tensor/tensor_expression.h>
@@ -8,6 +10,16 @@
 #include <numsim_cas/tensor/tensor_zero.h>
 
 namespace numsim::cas {
+
+bool domain_traits<tensor_expression>::has_no_sign(expr_holder_t const &e) {
+  auto const *scaled = detail::as<tensor_scalar_mul>(e);
+  if (!scaled)
+    return false;
+  using scalar_traits = domain_traits<scalar_expression>;
+  auto const v = scalar_traits::try_numeric(scaled->expr_lhs());
+  return v ? detail::is_nan(*v) || *v == scalar_number{0}
+           : detail::has_no_sign<scalar_traits>(scaled->expr_lhs());
+}
 
 expression_holder<tensor_expression>
 tag_invoke(detail::neg_fn, std::type_identity<tensor_expression>,
@@ -23,6 +35,9 @@ tag_invoke(detail::neg_fn, std::type_identity<tensor_expression>,
   // a sum is stored flat: -S flips each term
   if (is_same<tensor_add>(e))
     return detail::negate_terms(e.get<tensor_add>());
+
+  if (domain_traits<tensor_expression>::has_no_sign(e))
+    return e;
 
   return make_expression<tensor_negative>(e);
 }

@@ -268,9 +268,8 @@ private:
 template <typename Traits> struct integer_exponent_fold {
   static std::optional<typename Traits::expr_holder_t>
   apply(scalar_number const &base, scalar_number const &exponent) {
-    if (auto const value = pow(base, exponent))
-      if (auto const v = folded(*value, base, exponent))
-        return Traits::make_constant(*v);
+    if (auto const value = number_power(base, exponent))
+      return Traits::make_constant(*value);
     return std::nullopt;
   }
 };

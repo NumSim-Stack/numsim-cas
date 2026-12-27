@@ -797,24 +797,26 @@ TEST(SumContent, CancellingFactorsLeaveTheContentOutside) {
               << two_forms << " of 3 pairs, budget " << budget << "\n";
 }
 
-// The content leaves an integer power only while its power is a normal
-// double: the base keeps it otherwise, and the value stays in range.
-TEST(SumContent, PowerKeepsAContentWhosePowerLeavesTheRange) {
+// The content leaves an integer power whatever the size of its power, as it
+// leaves the written product.
+TEST(SumContent, PowerTakesOutAContentOfAnySize) {
   auto &smp = the_sample();
-  for (auto const &[base, n, x, y] :
-       {std::tuple{"1000000 x * 1000000 y * +", 52, -0.2, -0.073},
-        std::tuple{"2 x * 2 y * +", 1100, 0.2, 0.07285},
-        std::tuple{"2 x * 2 y * +", 100000000, 0.25, 0.25}}) {
+  auto const plain = smp.x + smp.y;
+  for (auto const &[base, g, n] :
+       {std::tuple{"1000000 x * 1000000 y * +", 1000000, 52},
+        std::tuple{"2 x * 2 y * +", 2, 1100},
+        std::tuple{"2 x * 2 y * +", 2, 100000000}}) {
     auto const b = std::get<S>(content_build(base));
-    auto const p = pow(b, num(scalar_number{n}));
-    ASSERT_TRUE(is_same<scalar_pow>(p)) << p;
-    EXPECT_EQ(p.template get<scalar_pow>().expr_lhs(), b) << p;
-    scalar_evaluator<double> ev;
-    ev.set(smp.x, x);
-    ev.set(smp.y, y);
-    double const ref = std::pow(number_value(base, x, y), n);
-    EXPECT_NEAR(ev.apply(p), ref, 1e-9 * std::abs(ref)) << p;
+    auto const k = num(scalar_number{n});
+    EXPECT_EQ(pow(b, k), pow(num(scalar_number{g}), k) * pow(plain, k))
+        << pow(b, k);
   }
+  // the written product has the same form
+  auto const b = std::get<S>(content_build("1000000 x * 1000000 y * +"));
+  auto written = b;
+  for (int k = 1; k < 52; ++k)
+    written = written * b;
+  EXPECT_EQ(pow(b, num(scalar_number{52})), written);
 }
 
 // Like terms of a tensor sum join their coefficients term by term, and a

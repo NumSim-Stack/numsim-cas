@@ -92,7 +92,7 @@ template <typename Traits, typename Pow> bool power_defined(Pow const &p) {
       return true;
   auto const a =
       holder_traits<decltype(p.expr_rhs())>::try_numeric(p.expr_rhs());
-  if (!a)
+  if (!a || !is_finite(*a))
     return false;
   bool const nonneg = !numeric_less(*a, scalar_number{0});
   if (is_integer_exponent_number(*a)) {

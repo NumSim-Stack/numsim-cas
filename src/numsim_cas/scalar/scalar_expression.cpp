@@ -29,6 +29,9 @@ tag_invoke(detail::neg_fn, std::type_identity<scalar_expression>,
   if (is_same<scalar_add>(e))
     return detail::negate_terms(e.get<scalar_add>());
 
+  if (detail::has_no_sign<domain_traits<scalar_expression>>(e))
+    return e;
+
   // #310 — sign is inferred lazily on query, not propagated here.
   return make_expression<scalar_negative>(e);
 }

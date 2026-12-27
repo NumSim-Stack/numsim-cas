@@ -180,35 +180,45 @@ TEST(TensorToScalarPowerOfProduct, ValueIsThePowerOfTheProduct) {
         }
 }
 
-// A power is kept whole where a number would leave the range of a double:
-// the factor powers would be 0*inf where the power of the product has a
-// value. Both domains.
-TEST(TensorToScalarPowerOfProduct, NumberOutOfRangeKeepsThePowerWhole) {
+// The power of the coefficient folds as C computes it, whatever its range,
+// so the power of a product is the written product of its copies; only a
+// non-finite exponent keeps the power whole. Both domains.
+TEST(TensorToScalarPowerOfProduct, NumberOutOfRangeFoldsAsC) {
   using namespace power_of_product_test;
   auto x = make_expression<scalar>("x");
   auto A = make_expression<tensor>("A", 3, 2);
   T const tr = trace(A);
   double const inf = std::numeric_limits<double>::infinity();
-  for (auto const &e :
-       {pow(c(1e-200) * tr, 2), pow(c(1e200) * tr, 2), pow(c(1e200) * tr, -2),
-        pow(c(0.125) * tr, 400), pow(2 * exp(tr), c(inf))})
-    EXPECT_TRUE(is_same<tensor_to_scalar_pow>(e)) << to_string(e);
-  // (1e-200 * 1e150)^2 = 1e-100, where pow(1e-200,2) alone underflows.
-  EXPECT_NEAR(value(pow(c(1e-200) * tr, 2), A, x, 0, 1e150), 1e-100, 1e-109);
-  EXPECT_NEAR(value(pow(c(1e200) * det(A), 2), A, x, 0, 1e-150), 1e100, 1e91);
+  EXPECT_TRUE(is_same<tensor_to_scalar_pow>(pow(2 * exp(tr), c(inf))));
+  for (auto const &[e, written, form] :
+       {std::tuple{pow(c(1e-200) * tr, 2), (c(1e-200) * tr) * (c(1e-200) * tr),
+                   "0.0*pow(tr(A),2)"},
+        std::tuple{pow(c(1e200) * tr, 2), (c(1e200) * tr) * (c(1e200) * tr),
+                   "inf*pow(tr(A),2)"},
+        std::tuple{pow(c(1e200) * tr, -2),
+                   pow(c(1e200) * tr, -1) * pow(c(1e200) * tr, -1),
+                   "0.0/pow(tr(A),2)"},
+        std::tuple{pow(c(1e-160) * tr, 2), (c(1e-160) * tr) * (c(1e-160) * tr),
+                   "1e-320*pow(tr(A),2)"}}) {
+    EXPECT_EQ(e, written) << to_string(e);
+    EXPECT_EQ(to_string(e), form);
+  }
+  EXPECT_EQ(to_string(pow(c(0.125) * tr, 400)), "0.0*pow(tr(A),400)");
 
   using st = domain_traits<scalar_expression>;
-  for (auto const &e : {pow(st::make_constant(1e-200) * x, 2),
-                        pow(st::make_constant(1e200) * x, 2),
-                        pow(st::make_constant(0.125) * x, 400)})
-    EXPECT_TRUE(is_same<scalar_pow>(e)) << to_string(e);
-  scalar_evaluator<double> ev;
-  ev.set(x, 1e150);
-  EXPECT_NEAR(ev.apply(pow(st::make_constant(1e-200) * x, 2)), 1e-100, 1e-109);
-  // A subnormal power of the coefficient is out of range too.
-  EXPECT_TRUE(is_same<scalar_pow>(pow(st::make_constant(1e-160) * x, 2)));
-  EXPECT_TRUE(is_same<tensor_to_scalar_pow>(pow(c(1e-160) * tr, 2)));
-  // Exact numbers have no range: the power still distributes.
+  auto const s = [](double v) { return st::make_constant(v); };
+  for (auto const &[e, written, form] :
+       {std::tuple{pow(s(1e-200) * x, 2), (s(1e-200) * x) * (s(1e-200) * x),
+                   "0.0"},
+        std::tuple{pow(s(1e200) * x, 2), (s(1e200) * x) * (s(1e200) * x),
+                   "inf*pow(x,2)"},
+        std::tuple{pow(s(1e-160) * x, 2), (s(1e-160) * x) * (s(1e-160) * x),
+                   "1e-320*pow(x,2)"}}) {
+    EXPECT_EQ(e, written) << to_string(e);
+    EXPECT_EQ(to_string(e), form);
+  }
+  EXPECT_EQ(to_string(pow(s(0.125) * x, 400)), "0.0");
+  // Exact numbers have no range: the power distributes exactly.
   EXPECT_EQ(pow(st::make_constant(scalar_number{1, 2}) * x, 2000),
             pow(st::make_constant(scalar_number{1, 2}), 2000) * pow(x, 2000));
   EXPECT_EQ(pow(2 * x, 400), pow(st::make_constant(2), 400) * pow(x, 400));

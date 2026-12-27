@@ -267,6 +267,9 @@ template <typename Fn> struct scaled_argument {
       if (!split)
         return std::nullopt;
       auto const &[c, x] = *split;
+      // NaN has no sign to take out: sign(nan*x) stays, and is NaN.
+      if (is_nan(c))
+        return std::nullopt;
       bool const negative = numeric_less(c, scalar_number{0});
       auto const factor = std::is_same_v<Fn, fn_abs>
                               ? (negative ? -c : c)
@@ -617,15 +620,13 @@ struct wrapped_scalar_sum {
       return folds_to(Traits::from_scalar(*s + *t));
     }
 
-    // c and w(s) for the wrapped scalar w(c+s) with a finite number c.
+    // c and w(s) for the wrapped scalar w(c+s) with a number c.
     static std::optional<std::pair<scalar_number, holder>>
     number(holder const &t) {
       auto const *s = classify(t);
       if (!s || !sum_number<inner>::holds(*s))
         return std::nullopt;
       auto [c, rest] = sum_number<inner>::split(*s);
-      if (!is_finite(c))
-        return std::nullopt;
       return std::pair{c, Traits::from_scalar(std::move(rest))};
     }
 
@@ -753,30 +754,22 @@ struct wrapped_scalar_product {
       return stored;
     }
 
-    // The product as one wrapped scalar: without another factor the numbers
+    // The product as one wrapped scalar: without another factor the number c
     // and the wrapped scalar t are w of their product. A zero stays a number
     // of the product: w(0*s) would fold to 0 and drop s, which may be
     // undefined.
-    static std::optional<holder>
-    whole(std::vector<scalar_number> const &numbers, holder const &t) {
-      auto const zero = [](auto const &c) { return c == scalar_number{0}; };
-      if (std::ranges::any_of(numbers, zero))
+    static std::optional<holder> whole(scalar_number const &c,
+                                       holder const &t) {
+      if (c == scalar_number{0})
         return std::nullopt;
-      inner_holder s;
-      for (auto const &c : numbers) {
-        if (c == scalar_number{1})
-          continue;
-        auto number = inner::make_constant(c);
-        s = s.is_valid() ? Traits::inner_product(s, number) : number;
-      }
-      if (!s.is_valid())
+      if (c == scalar_number{1})
         return t;
-      return Traits::from_scalar(Traits::inner_product(s, *classify(t)));
+      return Traits::from_scalar(
+          Traits::inner_product(inner::make_constant(c), *classify(t)));
     }
 
     // Next to other factors the number and the sign of a joined scalar
-    // belong to the product, and so does a number the scalar product kept
-    // as a factor: inf*(x*f) and (inf*x)*f are one product.
+    // belong to the product: inf*(x*f) and (inf*x)*f are one product.
     static std::vector<holder> parts(holder t) {
       auto [c, s] = product_number<inner>::split(*classify(t));
       // the content of a sum may meet the number it was stored with: c is 1
@@ -790,52 +783,10 @@ struct wrapped_scalar_product {
       std::vector<holder> out;
       if (c != scalar_number{1})
         out.push_back(Traits::make_constant(c));
-      take_kept_numbers(s, out);
       if (out.empty() && !content)
         return {std::move(t)};
       out.push_back(Traits::from_scalar(std::move(s)));
       return out;
-    }
-
-  private:
-    // A number factor of a scalar product, or the power c^k it has for a
-    // number kept k >= 2 times, as the factor the outer product has for it.
-    static std::optional<holder> kept_number(inner_holder const &f) {
-      if (inner::try_numeric(f))
-        return Traits::from_scalar(f);
-      auto const *p = as<typename inner::pow_type>(f);
-      if (!p || !inner::try_numeric(p->expr_lhs()))
-        return std::nullopt;
-      auto const k = integer_exponent<inner>(p->expr_rhs());
-      if (!k || *k < 2)
-        return std::nullopt;
-      return make_expression<typename Traits::pow_type>(
-          Traits::from_scalar(p->expr_lhs()),
-          Traits::make_constant(scalar_number{*k}));
-    }
-
-    // Moves the kept numbers of a scalar product s without coefficient to
-    // out; s is left as the rest.
-    static void take_kept_numbers(inner_holder &s, std::vector<holder> &out) {
-      using mul_type = typename inner::mul_type;
-      auto const *mul = as<mul_type>(s);
-      if (!mul || mul->coeff().is_valid())
-        return;
-      std::vector<inner_holder> taken;
-      for (auto const &f : mul->symbol_map() | std::views::values)
-        if (auto number = kept_number(f)) {
-          out.push_back(std::move(*number));
-          taken.push_back(f);
-        }
-      if (taken.empty())
-        return;
-      auto rest = make_expression<mul_type>(*mul);
-      auto &factors = rest.template get<mul_type>();
-      for (auto const &f : taken)
-        factors.erase_term(f);
-      s = factors.size() == 0   ? inner::make_constant(scalar_number{1})
-          : factors.size() == 1 ? factors.symbol_map().begin()->second
-                                : rest;
     }
   };
 };

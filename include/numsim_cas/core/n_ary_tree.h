@@ -171,8 +171,8 @@ public:
                      [](expression_holder<expr_t> const &) { return true; });
   }
 
-  // The same among the terms `accept` takes: a sum that keeps like terms
-  // apart asks each of them in turn.
+  // The same among the terms `accept` takes, such as the like terms that
+  // join `entry`.
   template <typename Accept>
   [[nodiscard]] auto find_like(expression_holder<expr_t> const &entry,
                                Accept const &accept) const {

@@ -63,6 +63,16 @@ template <tensor_to_scalar_expr_holder ExprLHS,
           tensor_to_scalar_expr_holder ExprRHS>
 [[nodiscard]] auto pow(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs) {
   require_valid("pow", expr_lhs, expr_rhs);
+  // pow(1, nan) --> nan, as every function of NaN
+  {
+    using traits = domain_traits<tensor_to_scalar_expression>;
+    auto const base = traits::try_numeric(expr_lhs);
+    auto const exponent = traits::try_numeric(expr_rhs);
+    if (base && *base == scalar_number{1} && exponent &&
+        detail::is_nan(*exponent))
+      return expression_holder<tensor_to_scalar_expression>{
+          std::forward<ExprRHS>(expr_rhs)};
+  }
   // pow(1, x) --> 1
   if (is_same<tensor_to_scalar_one>(expr_lhs))
     return make_expression<tensor_to_scalar_one>();
