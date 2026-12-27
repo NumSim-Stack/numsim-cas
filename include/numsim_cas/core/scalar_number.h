@@ -210,6 +210,12 @@ std::ostream &write_number(std::ostream &os, scalar_number const &value,
   return is_exact(value) && value == scalar_number{1};
 }
 
+/// The 1 of the kind of v, the value of pow(e, v) for a zero v in every
+/// domain: the exact 1 for an exact v, else the double 1.0.
+[[nodiscard]] inline scalar_number one_of_kind(scalar_number const &v) {
+  return is_exact(v) ? scalar_number{1} : scalar_number{1.0};
+}
+
 /// True for an exact integer of any size.
 [[nodiscard]] bool is_integer(scalar_number const &value) noexcept;
 

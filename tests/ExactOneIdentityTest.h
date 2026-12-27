@@ -266,15 +266,13 @@ TEST(ExactOneIdentity, PrintReadsBackWithTheDoubleOne) {
 #ifdef NUMSIM_CAS_INCLUDE_DIR
 // An identity is decided by is_one alone: a comparison of a number with 1 or
 // -1 by value is left only where a one of either kind is meant (printers, the
-// number layer, the NaN exponent of pow, an exponent -1 of either kind).
+// number layer, an exponent -1 of either kind).
 TEST(ExactOneIdentity, OnlyIsOneDecidesTheIdentity) {
   namespace fs = std::filesystem;
   std::map<std::string, int> const allowed{
       {"include/numsim_cas/core/scalar_number.h", 1},
       {"include/numsim_cas/core/print_mul_fractions.h", 5},
       {"include/numsim_cas/core/simplifier/simplifier_product.h", 2},
-      {"include/numsim_cas/scalar/scalar_std.h", 1},
-      {"include/numsim_cas/tensor_to_scalar/tensor_to_scalar_std.h", 1},
       {"src/numsim_cas/core/scalar_number.cpp", 2},
       {"src/numsim_cas/scalar/visitors/scalar_latex_printer.cpp", 1},
       {"src/numsim_cas/tensor_to_scalar/visitors/"

@@ -63,15 +63,13 @@ template <tensor_to_scalar_expr_holder ExprLHS,
           tensor_to_scalar_expr_holder ExprRHS>
 [[nodiscard]] auto pow(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs) {
   require_valid("pow", expr_lhs, expr_rhs);
-  // pow(1, nan) and pow(1.0, nan) --> nan, as every function of NaN
+  // pow(number, number) is the scalar power, before the identities, as there
   {
     using traits = domain_traits<tensor_to_scalar_expression>;
-    auto const base = traits::try_numeric(expr_lhs);
-    auto const exponent = traits::try_numeric(expr_rhs);
-    if (base && *base == scalar_number{1} && exponent &&
-        detail::is_nan(*exponent))
-      return expression_holder<tensor_to_scalar_expression>{
-          std::forward<ExprRHS>(expr_rhs)};
+    if (traits::try_numeric(expr_lhs) && traits::try_numeric(expr_rhs))
+      if (auto wrapped = tensor_to_scalar_detail::simplifier::wrapped_power(
+              expr_lhs, expr_rhs))
+        return std::move(*wrapped);
   }
   // pow(1, x) --> 1
   if (is_same<tensor_to_scalar_one>(expr_lhs))
@@ -91,7 +89,7 @@ template <tensor_to_scalar_expr_holder ExprLHS,
     auto rhs_val = traits::try_numeric(expr_rhs);
     if (rhs_val) {
       if (*rhs_val == scalar_number{0})
-        return make_expression<tensor_to_scalar_one>();
+        return traits::make_constant(one_of_kind(*rhs_val));
       if (is_one(*rhs_val))
         return std::forward<ExprLHS>(expr_lhs);
     }
