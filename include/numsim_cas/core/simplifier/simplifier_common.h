@@ -97,8 +97,6 @@ void join_numbers(typename Traits::add_type &add, scalar_number const &delta) {
     else if (auto const k = std::ranges::find_if(kept, repeats);
              k == kept.end())
       kept.push_back(n);
-    else if (kept_instead(*Traits::try_numeric(*k), v))
-      *k = n;
   }
   // Without a sum the first kept number is the coefficient, as in x + inf.
   std::span<holder const> rest{kept};

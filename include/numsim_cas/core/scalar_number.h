@@ -6,6 +6,7 @@
 #include <complex>
 #include <cstdint>
 #include <iosfwd>
+#include <limits>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -75,7 +76,9 @@ public:
 
   scalar_number() : v_(double{0}) {}
   scalar_number(std::int64_t v) : v_(v) {}
-  scalar_number(double v) : v_(v) {}
+  // Every NaN is stored as the one quiet NaN, so it prints and hashes one way.
+  scalar_number(double v)
+      : v_(v != v ? std::numeric_limits<double>::quiet_NaN() : v) {}
   scalar_number(std::complex<double> v) : v_(v) {}
 
   /// Construct a rational. Normalizes via GCD; den==1 stores as int64_t.
@@ -101,7 +104,7 @@ public:
 
   template <class T>
   requires(std::is_floating_point_v<T>)
-  scalar_number(T v) : v_(static_cast<double>(v)) {}
+  scalar_number(T v) : scalar_number(static_cast<double>(v)) {}
 
   variant_t const &raw() const noexcept { return v_; }
 
@@ -159,6 +162,9 @@ private:
     if (auto *r = std::get_if<rational_t>(&v_)) {
       if (r->den == 1)
         v_ = r->num;
+    } else if (auto *d = std::get_if<double>(&v_)) {
+      if (*d != *d)
+        *d = std::numeric_limits<double>::quiet_NaN();
     }
   }
   static scalar_number from_unsigned(std::uint64_t v);
@@ -238,6 +244,16 @@ inline void hash_combine(hash_t &seed, scalar_number const &value) {
       },
       value.raw());
 }
+
+namespace detail {
+// Whether v is the NaN constant, or a complex number with a NaN part.
+[[nodiscard]] inline bool is_nan(scalar_number const &v) {
+  if (auto const *z = std::get_if<std::complex<double>>(&v.raw()))
+    return z->real() != z->real() || z->imag() != z->imag();
+  auto const *d = std::get_if<double>(&v.raw());
+  return d && *d != *d;
+}
+} // namespace detail
 
 } // namespace numsim::cas
 

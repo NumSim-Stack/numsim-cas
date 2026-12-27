@@ -226,8 +226,8 @@ TEST(TensorToScalarProductForm, KeptNumberIsAFactorInEveryGrouping) {
             w(c(1e300) * c(1e300) * x) * t);
 }
 
-// A number kept more than once is its power in the product, whether the
-// product or the scalar domain kept it.
+// A number met more than once folds into the one coefficient of the
+// product, whichever domain meets it.
 TEST(TensorToScalarProductForm, PowerOfAKeptNumberIsAFactorInEveryGrouping) {
   using namespace product_form_test;
   auto [x] = make_scalar_variable("x");
@@ -240,7 +240,7 @@ TEST(TensorToScalarProductForm, PowerOfAKeptNumberIsAFactorInEveryGrouping) {
   EXPECT_EQ(twice, number(-inf) * (number(-inf) * (x * t)));
   EXPECT_EQ(to_string(twice), to_string(w(c(-inf) * c(-inf) * x) * t));
   ASSERT_TRUE(is_same<tensor_to_scalar_mul>(twice));
-  EXPECT_EQ(twice.get<tensor_to_scalar_mul>().size(), 3u);
+  EXPECT_EQ(twice.get<tensor_to_scalar_mul>().size(), 2u);
   EXPECT_EQ(wrapped_factors(twice), 1);
   for (double const v : {inf, 1e300}) {
     auto const thrice = number(v) * (number(v) * (number(v) * (x * t)));

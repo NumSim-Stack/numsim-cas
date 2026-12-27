@@ -113,8 +113,7 @@ inline expression_holder<scalar_expression> tag_invoke(div_fn, L &&lhs,
   }
   // constant / constant → exact rational constant
   if (lhs_val && rhs_val && !(*rhs_val == scalar_number{0}))
-    if (auto const v = folded(*lhs_val / *rhs_val, *lhs_val, *rhs_val))
-      return traits::make_constant(*v);
+    return traits::make_constant(*lhs_val / *rhs_val);
   // General: x / y → x * y^(-1). binary_scalar_pow_simplify bypasses
   // pow()'s folding so pow(c, -1) stays structural (printer shows x/c).
   auto pow_result =

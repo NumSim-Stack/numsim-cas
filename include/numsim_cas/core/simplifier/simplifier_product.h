@@ -875,8 +875,7 @@ private:
     auto const e = group::view::numeric_exponent(f);
     if (!b || !e)
       return std::nullopt;
-    auto const v = pow(*b, *e);
-    return v ? folded(*v, *b, *e) : std::nullopt;
+    return number_power(*b, *e);
   }
 
   static bool is_exp(expr_holder_t const &f) {

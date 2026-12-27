@@ -55,11 +55,29 @@ negated_core(typename Traits::expr_holder_t const &t) {
   }
 }
 
+/// Whether t is its own negation: NaN has no sign, so a product with the
+/// coefficient NaN has none. A domain whose products are no n-ary nodes
+/// names them in `traits::has_no_sign`.
+template <typename Traits>
+[[nodiscard]] bool has_no_sign(typename Traits::expr_holder_t const &t) {
+  if constexpr (requires { Traits::has_no_sign(t); }) {
+    return Traits::has_no_sign(t);
+  } else {
+    using mul_t = typename Traits::mul_type;
+    if (!is_same<mul_t>(t))
+      return false;
+    auto const &coeff = t.template get<mul_t>().coeff();
+    auto const v = coeff.is_valid() ? Traits::try_numeric(coeff) : std::nullopt;
+    return v && is_nan(*v);
+  }
+}
+
 /// Whether the sign of a sum is taken out where a sign matters, as for the
 /// argument of an odd or even function: S is read as -(sum of the flipped
 /// terms) iff its negated terms outnumber the positive ones; on a tie the
 /// leading term in sign-blind term order decides. A numeric coefficient
-/// counts as a term and leads. Sums are stored flat; this only reads them.
+/// counts as a term and leads; NaN and a term with the coefficient NaN have
+/// no sign and do not count. Sums are stored flat; this only reads them.
 template <typename Derived>
 [[nodiscard]] bool pulls_sign_out(n_ary_tree<Derived> const &sum) {
   using expr_t = typename Derived::expr_t;
@@ -68,7 +86,7 @@ template <typename Derived>
   std::ptrdiff_t balance{0};
   std::optional<bool> coeff_negated;
   if (sum.coeff().is_valid()) {
-    if (auto const v = traits::try_numeric(sum.coeff())) {
+    if (auto const v = traits::try_numeric(sum.coeff()); v && !is_nan(*v)) {
       coeff_negated = *v < scalar_number{0};
       balance += *coeff_negated ? 1 : -1;
     }
@@ -79,6 +97,8 @@ template <typename Derived>
   unsigned_terms.reserve(sum.size());
   negated_terms.reserve(sum.size());
   for (auto const &t : sum.symbol_map() | std::views::values) {
+    if (has_no_sign<traits>(t))
+      continue;
     auto core = negated_core<traits>(t);
     balance += core ? 1 : -1;
     negated_terms.push_back(core.has_value());

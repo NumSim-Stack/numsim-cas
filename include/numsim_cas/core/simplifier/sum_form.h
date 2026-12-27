@@ -81,7 +81,7 @@ template <typename Traits> struct normal_form_traits {
 
   // The coefficient of two like terms, or nothing if the numbers do not fold.
   static std::optional<coeff_t> join(coeff_t const &a, coeff_t const &b) {
-    return detail::folded(a + b, a, b);
+    return a + b;
   }
 
   // Joins the like term y into x; false if they stay apart: a number of
@@ -157,11 +157,13 @@ template <typename Traits> struct normal_form_traits {
   }
 
   // Whether a term joins no like term because of a number that is not
-  // finite. A kept sum of finite numbers as the coefficient is no such
-  // number, unless the core is a number too: that product is kept as a whole.
+  // finite. A coefficient that is inf or NaN adds as any number does, and a
+  // kept sum of finite numbers as the coefficient is no such number, unless
+  // the core is a number too: that product is kept as a whole.
   static bool stays_apart(holder_t const &term, split_term const &s) {
     if (!s.kept.is_valid())
-      return detail::holds_nonfinite(term);
+      return detail::holds_nonfinite(detail::is_finite(s.coeff) ? term
+                                                                : s.core);
     return detail::holds_nonfinite(s.core) ||
            Traits::try_numeric(s.core).has_value();
   }
@@ -584,9 +586,15 @@ private:
       return joined.has_value();
     };
     auto pos = add.find_like(entry, joins);
-    // a negation and its like terms have another key: 2*x for -(3*x)
-    if (pos == add.symbol_map().end())
-      pos = add.find_like(-entry, joins);
+    // a negation and its like terms have another key: 2*x for -(3*x); a
+    // term that is its own negation, as nan*x, is looked up as one too
+    if (pos == add.symbol_map().end()) {
+      pos = add.find_like(
+          detail::has_no_sign<Traits>(entry)
+              ? make_expression<typename Traits::negative_type>(entry)
+              : -entry,
+          joins);
+    }
     if (pos == add.symbol_map().end()) {
       // twice the same term is 2*T; other terms that do not join stay apart
       if (add.symbol_map().contains(entry)) {

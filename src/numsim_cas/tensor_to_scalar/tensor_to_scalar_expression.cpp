@@ -55,6 +55,9 @@ tag_invoke(detail::neg_fn, std::type_identity<tensor_to_scalar_expression>,
         -e.get<tensor_to_scalar_scalar_wrapper>().expr());
   }
 
+  if (detail::has_no_sign<domain_traits<tensor_to_scalar_expression>>(e))
+    return e;
+
   // a sum is stored flat: -S flips each term
   auto result = is_same<tensor_to_scalar_add>(e)
                     ? detail::negate_terms(e.get<tensor_to_scalar_add>())
