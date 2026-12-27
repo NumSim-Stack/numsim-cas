@@ -986,6 +986,20 @@ std::string widening_gap_of(expression_recipe const &recipe) {
   return v.holds ? "" : widening_gap_of(failure::of(recipe, v));
 }
 
+// A library that builds every recipe to an infinity.
+class builds_infinities final : public operand_identity {
+public:
+  [[nodiscard]] int relation(expression_recipe const &,
+                             expression_recipe const &) const override {
+    return 0;
+  }
+
+  [[nodiscard]] components built_value(expression_recipe const &,
+                                       sample_point const &) const override {
+    return {std::numeric_limits<double>::infinity()};
+  }
+};
+
 // Each class of widening takes its own causes and leaves the others.
 TEST(ValueSweep, WideningClassesTellTheCausesApart) {
   using r = expression_recipe;
@@ -1000,6 +1014,27 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
         r{"pow", {r{"div", {x, real_zero}}, r{"-0.5", {}}}},
         r{"exp", {r{"log", {zero}}}}})
     EXPECT_EQ(widening_gap_of(crossing), "#684") << crossing.to_string();
+  // The sign of a number over zero is built to the pole itself, so the
+  // crossing is read from the built infinity, not from sign(inf) = 1.
+  auto const atan_sign_of = [](r const &numerator, r const &divisor) {
+    return r{"atan", {r{"sign", {r{"div", {numerator, divisor}}}}}};
+  };
+  for (auto const &crossing :
+       {atan_sign_of(r{"-0.5", {}}, zero), atan_sign_of(r{"-1", {}}, zero),
+        atan_sign_of(r{"2", {}}, real_zero)})
+    EXPECT_EQ(widening_gap_of(crossing), "#684") << crossing.to_string();
+  // Only a node without a value is read as built: were everything built
+  // to an infinity, atan(x) would still be its own value.
+  recipe_facts const all_poles{make_shadow_operations(),
+                               make_plain_operations(),
+                               make_sample_points(),
+                               {},
+                               std::make_unique<builds_infinities>()};
+  r const atan_x{"atan", {x}};
+  EXPECT_EQ(all_poles.plain_value_as_built(atan_x, 0),
+            all_poles.plain_value(atan_x, 0));
+  EXPECT_TRUE(
+      std::isinf(all_poles.plain_value_as_built({"add", {x, no_value}}, 0)[0]));
   for (auto const &crossing : {r{"atan", {r{"pow", {zero, y}}}},
                                r{"div", {r{"3", {}}, r{"pow", {zero, x}}}}})
     EXPECT_EQ(widening_gap_of(crossing), "#684, pow(0, symbol)")
