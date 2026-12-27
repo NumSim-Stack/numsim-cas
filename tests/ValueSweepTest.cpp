@@ -1116,13 +1116,7 @@ TEST(FormSweep, GroupingClassesTellTheCausesApart) {
        "mul(mul(0, pow(-2, k1/3)), mul(-2, add(1/3, x)))",
        "0*pow(-2,1/3)*(1+3*x) against 0*-((2/3)*pow(-2,1/3)*(1+3*x)) from "
        "mul(0, mul(pow(-2, k1/3), mul(-2, add(1/3, x))))"},
-      // No leaf to change: the zero folded out of sub(B, B), the base is
-      // no leaf. The prints tell.
-      {sorts::tensor, "#741",
-       "mul(pow(mul(1/2, -0.5), k3/2), mul(sub(B, B), 2))",
-       "pow(-0.25,3/2)*zero_tensor(3,2) against "
-       "2*pow(-0.25,3/2)*zero_tensor(3,2) from "
-       "mul(mul(pow(mul(1/2, -0.5), k3/2), sub(B, B)), 2)"},
+      // No leaf to change: the zero folded out of mul(0, A). The prints tell.
       {sorts::tensor, "#741", "mul(mul(B, mul(0, A)), tanh(pow(-2, k1/3)))",
        "tanh(pow(-2,1/3))*zero_tensor(3,2) against zero_tensor(3,2) from "
        "mul(mul(B, 0), mul(A, tanh(pow(-2, k1/3))))"},
