@@ -93,11 +93,6 @@ template <typename Traits> struct normal_form_traits {
     return Traits::try_numeric(zero) ? holder_t{} : zero;
   }
 
-  // term + term for a term that joins no like term.
-  static holder_t twice(holder_t const &term) {
-    return Traits::make_constant(scalar_number{2}) * term;
-  }
-
   // A sum without terms, of the shape of `like`.
   static holder_t empty_sum(holder_t const &) {
     return make_expression<typename Traits::add_type>();
@@ -463,11 +458,6 @@ private:
           joins);
     }
     if (pos == add.symbol_map().end()) {
-      // twice the same term is 2*T; other terms that do not join stay apart
-      if (add.symbol_map().contains(entry)) {
-        add.erase_term(entry);
-        return absorb(form::twice(entry));
-      }
       note_rule_term(entry);
       add.push_back(entry);
       return;
@@ -673,11 +663,9 @@ scaled_sum_minus_sum(typename Traits::expr_holder_t const &lhs,
     auto c = form::split(lhs);
     if (c.core != rhs)
       return std::nullopt;
+    // c is no 1, so (c-1)*S has a coefficient other than 0
     form::join(c, {scalar_number{-1}, rhs});
-    if (!form::is_zero(c))
-      return form::scale(c);
-    auto zero = form::cancelled(c);
-    return zero.is_valid() ? zero : Traits::zero(lhs);
+    return form::scale(c);
   }
 }
 

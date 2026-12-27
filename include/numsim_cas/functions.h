@@ -55,9 +55,9 @@ negated_core(typename Traits::expr_holder_t const &t) {
   }
 }
 
-/// Whether t is its own negation: NaN has no sign, so a product with the
-/// coefficient NaN has none. A domain whose products are no n-ary nodes
-/// names them in `traits::has_no_sign`.
+/// Whether t is its own negation: NaN and zero have no sign, so a product
+/// with the coefficient NaN or zero (a kept zero) has none. A domain whose
+/// products are no n-ary nodes names them in `traits::has_no_sign`.
 template <typename Traits>
 [[nodiscard]] bool has_no_sign(typename Traits::expr_holder_t const &t) {
   if constexpr (requires { Traits::has_no_sign(t); }) {
@@ -68,7 +68,7 @@ template <typename Traits>
       return false;
     auto const &coeff = t.template get<mul_t>().coeff();
     auto const v = coeff.is_valid() ? Traits::try_numeric(coeff) : std::nullopt;
-    return v && is_nan(*v);
+    return v && (is_nan(*v) || *v == scalar_number{0});
   }
 }
 
@@ -89,8 +89,9 @@ template <typename Traits>
 /// argument of an odd or even function: S is read as -(sum of the flipped
 /// terms) iff its negated terms outnumber the positive ones; on a tie the
 /// leading term in sign-blind term order decides. A numeric coefficient
-/// counts as a term and leads; NaN and a term with the coefficient NaN have
-/// no sign and do not count. Sums are stored flat; this only reads them.
+/// counts as a term and leads; NaN and a term with the coefficient NaN or
+/// zero have no sign and do not count. Sums are stored flat; this only reads
+/// them.
 template <typename Derived>
 [[nodiscard]] bool pulls_sign_out(n_ary_tree<Derived> const &sum) {
   using expr_t = typename Derived::expr_t;

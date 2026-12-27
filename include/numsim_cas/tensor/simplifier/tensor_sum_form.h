@@ -41,8 +41,6 @@ template <> struct normal_form_traits<domain_traits<tensor_expression>> {
   // else the slot stays as 0*core.
   static holder_t cancelled(split_term const &s);
 
-  static holder_t twice(holder_t const &term);
-
   static holder_t empty_sum(holder_t const &like) {
     return make_expression<tensor_add>(like.get().dim(), like.get().rank());
   }

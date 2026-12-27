@@ -245,10 +245,6 @@ tensor_holder_t tensor_form::with_content(scalar_number const &g,
   return scaled;
 }
 
-tensor_holder_t tensor_form::twice(holder_t const &term) {
-  return scalar_traits::make_constant(scalar_number{2}) * term;
-}
-
 namespace tensor_rules {
 
 bool projector_pair::classify(holder const &t) {
