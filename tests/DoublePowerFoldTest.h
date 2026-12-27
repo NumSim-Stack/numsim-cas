@@ -41,6 +41,16 @@ inline bool same_bits(double a, double b) {
          std::bit_cast<std::uint64_t>(a) == std::bit_cast<std::uint64_t>(b);
 }
 
+// 10^n, exact; 2^64; (2^54+1)/2, whose double is the integer 2^53.
+inline scalar_number ten_to(std::int64_t n) {
+  return *pow(scalar_number{10}, scalar_number{n});
+}
+inline scalar_number const two_64 =
+    *scalar_number::from_decimal_integer("18446744073709551616");
+inline scalar_number const half_odd =
+    *scalar_number::from_decimal_integer("18014398509481985") /
+    scalar_number{2};
+
 constexpr double nan = std::numeric_limits<double>::quiet_NaN();
 constexpr double inf = std::numeric_limits<double>::infinity();
 
@@ -169,6 +179,48 @@ TEST(DoublePowerFold, T2sNumbersFoldAsScalars) {
   EXPECT_EQ(str(pow(t(0), t(-0.5))), "pow(0,-0.5)");
 }
 
+// The real domain and the sign are decided on the exact operands, the double
+// gives only the value.
+TEST(DoublePowerFold, ExactOperandsKeepTheirSignAndParity) {
+  using namespace double_power_test;
+  auto const inf_c = c(inf);
+  // a negative base to an exact non-integer has no real value, though the
+  // double of the exponent is the whole 2^53
+  for (double const base : {-1.0, -2.0, -0.5}) {
+    EXPECT_FALSE(double_of(pow(c(base), c(half_odd))).has_value()) << base;
+    EXPECT_FALSE(domain_traits<tensor_to_scalar_expression>::try_numeric(
+                     pow(t(base), t(half_odd)))
+                     .has_value())
+        << base;
+  }
+  // a negative exact base that underflows is still negative
+  EXPECT_FALSE(double_of(pow(c(-ten_to(-400)), c(0.5))).has_value());
+  EXPECT_FALSE(domain_traits<tensor_to_scalar_expression>::try_numeric(
+                   pow(t(-ten_to(-400)), t(0.5)))
+                   .has_value());
+  EXPECT_EQ(pow(c(-ten_to(-400)), c(3.0)), c(0.0));
+  // the sign of a negative base to an integer past int64 is its parity
+  auto const odd = two_64 + scalar_number{1};
+  for (double const base : {-2.0, -1.5, -1.0000000000000002}) {
+    EXPECT_EQ(pow(c(base), c(odd)), -inf_c) << base;
+    EXPECT_EQ(pow(c(base), c(two_64)), inf_c) << base;
+    EXPECT_EQ(pow(t(base), t(odd)), t(-inf)) << base;
+  }
+  EXPECT_EQ(pow(c(-0.5), c(odd)), c(0.0));
+  EXPECT_EQ(pow(c(-1.0), c(odd)), c(-1.0));
+  // outside the range of a double, the C result, but never across a pole
+  EXPECT_EQ(pow(c(ten_to(400)), c(0.5)), inf_c);
+  EXPECT_EQ(pow(c(ten_to(-400)), c(0.5)), c(0.0));
+  EXPECT_EQ(pow(c(-ten_to(400)), c(3.0)), -inf_c);
+  EXPECT_EQ(pow(t(ten_to(400)), t(0.5)), t(inf));
+  EXPECT_FALSE(double_of(pow(c(ten_to(-400)), c(-0.5))).has_value());
+  // a whole double exponent of an exact base is the exact power, rounded
+  EXPECT_EQ(pow(c(-ten_to(-400)), c(-1.0)), -inf_c);
+  EXPECT_FALSE(double_of(pow(c(0.0), c(-ten_to(-400)))).has_value());
+  EXPECT_FALSE(double_of(pow(c(0.0), c(ten_to(-400)))).has_value());
+  EXPECT_FALSE(double_of(pow(c(2.0), c(ten_to(-400)))).has_value());
+}
+
 // Over the border cases of values_of_power and poles_of_power, a power folds
 // exactly where the evaluator gives the unfolded node a value without asking
 // its policy, and the folded number is that value, bit for bit.
@@ -194,7 +246,12 @@ TEST(DoublePowerFold, FoldIsTheEvaluatorValueOnTheTableBorder) {
                                          scalar_number{1},
                                          scalar_number{2},
                                          scalar_number{1, 3},
-                                         scalar_number{-1, 2}};
+                                         scalar_number{-1, 2},
+                                         ten_to(400),
+                                         -ten_to(400),
+                                         ten_to(-400),
+                                         -ten_to(-400),
+                                         two_64 + scalar_number{1}};
   std::vector<scalar_number> const exponents{-inf,
                                              -2.0,
                                              -1.5,
@@ -217,7 +274,15 @@ TEST(DoublePowerFold, FoldIsTheEvaluatorValueOnTheTableBorder) {
                                              scalar_number{1, 2},
                                              scalar_number{1, 3},
                                              scalar_number{3},
-                                             scalar_number{-3}};
+                                             scalar_number{-3},
+                                             two_64,
+                                             two_64 + scalar_number{1},
+                                             -two_64 - scalar_number{1},
+                                             half_odd,
+                                             -half_odd,
+                                             ten_to(400),
+                                             ten_to(-400),
+                                             -ten_to(-400)};
   throw_on_undefined<double> const strict;
   std::size_t folded = 0, kept = 0;
   for (auto const &a : bases) {
@@ -230,25 +295,47 @@ TEST(DoublePowerFold, FoldIsTheEvaluatorValueOnTheTableBorder) {
       auto const node = make_expression<scalar_pow>(c(a), c(b));
       auto const where = str(c(a)) + " ^ " + str(c(b)) + " = " + str(p);
       scalar_evaluator<double> ev(strict);
-      std::optional<double> value;
+      double value = 0.0;
+      bool defined = true;
       try {
         value = ev.apply(node);
       } catch (evaluation_error const &) {
+        defined = false;
       }
       auto const number = double_of(p);
-      EXPECT_EQ(number.has_value(), value.has_value()) << where;
+      // Where a double loses the class of an exact operand, the class
+      // decides: a negative base that underflows, a non-integer exponent
+      // whose double is whole (or 0: no zero power), the parity of an
+      // integer past 2^53.
+      double const ad = *detail::as_double(a), bd = *detail::as_double(b);
+      bool const negative = numeric_less(a, scalar_number{0});
+      bool const b_integer = is_exact(b)
+                                 ? is_integer(b)
+                                 : !std::isfinite(bd) || bd == std::trunc(bd);
+      bool const b_lost = is_exact(b) && !b_integer && bd == std::trunc(bd);
+      bool const a_lost = is_exact(a) && negative && ad == 0.0 && !b_integer;
+      if (a_lost || (b_lost && (negative || bd == 0.0)))
+        defined = false;
+      if (defined && negative && is_exact(b) && b_integer)
+        value = is_integer(b / scalar_number{2}) ? std::abs(value)
+                                                 : -std::abs(value);
       // a whole double exponent of an exact base is the exact power rounded
-      // once, which can be closer than std::pow of the rounded base
+      // once, which can be closer than std::pow of the rounded base, and is
+      // no pole where the base only rounds to 0
       bool const exact_power =
-          is_exact(a) && std::isfinite(*detail::as_double(b)) &&
-          *detail::as_double(b) == std::trunc(*detail::as_double(b));
-      if (number && value) {
-        if (exact_power && !same_bits(*number, *value))
-          EXPECT_NEAR(*number, *value,
-                      std::abs(*value) * std::numeric_limits<double>::epsilon())
+          is_exact(a) && std::isfinite(bd) && bd == std::trunc(bd);
+      if (exact_power && ad == 0.0 && a != scalar_number{0} && bd < 0.0) {
+        defined = true;
+        value = negative && std::fmod(bd, 2.0) != 0.0 ? -inf : inf;
+      }
+      EXPECT_EQ(number.has_value(), defined) << where;
+      if (number && defined) {
+        if (exact_power && !same_bits(*number, value))
+          EXPECT_NEAR(*number, value,
+                      std::abs(value) * std::numeric_limits<double>::epsilon())
               << where;
         else
-          EXPECT_TRUE(same_bits(*number, *value)) << where;
+          EXPECT_TRUE(same_bits(*number, value)) << where;
         ++folded;
       } else if (!number) {
         ++kept;

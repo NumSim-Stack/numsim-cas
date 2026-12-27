@@ -100,8 +100,8 @@ double as_double(scalar_number const &v) {
 }
 
 // The value of a part built of numbers alone that does not fold, such as
-// pow(2.0,0.5). It is inexact when a double takes part: only then is a value
-// that is not finite a NaN or inf of C.
+// pow(2,1/3) or sqrt(2.0). It is inexact when a double takes part: only then
+// is a value that is not finite a NaN or inf of C.
 struct number_value {
   double value;
   bool inexact;
