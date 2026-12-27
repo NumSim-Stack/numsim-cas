@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <optional>
 #include <ranges>
+#include <utility>
 #include <vector>
 
 namespace numsim::cas {
@@ -34,6 +35,8 @@ fold_into_term(n_ary_tree<Derived> const &,
   }
   return sum;
 }
+
+template <typename Traits> struct normal_form_traits;
 
 namespace detail {
 
@@ -158,6 +161,51 @@ unsigned_operand(typename Traits::expr_holder_t const &e) {
   if (is_same<negative_t>(e))
     return e.template get<negative_t>().expr();
   return flipped_sum<Traits>(e);
+}
+
+/// A sum `e` as c*S, where its sign or its numeric content is taken out: c
+/// is the content of `normal_form_traits`, negative iff pulls_sign_out holds
+/// for what is left. Nothing if c is 1 or `e` is no sum.
+template <typename Traits>
+[[nodiscard]] std::optional<
+    std::pair<scalar_number, typename Traits::expr_holder_t>>
+sum_operand(typename Traits::expr_holder_t const &e) {
+  using add_t = typename Traits::add_type;
+  if (!is_same<add_t>(e))
+    return std::nullopt;
+  auto split = normal_form_traits<Traits>::content(e.template get<add_t>());
+  if (auto flipped = flipped_sum<Traits>(split ? split->second : e))
+    return std::pair{split ? -split->first : scalar_number{-1},
+                     std::move(*flipped)};
+  return split;
+}
+
+/// The operand `e` as c*u, if a number is taken out of it: (-1, u) for -u,
+/// sum_operand for a sum S, and that times c for a stored c*S. A product, an
+/// integer power, abs and sign take it out, so that f(c*S) and f(S scaled term
+/// by term) get one form.
+template <typename Traits>
+[[nodiscard]] std::optional<
+    std::pair<scalar_number, typename Traits::expr_holder_t>>
+numeric_operand(typename Traits::expr_holder_t const &e) {
+  using negative_t = typename Traits::negative_type;
+  if (is_same<negative_t>(e))
+    return std::pair{scalar_number{-1}, e.template get<negative_t>().expr()};
+  // a stored c*S keeps the content of S inside
+  using mul_t = typename Traits::mul_type;
+  if (is_same<mul_t>(e)) {
+    auto const &mul = e.template get<mul_t>();
+    auto const c = mul.size() == 1 && mul.coeff().is_valid()
+                       ? Traits::try_numeric(mul.coeff())
+                       : std::nullopt;
+    if (!c)
+      return std::nullopt;
+    auto sum = sum_operand<Traits>(mul.symbol_map().begin()->second);
+    if (sum)
+      sum->first = *c * sum->first;
+    return sum;
+  }
+  return sum_operand<Traits>(e);
 }
 
 } // namespace detail

@@ -173,6 +173,8 @@ private:
   friend std::optional<scalar_number>
   exact_denominator(scalar_number const &value);
   friend std::optional<scalar_number> exact_floor(scalar_number const &value);
+  friend std::optional<scalar_number> exact_gcd(scalar_number const &a,
+                                                scalar_number const &b);
 
   variant_t v_;
 };
@@ -216,6 +218,10 @@ exact_denominator(scalar_number const &value);
 /// The largest integer not above an exact number.
 [[nodiscard]] std::optional<scalar_number>
 exact_floor(scalar_number const &value);
+/// The largest g >= 0 of which two exact numbers are integer multiples: the
+/// gcd of their numerators over the lcm of their denominators.
+[[nodiscard]] std::optional<scalar_number> exact_gcd(scalar_number const &a,
+                                                     scalar_number const &b);
 
 // Consistent with scalar_constant ==: exact numbers hash by value, doubles by
 // bit pattern with +-0 together, and an integral double apart from the integer.

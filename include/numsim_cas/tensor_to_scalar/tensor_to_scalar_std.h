@@ -42,6 +42,11 @@ namespace tensor_to_scalar_detail::simplifier {
 [[nodiscard]] std::optional<expression_holder<tensor_to_scalar_expression>>
 wrapped_power(expression_holder<tensor_to_scalar_expression> const &lhs,
               expression_holder<tensor_to_scalar_expression> const &rhs);
+// pow(S, n) of a sum S that gives its sign or numeric content (sum_power of
+// the product normal form).
+[[nodiscard]] std::optional<expression_holder<tensor_to_scalar_expression>>
+sum_power(expression_holder<tensor_to_scalar_expression> const &lhs,
+          expression_holder<tensor_to_scalar_expression> const &rhs);
 } // namespace tensor_to_scalar_detail::simplifier
 
 // CONTRACT NOTE: `pow(x, -1)` of an operand that is not a wrapped scalar is
@@ -88,12 +93,10 @@ template <tensor_to_scalar_expr_holder ExprLHS,
     if (auto wrapped = tensor_to_scalar_detail::simplifier::wrapped_power(
             expr_lhs, expr_rhs))
       return std::move(*wrapped);
-    // an integer power is even or odd in a sum whose sign is taken out
-    if (auto const n = detail::integer_exponent<traits>(expr_rhs))
-      if (auto const s = detail::flipped_sum<traits>(expr_lhs)) {
-        auto p = pow(*s, expr_rhs);
-        return *n % 2 == 0 ? p : -p;
-      }
+    // an integer power of a sum takes its sign and numeric content out
+    if (auto p =
+            tensor_to_scalar_detail::simplifier::sum_power(expr_lhs, expr_rhs))
+      return std::move(*p);
   }
 
   // Full simplification via visitor dispatch
