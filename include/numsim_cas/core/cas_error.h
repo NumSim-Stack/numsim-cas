@@ -33,8 +33,8 @@ class internal_error : public cas_error {
   using cas_error::cas_error;
 };
 
-// Thrown when building a node would nest it deeper than
-// max_expression_depth() (see expression_depth.h).
+// Thrown when a node would nest deeper than max_expression_depth() (see
+// expression_depth.h), or when a parse would run out of thread stack.
 class depth_limit_error : public cas_error {
   using cas_error::cas_error;
 };
