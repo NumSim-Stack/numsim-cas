@@ -730,10 +730,20 @@ TEST(NonFiniteNumber, LikeTermsHoldingInfOrNaNJoin) {
     EXPECT_EQ(c(2.0) * s - c(2.0) * s, c(0.0) * s) << name;
     EXPECT_EQ(str(c(2) * s + c(3) * s), "5*" + name);
     EXPECT_EQ((c(2) * s + x) + c(3) * s, c(5) * s + x) << name;
-    // the cancelled slot keeps the whole core, a zero product only the
-    // factors that may not be dropped
-    EXPECT_EQ(str(x * s - s * x), "0*x*" + name);
-    EXPECT_EQ(c(0) * (x * s), c(0) * s) << name;
+    EXPECT_EQ(x * s - s * x, c(0) * (x * s)) << name;
+    // a kept zero goes beside a term that has its factors
+    EXPECT_EQ((x * s - s * x) + x * s, x * s) << name;
+    EXPECT_EQ((x * s + x * s) - s * x, x * s) << name;
+    EXPECT_EQ(x * s + (x * s - s * x), x * s) << name;
+    auto const ts = t2s_traits::from_scalar(x * s) * t;
+    EXPECT_EQ(ts - ts, c(0) * ts) << name;
+    EXPECT_EQ((ts - ts) + ts, ts) << name;
+    EXPECT_EQ((ts + ts) - ts, ts) << name;
+    for (auto const &T : {s * inv(A), s * A}) {
+      EXPECT_EQ(x * T - T * x, c(0) * (x * T)) << name;
+      EXPECT_EQ((x * T - T * x) + x * T, x * T) << name;
+      EXPECT_EQ((x * T + x * T) - T * x, x * T) << name;
+    }
     EXPECT_EQ(x * s + s * x, c(2) * (x * s)) << name;
     expect_ieee(eval(s - s, x, 2.0), 0.0 * eval(s, x, 2.0), name + "-" + name);
     // one form in every order and grouping
@@ -763,7 +773,8 @@ TEST(NonFiniteNumber, LikeTermsHoldingInfOrNaNJoin) {
   groupings::expect_one({p, t, -p}, '+', str(t + t2s_zero * p), "p+t-p");
 
   auto const T = p * A;
-  EXPECT_EQ(str(T - T), "0*pow(tr(A),inf)*A");
+  EXPECT_EQ(T - T, c(0) * T);
+  EXPECT_EQ(str(T - T), "pow(tr(A),inf)*zero_tensor(3,2)");
   EXPECT_EQ(str(c(2) * T + c(3) * T), "5*pow(tr(A),inf)*A");
   expect_ieee(T - T, A, [](double) { return nan; }, "T-T");
   groupings::expect_one({T, A, -T}, '+', str(A + (T - T)), "T+A-T");
@@ -819,6 +830,84 @@ TEST(NonFiniteNumber, KeptZerosJoinAndHaveNoSign) {
   sets(p * A, B, "p*A");
   sets((x * s) * A, B, "x*s*A");
   sets((trace(B) * p) * A, B, "tr(B)*p*A");
+}
+
+// A zero meets a tensor times a tensor-to-scalar in any grouping alike: a
+// factor that may be dropped goes, the others stay beside the zero tensor.
+TEST(NonFiniteNumber, ZeroTimesATensorProductHasOneForm) {
+  using namespace nonfinite_test;
+  using t2s_traits = domain_traits<tensor_to_scalar_expression>;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  for (auto const &z : {c(0), c(0.0)}) {
+    for (auto const &g :
+         {log(trace(A)), t2s_traits::from_scalar(x),
+          t2s_traits::from_scalar(log(x)), sqrt(trace(A)), trace(A)}) {
+      auto const want = z * (B * g);
+      EXPECT_EQ((z * B) * g, want) << str(z) << ", " << str(g);
+      EXPECT_EQ(B * (z * g), want) << str(z) << ", " << str(g);
+      EXPECT_EQ(str((z * B) * g), str(want)) << str(z) << ", " << str(g);
+      EXPECT_EQ(str(B * (z * g)), str(want)) << str(z) << ", " << str(g);
+    }
+  }
+  EXPECT_EQ(str(c(0) * (B * log(trace(A)))), "log(tr(A))*zero_tensor(3,2)");
+}
+
+// Factors that meet a zero tensor in any order and grouping give one form:
+// numbers, signs and factors that may be dropped go, the others stay.
+TEST(NonFiniteNumber, FactorsOfAZeroTensorHaveOneForm) {
+  using namespace nonfinite_test;
+  using t2s_traits = domain_traits<tensor_to_scalar_expression>;
+  using factor = std::variant<scalar_holder, t2s_holder>;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto const times = [](factor const &f, tensor_holder const &t) {
+    return std::visit([&t](auto const &g) -> tensor_holder { return t * g; },
+                      f);
+  };
+  auto const scalar_of = [](factor const &f) {
+    return std::visit(
+        [](auto const &g) -> t2s_holder {
+          if constexpr (std::same_as<std::decay_t<decltype(g)>, scalar_holder>)
+            return t2s_traits::from_scalar(g);
+          else
+            return g;
+        },
+        f);
+  };
+  std::vector<factor> const pool{c(1) / c(2),
+                                 -x,
+                                 x,
+                                 log(x),
+                                 trace(B),
+                                 -log(trace(A)),
+                                 t2s_traits::from_scalar(log(x + c(1))),
+                                 sqrt(trace(A))};
+  for (std::size_t i = 0; i < pool.size(); ++i) {
+    for (std::size_t j = 0; j < pool.size(); ++j) {
+      for (std::size_t k = 0; k < pool.size(); ++k) {
+        std::vector<factor> fs{pool[i], pool[j], pool[k]};
+        auto const what = str(scalar_of(fs[0])) + ", " + str(scalar_of(fs[1])) +
+                          ", " + str(scalar_of(fs[2]));
+        auto const want =
+            (scalar_of(fs[0]) * scalar_of(fs[1]) * scalar_of(fs[2])) *
+            (c(0) * B);
+        std::vector<tensor_holder> forms{
+            times(fs[2], times(fs[1], times(fs[0], c(0) * B))),
+            times(fs[0], times(fs[1], times(fs[2], B - B))),
+            times(fs[2], times(fs[1], times(fs[0], B) * c(0))),
+            times(fs[2], -times(fs[1], times(fs[0], c(0) * B))),
+            times(fs[1], (scalar_of(fs[0]) * scalar_of(fs[2])) * (c(0) * B)),
+            c(0) * times(fs[2], times(fs[1], times(fs[0], B)))};
+        for (std::size_t n = 0; n < forms.size(); ++n) {
+          EXPECT_EQ(forms[n], want) << what << " #" << n;
+          EXPECT_EQ(str(forms[n]), str(want)) << what << " #" << n;
+        }
+      }
+    }
+  }
 }
 
 // There is one NaN: it has no sign, is equal to itself and has one hash,

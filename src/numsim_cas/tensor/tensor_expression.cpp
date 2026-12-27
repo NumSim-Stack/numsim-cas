@@ -4,6 +4,7 @@
 #include <numsim_cas/scalar/scalar_domain_traits.h>
 #include <numsim_cas/tensor/operators/scalar/tensor_scalar_mul.h>
 #include <numsim_cas/tensor/operators/tensor/tensor_add.h>
+#include <numsim_cas/tensor/operators/tensor_to_scalar/tensor_to_scalar_with_tensor_mul.h>
 #include <numsim_cas/tensor/tensor_domain_traits.h>
 #include <numsim_cas/tensor/tensor_expression.h>
 #include <numsim_cas/tensor/tensor_negative.h>
@@ -14,6 +15,9 @@
 namespace numsim::cas {
 
 bool domain_traits<tensor_expression>::has_no_sign(expr_holder_t const &e) {
+  // the zero tensor beside tensor-to-scalar factors is a kept zero
+  if (auto const *g = detail::as<tensor_to_scalar_with_tensor_mul>(e))
+    return is_same<tensor_zero>(g->expr_lhs());
   auto const *scaled = detail::as<tensor_scalar_mul>(e);
   if (!scaled)
     return false;

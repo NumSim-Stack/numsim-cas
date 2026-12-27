@@ -356,6 +356,46 @@ bool zero_coefficient(failure const &f) {
   return forms && forms->second == "0" && forms->first.starts_with("0*");
 }
 
+// Whether a recipe is a tensor: A, B or a tensor function or product of one.
+bool tensor_recipe(expression_recipe const &r) {
+  if (r.is_leaf())
+    return r.op == "A" || r.op == "B";
+  if (r.op == "trace" || r.op == "det" || r.op == "norm")
+    return false;
+  return std::ranges::any_of(r.args, tensor_recipe);
+}
+
+// Whether a recipe is a scalar zero: 0, 0.0, sqrt(0) or a product with one.
+bool zero_recipe(expression_recipe const &r) {
+  if (r.is_leaf())
+    return r.op == "0" || r.op == "0.0";
+  if (tensor_recipe(r))
+    return false;
+  if (r.op == "mul")
+    return std::ranges::any_of(r.args, zero_recipe);
+  return (r.op == "sqrt" || r.op == "pow") && zero_recipe(r.args.front());
+}
+
+// A product of two tensors that a zero meets: an operand scaled by a zero,
+// mul(mul(B, 0), T), or the product scaled by one, mul(0, mul(A, T)).
+bool zeroed_tensor_product(expression_recipe const &r) {
+  auto const product = [](expression_recipe const &p) {
+    return p.op == "mul" && p.args.size() == 2 &&
+           std::ranges::all_of(p.args, tensor_recipe);
+  };
+  auto const zeroed = [](expression_recipe const &t) {
+    return t.op == "mul" && tensor_recipe(t) &&
+           std::ranges::any_of(t.args, zero_recipe);
+  };
+  if (product(r) && std::ranges::any_of(r.args, zeroed))
+    return true;
+  if (r.op == "mul" && r.args.size() == 2 &&
+      ((zero_recipe(r.args[0]) && product(r.args[1])) ||
+       (zero_recipe(r.args[1]) && product(r.args[0]))))
+    return true;
+  return std::ranges::any_of(r.args, zeroed_tensor_product);
+}
+
 // A zero tensor operand of a tensor product drops the other operand, while
 // a zero number keeps it: one form is the zero tensor, the other 0*T.
 bool zero_tensor_operand(failure const &f) {
@@ -365,7 +405,7 @@ bool zero_tensor_operand(failure const &f) {
     return s.starts_with("zero_tensor(") && s.find(' ') == std::string::npos &&
            s.ends_with(")");
   };
-  return forms &&
+  return forms && zeroed_tensor_product(f.recipe) &&
          ((zero(forms->first) && std::regex_search(forms->second, kept)) ||
           (zero(forms->second) && std::regex_search(forms->first, kept)));
 }
@@ -587,6 +627,8 @@ std::array<form_budgets, 3> form_table() {
                          .kept_zero = 0,
                          .sum_and_copy = 0,
                          .one_base = 0,
+                         // temporary, approved by the owner: it goes when
+                         // a zero tensor operand keeps the other operand
                          .zero_tensor_operand = 4},
             .print = {.no_tensor_parse = 1399,
                       .zero = 0,

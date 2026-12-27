@@ -242,6 +242,18 @@ inline bool is_zero_scaled(expression_holder<tensor_expression> const &t) {
                     mul->expr_lhs()) == scalar_number{0};
 }
 
+// The zero tensor beside the factors a zero keeps, s*zero_tensor or
+// zero_tensor*g: a kept zero, which has no sign.
+inline bool is_zero_tensor_term(expression_holder<tensor_expression> t) {
+  if (auto const *n = as<tensor_negative>(t))
+    t = n->expr();
+  if (auto const *m = as<tensor_scalar_mul>(t))
+    return is_same<tensor_zero>(m->expr_rhs());
+  if (auto const *m = as<tensor_to_scalar_with_tensor_mul>(t))
+    return is_same<tensor_zero>(m->expr_lhs());
+  return false;
+}
+
 // The zero tensor of the shape of t.
 inline expression_holder<tensor_expression>
 zero_tensor_like(expression_holder<tensor_expression> const &t) {
@@ -277,6 +289,50 @@ zero_tensor_times(typename Traits::expr_holder_t const &s,
   auto factors = make_expression<mul_type>(*mul);
   factors.template get<mul_type>().set_coeff({});
   return build(std::move(factors), std::move(zero));
+}
+
+// The zero tensor beside the tensor-to-scalar factors a zero keeps; a
+// wrapped scalar is the scalar factor, as in tensor * scalar.
+inline expression_holder<tensor_expression>
+t2s_beside_zero(expression_holder<tensor_to_scalar_expression> factors,
+                expression_holder<tensor_expression> zero) {
+  if (auto const *w = as<tensor_to_scalar_scalar_wrapper>(factors))
+    return make_expression<tensor_scalar_mul>(w->expr(), std::move(zero));
+  return make_expression<tensor_to_scalar_with_tensor_mul>(std::move(zero),
+                                                           std::move(factors));
+}
+
+// A scalar or tensor-to-scalar f times a kept zero K*zero_tensor or
+// zero_tensor*g: f joins the factors beside the zero tensor, so a number,
+// a sign or a factor that may be dropped meets the zero in every grouping.
+template <typename F>
+expression_holder<tensor_expression>
+zero_term_times(F const &f, expression_holder<tensor_expression> t) {
+  using scalar_traits = domain_traits<scalar_expression>;
+  using t2s_traits = domain_traits<tensor_to_scalar_expression>;
+  if (auto const *n = as<tensor_negative>(t))
+    t = n->expr();
+  auto const as_t2s = [](auto const &e) {
+    if constexpr (std::same_as<std::remove_cvref_t<decltype(e)>,
+                               expression_holder<scalar_expression>>)
+      return t2s_traits::from_scalar(e);
+    else
+      return e;
+  };
+  if (auto const *m = as<tensor_scalar_mul>(t)) {
+    if constexpr (std::same_as<F, expression_holder<scalar_expression>>)
+      return zero_tensor_times<scalar_traits>(
+          f * m->expr_lhs(), m->expr_rhs(), [](auto factors, auto zero) {
+            return make_expression<tensor_scalar_mul>(std::move(factors),
+                                                      std::move(zero));
+          });
+    else
+      return zero_tensor_times<t2s_traits>(as_t2s(m->expr_lhs()) * f,
+                                           m->expr_rhs(), t2s_beside_zero);
+  }
+  auto const &g = t.template get<tensor_to_scalar_with_tensor_mul>();
+  return zero_tensor_times<t2s_traits>(g.expr_rhs() * as_t2s(f), g.expr_lhs(),
+                                       t2s_beside_zero);
 }
 
 // scalar binary ops
@@ -403,6 +459,8 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
                                    detail::is_nan(*number * scalar_number{0}))))
     return tensor_traits::is_nan_form(rhs) ? std::forward<R>(rhs)
                                            : tensor_traits::nan_form(rhs);
+  if (detail::is_zero_tensor_term(rhs))
+    return zero_term_times(expression_holder<scalar_expression>(lhs), rhs);
   bool const zero_number = number && *number == scalar_number{0};
   // a kept zero times a tensor that may be dropped is the zero tensor beside
   // the kept factors, as the zero tensor times the factors is
@@ -414,12 +472,16 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
           return make_expression<tensor_scalar_mul>(std::move(factors),
                                                     std::move(zero));
         });
-  // a zero drops a tensor-to-scalar factor that may be dropped: 0*(T*tr(A))
+  // a zero drops a tensor-to-scalar factor that may be dropped, 0*(T*tr(A))
+  // is 0*T, and a tensor that may: 0*(A*log(tr(A))) is (0*A)*log(tr(A))
   if (zero_number && is_same<tensor_to_scalar_with_tensor_mul>(rhs)) {
     auto const &m = rhs.template get<tensor_to_scalar_with_tensor_mul>();
     if (detail::may_drop<domain_traits<tensor_to_scalar_expression>>(
             m.expr_rhs()))
       return std::forward<L>(lhs) * m.expr_lhs();
+    if (detail::may_drop<tensor_traits>(m.expr_lhs()))
+      return zero_tensor_times<domain_traits<tensor_to_scalar_expression>>(
+          m.expr_rhs(), zero_tensor_like(rhs), t2s_beside_zero);
   }
   if (is_same<tensor_zero>(rhs) || zero_number) {
     if (detail::may_drop<domain_traits<scalar_expression>>(lhs) &&
@@ -487,19 +549,14 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
            rhs.template get<tensor_to_scalar_scalar_wrapper>().expr();
   if (is_same<tensor_to_scalar_zero>(rhs))
     return domain_traits<scalar_expression>::zero() * std::forward<L>(lhs);
+  if (is_zero_tensor_term(lhs))
+    return zero_term_times(expression_holder<tensor_to_scalar_expression>(rhs),
+                           lhs);
   if (is_same<tensor_zero>(lhs) ||
       (is_kept_zero<domain_traits<tensor_to_scalar_expression>>(rhs) &&
        detail::may_drop<domain_traits<tensor_expression>>(lhs)))
     return zero_tensor_times<domain_traits<tensor_to_scalar_expression>>(
-        rhs, zero_tensor_like(lhs),
-        [](auto factors, auto zero) -> expression_holder<tensor_expression> {
-          // a wrapped scalar is the scalar factor, as in tensor * scalar
-          if (auto const *w = as<tensor_to_scalar_scalar_wrapper>(factors))
-            return make_expression<tensor_scalar_mul>(w->expr(),
-                                                      std::move(zero));
-          return make_expression<tensor_to_scalar_with_tensor_mul>(
-              std::move(zero), std::move(factors));
-        });
+        rhs, zero_tensor_like(lhs), t2s_beside_zero);
   if (is_zero_scaled(lhs) &&
       detail::may_drop<domain_traits<tensor_to_scalar_expression>>(rhs))
     return std::forward<L>(lhs);

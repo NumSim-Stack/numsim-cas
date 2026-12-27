@@ -8,6 +8,7 @@
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_definitions.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_function_domains.h>
 #include <optional>
+#include <vector>
 
 namespace numsim::cas {
 
@@ -76,6 +77,10 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
   // a number and a wrapped scalar.
   static expr_holder_t wrapped_zero(scalar_number const &zero,
                                     expr_holder_t const &w);
+  // Whether w wraps a kept zero 0*s, and the factors of the wrapped scalar,
+  // each wrapped: w(x*y) gives w(x) and w(y). For the kept zeros of a sum.
+  static bool wraps_kept_zero(expr_holder_t const &w);
+  static std::vector<expr_holder_t> wrapped_factors(expr_holder_t const &w);
 
   // The powers of a number or of a wrapped scalar do not merge in a product:
   // pow(-2,tr(A))*pow(-2,det(A)) is not pow(-2,tr(A)+det(A)), which has a

@@ -101,12 +101,11 @@ template <typename Traits>
 bool may_drop(typename Traits::expr_holder_t const &e);
 
 // zero*e as the product form builds it, where the numbers fold first:
-// 0.0*(inf*x) is nan; whole keeps every factor of e beside the zero.
-// simplifier_product.h defines it.
+// 0.0*(inf*x) is nan. simplifier_product.h defines it.
 template <typename Traits>
 typename Traits::expr_holder_t
 zero_product(typename Traits::expr_holder_t const &zero,
-             typename Traits::expr_holder_t const &e, bool whole = false);
+             typename Traits::expr_holder_t const &e);
 
 // zero*e after the fold: the number zero, of its kind, when e may be dropped,
 // else the product, which has no value where e has none. It is flat, so the

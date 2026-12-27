@@ -8,8 +8,10 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <ranges>
 #include <utility>
+#include <vector>
 
 namespace numsim::cas {
 
@@ -85,6 +87,9 @@ tensor_form::split_term tensor_form::split(holder_t const &term) {
     s.negated = !s.negated;
     return s;
   }
+  // a kept zero s*zero_tensor is a term of its own: it joins only itself
+  if (detail::is_zero_tensor_term(term))
+    return {get_scalar_one(), term};
   if (auto const *mul = detail::as<tensor_scalar_mul>(term)) {
     auto s = split(mul->expr_rhs());
     s.coeff = flat_coefficient(mul->expr_lhs() * s.coeff);
@@ -108,19 +113,62 @@ bool tensor_form::is_zero(split_term const &s) {
 }
 
 tensor_holder_t tensor_form::scale(split_term const &s) {
-  // a kept zero stays the coefficient of the whole core, a like term of
-  // every c*core; it has no sign
-  if (detail::is_kept_zero<scalar_traits>(s.coeff))
-    return make_expression<tensor_scalar_mul>(s.coeff, s.core);
   auto const *negative = detail::as<scalar_negative>(s.coeff);
   auto body = negative ? -(negative->expr() * s.core) : s.coeff * s.core;
   return s.negated ? -body : body;
 }
 
 tensor_holder_t tensor_form::cancelled(split_term const &s) {
+  // a kept zero minus itself is itself, as 0*e - 0*e is 0*e
+  if (detail::is_zero_tensor_term(s.core))
+    return s.core;
   if (!detail::holds_nonfinite(s.core))
     return {};
   return scale(s);
+}
+
+namespace {
+// The scalar and tensor-to-scalar factors of a tensor term, read through its
+// sign and scalings: x*s*A gives x and s, log(tr(A))*zero_tensor log(tr(A)).
+void read_factors(
+    tensor_holder_t e,
+    std::vector<expression_holder<scalar_expression>> &scalars,
+    std::vector<expression_holder<tensor_to_scalar_expression>> &t2s) {
+  using t2s_traits = domain_traits<tensor_to_scalar_expression>;
+  for (;;) {
+    if (auto const *n = detail::as<tensor_negative>(e)) {
+      e = n->expr();
+    } else if (auto const *m = detail::as<tensor_scalar_mul>(e)) {
+      std::ranges::move(detail::term_factors<scalar_traits>(m->expr_lhs()),
+                        std::back_inserter(scalars));
+      e = m->expr_rhs();
+    } else if (auto const *g =
+                   detail::as<tensor_to_scalar_with_tensor_mul>(e)) {
+      std::ranges::move(detail::term_factors<t2s_traits>(g->expr_rhs()),
+                        std::back_inserter(t2s));
+      e = g->expr_lhs();
+    } else {
+      return;
+    }
+  }
+}
+} // namespace
+
+bool tensor_form::zero_term(holder_t const &t) {
+  return detail::is_zero_tensor_term(t);
+}
+
+bool tensor_form::covers(holder_t const &zero, holder_t const &t) {
+  std::vector<expression_holder<scalar_expression>> zs, ts;
+  std::vector<expression_holder<tensor_to_scalar_expression>> zg, tg;
+  read_factors(zero, zs, zg);
+  read_factors(t, ts, tg);
+  auto const within = [](auto const &part, auto const &whole) {
+    return std::ranges::all_of(part, [&](auto const &f) {
+      return std::ranges::find(whole, f) != whole.end();
+    });
+  };
+  return within(zs, ts) && within(zg, tg);
 }
 
 namespace {

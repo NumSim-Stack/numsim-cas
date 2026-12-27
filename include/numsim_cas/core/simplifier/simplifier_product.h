@@ -560,16 +560,15 @@ public:
     return p.rebuild();
   }
 
-  // Zero, a number, a single factor or a product; the sign stays outside. A
-  // zero keeps every factor only where whole_zero asks for it.
-  [[nodiscard]] expr_holder_t rebuild(bool whole_zero = false) {
+  // Zero, a number, a single factor or a product; the sign stays outside.
+  [[nodiscard]] expr_holder_t rebuild() {
     // The content of the sum factors is a number of the product, unless the
     // product without it is one sum: decided on the finished product, so
     // every grouping of the operands decides alike.
     m_content_settled = true;
     if (auto const content = std::exchange(m_content, scalar_number{1});
         !is_one(content)) {
-      if (auto whole = alone(content, product_form{*this}.rebuild(whole_zero)))
+      if (auto whole = alone(content, product_form{*this}.rebuild()))
         return std::move(*whole);
       absorb_number(content);
     }
@@ -581,7 +580,7 @@ public:
     // a NaN number takes the factors with it: nan*x is nan
     if (m_factors.empty() || is_nan(m_number))
       return Traits::make_constant(m_number);
-    if (m_number == scalar_number{0} && !whole_zero)
+    if (m_number == scalar_number{0})
       return kept_zero();
     return signed_product<Traits>(m_number, std::move(m_factors));
   }
@@ -1031,11 +1030,11 @@ append_unmerged(typename Traits::expr_holder_t &lhs,
 template <typename Traits>
 typename Traits::expr_holder_t
 zero_product(typename Traits::expr_holder_t const &zero,
-             typename Traits::expr_holder_t const &e, bool whole) {
+             typename Traits::expr_holder_t const &e) {
   product_form<Traits> p;
   p.absorb(zero);
   p.absorb(e);
-  return p.rebuild(whole);
+  return p.rebuild();
 }
 
 // lhs * rhs in normal form; the larger product is absorbed first, so it is

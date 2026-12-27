@@ -57,6 +57,13 @@ elsewhere, and is not equal to 0 (`0*log(x) == 0` is false). The zero tensor
 keeps such a scalar or tensor-to-scalar the same way (`log(x)*0{2}`), and
 `0*inv(A)` stays for an `A` not known invertible.
 
+A sum keeps a cancelled pair that holds inf or NaN as the zero times the
+term (`x*asin(inf) - asin(inf)*x` is `0*asin(inf)`), and drops a kept zero
+whose factors are all factors of another term of the sum, which has no value
+where the zero has none: `(x*asin(inf) - asin(inf)*x) + x*asin(inf)` is
+`x*asin(inf)`. A tensor solve reads such a kept zero as no constant term:
+`log(x)*X = 0` gives the zero tensor, as `y*log(x) = 0` gives 0.
+
 A product keeps the pole of a base that may be zero as one factor `base^-1`:
 `x^3 * x^-2` is stored as `pow(x,2)/x`, `x/x` stays `x/x`, and
 `x^y * x^2 * x^-1` is `pow(x,2+y)/x`. A group whose numbers sum to a negative
@@ -238,8 +245,6 @@ does and keeps 1 for `pow(1, NaN)` and `pow(NaN, 0)`.
   tensor-to-scalar), the tensor `pow(A, 0) -> I`, `if_then_else(c, a, a) -> a`, and `exp(a) * exp(-a) -> 1`.
 - A zero tensor operand of a tensor product drops the other operand:
   `(A-A)*inv(A)` is the zero tensor, while `0*(A*inv(A))` keeps `inv(A)`.
-  The sum of a cancelled pair keeps its whole term (`x*asin(inf) -
-  asin(inf)*x` is `0*x*asin(inf)`).
 - The scalar evaluator computes `pow(0, -1)` as `inf` and `pow(inf, -1)` as
   `0`, so the kept `pow(pow(x,-1),-1)` evaluates to `0` at `x = 0`.
 - At poles (`log(0)`, `atanh(±1)`, `pow(0, a)` with `a < 0`) the evaluators

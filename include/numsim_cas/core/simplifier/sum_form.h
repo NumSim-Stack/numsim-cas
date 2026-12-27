@@ -32,6 +32,36 @@ inline void join_content(scalar_number &g, scalar_number const &c) {
   else
     g = *exact_gcd(g, c);
 }
+
+// The factors of a term without its sign and number: x and log(x) for
+// -(2*x*log(x)); a wrapped product w(x*y) gives w(x) and w(y).
+template <typename Traits>
+std::vector<typename Traits::expr_holder_t>
+term_factors(typename Traits::expr_holder_t e) {
+  using holder_t = typename Traits::expr_holder_t;
+  using mul_type = typename Traits::mul_type;
+  while (is_same<typename Traits::negative_type>(e)) {
+    auto inner = e.template get<typename Traits::negative_type>().expr();
+    e = std::move(inner);
+  }
+  std::vector<holder_t> out;
+  auto const take = [&out](holder_t const &f) {
+    if constexpr (requires { Traits::wrapped_factors(f); })
+      if (is_same<typename Traits::constant_type>(f)) {
+        std::ranges::move(Traits::wrapped_factors(f), std::back_inserter(out));
+        return;
+      }
+    out.push_back(f);
+  };
+  if (is_same<mul_type>(e))
+    for (auto const &f :
+         e.template get<mul_type>().symbol_map() | std::views::values)
+      take(f);
+  else
+    take(e);
+  return out;
+}
+
 } // namespace detail
 
 // What the normal form of a sum asks of a domain. The primary serves a domain
@@ -86,14 +116,33 @@ template <typename Traits> struct normal_form_traits {
   static bool is_zero(split_term const &s) { return is_zero(s.coeff); }
 
   // A joined term whose coefficient is zero: dropped unless the core holds
-  // an inf or NaN number, else the zero kept beside the whole core, so it
-  // stays a like term of every c*core.
+  // an inf or NaN number, else zero*core as the product builds it.
   static holder_t cancelled(split_term const &s) {
     if (!detail::holds_nonfinite(s.core))
       return {};
-    auto zero = detail::zero_product<Traits>(Traits::make_constant(s.coeff),
-                                             s.core, true);
+    auto zero =
+        detail::zero_product<Traits>(Traits::make_constant(s.coeff), s.core);
     return Traits::try_numeric(zero) ? holder_t{} : zero;
+  }
+
+  // A kept zero 0*K, also a wrapped one w(0*K).
+  static bool zero_term(holder_t const &t) {
+    if (detail::is_kept_zero<Traits>(t))
+      return true;
+    if constexpr (requires { Traits::wraps_kept_zero(t); })
+      return is_same<typename Traits::constant_type>(t) &&
+             Traits::wraps_kept_zero(t);
+    return false;
+  }
+
+  // Whether the factors of the kept zero are all factors of the term t,
+  // which has no value where they have none: t covers it.
+  static bool covers(holder_t const &zero, holder_t const &t) {
+    auto const of_t = detail::term_factors<Traits>(t);
+    return std::ranges::all_of(
+        detail::term_factors<Traits>(zero), [&of_t](holder_t const &f) {
+          return std::ranges::find(of_t, f) != of_t.end();
+        });
   }
 
   // A sum without terms, of the shape of `like`.
@@ -357,6 +406,8 @@ public:
     pair_by_key();
     if (auto whole = join_set_aside())
       return std::move(*whole);
+    if (m_check_zeros)
+      drop_covered_zeros();
     join_numbers();
     if (auto const c = node().coeff();
         c.is_valid() && detail::is_nan_form<Traits>(c))
@@ -462,6 +513,9 @@ private:
     }
     if (pos == add.symbol_map().end()) {
       note_rule_term(entry);
+      // a kept zero, or a term that may cover one, asks for the pass
+      m_check_zeros = m_check_zeros || form::zero_term(entry) ||
+                      !detail::may_drop<Traits>(entry);
       add.push_back(entry);
       return;
     }
@@ -618,6 +672,24 @@ private:
     return std::nullopt;
   }
 
+  // A kept zero whose factors are all factors of another term goes, as that
+  // term has no value where it has none: 0*log(x) + y*log(x) is y*log(x).
+  void drop_covered_zeros() {
+    auto &add = node();
+    std::vector<expr_holder_t> zeros;
+    for (auto const &t : add.symbol_map() | std::views::values)
+      if (form::zero_term(t))
+        zeros.push_back(t);
+    for (auto const &z : zeros) {
+      auto const &terms = add.symbol_map() | std::views::values;
+      if (std::ranges::any_of(terms, [&z](expr_holder_t const &t) {
+            return t != z && form::covers(z, t);
+          }))
+        add.erase_term(add.symbol_map().find(z));
+    }
+  }
+
+  bool m_check_zeros = false;
   expr_holder_t m_sum;
   expr_holder_t m_nan;
   std::vector<expr_holder_t> m_numbers;
