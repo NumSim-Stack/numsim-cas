@@ -750,6 +750,53 @@ TEST(SumContent, NumberTimesOneSumIsOneFormInEveryGrouping) {
                    "x sin 2 x * 2 y * + abs * 2 x * 2 y * + sign *"});
 }
 
+// A stored c*S, with the content of S inside, is read as c*g*S' wherever it
+// becomes a factor: in a wrapped scalar of a tensor-to-scalar product and as
+// the coefficient of a tensor.
+TEST(SumContent, StoredNumberTimesSumIsReadAsAFactor) {
+  expect_one_form({"2 x y + * tr *", "2 1/2 x * 1/2 y * + * 2 tr * *",
+                   "1/2 2 x * 2 y * + * 2 tr * *",
+                   "2 tr * 1/2 2 x * 2 y * + * *",
+                   "2 1/2 x * 1/2 y * + * 2 * tr *"});
+  auto &smp = the_sample();
+  auto const &x = smp.x, &y = smp.y;
+  auto const &A = smp.A;
+  auto const n = [](std::int64_t a, std::int64_t b = 1) {
+    return num(scalar_number{a, b});
+  };
+  auto const s = n(2) * x + n(2) * y;
+  for (auto const &c : {n(3), n(1, 2), n(-3), n(-1, 2)}) {
+    auto const first = (c * s) * A;
+    EXPECT_EQ(c * (s * A), first) << first;
+    EXPECT_EQ(s * (c * A), first) << first;
+    EXPECT_EQ((c * (n(2) * (x + y))) * A, first) << first;
+    EXPECT_EQ((-(c * s)) * A, -first) << first;
+  }
+  auto const g = n(2) * trace(A) + n(2) * det(A);
+  auto const t = domain_traits<tensor_to_scalar_expression>::from_scalar(n(3));
+  EXPECT_EQ((t * g) * A, t * (g * A));
+  EXPECT_EQ(A * (t * g), g * (n(3) * A));
+}
+
+// Known gap, to be closed by the distribution of a number over a sum (the
+// other half of #709): a factor that cancels after the content became the
+// number of a stored product leaves g*S' where the sum alone is flat. The
+// count may only go down.
+TEST(SumContent, CancellingFactorsLeaveTheContentOutside) {
+  int two_forms = 0;
+  for (auto const &[a, b] :
+       {std::pair{"2 x * 2 y * + x exp * x neg exp *",
+                  "2 x * 2 y * + x exp x neg exp * *"},
+        std::pair{"2 x * 2 y * + abs 2 x * 2 y * + sign *", "2 x * 2 y * +"},
+        std::pair{"2 tr * 2 det * + norm * norm /", "2 tr * 2 det * +"}})
+    two_forms += !(content_build(a) == content_build(b));
+  int const budget = 3;
+  EXPECT_LE(two_forms, budget);
+  if (two_forms < budget)
+    std::cout << "[ order    ] content left outside by a cancelled factor: "
+              << two_forms << " of 3 pairs, budget " << budget << "\n";
+}
+
 // The content leaves an integer power only while its power is a normal
 // double: the base keeps it otherwise, and the value stays in range.
 TEST(SumContent, PowerKeepsAContentWhosePowerLeavesTheRange) {

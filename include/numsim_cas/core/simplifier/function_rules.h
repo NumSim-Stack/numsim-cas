@@ -779,15 +779,19 @@ struct wrapped_scalar_product {
     // as a factor: inf*(x*f) and (inf*x)*f are one product.
     static std::vector<holder> parts(holder t) {
       auto [c, s] = product_number<inner>::split(*classify(t));
+      // the content of a sum may meet the number it was stored with: c is 1
+      // then, and the scalar left is still another one
+      bool content{false};
       if (auto sum = sum_operand<inner>(s)) {
         c = c * sum->first;
         s = std::move(sum->second);
+        content = true;
       }
       std::vector<holder> out;
       if (c != scalar_number{1})
         out.push_back(Traits::make_constant(c));
       take_kept_numbers(s, out);
-      if (out.empty())
+      if (out.empty() && !content)
         return {std::move(t)};
       out.push_back(Traits::from_scalar(std::move(s)));
       return out;
