@@ -1268,8 +1268,8 @@ TEST(Definedness, ZeroTensorsAndTensorToScalarZerosKeepTheirOperands) {
   for (auto nan_form : {zero_tensor * (inf * t), (inf * t) * zero_tensor})
     EXPECT_TRUE(domain_traits<tensor_expression>::is_nan_form(nan_form))
         << to_string(nan_form);
-  for (auto const &s : {sin(inf), pow(make_scalar_constant(-2),
-                                      make_scalar_constant(rational_t{1, 2}))})
+  for (auto const &s : {asin(inf), pow(make_scalar_constant(-2),
+                                       make_scalar_constant(rational_t{1, 2}))})
     for (auto kept : {zero_tensor * (s * t), (s * t) * zero_tensor})
       EXPECT_FALSE(is_same<tensor_zero>(kept)) << to_string(kept);
 }

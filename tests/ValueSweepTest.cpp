@@ -549,7 +549,7 @@ struct form_budgets {
 // Measured counts on the fixed seed.
 std::array<form_budgets, 3> form_table() {
   return {{{.domain = sorts::scalar,
-            .grouping = {.double_fold = 3,
+            .grouping = {.double_fold = 6,
                          .negated_sum = 0,
                          .kept_zero = 0,
                          .sign_factors = 0},

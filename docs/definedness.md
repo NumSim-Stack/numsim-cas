@@ -96,6 +96,16 @@ and `(0.5*2.0)*3` and `0.5*(2.0*3)` are both `3.0`. `1.0*x == x` is false. A
 sum drops a zero of any kind: `x+0.0` is `x`. Write `1`, not `1.0`, where no
 double is meant.
 
+A function of a double is the double the evaluator gives, where the function
+has a real value and no pole: `sin(1.0)` is `0.8414709848078965`, `log(1.0)`
+is `0.0`, `sqrt(4.0)` is `2.0`, and `asin(1.0)` and `acos(0.0)` are
+`1.5707963267948966`. Outside its real domain or at a pole it stays as written
+(`sqrt(-2.0)`, `asin(1.0000000000000002)`, `acosh(0.5)`, `log(0.0)`,
+`atanh(1.0)`), as the evaluator gives no value there. A numeric function at
+`inf` is the C result (`sin(inf)` is `nan`, `exp(-inf)` is `0.0`, `atan(inf)`
+is `1.5707963267948966`), and a function of `nan` is `nan`. `sign` of a
+nonzero double is the exact `1` or `-1`.
+
 Exact numbers (integers and rationals) are unbounded, so a fold of exact
 numbers is exact: `2^62*4` is `18446744073709551616`, `pow(10,400)` is the
 integer it stands for, and `0*pow(10,400)` and `pow(10,400)-pow(10,400)` are
@@ -113,9 +123,9 @@ A fold that orders numbers gives `nan` for a NaN operand in either position:
 any other exponent is 1.
 `0*e` and `e/e` do not drop or cancel a symbolic operand that holds one, in
 any operand of any domain. Like terms join whatever numbers they hold
-(`2*sin(inf)+3*sin(inf)` is `5*sin(inf)`); where their coefficients cancel,
-the zero stays beside such an operand as in `0*e`: `sin(inf)-sin(inf)` is
-`0*sin(inf)`.
+(`2*asin(inf)+3*asin(inf)` is `5*asin(inf)`); where their coefficients cancel,
+the zero stays beside such an operand as in `0*e`: `asin(inf)-asin(inf)` is
+`0*asin(inf)`.
 `core/simplifier/simplifier_numbers.h` states the folds and
 `core/holds_nonfinite.h` the check.
 
@@ -228,8 +238,8 @@ does and keeps 1 for `pow(1, NaN)` and `pow(NaN, 0)`.
   tensor-to-scalar), the tensor `pow(A, 0) -> I`, `if_then_else(c, a, a) -> a`, and `exp(a) * exp(-a) -> 1`.
 - A zero tensor operand of a tensor product drops the other operand:
   `(A-A)*inv(A)` is the zero tensor, while `0*(A*inv(A))` keeps `inv(A)`.
-  The sum of a cancelled pair keeps its whole term (`x*sin(inf) -
-  sin(inf)*x` is `0*x*sin(inf)`).
+  The sum of a cancelled pair keeps its whole term (`x*asin(inf) -
+  asin(inf)*x` is `0*x*asin(inf)`).
 - The scalar evaluator computes `pow(0, -1)` as `inf` and `pow(inf, -1)` as
   `0`, so the kept `pow(pow(x,-1),-1)` evaluates to `0` at `x = 0`.
 - At poles (`log(0)`, `atanh(±1)`, `pow(0, a)` with `a < 0`) the evaluators

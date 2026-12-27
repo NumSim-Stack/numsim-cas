@@ -362,7 +362,7 @@ operand once per sort; they must sort as `less` and `less_factor` do.
   without a stream, so no locale or format flag changes the digits. A double,
   and each part of a complex number, takes the shortest spelling that reads
   back to the same value; `number_format{.mark_whole_double = false}` leaves
-  the `.0` of a whole double out, as the LaTeX printers do.
+  the `.0` of a whole double out. The text and LaTeX printers keep it.
 - `write_number(os, value, format)` inserts that text once, and so does
   `operator<<`: of the stream's state only the field width applies, to the
   number as a whole. The expression printers take the width without padding.

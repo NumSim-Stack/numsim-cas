@@ -178,9 +178,8 @@ private:
   variant_t v_;
 };
 
-/// How a number is written out. A whole double gets ".0" where the text is
-/// read back, so 2.0 is told apart from the integer 2; typeset output, which
-/// nobody parses, leaves the mark out.
+/// How a number is written out. A whole double gets ".0" by default, so 2.0
+/// is told apart from the integer 2; the printers, LaTeX included, keep it.
 struct number_format {
   bool mark_whole_double{true};
 };
