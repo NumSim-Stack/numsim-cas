@@ -305,7 +305,6 @@ TEST(ExactOneIdentity, OnlyIsOneDecidesTheIdentity) {
       {"include/numsim_cas/core/simplifier/simplifier_product.h", 1},
       {"include/numsim_cas/scalar/scalar_std.h", 1},
       {"include/numsim_cas/tensor_to_scalar/tensor_to_scalar_std.h", 1},
-      {"include/numsim_cas/tensor/visitors/tensor_latex_printer.h", 1},
       {"src/numsim_cas/core/scalar_number.cpp", 2},
       {"src/numsim_cas/scalar/visitors/scalar_latex_printer.cpp", 1},
       {"src/numsim_cas/tensor_to_scalar/visitors/"
