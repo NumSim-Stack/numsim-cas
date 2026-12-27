@@ -199,6 +199,11 @@ inline shadow_operations make_shadow_operations() {
   unary("cos", [](double a) { return std::cos(a); });
   unary("tan", [](double a) { return std::tan(a); });
   unary("atan", [](double a) { return std::atan(a); });
+  unary("sinh", [](double a) { return std::sinh(a); });
+  unary("cosh", [](double a) { return std::cosh(a); });
+  unary("tanh", [](double a) { return std::tanh(a); });
+  unary("asinh", [](double a) { return std::asinh(a); });
+  unary("hypot1", [](double a) { return std::hypot(a, 1.0); });
   partial("exp", [](shadow_value const &, double a) {
     double const r = std::exp(a);
     return r == 0 ? shadow_value::unreliable() : number(r);
@@ -223,6 +228,13 @@ inline shadow_operations make_shadow_operations() {
   });
   partial("acos", [](shadow_value const &o, double a) {
     return guarded(o, std::abs(a) <= 1, 1 - std::abs(a), std::acos(a));
+  });
+  partial("acosh", [](shadow_value const &o, double a) {
+    return guarded(o, a >= 1, a - 1, std::acosh(a));
+  });
+  // The ends are poles.
+  partial("atanh", [](shadow_value const &o, double a) {
+    return guarded(o, std::abs(a) < 1, 1 - std::abs(a), std::atanh(a));
   });
   for (auto const *op : {"add", "sub", "mul", "neg"})
     t.keeps_exact(op);
@@ -322,6 +334,8 @@ inline plain_operations make_plain_operations() {
   unary("sqrt", [](double a) { return std::sqrt(a); });
   unary("asin", [](double a) { return std::asin(a); });
   unary("acos", [](double a) { return std::acos(a); });
+  unary("acosh", [](double a) { return std::acosh(a); });
+  unary("atanh", [](double a) { return std::atanh(a); });
   unary("abs", [](double a) { return std::abs(a); });
   for (auto const &[outer, inner] :
        {std::pair{"tan", "atan"}, std::pair{"sin", "asin"},

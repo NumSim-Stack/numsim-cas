@@ -3254,6 +3254,72 @@ TEST(ParserPrintGrouping, TensorProductsOfSumsReadBackByValue) {
   }
 }
 
+// A divisor pow(b,k) that folds on reading, as hypot1(b)^2 to 1+b^2, is not
+// printed as a quotient.
+TEST(ParserRoundTrip, ReciprocalPowerOfEveryScalarFunction) {
+  using namespace numsim::cas;
+  symbol_table syms;
+  auto x = parse_scalar("x", syms);
+  auto y = parse_scalar("y", syms);
+  auto n = parse_scalar("n", syms);
+  scalar_evaluator<double> ev;
+  auto const value = [&](auto const &e) {
+    ev.set(x, 0.3);
+    ev.set(y, 1.7);
+    ev.set(n, 2.0);
+    return ev.apply(e);
+  };
+  std::vector<expression_holder<scalar_expression>> const functions{
+      -x,       exp(x),   log(x),    sqrt(x), sin(x),  cos(x),  tan(x),
+      asin(x),  acos(x),  atan(x),   sinh(x), cosh(x), tanh(x), asinh(x),
+      acosh(y), atanh(x), hypot1(x), abs(x),  sign(x), lt(x, y)};
+  std::vector<expression_holder<scalar_expression>> exponents;
+  for (int k : {-1, -2, -3, -4})
+    exponents.push_back(make_scalar_constant(k));
+  exponents.push_back(make_scalar_constant(scalar_number{-1, 2}));
+  exponents.push_back(-(2 * n));
+  for (auto const &f : functions) {
+    for (auto const &k : exponents) {
+      auto const p = pow(f, k);
+      for (auto const &e : {p, 2 * p, y * p, p * pow(y, -2)}) {
+        auto const text = to_string(e);
+        auto const back = parse_scalar(text, syms);
+        EXPECT_EQ(back, e) << text << " read as " << to_string(back);
+        auto const v = value(e);
+        if (std::isfinite(v)) {
+          EXPECT_DOUBLE_EQ(value(back), v) << text;
+        }
+      }
+    }
+  }
+}
+
+TEST(ParserRoundTrip, FoldingDivisorStaysAPower) {
+  using namespace numsim::cas;
+  symbol_table syms;
+  auto x = parse_scalar("x", syms);
+  auto y = parse_scalar("y", syms);
+  EXPECT_EQ(to_string(y * pow(hypot1(x), -2)), "y*pow(hypot1(x),-2)");
+  EXPECT_EQ(to_string(y * pow(hypot1(x), -3)), "y/pow(hypot1(x),3)");
+  auto A = parse_tensor("A{rank=2, dim=3}", syms);
+  for (auto const &p : {pow(hypot1(x), -2), pow(hypot1(x), -4), pow(abs(x), -3),
+                        pow(sign(x), -3)}) {
+    auto t = p * A;
+    EXPECT_EQ(parse_tensor(to_string(t), syms), t) << to_string(t);
+    auto const s = p * trace(A);
+    EXPECT_EQ(parse_t2s(to_string(s), syms), s) << to_string(s);
+    auto const g = pow(hypot1(trace(A)), -2) * p;
+    EXPECT_EQ(parse_t2s(to_string(g), syms), g) << to_string(g);
+  }
+  auto tr = trace(A);
+  for (int k : {-2, -3, -4}) {
+    for (auto const &f : {hypot1(tr), cosh(tr), exp(tr), sqrt(tr)}) {
+      auto const e = det(A) * pow(f, k);
+      EXPECT_EQ(parse_t2s(to_string(e), syms), e) << to_string(e);
+    }
+  }
+}
+
 } // namespace numsim::cas::parser_test
 
 // #355 — deeply nested input must raise parse_error, not overflow the

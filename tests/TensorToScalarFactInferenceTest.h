@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 #include <numsim_cas/numsim_cas.h>
+#include <numsim_cas/scalar/scalar_operands.h>
 #include <numsim_cas/tensor/data/tensor_data.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_assumption_inference.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_positivity_propagation.h>
@@ -318,6 +319,21 @@ struct fact_report {
 // operands have finite values (a fact holds where the node is defined), and
 // compares the facts stored on the node with the ones derived afresh, once
 // per distinct node.
+// Whether every node of a wrapped scalar is finite at the point: it is one
+// leaf to operands(), and may hold a pole that its value hides.
+inline bool finite_throughout(scalar_holder const &e,
+                              tensor_to_scalar_evaluator<double> &ev) {
+  double v{std::nan("")};
+  try {
+    v = ev.apply(domain_traits<tensor_to_scalar_expression>::from_scalar(e));
+  } catch (std::exception const &) {
+  }
+  return std::isfinite(v) &&
+         std::ranges::all_of(numsim::cas::operands(e), [&](auto const &c) {
+           return finite_throughout(c, ev);
+         });
+}
+
 inline fact_report check_facts(fact_corpus const &c) {
   fact_report r;
   sampler s;
@@ -369,6 +385,8 @@ inline fact_report check_facts(fact_corpus const &c) {
         bool ok = std::isfinite(v);
         for (auto const &o : operands(n))
           ok = ok && finite[k][text_of(o)];
+        if (auto const *w = detail::as<tensor_to_scalar_scalar_wrapper>(n))
+          ok = ok && finite_throughout(w->expr(), *points[k]);
         finite[k][text] = ok;
         if (!ok)
           continue;
