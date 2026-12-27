@@ -38,7 +38,7 @@ jobs:
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
-        TAGGER_EMAIL: 98174228+petlenz@users.noreply.github.com
+        OWNER: petlenz
       run: |
         # A failed check stops a tag run; a rehearsal only reports it.
         check_failed() {
@@ -53,16 +53,19 @@ jobs:
 
         if [ "$GITHUB_EVENT_NAME" = push ]; then
           [ "v$version" = "$GITHUB_REF_NAME" ] || check_failed "tag $GITHUB_REF_NAME, CMake version $version"
-          # checkout turns an annotated tag into a plain ref: ask the API.
+          # Only the owner creates a version tag: the v* tag ruleset restricts
+          # creation, and the run checks who created it. The tag may be made
+          # with gh (a plain ref through the API) or pushed; a signature is not
+          # required. checkout turns an annotated tag into a plain ref: ask the API.
+          [ "$GITHUB_ACTOR" = "$OWNER" ] || check_failed "the tag was created by $GITHUB_ACTOR, not $OWNER"
           read -r type object <<< "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" \
             --jq '"\(.object.type) \(.object.sha)"')"
-          [ "$type" = tag ] || check_failed "the tag is not annotated"
-          read -r verified reason target tagger <<< "$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$object" \
-            --jq '"\(.verification.verified) \(.verification.reason) \(.object.sha) \(.tagger.email)"')"
-          [ "$verified" = true ] || check_failed "the tag signature is not verified ($reason)"
+          if [ "$type" = tag ]; then
+            target=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$object" --jq .object.sha)
+          else
+            target=$object
+          fi
           [ "$target" = "$sha" ] || check_failed "the tag does not point at $sha"
-          # Any verified key passes the signature check; only the owner may release.
-          [ "$tagger" = "$TAGGER_EMAIL" ] || check_failed "the tagger is $tagger, not $TAGGER_EMAIL"
           echo "tag_object=$object" >> "$GITHUB_OUTPUT"
         fi
 
