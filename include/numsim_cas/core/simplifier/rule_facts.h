@@ -204,8 +204,8 @@ template <typename Traits> struct drop_operand_rule {
 };
 
 // Strict, in every domain: a fold may drop e only if e holds no inf or NaN
-// number and is defined everywhere. A kept fold of numbers such as
-// 1e300*1e300 is defined to the walk, so both are asked.
+// number and is defined everywhere. A power of numbers such as
+// pow(1e300,1.5) is defined to the facts, so both are asked.
 template <typename Traits>
 bool may_drop_defined(typename Traits::expr_holder_t const &e) {
   return !holds_nonfinite(e) &&

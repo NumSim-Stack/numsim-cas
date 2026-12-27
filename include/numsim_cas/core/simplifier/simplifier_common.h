@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <ranges>
-#include <span>
 #include <vector>
 
 namespace numsim::cas::detail {
@@ -63,67 +62,12 @@ inline void insert_signed(typename Traits::add_type &add,
                     });
 }
 
-// The numbers of add, its coefficient and its terms, and delta, joined in
-// term order into the coefficient; a number that does not join stays a term
-// of its own, so the form does not depend on the order they came in.
-template <typename Traits>
-void join_numbers(typename Traits::add_type &add, scalar_number const &delta) {
-  using holder = typename Traits::expr_holder_t;
-  // Reserved up front: GCC 14 reports a false -Warray-bounds when this grows
-  // from a one-element initializer list.
-  std::vector<holder> numbers;
-  numbers.reserve(add.symbol_map().size() + 2);
-  numbers.push_back(Traits::make_constant(delta));
-  if (add.coeff().is_valid())
-    numbers.push_back(add.coeff());
-  for (auto const &t : add.symbol_map() | std::views::values)
-    if (Traits::try_numeric(t))
-      numbers.push_back(t);
-  add.set_coeff({});
-  for (auto const &n : numbers | std::views::drop(1))
-    if (add.symbol_map().find(n) != add.symbol_map().end())
-      add.erase_term(n);
-  std::sort(numbers.begin(), numbers.end());
-  scalar_number sum{0};
-  std::vector<holder> kept;
-  for (auto const &n : numbers) {
-    auto const v = *Traits::try_numeric(n);
-    // The same inf or a second NaN adds nothing to the value of the sum.
-    auto const repeats = [&v](holder const &k) {
-      return same_nonfinite(*Traits::try_numeric(k), v);
-    };
-    if (auto const s = joined_sum(sum, v))
-      sum = *s;
-    else if (auto const k = std::ranges::find_if(kept, repeats);
-             k == kept.end())
-      kept.push_back(n);
-  }
-  // Without a sum the first kept number is the coefficient, as in x + inf.
-  std::span<holder const> rest{kept};
-  if (sum != scalar_number{0}) {
-    add.set_coeff(Traits::make_constant(sum));
-  } else if (!kept.empty()) {
-    add.set_coeff(kept.front());
-    rest = rest.subspan(1);
-  }
-  for (auto const &n : rest) {
-    auto const shares_hash = [&n](holder const &t) {
-      return t.get().hash_value() == n.get().hash_value();
-    };
-    if (std::ranges::none_of(add.symbol_map() | std::views::values,
-                             shares_hash))
-      add.push_back(n);
-    else
-      insert_signed<Traits>(add, n);
-  }
-}
-
 // The number rules of an n-ary node, shared by the domains: each node type
 // has one function here, which its normal form calls.
 template <typename Traits> struct number_policy {
-  // Joins the number delta into the numbers of the sum `add`: into its
-  // coefficient, or into kept forms when it does not fold. A symbolic
-  // coefficient (t2s) is combined as an expression.
+  // Joins the number delta into the coefficient of the sum `add`, the one
+  // number it holds. A symbolic coefficient (t2s) is combined as an
+  // expression.
   static void join_sum(typename Traits::add_type &add,
                        scalar_number const &delta) {
     if (add.coeff().is_valid() && !Traits::try_numeric(add.coeff())) {
@@ -132,20 +76,10 @@ template <typename Traits> struct number_policy {
       add.set_coeff(sym + Traits::make_constant(delta));
       return;
     }
-    auto const coeff = get_coefficient<Traits>(add, 0);
-    auto const value = joined_sum(coeff, delta);
-    auto const numeric = [](auto const &t) {
-      return Traits::try_numeric(t).has_value();
-    };
-    // Only a sum that ever held a constant term is searched for one.
-    if (!value ||
-        (add.template may_hold<typename Traits::constant_type>() &&
-         std::ranges::any_of(add.symbol_map() | std::views::values, numeric)))
-      return join_numbers<Traits>(add, delta);
+    auto const value = joined_sum(get_coefficient<Traits>(add, 0), delta);
     add.set_coeff({});
-    if (*value != 0) {
-      add.set_coeff(Traits::make_constant(*value));
-    }
+    if (value != 0)
+      add.set_coeff(Traits::make_constant(value));
   }
 };
 

@@ -30,22 +30,16 @@ template <> struct normal_form_traits<domain_traits<tensor_expression>> {
 
   // Two terms of one sign add their coefficients under it; of two signs the
   // negated coefficient is subtracted from the other.
-  static bool join(split_term &x, split_term const &y);
+  static void join(split_term &x, split_term const &y);
 
   static bool is_zero(split_term const &s);
 
   // coeff * core as the operators build it: the sign is outside.
   static holder_t scale(split_term const &s);
 
-  // A core with a number that is not finite is not zero times anything:
-  // the slot stays as 0*core.
-  static bool keeps_cancelled(holder_t const &core);
-
-  static bool stays_apart(holder_t const &, split_term const &) {
-    return false;
-  }
-
-  static holder_t twice(holder_t const &term);
+  // A joined term whose coefficient is zero: dropped where the core may be,
+  // else the slot stays as 0*core.
+  static holder_t cancelled(split_term const &s);
 
   static holder_t empty_sum(holder_t const &like) {
     return make_expression<tensor_add>(like.get().dim(), like.get().rank());

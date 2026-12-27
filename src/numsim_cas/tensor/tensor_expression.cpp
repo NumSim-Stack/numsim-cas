@@ -17,7 +17,7 @@ bool domain_traits<tensor_expression>::has_no_sign(expr_holder_t const &e) {
     return false;
   using scalar_traits = domain_traits<scalar_expression>;
   auto const v = scalar_traits::try_numeric(scaled->expr_lhs());
-  return v ? detail::is_nan(*v)
+  return v ? detail::is_nan(*v) || *v == scalar_number{0}
            : detail::has_no_sign<scalar_traits>(scaled->expr_lhs());
 }
 

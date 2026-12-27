@@ -300,6 +300,20 @@ TEST(Complexity, ProductAppendIsLinear) {
   EXPECT_LT(ratio, linear_growth);
 }
 
+// Numbers past the range of a double fold into the one coefficient of the
+// product as they come, as C computes them: no list of them is kept.
+TEST(Complexity, ProductOfNumbersPastTheRangeIsLinear) {
+  auto const ratio = growth(800, [](std::vector<holder> const &v) {
+    auto p = v[0] * v[1];
+    for (std::size_t i = 0; i < v.size(); ++i)
+      p = p * make_scalar_constant(i % 3 ? 1e300 : -1e-300);
+    auto const &mul =
+        is_same<scalar_negative>(p) ? p.get<scalar_negative>().expr() : p;
+    ASSERT_EQ(mul.get<scalar_mul>().size(), 2u) << p;
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
 // A factor is appended to a tensor-to-scalar product in place, also next to
 // the wrapped scalar of the product: the product is not searched for it.
 TEST(Complexity, TensorToScalarProductAppendIsLinear) {
@@ -318,6 +332,23 @@ TEST(Complexity, TensorToScalarProductAppendWithAScalarFactorIsLinear) {
     for (std::size_t i = 1; i < v.size(); ++i)
       p *= v[i];
     ASSERT_EQ(p.template get<tensor_to_scalar_mul>().size(), v.size() + 1);
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
+// The same for a tensor-to-scalar product, whose numbers also come with its
+// wrapped scalar.
+TEST(Complexity, TensorToScalarProductOfNumbersPastTheRangeIsLinear) {
+  auto const ratio = trace_sum_growth(800, [](auto const &v, holder const &x) {
+    auto p = v[0] * v[1] * x;
+    for (std::size_t i = 0; i < v.size(); ++i)
+      p = (i % 2 ? make_scalar_constant(1e300)
+                 : make_scalar_constant(-1e300) * x) *
+          p;
+    auto const &mul = is_same<tensor_to_scalar_negative>(p)
+                          ? p.template get<tensor_to_scalar_negative>().expr()
+                          : p;
+    ASSERT_EQ(mul.template get<tensor_to_scalar_mul>().size(), 3u) << p;
   });
   EXPECT_LT(ratio, linear_growth);
 }

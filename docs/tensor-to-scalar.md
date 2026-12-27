@@ -187,14 +187,13 @@ number comes out zero keeps its factors (`0.0*x*tr(A)` is not a number where
 The powers of a number and of a wrapped scalar stay apart
 (`pow(-2,tr(A))*pow(-2,det(A))` is two factors: their merge would have a value
 where they have none). A factor of such a base that is repeated `n` times is
-`pow(f,n)` in every grouping. A number that does not fold is a factor of the
-product, never of its wrapped scalar, and kept `k` times it is `pow(c,k)`.
+`pow(f,n)` in every grouping.
 
 A power of a product is built as in the scalar domain (`pow_of_product`): for
 an integer exponent, or a finite one over factors known positive, it is the
 product of the factor powers (`pow(tr(A)*det(A),2) = pow(tr(A),2)*pow(det(A),2)`,
-`x/(tr(A)/2) = 2*x/tr(A)`). It is kept whole where a number would leave the
-range of a double (`pow(1e-200*tr(A),2)`).
+`x/(tr(A)/2) = 2*x/tr(A)`). The power of the coefficient folds as C computes
+it, so `pow(1e-200*tr(A),2)` is `0.0*pow(tr(A),2)`, as the written product is.
 
 A power of numbers and wrapped scalars is one wrapped scalar as well
 (`pow(w(x), w(y)) = w(pow(x,y))`), so a scalar divisor is a factor of the

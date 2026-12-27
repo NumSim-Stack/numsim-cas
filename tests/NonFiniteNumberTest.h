@@ -704,6 +704,115 @@ TEST(NonFiniteNumber, OverflowingNumbersHaveOneFormInEveryGrouping) {
   expect({c(1e308) * A, c(1.5e308) * A, c(1e308) * A}, '+', "inf*A");
 }
 
+// Like terms join whatever numbers they hold: the coefficients add, and a
+// zero coefficient keeps the zero beside a core that holds inf or NaN, as
+// zero*core does, in every domain.
+TEST(NonFiniteNumber, LikeTermsHoldingInfOrNaNJoin) {
+  using namespace nonfinite_test;
+  using t2s_traits = domain_traits<tensor_to_scalar_expression>;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  for (auto const &[s, name] :
+       std::vector<std::pair<scalar_holder, std::string>>{
+           {sin(c(inf)), "sin(inf)"},
+           {exp(c(nan)), "exp(nan)"},
+           {sqrt(c(-2)), "sqrt(-2)"}}) {
+    EXPECT_EQ(s - s, c(0) * s) << name;
+    EXPECT_EQ(str(s - s), "0*" + name);
+    EXPECT_EQ(s + (-s), c(0) * s) << name;
+    EXPECT_EQ((x + s) - s, x + c(0) * s) << name;
+    EXPECT_EQ(c(2.0) * s - c(2.0) * s, c(0.0) * s) << name;
+    EXPECT_EQ(str(c(2) * s + c(3) * s), "5*" + name);
+    EXPECT_EQ((c(2) * s + x) + c(3) * s, c(5) * s + x) << name;
+    EXPECT_EQ(x * s - s * x, c(0) * (x * s)) << name;
+    EXPECT_EQ(x * s + s * x, c(2) * (x * s)) << name;
+    expect_ieee(eval(s - s, x, 2.0), 0.0 * eval(s), name + "-" + name);
+    // one form in every order and grouping
+    groupings::expect_one({s, x, -s}, '+', str(x + c(0) * s), "s+x-s");
+    groupings::expect_one({s, -s, s}, '+', name, "s-s+s");
+    groupings::expect_one({c(2) * s, x, c(-2) * s}, '+', str(x + c(0) * s),
+                          "2s+x-2s");
+    groupings::expect_one({c(2) * s, x, c(3) * s}, '+', str(c(5) * s + x),
+                          "2s+x+3s");
+  }
+  EXPECT_EQ(str((c(2) + c(inf)) * x), "inf*x");
+  EXPECT_EQ(str(c(1e308) * x + c(1.5e308) * x), "inf*x");
+  EXPECT_EQ(str(c(inf) * x - c(inf) * x), "nan*x");
+  // c*S - S for a sum S that holds inf
+  auto const S = x + sin(c(inf));
+  EXPECT_EQ((c(3) * S) - S, c(2) * S);
+  EXPECT_EQ(str((c(3) * S) - S), "2*(x+sin(inf))");
+
+  auto const p = pow(t, c(inf));
+  auto const t2s_zero = t2s_traits::zero();
+  EXPECT_EQ(p - p, t2s_zero * p);
+  EXPECT_EQ(str(p - p), "0*pow(tr(A),inf)");
+  EXPECT_EQ(str(c(2) * p + c(3) * p), "5*pow(tr(A),inf)");
+  EXPECT_EQ(str((c(2) + c(inf)) * t), "inf*tr(A)");
+  EXPECT_EQ(str(c(inf) * t - c(inf) * t), "nan*tr(A)");
+  expect_ieee(eval(p - p, A), nan, "p-p");
+  groupings::expect_one({p, t, -p}, '+', str(t + t2s_zero * p), "p+t-p");
+
+  auto const T = p * A;
+  EXPECT_EQ(str(T - T), "0*pow(tr(A),inf)*A");
+  EXPECT_EQ(str(c(2) * T + c(3) * T), "5*pow(tr(A),inf)*A");
+  expect_ieee(T - T, A, [](double) { return nan; }, "T-T");
+  groupings::expect_one({T, A, -T}, '+', str(A + (T - T)), "T+A-T");
+}
+
+// A kept zero is a like term of every c*e, also for a core of several
+// factors, and is its own negation: every spelling of a set gives one form,
+// in every domain.
+TEST(NonFiniteNumber, KeptZerosJoinAndHaveNoSign) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto y = make_expression<scalar>("y");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto const all_one = [](auto const &want, auto const &forms,
+                          std::string const &what) {
+    for (std::size_t i = 0; i < forms.size(); ++i) {
+      EXPECT_EQ(forms[i], want) << what << " #" << i << ": " << str(forms[i]);
+      EXPECT_EQ(str(forms[i]), str(want)) << what << " #" << i;
+    }
+  };
+  auto const sets = [&](auto const &u, auto const &w, std::string const &what) {
+    using H = std::decay_t<decltype(u)>;
+    auto const two = c(2);
+    auto const three = c(3);
+    all_one(w + (u - u),
+            std::vector<H>{w - (u - u), (w - u) + u, (w + u) - u, w + (u - u),
+                           w - (u + (-u)), -(u - u) + w, (w - u) - (-u),
+                           w + (-u + u)},
+            what + ": w and u-u");
+    all_one(u - u, std::vector<H>{-(u - u), u + (-u), -u + u, (-u) - (-u)},
+            what + ": u-u");
+    all_one(three * u,
+            std::vector<H>{(two * u - two * u) + three * u,
+                           (two * u + three * u) - two * u,
+                           three * u + (two * u - two * u), (u - u) + three * u,
+                           three * u - (u - u), three * u + (u - u),
+                           (three * u - two * u) + two * u,
+                           two * u + (three * u - two * u)},
+            what + ": 2u-2u+3u");
+    groupings::expect_one({two * u, w, -(two * u)}, '+', str(w + (u - u)),
+                          what + ": 2u+w-2u");
+    groupings::expect_one({two * u, -(two * u), three * u}, '+', str(three * u),
+                          what + ": 2u-2u+3u");
+  };
+  auto const s = sin(c(inf));
+  sets(s, x, "s");
+  sets(y * s, x, "y*s");
+  sets(x * y * s, y, "x*y*s");
+  auto const p = pow(trace(A), c(inf));
+  sets(p, trace(B), "p");
+  sets(trace(B) * p, det(A), "tr(B)*p");
+  sets(p * A, B, "p*A");
+  sets((x * s) * A, B, "x*s*A");
+  sets((trace(B) * p) * A, B, "tr(B)*p*A");
+}
+
 // There is one NaN: it has no sign, is equal to itself and has one hash,
 // whatever builds it.
 TEST(NonFiniteNumber, NaNIsOneNumber) {
@@ -1009,6 +1118,73 @@ TEST(NonFiniteNumber, OrderedFoldsOfNaNAreNaN) {
   EXPECT_EQ(min(c(1), -big), c(-inf));
   EXPECT_EQ(min(big, c(1)), c(1));
   EXPECT_EQ(max(-big, c(1)), c(1));
+}
+
+// pow(c*f,n) has the form of the written product of n copies of c*f in every
+// domain, whatever the power of c folds to: no power is kept for the range
+// of a double.
+TEST(NonFiniteNumber, PowerOfAScaledFactorIsTheWrittenProduct) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto y = make_expression<scalar>("y");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  auto const one_form = [](auto const &f, int n) {
+    auto written = f;
+    for (int k = 1; k < n; ++k)
+      written = written * f;
+    auto const power = pow(f, n);
+    EXPECT_EQ(power, written) << str(f) << " ^ " << n;
+    EXPECT_EQ(str(power), str(written)) << str(f) << " ^ " << n;
+  };
+  for (double const v : {1e200, 1e-200, 1e300, -1e300, 1e-160, inf, nan}) {
+    for (int const n : {2, 3}) {
+      one_form(c(v) * x, n);
+      one_form(c(v) * log(x), n);
+      one_form(c(v) * (x + y), n);
+      one_form(c(v) * t, n);
+      one_form(c(v) * (x * t), n);
+    }
+    one_form(c(v) * A, 2);
+  }
+  EXPECT_EQ(str(pow(c(1e200) * x, 2)), "inf*pow(x,2)");
+  EXPECT_EQ(str(pow(c(1e-200) * x, 2)), "0.0");
+  EXPECT_EQ(str(pow(c(1e200) * t, 2)), "inf*pow(tr(A),2)");
+  EXPECT_EQ(str(pow(c(1e-200) * t, 2)), "0.0*pow(tr(A),2)");
+  // a zero factor stays in the tensor power, which it would drop
+  EXPECT_EQ(str(pow(c(1e200) * A, 2)), "inf*pow(A,2)");
+  EXPECT_EQ(str(pow(c(1e-200) * A, 2)), "pow(1e-200*A,2)");
+}
+
+// A power of numbers that does not fold and is not real, or is not finite
+// as C computes it, keeps the zero beside it.
+TEST(NonFiniteNumber, ZeroKeepsAPowerOfNumbersThatIsNotReal) {
+  using namespace nonfinite_test;
+  auto const half = c(scalar_number{1, 2});
+  auto const negative = c(-2) * pow(c(3), half);
+  EXPECT_EQ(str(c(0.0) * pow(negative, half)), "0.0*sqrt(-2*sqrt(3))");
+  EXPECT_EQ(str(c(0) * pow(c(-2), half)), "0*sqrt(-2)");
+  EXPECT_EQ(str(c(0.0) * pow(c(1e300), c(1.5))), "0.0*pow(1e+300,1.5)");
+  EXPECT_EQ(c(0.0) * pow(c(2.0), c(0.5)), c(0.0));
+  // an exact base below the range of a double keeps its sign
+  auto const tiny = pow(c(3), c(-100000));
+  EXPECT_FALSE(is_number(c(0) * pow(-tiny, half)));
+  EXPECT_EQ(c(0) * pow(tiny, half), c(0));
+  // so does a sum of such bases, in every domain and as e - e
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  auto const other = pow(c(2), c(-100000));
+  for (auto const &base : {-tiny - other, tiny - other}) {
+    auto const root = pow(base, half);
+    EXPECT_FALSE(is_number(c(0) * root)) << str(root);
+    EXPECT_FALSE(is_number(root - root)) << str(root);
+    using t2s = domain_traits<tensor_to_scalar_expression>;
+    EXPECT_FALSE(t2s::try_numeric(c(0) * (t * root)).has_value()) << str(root);
+    EXPECT_FALSE(t2s::try_numeric(t * root - t * root).has_value())
+        << str(root);
+    EXPECT_FALSE(is_same<tensor_zero>(c(0) * (root * A))) << str(root);
+    EXPECT_FALSE(is_same<tensor_zero>(root * A - root * A)) << str(root);
+  }
 }
 
 } // namespace numsim::cas
