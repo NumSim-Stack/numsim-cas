@@ -855,6 +855,23 @@ TEST(ProductScalarFactor, BilinearProductForms) {
             otimes(A, B) * trace(A));
   // a substitution rebuilds the product with the factors outside
   EXPECT_EQ(substitute(otimes(A, B), A, x * A), x * otimes(A, B));
+  // a zero det drops log(x), undefined for x <= 0, so det stays whole
+  auto const u = make_expression<tensor>("u", 3, 1);
+  auto const v = make_expression<tensor>("v", 3, 1);
+  EXPECT_FALSE(is_same<tensor_to_scalar_zero>(det(log(x) * otimes(u, v))));
+  // a factor that overflows when joined stays inside: inf*0 would be NaN
+  auto const big = c(1e200);
+  for (auto const &e :
+       {otimes(big * A, big * inv(B)), otimesu(big * A, big * B),
+        inner_product(big * A, sequence{1, 2}, big * B, sequence{1, 2}),
+        otimes(A * (big * trace(A)), B * (big * trace(B)))}) {
+    EXPECT_FALSE(is_same<tensor_scalar_mul>(e)) << bilinear_factor_test::str(e);
+    EXPECT_FALSE(is_same<tensor_to_scalar_with_tensor_mul>(e))
+        << bilinear_factor_test::str(e);
+    EXPECT_EQ(bilinear_factor_test::str(e).find("inf"), std::string::npos)
+        << bilinear_factor_test::str(e);
+  }
+  EXPECT_EQ(otimes(big * A, B), big * otimes(A, B));
 
   tmech::tensor<double, 3, 2> const a{1.3, 0.4, -0.7, 0.2, 2.1,
                                       0.5, 0.9, -0.3, 1.7};
@@ -865,6 +882,18 @@ TEST(ProductScalarFactor, BilinearProductForms) {
   ev.set(A, std::make_shared<tensor_data<double, 3, 2>>(a));
   ev.set(B, std::make_shared<tensor_data<double, 3, 2>>(b));
   ev.set_scalar(x, xv);
+  {
+    // an entry with A_ij = 0 stays 0 next to the overflowed ones
+    tmech::tensor<double, 3, 2> sparse = a;
+    sparse(0, 1) = 0.0;
+    tensor_evaluator<double> big_ev;
+    big_ev.set(A, std::make_shared<tensor_data<double, 3, 2>>(sparse));
+    big_ev.set(B, std::make_shared<tensor_data<double, 3, 2>>(b));
+    auto const o = big_ev.apply(otimes(big * A, big * inv(B)));
+    auto const &ov = static_cast<tensor_data<double, 3, 4> const &>(*o).data();
+    EXPECT_EQ(ov(0, 1, 0, 0), 0.0);
+    EXPECT_TRUE(std::isinf(ov(0, 0, 0, 0)));
+  }
   auto const r = ev.apply(scaled);
   auto const &got = static_cast<tensor_data<double, 3, 4> const &>(*r).data();
   tmech::tensor<double, 3, 4> const want =

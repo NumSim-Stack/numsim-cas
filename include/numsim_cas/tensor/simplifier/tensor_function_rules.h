@@ -133,10 +133,11 @@ using bilinear_product =
 // make(A,B) with the signs, scalars and tensor-to-scalar factors of A and B
 // moved out, make(s*A,B*g) = s*(make(A,B)*g) and make(-A,B) = -make(A,B), so a
 // product has one coefficient whatever the bracketing; nullopt if A and B
-// have none, if the joined factor folds to zero or if make(A,B) is the zero.
+// have none, if the joined factor folds to zero, if it overflows from finite
+// factors (unless moves_overflow) or if make(A,B) is the zero.
 [[nodiscard]] std::optional<sum_holder>
 factor_out_scalars(sum_holder const &lhs, sum_holder const &rhs,
-                   bilinear_product const &make);
+                   bilinear_product const &make, bool moves_overflow = false);
 
 } // namespace numsim::cas::tensor_detail::simplifier
 

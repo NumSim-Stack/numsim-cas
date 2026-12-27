@@ -285,8 +285,9 @@ tag_invoke(mul_fn, L &&lhs, [[maybe_unused]] R &&rhs) {
     const auto rank{rhs.get().rank() + lhs.get().rank() - 2};
     return make_expression<tensor_zero>(lhs.get().dim(), rank);
   }
+  // A*B moves an overflowed coefficient out too, as pow(1e200*A,2) does
   if (auto product = tensor_detail::simplifier::factor_out_scalars(
-          lhs, rhs, [](auto const &l, auto const &r) { return l * r; }))
+          lhs, rhs, [](auto const &l, auto const &r) { return l * r; }, true))
     return std::move(*product);
   // A*(B*C) = (A*B)*C: the factors of a product after its nested leading
   // part join one at a time, where they re-associate.
