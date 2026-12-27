@@ -478,14 +478,6 @@ bool kept_zero(failure const &f) {
           std::regex_search(f.recipe.to_string(), leaf));
 }
 
-// A negative power of hypot1 prints as a quotient, which reads back as the
-// folded positive power.
-bool reciprocal_of_hypot1_power(failure const &f) {
-  auto const forms = two_forms::of(f);
-  return forms && has(forms->first, "pow(hypot1(") &&
-         !has(forms->second, "pow(hypot1(");
-}
-
 // Budgets of the bracketing classes. Absent: the class is not known in the
 // domain; 0: it shows on further seeds only.
 struct grouping_budgets {
@@ -497,8 +489,7 @@ struct grouping_budgets {
 // Budgets of the round trip, by print or by ==.
 struct round_trip_budgets {
   long no_tensor_parse = 0, zero = 0, nested_power = 0, zero_base = 0,
-       negated_sum = 0, kept_zero = 0, same_print = 0, hypot1_power = 0,
-       rest = 0;
+       negated_sum = 0, kept_zero = 0, same_print = 0, rest = 0;
 };
 
 struct form_budgets {
@@ -519,14 +510,12 @@ std::array<form_budgets, 3> form_table() {
                       .zero_base = 0,
                       .negated_sum = 0,
                       .kept_zero = 5,
-                      .hypot1_power = 5,
                       .rest = 1},
             .equal = {.nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
                       .kept_zero = 6,
                       .same_print = 0,
-                      .hypot1_power = 5,
                       .rest = 1}},
            {.domain = sorts::t2s,
             .grouping = {.rounding = 0,
@@ -600,7 +589,6 @@ void add_round_trip_gaps(budget_table &t, std::string const &domain,
   allow("#701", negated_sum, n.negated_sum);
   allow("#741", kept_zero, n.kept_zero);
   allow("#754", same_print_with_a_double, n.same_print);
-  allow("#849", reciprocal_of_hypot1_power, n.hypot1_power);
   allow("#554", any, n.rest);
 }
 

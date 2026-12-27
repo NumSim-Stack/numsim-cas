@@ -4,6 +4,7 @@
 #include <numsim_cas/scalar/scalar_mul.h>
 #include <numsim_cas/scalar/visitors/scalar_latex_printer.h>
 #include <numsim_cas/tensor/visitors/tensor_latex_printer.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_std.h>
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_latex_printer.h>
 #include <variant>
 #include <vector>

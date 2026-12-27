@@ -1,0 +1,187 @@
+name: Release
+
+# A version tag runs the checks, the matrix, the smoke test and a build from
+# the source archive, then leaves a draft release. It never publishes.
+# A manual run rehearses everything but the draft on any commit or branch.
+on:
+  push:
+    tags: [ 'v[0-9]+.[0-9]+.[0-9]+' ]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Commit or branch to rehearse on"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.ref || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.v.outputs.sha }}
+      tag_object: ${{ steps.v.outputs.tag_object }}
+      version: ${{ steps.v.outputs.version }}
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      with:
+        ref: ${{ inputs.ref || github.ref }}
+        fetch-depth: 0 # every branch, for the containment check
+    - name: Check the tag, version and changelog
+      id: v
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAGGER_EMAIL: 98174228+petlenz@users.noreply.github.com
+      run: |
+        # A failed check stops a tag run; a rehearsal only reports it.
+        check_failed() {
+          if [ "$GITHUB_EVENT_NAME" = push ]; then echo "::error::$1"; exit 1; fi
+          echo "::warning::a tag run would fail: $1"
+        }
+        sha=$(git rev-parse HEAD)
+        echo "sha=$sha" >> "$GITHUB_OUTPUT"
+        version=$(sed -n 's/^  VERSION \([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p' CMakeLists.txt)
+        [ -n "$version" ] || { echo "::error::no project VERSION in CMakeLists.txt"; exit 1; }
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+
+        if [ "$GITHUB_EVENT_NAME" = push ]; then
+          [ "v$version" = "$GITHUB_REF_NAME" ] || check_failed "tag $GITHUB_REF_NAME, CMake version $version"
+          # checkout turns an annotated tag into a plain ref: ask the API.
+          read -r type object <<< "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" \
+            --jq '"\(.object.type) \(.object.sha)"')"
+          [ "$type" = tag ] || check_failed "the tag is not annotated"
+          read -r verified reason target tagger <<< "$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$object" \
+            --jq '"\(.verification.verified) \(.verification.reason) \(.object.sha) \(.tagger.email)"')"
+          [ "$verified" = true ] || check_failed "the tag signature is not verified ($reason)"
+          [ "$target" = "$sha" ] || check_failed "the tag does not point at $sha"
+          # Any verified key passes the signature check; only the owner may release.
+          [ "$tagger" = "$TAGGER_EMAIL" ] || check_failed "the tagger is $tagger, not $TAGGER_EMAIL"
+          echo "tag_object=$object" >> "$GITHUB_OUTPUT"
+        fi
+
+        git branch -r --contains HEAD | grep -E '^ *origin/(main$|release/)' > /dev/null \
+          || check_failed "the commit is not on main or a release branch"
+        grep -qE "^## \[${version//./\\.}\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md \
+          || check_failed "CHANGELOG.md has no dated [$version] section"
+        [ -z "$(find changelog.d -type f ! -name README.md ! -name '.*')" ] \
+          || check_failed "changelog.d holds unassembled fragments"
+        grep -qx '## \[Unreleased\]' CHANGELOG.md \
+          || check_failed "CHANGELOG.md has no [Unreleased] heading"
+        unreleased=$(awk '$0 == "## [Unreleased]" {f=1; next} /^## \[/ || /^\[[^]]+\]: / {f=0} f' CHANGELOG.md)
+        [ -z "${unreleased//[[:space:]]/}" ] || check_failed "the [Unreleased] section is not empty"
+        if [ -f CITATION.cff ]; then
+          cited=$(sed -n 's/^version:[[:space:]]*//p' CITATION.cff | tr -d "\"' \r")
+          [ "$cited" = "$version" ] || check_failed "CITATION.cff states version '$cited', not $version"
+        fi
+        grep -qxF "> **Version**: $version" DOCUMENTATION.md \
+          || check_failed "DOCUMENTATION.md does not state version $version"
+        python3 tools/assemble_changelog.py --check
+
+        awk -v v="$version" '$0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ || /^\[[^]]+\]: / {f=0} f' \
+          CHANGELOG.md > notes.md
+        grep -q '[^[:space:]]' notes.md || check_failed "the release notes are empty"
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: release-notes
+        path: notes.md
+
+  matrix:
+    needs: verify
+    uses: ./.github/workflows/cmake-multi-platform.yml
+    with:
+      ref: ${{ needs.verify.outputs.sha }}
+
+  smoke:
+    needs: verify
+    uses: ./.github/workflows/package-smoke-test.yml
+    with:
+      ref: ${{ needs.verify.outputs.sha }}
+
+  archive:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CC: gcc-14
+      CXX: g++-14
+      V: ${{ needs.verify.outputs.version }}
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      with:
+        ref: ${{ needs.verify.outputs.sha }}
+    - name: Source archive
+      run: |
+        git archive --format=tar.gz --prefix="numsim-cas-$V/" -o "numsim-cas-$V.tar.gz" HEAD
+        sha256sum "numsim-cas-$V.tar.gz" > SHA256SUMS
+        mkdir "$RUNNER_TEMP/a"
+        tar -xzf "numsim-cas-$V.tar.gz" -C "$RUNNER_TEMP/a"
+    - name: Install and consume from the archive (no .git)
+      run: |
+        "$RUNNER_TEMP/a/numsim-cas-$V/cmake/package_smoke_test.sh" ON
+    - name: Configure from the archive
+      shell: bash
+      run: |
+        for attempt in 1 2 3; do
+          cmake -S "$RUNNER_TEMP/a/numsim-cas-$V" -B "$RUNNER_TEMP/b" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DNUMSIM_CAS_BUILD_PARSER=ON \
+            -DNUMSIM_CAS_BUILD_EXAMPLES=ON && exit 0
+          echo "::warning::configure failed (attempt $attempt)"
+          if [ "$attempt" -lt 3 ]; then sleep $(( attempt * 30 )); fi
+        done
+        exit 1
+    - name: Build and test from the archive
+      run: |
+        cmake --build "$RUNNER_TEMP/b" --parallel 4
+        ctest --test-dir "$RUNNER_TEMP/b" --parallel 4 --output-on-failure --timeout 600 --no-tests=error
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: release-archive
+        path: |
+          numsim-cas-*.tar.gz
+          SHA256SUMS
+
+  draft:
+    if: github.event_name == 'push'
+    needs: [ verify, matrix, smoke, archive ]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: release-*
+        merge-multiple: true
+    - name: Create the draft release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        V: ${{ needs.verify.outputs.version }}
+        TAG_OBJECT: ${{ needs.verify.outputs.tag_object }}
+        SHA: ${{ needs.verify.outputs.sha }}
+      run: |
+        now=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq .object.sha)
+        [ "$now" = "$TAG_OBJECT" ] || { echo "::error::the tag changed since it was checked"; exit 1; }
+        # Drafts are listed only to a token that may write, so this is checked here.
+        existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+          --jq '.[] | select(.tag_name == env.GITHUB_REF_NAME) | .html_url')
+        [ -z "$existing" ] || { echo "::error::$GITHUB_REF_NAME already has a release: $existing"; exit 1; }
+        printf '\nBuilt from commit %s.\n' "$SHA" >> notes.md
+        assets=("numsim-cas-$V.tar.gz" SHA256SUMS)
+        # GitHub rejects a release description over 125000 characters.
+        if [ "$(wc -c < notes.md)" -gt 125000 ]; then
+          mv notes.md release-notes.md
+          assets+=(release-notes.md)
+          printf '%s\n' "The release notes are attached as release-notes.md." "" \
+            "Built from commit $SHA." > notes.md
+        fi
+        gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+          --title "NumSim-CAS $V" --notes-file notes.md "${assets[@]}"
