@@ -367,9 +367,14 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
   }
   // (-c)*T -> -(c*T): a negative coefficient moves out as in scalar products,
   // so c(-1)*A is -A and c(-3)*A is -(3*A); a sum on either side gives its
-  // sign as a product's factor does.
-  if (auto const c = unsigned_operand<domain_traits<scalar_expression>>(lhs))
-    return -(*c * std::forward<R>(rhs));
+  // sign as a product's factor does, and a scalar sum its numeric content.
+  if (auto const c = numeric_operand<domain_traits<scalar_expression>>(lhs)) {
+    auto rest = c->second * std::forward<R>(rhs);
+    if (c->first == scalar_number{-1})
+      return -std::move(rest);
+    return domain_traits<scalar_expression>::make_constant(c->first) *
+           std::move(rest);
+  }
   if (auto const t = flipped_sum<domain_traits<tensor_expression>>(rhs))
     return -(std::forward<L>(lhs) * *t);
 

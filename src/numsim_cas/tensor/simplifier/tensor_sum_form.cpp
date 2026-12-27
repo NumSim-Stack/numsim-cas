@@ -51,6 +51,21 @@ tensor_holder_t as_built(tensor_holder_t e) {
 
 } // namespace
 
+namespace {
+// A coefficient c*S of a number and one sum, as the product stores a sum
+// with numeric content, read as the flat sum of c*t: like terms join their
+// coefficients term by term, and scale takes the content out again.
+expression_holder<scalar_expression>
+flat_coefficient(expression_holder<scalar_expression> c) {
+  using form = normal_form_traits<scalar_traits>;
+  auto const s = form::split(c);
+  if (s.kept.is_valid() || !is_exact(s.coeff) || !is_same<scalar_add>(s.core) ||
+      !form::plain(s.core.get<scalar_add>()))
+    return c;
+  return form::with_content(s.coeff, s.core.get<scalar_add>());
+}
+} // namespace
+
 tensor_form::split_term tensor_form::split(holder_t const &term) {
   if (auto const *negative = detail::as<tensor_negative>(term)) {
     auto s = split(negative->expr());
@@ -59,7 +74,7 @@ tensor_form::split_term tensor_form::split(holder_t const &term) {
   }
   if (auto const *mul = detail::as<tensor_scalar_mul>(term)) {
     auto s = split(mul->expr_rhs());
-    s.coeff = mul->expr_lhs() * s.coeff;
+    s.coeff = flat_coefficient(mul->expr_lhs() * s.coeff);
     return s;
   }
   return {get_scalar_one(), term};

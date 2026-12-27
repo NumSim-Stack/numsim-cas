@@ -201,25 +201,36 @@ template <typename Traits> struct normal_form_traits {
   }
 
   // Whether every coefficient of the sum is an exact number other than 0 on
-  // a core that is no scaled sum, no number and no product that keeps a
-  // coefficient or a number that is not finite.
+  // a core that takes one: no scaled sum, no number or wrapped scalar, and no
+  // product that keeps a coefficient or a number as a factor.
   static bool plain(typename Traits::add_type const &sum) {
+    using mul_type = typename Traits::mul_type;
     auto const exact = [](coeff_t const &c) {
       return is_exact(c) && !is_zero(c);
+    };
+    auto const takes_coefficient = [](holder_t const &core) {
+      if (is_same<typename Traits::add_type>(core) ||
+          is_same<typename Traits::constant_type>(core) ||
+          Traits::try_numeric(core) || has_coefficient(core))
+        return false;
+      return !is_same<mul_type>(core) ||
+             std::ranges::none_of(core.template get<mul_type>().symbol_map() |
+                                      std::views::values,
+                                  [](holder_t const &f) {
+                                    return Traits::try_numeric(f).has_value();
+                                  });
     };
     if (sum.coeff().is_valid()) {
       auto const c = Traits::try_numeric(sum.coeff());
       if (!c || !exact(*c))
         return false;
     }
-    return std::ranges::all_of(
-        sum.symbol_map() | std::views::values, [&](holder_t const &term) {
-          auto const s = split(term);
-          return !s.kept.is_valid() && exact(s.coeff) &&
-                 !is_same<typename Traits::add_type>(s.core) &&
-                 !has_coefficient(s.core) && !Traits::try_numeric(s.core) &&
-                 !detail::holds_nonfinite(s.core);
-        });
+    return std::ranges::all_of(sum.symbol_map() | std::views::values,
+                               [&](holder_t const &term) {
+                                 auto const s = split(term);
+                                 return !s.kept.is_valid() && exact(s.coeff) &&
+                                        takes_coefficient(s.core);
+                               });
   }
 
   // A sum as g*S for its content g: S holds each term with its coefficient
@@ -232,15 +243,15 @@ template <typename Traits> struct normal_form_traits {
     return std::pair{*g, rescaled(sum, scalar_number{1} / *g)};
   }
 
-  // g*S term by term for a sum S that content left and its content g.
+  // g*S term by term for a plain sum S and an exact number g other than 0.
   static holder_t with_content(coeff_t const &g,
                                typename Traits::add_type const &sum) {
     return rescaled(sum, g);
   }
 
-  // The sum with each coefficient times the exact number k > 0, for a sum
-  // content_number reads. The cores stay distinct, so it is filled without a
-  // search, and without an operator of the domain.
+  // The plain sum with each coefficient times the exact number k other than
+  // 0. The cores stay distinct, so it is filled without a search, and
+  // without an operator of the domain.
   static holder_t rescaled(typename Traits::add_type const &sum,
                            coeff_t const &k) {
     auto scaled{detail::make_empty_like(sum)};

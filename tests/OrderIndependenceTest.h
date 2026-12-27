@@ -682,6 +682,23 @@ TEST(SumContent, SumsWithoutContentStayWhole) {
       std::get<S>(content_build("2 x y log + * 2 y log * - x sin *")))));
 }
 
+// The scalar and the tensor-to-scalar coefficient of a tensor are factors
+// too; the coefficient of joined like terms comes out as the product has it.
+TEST(SumContent, TensorCoefficientTakesTheContentOfASum) {
+  auto &smp = the_sample();
+  auto const &x = smp.x, &y = smp.y;
+  auto const &A = smp.A;
+  auto const two = num(scalar_number{2});
+  EXPECT_EQ((two * x + two * y) * A, two * ((x + y) * A));
+  EXPECT_EQ((two * x + two * y) * A, (two * (x + y)) * A);
+  EXPECT_EQ((two * trace(A) + two * det(A)) * A,
+            two * ((trace(A) + det(A)) * A));
+  EXPECT_EQ(A * (two * trace(A) + two * det(A)),
+            (two * (trace(A) + det(A))) * A);
+  EXPECT_EQ(two * x * A + two * y * A, (two * x + two * y) * A);
+  EXPECT_EQ(A - x / two * A, (num(scalar_number{1}) - x / two) * A);
+}
+
 } // namespace order_independence
 
 using namespace order_independence;
