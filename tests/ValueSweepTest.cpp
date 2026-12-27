@@ -143,6 +143,11 @@ std::vector<std::string> odd_functions() {
   return out;
 }
 
+struct widening_counts {
+  long zero_to_a_symbolic_power, infinite_intermediate, dropped_operand,
+      inverse_pair_or_sign, inverse_of_an_infinite_multiple = 0;
+};
+
 // The classes of widening, read off the shadow that every domain shares.
 widening_classes const &widening() {
   static const recipe_facts facts{
@@ -154,10 +159,104 @@ widening_classes const &widening() {
   return classes;
 }
 
-struct widening_counts {
-  long zero_to_a_symbolic_power, infinite_intermediate, dropped_operand,
-      inverse_pair_or_sign, inverse_of_an_infinite_multiple = 0;
+// A product, quotient or numeric power as its number, in C arithmetic, times
+// the rest; without a rest it is a number.
+struct numeric_factor {
+  double number = 1;
+  std::optional<expression_recipe> rest;
 };
+
+// The recipe with every product whose out-of-range number folds to zero
+// written as 0.0 times the rest, as pow(1e-200*e, 3) is 0.0*pow(e, 3).
+class explicit_zeros {
+public:
+  explicit explicit_zeros(shadow_operations const &numbers)
+      : m_numbers(numbers) {}
+
+  [[nodiscard]] expression_recipe operator()(expression_recipe r) const {
+    auto const f = factor(r);
+    if (f.number == 0 && holds_range_leaf(r)) {
+      expression_recipe const zero{"0.0", {}};
+      return f.rest ? expression_recipe{"mul", {zero, (*this)(*f.rest)}} : zero;
+    }
+    for (auto &a : r.args)
+      a = (*this)(std::move(a));
+    return r;
+  }
+
+  [[nodiscard]] static bool holds_range_leaf(expression_recipe const &r) {
+    return (r.is_leaf() && r.op.starts_with("1e")) ||
+           std::ranges::any_of(r.args, holds_range_leaf);
+  }
+
+private:
+  [[nodiscard]] numeric_factor factor(expression_recipe const &r) const {
+    if (r.is_leaf()) {
+      if (auto const *c = m_numbers.find_constant(r.op))
+        return {c->front(), std::nullopt};
+      return {1, r};
+    }
+    if (r.op == "neg") {
+      auto f = factor(r.args[0]);
+      f.number = -f.number;
+      return f;
+    }
+    if (r.op == "mul" || r.op == "div") {
+      auto const a = factor(r.args[0]), b = factor(r.args[1]);
+      bool const quotient = r.op == "div";
+      numeric_factor out{quotient ? a.number / b.number : a.number * b.number,
+                         a.rest};
+      if (b.rest)
+        out.rest = a.rest     ? expression_recipe{r.op, {*a.rest, *b.rest}}
+                   : quotient ? expression_recipe{"pow", {*b.rest, {"k-1", {}}}}
+                              : *b.rest;
+      return out;
+    }
+    if (r.op == "pow") {
+      auto const base = factor(r.args[0]), exponent = factor(r.args[1]);
+      if (!exponent.rest)
+        return {std::pow(base.number, exponent.number),
+                base.rest ? std::optional{expression_recipe{
+                                "pow", {*base.rest, r.args[1]}}}
+                          : std::nullopt};
+    }
+    return {1, r};
+  }
+
+  shadow_operations const &m_numbers;
+};
+
+// Each double out of the double range replaced by one of its side of 1.
+expression_recipe with_moderate_leaves(expression_recipe r) {
+  if (r.is_leaf() && r.op.starts_with("1e"))
+    return {r.op.starts_with("1e-") ? "1/2" : "2.0", {}};
+  for (auto &a : r.args)
+    a = with_moderate_leaves(std::move(a));
+  return r;
+}
+
+// A zero drops an operand that has no value (#629), where out-of-range
+// numbers hide it from the shadow: with the zero a fold underflowed to
+// written out and the remaining such numbers moderate, the recipe still
+// widens at the same point, and dropped_operand() takes that.
+bool dropped_behind_range(failure const &f) {
+  if (!f.point || f.detail.starts_with("throws") ||
+      !explicit_zeros::holds_range_leaf(f.recipe))
+    return false;
+  static const domain_setup<tensor_expression> d;
+  auto const recipe = with_moderate_leaves(explicit_zeros{d.shadow}(f.recipe));
+  try {
+    auto const &point = d.points.at(*f.point);
+    auto const expected = d.env.shadow_at(recipe, point);
+    if (expected.defined || !expected.reliable)
+      return false;
+    auto const got = d.evaluator.evaluate(d.builder.interpret(recipe), point);
+    return property_detail::all_finite(got) &&
+           widening().dropped_operand()({recipe, "", f.point, got});
+  } catch (std::exception const &) {
+    return false;
+  }
+}
 
 // One known gap per class of widening, in a ranked list: the first that
 // matches takes the failure. The #684 classes refine one another, so the
@@ -177,7 +276,12 @@ void allow_widening(budget_table &t, std::string const &domain,
   allow("#684", w.infinite_intermediate(), n.infinite_intermediate);
   allow("#684, inv(inf * A)", w.inverse_of_an_infinite_multiple(),
         n.inverse_of_an_infinite_multiple);
-  allow("#629", w.dropped_operand(), n.dropped_operand);
+  allow(
+      "#629",
+      [dropped = w.dropped_operand()](failure const &f) {
+        return dropped(f) || dropped_behind_range(f);
+      },
+      n.dropped_operand);
   allow("#607", w.inverse_pair_or_sign(), n.inverse_pair_or_sign);
   // Seen on further seeds only.
   allow("#563", w.overflowing_power(), 0);
@@ -1181,6 +1285,23 @@ std::string class_of(std::string const &domain, std::string const &property,
 expression_recipe recipe_of(std::string const &text) {
   std::size_t at = 0;
   return parse_recipe(text, at);
+}
+
+// An operand without a value is dropped by a zero also where out-of-range
+// numbers hide it: a coefficient underflows to the zero, or the numbers are
+// too large to compare.
+TEST(ValueSweep, AZeroDropsAnOperandBehindOutOfRangeNumbers) {
+  for (auto const *text :
+       {"pow(mul(1e-200, asin(x)), k3)", "pow(1e-300, mul(0.0, log(x)))",
+        "sub(1e200, mul(acosh(x), 0.0))", "pow(mul(1e200, acosh(y)), k-2)"})
+    EXPECT_EQ(widening_gap_of(recipe_of(text)), "#629") << text;
+  // Not where the operand has a value: there is nothing to drop.
+  auto const kept = recipe_of("pow(mul(1e-200, asin(x)), k3)");
+  EXPECT_FALSE(dropped_behind_range(failure{kept, "", 0, {0}}));
+  EXPECT_FALSE(dropped_behind_range(
+      failure{recipe_of("pow(mul(1e-200, x), k3)"), "", 0, {0}}));
+  EXPECT_FALSE(dropped_behind_range(
+      failure{kept, "throws: parse error", std::nullopt, {}}));
 }
 
 // Each bracketing class takes its known example and no other class does.
