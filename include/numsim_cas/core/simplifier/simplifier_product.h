@@ -6,6 +6,7 @@
 #include <numsim_cas/core/scalar_number.h>
 #include <numsim_cas/core/simplifier/function_rules.h>
 #include <numsim_cas/core/simplifier/simplifier_pow.h>
+#include <numsim_cas/core/simplifier/sum_form.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -406,9 +407,16 @@ public:
     } else if (is_same<negative_type>(e)) {
       absorb_number(scalar_number{-1});
       absorb(e.template get<negative_type>().expr());
-    } else if (auto const flipped = flipped_sum<Traits>(e)) {
-      absorb_number(scalar_number{-1});
-      absorb_factor(*flipped);
+    } else if (auto const sum = sum_operand<Traits>(e)) {
+      bool const negative = numeric_less(sum->first, scalar_number{0});
+      if (negative)
+        absorb_number(scalar_number{-1});
+      auto const g = negative ? -sum->first : sum->first;
+      if (m_content_settled)
+        absorb_number(g);
+      else
+        m_content = m_content * g;
+      absorb_factor(sum->second);
     } else if (is_same<mul_type>(e)) {
       absorb_product(e.template get<mul_type>());
     } else if (!set_aside(e)) {
@@ -416,11 +424,15 @@ public:
     }
   }
 
-  // A sum factor gives its sign to the product as the argument of an odd
-  // function does, so S*f and (-S)*f are opposites.
+  // A sum factor gives its sign and its numeric content to the product, so
+  // S*f and (-S)*f are opposites and (c*S)*f is c*(S*f).
   static bool gives_sign(expr_holder_t const &e) {
     using add_type = typename Traits::add_type;
-    return is_same<add_type>(e) && pulls_sign_out(e.template get<add_type>());
+    if (!is_same<add_type>(e))
+      return false;
+    auto const &sum = e.template get<add_type>();
+    return pulls_sign_out(sum) ||
+           normal_form_traits<Traits>::content_number(sum).has_value();
   }
 
   // Stores r, a power of f, if r keeps the base of f: in one normal form only
@@ -475,6 +487,7 @@ public:
 
   // Zero, a number, a single factor or a product; the sign stays outside.
   [[nodiscard]] expr_holder_t rebuild() {
+    settle_content();
     if (auto whole = join_set_aside())
       return std::move(*whole);
     settle_numbers();
@@ -656,6 +669,31 @@ private:
       m_number = *n;
     else
       m_refused = true;
+  }
+
+  // The content the sum factors gave is a number of the product. Where the
+  // product is one such sum and no other number, it goes back into the sum:
+  // the sum stands alone, and a sum that stands alone is stored flat.
+  void settle_content() {
+    using add_type = typename Traits::add_type;
+    using form = normal_form_traits<Traits>;
+    m_content_settled = true;
+    auto const content = std::exchange(m_content, scalar_number{1});
+    if (content == scalar_number{1})
+      return;
+    bool const alone =
+        m_factors.size() == 1 && m_set_aside.empty() && !m_refused &&
+        (m_number == scalar_number{1} || m_number == scalar_number{-1}) &&
+        is_same<add_type>(m_factors.begin()->second) &&
+        form::plain(m_factors.begin()->second.template get<add_type>());
+    if (!alone) {
+      absorb_number(content);
+      return;
+    }
+    auto sum = form::with_content(
+        content, m_factors.begin()->second.template get<add_type>());
+    m_factors.clear();
+    m_factors.emplace(sum, sum);
   }
 
   void settle_numbers() {
@@ -898,6 +936,9 @@ private:
   }
 
   scalar_number m_number{1};
+  // The content of the sum factors, a number of the product from rebuild on.
+  scalar_number m_content{1};
+  bool m_content_settled = false;
   std::vector<scalar_number> m_numbers;
   bool m_refused = false;
   bool m_settling = false;
@@ -961,6 +1002,34 @@ inline bool power_in_range(scalar_number const &c, scalar_number const &n,
                          ? std::optional{std::pow(*base, *exponent)}
                          : std::nullopt;
   return value ? std::isnormal(*value) : p.has_value();
+}
+
+// pow(S, n) for an integer n and a sum S that gives a number c (sum_operand):
+// pow(c, n)*pow(S', n). Where the power of the content is no number in range
+// only the sign goes out, an integer power being even or odd in it.
+template <typename Traits>
+std::optional<typename Traits::expr_holder_t>
+sum_power(typename Traits::expr_holder_t const &base,
+          typename Traits::expr_holder_t const &n) {
+  auto const k = integer_exponent<Traits>(n);
+  if (!k)
+    return std::nullopt;
+  auto const signed_power = [&](auto p, bool negative) {
+    return negative && *k % 2 != 0 ? -p : p;
+  };
+  if (auto const sum = sum_operand<Traits>(base)) {
+    bool const negative = numeric_less(sum->first, scalar_number{0});
+    auto const g = negative ? -sum->first : sum->first;
+    if (g == scalar_number{1})
+      return signed_power(pow(sum->second, n), negative);
+    auto const c = pow(Traits::make_constant(g), n);
+    if (auto const p = Traits::try_numeric(c);
+        p && power_in_range(g, *Traits::try_numeric(n), p))
+      return signed_power(c * pow(sum->second, n), negative);
+  }
+  if (auto const flipped = flipped_sum<Traits>(base))
+    return signed_power(pow(*flipped, n), true);
+  return std::nullopt;
 }
 
 // pow(product, n) as the product of the factor powers, for an integer n, or

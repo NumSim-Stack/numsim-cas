@@ -527,6 +527,161 @@ struct tensor_checker {
   }
 };
 
+// A sum in factor position gives its numeric content to the product, as it
+// gives its sign: (2*x+2*y)*z, (2*(x+y))*z and 2*((x+y)*z) are one product.
+inline V content_build(std::string const &src) {
+  return postfix(src, the_sample().leaves);
+}
+
+inline std::string content_text(V const &v) {
+  std::ostringstream out;
+  std::visit([&](auto const &e) { out << e; }, v);
+  return out.str();
+}
+
+// Every spelling gives the structure and the value of the first.
+inline void expect_one_form(std::initializer_list<std::string> spellings) {
+  auto &smp = the_sample();
+  auto const first = content_build(*spellings.begin());
+  double const ref = smp.eval(first);
+  for (auto const &spelling : spellings) {
+    auto const e = content_build(spelling);
+    EXPECT_TRUE(e == first) << spelling << " is " << content_text(e) << ", not "
+                            << content_text(first);
+    double const v = smp.eval(e);
+    EXPECT_NEAR(v, ref, 1e-12 * std::max(1.0, std::abs(ref))) << spelling;
+  }
+}
+
+// c*S as a product, and as the sum of c*t over the terms t of S.
+struct scaled_sum {
+  std::string whole, by_term;
+};
+
+inline scaled_sum scaled(std::string const &c,
+                         std::vector<std::string> const &terms) {
+  std::string sum, by_term;
+  for (std::size_t i = 0; i < terms.size(); ++i) {
+    sum += terms[i] + (i == 0 ? " " : " + ");
+    by_term += c + " " + terms[i] + " * " + (i == 0 ? "" : "+ ");
+  }
+  return {c + " " + sum + "*", by_term};
+}
+
+inline std::vector<std::vector<std::string>> const &content_sums() {
+  static std::vector<std::vector<std::string>> const pool{
+      {"x", "y"},
+      {"x", "y neg"},
+      {"x", "2 y *"},
+      {"1", "x"},
+      {"x", "x sin", "x y * neg"},
+      {"2 x *", "3 y *", "5"},
+      {"tr", "det"},
+      {"tr", "2 det * neg"},
+      {"tr", "norm", "tr det *"}};
+  return pool;
+}
+
+inline std::vector<std::string> const &content_numbers() {
+  static std::vector<std::string> const pool{"2",   "-2",   "3",
+                                             "1/2", "-3/4", "12"};
+  return pool;
+}
+
+TEST(SumContent, ExactGcd) {
+  using n = scalar_number;
+  EXPECT_EQ(*exact_gcd(n{4}, n{6}), n{2});
+  EXPECT_EQ(*exact_gcd(n{-4}, n{6}), n{2});
+  EXPECT_EQ(*exact_gcd(n{0}, n{-5}), n{5});
+  EXPECT_EQ(*exact_gcd(n(1, 2), n(1, 2)), n(1, 2));
+  EXPECT_EQ(*exact_gcd(n(2, 3), n(4, 9)), n(2, 9));
+  EXPECT_EQ(*exact_gcd(n(1, 2), n{3}), n(1, 2));
+  auto const big = *n::from_decimal_integer("36000000000000000000");
+  EXPECT_EQ(*exact_gcd(big, big / n{2}), big / n{2});
+  EXPECT_FALSE(exact_gcd(n{2.0}, n{4}));
+  EXPECT_FALSE(exact_gcd(n{4}, n{0.5}));
+}
+
+TEST(SumContent, ProductTakesTheContentOfASumFactor) {
+  expect_one_form({"2 x y + * x sin *", "2 x * 2 y * + x sin *",
+                   "x sin 2 x * 2 y * + *", "2 x y + x sin * *"});
+  expect_one_form({"2 x 2 y * + * x sin *", "2 x * 4 y * + x sin *"});
+  expect_one_form({"1/2 x y + * x sin *", "x 2 / y 2 / + x sin *"});
+  expect_one_form({"2/9 3 x * 2 y * - * x sin *", "2/3 x * 4/9 y * - x sin *"});
+  expect_one_form({"-2 x y - * x sin *", "2 y * 2 x * - x sin *"});
+  expect_one_form({"2 1 x + * y *", "2 2 x * + y *"});
+  expect_one_form({"2 tr det + * norm *", "2 tr * 2 det * + norm *"});
+  // a scalar sum wrapped into a tensor-to-scalar product
+  expect_one_form({"2 x y + * tr *", "2 x * 2 y * + tr *", "2 x y + tr * *"});
+}
+
+TEST(SumContent, ScaledSumTimesFactorIsOneProduct) {
+  for (auto const &terms : content_sums())
+    for (auto const &c : content_numbers())
+      for (std::string z : {"x sin", "x", "x y *", "tr", "norm", "x tr *"}) {
+        auto const s = scaled(c, terms);
+        std::string sum = terms[0];
+        for (std::size_t i = 1; i < terms.size(); ++i)
+          sum += " " + terms[i] + " +";
+        expect_one_form({s.whole + " " + z + " *", s.by_term + " " + z + " *",
+                         z + " " + s.by_term + " *",
+                         c + " " + sum + " " + z + " * *",
+                         z + " " + sum + " * " + c + " *"});
+      }
+}
+
+TEST(SumContent, IntegerPowerTakesTheContentOfItsBase) {
+  expect_one_form({"4 x y - pow:2 *", "2 x * 2 y * - pow:2"});
+  expect_one_form({"1/2 x sin * x y + /", "x sin 2 x * 2 y * + /"});
+  for (auto const &terms : content_sums())
+    for (auto const &c : content_numbers())
+      for (std::string n : {"2", "-1", "3"}) {
+        auto const s = scaled(c, terms);
+        expect_one_form({s.whole + " pow:" + n, s.by_term + " pow:" + n});
+      }
+}
+
+TEST(SumContent, AbsAndSignTakeTheContentOfTheirArgument) {
+  expect_one_form({"2 x y - abs *", "2 x * 2 y * - abs", "2 y * 2 x * - abs"});
+  expect_one_form({"x y - sign", "2 x * 2 y * - sign", "x 2 / y 2 / - sign"});
+  expect_one_form({"x y - sign neg", "2 y * 2 x * - sign"});
+}
+
+// Where the sum left is 0 the product is 0 and the reciprocal has a pole, in
+// each spelling.
+TEST(SumContent, ValuesAtAZeroOfTheSum) {
+  auto &smp = the_sample();
+  scalar_evaluator<double> ev;
+  ev.set(smp.x, 0.75);
+  ev.set(smp.y, 0.75);
+  for (std::string e : {"2 x * 2 y * - x sin *", "2 x y - * x sin *"})
+    EXPECT_EQ(ev.apply(std::get<S>(content_build(e))), 0.0) << e;
+  for (std::string e : {"x sin 2 x * 2 y * - /", "x sin 2 x y - * /"})
+    EXPECT_FALSE(std::isfinite(ev.apply(std::get<S>(content_build(e))))) << e;
+}
+
+// Content is that of exact numbers: a double coefficient, a number that is
+// not finite and a term that is a scaled sum leave the sum as it is.
+TEST(SumContent, SumsWithoutContentStayWhole) {
+  for (std::string sum : {"2 x * 3 y * +", "0.5 x * 0.5 y * +",
+                          "2.0 x * 4 y * +", "2 x y log + * 2 y log * -"}) {
+    auto const s = content_build(sum);
+    auto const product =
+        postfix("a x sin *", {{"a", s}, {"x", the_sample().x}});
+    auto const &mul = std::get<S>(product).template get<scalar_mul>();
+    EXPECT_FALSE(mul.coeff().is_valid()) << content_text(product);
+    EXPECT_TRUE(mul.symbol_map().contains(std::get<S>(s)))
+        << content_text(product);
+  }
+  // no term is cancelled on the way: log(y) keeps the domain
+  auto &smp = the_sample();
+  scalar_evaluator<double> ev;
+  ev.set(smp.x, 0.75);
+  ev.set(smp.y, -1.0);
+  EXPECT_TRUE(std::isnan(ev.apply(
+      std::get<S>(content_build("2 x y log + * 2 y log * - x sin *")))));
+}
+
 } // namespace order_independence
 
 using namespace order_independence;

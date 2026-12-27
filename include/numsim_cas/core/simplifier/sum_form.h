@@ -183,14 +183,105 @@ template <typename Traits> struct normal_form_traits {
     return is_negative(s.coeff) ? -body : body;
   }
 
+  // The numeric content of a sum: the largest number of which every
+  // coefficient, the number of the sum included, is an integer multiple.
+  // Nothing if it is 1 or the sum is not plain.
+  static std::optional<coeff_t>
+  content_number(typename Traits::add_type const &sum) {
+    if (!plain(sum))
+      return std::nullopt;
+    coeff_t g{0};
+    if (sum.coeff().is_valid())
+      g = *exact_gcd(g, *Traits::try_numeric(sum.coeff()));
+    for (auto const &term : sum.symbol_map() | std::views::values)
+      g = *exact_gcd(g, split(term).coeff);
+    if (g == scalar_number{1})
+      return std::nullopt;
+    return g;
+  }
+
+  // Whether every coefficient of the sum is an exact number other than 0 on
+  // a core that is no scaled sum, no number and no product that keeps a
+  // coefficient or a number that is not finite.
+  static bool plain(typename Traits::add_type const &sum) {
+    auto const exact = [](coeff_t const &c) {
+      return is_exact(c) && !is_zero(c);
+    };
+    if (sum.coeff().is_valid()) {
+      auto const c = Traits::try_numeric(sum.coeff());
+      if (!c || !exact(*c))
+        return false;
+    }
+    return std::ranges::all_of(
+        sum.symbol_map() | std::views::values, [&](holder_t const &term) {
+          auto const s = split(term);
+          return !s.kept.is_valid() && exact(s.coeff) &&
+                 !is_same<typename Traits::add_type>(s.core) &&
+                 !has_coefficient(s.core) && !Traits::try_numeric(s.core) &&
+                 !detail::holds_nonfinite(s.core);
+        });
+  }
+
+  // A sum as g*S for its content g: S holds each term with its coefficient
+  // divided by g.
+  static std::optional<std::pair<coeff_t, holder_t>>
+  content(typename Traits::add_type const &sum) {
+    auto const g = content_number(sum);
+    if (!g)
+      return std::nullopt;
+    return std::pair{*g, rescaled(sum, scalar_number{1} / *g)};
+  }
+
+  // g*S term by term for a sum S that content left and its content g.
+  static holder_t with_content(coeff_t const &g,
+                               typename Traits::add_type const &sum) {
+    return rescaled(sum, g);
+  }
+
+  // The sum with each coefficient times the exact number k > 0, for a sum
+  // content_number reads. The cores stay distinct, so it is filled without a
+  // search, and without an operator of the domain.
+  static holder_t rescaled(typename Traits::add_type const &sum,
+                           coeff_t const &k) {
+    auto scaled{detail::make_empty_like(sum)};
+    auto &tree{scaled.template get<typename Traits::add_type>()};
+    if (sum.coeff().is_valid())
+      tree.set_coeff(
+          Traits::make_constant(*Traits::try_numeric(sum.coeff()) * k));
+    for (auto const &term : sum.symbol_map() | std::views::values) {
+      auto const s = split(term);
+      auto const q = s.coeff * k;
+      auto const magnitude = is_negative(q) ? -q : q;
+      auto body =
+          magnitude == scalar_number{1}
+              ? s.core
+              : bare_with_coefficient(Traits::make_constant(magnitude), s.core);
+      tree.push_back(is_negative(q) ? -body : body);
+    }
+    tree.invalidate_hash();
+    return scaled;
+  }
+
   // The product core with coeff as its coefficient. A core that has a
   // coefficient of its own keeps it: coeff is then one more factor.
   static holder_t with_coefficient(holder_t coeff, holder_t const &core) {
+    if (has_coefficient(core))
+      return coeff * core;
+    return bare_with_coefficient(std::move(coeff), core);
+  }
+
+  static bool has_coefficient(holder_t const &core) {
+    using mul_type = typename Traits::mul_type;
+    return is_same<mul_type>(core) &&
+           core.template get<mul_type>().coeff().is_valid();
+  }
+
+  // with_coefficient for a core without a coefficient, built without an
+  // operator of the domain.
+  static holder_t bare_with_coefficient(holder_t coeff, holder_t const &core) {
     using mul_type = typename Traits::mul_type;
     holder_t body;
     if (is_same<mul_type>(core)) {
-      if (core.template get<mul_type>().coeff().is_valid())
-        return coeff * core;
       body = make_expression<mul_type>(core.template get<mul_type>());
     } else {
       body = make_expression<mul_type>();

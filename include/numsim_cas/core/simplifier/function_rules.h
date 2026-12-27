@@ -253,7 +253,8 @@ template <typename Fact, int Sign> struct sign_of_signed {
   };
 };
 
-// |c·x| = |c|·|x| and sign(c·x) = sign(c)·sign(x) for a number c.
+// |c·x| = |c|·|x| and sign(c·x) = sign(c)·sign(x) for a number c, also the
+// one a sum gives (sum_operand).
 template <typename Fn> struct scaled_argument {
   static constexpr std::string_view name = "f(c*x) = f(c)*f(x)";
   template <typename Traits> struct rule {
@@ -261,6 +262,8 @@ template <typename Fn> struct scaled_argument {
     using holder = typename Traits::expr_holder_t;
     static std::optional<rule_match<holder>> match(holder const &e) {
       auto split = split_coefficient<Traits>(e);
+      if (!split)
+        split = sum_operand<Traits>(e);
       if (!split)
         return std::nullopt;
       auto const &[c, x] = *split;
@@ -776,9 +779,9 @@ struct wrapped_scalar_product {
     // as a factor: inf*(x*f) and (inf*x)*f are one product.
     static std::vector<holder> parts(holder t) {
       auto [c, s] = product_number<inner>::split(*classify(t));
-      if (auto flipped = flipped_sum<inner>(s)) {
-        c = -c;
-        s = std::move(*flipped);
+      if (auto sum = sum_operand<inner>(s)) {
+        c = c * sum->first;
+        s = std::move(sum->second);
       }
       std::vector<holder> out;
       if (c != scalar_number{1})
