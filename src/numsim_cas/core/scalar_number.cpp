@@ -653,6 +653,14 @@ std::optional<scalar_number> exact_denominator(scalar_number const &value) {
       value.raw());
 }
 
+std::optional<scalar_number> exact_value(scalar_number const &value) {
+  if (is_exact(value))
+    return value;
+  if (auto const *d = std::get_if<double>(&value.raw()); d && std::isfinite(*d))
+    return scalar_number(canonical(exact_of(*d)));
+  return std::nullopt;
+}
+
 std::optional<scalar_number> exact_floor(scalar_number const &value) {
   if (!is_exact(value))
     return std::nullopt;
