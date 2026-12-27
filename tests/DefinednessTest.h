@@ -801,10 +801,116 @@ TEST(Definedness, SkewOfTheInverseOfASymmetricTensorIsZero) {
   EXPECT_FALSE(is_same<tensor_zero>(skew(inv(log(C) + D))));
   EXPECT_FALSE(is_same<tensor_zero>(skew(inv(inv(C)))));
 
+  // An X holding a kept inf, such as 1e300*1e300, keeps the form.
+  auto const big = make_scalar_constant(1e300) * make_scalar_constant(1e300);
+  ASSERT_TRUE(detail::holds_nonfinite(inv(C + big * D)));
+  EXPECT_FALSE(is_same<tensor_zero>(skew(inv(C + big * D))));
+
   // Only skew of an inverse: the rule asks nothing of the other folds.
   EXPECT_FALSE(is_same<tensor_zero>(skew(log(C))));
   EXPECT_FALSE(is_same<tensor_zero>(skew(inv(C) + log(C))));
   EXPECT_FALSE(is_same<tensor_zero>(dev(inv(V))));
+}
+
+// A diagonal tensor with the given entries.
+inline std::shared_ptr<tensor_data<double, 3, 2>>
+diagonal_data(double a, double b, double c) {
+  auto data = std::make_shared<tensor_data<double, 3, 2>>();
+  for (std::size_t i = 0; i < 9; ++i)
+    data->raw_data()[i] = 0.0;
+  data->raw_data()[0] = a;
+  data->raw_data()[4] = b;
+  data->raw_data()[8] = c;
+  return data;
+}
+
+// The kept forms have no value where log(S), sqrt(S) have none: at
+// S = diag(-1, 2, 3) the diagonal is NaN (vol keeps a zero off-diagonal).
+TEST(Definedness, KeptAnnihilatingFoldsHaveNoValueOutsideTheDomain) {
+  auto const S = make_expression<tensor>("S", 3, 2);
+  assume_symmetric(S);
+  tensor_evaluator<double> ev;
+  ev.set(S, diagonal_data(-1.0, 2.0, 3.0));
+  for (auto e : std::vector{skew(sqrt(S)), vol(dev(log(S))), skew(inv(log(S))),
+                            skew(log(S))}) {
+    ASSERT_FALSE(is_same<tensor_zero>(e)) << to_string(e);
+    auto const value = ev.apply(e);
+    for (std::size_t i : {0, 4, 8})
+      EXPECT_TRUE(std::isnan(value->raw_data()[i]))
+          << to_string(e) << " entry " << i;
+  }
+  auto const d = det(skew(log(S)));
+  ASSERT_FALSE(is_same<tensor_to_scalar_zero>(d));
+  tensor_to_scalar_evaluator<double> tev;
+  tev.set(S, diagonal_data(-1.0, 2.0, 3.0));
+  EXPECT_TRUE(std::isnan(tev.apply(d)));
+}
+
+// log(C) and sqrt(C) of a positive definite C are defined, so the folds that
+// drop them apply again (the Hencky strain log(C) is symmetric).
+TEST(Definedness, LogAndSqrtOfAPositiveDefiniteTensorAreDefined) {
+  using tt = domain_traits<tensor_expression>;
+  auto const C = make_expression<tensor>("C", 3, 2);
+  auto const S = make_expression<tensor>("S", 3, 2);
+  assume_positive_definite(C);
+  assume_symmetric(S);
+  EXPECT_TRUE(tt::defined(log(C)));
+  EXPECT_TRUE(tt::defined(sqrt(C)));
+  EXPECT_TRUE(tt::defined(exp(S)));
+  EXPECT_FALSE(tt::defined(log(S)));
+  EXPECT_FALSE(tt::defined(sqrt(S)));
+  EXPECT_FALSE(tt::defined(log(log(C))));
+
+  EXPECT_TRUE(is_same<tensor_zero>(skew(log(C))));
+  EXPECT_TRUE(is_same<tensor_zero>(skew(sqrt(C))));
+  EXPECT_TRUE(is_same<tensor_zero>(skew(inv(log(C)))));
+  EXPECT_TRUE(is_same<tensor_zero>(vol(dev(log(C)))));
+  EXPECT_TRUE(is_same<tensor_to_scalar_zero>(det(skew(log(C)))));
+  EXPECT_FALSE(is_same<tensor_zero>(skew(log(S))));
+  EXPECT_FALSE(is_same<tensor_zero>(skew(inv(log(S)))));
+}
+
+// A piecewise node is defined where its condition and both branches are, in
+// every domain.
+TEST(Definedness, PiecewiseNodesFollowTheirOperands) {
+  using st = domain_traits<scalar_expression>;
+  using t2st = domain_traits<tensor_to_scalar_expression>;
+  using tt = domain_traits<tensor_expression>;
+  auto const [x, y] = make_scalar_variable("x", "y");
+  auto const S = make_expression<tensor>("S", 3, 2);
+  auto const C = make_expression<tensor>("C", 3, 2);
+  assume_symmetric(S);
+  assume_symmetric(C);
+  auto const tr = trace(S);
+
+  EXPECT_TRUE(st::defined(if_then_else(gt(x, y), x, y)));
+  EXPECT_FALSE(st::defined(if_then_else(gt(x, y), log(x), y)));
+  EXPECT_FALSE(st::defined(if_then_else(log(x), x, y)));
+  EXPECT_TRUE(t2st::defined(if_then_else(tr, tr, det(S))));
+  EXPECT_FALSE(t2st::defined(if_then_else(tr, log(tr), det(S))));
+  EXPECT_TRUE(tt::defined(if_then_else(x, S, C)));
+  EXPECT_TRUE(tt::defined(if_then_else(tr, S, C)));
+  EXPECT_FALSE(tt::defined(if_then_else(x, log(S), C)));
+  EXPECT_FALSE(tt::defined(if_then_else(log(x), S, C)));
+
+  EXPECT_TRUE(is_same<tensor_zero>(skew(if_then_else(x, S, C))));
+  EXPECT_FALSE(is_same<tensor_zero>(skew(if_then_else(x, log(S), C))));
+  // E_i(S) has no unique value where eigenvalues of S coincide: not followed.
+  EXPECT_FALSE(tt::defined(make_expression<tensor_eigenprojection>(S, 0)));
+}
+
+// det(u⊗v) -> 0 drops u and v, so they must be defined.
+TEST(Definedness, DetOfAnOuterProductNeedsDefinedFactors) {
+  auto const [x] = make_scalar_variable("x");
+  auto const u = make_expression<tensor>("u", 3, 1);
+  auto const v = make_expression<tensor>("v", 3, 1);
+  auto const S = make_expression<tensor>("S", 3, 2);
+  assume_symmetric(S);
+  using seq = sequence;
+  EXPECT_TRUE(is_same<tensor_to_scalar_zero>(det(otimes(u, v))));
+  EXPECT_FALSE(is_same<tensor_to_scalar_zero>(det(otimes(log(x) * u, v))));
+  EXPECT_FALSE(is_same<tensor_to_scalar_zero>(
+      det(otimes(inner_product(log(S), seq{2}, u, seq{1}), v))));
 }
 
 // Every domain asks one walk; a node it does not follow is not defined.

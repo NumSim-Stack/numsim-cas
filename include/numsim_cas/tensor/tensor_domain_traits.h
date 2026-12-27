@@ -16,9 +16,12 @@ struct projector_pair;
 
 namespace detail {
 // exp(A) has a value wherever A has one; log(A) and sqrt(A) need the
-// eigenvalues of A in their domains.
-struct defined_isotropic_exp : defined_where<tensor_isotropic_function> {
-  static bool admits(auto const &f) { return f.kind() == isotropic_kind::exp; }
+// eigenvalues of A in their domains, which a positive definite A gives.
+struct defined_isotropic : defined_where<tensor_isotropic_function> {
+  static bool admits(auto const &f) {
+    return f.kind() == isotropic_kind::exp ||
+           tensor_facts(f.expr()).algebra.contains(positive_definite{});
+  }
 };
 } // namespace detail
 
@@ -60,23 +63,27 @@ template <> struct domain_traits<tensor_expression> {
   // Whether a fold that drops an operand needs it defined (may_drop); off, a
   // fold keeps only an operand that holds an inf or NaN number.
   static constexpr bool drop_needs_defined = false;
-  // Besides sums and powers: the nodes defined_everywhere follows. Spectral,
-  // spectral-guard and piecewise nodes and log(A), sqrt(A) are not.
-  using defined_nodes = type_list<
-      detail::defined_leaf<tensor>, detail::defined_leaf<tensor_zero>,
-      detail::defined_leaf<tensor_projector>,
-      detail::defined_leaf<identity_tensor>,
-      detail::defined_leaf<levi_civita_tensor>,
-      detail::defined_where<tensor_mul>, detail::defined_where<tensor_negative>,
-      detail::defined_where<inner_product_wrapper>,
-      detail::defined_where<permute_indices_wrapper>,
-      detail::defined_where<outer_product_wrapper>,
-      detail::defined_where<simple_outer_product>,
-      detail::defined_where<tensor_scalar_mul>,
-      detail::defined_where<tensor_to_scalar_with_tensor_mul>,
-      detail::defined_isotropic_exp, detail::defined_where<tensor_cof>,
-      detail::defined_where<tensor_inv,
-                            detail::needs<detail::fact_invertible>>>;
+  // Besides sums and powers: the nodes defined_everywhere follows. Spectral
+  // and spectral-guard nodes are not: E_i(A) has no unique value where
+  // eigenvalues of A coincide. log(A), sqrt(A) need a positive definite A.
+  using defined_nodes =
+      type_list<detail::defined_leaf<tensor>, detail::defined_leaf<tensor_zero>,
+                detail::defined_leaf<tensor_projector>,
+                detail::defined_leaf<identity_tensor>,
+                detail::defined_leaf<levi_civita_tensor>,
+                detail::defined_where<tensor_mul>,
+                detail::defined_where<tensor_negative>,
+                detail::defined_where<inner_product_wrapper>,
+                detail::defined_where<permute_indices_wrapper>,
+                detail::defined_where<outer_product_wrapper>,
+                detail::defined_where<simple_outer_product>,
+                detail::defined_where<tensor_scalar_mul>,
+                detail::defined_where<tensor_to_scalar_with_tensor_mul>,
+                detail::defined_isotropic, detail::defined_where<tensor_cof>,
+                detail::defined_where<tensor_if_then_else_scalar>,
+                detail::defined_where<tensor_if_then_else_t2s>,
+                detail::defined_where<tensor_inv,
+                                      detail::needs<detail::fact_invertible>>>;
 };
 
 static_assert(basic_expression_domain<tensor_expression>);

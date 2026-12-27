@@ -24,7 +24,7 @@ scalar, the tensor-to-scalar and the tensor domain.
 | `pow(pow(A,a),n) -> pow(A,a*n)` with `a < 0` and `n < 0` | `A` invertible | kept |
 | `pow(A,a) * pow(A,b) -> pow(A,a+b)` with a negative exponent and `a+b >= 0` (so `A * pow(A,-1) -> I`) | `A` invertible | the product |
 | `sign(e) -> 1` or `-1`, a comparison decided by the signs of its operands (`heaviside(e) -> 1`) | `e` defined everywhere | kept |
-| `skew(S) -> 0` for a symmetric `S`, `vol(D) -> 0` for a deviatoric `D` and the other projections that annihilate their operand's space; `det(A) -> 0` for a provably singular `A` | operand defined everywhere | kept (`skew(log(S))`) |
+| `skew(S) -> 0` for a symmetric `S`, `vol(D) -> 0` for a deviatoric `D` and the other projections that annihilate their operand's space; `det(A) -> 0` for a provably singular `A` and `det(u⊗v) -> 0` | operand defined everywhere, except through a scalar coefficient (below) | kept (`skew(log(S))`) |
 | `skew(inv(X)) -> 0` for a symmetric `X` | `X` defined everywhere, invertible or not (accepted exception, below) | kept (`skew(inv(log(C)))`) |
 | `log(exp(x)) -> x`, `tan(atan(x)) -> x` | none | |
 
@@ -154,7 +154,11 @@ of its scalar counterpart. The inverse pairs take their facts from the table,
 the parity folds their sign, the scalar fact inference its range facts, and
 `defined_everywhere(e)`, which answers `fact_defined`, walks an expression with
 it. A function whose domain no fact states, such as `tan`, `acosh` or `atanh`,
-is not known to be defined.
+is not known to be defined. A piecewise node is defined where its condition and
+both branches are. The tensor `exp(A)` is defined where `A` is, and `log(A)`
+and `sqrt(A)` where `A` is and positive definite. Eigenprojections, eigenvectors
+and spectral guards are not followed: `E_i(A)` has no unique value where
+eigenvalues of `A` coincide.
 
 A new widening rewrite adds a rule with its facts; a new kind of precondition
 adds a fact type and one traits query.
@@ -171,6 +175,9 @@ A derivative is the derivative of the function's real extension, so its domain c
 - Some folds still drop an operand that is undefined somewhere: `e - e -> 0`,
   `0 * e -> 0`, `pow(e, 0) -> 1`, `pow(1, e) -> 1` (scalar and
   tensor-to-scalar), the tensor `pow(A, 0) -> I`, `if_then_else(c, a, a) -> a`, and `exp(a) * exp(-a) -> 1`.
+- A scalar coefficient bypasses the defined-operand check of the annihilating
+  tensor folds: `skew(log(x)*S)` is `log(x)*skew(S)`, and `c*0 -> 0` drops
+  `log(x)`.
 - The scalar evaluator computes `pow(0, -1)` as `inf` and `pow(inf, -1)` as
   `0`, so the kept `pow(pow(x,-1),-1)` evaluates to `0` at `x = 0`.
 - At poles (`log(0)`, `atanh(±1)`, `pow(0, a)` with `a < 0`) the evaluators

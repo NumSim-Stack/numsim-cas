@@ -198,7 +198,8 @@ std::optional<t2s_holder> try_det_identity(tensor_holder const &e) {
 }
 std::optional<t2s_holder> try_det_singular(tensor_holder const &e) {
   // the predicate inv rejects with; reads the facts present when det is built
-  if (is_provably_singular(e) && tensor_rules::may_drop(e))
+  if (is_provably_singular(e) &&
+      detail::may_drop_defined<domain_traits<tensor_expression>>(e))
     return make_expression<tensor_to_scalar_zero>();
   return {};
 }
@@ -224,8 +225,9 @@ std::optional<t2s_holder> try_det_trans(tensor_holder const &e) {
   return {};
 }
 std::optional<t2s_holder> try_det_outer_product(tensor_holder const &e) {
-  // rank-1 matrix; at dim 1 u⊗v is just a scalar
-  if (is_same<outer_product_wrapper>(e) && e.get().dim() >= 2)
+  // rank-1 matrix; at dim 1 u⊗v is just a scalar. The fold drops u and v.
+  if (is_same<outer_product_wrapper>(e) && e.get().dim() >= 2 &&
+      detail::may_drop_defined<domain_traits<tensor_expression>>(e))
     return make_expression<tensor_to_scalar_zero>();
   return {};
 }

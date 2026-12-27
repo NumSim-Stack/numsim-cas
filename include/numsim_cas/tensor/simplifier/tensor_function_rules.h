@@ -76,16 +76,9 @@ struct projector_pair {
 };
 
 // A projection that annihilates its operand's space (skew of a symmetric
-// tensor, vol of a deviatoric one) and det of a provably singular tensor
-// give a constant and drop the operand.
+// tensor, vol of a deviatoric one) and det of a provably singular or rank-1
+// tensor give a constant and drop the operand: they ask may_drop_defined.
 using drops_operand = detail::drop_operand_rule<traits>;
-
-// Whether a fold that drops e keeps the domain: e holds no inf or NaN
-// number and is defined, whatever the domain's drop_needs_defined says.
-inline bool may_drop(holder const &e) {
-  return !detail::holds_nonfinite(e) &&
-         detail::rule_permits<drops_operand, traits>(e);
-}
 
 // skew(inv(X)) -> 0 for a symmetric, defined X, invertible or not: X is in
 // practice a positive-definite deformation tensor, singular only for wrong
@@ -98,7 +91,9 @@ struct skew_of_symmetric_inverse {
 
 // Whether skew(e) may fold to 0 for an e of symmetric space.
 inline bool skew_may_drop(holder const &e) {
-  if (may_drop(e))
+  if (detail::holds_nonfinite(e))
+    return false;
+  if (detail::may_drop_defined<traits>(e))
     return true;
   auto const m = skew_of_symmetric_inverse::match(e);
   return m && detail::facts_hold<skew_of_symmetric_inverse, traits>(*m);
