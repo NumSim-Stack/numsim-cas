@@ -3,8 +3,10 @@
 
 #include <cstdint>
 #include <optional>
+#include <utility>
 #include <vector>
 
+#include <numsim_cas/core/scalar_number.h>
 #include <numsim_cas/core/simplifier/rule_facts.h>
 #include <numsim_cas/tensor/tensor_domain_traits.h>
 
@@ -100,5 +102,28 @@ inline bool skew_may_drop(holder const &e) {
 }
 
 } // namespace numsim::cas::tensor_rules
+
+// A tensor sum as a factor: where an operand gives its sign and its scalar
+// coefficient, a sum gives its sign and its numeric content.
+namespace numsim::cas::tensor_detail::simplifier {
+
+using sum_holder = expression_holder<tensor_expression>;
+
+// The sum e as c*S: its sign and its numeric content c taken out. Nothing if
+// c is 1 or e is no sum.
+[[nodiscard]] std::optional<std::pair<scalar_number, sum_holder>>
+sum_factor(sum_holder const &e);
+
+// The sum e with numeric content as the stored c*S or -(c*S) it equals, for a
+// function that takes the coefficient of its argument out. Nothing if the
+// content is 1.
+[[nodiscard]] std::optional<sum_holder> factored_sum(sum_holder const &e);
+
+// c*t for the factor c a sum gave to t. Where t is one plain sum again, alone
+// or times a number, the content goes back into it: a number times one sum
+// keeps the flat sum.
+[[nodiscard]] sum_holder with_factor(scalar_number const &c, sum_holder t);
+
+} // namespace numsim::cas::tensor_detail::simplifier
 
 #endif // TENSOR_FUNCTION_RULES_H

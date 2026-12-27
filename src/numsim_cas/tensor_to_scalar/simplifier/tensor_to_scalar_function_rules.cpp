@@ -179,6 +179,9 @@ std::optional<t2s_holder> try_norm_scalar_mul(tensor_holder const &e) {
   return {};
 }
 std::optional<t2s_holder> try_norm_negative(tensor_holder const &e) {
+  // a sum with numeric content is read as the scaled sum it equals
+  if (auto const scaled = tensor_detail::simplifier::factored_sum(e))
+    return norm(*scaled);
   if (auto const u =
           detail::unsigned_operand<domain_traits<tensor_expression>>(e))
     return norm(*u);
@@ -257,6 +260,8 @@ std::optional<t2s_holder> try_det_mul(tensor_holder const &e) {
   return {};
 }
 std::optional<t2s_holder> try_det_negative(tensor_holder const &e) {
+  if (auto const scaled = tensor_detail::simplifier::factored_sum(e))
+    return det(*scaled);
   if (auto const u =
           detail::unsigned_operand<domain_traits<tensor_expression>>(e)) {
     if (u->get().dim() % 2 == 0)
