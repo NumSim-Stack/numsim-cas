@@ -8,6 +8,7 @@
 #include "gtest/gtest.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -719,8 +720,8 @@ TEST(NonFiniteNumber, LikeTermsHoldingInfOrNaNJoin) {
   auto const t = trace(A);
   for (auto const &[s, name] :
        std::vector<std::pair<scalar_holder, std::string>>{
-           {sin(c(inf)), "sin(inf)"},
-           {exp(c(nan)), "exp(nan)"},
+           {asin(c(inf)), "asin(inf)"},
+           {exp(pow(x, c(nan))), "exp(pow(x,nan))"},
            {sqrt(c(-2)), "sqrt(-2)"}}) {
     EXPECT_EQ(s - s, c(0) * s) << name;
     EXPECT_EQ(str(s - s), "0*" + name);
@@ -731,7 +732,7 @@ TEST(NonFiniteNumber, LikeTermsHoldingInfOrNaNJoin) {
     EXPECT_EQ((c(2) * s + x) + c(3) * s, c(5) * s + x) << name;
     EXPECT_EQ(x * s - s * x, c(0) * (x * s)) << name;
     EXPECT_EQ(x * s + s * x, c(2) * (x * s)) << name;
-    expect_ieee(eval(s - s, x, 2.0), 0.0 * eval(s), name + "-" + name);
+    expect_ieee(eval(s - s, x, 2.0), 0.0 * eval(s, x, 2.0), name + "-" + name);
     // one form in every order and grouping
     groupings::expect_one({s, x, -s}, '+', str(x + c(0) * s), "s+x-s");
     groupings::expect_one({s, -s, s}, '+', name, "s-s+s");
@@ -744,9 +745,9 @@ TEST(NonFiniteNumber, LikeTermsHoldingInfOrNaNJoin) {
   EXPECT_EQ(str(c(1e308) * x + c(1.5e308) * x), "inf*x");
   EXPECT_EQ(str(c(inf) * x - c(inf) * x), "nan");
   // c*S - S for a sum S that holds inf
-  auto const S = x + sin(c(inf));
+  auto const S = x + asin(c(inf));
   EXPECT_EQ((c(3) * S) - S, c(2) * S);
-  EXPECT_EQ(str((c(3) * S) - S), "2*(x+sin(inf))");
+  EXPECT_EQ(str((c(3) * S) - S), "2*(x+asin(inf))");
 
   auto const p = pow(t, c(inf));
   auto const t2s_zero = t2s_traits::zero();
@@ -805,7 +806,7 @@ TEST(NonFiniteNumber, KeptZerosJoinAndHaveNoSign) {
     groupings::expect_one({two * u, -(two * u), three * u}, '+', str(three * u),
                           what + ": 2u-2u+3u");
   };
-  auto const s = sin(c(inf));
+  auto const s = asin(c(inf));
   sets(s, x, "s");
   sets(y * s, x, "y*s");
   sets(x * y * s, y, "x*y*s");
@@ -1223,11 +1224,13 @@ TEST(NonFiniteNumber, NegatedZeroProductsHaveNoSign) {
   EXPECT_EQ(p, cube(c(-1e-160) * u)) << str(p);
   EXPECT_EQ(p, pow(c(1e-160) * u, c(3))) << str(p);
   EXPECT_EQ(str(p), "0.0*pow(tr(A),3)");
-  auto const s = sin(c(inf));
+  auto const s = asin(c(inf));
   auto const q = pow(c(-1e300) * s, c(-3));
   EXPECT_EQ(q, pow(c(1e300) * s, c(-3))) << str(q);
   EXPECT_EQ(q, c(0.0) / pow(s, c(3))) << str(q);
-  EXPECT_EQ(str(q), "0.0/pow(sin(inf),3)");
+  EXPECT_EQ(str(q), "0.0/pow(asin(inf),3)");
+  // sin(inf) is the number nan, which takes the product with it
+  EXPECT_EQ(str(pow(c(-1e300) * sin(c(inf)), c(-3))), "nan");
   // a zero meets the number of the product it is kept beside
   for (auto const &e : {c(0.0) * (x * c(inf)), c(0.0) * (c(inf) * r),
                         c(0) * -(c(inf) * r), (c(0.0) * r) * c(inf)}) {
@@ -1579,6 +1582,59 @@ TEST(NonFiniteNumber, ZeroKeepsAPowerOfNumbersPastTheRangeOfADouble) {
         pow(c(-2), pow(c(2), huge)), pow(c(-2), p3), pow(c(-2), p53 * p3),
         pow(c(-2), pow(c(2), c(100)) + p3), pow(c(-2), pow(c(-2), p53 + one))})
     EXPECT_TRUE(dropped(p)) << str(p);
+}
+
+// A function of inf or NaN is a number: the C result where the function has a
+// value at inf, NaN for NaN. Outside the real domain it stays.
+TEST(NonFiniteNumber, FunctionsOfInfOrNaNAreTheirCResult) {
+  using namespace nonfinite_test;
+  using t2s_traits = domain_traits<tensor_to_scalar_expression>;
+  auto const value = [](scalar_holder const &e) {
+    auto const v = domain_traits<scalar_expression>::try_numeric(e);
+    EXPECT_TRUE(v && !is_exact(*v)) << str(e);
+    auto const *d = v ? std::get_if<double>(&v->raw()) : nullptr;
+    return d ? *d : 0.0;
+  };
+  auto const same = [](double got, double want, std::string const &what) {
+    EXPECT_TRUE(std::bit_cast<std::uint64_t>(got) ==
+                    std::bit_cast<std::uint64_t>(want) ||
+                (std::isnan(got) && std::isnan(want)))
+        << what << ": " << got << " against " << want;
+  };
+  same(value(sin(c(inf))), std::sin(inf), "sin(inf)");
+  same(value(cos(c(-inf))), std::cos(-inf), "cos(-inf)");
+  same(value(tan(c(inf))), std::tan(inf), "tan(inf)");
+  same(value(exp(c(inf))), inf, "exp(inf)");
+  same(value(exp(c(-inf))), 0.0, "exp(-inf)");
+  same(value(atan(c(inf))), std::atan(inf), "atan(inf)");
+  same(value(atan(c(-inf))), std::atan(-inf), "atan(-inf)");
+  same(value(log(c(inf))), inf, "log(inf)");
+  same(value(sqrt(c(inf))), inf, "sqrt(inf)");
+  same(value(sinh(c(-inf))), -inf, "sinh(-inf)");
+  same(value(cosh(c(-inf))), inf, "cosh(-inf)");
+  same(value(tanh(c(inf))), 1.0, "tanh(inf)");
+  same(value(asinh(c(-inf))), -inf, "asinh(-inf)");
+  same(value(acosh(c(inf))), inf, "acosh(inf)");
+  same(value(hypot1(c(-inf))), inf, "hypot1(-inf)");
+  for (auto const &e : {sin(c(nan)), exp(c(nan)), log(c(nan)), sqrt(c(nan)),
+                        asin(c(nan)), acosh(c(nan)), atanh(c(nan))}) {
+    EXPECT_EQ(str(e), "nan");
+    EXPECT_EQ(e, c(nan));
+  }
+  EXPECT_EQ(str(c(0.0) / pow(sin(c(inf)), c(3))), "nan");
+  // outside the real domain there is no value: these stay
+  for (auto const &e : {asin(c(inf)), acos(c(-inf)), log(c(-inf)),
+                        sqrt(c(-inf)), acosh(c(-inf)), atanh(c(inf))})
+    EXPECT_FALSE(is_number(e)) << str(e);
+  EXPECT_EQ(str(asin(c(inf))), "asin(inf)");
+  // the tensor-to-scalar functions alike
+  auto const tc = [](double v) { return t2s_traits::make_constant(v); };
+  EXPECT_EQ(exp(tc(inf)), tc(inf));
+  EXPECT_EQ(exp(tc(-inf)), tc(0.0));
+  EXPECT_EQ(str(sinh(tc(nan))), "nan");
+  EXPECT_EQ(tanh(tc(-inf)), tc(-1.0));
+  EXPECT_FALSE(t2s_traits::try_numeric(log(tc(-inf))));
+  EXPECT_FALSE(t2s_traits::try_numeric(atanh(tc(-inf))));
 }
 
 } // namespace numsim::cas
