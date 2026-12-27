@@ -98,8 +98,10 @@ public:
   [[nodiscard]] bool is_zero(expression_recipe const &r,
                              std::size_t point) const {
     auto const v = at(r, m_points[point]);
-    return has_value(v) && std::ranges::all_of(v.value, [](double x) {
-             return std::abs(x) < rounding;
+    // Exactly 0, or what a cancellation leaves behind: 1e-200 is no zero.
+    double const tolerance = rounding * magnitude(r, m_points[point]);
+    return has_value(v) && std::ranges::all_of(v.value, [&](double x) {
+             return x == 0 || std::abs(x) < tolerance;
            });
   }
 
@@ -220,6 +222,48 @@ public:
 
 private:
   static constexpr double rounding = 1e-12;
+
+  static double largest_of(components const &c) {
+    double out = 0;
+    for (double const x : c)
+      out = std::max(out, std::abs(x));
+    return out;
+  }
+
+  // The size r would have had without cancellation, which its rounding error
+  // scales with: that of the terms of a sum, carried through products and
+  // quotients. A node that cancels nothing has the size of its value.
+  [[nodiscard]] double magnitude(expression_recipe const &r,
+                                 sample_point const &point) const {
+    double const own = largest_of(at(r, point).value);
+    if (r.is_leaf())
+      return own;
+    auto const of = [&](std::size_t i) { return magnitude(r.args[i], point); };
+    if (r.op == "add" || r.op == "sub")
+      return std::max({own, of(0), of(1)});
+    if (r.op == "neg")
+      return of(0);
+    if (r.op == "div") {
+      double const divisor = largest_of(at(r.args[1], point).value);
+      return divisor == 0 ? own : of(0) / divisor;
+    }
+    // A function of a tensor sums over its components.
+    bool const sums =
+        r.op != "inv" && std::ranges::any_of(r.args, [&](auto const &a) {
+          return at(a, point).value.size() > 1;
+        });
+    if (r.op == "mul" || sums) {
+      double out = 1;
+      for (std::size_t i = 0; i < r.args.size(); ++i)
+        out *= of(i);
+      return out;
+    }
+    // A function of a residue keeps its scale: sin(e), pow(e,2).
+    double const value_of_first = largest_of(at(r.args[0], point).value);
+    return value_of_first < rounding * of(0) || value_of_first == 0
+               ? std::max(own, of(0))
+               : own;
+  }
 
   static std::string fill(std::size_t i) { return "?" + std::to_string(i); }
 
