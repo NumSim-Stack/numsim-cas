@@ -18,7 +18,7 @@ The public API of NumSim-CAS, as listed in `public_api.json`, one section per ke
 
 ## `scalar_facts`
 
-Assertable facts are accepted by `assumption()` and the deprecated `assume()`; asserting one also asserts what it implies.
+Assertable facts are accepted by `assumption()`; asserting one also asserts what it implies.
 
 | name | assertable | implies |
 |---|---|---|

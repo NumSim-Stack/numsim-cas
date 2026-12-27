@@ -680,7 +680,7 @@ TYPED_TEST(TensorExpressionTest, TransTransSimplification) {
 TYPED_TEST(TensorExpressionTest, TransSkewSimplification) {
   constexpr std::size_t Dim = TestFixture::Dim;
   auto S = numsim::cas::make_expression<numsim::cas::tensor>("S", Dim, 2);
-  numsim::cas::assume_skew(S);
+  S.assumption(numsim::cas::Skew{});
 
   // trans(S) → -S when S is skew
   EXPECT_PRINT(numsim::cas::trans(S), "-S");
@@ -690,7 +690,7 @@ TYPED_TEST(TensorExpressionTest, TransSkewSimplification) {
 
   // Symmetric variable: trans should still be identity
   auto &X = this->X;
-  numsim::cas::assume_symmetric(X);
+  X.assumption(numsim::cas::Symmetric{});
   EXPECT_PRINT(numsim::cas::trans(X), "X");
 }
 
@@ -705,7 +705,7 @@ TYPED_TEST(TensorExpressionTest, InvInvSimplification) {
   EXPECT_PRINT(numsim::cas::inv(numsim::cas::inv(X)), "inv(inv(X))");
   // inv(inv(P)) → P for a positive definite P
   auto P = numsim::cas::make_expression<numsim::cas::tensor>("P", 3, 2);
-  numsim::cas::assume_positive_definite(P);
+  P.assumption(numsim::cas::positive_definite{});
   EXPECT_PRINT(numsim::cas::inv(numsim::cas::inv(P)), "P");
   // inv(X) is invertible wherever it is defined
   EXPECT_PRINT(numsim::cas::inv(numsim::cas::inv(numsim::cas::inv(X))),
@@ -742,7 +742,7 @@ TYPED_TEST(TensorExpressionTest, TensorPowOfInvLiftsToInvOfPow) {
   EXPECT_PRINT(numsim::cas::pow(numsim::cas::inv(numsim::cas::inv(X)), 2),
                "inv(inv(pow(X,2)))");
   auto P = numsim::cas::make_expression<numsim::cas::tensor>("P", 3, 2);
-  numsim::cas::assume_positive_definite(P);
+  P.assumption(numsim::cas::positive_definite{});
   EXPECT_PRINT(numsim::cas::pow(numsim::cas::inv(numsim::cas::inv(P)), 2),
                "pow(P,2)");
 }
@@ -794,7 +794,7 @@ TYPED_TEST(TensorExpressionTest, InvRank4SymbolBuilds) {
 TYPED_TEST(TensorExpressionTest, InvRank4WithMinorAnnotation) {
   // Annotated rank-4 also builds (evaluator will route to tmech::inv).
   auto &A = this->A;
-  numsim::cas::assume_minor(A);
+  A.assumption(numsim::cas::Minor{});
   auto r = numsim::cas::inv(A);
   EXPECT_TRUE(numsim::cas::is_same<numsim::cas::tensor_inv>(r));
   // Space annotation propagates through inv (existing behavior).
@@ -803,7 +803,7 @@ TYPED_TEST(TensorExpressionTest, InvRank4WithMinorAnnotation) {
 
 TYPED_TEST(TensorExpressionTest, InvRank4WithMinorMajorAnnotation) {
   auto &A = this->A;
-  numsim::cas::assume_minor_major(A);
+  A.assumption(numsim::cas::MinorMajor{});
   auto r = numsim::cas::inv(A);
   EXPECT_TRUE(numsim::cas::is_same<numsim::cas::tensor_inv>(r));
   EXPECT_TRUE(numsim::cas::is_minor_major(r));
@@ -826,7 +826,7 @@ TYPED_TEST(TensorExpressionTest, InvRank4ScalarPullOutPreserved) {
   // routes through the new rank-4 path — exercises that the existing
   // fold composes with the rank-4 dispatch.
   auto &A = this->A;
-  numsim::cas::assume_minor_major(A);
+  A.assumption(numsim::cas::MinorMajor{});
   auto two = numsim::cas::make_scalar_constant(2);
   auto r = numsim::cas::inv(two * A);
   // Expected structural form: a t2s-scalar-mul wrapping inv(A) by the
@@ -842,7 +842,7 @@ TYPED_TEST(TensorExpressionTest, InvRank4SkewAnnotationStillBuilds) {
   // the dispatch sends anything other than Minor/MinorMajor to invf.
   // Construction-time sanity — just verify the node builds.
   auto &A = this->A;
-  numsim::cas::assume_skew(A);
+  A.assumption(numsim::cas::Skew{});
   auto r = numsim::cas::inv(A);
   EXPECT_TRUE(numsim::cas::is_same<numsim::cas::tensor_inv>(r));
   EXPECT_EQ(r.get().rank(), 4u);
@@ -855,7 +855,7 @@ TYPED_TEST(TensorExpressionTest, InvRank4SkewLosesAnnotation) {
   // result's space should be cleared rather than incorrectly preserving
   // Skew, which would mislead downstream simplifiers.
   auto &A = this->A;
-  numsim::cas::assume_skew(A);
+  A.assumption(numsim::cas::Skew{});
   ASSERT_TRUE(numsim::cas::is_skew(A));
   auto r = numsim::cas::inv(A);
   EXPECT_FALSE(numsim::cas::is_skew(r))
@@ -868,7 +868,7 @@ TYPED_TEST(TensorExpressionTest, InvRank4MinorPreservesAnnotation) {
   // Annotation propagation at rank-4 + Minor: tmech::inv (Voigt path)
   // preserves the minor symmetry, so the result IS still Minor.
   auto &A = this->A;
-  numsim::cas::assume_minor(A);
+  A.assumption(numsim::cas::Minor{});
   auto r = numsim::cas::inv(A);
   EXPECT_TRUE(numsim::cas::is_minor(r));
 }
@@ -877,7 +877,7 @@ TYPED_TEST(TensorExpressionTest, InvRank4MinorMajorPreservesAnnotation) {
   // Same for MinorMajor — both symmetries are preserved through the
   // Voigt inverse.
   auto &A = this->A;
-  numsim::cas::assume_minor_major(A);
+  A.assumption(numsim::cas::MinorMajor{});
   auto r = numsim::cas::inv(A);
   EXPECT_TRUE(numsim::cas::is_minor_major(r));
 }
@@ -1117,7 +1117,7 @@ TYPED_TEST(TensorExpressionTest, InvScalarMulSimplification) {
   // the inner inv(inv(...)) collapses for an invertible A only).
   EXPECT_PRINT(numsim::cas::inv(x * numsim::cas::inv(X)), "inv(inv(X))/x");
   auto P = numsim::cas::make_expression<numsim::cas::tensor>("P", 3, 2);
-  numsim::cas::assume_positive_definite(P);
+  P.assumption(numsim::cas::positive_definite{});
   EXPECT_PRINT(numsim::cas::inv(x * numsim::cas::inv(P)), "P/x");
 }
 
@@ -1581,8 +1581,8 @@ TEST(TensorIfThenElseAnnotations, ScalarCondSharedSpacePropagates) {
   auto cond = make_expression<scalar>("c");
   auto A = make_expression<tensor>("A", 3, 2);
   auto B = make_expression<tensor>("B", 3, 2);
-  assume_symmetric(A);
-  assume_symmetric(B);
+  A.assumption(Symmetric{});
+  B.assumption(Symmetric{});
   EXPECT_TRUE(is_symmetric(if_then_else(cond, A, B)));
 }
 
@@ -1592,8 +1592,8 @@ TEST(TensorIfThenElseAnnotations, T2sCondSharedSpacePropagates) {
   auto cond = trace(A);
   auto X = make_expression<tensor>("X", 3, 2);
   auto Y = make_expression<tensor>("Y", 3, 2);
-  assume_symmetric(X);
-  assume_symmetric(Y);
+  X.assumption(Symmetric{});
+  Y.assumption(Symmetric{});
   EXPECT_TRUE(is_symmetric(if_then_else(cond, X, Y)));
 }
 
@@ -1604,8 +1604,8 @@ TEST(TensorIfThenElseAnnotations, IncompatibleSpaceArmsDropAnnotation) {
   auto cond = make_expression<scalar>("c");
   auto A = make_expression<tensor>("A", 3, 2);
   auto B = make_expression<tensor>("B", 3, 2);
-  assume_symmetric(A);
-  assume_skew(B);
+  A.assumption(Symmetric{});
+  B.assumption(Skew{});
   auto e = if_then_else(cond, A, B);
   EXPECT_FALSE(e.get().space().has_value());
   EXPECT_FALSE(is_symmetric(e));
@@ -1671,7 +1671,7 @@ TEST(TensorPowNumericExponent, NegatedConstantPowersCollect) {
   // C*pow(C,-1) is undefined for a singular C, I is not.
   EXPECT_PRINT(C * pow(C, -1), "C*pow(C,-1)");
   auto P = make_expression<tensor>("P", 3, 2);
-  assume_positive_definite(P);
+  P.assumption(positive_definite{});
   EXPECT_PRINT(P * pow(P, -1), "I");
 }
 

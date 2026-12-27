@@ -125,7 +125,7 @@ TEST(TensorToScalarPowerOfProduct, DoubleCoefficientInRangeDistributes) {
   using st = domain_traits<scalar_expression>;
   auto p = make_expression<scalar>("p");
   auto x = make_expression<scalar>("x");
-  assume(p, positive{});
+  p.assumption(positive{});
   auto const k = [](scalar_number const &v) { return st::make_constant(v); };
   auto A = make_expression<tensor>("A", 3, 2);
   T const e = exp(trace(A));

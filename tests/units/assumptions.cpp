@@ -3,7 +3,7 @@
 #include "DiffVariableTest.h"
 #include "LimitVisitorTest.h"
 #include "MonotoneAssumptionTest.h"
-#include "ScalarAssumeHelperTest.h"
+#include "ScalarAssertionTest.h"
 #include "ScalarAssumptionTest.h"
 #include "SolveTest.h"
 #include "UndefinedPolicyTest.h"

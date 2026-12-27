@@ -344,15 +344,15 @@ The assumption system attaches metadata to expressions:
 
 ```cpp
 // Numeric assumptions
-assume(x, positive{});
-assume(x, integer{});
+x.assumption(positive{});
+x.assumption(integer{});
 
 // Queries
 bool is_positive(expr);
 bool is_negative(expr);
 bool is_nonnegative(expr);
 
-// Implications: assume(x, positive{}) also implies nonzero{} and nonnegative{}
+// Implications: x.assumption(positive{}) also implies nonzero{} and nonnegative{}
 ```
 
 Facts go on a symbol before it is used in an expression; a new fact on a

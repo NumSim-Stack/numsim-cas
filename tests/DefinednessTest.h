@@ -225,8 +225,8 @@ TEST(Definedness, ScalarInversePairsNeedTheirFact) {
 // The tensor-to-scalar pairs follow the same facts as the scalar ones.
 TEST(Definedness, TensorToScalarInversePairsNeedTheirFact) {
   auto const X = make_expression<tensor>("X", 3, 2);
-  auto const C = make_expression<tensor>("C", 3, 2);
-  assume_positive_definite(C);
+  auto C = make_expression<tensor>("C", 3, 2);
+  C.assumption(positive_definite{});
   t2s_definedness_holder const tr = trace(X);
   t2s_definedness_holder const d = det(C);
   EXPECT_EQ(to_string(exp(log(tr))), "exp(log(tr(X)))");
@@ -324,8 +324,8 @@ TEST(Definedness, ProductsKeepThePoleOfABaseThatMayBeZero) {
 // Tensor-to-scalar products take the same rule and the same facts.
 TEST(Definedness, TensorToScalarProductsFollowTheSameRule) {
   auto const X = make_expression<tensor>("X", 3, 2);
-  auto const C = make_expression<tensor>("C", 3, 2);
-  assume_positive_definite(C);
+  auto C = make_expression<tensor>("C", 3, 2);
+  C.assumption(positive_definite{});
   t2s_definedness_holder const tr = trace(X);
   t2s_definedness_holder const d = det(C);
   EXPECT_EQ(to_string(tr / tr), "tr(X)/tr(X)");
@@ -466,8 +466,8 @@ TEST(Definedness, MergedSymbolicSumsKeepTheirSignClass) {
 TEST(Definedness, TensorToScalarSymbolicExponentsMergeOverANonzeroBase) {
   auto [y, z] = make_scalar_variable("y", "z");
   auto const X = make_expression<tensor>("X", 3, 2);
-  auto const C = make_expression<tensor>("C", 3, 2);
-  assume_positive_definite(C);
+  auto C = make_expression<tensor>("C", 3, 2);
+  C.assumption(positive_definite{});
   t2s_definedness_holder const tr = trace(X);
   t2s_definedness_holder const d = det(C);
   t2s_definedness_holder const ty = trace(make_expression<tensor>("Y", 3, 2));
@@ -569,8 +569,8 @@ TEST(Definedness, DroppingMergesNeedADefinedBase) {
 // range of f and defined; exponentials merge as scalar ones do.
 TEST(Definedness, TensorToScalarRangesCancelOverADefinedArgument) {
   auto const X = make_expression<tensor>("X", 3, 2);
-  auto const C = make_expression<tensor>("C", 3, 2);
-  assume_positive_definite(C);
+  auto C = make_expression<tensor>("C", 3, 2);
+  C.assumption(positive_definite{});
   t2s_definedness_holder const tr = trace(X);
   t2s_definedness_holder const d = det(C);
   EXPECT_EQ(to_string(exp(tr) / exp(tr)), "1");
@@ -669,10 +669,10 @@ TEST(Definedness, SignFoldsNeedADefinedOperand) {
 // inv(inv(A)) is undefined for a singular A, so it needs an invertible A.
 TEST(Definedness, TensorInverseOfInverseNeedsAnInvertibleOperand) {
   auto const A = make_expression<tensor>("A", 3, 2);
-  auto const C = make_expression<tensor>("C", 3, 2);
-  auto const R = make_expression<tensor>("R", 3, 2);
-  assume_positive_definite(C);
-  assume_orthogonal(R);
+  auto C = make_expression<tensor>("C", 3, 2);
+  auto R = make_expression<tensor>("R", 3, 2);
+  C.assumption(positive_definite{});
+  R.assumption(orthogonal{});
   EXPECT_NE(inv(inv(A)), A);
   EXPECT_EQ(to_string(inv(inv(A))), "inv(inv(A))");
   EXPECT_EQ(inv(inv(C)), C);
@@ -703,8 +703,8 @@ TEST(Definedness, TensorInverseOfInverseNeedsAnInvertibleOperand) {
 // Tensor powers follow the scalar rule, with invertible in place of nonzero.
 TEST(Definedness, TensorPowersNeedAnInvertibleBase) {
   auto const A = make_expression<tensor>("A", 3, 2);
-  auto const C = make_expression<tensor>("C", 3, 2);
-  assume_positive_definite(C);
+  auto C = make_expression<tensor>("C", 3, 2);
+  C.assumption(positive_definite{});
   auto const I = make_expression<identity_tensor>(3, 2);
   EXPECT_TRUE(is_same<tensor_pow>(pow(pow(A, -1), -1)));
   EXPECT_NE(pow(pow(A, -1), -1), A);
@@ -736,8 +736,8 @@ TEST(Definedness, EveryDomainAnswersWhetherAnExpressionIsDefined) {
   p.assumption(positive{});
   auto const A = make_expression<tensor>("A", 3, 2);
   auto const B = make_expression<tensor>("B", 3, 2);
-  auto const C = make_expression<tensor>("C", 3, 2);
-  assume_positive_definite(C);
+  auto C = make_expression<tensor>("C", 3, 2);
+  C.assumption(positive_definite{});
 
   EXPECT_TRUE(st::defined(x * exp(x) + sin(x)));
   EXPECT_TRUE(st::defined(log(p) + pow(p, 0.5)));
@@ -872,8 +872,8 @@ TEST(Definedness, ADropNeedsADefinedOperand) {
   auto [x, p] = make_scalar_variable("x", "p");
   p.assumption(positive{});
   auto const A = make_expression<tensor>("A", 3, 2);
-  auto const C = make_expression<tensor>("C", 3, 2);
-  assume_positive_definite(C);
+  auto C = make_expression<tensor>("C", 3, 2);
+  C.assumption(positive_definite{});
   t2s_definedness_holder const tr = trace(A);
   constexpr double inf = std::numeric_limits<double>::infinity();
 
@@ -909,8 +909,8 @@ TEST(Definedness, MayDropAsksForADefinedOperandOnlyWhereSwitchedOn) {
   auto [x, p] = make_scalar_variable("x", "p");
   p.assumption(positive{});
   auto const A = make_expression<tensor>("A", 3, 2);
-  auto const C = make_expression<tensor>("C", 3, 2);
-  assume_positive_definite(C);
+  auto C = make_expression<tensor>("C", 3, 2);
+  C.assumption(positive_definite{});
   t2s_definedness_holder const tr = trace(A);
   constexpr double inf = std::numeric_limits<double>::infinity();
   auto const n = sqrt(make_scalar_constant(-2));

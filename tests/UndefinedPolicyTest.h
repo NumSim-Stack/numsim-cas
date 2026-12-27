@@ -321,6 +321,87 @@ TEST(UndefinedPolicy, NonIntegerPowOfAMinusInfiniteTraceIsOutsideTheDomain) {
   EXPECT_EQ(strict_ev.apply(pow(trace(A), make_scalar_constant(2))), inf);
 }
 
+// A function of a NaN operand is NaN in every evaluator and under every
+// policy, also where C gives a number: pow(1, NaN) and pow(NaN, 0) are 1 in C.
+// pow(inf, 0) and pow(1, inf) stay 1.
+TEST(UndefinedPolicy, FunctionOfANaNOperandIsNaNInEveryEvaluator) {
+  using namespace undefined_test;
+  auto [x, y] = make_scalar_variable("x", "y");
+  const propagate_undefined<double> propagate;
+  const throw_on_undefined<double> strict;
+  // x, y, and whether f(x, y) is NaN
+  const std::vector<std::tuple<double, double, bool>> points{
+      {1.0, nan, true},  {nan, 0.0, true},  {nan, -0.0, true},
+      {nan, 2.0, true},  {inf, 0.0, false}, {-inf, 0.0, false},
+      {1.0, inf, false}, {2.0, 0.0, false}};
+  for (auto const &[a, b, undefined] : points) {
+    SCOPED_TRACE(std::to_string(a) + ", " + std::to_string(b));
+    const paths at{{x, y}, {a, b}};
+    for (auto const *policy :
+         std::initializer_list<undefined_policy<double> const *>{&propagate,
+                                                                 &strict}) {
+      const auto e = pow(x, y);
+      for (auto const &value : {at.evaluator(e, *policy),
+                                at.program(e, *policy), at.t2s(e, *policy)}) {
+        ASSERT_TRUE(value.has_value());
+        if (undefined)
+          EXPECT_TRUE(std::isnan(*value));
+        else
+          EXPECT_EQ(*value, std::pow(a, b));
+      }
+      for (auto const &value :
+           {at.evaluator(exp(x), *policy), at.program(exp(x), *policy),
+            at.t2s(exp(x), *policy)}) {
+        ASSERT_TRUE(value.has_value());
+        EXPECT_EQ(std::isnan(*value), std::isnan(a));
+      }
+    }
+  }
+
+  // tensor-to-scalar pow(tr(A), tr(B)) and the tensor evaluator: pow(x, y)*C,
+  // and pow(A, y) at y = 0, NaN in every entry if A has a NaN entry
+  auto const A = make_expression<tensor>("A", 2, 2);
+  auto const B = make_expression<tensor>("B", 2, 2);
+  auto const C = make_expression<tensor>("C", 2, 2);
+  auto data = [](double first) {
+    auto d = std::make_shared<tensor_data<double, 2, 2>>();
+    std::fill_n(d->raw_data(), 4, 0.0);
+    d->raw_data()[0] = first;
+    return d;
+  };
+  for (auto const &[a, b, undefined] : points) {
+    SCOPED_TRACE(std::to_string(a) + ", " + std::to_string(b));
+    for (auto const *policy :
+         std::initializer_list<undefined_policy<double> const *>{&propagate,
+                                                                 &strict}) {
+      tensor_to_scalar_evaluator<double> t2s(*policy);
+      t2s.set(A, data(a));
+      t2s.set(B, data(b));
+      const double t2s_value = t2s.apply(pow(trace(A), trace(B)));
+      EXPECT_EQ(std::isnan(t2s_value), undefined);
+      EXPECT_EQ(std::isnan(t2s.apply(exp(trace(A)))), std::isnan(a));
+
+      tensor_evaluator<double> ev(*policy);
+      ev.set(C, data(1.0));
+      ev.set(A, data(a));
+      ev.set_scalar(x, a);
+      ev.set_scalar(y, b);
+      const auto scaled = ev.apply(pow(x, y) * C);
+      EXPECT_EQ(std::isnan(scaled->raw_data()[0]), undefined);
+      const auto scaled_exp = ev.apply(exp(x) * C);
+      EXPECT_EQ(std::isnan(scaled_exp->raw_data()[0]), std::isnan(a));
+      if (b == 0.0) {
+        const auto power = ev.apply(pow(A, y));
+        for (std::size_t i = 0; i < 4; ++i)
+          if (std::isnan(a))
+            EXPECT_TRUE(std::isnan(power->raw_data()[i])) << i;
+          else
+            EXPECT_EQ(power->raw_data()[i], i == 0 || i == 3 ? 1.0 : 0.0) << i;
+      }
+    }
+  }
+}
+
 // A policy that does not outlive its evaluator cannot be given as a temporary.
 TEST(UndefinedPolicy, TemporaryPolicyIsRejected) {
   using strict = throw_on_undefined<double>;
@@ -809,12 +890,12 @@ template <std::size_t Dim> std::vector<rank4_inverse_case<Dim>> rank4_cases() {
       zero, IxI, Isym, scaled_Isym, perturbed, subnormal_general};
   return {
       {"MinorMajor",
-       [](auto const &C) { assume_minor_major(C); },
+       [](auto C) { C.assumption(MinorMajor{}); },
        {zero, IxI, scaled_IxI, subnormal_sym},
        {with_inv(stiffness), with_inv(tiny_sym)}},
-      {"Minor", [](auto const &C) { assume_minor(C); }, full_singular, {}},
+      {"Minor", [](auto C) { C.assumption(Minor{}); }, full_singular, {}},
       {"Major",
-       [](auto const &C) { assume_major(C); },
+       [](auto C) { C.assumption(Major{}); },
        full_singular,
        {with_invf(general), with_invf(tiny_general)}},
       {"none",
@@ -920,8 +1001,8 @@ std::vector<tmech::tensor<double, Dim, 4>> minor_symmetric_draws() {
 
 template <std::size_t Dim> void check_minor_symmetric_inverse() {
   constexpr std::size_t n = Dim * Dim;
-  auto const C = make_expression<tensor>("C", Dim, 4);
-  assume_minor(C);
+  auto C = make_expression<tensor>("C", Dim, 4);
+  C.assumption(Minor{});
   const throw_on_undefined<double> strict;
   std::size_t nonzero_pivots = 0;
   for (auto const &draw : minor_symmetric_draws<Dim>()) {
@@ -1041,7 +1122,7 @@ TEST(UndefinedPolicy, KernelAsksThePolicyOutsideTheDomain) {
       undefined_test::error_of([&] { return s.pow(0.0, -1.0); }), "pow"));
   EXPECT_EQ(s.pow(-2.0, 3.0), -8.0);
   EXPECT_TRUE(std::isnan(k.pow(-inf, 0.5)));
-  EXPECT_EQ(s.pow(nan, 0.0), 1.0);
+  EXPECT_TRUE(std::isnan(s.pow(nan, 0.0)));
   EXPECT_TRUE(std::isnan(s.log(nan)));
   EXPECT_TRUE(std::isnan(s.pow(-8.0, nan)));
 

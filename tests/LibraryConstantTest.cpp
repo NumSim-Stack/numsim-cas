@@ -52,7 +52,7 @@ TEST(LibraryConstant, CachesReadyBeforeFirstUse) {
 
 TEST(LibraryConstant, SymmetricInverseCopiesDifferentiateConcurrently) {
   auto X = make_expression<tensor>("X", std::size_t{3}, std::size_t{2});
-  assume_symmetric(X);
+  X.assumption(Symmetric{});
   auto expr = inv(X);
   constexpr std::size_t count = 4;
   std::vector<expression_holder<tensor_expression>> args, copies;

@@ -62,7 +62,7 @@ TEST_F(TensorDifferentiationTest, VariableSelf) {
 // have the same structure for their respective subspaces.
 TEST(TensorDiffLeafRule, Rank4MinorReturnsProjector) {
   auto C = make_expression<tensor>("C", 3, 4);
-  assume_minor(C);
+  C.assumption(Minor{});
   auto d = diff(C, C);
   EXPECT_TRUE(is_same<tensor_projector>(d))
       << "Expected tensor_projector (P_minor4) for diff(M_min, M_min); "
@@ -74,7 +74,7 @@ TEST(TensorDiffLeafRule, Rank4MinorReturnsProjector) {
 
 TEST(TensorDiffLeafRule, Rank4MinorMajorReturnsProjector) {
   auto C = make_expression<tensor>("C", 3, 4);
-  assume_minor_major(C);
+  C.assumption(MinorMajor{});
   auto d = diff(C, C);
   EXPECT_TRUE(is_same<tensor_projector>(d))
       << "Expected tensor_projector (P_minor_major4); got: " << to_string(d);
@@ -99,7 +99,7 @@ TEST(TensorDiffLeafRule, Rank4MajorOnlyReturnsProjector) {
   // MinorMajor cases. Previous behavior was an explicit throw (locked
   // in until the projector + kernel Major branch landed).
   auto C = make_expression<tensor>("C", 3, 4);
-  assume_major(C);
+  C.assumption(Major{});
   auto d = diff(C, C);
   EXPECT_TRUE(is_same<tensor_projector>(d))
       << "Expected tensor_projector (P_major4) for diff(M_major, M_major); "
@@ -669,7 +669,7 @@ TEST_F(TensorDifferentiationTest, AuditTensorToScalarWithTensorMulCovered) {
 // sibling tests and TensorInvDiffRank4Test.h for the rank-4 lock-ins.
 TEST(TensorDiffRank4Inv, MinorMajorPathProducesValidResult) {
   auto C = make_expression<tensor>("C", 3, 4);
-  assume_minor_major(C);
+  C.assumption(MinorMajor{});
   auto X = make_expression<tensor>("X", 3, 2);
   auto invC = inv(C);
   expression_holder<tensor_expression> d;
@@ -700,7 +700,7 @@ TEST(TensorDiffRank4Inv, GeneralPathProducesValidResult) {
 // swap both} → 1/4 prefactor.
 TEST(TensorDiffRank4Inv, MinorPathProducesValidResult) {
   auto C = make_expression<tensor>("C", 3, 4);
-  assume_minor(C);
+  C.assumption(Minor{});
   auto X = make_expression<tensor>("X", 3, 2);
   auto invC = inv(C);
   expression_holder<tensor_expression> d;
@@ -748,7 +748,7 @@ TEST(TensorDiffRank4Inv, MinorPathProducesValidResult) {
 
 TEST(TensorDiffRank4Inv, MajorOnlyPathProducesValidResult) {
   auto C = make_expression<tensor>("C", 3, 4);
-  assume_major(C);
+  C.assumption(Major{});
   auto X = make_expression<tensor>("X", 3, 2);
   auto invC = inv(C);
   expression_holder<tensor_expression> d;
@@ -776,11 +776,11 @@ TEST(TensorDiffRank4Inv, MajorOnlyPathProducesValidResult) {
 TEST(TensorDiffRank4Inv, AnnotationDispatchProducesDistinctResults) {
   auto C_gen = make_expression<tensor>("C", 3, 4);
   auto C_min = make_expression<tensor>("C", 3, 4);
-  assume_minor(C_min);
+  C_min.assumption(Minor{});
   auto C_maj = make_expression<tensor>("C", 3, 4);
-  assume_major(C_maj);
+  C_maj.assumption(Major{});
   auto C_mm = make_expression<tensor>("C", 3, 4);
-  assume_minor_major(C_mm);
+  C_mm.assumption(MinorMajor{});
 
   auto d_gen = diff(inv(C_gen), C_gen);
   auto d_min = diff(inv(C_min), C_min);
