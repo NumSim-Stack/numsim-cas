@@ -10,10 +10,13 @@
 
 #include <algorithm>
 #include <iterator>
+#include <limits>
+#include <numeric>
 #include <optional>
 #include <ranges>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace numsim::cas {
@@ -185,17 +188,34 @@ template <typename Traits> struct normal_form_traits {
 
   // The numeric content of a sum: the largest number of which every
   // coefficient, the number of the sum included, is an integer multiple.
-  // Nothing if it is 1 or the sum is not plain.
+  // Nothing if it is 1, the sum is not plain, or a term is not defined
+  // everywhere. One pass that builds no node; a later rational may still
+  // lower a content of 1.
   static std::optional<coeff_t>
   content_number(typename Traits::add_type const &sum) {
-    if (!plain(sum))
-      return std::nullopt;
     coeff_t g{0};
-    if (sum.coeff().is_valid())
-      g = *exact_gcd(g, *Traits::try_numeric(sum.coeff()));
+    auto const take = [&g](std::optional<coeff_t> const &c) {
+      if (!c)
+        return false;
+      auto const *a = std::get_if<std::int64_t>(&g.raw());
+      auto const *b = std::get_if<std::int64_t>(&c->raw());
+      if (a && b && *b != std::numeric_limits<std::int64_t>::min())
+        g = coeff_t{std::gcd(*a, *b)};
+      else
+        g = *exact_gcd(g, *c);
+      return true;
+    };
+    if (sum.coeff().is_valid() && !take(plain_number(sum.coeff())))
+      return std::nullopt;
     for (auto const &term : sum.symbol_map() | std::views::values)
-      g = *exact_gcd(g, split(term).coeff);
-    if (g == scalar_number{1})
+      if (!take(plain_coefficient(term)))
+        return std::nullopt;
+    // S and g*S' are one product then, and cancel against each other: only
+    // where no term can lack a value, so that no such term is dropped.
+    if (g == scalar_number{1} ||
+        !std::ranges::all_of(
+            sum.symbol_map() | std::views::values,
+            [](holder_t const &t) { return Traits::defined(t); }))
       return std::nullopt;
     return g;
   }
@@ -204,33 +224,49 @@ template <typename Traits> struct normal_form_traits {
   // a core that takes one: no scaled sum, no number or wrapped scalar, and no
   // product that keeps a coefficient or a number as a factor.
   static bool plain(typename Traits::add_type const &sum) {
-    using mul_type = typename Traits::mul_type;
-    auto const exact = [](coeff_t const &c) {
-      return is_exact(c) && !is_zero(c);
-    };
-    auto const takes_coefficient = [](holder_t const &core) {
-      if (is_same<typename Traits::add_type>(core) ||
-          is_same<typename Traits::constant_type>(core) ||
-          Traits::try_numeric(core) || has_coefficient(core))
-        return false;
-      return !is_same<mul_type>(core) ||
-             std::ranges::none_of(core.template get<mul_type>().symbol_map() |
-                                      std::views::values,
-                                  [](holder_t const &f) {
-                                    return Traits::try_numeric(f).has_value();
-                                  });
-    };
-    if (sum.coeff().is_valid()) {
-      auto const c = Traits::try_numeric(sum.coeff());
-      if (!c || !exact(*c))
-        return false;
-    }
-    return std::ranges::all_of(sum.symbol_map() | std::views::values,
-                               [&](holder_t const &term) {
-                                 auto const s = split(term);
-                                 return !s.kept.is_valid() && exact(s.coeff) &&
-                                        takes_coefficient(s.core);
+    return (!sum.coeff().is_valid() || plain_number(sum.coeff())) &&
+           std::ranges::all_of(sum.symbol_map() | std::views::values,
+                               [](holder_t const &t) {
+                                 return plain_coefficient(t).has_value();
                                });
+  }
+
+  // The number e is, if it is exact and not 0.
+  static std::optional<coeff_t> plain_number(holder_t const &e) {
+    auto c = Traits::try_numeric(e);
+    if (c && (!is_exact(*c) || is_zero(*c)))
+      c.reset();
+    return c;
+  }
+
+  // The coefficient of a term of a plain sum, read without building its
+  // core; nothing for a term that makes the sum not plain.
+  static std::optional<coeff_t> plain_coefficient(holder_t const &term) {
+    using mul_type = typename Traits::mul_type;
+    auto const single = [](holder_t const &f) {
+      return !is_same<typename Traits::add_type>(f) &&
+             !is_same<typename Traits::constant_type>(f) &&
+             !Traits::try_numeric(f);
+    };
+    if (auto const inner = detail::negated_core<Traits>(term)) {
+      auto c = plain_coefficient(*inner);
+      if (c)
+        c = -*c;
+      return c;
+    }
+    if (!is_same<mul_type>(term))
+      return single(term) ? std::optional{coeff_t{1}} : std::nullopt;
+    auto const &mul = term.template get<mul_type>();
+    auto const factors = mul.symbol_map() | std::views::values;
+    if (std::ranges::any_of(factors, [](holder_t const &f) {
+          return Traits::try_numeric(f).has_value();
+        }))
+      return std::nullopt;
+    if (!mul.coeff().is_valid())
+      return coeff_t{1};
+    if (mul.size() == 1 && !single(*factors.begin()))
+      return std::nullopt;
+    return plain_number(mul.coeff());
   }
 
   // A sum as g*S for its content g: S holds each term with its coefficient

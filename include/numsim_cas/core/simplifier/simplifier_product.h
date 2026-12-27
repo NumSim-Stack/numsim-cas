@@ -9,6 +9,7 @@
 #include <numsim_cas/core/simplifier/sum_form.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -462,6 +463,7 @@ public:
         gives_sign(f) || sets_aside(f))
       return false;
     if (mul.size() == 0 || !kept_coefficient(mul) ||
+        (mul.size() == 1 && gives_sign(mul.symbol_map().begin()->second)) ||
         mul.template may_hold<pow_type>() || holds_root(mul) ||
         mul.symbol_map().contains(f))
       return false;
@@ -487,7 +489,16 @@ public:
 
   // Zero, a number, a single factor or a product; the sign stays outside.
   [[nodiscard]] expr_holder_t rebuild() {
-    settle_content();
+    // The content of the sum factors is a number of the product, unless the
+    // product without it is one sum: decided on the finished product, so
+    // every grouping of the operands decides alike.
+    m_content_settled = true;
+    if (auto const content = std::exchange(m_content, scalar_number{1});
+        content != scalar_number{1}) {
+      if (auto whole = alone(content, product_form{*this}.rebuild()))
+        return std::move(*whole);
+      absorb_number(content);
+    }
     if (auto whole = join_set_aside())
       return std::move(*whole);
     settle_numbers();
@@ -645,7 +656,8 @@ private:
     auto const numeric = [](auto const &f) {
       return Traits::try_numeric(f).has_value();
     };
-    if (m_factors.empty() &&
+    // a lone sum factor may hold content: it is read as an operand is
+    if (m_factors.empty() && mul.size() != 1 &&
         std::ranges::none_of(mul.symbol_map() | std::views::values, numeric)) {
       m_factors = mul.symbol_map();
       return;
@@ -671,29 +683,38 @@ private:
       m_refused = true;
   }
 
-  // The content the sum factors gave is a number of the product. Where the
-  // product is one such sum and no other number, it goes back into the sum:
-  // the sum stands alone, and a sum that stands alone is stored flat.
-  void settle_content() {
+  // content*e for the product e the other operands make, where e is a plain
+  // sum S, alone or as the one factor of c*S or -(c*S): the content goes
+  // back into S, so a number times one sum keeps the flat sum whatever the
+  // grouping of its numbers. Nothing for another e.
+  static std::optional<expr_holder_t> alone(scalar_number const &content,
+                                            expr_holder_t const &e) {
     using add_type = typename Traits::add_type;
     using form = normal_form_traits<Traits>;
-    m_content_settled = true;
-    auto const content = std::exchange(m_content, scalar_number{1});
-    if (content == scalar_number{1})
-      return;
-    bool const alone =
-        m_factors.size() == 1 && m_set_aside.empty() && !m_refused &&
-        (m_number == scalar_number{1} || m_number == scalar_number{-1}) &&
-        is_same<add_type>(m_factors.begin()->second) &&
-        form::plain(m_factors.begin()->second.template get<add_type>());
-    if (!alone) {
-      absorb_number(content);
-      return;
+    auto const restored = [&](expr_holder_t const &f) {
+      return is_same<add_type>(f) && form::plain(f.template get<add_type>())
+                 ? std::optional{form::with_content(content,
+                                                    f.template get<add_type>())}
+                 : std::nullopt;
+    };
+    if (is_same<negative_type>(e)) {
+      auto inner = alone(content, e.template get<negative_type>().expr());
+      return inner ? std::optional{make_expression<negative_type>(*inner)}
+                   : std::nullopt;
     }
-    auto sum = form::with_content(
-        content, m_factors.begin()->second.template get<add_type>());
-    m_factors.clear();
-    m_factors.emplace(sum, sum);
+    if (!is_same<mul_type>(e))
+      return restored(e);
+    auto const &mul = e.template get<mul_type>();
+    if (mul.size() != 1 || !mul.coeff().is_valid() ||
+        !Traits::try_numeric(mul.coeff()))
+      return std::nullopt;
+    auto sum = restored(mul.symbol_map().begin()->second);
+    if (!sum)
+      return std::nullopt;
+    auto body = make_expression<mul_type>();
+    body.template get<mul_type>().set_coeff(mul.coeff());
+    body.template get<mul_type>().push_back(std::move(*sum));
+    return body;
   }
 
   void settle_numbers() {
@@ -1005,8 +1026,9 @@ inline bool power_in_range(scalar_number const &c, scalar_number const &n,
 }
 
 // pow(S, n) for an integer n and a sum S that gives a number c (sum_operand):
-// pow(c, n)*pow(S', n). Where the power of the content is no number in range
-// only the sign goes out, an integer power being even or odd in it.
+// pow(c, n)*pow(S', n). Where the power of the content is no number in the
+// normal range of a double only the sign goes out, an integer power being
+// even or odd in it.
 template <typename Traits>
 std::optional<typename Traits::expr_holder_t>
 sum_power(typename Traits::expr_holder_t const &base,
@@ -1022,10 +1044,14 @@ sum_power(typename Traits::expr_holder_t const &base,
     auto const g = negative ? -sum->first : sum->first;
     if (g == scalar_number{1})
       return signed_power(pow(sum->second, n), negative);
-    auto const c = pow(Traits::make_constant(g), n);
-    if (auto const p = Traits::try_numeric(c);
-        p && power_in_range(g, *Traits::try_numeric(n), p))
-      return signed_power(c * pow(sum->second, n), negative);
+    // also for an exact content: the factors are evaluated as doubles
+    auto const d = as_double(g);
+    if (d && std::isnormal(std::pow(*d, static_cast<double>(*k)))) {
+      auto const c = pow(Traits::make_constant(g), n);
+      if (auto const p = Traits::try_numeric(c);
+          p && power_in_range(g, *Traits::try_numeric(n), p))
+        return signed_power(c * pow(sum->second, n), negative);
+    }
   }
   if (auto const flipped = flipped_sum<Traits>(base))
     return signed_power(pow(*flipped, n), true);

@@ -6,7 +6,9 @@
 #include <numsim_cas/tensor/tensor_functions.h>
 #include <numsim_cas/tensor/tensor_operators.h>
 
+#include <algorithm>
 #include <array>
+#include <ranges>
 #include <utility>
 
 namespace numsim::cas {
@@ -54,15 +56,26 @@ tensor_holder_t as_built(tensor_holder_t e) {
 namespace {
 // A coefficient c*S of a number and one sum, as the product stores a sum
 // with numeric content, read as the flat sum of c*t: like terms join their
-// coefficients term by term, and scale takes the content out again.
+// coefficients term by term, and scale takes the content out again. Only
+// for terms defined everywhere: the join must not cancel a term that may
+// have no value, as the scalar sum does not for c*S.
 expression_holder<scalar_expression>
 flat_coefficient(expression_holder<scalar_expression> c) {
   using form = normal_form_traits<scalar_traits>;
-  auto const s = form::split(c);
-  if (s.kept.is_valid() || !is_exact(s.coeff) || !is_same<scalar_add>(s.core) ||
-      !form::plain(s.core.get<scalar_add>()))
+  if (auto const *negative = detail::as<scalar_negative>(c)) {
+    auto flat = flat_coefficient(negative->expr());
+    return flat == negative->expr() ? c : -flat;
+  }
+  auto const *mul = detail::as<scalar_mul>(c);
+  if (!mul || mul->size() != 1 || !mul->coeff().is_valid())
     return c;
-  return form::with_content(s.coeff, s.core.get<scalar_add>());
+  auto const k = form::plain_number(mul->coeff());
+  auto const *sum = detail::as<scalar_add>(mul->symbol_map().begin()->second);
+  if (!k || *k == scalar_number{1} || !sum || !form::plain(*sum) ||
+      !std::ranges::all_of(sum->symbol_map() | std::views::values,
+                           scalar_traits::defined))
+    return c;
+  return form::with_content(*k, *sum);
 }
 } // namespace
 

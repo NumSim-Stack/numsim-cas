@@ -539,17 +539,66 @@ inline std::string content_text(V const &v) {
   return out.str();
 }
 
-// Every spelling gives the structure and the value of the first.
+// The value of a postfix expression in doubles, without the library: x and y
+// at the point given, tr, det and norm as the sample evaluates the leaves.
+inline double number_value(std::string const &src, double x, double y) {
+  auto &smp = the_sample();
+  std::vector<double> st;
+  std::istringstream in(src);
+  for (std::string t; in >> t;) {
+    auto const top = [&]() -> double & { return st.back(); };
+    if (t == "x" || t == "y") {
+      st.push_back(t == "x" ? x : y);
+    } else if (smp.leaves.contains(t)) {
+      st.push_back(smp.eval(smp.leaves.at(t)));
+    } else if (t == "neg") {
+      top() = -top();
+    } else if (t == "sin") {
+      top() = std::sin(top());
+    } else if (t == "exp") {
+      top() = std::exp(top());
+    } else if (t == "log") {
+      top() = std::log(top());
+    } else if (t == "abs") {
+      top() = std::abs(top());
+    } else if (t == "sign") {
+      top() = top() > 0 ? 1 : top() < 0 ? -1 : 0;
+    } else if (t.starts_with("pow:")) {
+      auto const k = t.substr(4);
+      auto const slash = k.find('/');
+      top() =
+          std::pow(top(), slash == k.npos ? std::stod(k)
+                                          : std::stod(k.substr(0, slash)) /
+                                                std::stod(k.substr(slash + 1)));
+    } else if (t.size() == 1 && std::string("+-*/").find(t[0]) != t.npos) {
+      double const r = top();
+      st.pop_back();
+      top() = t == "+"   ? top() + r
+              : t == "-" ? top() - r
+              : t == "*" ? top() * r
+                         : top() / r;
+    } else {
+      auto const slash = t.find('/');
+      st.push_back(slash == t.npos ? std::stod(t)
+                                   : std::stod(t.substr(0, slash)) /
+                                         std::stod(t.substr(slash + 1)));
+    }
+  }
+  return st.back();
+}
+
+// Every spelling gives the structure of the first, and the value its own
+// postfix has in doubles.
 inline void expect_one_form(std::initializer_list<std::string> spellings) {
   auto &smp = the_sample();
   auto const first = content_build(*spellings.begin());
-  double const ref = smp.eval(first);
   for (auto const &spelling : spellings) {
     auto const e = content_build(spelling);
     EXPECT_TRUE(e == first) << spelling << " is " << content_text(e) << ", not "
                             << content_text(first);
-    double const v = smp.eval(e);
-    EXPECT_NEAR(v, ref, 1e-12 * std::max(1.0, std::abs(ref))) << spelling;
+    double const ref = number_value(spelling, smp.x_value, smp.y_value);
+    EXPECT_NEAR(smp.eval(e), ref, 1e-12 * std::max(1.0, std::abs(ref)))
+        << spelling;
   }
 }
 
@@ -663,8 +712,9 @@ TEST(SumContent, ValuesAtAZeroOfTheSum) {
 // Content is that of exact numbers: a double coefficient, a number that is
 // not finite and a term that is a scaled sum leave the sum as it is.
 TEST(SumContent, SumsWithoutContentStayWhole) {
-  for (std::string sum : {"2 x * 3 y * +", "0.5 x * 0.5 y * +",
-                          "2.0 x * 4 y * +", "2 x y log + * 2 y log * -"}) {
+  for (std::string sum :
+       {"2 x * 3 y * +", "0.5 x * 0.5 y * +", "2.0 x * 4 y * +",
+        "2 x y log + * 2 y log * -", "2 x * 2 y log * +"}) {
     auto const s = content_build(sum);
     auto const product =
         postfix("a x sin *", {{"a", s}, {"x", the_sample().x}});
@@ -678,8 +728,66 @@ TEST(SumContent, SumsWithoutContentStayWhole) {
   scalar_evaluator<double> ev;
   ev.set(smp.x, 0.75);
   ev.set(smp.y, -1.0);
-  EXPECT_TRUE(std::isnan(ev.apply(
-      std::get<S>(content_build("2 x y log + * 2 y log * - x sin *")))));
+  for (std::string e : {"2 x y log + * 2 y log * - x sin *",
+                        "2 x * 2 y log * + x sin * 2 x y log + * x sin * -"})
+    EXPECT_TRUE(std::isnan(ev.apply(std::get<S>(content_build(e))))) << e;
+}
+
+// A number times one sum is that sum scaled, whatever the grouping of the
+// numbers and of factors that cancel.
+TEST(SumContent, NumberTimesOneSumIsOneFormInEveryGrouping) {
+  for (std::string a : {"2 x * 2 y * +", "2 tr * 2 det * +"}) {
+    auto const s = " " + a + " ";
+    expect_one_form({a, s + "2 * 1/2 *", s + "2 1/2 * *", "2" + s + "* 1/2 *",
+                     s + "2 / 2 *", s + "3 * 3 /", s + "2 * -1/2 * neg"});
+    expect_one_form({"3" + s + "*", s + "3 *", s + "6 * 1/2 *", s + "6 1/2 * *",
+                     "1/2" + s + "6 * *"});
+    expect_one_form({s + "x sin *", s + "2 * 1/2 * x sin *",
+                     s + "2 * x sin 1/2 * *", "x sin 2 *" + s + "1/2 * *"});
+  }
+  expect_one_form({"2 x * 2 y * + abs 2 x * 2 y * + sign * x sin *",
+                   "2 x * 2 y * + abs 2 x * 2 y * + sign x sin * *",
+                   "x sin 2 x * 2 y * + abs * 2 x * 2 y * + sign *"});
+}
+
+// The content leaves an integer power only while its power is a normal
+// double: the base keeps it otherwise, and the value stays in range.
+TEST(SumContent, PowerKeepsAContentWhosePowerLeavesTheRange) {
+  auto &smp = the_sample();
+  for (auto const &[base, n, x, y] :
+       {std::tuple{"1000000 x * 1000000 y * +", 52, -0.2, -0.073},
+        std::tuple{"2 x * 2 y * +", 1100, 0.2, 0.07285},
+        std::tuple{"2 x * 2 y * +", 100000000, 0.25, 0.25}}) {
+    auto const b = std::get<S>(content_build(base));
+    auto const p = pow(b, num(scalar_number{n}));
+    ASSERT_TRUE(is_same<scalar_pow>(p)) << p;
+    EXPECT_EQ(p.template get<scalar_pow>().expr_lhs(), b) << p;
+    scalar_evaluator<double> ev;
+    ev.set(smp.x, x);
+    ev.set(smp.y, y);
+    double const ref = std::pow(number_value(base, x, y), n);
+    EXPECT_NEAR(ev.apply(p), ref, 1e-9 * std::abs(ref)) << p;
+  }
+}
+
+// Like terms of a tensor sum join their coefficients term by term, and a
+// term that may have no value is not cancelled on the way.
+TEST(SumContent, TensorLikeTermsJoinWithoutWidening) {
+  auto &smp = the_sample();
+  auto const &x = smp.x, &y = smp.y;
+  auto const &A = smp.A;
+  auto const two = num(scalar_number{2}), three = num(scalar_number{3});
+  EXPECT_EQ((two * (x + y)) * A + x * A, (three * x + two * y) * A);
+  EXPECT_EQ(x * A + (two * x + two * y) * A, (three * x + two * y) * A);
+  EXPECT_EQ((two * x + two * y) * A - (two * (x + y)) * A,
+            make_expression<tensor_zero>(3, 2));
+  auto const kept = two * (x + log(y)) * A - two * log(y) * A;
+  EXPECT_NE(kept, two * x * A);
+  std::ostringstream printed;
+  printed << kept;
+  EXPECT_NE(printed.str().find("log(y)"), std::string::npos) << kept;
+  auto const whole = (two * x + two * log(y)) * A - two * (x + log(y)) * A;
+  EXPECT_FALSE(is_same<tensor_zero>(whole)) << whole;
 }
 
 // The scalar and the tensor-to-scalar coefficient of a tensor are factors
