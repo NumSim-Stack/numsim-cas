@@ -523,12 +523,13 @@ private:
     // diagonal boost of the leaf fill to stay well-conditioned.
     this->add_op("negative_pow", 3,
                  [](FuzzyTensorMachine &m,
-                    std::size_t depth) -> std::optional<TensorExprInfo> {
-                   auto sub = m.generate(depth - 1);
-                   if (sub.rank != 2 || !is_same<tensor>(sub.expr))
+                    std::size_t) -> std::optional<TensorExprInfo> {
+                   auto leaf = m.generate_leaf_at_rank(2);
+                   if (!leaf || !is_same<tensor>(leaf->expr))
                      return std::nullopt;
                    std::uniform_int_distribution<int> exp_dist(-3, -1);
                    int exponent = exp_dist(m.rng());
+                   auto &sub = *leaf;
                    try {
                      auto expr = pow(sub.expr, exponent);
                      return TensorExprInfo{expr, 2, sub.used_vars};
