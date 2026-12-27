@@ -406,22 +406,29 @@ expression_recipe with_exact_leaves(expression_recipe r) {
 // Policy of #772: doubles fold with rounding, so a zero of the recipe may be
 // built to a residue, which is no pole: pow((1/3-0.5)+(1/2-1/3),-2). That is
 // the cause where the expression has a value and loses it once every double
-// leaf is exact.
+// leaf is exact, and no node of the exact recipe without a value keeps one:
+// the exact pole must not hide another widening beside it.
 bool widened_by_a_double_fold(failure const &f) {
   static const domain_setup<scalar_expression> d;
   auto const exact = with_exact_leaves(f.recipe);
   if (!f.point || exact == f.recipe)
     return false;
   auto const &point = d.points[*f.point];
-  auto const finite = [](components const &c) {
-    return std::ranges::all_of(c, [](double x) { return std::isfinite(x); });
+  auto const finite_value = [&](expression_recipe const &r) {
+    try {
+      auto const v = d.evaluator.evaluate(d.builder.interpret(r), point);
+      return std::ranges::all_of(v, [](double x) { return std::isfinite(x); });
+    } catch (std::exception const &) {
+      return false;
+    }
   };
-  try {
-    return finite(d.evaluator.evaluate(d.builder.interpret(f.recipe), point)) &&
-           !finite(d.evaluator.evaluate(d.builder.interpret(exact), point));
-  } catch (std::exception const &) {
-    return false;
-  }
+  std::function<bool(expression_recipe const &)> const keeps_a_value =
+      [&](expression_recipe const &r) {
+        return (!r.is_leaf() && shadow_facts().lacks_value(r, *f.point) &&
+                finite_value(r)) ||
+               std::ranges::any_of(r.args, keeps_a_value);
+      };
+  return finite_value(f.recipe) && !keeps_a_value(exact);
 }
 
 // Whether a bracketing failure goes away once one change is made to every
@@ -505,75 +512,11 @@ bool kept_zero_shown(failure const &f) {
          vanishes_with(f, with_positive_bases);
 }
 
-bool holds_leaf(expression_recipe const &r, std::string const &id) {
-  return r.is_leaf() ? r.op == id : std::ranges::any_of(r.args, [&](auto &a) {
-    return holds_leaf(a, id);
-  });
-}
-
-// A free scalar symbol of the pools that the recipe does not hold, or "".
-std::string new_symbol(expression_recipe const &r) {
-  for (auto const *symbol : {"x", "y"})
-    if (!holds_leaf(r, symbol))
-      return symbol;
-  return "";
-}
-
-long sums_in(expression_recipe const &r) {
-  long n = r.op == "add" || r.op == "sub";
-  for (auto const &a : r.args)
-    n += sums_in(a);
-  return n;
-}
-
-// The recipe times a new symbol; unchanged where there is none.
-expression_recipe times_a_new_symbol(expression_recipe r) {
-  auto const symbol = new_symbol(r);
-  if (symbol.empty())
-    return r;
-  return {"mul", {std::move(r), {symbol, {}}}};
-}
-
-bool holds_a_symbol(expression_recipe const &r) {
-  return std::ranges::any_of(std::array{"x", "y", "p", "n", "A", "B"},
-                             [&](char const *id) { return holds_leaf(r, id); });
-}
-
-// The recipe with its one sum replaced by a new symbol; unchanged where it
-// holds no sum or more than one, where the sum holds no symbol, or where
-// there is no new symbol.
-expression_recipe sum_as_a_new_symbol(expression_recipe r) {
-  auto const symbol = new_symbol(r);
-  if (sums_in(r) != 1 || symbol.empty())
-    return r;
-  std::function<void(expression_recipe &)> const replace =
-      [&](expression_recipe &node) {
-        if (node.op != "add" && node.op != "sub")
-          std::ranges::for_each(node.args, replace);
-        else if (holds_a_symbol(node))
-          node = {symbol, {}};
-      };
-  replace(r);
-  return r;
-}
-
-// A sum gives its content to a product only next to a symbolic factor
-// (#851), so where that factor cancels before it meets the sum in one
-// bracketing, the sum stays whole there: (1/2)*(1+2*p) against 1/2+p. That
-// is the cause where the failure goes away both once the sum is a symbol
-// and once both bracketings keep one more symbolic factor. A kept zero
-// collapses under either change too, so it gives way to the double fold and
-// the kept zero.
-bool content_of_one_sum(failure const &f) {
-  return two_forms::of(f) && vanishes_with(f, sum_as_a_new_symbol) &&
-         vanishes_with(f, times_a_new_symbol);
-}
-
 // Budgets of the bracketing classes, which do not overlap. Absent: the
 // class is not known in the domain; 0: it shows on further seeds only.
 struct grouping_budgets {
   std::optional<long> scaled_power{}, double_fold{}, negated_sum{}, kept_zero{},
-      sum_and_copy{}, sign_factors{}, one_base{}, zero_coefficient{}, content{};
+      sum_and_copy{}, sign_factors{}, one_base{}, zero_coefficient{};
 };
 
 // Budgets of the round trip, by print or by ==, in the same sense.
@@ -594,8 +537,7 @@ std::array<form_budgets, 3> form_table() {
             .grouping = {.double_fold = 7,
                          .negated_sum = 0,
                          .kept_zero = 3,
-                         .sign_factors = 0,
-                         .content = 0},
+                         .sign_factors = 0},
             .print = {.nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
@@ -611,8 +553,7 @@ std::array<form_budgets, 3> form_table() {
             .grouping = {.double_fold = 0,
                          .negated_sum = 0,
                          .kept_zero = 0,
-                         .zero_coefficient = 0,
-                         .content = 0},
+                         .zero_coefficient = 0},
             .print = {.zero = 0,
                       .nested_power = 0,
                       .zero_base = 0,
@@ -674,10 +615,7 @@ std::vector<failure_class<grouping_budgets>> const &grouping_classes() {
       {"#683, sign and abs", symptom(sign_factors), &b::sign_factors},
       {"#554, powers of one base", symptom(powers_of_one_base), &b::one_base},
       {"#554, zero coefficient", symptom(zero_coefficient),
-       &b::zero_coefficient},
-      {"#851, content of one sum",
-       unless(double_fold, unless(kept_zero_shown, content_of_one_sum)),
-       &b::content}};
+       &b::zero_coefficient}};
   return classes;
 }
 
@@ -1078,10 +1016,15 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
                                {},
                                std::make_unique<builds_infinities>()};
   r const atan_x{"atan", {x}};
-  EXPECT_EQ(all_poles.plain_value_as_built(atan_x, 0),
+  auto const every = [](expression_recipe const &) { return true; };
+  auto const none = [](expression_recipe const &) { return false; };
+  EXPECT_EQ(all_poles.plain_value_as_built(atan_x, 0, every),
             all_poles.plain_value(atan_x, 0));
-  EXPECT_TRUE(
-      std::isinf(all_poles.plain_value_as_built({"add", {x, no_value}}, 0)[0]));
+  EXPECT_TRUE(std::isinf(
+      all_poles.plain_value_as_built({"add", {x, no_value}}, 0, every)[0]));
+  // Only a node that holds a pole is read as built.
+  EXPECT_FALSE(std::isinf(
+      all_poles.plain_value_as_built({"add", {x, no_value}}, 0, none)[0]));
   for (auto const &crossing : {r{"atan", {r{"pow", {zero, y}}}},
                                r{"div", {r{"3", {}}, r{"pow", {zero, x}}}}})
     EXPECT_EQ(widening_gap_of(crossing), "#684, pow(0, symbol)")
@@ -1175,13 +1118,17 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
   r const minus_pole{"div", {r{"-1", {}}, zero}};
   EXPECT_FALSE(widened_by_a_double_fold(at_first_point(
       {"add", {r{"sub", {minus_pole, minus_pole}}, residue}}, 0)));
-  // Beside a crossing that keeps a value, the pole that exact leaves
-  // restore takes the value away.
+  // The pole that exact leaves restore does not hide another widening
+  // beside it: a crossing or a dropped pair of poles keeps its value.
+  r const rounded_pole{"pow", {residue, r{"k-2", {}}}};
   r const sign_of_pole{"sign", {r{"div", {r{"-0.5", {}}, zero}}}};
-  EXPECT_EQ(widening_gap_of(r{"mul",
-                              {r{"atan", {sign_of_pole}},
-                               r{"pow", {residue, r{"k-2", {}}}}}}),
-            "#772 policy, double fold");
+  r const crossing{"atan", {r{"div", {r{"3", {}}, zero}}}};
+  for (auto const &mix :
+       {r{"mul", {r{"atan", {sign_of_pole}}, rounded_pole}},
+        r{"mul", {crossing, rounded_pole}}, r{"add", {crossing, rounded_pole}},
+        r{"add", {r{"sub", {minus_pole, minus_pole}}, rounded_pole}}})
+    EXPECT_FALSE(widened_by_a_double_fold(at_first_point(mix, 0)))
+        << mix.to_string();
   // -1/0 and sign(-0.5/0) are one term, but their sum keeps it.
   EXPECT_FALSE(w.dropped_operand()(
       at_first_point({"add", {minus_pole, sign_of_pole}}, 0)));
@@ -1296,10 +1243,6 @@ TEST(FormSweep, GroupingClassesTellTheCausesApart) {
        "mul(mul(0, pow(-2, k1/3)), mul(-2, add(1/3, x)))",
        "0*pow(-2,1/3)*(1+3*x) against 0*-((2/3)*pow(-2,1/3)*(1+3*x)) from "
        "mul(0, mul(pow(-2, k1/3), mul(-2, add(1/3, x))))"},
-      // A sum next to a kept zero: the kept zero takes it, not #851.
-      {sorts::t2s, "#741", "mul(mul(0, 1/3), add(pow(-1, k1/3), norm(B)))",
-       "0*(pow(-1,1/3)+norm(B)) against 0*(1/3)*(pow(-1,1/3)+norm(B)) from "
-       "mul(0, mul(1/3, add(pow(-1, k1/3), norm(B))))"},
       // No leaf to change: the zero folded out of sub(B, B), the base is
       // no leaf. The prints tell.
       {sorts::tensor, "#741",
@@ -1313,15 +1256,6 @@ TEST(FormSweep, GroupingClassesTellTheCausesApart) {
       {sorts::tensor, "#709", "add(vol(mul(x, B)), add(vol(B), dev(B)))",
        "sym(B)+x*vol(B) against (1+x)*vol(B)+dev(B) from "
        "add(add(vol(mul(x, B)), vol(B)), dev(B))"},
-      // n cancels before it meets the sum in one bracketing only.
-      {sorts::scalar, "#851, content of one sum",
-       "mul(mul(add(1/2, p), pow(n, k-1)), mul(2.0, n))",
-       "1+2*p against 2.0*(1/2+p) from mul(add(1/2, p), mul(pow(n, k-1), "
-       "mul(2.0, n)))"},
-      {sorts::scalar, "#851, content of one sum",
-       "mul(mul(add(1/2, p), pow(n, k-1)), n)",
-       "(1/2)*(1+2*p) against 1/2+p from mul(add(1/2, p), mul(pow(n, k-1), "
-       "n))"},
       {sorts::scalar, "#683, sign and abs",
        "mul(neg(x), mul(sign(x), pow(x, k-2)))",
        "-sign(x)/x against -abs(x)/pow(x,2) from mul(mul(neg(x), sign(x)), "
@@ -1340,23 +1274,6 @@ TEST(FormSweep, GroupingClassesTellTheCausesApart) {
                        e.detail),
               e.issue)
         << e.detail;
-}
-
-// The rebuilds of #851 change one thing, or nothing where they cannot.
-TEST(FormSweep, ContentRebuildsChangeOneThing) {
-  using r = expression_recipe;
-  r const x{"x", {}}, y{"y", {}}, n{"n", {}};
-  r const sum{"add", {r{"1/2", {}}, r{"p", {}}}};
-  EXPECT_EQ(sum_as_a_new_symbol({"mul", {sum, n}}), r("mul", {x, n}));
-  r const two_sums{"mul", {sum, r{"sub", {n, x}}}};
-  EXPECT_EQ(sum_as_a_new_symbol(two_sums), two_sums);
-  EXPECT_EQ(times_a_new_symbol({"mul", {x, n}}),
-            r("mul", {r{"mul", {x, n}}, y}));
-  r const constant{"mul", {r{"2", {}}, r{"sub", {r{"1/3", {}}, r{"1/3", {}}}}}};
-  EXPECT_EQ(sum_as_a_new_symbol(constant), constant);
-  r const both{"mul", {x, y}};
-  EXPECT_EQ(times_a_new_symbol(both), both);
-  EXPECT_EQ(sum_as_a_new_symbol({"mul", {sum, both}}), r("mul", {sum, both}));
 }
 
 // Each round-trip class takes its known example and no other class does;

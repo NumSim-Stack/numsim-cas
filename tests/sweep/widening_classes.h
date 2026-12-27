@@ -154,13 +154,17 @@ public:
     return plain_evaluator{m_operations, m_plain, with_leaves}.interpret(r);
   }
 
-  // What plain arithmetic gives when every node without a value is read as
-  // the library builds it, where that is an infinity: sign(-0.5/0) is built
-  // to -pow(0,-1), so atan of it is atan(-inf). A node with a value stays.
-  [[nodiscard]] components plain_value_as_built(expression_recipe const &r,
-                                                std::size_t point) const {
+  // What plain arithmetic gives when every node without a value that holds
+  // a pole is read as the library builds it, where that is an infinity:
+  // sign(-0.5/0) is built to -pow(0,-1), so atan of it is atan(-inf). A node
+  // with a value stays.
+  [[nodiscard]] components
+  plain_value_as_built(expression_recipe const &r, std::size_t point,
+                       std::function<bool(expression_recipe const &)> const
+                           &holds_a_pole) const {
     std::map<std::string, components> infinities;
-    auto const read = with_built_infinities(r, m_points[point], infinities);
+    auto const read =
+        with_built_infinities(r, m_points[point], holds_a_pole, infinities);
     return plain_value(read, point, infinities);
   }
 
@@ -271,12 +275,14 @@ private:
       collect_without_value(a, point, out);
   }
 
-  // r with a leaf for each outermost node that has no value and that the
-  // library builds to an infinity; the leaves hold the infinities.
-  [[nodiscard]] expression_recipe
-  with_built_infinities(expression_recipe const &r, sample_point const &point,
-                        std::map<std::string, components> &leaves) const {
-    if (r.is_leaf() || at(r, point).defined)
+  // r with a leaf for each outermost node that has no value, holds a pole
+  // and that the library builds to an infinity; the leaves hold the
+  // infinities.
+  [[nodiscard]] expression_recipe with_built_infinities(
+      expression_recipe const &r, sample_point const &point,
+      std::function<bool(expression_recipe const &)> const &holds_a_pole,
+      std::map<std::string, components> &leaves) const {
+    if (r.is_leaf() || at(r, point).defined || !holds_a_pole(r))
       return r;
     if (auto const built = m_identity->built_value(r, point);
         built.size() == 1 && std::isinf(built.front())) {
@@ -286,7 +292,7 @@ private:
     }
     auto out = r;
     for (auto &a : out.args)
-      a = with_built_infinities(a, point, leaves);
+      a = with_built_infinities(a, point, holds_a_pole, leaves);
     return out;
   }
 
@@ -543,8 +549,12 @@ private:
                                  [](double x) { return std::isfinite(x); }) &&
              recipe_facts::close(plain, f.observed);
     };
+    auto const holds_the_pole = [&](expression_recipe const &r) {
+      return anywhere(r, *f.point, pole);
+    };
     return carried(m_facts.plain_value(f.recipe, *f.point)) ||
-           carried(m_facts.plain_value_as_built(f.recipe, *f.point));
+           carried(m_facts.plain_value_as_built(f.recipe, *f.point,
+                                                holds_the_pole));
   }
 
   // The bases of the powers among the factors of a product or quotient.
