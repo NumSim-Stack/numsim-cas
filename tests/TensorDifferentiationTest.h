@@ -62,7 +62,7 @@ TEST_F(TensorDifferentiationTest, VariableSelf) {
 // have the same structure for their respective subspaces.
 TEST(TensorDiffLeafRule, Rank4MinorReturnsProjector) {
   auto C = make_expression<tensor>("C", 3, 4);
-  assume_minor(C);
+  C.assumption(Minor{});
   auto d = diff(C, C);
   EXPECT_TRUE(is_same<tensor_projector>(d))
       << "Expected tensor_projector (P_minor4) for diff(M_min, M_min); "
@@ -74,7 +74,7 @@ TEST(TensorDiffLeafRule, Rank4MinorReturnsProjector) {
 
 TEST(TensorDiffLeafRule, Rank4MinorMajorReturnsProjector) {
   auto C = make_expression<tensor>("C", 3, 4);
-  assume_minor_major(C);
+  C.assumption(MinorMajor{});
   auto d = diff(C, C);
   EXPECT_TRUE(is_same<tensor_projector>(d))
       << "Expected tensor_projector (P_minor_major4); got: " << to_string(d);
@@ -99,7 +99,7 @@ TEST(TensorDiffLeafRule, Rank4MajorOnlyReturnsProjector) {
   // MinorMajor cases. Previous behavior was an explicit throw (locked
   // in until the projector + kernel Major branch landed).
   auto C = make_expression<tensor>("C", 3, 4);
-  assume_major(C);
+  C.assumption(Major{});
   auto d = diff(C, C);
   EXPECT_TRUE(is_same<tensor_projector>(d))
       << "Expected tensor_projector (P_major4) for diff(M_major, M_major); "
@@ -669,7 +669,7 @@ TEST_F(TensorDifferentiationTest, AuditTensorToScalarWithTensorMulCovered) {
 // sibling tests and TensorInvDiffRank4Test.h for the rank-4 lock-ins.
 TEST(TensorDiffRank4Inv, MinorMajorPathProducesValidResult) {
   auto C = make_expression<tensor>("C", 3, 4);
-  assume_minor_major(C);
+  C.assumption(MinorMajor{});
   auto X = make_expression<tensor>("X", 3, 2);
   auto invC = inv(C);
   expression_holder<tensor_expression> d;
@@ -700,7 +700,7 @@ TEST(TensorDiffRank4Inv, GeneralPathProducesValidResult) {
 // swap both} → 1/4 prefactor.
 TEST(TensorDiffRank4Inv, MinorPathProducesValidResult) {
   auto C = make_expression<tensor>("C", 3, 4);
-  assume_minor(C);
+  C.assumption(Minor{});
   auto X = make_expression<tensor>("X", 3, 2);
   auto invC = inv(C);
   expression_holder<tensor_expression> d;
@@ -723,13 +723,13 @@ TEST(TensorDiffRank4Inv, MinorPathProducesValidResult) {
 //     across iso, small perturbation, and random Minor-projected M).
 //
 //   - tmech::invf on Minor-sym M reaches a rank-deficient 9×9 LU
-//     (kernel = 3-dim skew subspace). Empirically the result depends
-//     on conditioning: well-conditioned physical inputs (e.g.
-//     non-associative plasticity tangents, isotropic stiffness plus
-//     small perturbation) yield correct dcontract identity. Random
-//     adversarial Minor-projected fills give garbage off-pair entries
-//     (~1e15) that nonetheless cancel coincidentally in the visitor's
-//     kernel ↔ FD comparison because both sides use the same garbage.
+//     (kernel = 3-dim skew subspace). An exactly minor-symmetric M
+//     is singular there: the evaluator gives the undefined_policy's
+//     value (NaN by default), also for well-conditioned physical
+//     inputs. Fills symmetric only up to rounding give garbage
+//     off-pair entries (~1e15) that cancel coincidentally in the
+//     visitor's kernel ↔ FD comparison because both sides use the
+//     same garbage. An inverse on the symmetric image is #727.
 //
 //   - A custom anisotropic 6×6 Voigt inverse (engineering scaling +
 //     partial-pivoted Gauss-Jordan, ~50 lines) is machine-precision
@@ -737,11 +737,9 @@ TEST(TensorDiffRank4Inv, MinorPathProducesValidResult) {
 //     adversarial cases. The PR ships tmech::invf for Minor-only
 //     based on this trade-off: the rank-4 inv-diff fuzz path is the
 //     only Minor-only consumer in the codebase, and FD agreement is
-//     load-bearing there; physical Minor-only consumers (non-
-//     associative plasticity tangents) get correct results because
-//     they're well-conditioned. The custom inverse remains an option
-//     if a rank-deficient Minor-only input surfaces a real
-//     correctness bug.
+//     load-bearing there. The custom inverse is the option tracked
+//     in #727 for physical Minor-only consumers (non-associative
+//     plasticity tangents), which are exactly minor-symmetric.
 //
 // Drives the dispatch in tensor_evaluator.h's tensor_inv operator:
 //   MinorMajor → tmech::inv, everything else → tmech::invf.
@@ -750,7 +748,7 @@ TEST(TensorDiffRank4Inv, MinorPathProducesValidResult) {
 
 TEST(TensorDiffRank4Inv, MajorOnlyPathProducesValidResult) {
   auto C = make_expression<tensor>("C", 3, 4);
-  assume_major(C);
+  C.assumption(Major{});
   auto X = make_expression<tensor>("X", 3, 2);
   auto invC = inv(C);
   expression_holder<tensor_expression> d;
@@ -778,11 +776,11 @@ TEST(TensorDiffRank4Inv, MajorOnlyPathProducesValidResult) {
 TEST(TensorDiffRank4Inv, AnnotationDispatchProducesDistinctResults) {
   auto C_gen = make_expression<tensor>("C", 3, 4);
   auto C_min = make_expression<tensor>("C", 3, 4);
-  assume_minor(C_min);
+  C_min.assumption(Minor{});
   auto C_maj = make_expression<tensor>("C", 3, 4);
-  assume_major(C_maj);
+  C_maj.assumption(Major{});
   auto C_mm = make_expression<tensor>("C", 3, 4);
-  assume_minor_major(C_mm);
+  C_mm.assumption(MinorMajor{});
 
   auto d_gen = diff(inv(C_gen), C_gen);
   auto d_min = diff(inv(C_min), C_min);
@@ -804,15 +802,10 @@ TEST(TensorDiffRank4Inv, AnnotationDispatchProducesDistinctResults) {
   EXPECT_EQ(d_min.get().rank(), 8u);
   EXPECT_EQ(d_maj.get().rank(), 8u);
   EXPECT_EQ(d_mm.get().rank(), 8u);
-  // Predicate tripwire (pass-2 review): the visitor's dispatch uses
-  // `is_minor(A) || is_minor_major(A)` because `is_minor()` checks the
-  // perm tag for `Minor` specifically — not `MinorMajor`. If a future
-  // refactor makes `is_minor` return true for `MinorMajor` inputs, the
-  // OR becomes redundant and this assertion forces a re-review of the
-  // dispatch logic.
-  EXPECT_FALSE(is_minor(C_mm))
-      << "is_minor() is expected to be perm-tag-specific (Minor only). "
-         "If this fires, revisit the OR at tensor_differentiation.cpp:393.";
+  // MinorMajor retains both weaker symmetry facts. The visitor uses
+  // is_minor_major() separately to select the full 8-term kernel.
+  EXPECT_TRUE(is_minor(C_mm));
+  EXPECT_TRUE(is_major(C_mm));
 
   EXPECT_NE(d_gen.get().hash_value(), d_min.get().hash_value())
       << "General Magnus and Minor-symmetrized kernels must differ.\n"

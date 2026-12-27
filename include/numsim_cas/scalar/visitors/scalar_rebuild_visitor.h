@@ -2,7 +2,9 @@
 #define SCALAR_REBUILD_VISITOR_H
 
 #include <numsim_cas/basic_functions.h>
+#include <numsim_cas/core/node_memo.h>
 #include <numsim_cas/core/operators.h>
+#include <numsim_cas/core/recursion_depth.h>
 #include <numsim_cas/scalar/scalar_all.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/scalar/scalar_std.h>
@@ -17,12 +19,20 @@ public:
   ~scalar_rebuild_visitor() override = default;
 
   virtual expr_holder_t apply(expr_holder_t const &expr) {
-    if (expr.is_valid()) {
-      m_current = expr;
-      expr.get<scalar_visitable_t>().accept(*this);
-      return std::move(m_result);
-    }
-    return expr;
+    // Only the outermost call is an entry point; a nested one may be handed
+    // an unset optional child, which passes through.
+    if (m_depth.outermost())
+      require_valid("scalar_rebuild_visitor::apply", expr);
+    if (!expr.is_valid())
+      return expr;
+    // A rebuilt node may depend only on the node, not on its parent.
+    auto const call = m_memo.enter();
+    if (auto const *known = m_memo.find(expr))
+      return *known;
+    auto result = rebuild(expr);
+    if (call.descended())
+      m_memo.store(expr, result);
+    return result;
   }
 
   void operator()(scalar const &) override { m_result = m_current; }
@@ -100,6 +110,34 @@ public:
     m_result = exp(apply(v.expr()));
   }
 
+  void operator()(scalar_sinh const &v) override {
+    m_result = sinh(apply(v.expr()));
+  }
+
+  void operator()(scalar_cosh const &v) override {
+    m_result = cosh(apply(v.expr()));
+  }
+
+  void operator()(scalar_tanh const &v) override {
+    m_result = tanh(apply(v.expr()));
+  }
+
+  void operator()(scalar_asinh const &v) override {
+    m_result = asinh(apply(v.expr()));
+  }
+
+  void operator()(scalar_acosh const &v) override {
+    m_result = acosh(apply(v.expr()));
+  }
+
+  void operator()(scalar_atanh const &v) override {
+    m_result = atanh(apply(v.expr()));
+  }
+
+  void operator()(scalar_hypot1 const &v) override {
+    m_result = hypot1(apply(v.expr()));
+  }
+
   void operator()(scalar_sign const &v) override {
     m_result = sign(apply(v.expr()));
   }
@@ -139,8 +177,21 @@ public:
   }
 
 protected:
+  // apply() of a valid node without the table of finished nodes.
+  expr_holder_t rebuild(expr_holder_t const &expr) {
+    auto const nested = m_depth.enter();
+    m_current = expr;
+    expr.get<scalar_visitable_t>().accept(*this);
+    return std::move(m_result);
+  }
+
   expr_holder_t m_current;
   expr_holder_t m_result;
+
+private:
+  detail::recursion_depth m_depth;
+  // Rebuilt nodes of the running call.
+  detail::node_memo<expr_holder_t> m_memo;
 };
 
 } // namespace numsim::cas

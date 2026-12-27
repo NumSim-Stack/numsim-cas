@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.22)
+cmake_minimum_required(VERSION 3.25)
 
 project(NumSim_CAS
   VERSION 1.0.0
@@ -6,10 +6,12 @@ project(NumSim_CAS
   DESCRIPTION "NumSim_CAS description"
 )
 
-# Don't hard-force Debug in multi-config IDEs
-if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
-  set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type (Debug, Release, RelWithDebInfo, MinSizeRel)" FORCE)
-endif()
+# Shared NumSim CMake modules: ../numsim-cmake when present, else the pinned tag.
+include(cmake/numsim_bootstrap.cmake)
+include(NumSimOptimization)
+numsim_optimization()
+include(NumSimDependency)
+include(NumSimWarnings)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
@@ -20,49 +22,36 @@ include(CMakePackageConfigHelpers)
 # -----------------------------
 # Options
 # -----------------------------
-if(CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME)
-  set(IS_TOPLEVEL_PROJECT TRUE)
-else()
-  set(IS_TOPLEVEL_PROJECT FALSE)
-endif()
-
-option(NUMSIM_CAS_INSTALL_LIBRARY "Install NumSim_CAS into default locations" ${IS_TOPLEVEL_PROJECT})
+option(NUMSIM_CAS_INSTALL_LIBRARY "Install NumSim_CAS into default locations" ${PROJECT_IS_TOP_LEVEL})
 option(NUMSIM_CAS_BUILD_EXAMPLES "Build NumSim_CAS examples" OFF)
-option(NUMSIM_CAS_BUILD_TESTS "Build NumSim_CAS test suite" ${IS_TOPLEVEL_PROJECT})
+option(NUMSIM_CAS_BUILD_TESTS "Build NumSim_CAS test suite" ${PROJECT_IS_TOP_LEVEL})
 option(NUMSIM_CAS_BUILD_BENCHMARK "Build NumSim_CAS benchmark" OFF)
 option(NUMSIM_CAS_BUILD_PARSER "Build the optional PEGTL-based string parser (issue #214)" OFF)
 option(NUMSIM_CAS_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 
-set(INSTALL_GTEST OFF CACHE BOOL "Install GoogleTest" FORCE)
-
 # -----------------------------
 # Dependencies: tmech
 # -----------------------------
-# Strategy: ALWAYS use the pinned FetchContent copy for our build,
-# regardless of whether a system tmech is installed. This eliminates the
-# stale-system-tmech bug class (#283/#248: pre-`db5d8aa` installs silently
-# produce NaN through the rank-4 `tmech::inv` Voigt path) by construction
-# — no marker check needed, no FATAL_ERROR path, no way for a system
-# install to leak into the build.
+# Strategy: never use an installed tmech (NO_FIND_PACKAGE) or a sibling
+# checkout (no SIBLING), only the pinned copy or an explicit
+# FETCHCONTENT_SOURCE_DIR_TMECH.
+# This eliminates the stale-system-tmech bug class (#283/#248: pre-`db5d8aa`
+# installs silently produce NaN through the rank-4 `tmech::inv` Voigt path)
+# by construction — no marker check needed, no FATAL_ERROR path.
 #
-# Bump GIT_TAG as a separate maintenance PR.
-# v1.1.1 (d7e27f3): includes tmech #29 "Fix inner_product returning zeros for a
-# lazy operand needing a basis change" — the prior pin (d03f2c2) silently
-# produced a zero rank-4 for a lazy operand feeding inner_product, which surfaced
-# as half-correct finite-strain tangents (∂(FᵀF)/∂F) downstream in numsim-codegen.
+# Shared numerical spectral runtime: ascending eigenpairs and confluent
+# divided differences (BSD-3-Clause numerical transfer, Peter Lenz).
+# Includes the earlier lazy-inner-product and rank-4 inverse fixes.
 # tmech's tests/examples stay off — otherwise its `examples/symdiff/
 # system_nonlinear_equations` ICEs g++-14 in general_lu_decomposition. The pin
 # reads only these TMECH_-prefixed toggles; setting the bare BUILD_TESTS /
 # BUILD_EXAMPLES names would clobber the cache of any project embedding us.
-set(TMECH_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(TMECH_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(TMECH_BUILD_BENCHMARK OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(
-  tmech
+numsim_dependency(tmech
+  TARGET tmech::tmech
   GIT_REPOSITORY https://github.com/petlenz/tmech.git
-  GIT_TAG d7e27f30807fbd54dd7a0a0b1665a46da28d1681 # v1.1.1
-)
-FetchContent_MakeAvailable(tmech)
+  GIT_TAG a5aef9c1b94eeb5560989a87519a4f860fc4fbe3 # v1.3.0
+  NO_FIND_PACKAGE
+  OPTIONS TMECH_BUILD_TESTS=OFF TMECH_BUILD_EXAMPLES=OFF TMECH_BUILD_BENCHMARK=OFF)
 
 # Registers the installable-package smoke test as a ctest. The test re-resolves
 # our install tree from a throwaway consumer, so a consumer-side
@@ -82,6 +71,48 @@ get_target_property(_tmech_inc ${_tmech_real} INTERFACE_INCLUDE_DIRECTORIES)
 if(_tmech_inc)
   set_target_properties(${_tmech_real} PROPERTIES
     INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${_tmech_inc}")
+endif()
+
+# -----------------------------
+# Dependencies: Boost.Multiprecision (header-only, private)
+# -----------------------------
+# Exact numbers past int64 are cpp_int/cpp_rational. Only the library's .cpp
+# files include it, so it is linked BUILD-only and the installed package needs
+# no Boost. An installed Boost (1.79 or newer) is used when found; otherwise
+# the pinned standalone repository (BOOST_MP_STANDALONE) and the one Boost
+# library it requires, the header-only Boost.Config.
+find_package(Boost 1.79 CONFIG QUIET)
+if(TARGET Boost::headers AND Boost_INCLUDE_DIRS
+   AND EXISTS "${Boost_INCLUDE_DIRS}/boost/multiprecision/cpp_int.hpp")
+  set(NUMSIM_CAS_MULTIPRECISION_TARGET Boost::headers)
+  message(STATUS "NumSim_CAS: Boost.Multiprecision (installed Boost ${Boost_VERSION})")
+else()
+  set(NUMSIM_CAS_BOOST_TAG boost-1.93.0)
+  FetchContent_Declare(
+    boost_config
+    GIT_REPOSITORY https://github.com/boostorg/config.git
+    GIT_TAG        ${NUMSIM_CAS_BOOST_TAG}
+    GIT_SHALLOW    TRUE
+    SYSTEM
+  )
+  FetchContent_Declare(
+    boost_multiprecision
+    GIT_REPOSITORY https://github.com/boostorg/multiprecision.git
+    GIT_TAG        ${NUMSIM_CAS_BOOST_TAG}
+    GIT_SHALLOW    TRUE
+    SYSTEM
+  )
+  # Their tests are added when BUILD_TESTING is on; keep them out of our build
+  # without touching a parent project's cache entry.
+  block(SCOPE_FOR VARIABLES)
+    set(BUILD_TESTING OFF)
+    FetchContent_MakeAvailable(boost_config boost_multiprecision)
+  endblock()
+  add_library(numsim_cas_multiprecision INTERFACE)
+  target_link_libraries(numsim_cas_multiprecision
+    INTERFACE Boost::multiprecision Boost::config)
+  set(NUMSIM_CAS_MULTIPRECISION_TARGET numsim_cas_multiprecision)
+  message(STATUS "NumSim_CAS: Boost.Multiprecision (fetched ${NUMSIM_CAS_BOOST_TAG}, standalone)")
 endif()
 
 # -----------------------------
@@ -143,6 +174,9 @@ target_link_libraries(${PROJECT_NAME}
     # interface. Link it BUILD-only; the installed package re-attaches the
     # consumer's find_dependency(tmech) target in NumSim_CASConfig.cmake.in.
     $<BUILD_INTERFACE:tmech::tmech>
+  PRIVATE
+    # Header-only and absent from every installed header: nothing to export.
+    $<BUILD_INTERFACE:${NUMSIM_CAS_MULTIPRECISION_TARGET}>
 )
 
 set_target_properties(${PROJECT_NAME} PROPERTIES
@@ -155,19 +189,26 @@ target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_23)
 
 # Compiler warnings and flags. Per-config flags use generator expressions so
 # they also apply under multi-config generators, where CMAKE_BUILD_TYPE is empty.
+# The shared NumSim set, plus this project's exceptions and Debug-only checks.
+numsim_target_warnings(${PROJECT_NAME})
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(${PROJECT_NAME} PRIVATE
-        -Wall -Wextra -Wpedantic -Wno-comment -Wno-overloaded-virtual
-        $<$<CONFIG:Debug>:-Wshadow;-Wfloat-conversion;-Wnon-virtual-dtor;-Wcast-align;-Wunused;-Wnull-dereference;-Wdouble-promotion>
-        $<$<CONFIG:Release>:-O3>)
+        -Wno-comment -Wno-overloaded-virtual
+        $<$<CONFIG:Debug>:-Wshadow;-Wfloat-conversion;-Wnon-virtual-dtor;-Wcast-align;-Wunused;-Wnull-dereference;-Wdouble-promotion>)
+    # Optimisation flags only when built on its own; a parent project decides.
+    if(PROJECT_IS_TOP_LEVEL)
+        target_compile_options(${PROJECT_NAME} PRIVATE $<$<CONFIG:Release>:-O3>)
+    endif()
 elseif(CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
     target_compile_options(${PROJECT_NAME} PUBLIC /bigobj)
     target_compile_options(${PROJECT_NAME} PRIVATE
         /W4 /EHsc /utf-8 /permissive- /Zc:preprocessor
-        $<$<CONFIG:Debug>:/sdl>
-        $<$<CONFIG:Release>:/O2;/GL>)
-    # /LTCG pairs with the PRIVATE /GL above; it must not reach consumers.
-    target_link_options(${PROJECT_NAME} PRIVATE $<$<CONFIG:Release>:/LTCG>)
+        $<$<CONFIG:Debug>:/sdl>)
+    if(PROJECT_IS_TOP_LEVEL)
+        target_compile_options(${PROJECT_NAME} PRIVATE $<$<CONFIG:Release>:/O2;/GL>)
+        # /LTCG pairs with the PRIVATE /GL above; it must not reach consumers.
+        target_link_options(${PROJECT_NAME} PRIVATE $<$<CONFIG:Release>:/LTCG>)
+    endif()
 endif()
 
 # Sanitizers
@@ -233,6 +274,7 @@ if(NUMSIM_CAS_BUILD_PARSER)
     src/numsim_cas/parser/parse_error.cpp
     src/numsim_cas/parser/symbol_table.cpp
     src/numsim_cas/parser/parser.cpp
+    src/numsim_cas/parser/stack_limit.cpp
   )
   add_library(NumSim_CAS::Parser ALIAS NumSim_CAS_Parser)
 
@@ -260,12 +302,14 @@ if(NUMSIM_CAS_BUILD_PARSER)
     CXX_EXTENSIONS OFF
   )
 
-  if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(NumSim_CAS_Parser PRIVATE
-      -Wall -Wextra -Wpedantic)
-  elseif(CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
+  numsim_target_warnings(NumSim_CAS_Parser)
+  if(CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
     target_compile_options(NumSim_CAS_Parser PRIVATE
       /W4 /EHsc /utf-8 /permissive- /Zc:preprocessor)
+    # PEGTL recurses through many forwarders per nesting level. Uninlined, a
+    # Debug parse at the depth limit needs more than the 1 MB main-thread
+    # stack, and the parser's stack check would reject it.
+    target_compile_options(NumSim_CAS_Parser PRIVATE $<$<CONFIG:Debug>:/Ob1>)
   endif()
 
   if(NUMSIM_CAS_SANITIZERS)
@@ -292,7 +336,7 @@ endif()
 if(NUMSIM_CAS_INSTALL_LIBRARY)
   message(STATUS
     "NumSim_CAS install rules enabled. The installed package requires a "
-    "consumer-findable tmech at or newer than the pinned GIT_TAG; see README.")
+    "consumer-findable tmech 1.3 or a newer 1.x release; see README.")
   set(NUMSIM_CAS_INSTALL_CMAKEDIR
       "${CMAKE_INSTALL_LIBDIR}/cmake/NumSim_CAS")
 
@@ -372,4 +416,11 @@ endif()
 # -----------------------------
 if(NUMSIM_CAS_BUILD_EXAMPLES)
   add_subdirectory(examples)
+endif()
+
+# -----------------------------
+# Benchmarks
+# -----------------------------
+if(NUMSIM_CAS_BUILD_BENCHMARK)
+  add_subdirectory(benchmarks)
 endif()

@@ -6,8 +6,10 @@
 #include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/core/make_negative.h>
 #include <numsim_cas/core/require_symbol.h>
+#include <numsim_cas/core/require_valid.h>
 #include <numsim_cas/numsim_cas_forward.h>
 #include <numsim_cas/numsim_cas_type_traits.h>
+#include <string>
 #include <type_traits>
 
 namespace numsim::cas {
@@ -90,7 +92,7 @@ public:
     if constexpr (std::is_same_v<T, ExprBase>) {
       return *m_expr.get();
     } else {
-      assert(dynamic_cast<T *>(m_expr.get()) != nullptr);
+      throw_if_wrong_type<T>();
       return static_cast<T &>(*m_expr.get());
     }
   }
@@ -100,7 +102,7 @@ public:
     if constexpr (std::is_same_v<T, ExprBase>) {
       return *m_expr.get();
     } else {
-      assert(dynamic_cast<const T *>(m_expr.get()) != nullptr);
+      throw_if_wrong_type<T>();
       return static_cast<const T &>(*m_expr.get());
     }
   }
@@ -136,11 +138,9 @@ public:
   // re-check (cheap virtual call on is_symbol()).
   //
   // Exception guarantee: BASIC. The fold evaluates facts left-to-right.
-  // If apply_assumption for fact K throws (e.g. a future fact whose
-  // implication chain detects a contradiction), facts 0..K-1 are already
-  // committed and not rolled back. Today no per-fact overload throws
-  // after the holder-level require_symbol passes, so this caveat is
-  // forward-looking.
+  // If apply_assumption for fact K throws (a contradiction with the
+  // symbol's existing facts), facts 0..K-1 are already committed and
+  // not rolled back; facts are never withdrawn.
   template <typename... Facts>
   requires(assumption_fact_for<ExprBase, std::remove_cvref_t<Facts>> && ...)
   expression_holder &assumption(Facts &&...facts) {
@@ -175,8 +175,39 @@ private:
     }
   }
 
+  // Node types carry a static id, so the downcast is checked with one
+  // integer compare in every build; interface types fall back to the assert.
+  template <typename T> inline void throw_if_wrong_type() const {
+    if constexpr (requires { T::get_id(); }) {
+      if (m_expr->id() != T::get_id())
+        throw internal_error(
+            "expression_holder: get<T>() on a node of another type");
+    } else {
+      assert(dynamic_cast<const T *>(m_expr.get()) != nullptr);
+    }
+  }
+
   std::shared_ptr<node_type> m_expr;
 };
+
+namespace detail {
+// Every node that stores `h` as an operand calls this: it seals a symbol.
+template <typename ExprBase>
+void mark_operand(expression_holder<ExprBase> const &h) noexcept {
+  if (auto const &node = h.data())
+    node->seal().close();
+}
+
+// What a move constructor takes from a member of `source`: a copy once
+// `source` has been used as an operand, since its parents still read it.
+// Copying may allocate; inside a noexcept move that ends in std::terminate.
+template <typename Node, typename T>
+T take_unless_operand(Node const &source, T &member) {
+  if (source.seal().closed())
+    return member;
+  return std::move(member);
+}
+} // namespace detail
 
 template <typename ExprBaseT>
 bool operator<(expression_holder<ExprBaseT> const &lhs,
@@ -210,6 +241,28 @@ bool operator!=(expression_holder<ExprBaseT> const &lhs,
   return !(lhs == rhs);
 }
 
+// Whether a and b are one key of the terms of a sum or the factors of a
+// product, which order them by <: neither comes first. Unlike ==, this holds
+// for two NaN.
+template <typename ExprBaseT>
+[[nodiscard]] bool same_term(expression_holder<ExprBaseT> const &a,
+                             expression_holder<ExprBaseT> const &b) {
+  return !(a < b) && !(b < a);
+}
+
 } // namespace numsim::cas
+
+// Hashes the value (coefficients included), consistent with operator==.
+template <typename ExprBaseT>
+struct std::hash<numsim::cas::expression_holder<ExprBaseT>> {
+  std::size_t
+  operator()(numsim::cas::expression_holder<ExprBaseT> const &expr) const {
+    if (!expr.is_valid()) {
+      throw numsim::cas::invalid_expression_error(
+          "std::hash<expression_holder>: hashing invalid (null) expression");
+    }
+    return expr.get().value_hash();
+  }
+};
 
 #endif // EXPRESSION_HOLDER_H

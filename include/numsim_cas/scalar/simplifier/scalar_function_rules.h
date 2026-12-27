@@ -3,15 +3,48 @@
 
 #include <optional>
 
+#include <numsim_cas/core/domain_traits.h>
+#include <numsim_cas/core/simplifier/function_rules.h>
 #include <numsim_cas/scalar/scalar_expression.h>
+#include <numsim_cas/scalar/scalar_function_domains.h>
 
-// Fold rules for the scalar unary functions; nullopt means the rule does not
-// fire. Bodies live in the .cpp, where the operators they call resolve.
+// Fold rules for the scalar unary functions; nullopt means no rule fires.
+// Bodies live in the .cpp, where the operators they call resolve.
 
 namespace numsim::cas::scalar_rules {
 
 using holder = expression_holder<scalar_expression>;
 
+using traits = domain_traits<scalar_expression>;
+
+// The folds of the scalar function Fn, tried in the order of its rule list
+// in core/simplifier/function_rules.h.
+template <typename Fn> std::optional<holder> fold(holder const &e);
+
+// pow(b, n) for a function node b: |b|^2 = b^2, sign(b)^3 = sign(b), ...
+std::optional<holder> fold_power(holder const &b, holder const &n);
+
+// The rules as types of the domain, for the definedness tests: the same types
+// as detail::rule_of<Entry, traits>, named without completing the traits.
+template <typename Inner>
+using inverse_pair =
+    detail::inverse_pair_rule<traits, Inner, scalar_argument_facts<Inner>>;
+using sin_of_asin = inverse_pair<scalar_asin>;
+using cos_of_acos = inverse_pair<scalar_acos>;
+using tan_of_atan = inverse_pair<scalar_atan>;
+using exp_of_log = inverse_pair<scalar_log>;
+using log_of_exp = inverse_pair<scalar_exp>;
+using sign_of_positive =
+    detail::sign_of_signed<detail::fact_positive, 1>::rule<traits>;
+using sign_of_negative =
+    detail::sign_of_signed<detail::fact_negative, -1>::rule<traits>;
+
+// f(0) = value for a function with that value at a zero of any kind; the
+// result has the argument's number kind (a double 0 gives a double).
+std::optional<holder> try_value_at_zero(holder const &e, int value);
+
+// The rules one by one, as entries of the rule lists; each gives nullopt
+// where it does not fire.
 // ── sin [trig] ───────────────────────────────────────────────────────
 std::optional<holder> try_sin_zero(holder const &e);    // sin(0) → 0
 std::optional<holder> try_sin_inverse(holder const &e); // sin(asin x) → x

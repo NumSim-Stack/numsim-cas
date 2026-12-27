@@ -344,16 +344,20 @@ The assumption system attaches metadata to expressions:
 
 ```cpp
 // Numeric assumptions
-assume(x, positive{});
-assume(x, integer{});
+x.assumption(positive{});
+x.assumption(integer{});
 
 // Queries
 bool is_positive(expr);
 bool is_negative(expr);
 bool is_nonnegative(expr);
 
-// Implications: assume(x, positive{}) also implies nonzero{} and nonnegative{}
+// Implications: x.assumption(positive{}) also implies nonzero{} and nonnegative{}
 ```
+
+Facts go on a symbol before it is used in an expression; a new fact on a
+used symbol throws `invalid_assumption_error`. The factories take them too:
+`make_scalar_variable("x", positive{})`. See [docs/assumptions.md](docs/assumptions.md).
 
 Assumptions are used by construction-time simplification:
 - `abs(x)` with `positive` assumption returns `x`
@@ -425,7 +429,7 @@ auto one  = get_scalar_one();
 // Expressions (simplify automatically)
 auto f = pow(x, _2) + _2 * x * y + pow(y, _2);
 auto g = sin(x) + cos(y);
-auto h = exp(log(x));  // simplifies to x at construction time
+auto h = log(exp(x));  // simplifies to x at construction time
 ```
 
 ### 4.3 Operations
@@ -619,10 +623,11 @@ sym(skew(A));       // -> 0             (orthogonality)
 vol(A) + dev(A);    // -> sym(A)        (decomposition)
 sym(A) + skew(A);   // -> A             (complete decomposition)
 
-// Assumptions enable further simplification:
-assume_symmetric(A);
-sym(A);             // -> A             (already symmetric)
-skew(A);            // -> 0             (symmetric => no skew part)
+// Assumptions enable further simplification. A symbol takes facts only
+// before it is used, so declare them when creating it:
+auto [S] = make_tensor_variable(std::tuple{"S", 3, 2}, Symmetric{});
+sym(S);             // -> S             (already symmetric)
+skew(S);            // -> 0             (symmetric => no skew part)
 ```
 
 ---
@@ -731,6 +736,11 @@ operator+(a, b)
 
 ### 7.2 Dispatcher Hierarchy (Addition Example)
 
+Sums have no dispatcher in any domain; they are built by `sum_form`
+(`core/simplifier/sum_form.h`). Products and powers dispatch on the operand
+types; the pattern, as the addition dispatchers had it, with the names of
+the scalar nodes:
+
 ```
 add_base (main dispatcher)
 │
@@ -762,20 +772,14 @@ constant_add (LHS is constant)
 The core simplifier algorithms in `core/simplifier/` are parameterized by domain traits:
 
 ```cpp
-template <typename Traits>
-class add_dispatch {
+template <typename Traits, typename Derived = void>
+class pow_dispatch {
     using expr_holder_t = typename Traits::expr_holder_t;
-    using add_type      = typename Traits::add_type;
-    using mul_type      = typename Traits::mul_type;
-    using zero_type     = typename Traits::zero_type;
-    using constant_type = typename Traits::constant_type;
 
     expr_holder_t get_default() {
-        // Build new add node using domain types
-        auto result = make_expression<add_type>(...);
-        auto& tree = result.template get<add_type>();
-        // ... populate tree ...
-        return result;
+        using pow_type = typename Traits::pow_type;
+        // Build the pow node using domain types
+        return make_expression<pow_type>(m_lhs, m_rhs);
     }
 };
 ```
@@ -783,9 +787,9 @@ class add_dispatch {
 Each domain provides thin wrapper classes:
 
 ```cpp
-// Scalar domain (scalar_simplifier_add.h):
-class scalar_add_dispatch : public scalar_visitor_return_expr_t,
-                             public add_dispatch<domain_traits<scalar_expression>> {
+// Tensor-to-scalar domain (tensor_to_scalar_simplifier_pow.h):
+class pow_default_visitor : public tensor_to_scalar_visitor_return_expr_t,
+                            public pow_dispatch<domain_traits<tensor_to_scalar_expression>, void> {
     // Uses the node list macro to declare dispatch methods
 };
 ```
@@ -830,16 +834,28 @@ class scalar_add_dispatch : public scalar_visitor_return_expr_t,
 | sin(0) | `-> 0` |
 | cos(0) | `-> 1` |
 | tan(0) | `-> 0` |
-| sin(asin(x)) | `-> x` |
-| cos(acos(x)) | `-> x` |
+| sin(asin(x)) | `-> x` for a number in `[-1,1]`; kept otherwise |
+| cos(acos(x)) | `-> x` for a number in `[-1,1]`; kept otherwise |
 | exp(0) | `-> 1` |
-| exp(log(x)) | `-> x` |
+| exp(log(x)) | `-> x` for a positive `x`; kept otherwise |
 | log(1) | `-> 0` |
 | log(exp(x)) | `-> x` |
 | sqrt(0) | `-> 0` |
 | sqrt(1) | `-> 1` |
 | abs(x) if x>0 | `-> x` |
 | sign(x) if x>0 | `-> 1` |
+| abs(-x), abs(c*x) | `-> abs(x)`, `-> abs(c)*abs(x)` for a number `c` |
+| sign(-x), sign(c*x) | `-> -sign(x)`, `-> sign(c)*sign(x)` |
+| sign(pow(x,n)) | `-> pow(sign(x),n)` for an integer `n` |
+| abs(x)*abs(x), pow(abs(x),3) | `-> pow(x,2)`, `-> pow(x,2)*abs(x)` |
+| pow(sign(x),3), heaviside(x)^2 | `-> sign(x)`, `-> heaviside(x)` |
+| sign(x)^m*abs(x)^n*x^k | `-> pow(x,n+k)` for an even m+n, `-> abs(x)*pow(x,n+k-1)` for an odd one (integers m >= 1, n, k >= 0, n+k >= 1; every `sign` and `abs` factor with an exponent >= 1; x not a product, a power or a number). Otherwise left as is, and the form can depend on the order (#682, #683) |
+| sign(sign(x)), abs(sign(x)), sign(abs(x)) | `-> sign(x)`, `-> pow(sign(x),2)`, `-> pow(sign(x),2)` |
+
+Each function has one ordered rule list in `core/simplifier/function_rules.h`,
+written against `domain_traits`; a rule applies in every domain that has the
+node types it names, so `exp`, `log` and `sqrt` of a tensor-to-scalar argument
+fold as the scalar ones do.
 
 ---
 
@@ -1221,7 +1237,8 @@ numsim-cas/
 │   └── numsim_cas/          # Implementation files (38 files)
 ├── tests/
 │   ├── CMakeLists.txt       # Test build (53 LOC)
-│   └── *.h / main.cpp       # Test sources (22 files)
+│   ├── *.h / main.cpp       # Test headers and runner
+│   └── units/*.cpp          # Translation units, by area
 ├── examples/
 │   └── CMakeLists.txt       # Example build
 └── benchmarks/
@@ -1315,10 +1332,10 @@ GitHub Actions workflow runs on every push and PR:
 
 | File | Purpose |
 |------|---------|
-| `simplifier_add.h` | Generic addition simplification (~510 LOC) |
-| `simplifier_sub.h` | Generic subtraction simplification (~419 LOC) |
-| `simplifier_mul.h` | Generic multiplication simplification (~88 LOC) |
+| `sum_form.h` | Sum normal form of every domain: like terms, numbers and the sum rules |
+| `simplifier_mul.h` | Splitting a power of a product |
 | `simplifier_pow.h` | Generic power simplification (~179 LOC) |
+| `simplifier_product.h` | Product normal form of the scalar and the tensor-to-scalar domain: one factor per base and the product rules |
 
 ### 14.3 Scalar Domain (`include/numsim_cas/scalar/`)
 
@@ -1348,9 +1365,7 @@ GitHub Actions workflow runs on every push and PR:
 
 | File | Purpose |
 |------|---------|
-| `scalar_simplifier_add.h` | Addition dispatcher + visitors |
-| `scalar_simplifier_sub.h` | Subtraction dispatcher + visitors |
-| `scalar_simplifier_mul.h` | Multiplication dispatcher + visitors |
+| `scalar_simplifier_mul.h` | Splitting a power of a product |
 | `scalar_simplifier_pow.h` | Power dispatcher + visitors |
 
 ### 14.5 Scalar Visitors (`include/numsim_cas/scalar/visitors/`)
@@ -1393,7 +1408,7 @@ GitHub Actions workflow runs on every push and PR:
 
 | File | Purpose |
 |------|---------|
-| `tensor_simplifier_add.h` | Tensor addition simplification |
+| `tensor_sum_form.h` | Scaled terms of a tensor sum for `sum_form` |
 | `tensor_simplifier_mul.h` | Tensor multiplication simplification |
 | `tensor_with_scalar_simplifier_mul.h` | Scalar-tensor multiplication |
 | `tensor_inner_product_simplifier.h` | Inner product simplification |
@@ -1451,6 +1466,7 @@ GitHub Actions workflow runs on every push and PR:
 | `LimitVisitorTest.h` | Core | Limit analysis |
 | `cas_test_helpers.h` | All | EXPECT_PRINT, EXPECT_SAME_PRINT macros |
 | `main.cpp` | All | Test runner entry point |
+| `units/*.cpp` | All | Include the test headers, one translation unit per area |
 
 ---
 

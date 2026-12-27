@@ -6,8 +6,11 @@
 #include <numsim_cas/tensor/tensor_zero.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_expression.h>
 
+#include <optional>
+
 namespace numsim::cas {
 
+class tensor_negative;
 class tensor_scalar_mul;
 
 namespace tensor_with_tensor_to_scalar_detail {
@@ -21,6 +24,7 @@ namespace simplifier {
 // tensor_to_scalar operators in scope) handle:
 //   * tensor_scalar_mul lhs ⇒ bubble the scalar coefficient outward.
 //   * tensor_to_scalar_with_tensor_mul lhs ⇒ collapse nested t2s muls.
+//   * tensor_negative lhs ⇒ keep the sign outside the product.
 // The default returns a freshly constructed tensor_to_scalar_with_tensor_mul.
 class mul_base final : public tensor_visitor_return_expr_t {
 public:
@@ -48,6 +52,7 @@ protected:
 
   expr_holder_tensor_t dispatch(tensor_to_scalar_with_tensor_mul const &lhs);
   expr_holder_tensor_t dispatch(tensor_scalar_mul const &lhs);
+  expr_holder_tensor_t dispatch(tensor_negative const &lhs);
 
   template <typename Expr> expr_holder_tensor_t dispatch(Expr const &) {
     return make_expression<tensor_to_scalar_with_tensor_mul>(m_lhs, m_rhs);
@@ -56,6 +61,12 @@ protected:
   expr_holder_tensor_t m_lhs;
   expr_holder_t2s_t m_rhs;
 };
+
+// T*g with the sign or the scalar factor of g moved out, T*(-f) = -(T*f) and
+// T*(c*w(s)*f) = c*s*(T*f), so the coefficient is one; nullopt if g has none.
+[[nodiscard]] std::optional<expression_holder<tensor_expression>>
+scalar_factor_out(expression_holder<tensor_expression> const &lhs,
+                  expression_holder<tensor_to_scalar_expression> const &rhs);
 
 } // namespace simplifier
 } // namespace tensor_with_tensor_to_scalar_detail

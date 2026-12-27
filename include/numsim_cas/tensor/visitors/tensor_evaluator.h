@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <memory>
 #include <numeric>
@@ -29,13 +30,23 @@
 
 namespace numsim::cas {
 
+template <typename ValueType> class tensor_to_scalar_evaluator;
+
 template <typename ValueType>
 class tensor_evaluator final : public tensor_visitor_const_t {
 public:
   using expr_holder_t = expression_holder<tensor_expression>;
   using data_ptr = std::unique_ptr<tensor_data_base<ValueType>>;
 
-  tensor_evaluator() = default;
+  tensor_evaluator() { m_scalar_eval.share_memo(*m_memo); }
+  /// Evaluates piecewise nodes under `policy`, which must outlive the
+  /// evaluator (a temporary is rejected). Without one, an undefined (NaN)
+  /// operand propagates.
+  explicit tensor_evaluator(undefined_policy<ValueType> const &policy)
+      : m_kernel(policy), m_scalar_eval(policy) {
+    m_scalar_eval.share_memo(*m_memo);
+  }
+  explicit tensor_evaluator(undefined_policy<ValueType> const &&) = delete;
   tensor_evaluator(tensor_evaluator const &) = delete;
   tensor_evaluator(tensor_evaluator &&) = delete;
   tensor_evaluator &operator=(tensor_evaluator const &) = delete;
@@ -52,12 +63,18 @@ public:
   }
 
   data_ptr apply(expr_holder_t const &expr) {
-    if (expr.is_valid()) {
-      m_current_expr = to_base_holder(expr);
-      expr.template get<tensor_visitable_t>().accept(*this);
-      return std::move(m_result);
-    }
-    return nullptr;
+    require_valid("tensor_evaluator::apply", expr);
+    auto const call = m_memo->enter();
+    if (auto const *known = m_memo->tensors.find(expr))
+      return copy_of(**known);
+    m_current_expr = to_base_holder(expr);
+    expr.template get<tensor_visitable_t>().accept(*this);
+    // The caller may write into its result, so the table keeps a copy, from
+    // the second visit on as in the scalar evaluator.
+    if (m_result && call.values.descended() && m_memo->tensors.shared(expr) &&
+        m_memo->tensors.revisited(expr))
+      m_memo->tensors.store(expr, copy_of(*m_result));
+    return std::move(m_result);
   }
 
   // ─── Symbol ──────────────────────────────────────────────────
@@ -106,11 +123,9 @@ public:
   // lazy-eval contract as the scalar / t2s variants — the unselected
   // arm may contain expressions that would error at evaluation
   // (e.g. inv of a singular tensor).
+  // An undefined condition is decided by the kernel's policy.
   void operator()(tensor_if_then_else_scalar const &v) override {
-    if (m_scalar_eval.apply(v.expr_cond()) != ValueType{0})
-      m_result = apply(v.expr_then());
-    else
-      m_result = apply(v.expr_else());
+    select(m_scalar_eval.apply(v.expr_cond()), v);
   }
 
   // ─── if_then_else_t2s (#241) ─────────────────────────────────────
@@ -277,6 +292,15 @@ public:
 
     if (n == 0) {
       m_result = make_tensor_data<ValueType>(d, r);
+      // a NaN entry makes every entry NaN, as pow(NaN, 0) is NaN
+      auto const *base = base_data->raw_data();
+      if (std::any_of(base,
+                      base + compute_size(base_data->dim(), base_data->rank()),
+                      [](ValueType entry) { return std::isnan(entry); })) {
+        std::fill_n(m_result->raw_data(), compute_size(d, r),
+                    std::numeric_limits<ValueType>::quiet_NaN());
+        return;
+      }
       tensor_data_identity<ValueType> id(*m_result);
       id.evaluate(d, r);
       return;
@@ -300,11 +324,7 @@ public:
     }
     if (n < 0) {
       // A^-n = inv(A^n); without this, pow(X,-1) returned X itself (#350)
-      auto inverted = make_tensor_data<ValueType>(d, r);
-      tensor_data_unary_wrapper<tmech_ops::inv, ValueType> iv(*inverted,
-                                                              *accumulated);
-      iv.evaluate(d, r);
-      accumulated = std::move(inverted);
+      accumulated = apply_tmech<tmech_ops::inv>(*accumulated, d, r);
     }
     m_result = std::move(accumulated);
   }
@@ -324,10 +344,9 @@ public:
     //     `-invM · dM · invM` via plain otimes / inner_product:
     //       * Minor only:  6×6 Voigt anisotropic (36 components);
     //         as a 9×9 it has rank 6 (kernel = 3-dim skew
-    //         subspace). invf returns the generalized inverse,
-    //         consistent with Magnus on the symmetric image.
-    //         Alignment unblocked seed-19
-    //         (`permute_indices(inv(M_min), {3,1,2,4})`).
+    //         subspace), so an exactly minor-symmetric value is
+    //         singular and gets the undefined_policy's value. An
+    //         inverse on the symmetric image is #727.
     //       * Major only: 9×9 symmetric (45 components), full
     //         rank — no Voigt collapse since the (i,j) pair lacks
     //         minor symmetry. invf inverts directly.
@@ -339,9 +358,8 @@ public:
       // inputs go through tmech::invf so the evaluator aligns with
       // the visitor's 9D Magnus kernel:
       //   - Minor only: 6×6 Voigt anisotropic. As a 9×9 it has
-      //     rank 6 (kernel = skew subspace); invf returns the
-      //     generalized inverse consistent with Magnus on the
-      //     symmetric image.
+      //     rank 6 (kernel = skew subspace): an exactly
+      //     minor-symmetric value is singular (policy value, #727).
       //   - Major only: 9×9 SYMMETRIC, full rank (45 independent
       //     components). invf inverts directly.
       //   - Unannotated / Skew: 9×9 general, full rank. invf
@@ -354,6 +372,11 @@ public:
       }
     }
     eval_unary_tmech<tmech_ops::inv>(v);
+  }
+
+  // tmech's cofactor: a polynomial in the entries, defined at every A.
+  void operator()(tensor_cof const &v) override {
+    eval_unary_tmech<tmech_ops::cof>(v);
   }
 
   void operator()(tensor_projector const &visitable) override {
@@ -386,8 +409,26 @@ public:
     const auto dim = v.dim();
     m_result = make_tensor_data<ValueType>(dim, 2);
     tensor_data_isotropic_value_wrapper<ValueType> op(*m_result, *temp,
-                                                      v.kind());
-    op.evaluate(dim, 2);
+                                                      v.kind(), m_kernel);
+    // An eigenvalue outside the domain of f: every entry is the policy's.
+    if (!op.evaluate(dim, 2))
+      std::fill_n(m_result->raw_data(), compute_size(dim, 2),
+                  m_kernel.outside_domain(name(v.kind())));
+  }
+
+  // The guarded derivative is evaluated only where the policy leaves it a
+  // value; elsewhere every entry is the policy's.
+  void operator()(tensor_spectral_guard const &v) override {
+    auto arg = apply(v.expr_rhs());
+    tensor_data_spectral_guard_wrapper<ValueType> guard(*arg, v.kind(),
+                                                        m_kernel);
+    if (auto const value = guard.evaluate(arg->dim(), arg->rank())) {
+      m_result = make_tensor_data<ValueType>(v.dim(), v.rank());
+      std::fill_n(m_result->raw_data(), compute_size(v.dim(), v.rank()),
+                  *value);
+      return;
+    }
+    m_result = apply(v.expr_lhs());
   }
 
   // ─── Cross-domain ────────────────────────────────────────────
@@ -425,9 +466,29 @@ private:
   template <typename Op, typename Visitable>
   void eval_unary_tmech(Visitable const &visitable) {
     auto temp = apply(visitable.expr());
-    m_result = make_tensor_data<ValueType>(visitable.dim(), visitable.rank());
-    tensor_data_unary_wrapper<Op, ValueType> op(*m_result, *temp);
-    op.evaluate(visitable.dim(), visitable.rank());
+    m_result = apply_tmech<Op>(*temp, visitable.dim(), visitable.rank());
+  }
+
+  // Op of `input`. Outside the domain an Op declares (a singular inverse),
+  // every entry is the policy's value.
+  template <typename Op>
+  data_ptr apply_tmech(tensor_data_base<ValueType> const &input,
+                       std::size_t dim, std::size_t rank) {
+    // a dim-changing rebuild can leave the operand in another shape than the
+    // node; reading it in the node's shape would over-read
+    if (input.dim() != dim || input.rank() != rank)
+      throw evaluation_error("tensor function: operand dim/rank mismatch");
+    auto result = make_tensor_data<ValueType>(dim, rank);
+    if constexpr (tmech_op_with_domain<Op>) {
+      tensor_data_unary_checked_wrapper<Op, ValueType> op(*result, input);
+      if (!op.evaluate(dim, rank))
+        std::fill_n(result->raw_data(), compute_size(dim, rank),
+                    Op::undefined(m_kernel));
+    } else {
+      tensor_data_unary_wrapper<Op, ValueType> op(*result, input);
+      op.evaluate(dim, rank);
+    }
+    return result;
   }
 
   // ─── Identity dispatch via tmech::eye ───────────────────────
@@ -458,6 +519,35 @@ private:
         std::static_pointer_cast<expression>(h.data()));
   }
 
+  // Tensor if_then_else on an evaluated condition: only the selected arm is
+  // applied; an undefined condition gives the policy's value in every entry.
+  template <typename Node> void select(ValueType const &cond, Node const &v) {
+    m_result = m_kernel.select(
+        cond, [&] { return apply(v.expr_then()); },
+        [&] { return apply(v.expr_else()); },
+        [&](ValueType const &value) {
+          auto data = make_tensor_data<ValueType>(v.dim(), v.rank());
+          std::fill_n(data->raw_data(), compute_size(v.dim(), v.rank()), value);
+          return data;
+        });
+  }
+
+  static data_ptr copy_of(tensor_data_base<ValueType> const &src) {
+    auto copy = make_tensor_data<ValueType>(src.dim(), src.rank());
+    std::copy_n(src.raw_data(), compute_size(src.dim(), src.rank()),
+                copy->raw_data());
+    return copy;
+  }
+
+  using memo_t = detail::evaluation_memo<ValueType>;
+  friend class tensor_to_scalar_evaluator<ValueType>;
+
+  // Work in the tables of the evaluator this one is a part of.
+  void share_memo(memo_t &memo) noexcept {
+    m_memo.share(memo);
+    m_scalar_eval.share_memo(memo);
+  }
+
   static constexpr std::size_t compute_size(std::size_t d,
                                             std::size_t r) noexcept {
     std::size_t size{1};
@@ -471,21 +561,23 @@ private:
   std::map<expression_holder<expression>,
            std::shared_ptr<tensor_data_base<ValueType>>>
       m_tensor_values;
+  piecewise_kernel<ValueType> m_kernel;
   scalar_evaluator<ValueType> m_scalar_eval;
   data_ptr m_result;
   expression_holder<expression> m_current_expr;
+  // Finished values of the running call.
+  detail::memo_handle<memo_t> m_memo;
 };
 
 } // namespace numsim::cas
 
 namespace numsim::cas {
 
-template <typename ValueType> class tensor_to_scalar_evaluator;
-
 template <typename ValueType>
 void tensor_evaluator<ValueType>::operator()(
     tensor_to_scalar_with_tensor_mul const &visitable) {
-  tensor_to_scalar_evaluator<ValueType> t2s_eval;
+  tensor_to_scalar_evaluator<ValueType> t2s_eval(m_kernel.policy());
+  t2s_eval.share_memo(*m_memo);
   for (auto const &[key, val] : m_tensor_values) {
     t2s_eval.set(key, val);
   }
@@ -506,15 +598,13 @@ void tensor_evaluator<ValueType>::operator()(
 // it — same pattern as tensor_to_scalar_with_tensor_mul above.
 template <typename ValueType>
 void tensor_evaluator<ValueType>::operator()(tensor_if_then_else_t2s const &v) {
-  tensor_to_scalar_evaluator<ValueType> t2s_eval;
+  tensor_to_scalar_evaluator<ValueType> t2s_eval(m_kernel.policy());
+  t2s_eval.share_memo(*m_memo);
   for (auto const &[key, val] : m_tensor_values) {
     t2s_eval.set(key, val);
   }
   m_scalar_eval.forward_values_to(t2s_eval);
-  if (t2s_eval.apply(v.expr_cond()) != ValueType{0})
-    m_result = apply(v.expr_then());
-  else
-    m_result = apply(v.expr_else());
+  select(t2s_eval.apply(v.expr_cond()), v);
 }
 
 } // namespace numsim::cas

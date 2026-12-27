@@ -32,31 +32,32 @@ public:
     // space() accessor below derefs the optional. Same closed-form-constant
     // pre-annotation pattern as identity_tensor — see
     // docs/sympy-assumption-redesign.md step 2.
-    this->set_space(std::move(space));
+    this->m_tensor_space = std::move(space);
   }
 
   std::size_t acts_on_rank() const { return r_; }
   // Non-optional accessor — projector's m_tensor_space is always populated
   // at construction. Hides the inherited std::optional return for
   // projector-specific call sites (evaluator, projector_algebra::classify)
-  // that need the value directly. The invariant is enforced by the
-  // clear_space() override below being a no-op.
+  // that need the value directly. has_intrinsic_space() keeps it: set_space
+  // cannot change it and clear_space() is a no-op.
   const tensor_space &space() const {
     assert(this->m_tensor_space.has_value() &&
            "tensor_projector::space invariant violated");
     return *this->m_tensor_space;
   }
 
-  // Closed-form constant: structural classification is intrinsic. See
-  // identity_tensor for the same override rationale. Without this,
-  // clear_space() called through a tensor_expression* would leave
-  // m_tensor_space empty and the next space() deref would be release-mode
-  // UB.
-  void clear_space() noexcept override {}
-
+  // Hash first, then the fields == compares. No colliding pair is known; the
+  // tie-break keeps map keys sound if one appears.
   friend bool operator<(tensor_projector const &lhs,
                         tensor_projector const &rhs) {
-    return lhs.hash_value() < rhs.hash_value();
+    if (lhs.hash_value() != rhs.hash_value())
+      return lhs.hash_value() < rhs.hash_value();
+    if (lhs.dim() != rhs.dim())
+      return lhs.dim() < rhs.dim();
+    if (lhs.r_ != rhs.r_)
+      return lhs.r_ < rhs.r_;
+    return space_less(lhs.space(), rhs.space());
   }
 
   friend bool operator>(tensor_projector const &lhs,
@@ -66,7 +67,8 @@ public:
 
   friend bool operator==(tensor_projector const &lhs,
                          tensor_projector const &rhs) {
-    return lhs.hash_value() == rhs.hash_value();
+    return lhs.dim() == rhs.dim() && lhs.r_ == rhs.r_ &&
+           lhs.space() == rhs.space();
   }
 
   friend bool operator!=(tensor_projector const &lhs,
@@ -79,32 +81,15 @@ public:
     hash_combine(base::m_hash_value, base::get_id());
     hash_combine(base::m_hash_value, this->dim());
     hash_combine(base::m_hash_value, r_);
-    auto const &sp = this->space();
-    hash_combine(base::m_hash_value, sp.perm.index());
-    hash_combine(base::m_hash_value, sp.trace.index());
-    std::visit(
-        [this](auto const &v) {
-          using T = std::decay_t<decltype(v)>;
-          if constexpr (std::is_same_v<T, Young>) {
-            for (auto const &block : v.blocks)
-              hash_combine(base::m_hash_value, block);
-          }
-        },
-        sp.perm);
-    std::visit(
-        [this](auto const &v) {
-          using T = std::decay_t<decltype(v)>;
-          if constexpr (std::is_same_v<T, PartialTraceTag>) {
-            for (auto const &[a, b] : v.pairs) {
-              hash_combine(base::m_hash_value, a);
-              hash_combine(base::m_hash_value, b);
-            }
-          }
-        },
-        sp.trace);
+    hash_space(base::m_hash_value, this->space());
   }
 
 private:
+  // == and the cached hash read the space, so it must not change.
+  [[nodiscard]] bool has_intrinsic_space() const noexcept override {
+    return true;
+  }
+
   std::size_t r_;
 };
 

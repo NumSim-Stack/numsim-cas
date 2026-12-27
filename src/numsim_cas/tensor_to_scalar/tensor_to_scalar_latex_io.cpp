@@ -12,4 +12,12 @@ std::string to_latex(expression_holder<tensor_to_scalar_expression> const &expr,
   return ss.str();
 }
 
+std::string to_latex(expression_holder<tensor_to_scalar_expression> const &expr,
+                     latex_config const &cfg, print_order const &order) {
+  std::stringstream ss;
+  tensor_to_scalar_latex_printer<std::stringstream> p(ss, cfg, order);
+  p.apply(expr);
+  return ss.str();
+}
+
 } // namespace numsim::cas

@@ -65,31 +65,6 @@ private:
   scalar_pow const &m_lhs_node;
 };
 
-class mul_pow final : public pow_default<mul_pow> {
-public:
-  using expr_holder_t = expression_holder<scalar_expression>;
-  using base = pow_default<mul_pow>;
-  using base::operator();
-  using base::dispatch;
-  using base::get_default;
-
-  mul_pow(expr_holder_t lhs, expr_holder_t rhs);
-
-  // pow(scalar_mul, -rhs)
-  expr_holder_t dispatch(scalar_negative const &rhs);
-
-  template <typename Expr>
-  expr_holder_t dispatch([[maybe_unused]] Expr const &rhs);
-
-private:
-  /// Extraction composes each factor's exponent with the outer one.
-  bool factors_compose(std::vector<expr_holder_t> const &pows) const;
-
-  using base::m_lhs;
-  using base::m_rhs;
-  scalar_mul const &m_lhs_node;
-};
-
 struct pow_base final : public scalar_visitor_return_expr_t {
   using expr_holder_t = expression_holder<scalar_expression>;
 

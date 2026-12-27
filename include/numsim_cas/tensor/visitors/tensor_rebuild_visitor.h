@@ -2,11 +2,14 @@
 #define TENSOR_REBUILD_VISITOR_H
 
 #include <numsim_cas/basic_functions.h>
+#include <numsim_cas/core/node_memo.h>
 #include <numsim_cas/core/operators.h>
+#include <numsim_cas/core/recursion_depth.h>
 #include <numsim_cas/eigen_decomposition.h>
 #include <numsim_cas/tensor/projector_algebra.h>
 #include <numsim_cas/tensor/tensor_definitions.h>
 #include <numsim_cas/tensor/tensor_functions.h>
+#include <numsim_cas/tensor/tensor_isotropic_functions.h>
 #include <numsim_cas/tensor/tensor_operators.h>
 #include <ranges>
 
@@ -21,23 +24,20 @@ public:
   ~tensor_rebuild_visitor() override = default;
 
   virtual tensor_holder_t apply(tensor_holder_t const &expr) {
-    if (expr.is_valid()) {
-      m_current = expr;
-      expr.get<tensor_visitable_t>().accept(*this);
-      // #93 — reconstructions below build fresh nodes (variadic ctors)
-      // that drop post-construction space(). Restore from source, but not
-      // over a self-computed space (e.g. tensor_add's child-join), and only
-      // for structurally unchanged rebuilds: a subclass that swapped
-      // children (substitution) must not inherit the source's space (#352).
-      if (m_result.is_valid() && !m_result.get().space()) {
-        if (auto const &sp = expr.get().space()) {
-          if (m_result == expr || same_projector_contraction(expr, m_result))
-            m_result.data()->set_space(*sp);
-        }
-      }
-      return std::move(m_result);
-    }
-    return expr;
+    // Only the outermost call is an entry point; a nested one may be handed
+    // an unset optional child, which passes through.
+    if (m_depth.outermost())
+      require_valid("tensor_rebuild_visitor::apply", expr);
+    if (!expr.is_valid())
+      return expr;
+    // A rebuilt node may depend only on the node, not on its parent.
+    auto const call = m_memo.enter();
+    if (auto const *known = m_memo.find(expr))
+      return *known;
+    auto result = rebuild(expr);
+    if (call.descended())
+      m_memo.store(expr, result);
+    return result;
   }
 
   virtual scalar_holder_t apply_scalar(scalar_holder_t const &expr) {
@@ -45,22 +45,6 @@ public:
   }
 
   virtual t2s_holder_t apply_t2s(t2s_holder_t const &expr) { return expr; }
-
-  // skew(X)/sym(X)/...: the space comes from the projector, not the
-  // argument, so it survives child substitution (#93/#352).
-  static bool same_projector_contraction(tensor_holder_t const &a,
-                                         tensor_holder_t const &b) {
-    auto ia = as_projector_contraction(a);
-    auto ib = as_projector_contraction(b);
-    if (!(ia && ib && *ia->proj == *ib->proj)) {
-      return false;
-    }
-    // round-2 review: the wrapper's dim() comes from the projector LHS, so
-    // node-level shape checks are inert - compare the actual arguments
-    // (a dim-changing substitution reached a heap overflow at evaluation)
-    return ia->argument.get().rank() == ib->argument.get().rank() &&
-           ia->argument.get().dim() == ib->argument.get().dim();
-  }
 
   // Leaf nodes: return as-is
   void operator()(tensor const &) override { m_result = m_current; }
@@ -94,6 +78,10 @@ public:
     m_result = inv(apply(v.expr()));
   }
 
+  void operator()(tensor_cof const &v) override {
+    m_result = cof(apply(v.expr()));
+  }
+
   void operator()(tensor_eigenprojection const &v) override {
     m_result = eigen_decomposition(apply(v.expr())).basis(v.index());
   }
@@ -107,7 +95,17 @@ public:
         make_expression<tensor_isotropic_function>(apply(v.expr()), v.kind());
   }
 
+  void operator()(tensor_spectral_guard const &v) override {
+    m_result =
+        spectral_guard(apply(v.expr_lhs()), apply(v.expr_rhs()), v.kind());
+  }
+
   void operator()(permute_indices_wrapper const &v) override {
+    // a transpose is rebuilt through trans(), which keeps its normal form
+    if (v.rank() == 2 && v.indices() == sequence{2, 1}) {
+      m_result = trans(apply(v.expr()));
+      return;
+    }
     m_result =
         make_expression<permute_indices_wrapper>(apply(v.expr()), v.indices());
   }
@@ -136,10 +134,17 @@ public:
     m_result = apply_scalar(v.expr_lhs()) * apply(v.expr_rhs());
   }
 
-  // Binary tensor x t2s -> tensor (cross-domain!)
+  // Binary tensor x t2s -> tensor (cross-domain!). A factor that became a
+  // number or the NaN of a shape goes through the product, so it folds.
   void operator()(tensor_to_scalar_with_tensor_mul const &v) override {
-    m_result = make_expression<tensor_to_scalar_with_tensor_mul>(
-        apply(v.expr_lhs()), apply_t2s(v.expr_rhs()));
+    auto lhs = apply(v.expr_lhs());
+    auto rhs = apply_t2s(v.expr_rhs());
+    if (domain_traits<tensor_to_scalar_expression>::try_numeric(rhs) ||
+        domain_traits<tensor_expression>::is_nan_form(lhs))
+      m_result = std::move(lhs) * std::move(rhs);
+    else
+      m_result = make_expression<tensor_to_scalar_with_tensor_mul>(
+          std::move(lhs), std::move(rhs));
   }
 
   // N-ary tensor ops
@@ -169,8 +174,21 @@ public:
   }
 
 protected:
+  // apply() of a valid node without the table of finished nodes.
+  tensor_holder_t rebuild(tensor_holder_t const &expr) {
+    auto const nested = m_depth.enter();
+    m_current = expr;
+    expr.get<tensor_visitable_t>().accept(*this);
+    return std::move(m_result);
+  }
+
   tensor_holder_t m_current;
   tensor_holder_t m_result;
+
+private:
+  detail::recursion_depth m_depth;
+  // Rebuilt nodes of the running call.
+  detail::node_memo<tensor_holder_t> m_memo;
 };
 
 } // namespace numsim::cas

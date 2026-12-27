@@ -1,16 +1,30 @@
 name: Package Smoke Test
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref: { type: string, required: false }
+  # A PR from a branch in this repo would otherwise run this workflow
+  # twice per commit: once for the push, once for the pull_request.
   push:
-    branches: [ "**" ]
+    branches: [ "main" ]
   pull_request:
     branches: [ "**" ]
 
 # Verifies the installable package (#84/#293): install NumSim_CAS, then
 # consume it from a fresh project via find_package(NumSim_CAS).
+# A new push to a pull request supersedes its run. On main the group is per
+# commit: a shared group would cancel the pending run of an earlier merge.
+# The prefix is fixed: in a called workflow github.workflow names the caller.
+# A called run is grouped by the caller's run, so no other run displaces it.
+concurrency:
+  group: smoke-${{ inputs.ref && github.run_id || (github.ref == 'refs/heads/main' && github.sha) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   smoke:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -20,5 +34,7 @@ jobs:
       CXX: g++-14
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
       - name: Installable-package smoke test (parser=${{ matrix.parser }})
         run: ./cmake/package_smoke_test.sh ${{ matrix.parser }}

@@ -45,7 +45,7 @@ public:
   tensor_to_scalar_divided_difference(
       tensor_to_scalar_divided_difference &&e) noexcept
       : base(std::move(static_cast<base &&>(e))), m_kind(e.m_kind),
-        m_indices(std::move(e.m_indices)) {}
+        m_indices(detail::take_unless_operand(e, e.m_indices)) {}
   tensor_to_scalar_divided_difference() = delete;
   ~tensor_to_scalar_divided_difference() override = default;
   const tensor_to_scalar_divided_difference &
@@ -56,15 +56,8 @@ public:
     return m_indices;
   }
 
-protected:
-  void update_hash_value() const override {
-    this->m_hash_value = 0;
-    hash_combine(this->m_hash_value, this->get_id());
-    if (this->expr().is_valid())
-      hash_combine(this->m_hash_value, this->expr().get().hash_value());
-    hash_combine(this->m_hash_value, static_cast<std::size_t>(m_kind));
-    for (std::size_t idx : m_indices)
-      hash_combine(this->m_hash_value, idx);
+  [[nodiscard]] auto fields() const noexcept {
+    return std::tie(m_kind, m_indices);
   }
 
 private:

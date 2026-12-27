@@ -20,6 +20,10 @@ public:
       : expression(std::move(static_cast<expression &&>(data))) {}
   ~tensor_to_scalar_expression() override = default;
 
+protected:
+  [[nodiscard]] std::size_t domain_tag() const noexcept final { return 2; }
+
+public:
   const tensor_to_scalar_expression &
   operator=(tensor_to_scalar_expression const &) = delete;
 };

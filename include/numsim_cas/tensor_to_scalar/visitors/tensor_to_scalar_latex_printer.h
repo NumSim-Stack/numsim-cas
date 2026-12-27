@@ -31,8 +31,9 @@ public:
   using base_visitor::print_unary;
 
   explicit tensor_to_scalar_latex_printer(
-      StreamType &out, latex_config const &cfg = latex_config::default_config())
-      : base_visitor(out, cfg) {}
+      StreamType &out, latex_config const &cfg = latex_config::default_config(),
+      print_order const &order = default_print_order())
+      : base_visitor(out, cfg, order) {}
 
   tensor_to_scalar_latex_printer(tensor_to_scalar_latex_printer const &) =
       delete;
@@ -42,11 +43,13 @@ public:
 
   auto apply(expression_holder<tensor_to_scalar_expression> const &expr,
              Precedence parent_precedence = Precedence::None) {
-    if (expr.is_valid()) {
-      m_parent_precedence = parent_precedence;
-      static_cast<const tensor_to_scalar_visitable_t &>(expr.get())
-          .accept(static_cast<tensor_to_scalar_visitor_const_t &>(*this));
+    if (!expr.is_valid()) {
+      m_out << "<invalid>";
+      return;
     }
+    m_parent_precedence = parent_precedence;
+    static_cast<const tensor_to_scalar_visitable_t &>(expr.get())
+        .accept(static_cast<tensor_to_scalar_visitor_const_t &>(*this));
   }
 
   void operator()(tensor_trace const &visitable) override {
@@ -71,7 +74,8 @@ public:
   }
 
   void operator()(tensor_to_scalar_eigenvalue const &visitable) override {
-    m_out << "\\lambda_{" << visitable.index() << "}\\left(";
+    m_out << "\\lambda_{" << detail::integer_string(visitable.index())
+          << "}\\left(";
     apply(visitable.expr());
     m_out << "\\right)";
   }
@@ -83,7 +87,7 @@ public:
     for (std::size_t idx : visitable.indices()) {
       if (!first)
         m_out << ",";
-      m_out << "\\lambda_{" << idx << "}";
+      m_out << "\\lambda_{" << detail::integer_string(idx) << "}";
       first = false;
     }
     m_out << "\\right]\\left(";
@@ -93,6 +97,13 @@ public:
 
   void operator()(tensor_to_scalar_negative const &visitable) override {
     constexpr auto precedence{Precedence::Unary};
+    // A power base is wrapped whole: {\left(-x\right)}^{2}.
+    if (m_parent_precedence == Precedence::Unary) {
+      m_out << "\\left(-";
+      apply(visitable.expr(), precedence);
+      m_out << "\\right)";
+      return;
+    }
     m_out << "-";
     apply(visitable.expr(), precedence);
   }
@@ -108,79 +119,7 @@ public:
     this->m_out << "\\right)";
   }
 
-  void operator()(tensor_to_scalar_mul const &visitable) override {
-    using traits = domain_traits<tensor_to_scalar_expression>;
-    const auto parent_precedence{m_parent_precedence};
-
-    auto [num, denom] = partition_mul_fractions<traits>(visitable.symbol_map());
-
-    // scalar-like children first for consistent ordering
-    std::stable_partition(num.begin(), num.end(), [](auto const &c) {
-      return detail::is_scalar_like(c);
-    });
-
-    if (!denom.empty()) {
-      // \frac{num}{denom}
-      std::stable_partition(denom.begin(), denom.end(), [](auto const &e) {
-        return detail::is_scalar_like(e.base);
-      });
-
-      m_out << "\\frac{";
-
-      bool first = true;
-      if (visitable.coeff().is_valid()) {
-        apply(visitable.coeff(), Precedence::None);
-        first = false;
-      }
-      for (auto &child : num) {
-        if (!first)
-          m_out << " \\cdot ";
-        apply(child, Precedence::None);
-        first = false;
-      }
-      if (first) {
-        m_out << "1";
-      }
-
-      m_out << "}{";
-
-      bool dfirst = true;
-      for (auto &entry : denom) {
-        if (!dfirst)
-          m_out << " \\cdot ";
-        if (entry.pos_exponent != scalar_number{1}) {
-          m_out << "{";
-          apply(entry.base, Precedence::None);
-          m_out << "}^{";
-          m_out << entry.pos_exponent;
-          m_out << "}";
-        } else {
-          apply(entry.base, Precedence::None);
-        }
-        dfirst = false;
-      }
-
-      m_out << "}";
-    } else {
-      // no denominator: a \cdot b
-      constexpr auto precedence{Precedence::Multiplication};
-      begin(precedence, parent_precedence);
-
-      bool first = true;
-      if (visitable.coeff().is_valid()) {
-        apply(visitable.coeff(), precedence);
-        first = false;
-      }
-      for (auto &child : num) {
-        if (!first)
-          m_out << " \\cdot ";
-        apply(child, precedence);
-        first = false;
-      }
-
-      end(precedence, parent_precedence);
-    }
-  }
+  void operator()(tensor_to_scalar_mul const &visitable) override;
 
   void operator()(tensor_to_scalar_log const &visitable) override {
     print_unary("\\ln", visitable);
@@ -196,20 +135,43 @@ public:
     m_out << "}";
   }
 
+  void operator()(tensor_to_scalar_asinh const &visitable) override {
+    print_unary("\\operatorname{arsinh}", visitable);
+  }
+
+  void operator()(tensor_to_scalar_acosh const &visitable) override {
+    print_unary("\\operatorname{arcosh}", visitable);
+  }
+
+  void operator()(tensor_to_scalar_atanh const &visitable) override {
+    print_unary("\\operatorname{artanh}", visitable);
+  }
+
+  void operator()(tensor_to_scalar_hypot1 const &visitable) override {
+    m_out << "\\operatorname{hypot}\\left(";
+    apply(visitable.expr());
+    m_out << ", 1\\right)";
+  }
+
+  void operator()(tensor_to_scalar_sinh const &visitable) override {
+    print_unary("\\sinh", visitable);
+  }
+
+  void operator()(tensor_to_scalar_cosh const &visitable) override {
+    print_unary("\\cosh", visitable);
+  }
+
+  void operator()(tensor_to_scalar_tanh const &visitable) override {
+    print_unary("\\tanh", visitable);
+  }
+
   void operator()(tensor_to_scalar_add const &visitable) override {
     constexpr auto precedence{Precedence::Addition};
     const auto parent_precedence{m_parent_precedence};
     begin(precedence, parent_precedence);
 
-    using expr_t = expression_holder<tensor_to_scalar_expression>;
-    std::vector<expr_t> children;
-    children.reserve(visitable.symbol_map().size());
-    for (auto &child : visitable.symbol_map() | std::views::values) {
-      children.push_back(child);
-    }
-    std::stable_partition(children.begin(), children.end(), [](auto const &c) {
-      return detail::is_scalar_like(c);
-    });
+    auto const children =
+        this->ordered_terms(visitable.symbol_map() | std::views::values);
 
     bool first{false};
     if (visitable.coeff().is_valid()) {
@@ -244,14 +206,14 @@ public:
       begin(Precedence::Multiplication, parent_precedence);
       apply(visitable.expr_lhs(), Precedence::Multiplication);
       m_out << " : ";
-      apply(visitable.expr_rhs(), Precedence::Multiplication);
+      apply(visitable.expr_rhs(), nested_factor_precedence);
       end(Precedence::Multiplication, parent_precedence);
     } else if (indices_lhs == sequence{1, 2, 3, 4} &&
                indices_rhs == sequence{1, 2, 3, 4}) {
       begin(Precedence::Multiplication, parent_precedence);
       apply(visitable.expr_lhs(), Precedence::Multiplication);
       m_out << " :: ";
-      apply(visitable.expr_rhs(), Precedence::Multiplication);
+      apply(visitable.expr_rhs(), nested_factor_precedence);
       end(Precedence::Multiplication, parent_precedence);
     } else {
       m_out << "\\operatorname{dot}\\left(";
@@ -294,6 +256,7 @@ private:
              Precedence parent_precedence = Precedence::None);
 
   using base_visitor::m_config;
+  using base_visitor::m_order;
   using base_visitor::m_out;
   Precedence m_parent_precedence;
 };

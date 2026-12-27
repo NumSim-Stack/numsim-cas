@@ -9,14 +9,17 @@
 #include <numsim_cas/scalar/scalar_zero.h>
 #include <numsim_cas/tensor/identity_tensor.h>
 #include <numsim_cas/tensor/levi_civita_tensor.h>
+#include <numsim_cas/tensor/simplifier/tensor_function_rules.h>
 #include <numsim_cas/tensor/tensor_expression.h>
 #include <numsim_cas/tensor/tensor_if_then_else_scalar.h>
 #include <numsim_cas/tensor/tensor_if_then_else_t2s.h>
+#include <numsim_cas/tensor/tensor_shape_validation.h>
 #include <numsim_cas/tensor/tensor_zero.h>
 #include <numsim_cas/tensor/visitors/tensor_printer.h>
 #include <numsim_cas/tensor/wrappers/tensor_pow.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_one.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_zero.h>
+#include <optional>
 #include <sstream>
 
 // namespace std {
@@ -38,8 +41,29 @@ namespace numsim::cas {
   return ss.str();
 }
 
+/// `expr` printed with the operands of sums in `order`.
+[[nodiscard]] inline std::string
+to_string(expression_holder<tensor_expression> const &expr,
+          print_order const &order) {
+  std::stringstream ss;
+  tensor_printer<std::stringstream> printer(ss, order);
+  printer.apply(expr);
+  return ss.str();
+}
+
+namespace tensor_detail::simplifier {
+// pow(B,n) with the sign, scalar and tensor-to-scalar factors of B moved out,
+// pow(s*A,n) = pow(s,n)*pow(A,n) and pow(-A,2) = pow(A,2), for an integer
+// constant n; nullopt otherwise, if B has none or if pow(s,n) under- or
+// overflows.
+[[nodiscard]] std::optional<expression_holder<tensor_expression>>
+factor_out_of_power(expression_holder<tensor_expression> const &base,
+                    expression_holder<scalar_expression> const &exponent);
+} // namespace tensor_detail::simplifier
+
 template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
 [[nodiscard]] auto pow(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs) {
+  require_valid("pow", expr_lhs, expr_rhs);
   // Matrix powers are rank-2 only; the evaluator's repeated contraction
   // and the diff kernels are meaningless for other ranks (#350).
   if (expr_lhs.get().rank() != 2) {
@@ -57,14 +81,30 @@ template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
       probe = probe.template get<scalar_negative>().expr();
     }
     if (is_same<scalar_constant>(probe) && !try_int_constant(expr_rhs)) {
-      throw invalid_expression_error(
-          "pow: tensor exponent must be an integer constant");
+      throw invalid_expression_error("pow: tensor exponent must be an integer "
+                                     "constant whose magnitude fits int64");
     }
   }
   // pow(0, n) → 0
   if (is_same<tensor_zero>(expr_lhs))
     return make_expression<tensor_zero>(expr_lhs.get().dim(),
                                         expr_lhs.get().rank());
+  // CONTRACT NOTE (#576): keep symbolic intermediate exponents visible to
+  // tensor_evaluator's integer gate. Integer assumptions do not constrain
+  // runtime bindings. The same restriction applies to exponent addition in
+  // tensor_simplifier_mul.cpp.
+  if (is_same<tensor_pow>(expr_lhs) && !is_constant_one(expr_rhs)) {
+    auto const &inner = expr_lhs.template get<tensor_pow>();
+    auto const a = try_int_constant(inner.expr_rhs());
+    auto const n = try_int_constant(expr_rhs);
+    if (a && n &&
+        detail::rule_permits<tensor_rules::compose_negative_powers,
+                             tensor_rules::traits>(inner.expr_lhs(), *a, *n))
+      return pow(inner.expr_lhs(), inner.expr_rhs() * expr_rhs);
+    return make_expression<tensor_pow>(std::forward<ExprLHS>(expr_lhs),
+                                       std::forward<ExprRHS>(expr_rhs));
+  }
+
   // pow(A, 0) → identity
   if (is_constant_zero(expr_rhs)) {
     return make_expression<identity_tensor>(expr_lhs.get().dim(),
@@ -76,11 +116,17 @@ template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
     return std::forward<ExprLHS>(expr_lhs);
   }
 
-  // pow(pow(A, a), b) → pow(A, a*b)
-  if (is_same<tensor_pow>(expr_lhs)) {
-    auto const &inner = expr_lhs.template get<tensor_pow>();
-    return pow(inner.expr_lhs(), inner.expr_rhs() * expr_rhs);
-  }
+  // an integer power is even or odd in a sum whose sign is taken out
+  if (auto const n = try_int_constant(expr_rhs))
+    if (auto const s =
+            detail::flipped_sum<domain_traits<tensor_expression>>(expr_lhs)) {
+      auto p = pow(*s, expr_rhs);
+      return *n % 2 == 0 ? p : expression_holder<tensor_expression>{-p};
+    }
+
+  if (auto power =
+          tensor_detail::simplifier::factor_out_of_power(expr_lhs, expr_rhs))
+    return std::move(*power);
 
   // pow(I, n) → I. The rank-2 identity is its own n-th power under
   // tensor multiplication for any n. Closes part of #96.
@@ -107,10 +153,11 @@ template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
 }
 
 template <tensor_expr_holder ExprLHS, typename ExprRHS>
-requires std::is_integral_v<std::remove_cvref_t<ExprRHS>>
+requires(detail::cas_number<ExprRHS> &&
+         std::is_integral_v<std::remove_cvref_t<ExprRHS>>)
 [[nodiscard]] auto pow(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs) {
-  auto constant{
-      numsim::cas::make_expression<numsim::cas::scalar_constant>(expr_rhs)};
+  auto constant{numsim::cas::make_scalar_constant(
+      std::remove_cvref_t<ExprRHS>(expr_rhs))};
   return pow(std::forward<ExprLHS>(expr_lhs), std::move(constant));
 }
 
@@ -138,12 +185,9 @@ template <scalar_expr_holder Cond, tensor_expr_holder Then,
           tensor_expr_holder Else>
 [[nodiscard]] auto if_then_else(Cond &&cond, Then &&then_expr,
                                 Else &&else_expr) {
-  assert(cond.is_valid());
-  assert(then_expr.is_valid());
-  assert(else_expr.is_valid());
-  // Branches must share shape — gate before any simplification.
-  assert(then_expr.get().dim() == else_expr.get().dim());
-  assert(then_expr.get().rank() == else_expr.get().rank());
+  require_valid("if_then_else", cond, then_expr, else_expr);
+  // Gate before the constant-condition folds, or a fold hides the mismatch.
+  detail::validate_same_shape("if_then_else", then_expr.get(), else_expr.get());
   if (is_same<scalar_zero>(cond))
     return std::forward<Else>(else_expr);
   if (is_same<scalar_one>(cond))
@@ -166,12 +210,9 @@ template <tensor_to_scalar_expr_holder Cond, tensor_expr_holder Then,
           tensor_expr_holder Else>
 [[nodiscard]] auto if_then_else(Cond &&cond, Then &&then_expr,
                                 Else &&else_expr) {
-  assert(cond.is_valid());
-  assert(then_expr.is_valid());
-  assert(else_expr.is_valid());
-  // Branches must share shape — gate before any simplification.
-  assert(then_expr.get().dim() == else_expr.get().dim());
-  assert(then_expr.get().rank() == else_expr.get().rank());
+  require_valid("if_then_else", cond, then_expr, else_expr);
+  // Gate before the constant-condition folds, or a fold hides the mismatch.
+  detail::validate_same_shape("if_then_else", then_expr.get(), else_expr.get());
   if (is_same<tensor_to_scalar_zero>(cond))
     return std::forward<Else>(else_expr);
   if (is_same<tensor_to_scalar_one>(cond))

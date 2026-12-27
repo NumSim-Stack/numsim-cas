@@ -31,8 +31,8 @@ public:
 
   tensor_inner_product_to_scalar(tensor_inner_product_to_scalar &&data) noexcept
       : base(std::move(static_cast<base &&>(data))),
-        m_lhs_indices(std::move(data.m_lhs_indices)),
-        m_rhs_indices(std::move(data.m_rhs_indices)) {}
+        m_lhs_indices(detail::take_unless_operand(data, data.m_lhs_indices)),
+        m_rhs_indices(detail::take_unless_operand(data, data.m_rhs_indices)) {}
 
   [[nodiscard]] const auto &indices_lhs() const noexcept {
     return m_lhs_indices;
@@ -42,34 +42,9 @@ public:
     return m_rhs_indices;
   }
 
-  // #343 — the contraction sequences are part of the node's identity
-  // (mirrors inner_product_wrapper's #266 fix): A:B and A:B^T must not
-  // hash or compare equal.
-  void update_hash_value() const override {
-    base::m_hash_value = 0;
-    hash_combine(base::m_hash_value, base::get_id());
-    hash_combine(base::m_hash_value, base::expr_lhs().get().hash_value());
-    hash_combine(base::m_hash_value, base::expr_rhs().get().hash_value());
-    hash_combine(base::m_hash_value, m_lhs_indices);
-    hash_combine(base::m_hash_value, m_rhs_indices);
-  }
-
-  friend bool operator==(tensor_inner_product_to_scalar const &lhs,
-                         tensor_inner_product_to_scalar const &rhs) {
-    return lhs.m_lhs_indices == rhs.m_lhs_indices &&
-           lhs.m_rhs_indices == rhs.m_rhs_indices &&
-           static_cast<base const &>(lhs) == static_cast<base const &>(rhs);
-  }
-
-  friend bool operator<(tensor_inner_product_to_scalar const &lhs,
-                        tensor_inner_product_to_scalar const &rhs) {
-    if (static_cast<base const &>(lhs) < static_cast<base const &>(rhs))
-      return true;
-    if (static_cast<base const &>(rhs) < static_cast<base const &>(lhs))
-      return false;
-    if (lhs.m_lhs_indices != rhs.m_lhs_indices)
-      return lhs.m_lhs_indices < rhs.m_lhs_indices;
-    return lhs.m_rhs_indices < rhs.m_rhs_indices;
+  // The contraction indices are part of the identity: A:B and A:B^T differ.
+  [[nodiscard]] auto fields() const noexcept {
+    return std::tie(m_lhs_indices, m_rhs_indices);
   }
 
 protected:

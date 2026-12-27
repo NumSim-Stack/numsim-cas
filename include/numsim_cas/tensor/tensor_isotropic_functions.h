@@ -10,11 +10,26 @@ namespace numsim::cas {
 // SYMBOLIC expression (#326): ∂f/∂A = Σ_{i,j} [f; λ_i, λ_j] (E_i ⊙ E_j),
 // built from divided-difference and eigenprojection nodes. Because those
 // primitives are themselves differentiable, the result differentiates to
-// arbitrary order via the generic chain rule (d²f/dA², …). Used by the
-// isotropic-function differentiation visitors.
+// arbitrary order via the generic chain rule (d²f/dA², …). Guarded by
+// spectral_guard, so it is the policy value in every entry where f(A) has no
+// derivative.
 [[nodiscard]] expression_holder<tensor_expression>
 isotropic_tangent(expression_holder<tensor_expression> const &A,
                   isotropic_kind kind);
+
+// T guarded as a spectral derivative of f = kind at A (tensor_spectral_guard).
+// A zero T, a T already guarded for (A, kind) and f = exp, which has a
+// derivative everywhere, need no guard and give T.
+[[nodiscard]] expression_holder<tensor_expression>
+spectral_guard(expression_holder<tensor_expression> const &T,
+               expression_holder<tensor_expression> const &A,
+               isotropic_kind kind);
+
+// The derivative of f(A) along dA, ∂f/∂A : dA, guarded as a whole.
+[[nodiscard]] expression_holder<tensor_expression>
+isotropic_derivative(expression_holder<tensor_expression> const &A,
+                     isotropic_kind kind,
+                     expression_holder<tensor_expression> const &dA);
 
 // Isotropic tensor functions of a symmetric rank-2 tensor A (#227):
 // f(A) = Σ f(λ_i) E_i, applied spectrally. These build the

@@ -7,4 +7,11 @@ std::string to_string(expression_holder<scalar_expression> const &expr) {
   return ss.str();
 }
 
+std::string to_string(expression_holder<scalar_expression> const &expr,
+                      print_order const &order) {
+  std::ostringstream ss;
+  print(ss, expr, order);
+  return ss.str();
+}
+
 } // namespace numsim::cas

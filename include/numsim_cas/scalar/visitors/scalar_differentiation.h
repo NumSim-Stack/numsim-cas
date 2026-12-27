@@ -13,7 +13,7 @@ expression_holder<scalar_expression>
 tag_invoke(detail::diff_fn, std::type_identity<scalar_expression>,
            std::type_identity<scalar_expression>,
            expression_holder<scalar_expression> const &,
-           expression_holder<scalar_expression> const &);
+           differentiation_variable<scalar_expression> const &);
 
 } // namespace numsim::cas
 
@@ -32,10 +32,19 @@ public:
   /**
    * @brief Construct a differentiator w.r.t. a specific scalar variable.
    *
-   * @param arg The variable with respect to which differentiation is
-   performed.
+   * @param variable The checked variable with respect to which
+   * differentiation is performed; a direct construction cannot skip the
+   * symbol check of diff().
    */
-  scalar_differentiation(expr_holder_t const &arg) : m_arg(arg) {}
+  explicit scalar_differentiation(
+      differentiation_variable<scalar_expression> const &variable)
+      : m_variable(variable), m_arg(variable.holder()) {}
+
+  /// For an operand inside a running call, whose table it shares.
+  scalar_differentiation(
+      differentiation_variable<scalar_expression> const &variable,
+      detail::derivative_memo &memo)
+      : m_variable(variable), m_arg(variable.holder()), m_memo(memo) {}
 
   scalar_differentiation(scalar_differentiation const &) = delete;
   scalar_differentiation(scalar_differentiation &&) = delete;
@@ -74,11 +83,12 @@ public:
   }
 
   /**
-   * @brief Derivative of a constant.
+   * @brief Derivative of a constant: zero, but NaN for NaN, which took the
+   * operands of its product or sum with it (d(nan*x) is nan).
    * @param visitable Constant node.
    */
-  void operator()([[maybe_unused]] scalar_constant const &visitable) override {
-    m_result = get_scalar_zero();
+  void operator()(scalar_constant const &visitable) override {
+    m_result = detail::is_nan(visitable.value()) ? m_expr : get_scalar_zero();
   }
 
   /**
@@ -164,6 +174,9 @@ public:
    *   \frac{d}{da} g(a)^{h(a)} =
    *   g(a)^{h(a)-1}\left(h'(a)\log(g(a))\,g(a)+h(a)g'(a)\right).
    * \f]
+   *
+   * A numeric zero base gives \f$0^{h}\,h'/h\f$: zero where \f$h>0\f$,
+   * undefined where \f$0^{h}\f$ has no derivative (\f$h\le 0\f$).
    *
    * @param visitable Power node.
    */
@@ -256,6 +269,13 @@ public:
    * @param visitable Exponential node.
    */
   void operator()(scalar_exp const &visitable) override;
+  void operator()(scalar_sinh const &visitable) override;
+  void operator()(scalar_cosh const &visitable) override;
+  void operator()(scalar_tanh const &visitable) override;
+  void operator()(scalar_asinh const &visitable) override;
+  void operator()(scalar_acosh const &visitable) override;
+  void operator()(scalar_atanh const &visitable) override;
+  void operator()(scalar_hypot1 const &visitable) override;
 
   /**
    * @brief Derivative of \f$|u|\f$ (symbolic form).
@@ -339,7 +359,7 @@ private:
     assert(m_result.is_valid() &&
            "apply_inner_unary: caller must set m_result = F'(u) before "
            "invoking the chain rule");
-    scalar_differentiation inner_diff(m_arg);
+    scalar_differentiation inner_diff(m_variable, *m_memo);
     auto inner{inner_diff.apply(unary.expr())};
     m_result *= std::move(inner);
   }
@@ -350,23 +370,28 @@ private:
    * @return Derivative expression.
    */
   expr_holder_t apply_imp(expr_holder_t const &expr) {
-    m_result = expr_holder_t{};
-    if (expr.is_valid()) {
-      m_expr = expr;
-      expr.get<scalar_visitable_t>().accept(*this);
-    }
-    if (!m_result.is_valid()) {
-      return get_scalar_zero();
-    }
-    return m_result;
+    return m_memo->result<scalar_expression>(expr, [&]() -> expr_holder_t {
+      m_result = expr_holder_t{};
+      if (expr.is_valid()) {
+        m_expr = expr;
+        expr.get<scalar_visitable_t>().accept(*this);
+      }
+      if (!m_result.is_valid()) {
+        return get_scalar_zero();
+      }
+      return m_result;
+    });
   }
 
-  ///< Differentiation variable.
+  ///< Differentiation variable, and its holder.
+  differentiation_variable<scalar_expression> const &m_variable;
   expr_holder_t const &m_arg;
   ///< Currently visited expression node.
   expr_holder_t m_expr;
   ///< Accumulated result for current visit.
   expr_holder_t m_result;
+  ///< Finished derivatives of the running call.
+  detail::memo_handle<detail::derivative_memo> m_memo;
 };
 
 } // namespace numsim::cas

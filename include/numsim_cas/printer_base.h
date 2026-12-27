@@ -3,7 +3,11 @@
 
 #include <algorithm>
 #include <numsim_cas/core/expression_holder.h>
+#include <numsim_cas/core/number_text.h>
+#include <numsim_cas/term_order.h>
+#include <ranges>
 #include <string_view>
+#include <vector>
 
 namespace numsim::cas {
 // Define a strongly-typed enum class for operation precedence
@@ -17,11 +21,21 @@ enum class Precedence {
   Unary // Unary operations like negation
 };
 
+// The precedence a non-commutative product passes to a factor that must keep
+// its brackets when it is itself a product, A*(B*C) and A:(B*C).
+inline constexpr Precedence nested_factor_precedence{Precedence::Division_RHS};
+
 template <typename Derived, typename StreamType> class printer_base {
 public:
   friend Derived;
 
-  printer_base(StreamType &out) : m_out(out) {}
+  // Takes the stream's field width, as one formatted insertion would: it
+  // would otherwise pad only the first token of the expression. The width
+  // is taken here, so also by a printer that never prints.
+  printer_base(StreamType &out, print_order const &order)
+      : m_out(out), m_order(order) {
+    m_out.width(0);
+  }
 
   template <typename ExprType>
   auto apply(expression_holder<ExprType> const &expr,
@@ -30,6 +44,33 @@ public:
   }
 
 protected:
+  // The terms of a sum and the factors of a product in print order; ties
+  // keep the stored order.
+  template <std::ranges::input_range Range>
+  [[nodiscard]] auto ordered_terms(Range &&terms) const {
+    auto result = to_vector(std::forward<Range>(terms));
+    domain_order(result).sort_terms(result);
+    return result;
+  }
+
+  template <std::ranges::input_range Range>
+  [[nodiscard]] auto ordered_factors(Range &&factors) const {
+    auto result = to_vector(std::forward<Range>(factors));
+    domain_order(result).sort_factors(result);
+    return result;
+  }
+
+  template <typename Range> static auto to_vector(Range &&operands) {
+    return std::vector<std::ranges::range_value_t<Range>>(
+        std::ranges::begin(operands), std::ranges::end(operands));
+  }
+
+  // The domain's own base, so no other domain's holder type is needed.
+  template <typename Holder>
+  auto const &domain_order(std::vector<Holder> const &) const {
+    return static_cast<term_order<typename Holder::expr_type> const &>(m_order);
+  }
+
   template <typename Stream, typename Container>
   static void print_sequence(Stream &out, Container const &data, char spacer) {
     bool first{false};
@@ -81,6 +122,8 @@ protected:
   }
 
   StreamType &m_out;
+  print_order const &m_order;
+
   bool m_first_term{true};
 };
 

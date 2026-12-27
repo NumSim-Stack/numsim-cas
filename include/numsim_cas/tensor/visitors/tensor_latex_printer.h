@@ -27,8 +27,9 @@ public:
   using base::print_unary;
 
   explicit tensor_latex_printer(
-      StreamType &out, latex_config const &cfg = latex_config::default_config())
-      : base(out, cfg) {}
+      StreamType &out, latex_config const &cfg = latex_config::default_config(),
+      print_order const &order = default_print_order())
+      : base(out, cfg, order) {}
 
   tensor_latex_printer(tensor_latex_printer const &) = delete;
   tensor_latex_printer(tensor_latex_printer &&) = delete;
@@ -36,11 +37,13 @@ public:
 
   auto apply(expression_holder<tensor_expression> const &expr,
              Precedence parent_precedence = Precedence::None) {
-    if (expr.is_valid()) {
-      m_parent_precedence = parent_precedence;
-      static_cast<const tensor_visitable_t &>(expr.get())
-          .accept(static_cast<base_visitor &>(*this));
+    if (!expr.is_valid()) {
+      m_out << "<invalid>";
+      return;
     }
+    m_parent_precedence = parent_precedence;
+    static_cast<const tensor_visitable_t &>(expr.get())
+        .accept(static_cast<base_visitor &>(*this));
   }
 
   void operator()(tensor const &visitable) override {
@@ -55,7 +58,8 @@ public:
     if (visitable.rank() == 2)
       m_out << font << "{I}";
     else
-      m_out << font << "{I}^{(" << visitable.rank() << ")}";
+      m_out << font << "{I}^{(" << detail::integer_string(visitable.rank())
+            << ")}";
   }
 
   void
@@ -64,7 +68,8 @@ public:
     // Levi-Civita symbol is conventionally typeset as ε with the
     // dimension annotated as a superscript. Always keep the dim
     // marker since rank-2 ε in 2D is distinct from rank-3 ε in 3D.
-    m_out << font << "{\\varepsilon}^{(" << visitable.dim() << ")}";
+    m_out << font << "{\\varepsilon}^{("
+          << detail::integer_string(visitable.dim()) << ")}";
   }
 
   void operator()([[maybe_unused]] tensor_projector const &visitable) override {
@@ -77,7 +82,7 @@ public:
     if (auto pos = label.find('_'); pos != std::string::npos) {
       m_out << "_{\\mathrm{" << label.substr(pos + 1) << "}}";
     }
-    m_out << "^{(" << visitable.rank() << ")}";
+    m_out << "^{(" << detail::integer_string(visitable.rank()) << ")}";
   }
 
   void operator()(tensor_add const &visitable) override {
@@ -85,18 +90,14 @@ public:
     const auto parent_precedence{m_parent_precedence};
 
     begin(precedence, parent_precedence);
-    const auto values{visitable.symbol_map() | std::views::values};
-    std::map<expr_t, expr_t> sorted_map;
-    std::for_each(std::begin(values), std::end(values),
-                  [&](auto &expr) { sorted_map[expr] = expr; });
-
     bool first{false};
     if (visitable.coeff().is_valid()) {
       apply(visitable.coeff(), precedence);
       first = true;
     }
 
-    for (auto &child : sorted_map | std::views::values) {
+    for (auto &child :
+         this->ordered_terms(visitable.symbol_map() | std::views::values)) {
       if (first && !is_same<tensor_negative>(child)) {
         m_out << "+";
       }
@@ -117,10 +118,11 @@ public:
       apply(visitable.coeff(), precedence);
       first = false;
     }
+    // A factor that is a product keeps its brackets, P*(b*C) is not (P*b)*C.
     for (auto &child : visitable.data()) {
       if (!first)
         m_out << " \\cdot ";
-      apply(child, precedence);
+      apply(child, nested_factor_precedence);
       first = false;
     }
     end(precedence, parent_precedence);
@@ -130,6 +132,13 @@ public:
     constexpr auto precedence{Precedence::Negative};
     const auto parent_precedence{m_parent_precedence};
 
+    // A power base is wrapped whole: {\left(-A\right)}^{2}.
+    if (parent_precedence == Precedence::Unary) {
+      m_out << "\\left(-";
+      apply(visitable.expr(), precedence);
+      m_out << "\\right)";
+      return;
+    }
     m_out << "-";
     begin(precedence, parent_precedence);
     apply(visitable.expr(), precedence);
@@ -152,7 +161,7 @@ public:
   // operator<<.
   void operator()(tensor_if_then_else_t2s const &v) override {
     this->m_out << "\\operatorname{if\\_then\\_else}\\!\\left(";
-    this->m_out << v.expr_cond();
+    print(this->m_out, v.expr_cond(), this->m_order);
     this->m_out << ", ";
     apply(v.expr_then());
     this->m_out << ", ";
@@ -162,6 +171,7 @@ public:
 
   void operator()(inner_product_wrapper const &visitable) override {
     constexpr auto precedence{Precedence::Multiplication};
+    const auto parent_precedence{m_parent_precedence};
 
     const auto &indices_lhs{visitable.indices_lhs()};
     const auto &indices_rhs{visitable.indices_rhs()};
@@ -197,18 +207,22 @@ public:
     // single contraction
     const auto rank_lhs{call_tensor::rank(visitable.expr_lhs())};
     if (indices_lhs == sequence{rank_lhs} && indices_rhs == sequence{1}) {
+      begin(precedence, parent_precedence);
       apply(visitable.expr_lhs(), precedence);
       m_out << " \\cdot ";
-      apply(visitable.expr_rhs(), precedence);
+      apply(visitable.expr_rhs(), nested_factor_precedence);
+      end(precedence, parent_precedence);
       return;
     }
 
     // double contraction
     if (indices_lhs == sequence{rank_lhs - 1, rank_lhs} &&
         indices_rhs == sequence{1, 2}) {
+      begin(precedence, parent_precedence);
       apply(visitable.expr_lhs(), precedence);
       m_out << " : ";
-      apply(visitable.expr_rhs(), precedence);
+      apply(visitable.expr_rhs(), nested_factor_precedence);
+      end(precedence, parent_precedence);
       return;
     }
 
@@ -216,9 +230,11 @@ public:
     if (indices_lhs ==
             sequence{rank_lhs - 3, rank_lhs - 2, rank_lhs - 1, rank_lhs} &&
         indices_rhs == sequence{1, 2, 3, 4}) {
+      begin(precedence, parent_precedence);
       apply(visitable.expr_lhs(), precedence);
       m_out << " :: ";
-      apply(visitable.expr_rhs(), precedence);
+      apply(visitable.expr_rhs(), nested_factor_precedence);
+      end(precedence, parent_precedence);
       return;
     }
 
@@ -248,19 +264,24 @@ public:
   }
 
   void operator()(outer_product_wrapper const &visitable) override {
+    const auto parent_precedence{m_parent_precedence};
     auto const &indices_temp_lhs = visitable.indices_lhs();
     auto const &indices_temp_rhs = visitable.indices_rhs();
 
     if (indices_temp_lhs == sequence{1, 4} &&
         indices_temp_rhs == sequence{2, 3}) {
+      begin(Precedence::Multiplication, parent_precedence);
       apply(visitable.expr_lhs(), Precedence::Multiplication);
       m_out << " \\underline{\\otimes} ";
-      apply(visitable.expr_rhs(), Precedence::Multiplication);
+      apply(visitable.expr_rhs(), nested_factor_precedence);
+      end(Precedence::Multiplication, parent_precedence);
     } else if (indices_temp_lhs == sequence{1, 3} &&
                indices_temp_rhs == sequence{2, 4}) {
+      begin(Precedence::Multiplication, parent_precedence);
       apply(visitable.expr_lhs(), Precedence::Multiplication);
       m_out << " \\bar{\\otimes} ";
-      apply(visitable.expr_rhs(), Precedence::Multiplication);
+      apply(visitable.expr_rhs(), nested_factor_precedence);
+      end(Precedence::Multiplication, parent_precedence);
     } else {
       m_out << "\\operatorname{outer}\\left(";
       apply(visitable.expr_lhs(), Precedence::None);
@@ -279,12 +300,14 @@ public:
     constexpr auto precedence{Precedence::Multiplication};
     const auto parent_precedence{m_parent_precedence};
 
-    begin(precedence, parent_precedence);
-    bool first = true;
-    if (visitable.coeff().is_valid()) {
+    // Only a coefficient makes it a product; outer(...) alone is a call.
+    bool const product{visitable.coeff().is_valid()};
+    if (product) {
+      begin(precedence, parent_precedence);
       apply(visitable.coeff(), precedence);
       m_out << " \\cdot ";
     }
+    bool first = true;
     m_out << "\\operatorname{outer}\\left(";
     for (auto &child : visitable.data()) {
       if (!first)
@@ -293,7 +316,8 @@ public:
       first = false;
     }
     m_out << "\\right)";
-    end(precedence, parent_precedence);
+    if (product)
+      end(precedence, parent_precedence);
   }
 
   void operator()(tensor_scalar_mul const &visitable) override {
@@ -303,7 +327,7 @@ public:
     begin(precedence, parent_precedence);
 
     using scalar_expr_t = expression_holder<scalar_expression>;
-    scalar_latex_printer<StreamType> sp(m_out, m_config);
+    scalar_latex_printer<StreamType> sp(m_out, m_config, this->m_order);
 
     // Special case: tensor * pow(base, -exp) -> tensor / pow(base, exp)
     if (auto pow_e = is_same_r<scalar_pow>(visitable.expr_lhs())) {
@@ -319,18 +343,18 @@ public:
         m_out << "}{";
 
         if (const auto number = get_scalar_number(exp_pos)) {
-          if (*number == 1) {
-            sp.apply(p.expr_lhs(), Precedence::None);
+          if (is_one(*number)) {
+            sp.apply(p.expr_lhs(), Precedence::Unary);
           } else {
             m_out << "{";
-            sp.apply(p.expr_lhs(), Precedence::None);
+            sp.apply(p.expr_lhs(), Precedence::Unary);
             m_out << "}^{";
             m_out << *number;
             m_out << "}";
           }
         } else {
           m_out << "{";
-          sp.apply(p.expr_lhs(), Precedence::None);
+          sp.apply(p.expr_lhs(), Precedence::Unary);
           m_out << "}^{";
           sp.apply(exp_pos);
           m_out << "}";
@@ -368,14 +392,22 @@ public:
     m_out << "}^{-1}";
   }
 
+  void operator()(tensor_cof const &visitable) override {
+    m_out << "\\operatorname{cof}\\left(";
+    apply(visitable.expr(), Precedence::None);
+    m_out << "\\right)";
+  }
+
   void operator()(tensor_eigenprojection const &visitable) override {
-    m_out << "\\mathbf{E}_{" << visitable.index() << "}\\left(";
+    m_out << "\\mathbf{E}_{" << detail::integer_string(visitable.index())
+          << "}\\left(";
     apply(visitable.expr(), Precedence::None);
     m_out << "\\right)";
   }
 
   void operator()(tensor_eigenvector const &visitable) override {
-    m_out << "\\mathbf{n}_{" << visitable.index() << "}\\left(";
+    m_out << "\\mathbf{n}_{" << detail::integer_string(visitable.index())
+          << "}\\left(";
     apply(visitable.expr(), Precedence::None);
     m_out << "\\right)";
   }
@@ -386,13 +418,18 @@ public:
     m_out << "\\right)";
   }
 
+  // A spectral guard prints as the derivative it guards.
+  void operator()(tensor_spectral_guard const &visitable) override {
+    apply(visitable.expr_lhs(), m_parent_precedence);
+  }
+
   void operator()([[maybe_unused]] tensor_zero const &visitable) override {
     m_out << "0";
   }
 
   void operator()(tensor_pow const &visitable) override {
     m_out << "{";
-    apply(visitable.expr_lhs(), Precedence::None);
+    apply(visitable.expr_lhs(), Precedence::Unary);
     m_out << "}^{";
     apply(visitable.expr_rhs(), Precedence::None);
     m_out << "}";
@@ -406,7 +443,7 @@ public:
 private:
   auto apply(expression_holder<scalar_expression> const &expr,
              Precedence parent_precedence = Precedence::None) {
-    scalar_latex_printer<StreamType> printer(m_out, m_config);
+    scalar_latex_printer<StreamType> printer(m_out, m_config, this->m_order);
     printer.apply(expr, parent_precedence);
   }
 

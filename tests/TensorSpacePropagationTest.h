@@ -26,19 +26,19 @@ protected:
   TensorSpacePropagationTest() {
     // C is symmetric
     C = std::get<0>(make_tensor_variable(std::tuple{"C", dim, 2}));
-    assume_symmetric(C);
+    C.assumption(Symmetric{});
 
     // D is deviatoric
     D = std::get<0>(make_tensor_variable(std::tuple{"D", dim, 2}));
-    assume_deviatoric(D);
+    D.assumption(DeviatoricTag{});
 
     // W is skew
     W = std::get<0>(make_tensor_variable(std::tuple{"W", dim, 2}));
-    assume_skew(W);
+    W.assumption(Skew{});
 
     // V is volumetric
     V = std::get<0>(make_tensor_variable(std::tuple{"V", dim, 2}));
-    assume_volumetric(V);
+    V.assumption(VolumetricTag{});
 
     // X has no assumption
     X = std::get<0>(make_tensor_variable(std::tuple{"X", dim, 2}));
@@ -65,7 +65,7 @@ TEST_F(TensorSpacePropagationTest, SymOfScalarMul) {
 
 TEST_F(TensorSpacePropagationTest, SkewOfScalarMul) {
   // skew(2*C) → 0 when C is symmetric
-  EXPECT_PRINT(skew(2 * C), "0{2}");
+  EXPECT_PRINT(skew(2 * C), "zero_tensor(3,2)");
 }
 
 TEST_F(TensorSpacePropagationTest, DevOfScalarMulDeviatoric) {
@@ -75,12 +75,62 @@ TEST_F(TensorSpacePropagationTest, DevOfScalarMulDeviatoric) {
 
 TEST_F(TensorSpacePropagationTest, VolOfScalarMulDeviatoric) {
   // vol(2*D) → 0 when D is deviatoric
-  EXPECT_PRINT(vol(2 * D), "0{2}");
+  EXPECT_PRINT(vol(2 * D), "zero_tensor(3,2)");
 }
 
 TEST_F(TensorSpacePropagationTest, SymOfScalarMulSymbolicCoeff) {
   // sym(x*C) → x*C when C is symmetric
   EXPECT_PRINT(sym(x * C), "x*C");
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Space propagation through a tensor-to-scalar factor
+// ═══════════════════════════════════════════════════════════════════════════════
+
+TEST_F(TensorSpacePropagationTest, TensorToScalarFactorKeepsSpace) {
+  auto const g = trace(X);
+  EXPECT_TRUE(is_symmetric(C * g));
+  EXPECT_TRUE(is_skew(W * g));
+  EXPECT_TRUE(is_deviatoric(D * g));
+  EXPECT_TRUE(is_volumetric(V * g));
+  EXPECT_FALSE(is_symmetric(X * g));
+}
+
+TEST_F(TensorSpacePropagationTest, ProjectionsOfTensorToScalarFactor) {
+  auto const g = trace(X);
+  EXPECT_PRINT(sym(C * g), "tr(X)*C");
+  EXPECT_PRINT(skew(C * g), "zero_tensor(3,2)");
+  EXPECT_PRINT(dev(D * g), "tr(X)*D");
+  EXPECT_PRINT(vol(D * g), "zero_tensor(3,2)");
+}
+
+// A factor of unknown sign keeps the symmetry of PD/PSD but not definiteness,
+// and orthogonality needs |g| = 1.
+TEST_F(TensorSpacePropagationTest, TensorToScalarFactorDropsDefiniteness) {
+  auto const g = trace(X);
+  auto [P, Q, R] =
+      make_tensor_variable(std::tuple{"P", dim, 2}, std::tuple{"Q", dim, 2},
+                           std::tuple{"R", dim, 2});
+  P.assumption(positive_definite{});
+  Q.assumption(positive_semidefinite{});
+  R.assumption(orthogonal{});
+  EXPECT_TRUE(is_symmetric(P * g));
+  EXPECT_FALSE(is_positive_definite(P * g));
+  EXPECT_FALSE(is_positive_semidefinite(P * g));
+  EXPECT_TRUE(is_symmetric(Q * g));
+  EXPECT_FALSE(is_positive_semidefinite(Q * g));
+  EXPECT_FALSE(is_orthogonal(R * g));
+}
+
+TEST_F(TensorSpacePropagationTest, GramProductWithTensorToScalarFactor) {
+  auto const g = trace(C);
+  auto const gram = trans(X) * X;
+  ASSERT_TRUE(is_symmetric(gram));
+  ASSERT_TRUE(is_positive_semidefinite(gram));
+  EXPECT_TRUE(is_symmetric(gram * g));
+  EXPECT_TRUE(is_symmetric(g * gram));
+  EXPECT_FALSE(is_positive_semidefinite(gram * g));
+  EXPECT_FALSE(is_positive_semidefinite(x * gram));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -94,7 +144,7 @@ TEST_F(TensorSpacePropagationTest, SymOfNeg) {
 
 TEST_F(TensorSpacePropagationTest, SkewOfNeg) {
   // skew(-C) → 0 when C is symmetric
-  EXPECT_PRINT(skew(-C), "0{2}");
+  EXPECT_PRINT(skew(-C), "zero_tensor(3,2)");
 }
 
 TEST_F(TensorSpacePropagationTest, DevOfNegDeviatoric) {
@@ -113,7 +163,7 @@ TEST_F(TensorSpacePropagationTest, SymOfPow) {
 
 TEST_F(TensorSpacePropagationTest, SkewOfPow) {
   // skew(pow(C,2)) → 0 when C is symmetric
-  EXPECT_PRINT(skew(pow(C, 2)), "0{2}");
+  EXPECT_PRINT(skew(pow(C, 2)), "zero_tensor(3,2)");
 }
 
 TEST_F(TensorSpacePropagationTest, PowSkewDoesNotPropagateSkew) {
@@ -160,7 +210,7 @@ TEST_F(TensorSpacePropagationTest, SymOfInv) {
 
 TEST_F(TensorSpacePropagationTest, SkewOfInv) {
   // skew(inv(C)) → 0 when C is symmetric
-  EXPECT_PRINT(skew(inv(C)), "0{2}");
+  EXPECT_PRINT(skew(inv(C)), "zero_tensor(3,2)");
 }
 
 TEST_F(TensorSpacePropagationTest, InvDevDoesNotPropagateDeviatoric) {
@@ -191,7 +241,7 @@ TEST_F(TensorSpacePropagationTest, InvSkewPreservesSkewInEvenDim) {
   // inv(W) preserves Skew in even dimension: (W^{-1})^T = (W^T)^{-1} = -W^{-1}.
   auto W4 = std::get<0>(
       make_tensor_variable(std::tuple{"W4", std::size_t{4}, std::size_t{2}}));
-  assume_skew(W4);
+  W4.assumption(Skew{});
   auto i = inv(W4);
   EXPECT_TRUE(is_skew(i)) << "inv(W4) should be skew — (W^{-1})^T = -W^{-1}";
 }
@@ -331,7 +381,7 @@ TEST_F(TensorSpacePropagationTest, SymOfSymPlusVol) {
 
 TEST_F(TensorSpacePropagationTest, SkewOfSymPlusVol) {
   // C+V has join Sym; skew(C+V) → 0
-  EXPECT_PRINT(skew(C + V), "0{2}");
+  EXPECT_PRINT(skew(C + V), "zero_tensor(3,2)");
 }
 
 TEST(TensorSpaceJoin, ComparesPermutationPayloads) {
@@ -403,12 +453,12 @@ TEST_F(TensorSpacePropagationTest, VolOfI) {
 
 TEST_F(TensorSpacePropagationTest, DevOfI) {
   // dev(I) → 0  (because dev = sym - vol, so dev(I) = I - I = 0)
-  EXPECT_PRINT(dev(I), "0{2}");
+  EXPECT_PRINT(dev(I), "zero_tensor(3,2)");
 }
 
 TEST_F(TensorSpacePropagationTest, SkewOfI) {
   // skew(I) → 0  (I is symmetric, so skew part is zero)
-  EXPECT_PRINT(skew(I), "0{2}");
+  EXPECT_PRINT(skew(I), "zero_tensor(3,2)");
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -575,7 +625,7 @@ TEST_F(TensorSpacePropagationTest, OrthogonalTransXtimesXStillFoldsToIdentity) {
   // Safety: for orthogonal Q the trans(Q)*Q -> I fold must still win over the
   // Gram annotation branch (I is stronger than "some symmetric PSD tensor").
   auto Q = std::get<0>(make_tensor_variable(std::tuple{"Q", dim, 2}));
-  assume_orthogonal(Q);
+  Q.assumption(orthogonal{});
   EXPECT_TRUE(is_same<identity_tensor>(trans(Q) * Q));
   EXPECT_TRUE(is_same<identity_tensor>(Q * trans(Q)));
 }
@@ -584,7 +634,7 @@ TEST_F(TensorSpacePropagationTest, DistinctSymmetricProductStaysNonSymmetric) {
   // Safety: A*B of two DISTINCT symmetric tensors is symmetric only if they
   // commute — the Gram rule must not over-generalize to any product.
   auto B = std::get<0>(make_tensor_variable(std::tuple{"B", dim, 2}));
-  assume_symmetric(B);
+  B.assumption(Symmetric{});
   EXPECT_FALSE(is_symmetric(C * B));
   EXPECT_FALSE(is_positive_semidefinite(C * B));
 }
@@ -630,7 +680,7 @@ TEST_F(TensorSpacePropagationTest, SandwichSymmetricKernelIsSymmetric) {
 TEST_F(TensorSpacePropagationTest, SandwichPSDKernelIsPSDNotPD) {
   // trans(A)*P*A is PSD (PD only if A invertible, which is unknown).
   auto P = std::get<0>(make_tensor_variable(std::tuple{"P", dim, 2}));
-  assume_positive_definite(P);
+  P.assumption(positive_definite{});
   auto s = trans(X) * P * X;
   EXPECT_TRUE(is_symmetric(s));
   EXPECT_TRUE(is_positive_semidefinite(s));
@@ -667,7 +717,7 @@ protected:
   tensor_t Q;
   OrthoCongruenceFixture() {
     Q = std::get<0>(make_tensor_variable(std::tuple{"Q", dim, 2}));
-    assume_orthogonal(Q);
+    Q.assumption(orthogonal{});
   }
 };
 
@@ -689,7 +739,7 @@ TEST_F(OrthoCongruenceFixture, PreservesVolumetric) {
 TEST_F(OrthoCongruenceFixture, PreservesPositiveDefinite) {
   // Orthogonal similarity preserves eigenvalues → PD stays PD.
   auto P = std::get<0>(make_tensor_variable(std::tuple{"P", dim, 2}));
-  assume_positive_definite(P);
+  P.assumption(positive_definite{});
   auto s = trans(Q) * P * Q;
   EXPECT_TRUE(is_positive_definite(s));
   EXPECT_TRUE(is_symmetric(s));
@@ -699,7 +749,7 @@ TEST_F(OrthoCongruenceFixture, GeneralOuterDoesNotPreserveTrace) {
   // Contrast with the orthogonal case: a non-orthogonal outer must drop the
   // trace tag and must not claim PD.
   auto P = std::get<0>(make_tensor_variable(std::tuple{"P2", dim, 2}));
-  assume_positive_definite(P);
+  P.assumption(positive_definite{});
   EXPECT_FALSE(is_deviatoric(trans(X) * D * X));
   EXPECT_FALSE(is_positive_definite(trans(X) * P * X));
 }
@@ -708,7 +758,7 @@ TEST_F(OrthoCongruenceFixture, GeneralOuterDoesNotPreserveTrace) {
 // tags describe C, not trans(Q)*C*Q.
 TEST_F(OrthoCongruenceFixture, RankFourKernelIsNotAnnotated) {
   auto C4 = std::get<0>(make_tensor_variable(std::tuple{"C4", dim, 4}));
-  assume_minor_major(C4);
+  C4.assumption(MinorMajor{});
   auto ortho = trans(Q) * C4 * Q;
   EXPECT_FALSE(is_minor_major(ortho));
   EXPECT_FALSE(is_symmetric(ortho));
@@ -717,7 +767,7 @@ TEST_F(OrthoCongruenceFixture, RankFourKernelIsNotAnnotated) {
 
 TEST_F(OrthoCongruenceFixture, RankFourKernelInvertsCorrectly) {
   auto C4 = std::get<0>(make_tensor_variable(std::tuple{"C4", dim, 4}));
-  assume_minor_major(C4);
+  C4.assumption(MinorMajor{});
 
   tmech::tensor<double, 3, 2> I2;
   I2.fill(0.0);

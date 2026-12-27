@@ -5,7 +5,10 @@
 #include "numsim_cas/numsim_cas.h"
 #include "gtest/gtest.h"
 
+#include <numsim_cas/scalar/visitors/scalar_latex_printer.h>
+
 #include <cmath>
+#include <sstream>
 #include <string>
 #include <tuple>
 
@@ -82,6 +85,15 @@ TEST_F(ScalarLatexFixture, LATEX_Power) {
   EXPECT_LATEX(pow(x + y, _2), "{\\left(x+y\\right)}^{2}");
 }
 
+// #518 — a negative power base is parenthesised with its sign.
+TEST_F(ScalarLatexFixture, LATEX_NegativePowerBase) {
+  auto const c = [](double v) { return numsim::cas::make_scalar_constant(v); };
+  EXPECT_LATEX(pow(c(-3.5), x), "{\\left(-3.5\\right)}^{x}");
+  EXPECT_LATEX(pow(-x, c(2.5)), "{\\left(-x\\right)}^{2.5}");
+  EXPECT_LATEX(pow(-(x + y), c(2.5)), "{\\left(-x-y\\right)}^{2.5}");
+  EXPECT_LATEX(-x * y, "-x \\cdot y");
+}
+
 // --- Trig functions ---
 TEST_F(ScalarLatexFixture, LATEX_TrigFunctions) {
   EXPECT_LATEX(sin(x), "\\sin\\left(x\\right)");
@@ -107,6 +119,16 @@ TEST_F(ScalarLatexFixture, LATEX_RationalConstants) {
   EXPECT_LATEX(r, "\\frac{3}{4}");
 }
 
+TEST_F(ScalarLatexFixture, LATEX_DoubleConstantsKeepAllDigits) {
+  EXPECT_LATEX(numsim::cas::make_scalar_constant(1.0 / 3.0),
+               "0.3333333333333333");
+  EXPECT_LATEX(numsim::cas::make_scalar_constant(1.23456789012345678e-7),
+               "1.2345678901234568e-07");
+  EXPECT_LATEX(numsim::cas::make_scalar_constant(2.0), "2.0");
+  EXPECT_LATEX(numsim::cas::make_scalar_constant(2.0) * x, "2.0 \\cdot x");
+  EXPECT_LATEX(pow(x, numsim::cas::make_scalar_constant(2.0)), "{x}^{2.0}");
+}
+
 // --- Comparison nodes (#136) ---
 TEST_F(ScalarLatexFixture, LATEX_Comparisons) {
   using numsim::cas::eq;
@@ -123,6 +145,26 @@ TEST_F(ScalarLatexFixture, LATEX_Comparisons) {
   EXPECT_LATEX(ne(x, y), "\\left(x \\ne y\\right)");
 }
 
+// A whole double prints with ".0"; an exact number does not.
+TEST_F(ScalarLatexFixture, LATEX_WholeDouble) {
+  auto const c = [](double v) { return numsim::cas::make_scalar_constant(v); };
+  EXPECT_LATEX(c(1.0) * x, "1.0 \\cdot x");
+  EXPECT_LATEX(pow(x, c(1.0)), "{x}^{1.0}");
+  EXPECT_LATEX(c(2.0) * x, "2.0 \\cdot x");
+  EXPECT_LATEX(_2 * x, "2 \\cdot x");
+  EXPECT_LATEX(x * pow(y, c(-2.0)), "\\frac{x}{{y}^{2.0}}");
+}
+
 #undef EXPECT_LATEX
+
+TEST(ScalarLatexPrinter, DefaultConfigPrinterAndPublicFunction) {
+  using namespace numsim::cas;
+  auto x = make_expression<scalar>("x");
+  std::stringstream ss;
+  scalar_latex_printer<std::stringstream> printer(ss);
+  printer.apply(sin(x));
+  EXPECT_EQ(ss.str(), "\\sin\\left(x\\right)");
+  EXPECT_EQ(to_latex(sin(x)), "\\sin\\left(x\\right)");
+}
 
 #endif // SCALARLATEXPRINTERTEST_H

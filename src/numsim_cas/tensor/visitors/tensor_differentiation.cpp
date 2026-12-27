@@ -1,4 +1,6 @@
+#include "tensor_cofactor_polynomial.h"
 #include <numsim_cas/tensor/visitors/tensor_differentiation.h>
+#include <numsim_cas/tensor/visitors/tensor_negative_power.h>
 
 #include <numeric>
 #include <numsim_cas/core/diff.h>
@@ -23,11 +25,6 @@ void tensor_differentiation::operator()(tensor_pow const &visitable) {
   auto const &A = visitable.expr_lhs();
   auto const &n_expr = visitable.expr_rhs();
 
-  auto dA = diff(A, m_arg);
-  if (!dA.is_valid()) {
-    return;
-  }
-
   // Extract integer exponent via try_int_constant (#284 architectural
   // rule). The bare `is_same<scalar_constant>(n_expr)` check this
   // replaced mishandled pow(A, 1) and pow(A, 0) because the parser /
@@ -37,19 +34,27 @@ void tensor_differentiation::operator()(tensor_pow const &visitable) {
   // diff(A, X)). try_int_constant correctly recognises the singletons
   // and the scalar_negative(scalar_constant) form (#284 audit).
   auto int_n = try_int_constant(n_expr);
+
+  // Negative integer exponent: the product-rule loop below never runs for
+  // n < 0; the inverse rule differentiates the same value written as
+  // inv(pow(A, -n)) and differentiates A itself, so dA is not computed here.
+  if (int_n && *int_n < 0) {
+    m_result = detail::diff_operand(
+        detail::negative_power_as_inverse(A, static_cast<std::int64_t>(*int_n)),
+        m_variable, *m_memo);
+    return;
+  }
+
+  auto dA = detail::diff_operand(A, m_variable, *m_memo);
+  if (!dA.is_valid()) {
+    return;
+  }
+
   if (!int_n) {
     throw not_implemented_error(
         "tensor_differentiation: pow with non-constant exponent");
   }
   auto n = static_cast<std::int64_t>(*int_n);
-
-  if (n < 0) {
-    // the product-rule loop below never runs for n < 0 and the invalid
-    // sum silently coerced to zero (#350); rewrite via inv() instead
-    throw not_implemented_error(
-        "tensor_differentiation: negative tensor power - rewrite as "
-        "inv(pow(A, n))");
-  }
 
   // n == 0: pow(A, 0) = I (constant), derivative is zero. The loop
   // below would correctly leave sum invalid and apply()'s fallback
@@ -58,6 +63,12 @@ void tensor_differentiation::operator()(tensor_pow const &visitable) {
   // sum means here. Per #284a / PR #288 review feedback.
   if (n == 0) {
     m_result = make_expression<tensor_zero>(m_dim, m_rank_result);
+    return;
+  }
+
+  // n == 1, as in pow(A,1.0): the one term T_0 : dA is dA itself
+  if (n == 1) {
+    m_result = dA;
     return;
   }
 
@@ -88,7 +99,7 @@ void tensor_differentiation::operator()(tensor_mul const &visitable) {
   tensor_holder_t sum;
 
   for (std::size_t j = 0; j < factors.size(); ++j) {
-    auto dAj = diff(factors[j], m_arg);
+    auto dAj = detail::diff_operand(factors[j], m_variable, *m_memo);
     if (!dAj.is_valid()) {
       continue;
     }
@@ -179,7 +190,7 @@ void tensor_differentiation::operator()(simple_outer_product const &visitable) {
   tensor_holder_t sum;
 
   for (std::size_t j = 0; j < factors.size(); ++j) {
-    auto dAj = diff(factors[j], m_arg);
+    auto dAj = detail::diff_operand(factors[j], m_variable, *m_memo);
     if (!dAj.is_valid()) {
       continue;
     }
@@ -323,16 +334,10 @@ void tensor_differentiation::operator()(simple_outer_product const &visitable) {
 // ∂E_a/∂B is rank-4 (eigen_decomposition::basis_derivative); chain it with
 // dB/dX over the B indices.
 void tensor_differentiation::operator()(tensor_eigenprojection const &v) {
-  auto dB = diff(v.expr(), m_arg);
+  auto dB = detail::diff_operand(v.expr(), m_variable, *m_memo);
   if (!dB.is_valid() || is_same<tensor_zero>(dB))
     return;
   auto dEdB = eigen_decomposition(v.expr()).basis_derivative(v.index());
-  // Differentiating w.r.t. B itself: dB/dB is the 4th-order identity, so
-  // (∂E_a/∂B) : I{4} = ∂E_a/∂B.
-  if (is_same<identity_tensor>(dB)) {
-    m_result = std::move(dEdB);
-    return;
-  }
   m_result = inner_product(std::move(dEdB), sequence{3, 4}, std::move(dB),
                            sequence{1, 2});
 }
@@ -351,22 +356,29 @@ void tensor_differentiation::operator()(
 // result again gives d²f/dA² for free (generic chain rule).
 void tensor_differentiation::operator()(
     tensor_isotropic_function const &visitable) {
-  auto dB = diff(visitable.expr(), m_arg);
+  auto dB = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
   if (!dB.is_valid() || is_same<tensor_zero>(dB))
     return;
-  auto tangent = isotropic_tangent(visitable.expr(), visitable.kind());
-  // dB = I{4} (differentiating w.r.t. B itself) ⇒ (∂f/∂B) : I{4} = ∂f/∂B.
-  if (is_same<identity_tensor>(dB)) {
-    m_result = std::move(tangent);
+  m_result = isotropic_derivative(visitable.expr(), visitable.kind(), dB);
+}
+
+void tensor_differentiation::operator()(
+    tensor_spectral_guard const &visitable) {
+  auto dT = detail::diff_operand(visitable.expr_lhs(), m_variable, *m_memo);
+  if (!dT.is_valid() || is_same<tensor_zero>(dT))
     return;
-  }
-  m_result = inner_product(std::move(tangent), sequence{3, 4}, std::move(dB),
-                           sequence{1, 2});
+  m_result = spectral_guard(dT, visitable.expr_rhs(), visitable.kind());
+}
+
+// cof(A) is differentiated as its Cayley-Hamilton polynomial in A.
+void tensor_differentiation::operator()(tensor_cof const &visitable) {
+  m_result = detail::diff_operand(detail::cofactor_polynomial(visitable.expr()),
+                                  m_variable, *m_memo);
 }
 
 void tensor_differentiation::operator()(tensor_inv const &visitable) {
   auto const &A = visitable.expr();
-  auto dA = diff(A, m_arg);
+  auto dA = detail::diff_operand(A, m_variable, *m_memo);
   if (!dA.is_valid()) {
     return;
   }
@@ -396,28 +408,8 @@ void tensor_differentiation::operator()(tensor_inv const &visitable) {
     }
     if (sign != 0) {
       auto T_swap = otimes(invA, sequence{1, 4}, invA, sequence{3, 2});
-      // The 1/2 constant: function-local static. Magic-static
-      // initialization is thread-safe per C++17 [stmt.dcl]; the lazy
-      // hash computation on the shared instance (mutable m_hash_value
-      // in expression_base) is NOT synchronized — see the note in
-      // include/numsim_cas/core/expression.h. The codebase is
-      // single-threaded today so this is fine; if multithreading lands,
-      // this static needs to participate in whatever synchronization
-      // scheme the hash cache adopts.
-      //
-      // PEER-SITE NOTE: scalar_constant(scalar_number{1, 2}) is also
-      // inlined per-call at scalar_simplifier_pow.cpp:95, scalar_std.h:
-      // 208 and :233. Sibling 1/4 and 1/8 magic-statics live in the
-      // rank-4 branch below (for the Minor and MinorMajor symmetrizer
-      // prefactors). All these sites are construction-time and not on
-      // a hot path; the diff visitor IS called per tensor_inv per
-      // derivative, hence the local statics here. DO NOT unify the
-      // sites into a `get_scalar_half()` (or `_fourth` / `_eighth`) in
-      // scalar_globals.h — the existing get_scalar_zero /
-      // get_scalar_one return dedicated SINGLETON NODE TYPES
-      // (scalar_zero / scalar_one), not constants; promoting a
-      // rational-constant to the same API is a category mismatch
-      // (intentionally rolled back in commit ad4d824).
+      // Initialize all caches before publishing this shared constant;
+      // subsequent differentiation in other threads only reads it.
       static auto const half =
           make_expression<scalar_constant>(scalar_number{1, 2});
       T = (sign > 0 ? T + T_swap : T - T_swap) * half;
@@ -448,20 +440,16 @@ void tensor_differentiation::operator()(tensor_inv const &visitable) {
     // See #250's "Compact form via the projector framework".
     auto T = otimes(invA, sequence{1, 2, 5, 6}, invA, sequence{7, 8, 3, 4});
 
-    // Dispatch on annotation. `is_minor_major` implies `is_minor`
-    // algebraically (MinorMajor ⊃ Minor), but `is_minor()` checks the
-    // perm tag for `Minor` specifically — not `MinorMajor`. Keep the
-    // explicit OR so dispatch survives a future predicate refactor
-    // (e.g. if `is_minor` becomes "exactly Minor"). Same defensive
-    // pattern as the rank-2 sign dispatch above.
-    const bool minor = is_minor(A) || is_minor_major(A);
+    // MinorMajor satisfies both minor and major symmetry. The public
+    // predicates include those implications; check the stronger case
+    // separately to choose its full symmetrizer below.
+    const bool minor = is_minor(A);
     const bool major_full = is_minor_major(A);
     // Major-only (Z_2) — distinct from MinorMajor (D_4) above. A
     // Major-annotated input without Minor goes through the 2-element
     // (id + major-pair-swap) symmetrizer with 1/2 prefactor. Mutually
-    // exclusive with `minor` since perm is a variant; the explicit
-    // `!minor` guard makes that invariant local rather than relying on
-    // tensor_space's variant property a few files away. Closes the Z_2
+    // exclusive with `minor`; the explicit `!minor` guard keeps that
+    // requirement local to the dispatch. Closes the Z_2
     // major parity gap left by #299/#301.
     const bool major_only = !minor && is_major(A);
 
@@ -541,8 +529,8 @@ void tensor_differentiation::operator()(
   auto const &seq_lhs = visitable.indices_lhs();
   auto const &seq_rhs = visitable.indices_rhs();
 
-  auto dA = diff(expr_lhs, m_arg);
-  auto dB = diff(expr_rhs, m_arg);
+  auto dA = detail::diff_operand(expr_lhs, m_variable, *m_memo);
+  auto dB = detail::diff_operand(expr_rhs, m_variable, *m_memo);
 
   const auto rank_lhs = expr_lhs.get().rank();
   const auto rank_rhs = expr_rhs.get().rank();
@@ -607,7 +595,7 @@ void tensor_differentiation::operator()(
   auto const &child = visitable.expr();
   auto const &indices = visitable.indices();
 
-  auto dA = diff(child, m_arg);
+  auto dA = detail::diff_operand(child, m_variable, *m_memo);
   if (!dA.is_valid()) {
     return;
   }
@@ -632,8 +620,8 @@ void tensor_differentiation::operator()(
   auto const &seq_lhs = visitable.indices_lhs();
   auto const &seq_rhs = visitable.indices_rhs();
 
-  auto dA = diff(expr_lhs, m_arg);
-  auto dB = diff(expr_rhs, m_arg);
+  auto dA = detail::diff_operand(expr_lhs, m_variable, *m_memo);
+  auto dB = detail::diff_operand(expr_rhs, m_variable, *m_memo);
 
   const auto rank_lhs = expr_lhs.get().rank();
   const auto rank_rhs = expr_rhs.get().rank();
@@ -684,13 +672,14 @@ void tensor_differentiation::operator()(
   auto const &A = visitable.expr_lhs(); // tensor
   auto const &f = visitable.expr_rhs(); // tensor_to_scalar
 
-  auto dA = diff(A, m_arg);
-  auto df = diff(f, m_arg); // returns tensor (cross-domain)
+  auto dA = detail::diff_operand(A, m_variable, *m_memo);
+  auto df = detail::diff_operand(f, m_variable,
+                                 *m_memo); // returns tensor (cross-domain)
 
   tensor_holder_t result;
 
   if (dA.is_valid()) {
-    result = make_expression<tensor_to_scalar_with_tensor_mul>(dA, f);
+    result = std::move(dA) * f;
   }
 
   if (df.is_valid()) {

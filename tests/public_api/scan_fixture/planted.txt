@@ -1,0 +1,20 @@
+// Shapes the header scan must handle; PublicApi.HeaderScanFixture expects
+// exactly the names marked "found" to be reported.
+namespace numsim::cas {
+inline bool is_listed(int) { return true; }
+[[deprecated("old")]] inline bool is_old(int) { return true; }
+inline bool is_after_deprecated(int) { return true; } // found
+[[deprecated("old")]]
+inline bool
+is_old_split(int) { return true; }
+namespace detail { inline bool is_short(int); }
+inline bool is_after_short_detail(int) { return true; } // found
+namespace detail {
+inline bool is_hidden(int) { return true; }
+} // namespace detail
+inline constexpr qux_fn qux{}; // found
+using detail::quux; // found
+class baz_error : public cas_error {}; // found
+class foo_error final : public cas_error {}; // found
+struct bar_error : public cas_error {}; // found
+} // namespace numsim::cas

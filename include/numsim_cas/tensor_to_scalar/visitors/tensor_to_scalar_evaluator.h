@@ -15,6 +15,7 @@
 #include <numsim_cas/tensor_to_scalar/operators/tensor_to_scalar_add.h>
 #include <numsim_cas/tensor_to_scalar/operators/tensor_to_scalar_mul.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_definitions.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_function_domains.h>
 
 namespace numsim::cas {
 
@@ -25,7 +26,16 @@ public:
   using t2s_holder_t = expression_holder<tensor_to_scalar_expression>;
   using tensor_holder_t = expression_holder<tensor_expression>;
 
-  tensor_to_scalar_evaluator() = default;
+  tensor_to_scalar_evaluator() { share_memo(*m_memo); }
+  /// Evaluates piecewise nodes under `policy`, which must outlive the
+  /// evaluator (a temporary is rejected). Without one, an undefined (NaN)
+  /// operand propagates.
+  explicit tensor_to_scalar_evaluator(undefined_policy<ValueType> const &policy)
+      : m_kernel(policy), m_tensor_eval(policy), m_scalar_eval(policy) {
+    share_memo(*m_memo);
+  }
+  explicit tensor_to_scalar_evaluator(undefined_policy<ValueType> const &&) =
+      delete;
   tensor_to_scalar_evaluator(tensor_to_scalar_evaluator const &) = delete;
   tensor_to_scalar_evaluator(tensor_to_scalar_evaluator &&) = delete;
   tensor_to_scalar_evaluator &
@@ -44,11 +54,15 @@ public:
   }
 
   ValueType apply(t2s_holder_t const &expr) {
-    if (expr.is_valid()) {
-      expr.template get<tensor_to_scalar_visitable_t>().accept(*this);
-      return m_result;
-    }
-    return ValueType{0};
+    require_valid("tensor_to_scalar_evaluator::apply", expr);
+    auto const call = m_memo->enter();
+    if (auto const *known = m_memo->values.find(expr))
+      return m_result = *known;
+    expr.template get<tensor_to_scalar_visitable_t>().accept(*this);
+    if (call.values.descended() && m_memo->values.shared(expr) &&
+        m_memo->values.revisited(expr))
+      m_memo->values.store(expr, m_result);
+    return m_result;
   }
 
   // ─── Constants ───────────────────────────────────────────────
@@ -69,11 +83,11 @@ public:
   // Lazy on the unselected branch — load-bearing for damage models
   // where the unselected arm may contain expressions that would error
   // at evaluation (e.g. log(x) for x ≤ 0).
+  // An undefined condition is decided by the kernel's policy.
   void operator()(tensor_to_scalar_if_then_else const &v) override {
-    if (apply(v.expr_cond()) != ValueType{0})
-      m_result = apply(v.expr_then());
-    else
-      m_result = apply(v.expr_else());
+    m_result = m_kernel.select(
+        apply(v.expr_cond()), [&] { return apply(v.expr_then()); },
+        [&] { return apply(v.expr_else()); });
   }
 
   // ─── Arithmetic ──────────────────────────────────────────────
@@ -82,17 +96,27 @@ public:
     m_result = -apply(v.expr());
   }
 
-  void operator()(tensor_to_scalar_log const &v) override {
-    m_result = std::log(apply(v.expr()));
-  }
+  void operator()(tensor_to_scalar_log const &v) override { function(v); }
 
-  void operator()(tensor_to_scalar_exp const &v) override {
-    m_result = std::exp(apply(v.expr()));
-  }
+  void operator()(tensor_to_scalar_exp const &v) override { function(v); }
 
   void operator()(tensor_to_scalar_sqrt const &v) override {
-    m_result = std::sqrt(apply(v.expr()));
+    m_result = m_kernel.principal_sqrt(apply(v.expr()));
   }
+
+  void operator()(tensor_to_scalar_asinh const &v) override { function(v); }
+
+  void operator()(tensor_to_scalar_acosh const &v) override { function(v); }
+
+  void operator()(tensor_to_scalar_atanh const &v) override { function(v); }
+
+  void operator()(tensor_to_scalar_hypot1 const &v) override { function(v); }
+
+  void operator()(tensor_to_scalar_sinh const &v) override { function(v); }
+
+  void operator()(tensor_to_scalar_cosh const &v) override { function(v); }
+
+  void operator()(tensor_to_scalar_tanh const &v) override { function(v); }
 
   void operator()(tensor_to_scalar_add const &v) override {
     ValueType result{0};
@@ -117,7 +141,9 @@ public:
   }
 
   void operator()(tensor_to_scalar_pow const &v) override {
-    m_result = std::pow(apply(v.expr_lhs()), apply(v.expr_rhs()));
+    const ValueType base{apply(v.expr_lhs())};
+    m_result = m_kernel.template checked_apply<detail::fn_pow>(
+        base, apply(v.expr_rhs()));
   }
 
   // ─── Tensor → scalar operations ─────────────────────────────
@@ -151,7 +177,7 @@ public:
     const auto dim = data->dim();
     const auto rank = data->rank();
     tensor_data_divided_difference_wrapper<ValueType> op(*data, v.kind(),
-                                                         v.indices());
+                                                         v.indices(), m_kernel);
     m_result = op.evaluate(dim, rank);
   }
 
@@ -172,6 +198,15 @@ public:
   }
 
 private:
+  // A function node of the table: its argument, then the kernel's check of
+  // the poles and the domain the table gives.
+  template <typename Node> void function(Node const &v) {
+    using fn =
+        typename detail::function_entry_of<tensor_to_scalar_function_table,
+                                           Node>::function;
+    m_result = m_kernel.template checked_apply<fn>(apply(v.expr()));
+  }
+
   template <typename Op>
   ValueType eval_tensor_to_scalar(tensor_holder_t const &tensor_expr) {
     auto data = m_tensor_eval.apply(tensor_expr);
@@ -181,9 +216,24 @@ private:
     return op.evaluate(dim, rank);
   }
 
+  using memo_t = detail::evaluation_memo<ValueType>;
+  friend class tensor_evaluator<ValueType>;
+
+  // Its parts, and a tensor evaluator that makes one for a t2s operand,
+  // work in one set of tables.
+  void share_memo(memo_t &memo) noexcept {
+    if (&memo != &*m_memo)
+      m_memo.share(memo);
+    m_tensor_eval.share_memo(memo);
+    m_scalar_eval.share_memo(memo);
+  }
+
+  piecewise_kernel<ValueType> m_kernel;
   tensor_evaluator<ValueType> m_tensor_eval;
   scalar_evaluator<ValueType> m_scalar_eval;
   ValueType m_result{};
+  // Finished values of the running call.
+  detail::memo_handle<memo_t> m_memo;
 };
 
 } // namespace numsim::cas

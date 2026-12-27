@@ -1,83 +1,152 @@
 name: CMake on multiple platforms
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref: { type: string, required: false }
 
+  # A PR from a branch in this repo would otherwise run this workflow
+  # twice per commit: once for the push, once for the pull_request.
   push:
-    branches: [ "**" ]
+    branches: [ "main" ]
   pull_request:
     branches: [ "**" ]
+
+# A new push to a pull request supersedes its run. On main the group is per
+# commit: a shared group would cancel the pending run of an earlier merge.
+# The prefix is fixed: in a called workflow github.workflow names the caller.
+# A called run is grouped by the caller's run, so no other run displaces it.
+concurrency:
+  group: matrix-${{ inputs.ref && github.run_id || (github.ref == 'refs/heads/main' && github.sha) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
+    # Fixed per row: check names must not change with a row's settings.
+    name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
+        # macOS: Apple Clang on the pinned macos-15 image (macos-latest, now
+        # macos-26, often gets no runner). Runners are scarce, so pull requests run
+        # Release only; main runs both. The other rows are listed below.
+        os: [ macos-15 ]
+        c_compiler: [ clang ]
+        cpp_compiler: [ clang++ ]
+        build_type: ${{ fromJSON(github.event_name == 'pull_request' && '["Release"]' || '["Debug", "Release"]') }}
         include:
+          # ── macOS: names for the rows above ────────────
+          # The first entry names both, the second renames Release.
+          - os: macos-15
+            name: macos-debug
+          - os: macos-15
+            build_type: Release
+            name: macos-release-parser
+            parser: ON
           # ── Ubuntu: GCC-14 ─────────────────────────────
-          - os: ubuntu-24.04
+          - name: linux-gcc14-debug
+            os: ubuntu-24.04
             c_compiler: gcc-14
             cpp_compiler: g++-14
             build_type: Debug
-          - os: ubuntu-24.04
+          # The parser is on, so this row runs the sweep's reconstruction
+          # property on every recipe; Debug rows sweep a fifth of them.
+          - name: linux-gcc14-release-parser
+            os: ubuntu-24.04
             c_compiler: gcc-14
             cpp_compiler: g++-14
             build_type: Release
+            parser: ON
           # ── Ubuntu: Clang-18 ───────────────────────────
-          - os: ubuntu-24.04
+          - name: linux-clang18-debug
+            os: ubuntu-24.04
             c_compiler: clang-18
             cpp_compiler: clang++-18
             build_type: Debug
-          - os: ubuntu-24.04
+          - name: linux-clang18-release
+            os: ubuntu-24.04
             c_compiler: clang-18
             cpp_compiler: clang++-18
             build_type: Release
-          # ── macOS: Apple Clang ─────────────────────────
-          - os: macos-latest
-            c_compiler: clang
-            cpp_compiler: clang++
-            build_type: Debug
-          - os: macos-latest
-            c_compiler: clang
-            cpp_compiler: clang++
+          # ── Ubuntu arm64: GCC-14 ───────────────────────
+          # char is unsigned here; the pinned hashes check names hash alike.
+          - name: linux-arm64-gcc14-release
+            os: ubuntu-24.04-arm
+            c_compiler: gcc-14
+            cpp_compiler: g++-14
             build_type: Release
           # ── Ubuntu: GCC-14 + ASAN/UBSAN + parser ───────
-          # The parser library (issue #214) is built only on this row.
-          # Pairing it with ASan/UBSan catches memory issues in the
-          # action-stack manipulation and snippet-renderer paths.
-          - os: ubuntu-24.04
+          # ASan/UBSan on the parser library (issue #214) catches memory
+          # issues in the action-stack manipulation and snippet renderer.
+          - name: linux-gcc14-asan-parser
+            os: ubuntu-24.04
             c_compiler: gcc-14
             cpp_compiler: g++-14
             build_type: Debug
             sanitizers: ON
             parser: ON
+          # ── Ubuntu: Clang-18 + ASAN/UBSAN + parser ─────
+          # clang instruments differently from gcc and builds the
+          # clang-only code paths, so it finds other undefined behaviour.
+          - name: linux-clang18-asan-parser
+            os: ubuntu-24.04
+            c_compiler: clang-18
+            cpp_compiler: clang++-18
+            build_type: Debug
+            sanitizers: ON
+            parser: ON
           # ── Windows: MSVC ──────────────────────────────
-          - os: windows-latest
+          - name: windows-msvc-debug-parser
+            os: windows-latest
             c_compiler: cl
             cpp_compiler: cl
             build_type: Debug
-          - os: windows-latest
+            parser: ON
+          - name: windows-msvc-release
+            os: windows-latest
             c_compiler: cl
             cpp_compiler: cl
             build_type: Release
     steps:
     - uses: actions/checkout@v4
+      with:
+        ref: ${{ inputs.ref || github.sha }}
     - name: Set reusable strings
       id: strings
       shell: bash
       run: |
         echo "build-output-dir=${{ github.workspace }}/build" >> "$GITHUB_OUTPUT"
+    # Retried with back-off: fetching the dependencies can fail transiently.
     - name: Configure CMake
-      run: >
-        cmake -B ${{ github.workspace }}/build
-        -DCMAKE_CXX_COMPILER=${{ matrix.cpp_compiler }}
-        -DCMAKE_C_COMPILER=${{ matrix.c_compiler }}
-        -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
-        -DNUMSIM_CAS_BUILD_EXAMPLES=ON
-        -DNUMSIM_CAS_SANITIZERS=${{ matrix.sanitizers || 'OFF' }}
-        -DNUMSIM_CAS_BUILD_PARSER=${{ matrix.parser || 'OFF' }}
-        -S ${{ github.workspace }}
+      shell: bash
+      run: |
+        for attempt in 1 2 3; do
+          cmake -B "${{ steps.strings.outputs.build-output-dir }}" \
+            -DCMAKE_CXX_COMPILER=${{ matrix.cpp_compiler }} \
+            -DCMAKE_C_COMPILER=${{ matrix.c_compiler }} \
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
+            -DNUMSIM_CAS_BUILD_EXAMPLES=ON \
+            -DNUMSIM_CAS_SANITIZERS=${{ matrix.sanitizers || 'OFF' }} \
+            -DNUMSIM_CAS_BUILD_PARSER=${{ matrix.parser || 'OFF' }} \
+            -S "${{ github.workspace }}" && exit 0
+          echo "::warning::configure failed (attempt $attempt)"
+          if [ "$attempt" -lt 3 ]; then sleep $(( attempt * 30 )); fi
+        done
+        exit 1
     - name: Build
-      run: cmake --build ${{ steps.strings.outputs.build-output-dir }} --config ${{ matrix.build_type }}
+      run: cmake --build ${{ steps.strings.outputs.build-output-dir }} --config ${{ matrix.build_type }} --parallel 4
     - name: Test
       working-directory: ${{ steps.strings.outputs.build-output-dir }}
-      run: ctest --build-config ${{ matrix.build_type }} -VV
+      # A sanitizer finding stops the test and fails the job.
+      env:
+        UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+      run: ctest --build-config ${{ matrix.build_type }} --parallel 4 --output-on-failure --timeout 900
+    # A passing test hides its output, so the sweep's notices, such as a
+    # budget that can be lowered, are printed here.
+    - name: Sweep notices
+      if: runner.os == 'Linux' && matrix.build_type == 'Release'
+      working-directory: ${{ steps.strings.outputs.build-output-dir }}
+      shell: bash
+      run: ctest --build-config Release -R '^(Value|Form)Sweep' -V | grep -F '[ sweep' || echo "no notices"

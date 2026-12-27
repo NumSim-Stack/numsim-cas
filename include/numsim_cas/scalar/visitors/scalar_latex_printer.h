@@ -20,8 +20,9 @@ public:
   using base::print_unary;
 
   explicit scalar_latex_printer(
-      StreamType &out, latex_config const &cfg = latex_config::default_config())
-      : base(out, cfg) {}
+      StreamType &out, latex_config const &cfg = latex_config::default_config(),
+      print_order const &order = default_print_order())
+      : base(out, cfg, order) {}
 
   scalar_latex_printer(scalar_latex_printer const &) = delete;
   scalar_latex_printer(scalar_latex_printer &&) = delete;
@@ -41,6 +42,13 @@ public:
   void operator()(scalar_log const &visitable) override;
   void operator()(scalar_sqrt const &visitable) override;
   void operator()(scalar_exp const &visitable) override;
+  void operator()(scalar_sinh const &visitable) override;
+  void operator()(scalar_cosh const &visitable) override;
+  void operator()(scalar_tanh const &visitable) override;
+  void operator()(scalar_asinh const &visitable) override;
+  void operator()(scalar_acosh const &visitable) override;
+  void operator()(scalar_atanh const &visitable) override;
+  void operator()(scalar_hypot1 const &visitable) override;
   void operator()(scalar_sign const &visitable) override;
   void operator()(scalar_abs const &visitable) override;
   void operator()(scalar_pow const &visitable) override;

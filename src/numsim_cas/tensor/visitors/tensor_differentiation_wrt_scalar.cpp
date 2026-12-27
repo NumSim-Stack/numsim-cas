@@ -1,4 +1,6 @@
+#include "tensor_cofactor_polynomial.h"
 #include <numsim_cas/tensor/visitors/tensor_differentiation_wrt_scalar.h>
+#include <numsim_cas/tensor/visitors/tensor_negative_power.h>
 
 #include <numeric>
 #include <numsim_cas/core/diff.h>
@@ -30,7 +32,25 @@ void tensor_differentiation_wrt_scalar::operator()(
   auto const &A = visitable.expr_lhs();
   auto const &n_expr = visitable.expr_rhs();
 
-  auto dA = diff(A, m_arg);
+  // Extract integer exponent via try_int_constant (#284 architectural
+  // rule). This recognises scalar_constant, scalar_zero, scalar_one,
+  // and scalar_negative(int) singletons — the bare
+  // `is_same<scalar_constant>` check that the tensor-arg sibling uses
+  // would mis-reject pow(A, 1) (literal-1 → scalar_one singleton) as
+  // "non-constant".
+  auto int_n = try_int_constant(n_expr);
+
+  // Negative integer exponent: the inverse rule differentiates the same
+  // value written as inv(pow(A, -n)) and differentiates A itself, so dA is
+  // not computed here.
+  if (int_n && *int_n < 0) {
+    m_result = detail::diff_operand(
+        detail::negative_power_as_inverse(A, static_cast<std::int64_t>(*int_n)),
+        m_variable, *m_memo);
+    return;
+  }
+
+  auto dA = detail::diff_operand(A, m_variable, *m_memo);
   // Pass-5 review: !is_valid() is dead since pass-3's t2s apply() fix
   // (and the tensor visitor's pre-existing apply() behaviour) always
   // returns a valid holder — canonical tensor_zero on the
@@ -41,25 +61,12 @@ void tensor_differentiation_wrt_scalar::operator()(
     return;
   }
 
-  // Extract integer exponent via try_int_constant (#284 architectural
-  // rule). This recognises scalar_constant, scalar_zero, scalar_one,
-  // and scalar_negative(int) singletons — the bare
-  // `is_same<scalar_constant>` check that the tensor-arg sibling uses
-  // would mis-reject pow(A, 1) (literal-1 → scalar_one singleton) as
-  // "non-constant".
-  auto int_n = try_int_constant(n_expr);
   if (!int_n) {
     throw not_implemented_error(
         "tensor_differentiation_wrt_scalar: pow with non-constant exponent "
         "(tracked in #287)");
   }
   auto n = static_cast<std::int64_t>(*int_n);
-
-  if (n < 0) {
-    throw not_implemented_error(
-        "tensor_differentiation_wrt_scalar: negative tensor power - "
-        "rewrite as inv(pow(A, n))");
-  }
 
   // Build sum: sum_{r=0}^{n-1} (A^r) * (dA/ds) * (A^{n-1-r})
   // For rank-2 A, matrix multiplication is inner_product on the
@@ -95,7 +102,7 @@ void tensor_differentiation_wrt_scalar::operator()(
   tensor_holder_t sum;
 
   for (std::size_t j = 0; j < factors.size(); ++j) {
-    auto dAj = diff(factors[j], m_arg);
+    auto dAj = detail::diff_operand(factors[j], m_variable, *m_memo);
     // Zero-suppress: skip terms whose derivative is invalid OR the
     // canonical tensor_zero singleton. Without the singleton check,
     // each zero summand would inflate the printed result and confuse
@@ -169,7 +176,7 @@ void tensor_differentiation_wrt_scalar::operator()(
   tensor_holder_t sum;
 
   for (std::size_t j = 0; j < factors.size(); ++j) {
-    auto dAj = diff(factors[j], m_arg);
+    auto dAj = detail::diff_operand(factors[j], m_variable, *m_memo);
     // Pass-5 review: same as tensor_pow/inv — !is_valid() is dead
     // post-apply()-fix. Self-canonicalize on zero summands.
     if (!dAj.is_valid() || is_same<tensor_zero>(dAj)) {
@@ -270,7 +277,7 @@ void tensor_differentiation_wrt_scalar::operator()(
 // d(E_a(B))/ds = (∂E_a/∂B) : (dB/ds), rank-4 : rank-2 → rank-2.
 void tensor_differentiation_wrt_scalar::operator()(
     tensor_eigenprojection const &v) {
-  auto dB = diff(v.expr(), m_arg);
+  auto dB = detail::diff_operand(v.expr(), m_variable, *m_memo);
   if (!dB.is_valid() || is_same<tensor_zero>(dB))
     return;
   auto dEdB = eigen_decomposition(v.expr()).basis_derivative(v.index());
@@ -289,18 +296,33 @@ void tensor_differentiation_wrt_scalar::operator()(
 // symbolic Daleckii–Krein tangent.
 void tensor_differentiation_wrt_scalar::operator()(
     tensor_isotropic_function const &visitable) {
-  auto dB = diff(visitable.expr(), m_arg);
+  auto dB = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
   if (!dB.is_valid() || is_same<tensor_zero>(dB))
     return;
-  auto tangent = isotropic_tangent(visitable.expr(), visitable.kind());
-  m_result = inner_product(std::move(tangent), sequence{3, 4}, std::move(dB),
-                           sequence{1, 2});
+  m_result = isotropic_derivative(visitable.expr(), visitable.kind(), dB);
+}
+
+void tensor_differentiation_wrt_scalar::operator()(
+    tensor_spectral_guard const &visitable) {
+  auto dT = detail::diff_operand(visitable.expr_lhs(), m_variable, *m_memo);
+  if (!dT.is_valid() || is_same<tensor_zero>(dT))
+    return;
+  m_result = spectral_guard(dT, visitable.expr_rhs(), visitable.kind());
+}
+
+// cof(A) is differentiated as its Cayley-Hamilton polynomial in A.
+void tensor_differentiation_wrt_scalar::operator()(
+    tensor_cof const &visitable) {
+  auto d = detail::diff_operand(detail::cofactor_polynomial(visitable.expr()),
+                                m_variable, *m_memo);
+  if (d.is_valid() && !is_same<tensor_zero>(d))
+    m_result = std::move(d);
 }
 
 void tensor_differentiation_wrt_scalar::operator()(
     tensor_inv const &visitable) {
   auto const &A = visitable.expr();
-  auto dA = diff(A, m_arg);
+  auto dA = detail::diff_operand(A, m_variable, *m_memo);
   // Pass-5 review: see the tensor_pow rule above. Self-canonicalize
   // on the zero-derivative path rather than relying on the
   // inner_product simplifier to fold -(invA · 0 · invA).
@@ -351,8 +373,8 @@ void tensor_differentiation_wrt_scalar::operator()(
   auto const &seq_lhs = visitable.indices_lhs();
   auto const &seq_rhs = visitable.indices_rhs();
 
-  auto dA = diff(expr_lhs, m_arg);
-  auto dB = diff(expr_rhs, m_arg);
+  auto dA = detail::diff_operand(expr_lhs, m_variable, *m_memo);
+  auto dB = detail::diff_operand(expr_rhs, m_variable, *m_memo);
 
   tensor_holder_t sum;
   if (dA.is_valid() && !is_same<tensor_zero>(dA)) {
@@ -385,8 +407,8 @@ void tensor_differentiation_wrt_scalar::operator()(
   auto const &seq_lhs = visitable.indices_lhs();
   auto const &seq_rhs = visitable.indices_rhs();
 
-  auto dA = diff(expr_lhs, m_arg);
-  auto dB = diff(expr_rhs, m_arg);
+  auto dA = detail::diff_operand(expr_lhs, m_variable, *m_memo);
+  auto dB = detail::diff_operand(expr_rhs, m_variable, *m_memo);
 
   tensor_holder_t sum;
   if (dA.is_valid() && !is_same<tensor_zero>(dA)) {
@@ -417,8 +439,10 @@ void tensor_differentiation_wrt_scalar::operator()(
     tensor_to_scalar_with_tensor_mul const &visitable) {
   auto const &T = visitable.expr_lhs();
   auto const &s_t2s = visitable.expr_rhs();
-  auto dT = diff(T, m_arg);     // tensor (this visitor)
-  auto ds = diff(s_t2s, m_arg); // t2s (the #285 visitor)
+  auto dT =
+      detail::diff_operand(T, m_variable, *m_memo); // tensor (this visitor)
+  auto ds = detail::diff_operand(s_t2s, m_variable,
+                                 *m_memo); // t2s (the #285 visitor)
   tensor_holder_t sum;
   if (dT.is_valid() && !is_same<tensor_zero>(dT)) {
     sum = std::move(dT) * s_t2s;
@@ -439,8 +463,18 @@ expression_holder<tensor_expression>
 tag_invoke(detail::diff_fn, std::type_identity<tensor_expression>,
            std::type_identity<scalar_expression>,
            expression_holder<tensor_expression> const &expr,
-           expression_holder<scalar_expression> const &arg) {
+           differentiation_variable<scalar_expression> const &arg) {
   tensor_differentiation_wrt_scalar d(arg);
+  return d.apply(expr);
+}
+
+expression_holder<tensor_expression>
+tag_invoke(detail::diff_fn, std::type_identity<tensor_expression>,
+           std::type_identity<scalar_expression>,
+           expression_holder<tensor_expression> const &expr,
+           differentiation_variable<scalar_expression> const &arg,
+           detail::derivative_memo &memo) {
+  tensor_differentiation_wrt_scalar d(arg, memo);
   return d.apply(expr);
 }
 

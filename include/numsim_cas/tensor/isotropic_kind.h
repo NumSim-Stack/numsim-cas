@@ -7,7 +7,9 @@ namespace numsim::cas {
 
 // Which scalar function an isotropic tensor function applies to the
 // eigenvalues (#227): f(A) = Σ f(λ_i) E_i.
-enum class isotropic_kind { log, exp, sqrt };
+// The values are hash inputs: fixed, so reordering the enumerators keeps every
+// hash.
+enum class isotropic_kind { log = 0, exp = 1, sqrt = 2 };
 
 [[nodiscard]] constexpr std::string_view name(isotropic_kind k) noexcept {
   switch (k) {

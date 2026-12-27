@@ -108,11 +108,20 @@ public:
     hash_combine(base::m_hash_value, this->dim());
     // rank == dim, no need to fold it in separately.
   }
+
+private:
+  // A constant: its space (none) is fixed, set_space cannot change it.
+  [[nodiscard]] bool has_intrinsic_space() const noexcept override {
+    return true;
+  }
 };
 
+// Hash first; the field tie-break is defensive, no collision is known.
 inline bool operator<(levi_civita_tensor const &lhs,
                       levi_civita_tensor const &rhs) {
-  return lhs.hash_value() < rhs.hash_value();
+  if (lhs.hash_value() != rhs.hash_value())
+    return lhs.hash_value() < rhs.hash_value();
+  return lhs.dim() < rhs.dim();
 }
 
 inline bool operator>(levi_civita_tensor const &lhs,
@@ -122,7 +131,7 @@ inline bool operator>(levi_civita_tensor const &lhs,
 
 inline bool operator==(levi_civita_tensor const &lhs,
                        levi_civita_tensor const &rhs) {
-  return lhs.hash_value() == rhs.hash_value();
+  return lhs.dim() == rhs.dim();
 }
 
 inline bool operator!=(levi_civita_tensor const &lhs,

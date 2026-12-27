@@ -27,8 +27,16 @@ using scalar_node_types = type_list<NUMSIM_CAS_SCALAR_NODE_LIST(
 #undef NUMSIM_CAS_TYPELIST_FIRST
 #undef NUMSIM_CAS_TYPELIST_NEXT
 
+// Fixed node ids, from the node list.
+NUMSIM_CAS_SCALAR_NODES(NUMSIM_CAS_NODE_TYPE_AND_ID, NUMSIM_CAS_NODE_ID,
+                        NUMSIM_CAS_NODE_ID)
+static_assert(node_ids_unique<scalar_node_types>::value,
+              "scalar node ids must be unique");
+
 template <typename T> struct get_index<T, scalar_expression> {
-  static constexpr std::uint16_t index = index_of_v<T, scalar_node_types>;
+  static_assert(type_list_contains_v<T, scalar_node_types>,
+                "not a scalar node: declare it in the scalar node list");
+  static constexpr std::uint16_t index = node_id<T>::value;
 };
 
 // Visitor typedefs

@@ -77,15 +77,15 @@ protected:
 
   TensorAnnotationMatrixTest() {
     C = mk("C", 3);
-    assume_symmetric(C);
+    C.assumption(Symmetric{});
     D = mk("D", 3);
-    assume_deviatoric(D);
+    D.assumption(DeviatoricTag{});
     V = mk("V", 3);
-    assume_volumetric(V);
+    V.assumption(VolumetricTag{});
     // Skew input at dim 4: an odd-dim skew tensor is singular, so inv(W)
     // would throw; dim 4 keeps the inv() cell exercisable.
     W = mk("W", 4);
-    assume_skew(W);
+    W.assumption(Skew{});
     X = mk("X", 3); // no annotation (control)
     two = make_scalar_constant(2);
   }
@@ -212,9 +212,9 @@ TEST_F(TensorAnnotationMatrixTest, DerivedSkewFromTransMinusSelf) {
 TEST_F(TensorAnnotationMatrixTest,
        DistinctSymmetricProductIsNotFalselySymmetric) {
   auto A = mk("A", 3);
-  assume_symmetric(A);
+  A.assumption(Symmetric{});
   auto B = mk("B", 3);
-  assume_symmetric(B);
+  B.assumption(Symmetric{});
   auto AB = A * B;
   EXPECT_FALSE(is_symmetric(AB))
       << "A·B of distinct symmetric tensors is symmetric only if they commute";

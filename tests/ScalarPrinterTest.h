@@ -49,6 +49,40 @@ TEST(ScalarPrinterAudit, ScalarConstant) {
       << "Expected '42.5' in output, got: " << s;
 }
 
+// Doubles print in the shortest form that reads back to the same value;
+// integers and rationals keep their spellings.
+TEST(ScalarPrinterAudit, DoublesPrintRoundTripExactly) {
+  EXPECT_EQ(print(make_expression<scalar_constant>(1.0 / 3.0)),
+            "0.3333333333333333");
+  EXPECT_EQ(print(make_expression<scalar_constant>(1.23456789012345678e-7)),
+            "1.2345678901234568e-07");
+  EXPECT_EQ(print(make_expression<scalar_constant>(0.1 + 0.2)),
+            "0.30000000000000004");
+  EXPECT_EQ(print(make_expression<scalar_constant>(1e300)), "1e+300");
+  EXPECT_EQ(print(make_expression<scalar_constant>(2.0)), "2.0");
+  EXPECT_EQ(print(make_expression<scalar_constant>(2.5)), "2.5");
+  EXPECT_EQ(print(make_expression<scalar_constant>(std::int64_t{7})), "7");
+  EXPECT_EQ(print(make_expression<scalar_constant>(rational_t{1, 3})), "1/3");
+}
+
+// A double with a whole value prints with a decimal point, so the number
+// kind can be read back: 2.0 is a double, 2 an integer, 1/2 a rational.
+TEST(ScalarPrinterAudit, WholeDoublesKeepTheirKindVisible) {
+  EXPECT_EQ(print(make_scalar_constant(2.0)), "2.0");
+  EXPECT_EQ(print(make_scalar_constant(-3.0)), "-3.0");
+  EXPECT_EQ(print(make_scalar_constant(2)), "2");
+  EXPECT_EQ(print(make_scalar_constant(scalar_number{1, 2})), "1/2");
+  EXPECT_EQ(print(make_scalar_constant(1e15)), "1e+15");
+  EXPECT_EQ(print(make_scalar_constant(123456.0)), "123456.0");
+  EXPECT_EQ(print(make_scalar_constant(9007199254740992.0)),
+            "9007199254740992.0");
+  auto x = make_expression<scalar>("x");
+  EXPECT_EQ(print(make_scalar_constant(2.0) * x), "2.0*x");
+  EXPECT_EQ(print(make_scalar_constant(2) * x), "2*x");
+  EXPECT_EQ(print(pow(x, make_scalar_constant(2.0))), "pow(x,2.0)");
+  EXPECT_EQ(print(pow(x, make_scalar_constant(2))), "pow(x,2)");
+}
+
 TEST(ScalarPrinterAudit, ScalarAdd) {
   auto x = make_expression<scalar>("x");
   auto y = make_expression<scalar>("y");

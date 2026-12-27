@@ -3,9 +3,12 @@
 
 #include <cmath>
 #include <gtest/gtest.h>
+#include <limits>
 #include <memory>
 
 #include <numsim_cas/core/diff.h>
+#include <numsim_cas/eigen_decomposition.h>
+#include <numsim_cas/numsim_cas.h>
 #include <numsim_cas/tensor/tensor_definitions.h>
 #include <numsim_cas/tensor/tensor_diff.h>
 #include <numsim_cas/tensor/tensor_functions.h>
@@ -339,12 +342,219 @@ TEST(SpectralCache, InterleavedTensorsStayCorrect) {
   EXPECT_NEAR(ev.apply(ddA), expA, 1e-12);
 }
 
+// Integration regressions for the shared numerical runtime. Existing tests
+// above independently check the log tangent through third order; these cover
+// the CAS-to-tmech boundary and the other scalar-function dispatches.
+namespace isofn_detail {
+
+template <std::size_t Dim> void shared_runtime_equivalence() {
+  using Matrix = tmech::tensor<double, Dim, 2>;
+  auto A = make_expression<tensor>("shared_A", Dim, 2);
+  tensor_evaluator<double> ev;
+  tensor_to_scalar_evaluator<double> scalar_ev;
+  for (double gap : {0.0, 1e-10, 0.75}) {
+    Matrix input;
+    for (std::size_t i = 0; i < Dim; ++i)
+      input(i, i) = 2.0 + (i == 0 ? 0.0 : gap * static_cast<double>(i));
+    // Add a skew part: the public spectral contract evaluates sym(A).
+    input(0, 1) = 0.125;
+    input(1, 0) = -0.125;
+    auto data = std::make_shared<tensor_data<double, Dim, 2>>();
+    data->data() = input;
+    ev.set(A, data);
+    scalar_ev.set(A, data);
+    auto direct =
+        tmech::eigen_decomposition(tmech::sym(input)).decompose_ascending();
+    auto const &cached = spectral::cached_decompose(input);
+    for (std::size_t i = 0; i < Dim; ++i) {
+      EXPECT_DOUBLE_EQ(cached.eigenvalues[i], direct.eigenvalues[i]);
+      EXPECT_TRUE(tmech::almost_equal(
+          tmech::eval(
+              tmech::otimes(cached.eigenvectors[i], cached.eigenvectors[i])),
+          tmech::eval(
+              tmech::otimes(direct.eigenvectors[i], direct.eigenvectors[i])),
+          1e-13));
+    }
+    for (auto kind :
+         {isotropic_kind::log, isotropic_kind::exp, isotropic_kind::sqrt}) {
+      auto expression = kind == isotropic_kind::log   ? log(A)
+                        : kind == isotropic_kind::exp ? exp(A)
+                                                      : sqrt(A);
+      iso_detail::with_numerical_function(kind, [&](auto function) {
+        Matrix expected;
+        for (std::size_t i = 0; i < Dim; ++i)
+          expected +=
+              tmech::isotropic_scalar_derivative(function,
+                                                 direct.eigenvalues[i], 0) *
+              tmech::otimes(direct.eigenvectors[i], direct.eigenvectors[i]);
+        EXPECT_TRUE(tmech::almost_equal(as_t<Dim, 2>(*ev.apply(expression)),
+                                        expected, 1e-12));
+        // A repeated index and an unsorted index list exercise the symbolic
+        // node's eigenpair ordering without changing its stored indices.
+        std::vector<std::size_t> indices{Dim - 1, 0, 0, 1};
+        std::vector<double> points;
+        for (auto index : indices)
+          points.push_back(direct.eigenvalues[index]);
+        auto dd = make_expression<tensor_to_scalar_divided_difference>(A, kind,
+                                                                       indices);
+        EXPECT_DOUBLE_EQ(scalar_ev.apply(dd),
+                         tmech::confluent_divided_difference(function, points));
+        auto fifth = make_expression<tensor_to_scalar_divided_difference>(
+            A, kind, std::vector<std::size_t>(6, 0));
+        EXPECT_DOUBLE_EQ(
+            scalar_ev.apply(fifth),
+            tmech::confluent_derivative(function, direct.eigenvalues[0], 5));
+      });
+    }
+  }
+}
+} // namespace isofn_detail
+
+TEST(IsotropicFn, SharedRuntimeEquivalence2D) {
+  isofn_detail::shared_runtime_equivalence<2>();
+}
+
+TEST(IsotropicFn, SharedRuntimeEquivalence3D) {
+  isofn_detail::shared_runtime_equivalence<3>();
+}
+
+// The previous pinned tmech normalized the 2D diagonal spectrum without
+// restoring its scale. This pins the corrected shared-runtime behavior to an
+// independent analytic reference, rather than only comparing two adapters.
+TEST(IsotropicFn, TwoDimensionalScaledIdentityHasCorrectSpectrumAndLog) {
+  using Matrix = tmech::tensor<double, 2, 2>;
+  auto A = make_expression<tensor>("two_I", 2, 2);
+  auto data = std::make_shared<tensor_data<double, 2, 2>>();
+  data->data() = Matrix{2.0, 0.0, 0.0, 2.0};
+  tensor_to_scalar_evaluator<double> scalar_ev;
+  scalar_ev.set(A, data);
+  EXPECT_DOUBLE_EQ(scalar_ev.apply(eigen_decomposition(A).value(0)), 2.0);
+  EXPECT_DOUBLE_EQ(scalar_ev.apply(eigen_decomposition(A).value(1)), 2.0);
+  tensor_evaluator<double> ev;
+  ev.set(A, data);
+  Matrix expected{std::log(2.0), 0.0, 0.0, std::log(2.0)};
+  EXPECT_TRUE(tmech::almost_equal(isofn_detail::as_t<2, 2>(*ev.apply(log(A))),
+                                  expected, 1e-13));
+}
+
+TEST(IsotropicFn, ExpAndSqrtTangentsAcrossSpectralMultiplicities) {
+  using namespace isofn_detail;
+  auto A = make_expression<tensor>("fd_A", 3, 2);
+  tensor_evaluator<double> ev;
+  T2 H{0.1, 0.2, 0.05, 0.2, 0.3, 0.1, 0.05, 0.1, 0.15};
+  for (double gap : {0.0, 1e-10, 0.75}) {
+    T2 input{2.0, 0, 0, 0, 2.0 + gap, 0, 0, 0, 2.0 + 2.0 * gap};
+    for (auto kind : {isotropic_kind::exp, isotropic_kind::sqrt}) {
+      auto expression = kind == isotropic_kind::exp ? exp(A) : sqrt(A);
+      auto derivative = diff(expression, A);
+      ASSERT_TRUE(derivative.is_valid());
+      ev.set(A, data_from(input));
+      auto analytic =
+          tmech::eval(tmech::dcontract(as_t<3, 4>(*ev.apply(derivative)), H));
+      double const step = 1e-5;
+      ev.set(A, data_from(T2{tmech::eval(input + step * H)}));
+      T2 plus = as_t<3, 2>(*ev.apply(expression));
+      ev.set(A, data_from(T2{tmech::eval(input - step * H)}));
+      T2 minus = as_t<3, 2>(*ev.apply(expression));
+      auto finite_difference = tmech::eval((plus - minus) / (2.0 * step));
+      EXPECT_TRUE(tmech::almost_equal(analytic, finite_difference, 1e-5))
+          << "gap=" << gap << " kind=" << static_cast<int>(kind);
+    }
+  }
+}
+
+TEST(IsotropicFn, InvalidSharedDividedDifferenceUsesCasEvaluationError) {
+  EXPECT_THROW(iso_detail::confluent_dd<double>(isotropic_kind::log, {}),
+               evaluation_error);
+  for (double invalid : {std::numeric_limits<double>::quiet_NaN(),
+                         std::numeric_limits<double>::infinity(),
+                         -std::numeric_limits<double>::infinity()}) {
+    EXPECT_THROW(iso_detail::confluent_dd(isotropic_kind::log,
+                                          std::vector<double>{invalid}),
+                 evaluation_error);
+    EXPECT_THROW(
+        iso_detail::confluent_dd(isotropic_kind::sqrt,
+                                 std::vector<double>{2.0, invalid, 3.0}),
+        evaluation_error);
+  }
+}
+
+TEST(SpectralCache, InPlaceInputChangesInvalidateSharedDecomposition) {
+  using namespace isofn_detail;
+  T2 input{2.0, 0, 0, 0, 3.0, 0, 0, 0, 5.0};
+  auto first = spectral::cached_decompose(input);
+  input(0, 0) = 7.0;
+  auto changed = spectral::cached_decompose(input);
+  EXPECT_DOUBLE_EQ(first.eigenvalues[0], 2.0);
+  EXPECT_DOUBLE_EQ(changed.eigenvalues[0], 3.0);
+  EXPECT_DOUBLE_EQ(changed.eigenvalues[2], 7.0);
+  T2 reconstructed;
+  for (std::size_t i = 0; i < 3; ++i)
+    reconstructed +=
+        changed.eigenvalues[i] *
+        tmech::otimes(changed.eigenvectors[i], changed.eigenvectors[i]);
+  EXPECT_TRUE(tmech::almost_equal(reconstructed, input, 1e-12));
+  // Restoring the original contents must not retain the changed spectrum.
+  input(0, 0) = 2.0;
+  auto restored = spectral::cached_decompose(input);
+  for (std::size_t i = 0; i < 3; ++i)
+    EXPECT_DOUBLE_EQ(restored.eigenvalues[i], first.eigenvalues[i]);
+}
+
 // ─── Printing ──────────────────────────────────────────────────────────
 TEST(IsotropicFn, Printing) {
   auto A = make_expression<tensor>("A", 3, 2);
   EXPECT_EQ(to_string(log(A)), "log(A)");
   EXPECT_EQ(to_string(exp(A)), "exp(A)");
   EXPECT_EQ(to_string(sqrt(A)), "sqrt(A)");
+}
+
+// ─── Spectral guard ────────────────────────────────────────────────────
+TEST(IsotropicFn, TangentOfLogAndSqrtIsGuardedAndPrintsAsItsValue) {
+  auto A = make_expression<tensor>("A", 3, 2);
+  for (auto const kind : {isotropic_kind::log, isotropic_kind::sqrt}) {
+    auto const f = kind == isotropic_kind::log ? log(A) : sqrt(A);
+    std::vector<expression_holder<tensor_expression>> derivatives{
+        isotropic_tangent(A, kind), diff(f, A)};
+    for (auto &d : derivatives) {
+      ASSERT_TRUE(is_same<tensor_spectral_guard>(d)) << to_string(d);
+      auto const &guard = d.get<tensor_spectral_guard>();
+      EXPECT_EQ(guard.kind(), kind);
+      EXPECT_TRUE(guard.expr_rhs() == A);
+      auto value = guard.expr_lhs();
+      EXPECT_EQ(to_string(d), to_string(value));
+      EXPECT_EQ(to_latex(d), to_latex(value));
+    }
+    // The second derivative is guarded as well.
+    EXPECT_TRUE(is_same<tensor_spectral_guard>(diff(diff(f, A), A)));
+  }
+  // exp has a derivative everywhere: no guard.
+  EXPECT_FALSE(is_same<tensor_spectral_guard>(diff(exp(A), A)));
+}
+
+TEST(IsotropicFn, SpectralGuardFactoryDropsNeedlessGuards) {
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto const T = isotropic_tangent(A, isotropic_kind::log);
+  auto const zero = make_expression<tensor_zero>(3, 4);
+  EXPECT_TRUE(spectral_guard(T, A, isotropic_kind::log) == T);
+  EXPECT_TRUE(
+      is_same<tensor_zero>(spectral_guard(zero, A, isotropic_kind::log)));
+  EXPECT_TRUE(spectral_guard(B, A, isotropic_kind::exp) == B);
+  // Another argument or function keeps the outer guard.
+  EXPECT_FALSE(spectral_guard(T, B, isotropic_kind::log) == T);
+  EXPECT_FALSE(spectral_guard(T, A, isotropic_kind::sqrt) == T);
+}
+
+TEST(IsotropicFn, SpectralGuardSurvivesSubstitution) {
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto const d = diff(log(A), A);
+  auto s = substitute(d, A, B);
+  ASSERT_TRUE(is_same<tensor_spectral_guard>(s)) << to_string(s);
+  EXPECT_TRUE(s.get<tensor_spectral_guard>().expr_rhs() == B);
+  EXPECT_TRUE(contains_expression(d, A));
+  EXPECT_FALSE(contains_expression(s, A));
 }
 
 } // namespace numsim::cas

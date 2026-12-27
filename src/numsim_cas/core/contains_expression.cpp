@@ -10,6 +10,7 @@
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_definitions.h>
 #include <ranges>
 #include <unordered_set>
+#include <utility>
 
 namespace numsim::cas {
 
@@ -42,16 +43,18 @@ private:
   std::size_t m_seen = 0;
 };
 
+// Finds a sub-expression for which `match` holds.
+template <typename Match>
 class scalar_contains_visitor final : public scalar_visitor_const_t {
 public:
   using expr_holder_t = expression_holder<scalar_expression>;
 
-  scalar_contains_visitor(expr_holder_t const &needle) : m_needle(needle) {}
+  explicit scalar_contains_visitor(Match match) : m_match(std::move(match)) {}
 
   bool apply(expr_holder_t const &expr) {
     if (!expr.is_valid())
       return false;
-    if (expr == m_needle)
+    if (m_match(expr))
       return true;
     if (m_absent.known(expr.data().get()))
       return false;
@@ -102,6 +105,13 @@ public:
   void operator()(scalar_sqrt const &v) override { check(v.expr()); }
   void operator()(scalar_log const &v) override { check(v.expr()); }
   void operator()(scalar_exp const &v) override { check(v.expr()); }
+  void operator()(scalar_sinh const &v) override { check(v.expr()); }
+  void operator()(scalar_cosh const &v) override { check(v.expr()); }
+  void operator()(scalar_tanh const &v) override { check(v.expr()); }
+  void operator()(scalar_asinh const &v) override { check(v.expr()); }
+  void operator()(scalar_acosh const &v) override { check(v.expr()); }
+  void operator()(scalar_atanh const &v) override { check(v.expr()); }
+  void operator()(scalar_hypot1 const &v) override { check(v.expr()); }
   void operator()(scalar_sign const &v) override { check(v.expr()); }
   void operator()(scalar_abs const &v) override { check(v.expr()); }
   void operator()(scalar_named_expression const &v) override {
@@ -140,30 +150,37 @@ private:
       check(v.expr_rhs());
   }
 
-  expr_holder_t m_needle;
+  Match m_match;
   absent_set m_absent;
   bool m_found = false;
 };
 
 // ─── Tensor containment visitor ───────────────────────────────────
 
+// What a mixed tensor/t2s search looks for: a tensor sub-expression, a t2s
+// sub-expression, or either; an invalid holder is not searched for.
+struct needles {
+  expression_holder<tensor_expression> tensor;
+  expression_holder<tensor_to_scalar_expression> t2s;
+};
+
 // Defined below; the tensor and t2s visitors recurse into each other and
 // must share one absent set, or a mixed tensor/t2s DAG stays exponential.
-bool t2s_depends_on_tensor_impl(
+bool t2s_contains_impl(
     expression_holder<tensor_to_scalar_expression> const &expr,
-    expression_holder<tensor_expression> const &tensor_var, absent_set &absent);
+    needles const &n, absent_set &absent);
 
 class tensor_contains_visitor final : public tensor_visitor_const_t {
 public:
   using expr_holder_t = expression_holder<tensor_expression>;
 
-  tensor_contains_visitor(expr_holder_t const &needle, absent_set &absent)
-      : m_needle(needle), m_absent(absent) {}
+  tensor_contains_visitor(needles const &n, absent_set &absent)
+      : m_needles(n), m_absent(absent) {}
 
   bool apply(expr_holder_t const &expr) {
     if (!expr.is_valid())
       return false;
-    if (expr == m_needle)
+    if (m_needles.tensor.is_valid() && expr == m_needles.tensor)
       return true;
     if (m_absent.known(expr.data().get()))
       return false;
@@ -203,10 +220,17 @@ public:
   void operator()(tensor_negative const &v) override { check(v.expr()); }
   void operator()(tensor_pow const &v) override { check(v.expr_lhs()); }
   void operator()(tensor_inv const &v) override { check(v.expr()); }
+  void operator()(tensor_cof const &v) override { check(v.expr()); }
   void operator()(tensor_eigenprojection const &v) override { check(v.expr()); }
   void operator()(tensor_eigenvector const &v) override { check(v.expr()); }
   void operator()(tensor_isotropic_function const &v) override {
     check(v.expr());
+  }
+
+  void operator()(tensor_spectral_guard const &v) override {
+    check(v.expr_lhs());
+    if (!m_found)
+      check(v.expr_rhs());
   }
 
   void operator()(inner_product_wrapper const &v) override {
@@ -233,7 +257,7 @@ public:
   // tensor_scalar_mul: lhs is scalar, rhs is tensor
   void operator()(tensor_scalar_mul const &v) override { check(v.expr_rhs()); }
 
-  // The t2s factor can itself contain the tensor needle.
+  // The t2s factor can itself contain a needle.
   void operator()(tensor_to_scalar_with_tensor_mul const &v) override {
     check(v.expr_lhs());
     check_t2s(v.expr_rhs());
@@ -246,7 +270,7 @@ public:
       check(v.expr_else());
   }
 
-  // A t2s condition can contain the tensor needle.
+  // A t2s condition can contain a needle.
   void operator()(tensor_if_then_else_t2s const &v) override {
     check_t2s(v.expr_cond());
     check(v.expr_then());
@@ -263,29 +287,31 @@ private:
   void check_t2s(expression_holder<tensor_to_scalar_expression> const &expr) {
     if (m_found)
       return;
-    m_found = t2s_depends_on_tensor_impl(expr, m_needle, m_absent);
+    m_found = t2s_contains_impl(expr, m_needles, m_absent);
   }
 
-  expr_holder_t m_needle;
+  needles const &m_needles;
   absent_set &m_absent;
   bool m_found = false;
 };
 
 // ─── T2S depends_on_tensor visitor ────────────────────────────────
 
-class t2s_depends_on_tensor_visitor final
-    : public tensor_to_scalar_visitor_const_t {
+// Finds a needle below a t2s expression, also inside the tensor operands of
+// trace, det, norm and the other tensor-to-scalar functions.
+class t2s_contains_visitor final : public tensor_to_scalar_visitor_const_t {
 public:
   using t2s_holder_t = expression_holder<tensor_to_scalar_expression>;
   using tensor_holder_t = expression_holder<tensor_expression>;
 
-  t2s_depends_on_tensor_visitor(tensor_holder_t const &tensor_var,
-                                absent_set &absent)
-      : m_tensor_var(tensor_var), m_absent(absent) {}
+  t2s_contains_visitor(needles const &n, absent_set &absent)
+      : m_needles(n), m_absent(absent) {}
 
   bool apply(t2s_holder_t const &expr) {
     if (!expr.is_valid())
       return false;
+    if (m_needles.t2s.is_valid() && expr == m_needles.t2s)
+      return true;
     if (m_absent.known(expr.data().get()))
       return false;
     m_found = false;
@@ -347,6 +373,27 @@ public:
   void operator()(tensor_to_scalar_sqrt const &v) override {
     check_t2s(v.expr());
   }
+  void operator()(tensor_to_scalar_sinh const &v) override {
+    check_t2s(v.expr());
+  }
+  void operator()(tensor_to_scalar_cosh const &v) override {
+    check_t2s(v.expr());
+  }
+  void operator()(tensor_to_scalar_tanh const &v) override {
+    check_t2s(v.expr());
+  }
+  void operator()(tensor_to_scalar_asinh const &v) override {
+    check_t2s(v.expr());
+  }
+  void operator()(tensor_to_scalar_acosh const &v) override {
+    check_t2s(v.expr());
+  }
+  void operator()(tensor_to_scalar_atanh const &v) override {
+    check_t2s(v.expr());
+  }
+  void operator()(tensor_to_scalar_hypot1 const &v) override {
+    check_t2s(v.expr());
+  }
 
   // Constants / scalar wrapper: no tensor dependency
   void operator()(tensor_to_scalar_zero const &) override {}
@@ -368,7 +415,7 @@ private:
   void check_tensor(tensor_holder_t const &expr) {
     if (m_found)
       return;
-    tensor_contains_visitor v(m_tensor_var, m_absent);
+    tensor_contains_visitor v(m_needles, m_absent);
     m_found = v.apply(expr);
   }
 
@@ -378,16 +425,15 @@ private:
     m_found = apply(expr);
   }
 
-  tensor_holder_t m_tensor_var;
+  needles const &m_needles;
   absent_set &m_absent;
   bool m_found = false;
 };
 
-bool t2s_depends_on_tensor_impl(
+bool t2s_contains_impl(
     expression_holder<tensor_to_scalar_expression> const &expr,
-    expression_holder<tensor_expression> const &tensor_var,
-    absent_set &absent) {
-  t2s_depends_on_tensor_visitor v(tensor_var, absent);
+    needles const &n, absent_set &absent) {
+  t2s_contains_visitor v(n, absent);
   return v.apply(expr);
 }
 
@@ -397,22 +443,55 @@ bool t2s_depends_on_tensor_impl(
 
 bool contains_expression(expression_holder<scalar_expression> const &haystack,
                          expression_holder<scalar_expression> const &needle) {
-  scalar_contains_visitor v(needle);
+  require_valid("contains_expression", haystack, needle);
+  scalar_contains_visitor v(
+      [&needle](expression_holder<scalar_expression> const &e) {
+        return e == needle;
+      });
   return v.apply(haystack);
+}
+
+bool contains_symbol(expression_holder<scalar_expression> const &expr) {
+  require_valid("contains_symbol", expr);
+  scalar_contains_visitor v([](expression_holder<scalar_expression> const &e) {
+    return is_same<scalar>(e);
+  });
+  return v.apply(expr);
 }
 
 bool contains_expression(expression_holder<tensor_expression> const &haystack,
                          expression_holder<tensor_expression> const &needle) {
+  require_valid("contains_expression", haystack, needle);
   absent_set absent;
-  tensor_contains_visitor v(needle, absent);
+  needles const n{needle, {}};
+  tensor_contains_visitor v(n, absent);
+  return v.apply(haystack);
+}
+
+bool detail::contains_t2s_expression(
+    expression_holder<tensor_to_scalar_expression> const &haystack,
+    expression_holder<tensor_to_scalar_expression> const &needle) {
+  require_valid("contains_expression", haystack, needle);
+  absent_set absent;
+  return t2s_contains_impl(haystack, {{}, needle}, absent);
+}
+
+bool detail::contains_t2s_expression(
+    expression_holder<tensor_expression> const &haystack,
+    expression_holder<tensor_to_scalar_expression> const &needle) {
+  require_valid("contains_expression", haystack, needle);
+  absent_set absent;
+  needles const n{{}, needle};
+  tensor_contains_visitor v(n, absent);
   return v.apply(haystack);
 }
 
 bool depends_on_tensor(
     expression_holder<tensor_to_scalar_expression> const &expr,
     expression_holder<tensor_expression> const &tensor_var) {
+  require_valid("depends_on_tensor", expr, tensor_var);
   absent_set absent;
-  return t2s_depends_on_tensor_impl(expr, tensor_var, absent);
+  return t2s_contains_impl(expr, {tensor_var, {}}, absent);
 }
 
 } // namespace numsim::cas

@@ -4,9 +4,12 @@
 #include "spectral_decomposition_cache.h"
 #include "tensor_data.h"
 #include <numsim_cas/core/cas_error.h>
+#include <numsim_cas/core/piecewise_kernel.h>
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <concepts>
 
 namespace numsim::cas {
 
@@ -42,6 +45,56 @@ public:
     if (rank > this->MaxRank_ || rank == 0)
       throw evaluation_error(
           "tensor_data_unary_wrapper: rank > MaxRank || rank == 0");
+  }
+
+private:
+  tensor_data_base<ValueType> &m_result;
+  tensor_data_base<ValueType> const &m_input;
+};
+
+// ─── Unary tmech Op with a domain ───────────────────────────────────────────
+//
+// An Op that has no value at some inputs (where tmech may assert) provides
+//   static bool try_apply<Dim, Rank>(tmech_tensor const&, tmech_tensor&)
+//     — writes the value and returns true, or returns false outside the domain;
+//   static ValueType undefined(piecewise_kernel const&)
+//     — the policy's value for an entry outside the domain.
+template <typename Op>
+concept tmech_op_with_domain =
+    requires(tmech::tensor<double, 2, 2> const &in,
+             tmech::tensor<double, 2, 2> &out,
+             piecewise_kernel<double> const &kernel) {
+      { Op::template try_apply<2, 2>(in, out) } -> std::same_as<bool>;
+      { Op::undefined(kernel) } -> std::same_as<double>;
+    };
+
+// evaluate(dim, rank) writes Op of the input and returns true, or returns
+// false where Op has no value and leaves the result as it is.
+template <tmech_op_with_domain Op, typename ValueType>
+class tensor_data_unary_checked_wrapper final
+    : public tensor_data_eval_up_unary<
+          tensor_data_unary_checked_wrapper<Op, ValueType>, ValueType> {
+public:
+  tensor_data_unary_checked_wrapper(tensor_data_base<ValueType> &result,
+                                    tensor_data_base<ValueType> const &input)
+      : m_result(result), m_input(input) {}
+
+  template <std::size_t Dim, std::size_t Rank> bool evaluate_imp() {
+    if constexpr (Op::template is_valid<Dim, Rank>()) {
+      using Tensor = tensor_data<ValueType, Dim, Rank>;
+      return Op::template try_apply<Dim, Rank>(
+          static_cast<const Tensor &>(m_input).data(),
+          static_cast<Tensor &>(m_result).data());
+    } else {
+      throw evaluation_error(
+          "tensor_data_unary_checked_wrapper: invalid dim/rank");
+    }
+  }
+
+  bool mismatch([[maybe_unused]] std::size_t dim,
+                [[maybe_unused]] std::size_t rank) {
+    throw evaluation_error(
+        "tensor_data_unary_checked_wrapper: dim or rank out of range");
   }
 
 private:
@@ -337,23 +390,125 @@ struct vol {
   }
 };
 
+namespace detail {
+
+// True where the LU factorization with partial pivoting that tmech's rank-4
+// inverses run on the N x N matrix `a` meets a pivot whose reciprocal is not
+// finite (zero or subnormal), i.e. where tmech's result is not finite. Mirrors
+// inverse_wrapper_base::lu_detail of tmech v1.3.0 (a5aef9c); `a` is consumed.
+template <std::size_t N, typename V>
+bool lu_has_zero_pivot(std::array<V, N * N> &a) {
+  for (std::size_t i = 0; i < N; ++i) {
+    std::size_t piv = i;
+    V maxv = a[i * N + i] >= V{0} ? a[i * N + i] : -a[i * N + i];
+    for (std::size_t k = i + 1; k < N; ++k) {
+      const V v = a[k * N + i] >= V{0} ? a[k * N + i] : -a[k * N + i];
+      if (v > maxv) {
+        maxv = v;
+        piv = k;
+      }
+    }
+    if (maxv == V{0} || !std::isfinite(V{1} / maxv))
+      return true;
+    for (std::size_t k = 0; k < N; ++k)
+      std::swap(a[i * N + k], a[piv * N + k]);
+    const V inv_pivot = V{1} / a[i * N + i];
+    for (std::size_t j = i + 1; j < N; ++j)
+      a[j * N + i] *= inv_pivot;
+    for (std::size_t j = i + 1; j < N; ++j)
+      for (std::size_t k = i + 1; k < N; ++k)
+        a[j * N + k] -= a[j * N + i] * a[i * N + k];
+  }
+  return false;
+}
+
+// True where the Dim^2 x Dim^2 matrix of the rank-4 tensor `t` has two equal
+// rows (ij) and (ji), or two equal columns (kl) and (lk): then it is singular
+// by construction, e.g. when `t` is exactly minor-symmetric.
+template <std::size_t Dim, typename T> bool has_swapped_pair_equal(T const &t) {
+  constexpr std::size_t n = Dim * Dim;
+  auto const *a = t.raw_data();
+  for (std::size_t i = 0; i < Dim; ++i)
+    for (std::size_t j = i + 1; j < Dim; ++j) {
+      bool rows = true;
+      bool columns = true;
+      for (std::size_t m = 0; m < n; ++m) {
+        rows = rows && a[(i * Dim + j) * n + m] == a[(j * Dim + i) * n + m];
+        columns = columns && a[m * n + i * Dim + j] == a[m * n + j * Dim + i];
+      }
+      if (rows || columns)
+        return true;
+    }
+  return false;
+}
+
+// Rank 2: adj / det from the determinant that was checked, so tmech's inverse
+// (which asserts det != 0) is not called. Returns false where det is zero.
+template <typename T> bool try_invert_rank2(T const &t, T &out) {
+  const auto det = tmech::det(t);
+  if (det == 0)
+    return false;
+  out = tmech::adj(t);
+  const auto inv_det = decltype(det){1} / det;
+  for (std::size_t i = 0; i < T::size(); ++i)
+    out.raw_data()[i] *= inv_det;
+  return true;
+}
+
+} // namespace detail
+
+// An inverse has no value at a singular operand: at rank 2 a zero determinant,
+// at rank 4 a zero pivot in the matrix tmech inverts. Here that is the 6x6
+// (2D: 3x3) Voigt matrix, shear columns doubled as tmech builds it.
 struct inv {
   template <std::size_t Dim, std::size_t Rank>
   static constexpr bool is_valid() {
     return (Rank == 2 || Rank == 4) && (Dim == 2 || Dim == 3);
   }
-  template <typename T> static constexpr auto apply(T const &t) {
-    return tmech::inv(t);
+  template <std::size_t Dim, std::size_t Rank, typename T>
+  static bool try_apply(T const &t, T &out) {
+    if constexpr (Rank == 2) {
+      return detail::try_invert_rank2(t, out);
+    } else {
+      constexpr std::size_t n = Dim == 2 ? 3 : 6;
+      std::array<typename T::value_type, n * n> voigt{};
+      tmech::convert_tensor_to_voigt(t, voigt.data());
+      for (std::size_t i = 0; i < n; ++i)
+        for (std::size_t j = Dim; j < n; ++j)
+          voigt[i * n + j] *= 2;
+      if (detail::lu_has_zero_pivot<n>(voigt))
+        return false;
+      out = tmech::inv(t);
+      return true;
+    }
+  }
+  template <typename Kernel> static auto undefined(Kernel const &kernel) {
+    return kernel.singular_inverse();
   }
 };
 
+// As inv, with the full 9x9 (2D: 4x4) matrix; rank 4 only. Two equal rows or
+// columns make it singular even where rounding leaves a nonzero pivot.
 struct invf {
   template <std::size_t Dim, std::size_t Rank>
   static constexpr bool is_valid() {
-    return (Rank == 2 || Rank == 4) && (Dim == 2 || Dim == 3);
+    return Rank == 4 && (Dim == 2 || Dim == 3);
   }
-  template <typename T> static constexpr auto apply(T const &t) {
-    return tmech::invf(t);
+  template <std::size_t Dim, std::size_t Rank, typename T>
+  static bool try_apply(T const &t, T &out) {
+    static_assert(Rank == 4, "tmech_ops::invf: rank-4 operand required");
+    constexpr std::size_t n = Dim * Dim;
+    if (detail::has_swapped_pair_equal<Dim>(t))
+      return false;
+    std::array<typename T::value_type, n * n> matrix{};
+    std::copy_n(t.raw_data(), n * n, matrix.begin());
+    if (detail::lu_has_zero_pivot<n>(matrix))
+      return false;
+    out = tmech::invf(t);
+    return true;
+  }
+  template <typename Kernel> static auto undefined(Kernel const &kernel) {
+    return kernel.singular_inverse();
   }
 };
 

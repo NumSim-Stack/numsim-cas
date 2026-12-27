@@ -77,7 +77,7 @@ classDiagram
 | 9 | `outer_product_wrapper` | binary-like | Outer product with index specification |
 | 10 | `simple_outer_product` | `n_ary_vector` | N-ary outer product |
 | 11 | `tensor_symmetry` | unary-like | Symmetric part: sym(A) |
-| 12 | `tensor_deviatoric` | unary-like | Deviatoric part: dev(A) |
+| 12 | `tensor_deviatoric` | unary-like | Deviatoric part: dev(A) = sym(A) - vol(A); a non-symmetric A is symmetrised |
 | 13 | `tensor_volumetric` | unary-like | Volumetric part: vol(A) |
 | 14 | `tensor_inv` | unary-like | Matrix inverse (rank 2) |
 | 15 | `tensor_zero` | leaf | Zero tensor (any rank) |
@@ -142,7 +142,19 @@ auto result = inner_product(A, sequence{1, 2}, B, sequence{1, 2});
 ```
 
 Creates an `inner_product_wrapper` node storing both operands and their index
-sequences.
+sequences. A single-index contraction of two rank-2 tensors is a matrix
+product and is built as one, with an operand transposed where its other slot
+is contracted, so every spelling of it compares equal:
+
+| Contraction | Built as |
+|---|---|
+| `inner_product(A, {2}, B, {1})` | `A*B` |
+| `inner_product(A, {1}, B, {1})` | `trans(A)*B` |
+| `inner_product(A, {2}, B, {2})` | `A*trans(B)` |
+| `inner_product(A, {1}, B, {2})` | `trans(A)*trans(B)` |
+
+The construction-time forms of a contraction (identity, reversed projector,
+matrix product) are entries of `detail_ip::contraction_forms`, tried in order.
 
 ### Outer Products
 
@@ -177,6 +189,7 @@ auto AT = trans(A);  // equivalent to permute_indices(A, {2, 1})
 
 ```cpp
 auto Ainv = inv(A);   // Matrix inverse (rank 2 only)
+auto Acof = cof(A);   // Cofactor det(A) A^{-T}, defined at a singular A (rank 2)
 auto Adev = dev(A);   // Deviatoric part
 auto Avol = vol(A);   // Volumetric part
 auto Asym = sym(A);   // Symmetric part
@@ -269,6 +282,23 @@ Dispatches via `tensor_detail::simplifier::mul_base`. Creates contracted product
 using `inner_product` on the rightmost index of the left operand and leftmost
 index of the right operand.
 
+The scalar factors of a product are one coefficient: the signs, scalars and
+tensor-to-scalar factors of the operands move out (`B*(n*B) = n*pow(B,2)`,
+`(-A)*(g*B) = -((A*B)*g)`), and a tensor-to-scalar factor gives its sign,
+number and wrapped scalar to the scalar coefficient
+(`A*(2*y*tr(B)) = 2*y*(A*tr(B))`). The factors of a product operand join one
+at a time (`A*(B*C) = (A*B)*C`) where they re-associate. `X*(Q*Y) = (X*Q)*Y`
+holds when `Q` has rank >= 2, so the prefixes `Y1*...*Yj` of the operand
+decide: the factors after the last prefix of rank < 2 join, and that prefix
+with the factor after it stays one factor. `P*(T*b*C) = ((P*T)*b)*C` for a
+rank-3 `T` and a vector `b`, and `P*((b*F)*C) = (P*(b*F))*C`; `T*b*c*D` and
+`A*(b*C)` stay one factor, as `T*b*c` and `b` have rank 1. `X*X` is
+`pow(X,2)` for a rank-2 `X` only, and a factor merges with the last one when
+both are powers of one base and the last has rank 2
+(`(B*A)*pow(A,2) = B*pow(A,3)`).
+Equal scaled operands keep their square, so they still have two forms:
+`(2*A)*(2*A)` is `pow(2*A,2)`, while `2*(A*(2*A))` is `4*pow(A,2)`.
+
 ### Tensor * Scalar / Scalar * Tensor
 
 Creates `tensor_scalar_mul` nodes. Division by scalar converts to multiplication
@@ -278,16 +308,18 @@ by `pow(scalar, -1)`.
 
 Located in `tensor/simplifier/`.
 
-### Add Simplifier (`tensor_simplifier_add.h`)
+### Sums (`tensor_sum_form.h`)
 
-| LHS Type | Visitor | Key Rule |
-|----------|---------|----------|
-| `tensor_add` | `n_ary_add` | Merge nested additions |
-| `tensor` | `symbol_add` | `X + X = 2*X` |
-| `tensor_scalar_mul` | `tensor_scalar_mul_add` | Combine coefficients |
-| `tensor_negative` | `add_negative` | `(-A) + B` simplification |
-| `tensor_zero` | (direct) | `0 + A = A` |
-| (other) | `add_default<void>` | Create new add node |
+`A + B` and `A - B` are built by `sum_form` (`core/simplifier/sum_form.h`),
+as in the other domains: the sum is stored flat, and a term is appended to a
+sum that no other handle holds in place.
+
+| Terms | Rule |
+|-------|------|
+| `c*T` and `d*T`, `T`, `-T` | Like terms join: `(c+d)*T`, with scalar expressions `c`, `d` |
+| `T` and `-T` | Cancel; no term gives the zero tensor |
+| `vol(A)` and `dev(A)` | `sym(A)` (`projector_pair_sum`), wherever they stand in the sum |
+| `sym(A)` and `skew(A)` | `A` |
 
 ### Mul Simplifier (`tensor_simplifier_mul.h`)
 
@@ -298,11 +330,6 @@ Located in `tensor/simplifier/`.
 | `tensor` | `symbol_mul` | `X * X = pow(X, 2)` |
 | `tensor_mul` | `n_ary_mul` | Merge products |
 | (other) | `mul_default<void>` | Default product |
-
-### Sub Simplifier (`tensor_simplifier_sub.h`)
-
-Converts subtraction to addition of negation. Key rules: `A - A = 0`,
-`0 - A = -A`, `(-A) - B = -(A + B)`.
 
 ## Visitors
 
@@ -330,6 +357,46 @@ auto result = ev.apply(X + X);  // Numeric tensor data
 
 Contains an internal `scalar_evaluator<ValueType>` for evaluating scalar
 sub-expressions (e.g., coefficients in `tensor_scalar_mul`).
+
+`inv(A)` and `pow(A, -n)` have no value at a singular rank-2 `A` (zero
+determinant). There the evaluator does not call tmech; its `undefined_policy`
+(see `docs/scalar.md`) decides every entry: NaN with the default
+`propagate_undefined`, an `evaluation_error` with `throw_on_undefined`. Debug and
+Release builds agree. A rank-4 inverse asks the policy the same way where the
+matrix tmech inverts is singular in floating point: the 6×6 Voigt matrix (3×3
+in 2D) for a `MinorMajor` operand, the 9×9 matrix (4×4 in 2D) for every other
+one. Singular means that the LU factorization tmech runs meets a pivot that is
+zero or so small that its reciprocal overflows. On the 9×9 path an operand
+that is exactly minor-symmetric (entry-wise equal under a minor index swap,
+which makes two rows or two columns of the matrix equal) is singular by
+construction and always goes to the policy, also where rounding leaves a
+nonzero pivot; a Minor-only operand thus has no inverse yet (#727). An operand
+that is singular only up to rounding, such as `S⊗S`, is not detected: it gives
+large finite entries.
+
+`log(A)` and `sqrt(A)` have no value where an eigenvalue of `A` is negative;
+there the policy decides every entry as well (`on_domain_error`, named `log` or
+`sqrt`). At a zero eigenvalue `log` has a pole: the policy's `on_pole` decides
+`log(0)`, `-inf` by default, and `throw_on_undefined` throws.
+The divided differences `[f; λ_i, ...]` of their spectral tangent ask the
+policy the same way: `on_domain_error` where a point is negative, else
+`on_pole` where a point is a zero eigenvalue of `log`. `sqrt` has no pole at 0:
+a single `[sqrt; 0, 0]` node is `inf` under every policy, and `sqrt(A)` keeps
+its value at a zero eigenvalue.
+The derivatives of `log(A)` and `sqrt(A)` (and `isotropic_tangent`) are
+wrapped in a `tensor_spectral_guard(T, A, kind)`, which asks the policy once
+for the derivative as a whole: where an eigenvalue of `A` is negative every
+entry is `on_domain_error`, else where one is a zero eigenvalue (a pole of
+`log`, the edge of the domain of `sqrt`, where `sqrt'` is unbounded, as
+`d/dx sqrt(x)` at 0 is) every entry is `on_pole`, given NaN, so NaN by
+default; elsewhere the value is `T`.
+A NaN eigenvalue gives NaN in every entry without asking the policy, also
+beside a negative one, as a NaN operand does for `log(x)`.
+No entry keeps a finite value from the other eigenvalues. Its derivative is the
+guarded derivative of `T`, so higher derivatives are guarded too. The guard
+prints as `T` and has no other spelling: only differentiation and
+`spectral_guard(T, A, kind)` build it, and `exp(A)` gets none. It is not in
+the definedness table, as `log(A)` and `sqrt(A)` are not.
 
 ### Differentiator (`tensor/visitors/tensor_differentiation.h`)
 
@@ -409,6 +476,12 @@ Tensor Symbols can carry user-asserted facts in two storage layers:
 The two are orthogonal: a tensor can be both PD (algebra) and Sym
 (structural); PD additionally implies Sym via cross-mechanism propagation.
 
+Symbol facts may only be added or refined. Removing an algebra assumption,
+clearing a symbol's managers or space, or assigning a manager that loses facts
+throws `invalid_assumption_error`. Compatible space assertions accumulate;
+reasserting Symmetric does not erase Volumetric. Use a new symbol to change the
+model's assumptions. See [the shared assumption contract](assumptions.md).
+
 ### Asserting facts
 
 The fluent variadic API:
@@ -419,20 +492,19 @@ A.assumption(Symmetric{});                              // structural
 A.assumption(positive_definite{});                      // algebraic + Sym chain
 A.assumption(Symmetric{}, positive_definite{});         // multi-fact
 A.assumption(Symmetric{}).assumption(orthogonal{});     // chainable
+auto [S] = make_tensor_variable(std::tuple{"S", 3, 2}, Symmetric{});
 ```
 
-The legacy named helpers remain:
+Facts go on a symbol before it is used in an expression; afterwards a new
+fact throws (see [assumptions.md](assumptions.md)).
+
+The rotation chiralities have named helpers:
 
 ```cpp
-assume_symmetric(A);            assume_skew(A);
-assume_volumetric(A);           assume_deviatoric(A);
-assume_minor(A);                assume_major(A);
-assume_minor_major(A);
-assume_orthogonal(A);
-assume_positive_definite(A);    assume_positive_semidefinite(A);
+assume_proper_rotation(R);      assume_improper_rotation(R);
 ```
 
-All 10 helpers and the variadic method throw `invalid_assumption_error`
+Both helpers and the variadic method throw `invalid_assumption_error`
 on non-Symbols (compounds, closed-form constants, wrappers).
 
 ### Implication chains (cross-mechanism)
@@ -473,9 +545,9 @@ construction:
   is fully symmetric).
 - `tensor_projector` — pre-annotates its space at construction so
   `is_volumetric(P_vol(d))`, `is_deviatoric(P_dev(d))`, etc. answer
-  correctly. The `clear_space()` mutator is virtualized and overridden
-  to no-op on both `identity_tensor` and `tensor_projector` — the
-  classification is intrinsic to the type.
+  correctly. On both `identity_tensor` and `tensor_projector` the
+  classification is intrinsic to the type: `clear_space()` is a no-op and a
+  `set_space()` that changes the space throws `invalid_assumption_error`.
 
 ### Compound propagation
 
@@ -510,8 +582,7 @@ Space tags propagate through compounds at construction time:
 | `tensor/visitors/tensor_evaluator.h` | Numeric evaluation visitor |
 | `tensor/visitors/tensor_differentiation.h` | Symbolic differentiation visitor |
 | `tensor/visitors/tensor_substitution.h` | Expression substitution visitor |
-| `tensor/simplifier/tensor_simplifier_add.h` | Add simplifier |
+| `tensor/simplifier/tensor_sum_form.h` | Scaled terms of a sum for `sum_form` |
 | `tensor/simplifier/tensor_simplifier_mul.h` | Mul simplifier |
-| `tensor/simplifier/tensor_simplifier_sub.h` | Sub simplifier |
 | `tensor/operators/scalar/tensor_scalar_mul.h` | Scalar-tensor multiplication node |
 | `tensor/operators/tensor_to_scalar/tensor_to_scalar_with_tensor_mul.h` | T2S-tensor multiplication node |

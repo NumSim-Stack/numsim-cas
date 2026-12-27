@@ -13,12 +13,20 @@ std::string to_latex(expression_holder<tensor_expression> const &expr,
   return ss.str();
 }
 
+std::string to_latex(expression_holder<tensor_expression> const &expr,
+                     latex_config const &cfg, print_order const &order) {
+  std::stringstream ss;
+  tensor_latex_printer<std::stringstream> p(ss, cfg, order);
+  p.apply(expr);
+  return ss.str();
+}
+
 // Cross-domain apply for tensor_to_scalar_expression
 template <typename StreamType>
 void tensor_latex_printer<StreamType>::apply(
     expression_holder<tensor_to_scalar_expression> const &expr,
     Precedence parent_precedence) {
-  tensor_to_scalar_latex_printer<StreamType> p(m_out, m_config);
+  tensor_to_scalar_latex_printer<StreamType> p(m_out, m_config, this->m_order);
   p.apply(expr, parent_precedence);
 }
 

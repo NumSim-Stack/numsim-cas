@@ -3,10 +3,11 @@
 
 #include <numsim_cas/tensor_to_scalar/simplifier/tensor_to_scalar_function_rules.h>
 #include <numsim_cas/tensor_to_scalar/simplifier/tensor_to_scalar_simplifier_pow.h>
+#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_assumption_inference.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_expression.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_if_then_else.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_positivity_propagation.h>
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_printer.h>
+#include <optional>
 #include <sstream>
 
 namespace numsim::cas {
@@ -19,19 +20,59 @@ to_string(const expression_holder<tensor_to_scalar_expression> &expr) {
   return ss.str();
 }
 
-// CONTRACT NOTE: `pow(x, -1)` is deliberately NOT short-circuited to a
-// dedicated reciprocal node. The tensor ÷ tensor_to_scalar operator
-// (tensor_operators.h, see #147) implements division as
-// `lhs × pow(rhs, -1)` and relies on the result being a regular
-// `tensor_to_scalar_pow` node so the existing pow-of-pow flatten
-// (`pow(pow(x, m), n) → pow(x, m*n)`) handles further composition. If
-// you add a `pow(x, -1) → reciprocal_node` rule here, also update the
+/// `expr` printed with the operands of sums and products in `order`.
+[[nodiscard]] inline std::string
+to_string(expression_holder<tensor_to_scalar_expression> const &expr,
+          print_order const &order) {
+  std::stringstream ss;
+  tensor_to_scalar_printer<std::stringstream> printer(ss, order);
+  printer.apply(expr);
+  return ss.str();
+}
+
+namespace t2s_rules {
+template <typename Fn, tensor_to_scalar_expr_holder Expr>
+auto make_function(Expr &&expr);
+} // namespace t2s_rules
+
+namespace tensor_to_scalar_detail::simplifier {
+// pow(lhs, rhs) of two numbers or wrapped scalars as one wrapped scalar;
+// nothing for another operand. Declared here because pow below must see it
+// and the operators header includes this one.
+[[nodiscard]] std::optional<expression_holder<tensor_to_scalar_expression>>
+wrapped_power(expression_holder<tensor_to_scalar_expression> const &lhs,
+              expression_holder<tensor_to_scalar_expression> const &rhs);
+// pow(S, n) of a sum S that gives its sign or numeric content (sum_power of
+// the product normal form).
+[[nodiscard]] std::optional<expression_holder<tensor_to_scalar_expression>>
+sum_power(expression_holder<tensor_to_scalar_expression> const &lhs,
+          expression_holder<tensor_to_scalar_expression> const &rhs);
+} // namespace tensor_to_scalar_detail::simplifier
+
+// CONTRACT NOTE: `pow(x, -1)` of an operand that is not a wrapped scalar is
+// deliberately NOT short-circuited to a dedicated reciprocal node. The
+// tensor ÷ tensor_to_scalar operator (tensor_operators.h, see #147)
+// implements division as `lhs × pow(rhs, -1)` and relies on the result
+// being a regular `tensor_to_scalar_pow` node so the existing pow-of-pow
+// flatten (`pow(pow(x, m), n) → pow(x, m*n)`) handles further composition.
+// If you add a `pow(x, -1) → reciprocal_node` rule here, also update the
 // div operator to construct that node directly, and update the lock-in
 // tests in `tests/TensorToScalarDivOperatorTest.h::ResultShapeIsMulPow`
 // and `DivByPowFlattensExponent`.
 template <tensor_to_scalar_expr_holder ExprLHS,
           tensor_to_scalar_expr_holder ExprRHS>
 [[nodiscard]] auto pow(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs) {
+  require_valid("pow", expr_lhs, expr_rhs);
+  // pow(1, nan) and pow(1.0, nan) --> nan, as every function of NaN
+  {
+    using traits = domain_traits<tensor_to_scalar_expression>;
+    auto const base = traits::try_numeric(expr_lhs);
+    auto const exponent = traits::try_numeric(expr_rhs);
+    if (base && *base == scalar_number{1} && exponent &&
+        detail::is_nan(*exponent))
+      return expression_holder<tensor_to_scalar_expression>{
+          std::forward<ExprRHS>(expr_rhs)};
+  }
   // pow(1, x) --> 1
   if (is_same<tensor_to_scalar_one>(expr_lhs))
     return make_expression<tensor_to_scalar_one>();
@@ -51,84 +92,109 @@ template <tensor_to_scalar_expr_holder ExprLHS,
     if (rhs_val) {
       if (*rhs_val == scalar_number{0})
         return make_expression<tensor_to_scalar_one>();
-      if (*rhs_val == scalar_number{1})
+      if (is_one(*rhs_val))
         return std::forward<ExprLHS>(expr_lhs);
     }
+    // pow(1, x) --> 1 for the exact 1; pow(1.0, x) stays
     auto lhs_val = traits::try_numeric(expr_lhs);
-    if (lhs_val && *lhs_val == scalar_number{1})
+    if (lhs_val && is_one(*lhs_val))
       return make_expression<tensor_to_scalar_one>();
+    // a power of wrapped scalars is one wrapped scalar, as their sum and
+    // product are
+    if (auto wrapped = tensor_to_scalar_detail::simplifier::wrapped_power(
+            expr_lhs, expr_rhs))
+      return std::move(*wrapped);
+    // an integer power of a sum takes its sign and numeric content out
+    if (auto p =
+            tensor_to_scalar_detail::simplifier::sum_power(expr_lhs, expr_rhs))
+      return std::move(*p);
   }
 
-  // #260 — snapshot sign tags before forwarding (visitor may move them).
-  const auto base_tags = positivity::read(expr_lhs);
-  const auto exp_tags = positivity::read(expr_rhs);
   // Full simplification via visitor dispatch
   auto &_lhs{expr_lhs.template get<tensor_to_scalar_visitable_t>()};
   tensor_to_scalar_detail::simplifier::pow_base visitor(
       std::forward<ExprLHS>(expr_lhs), std::forward<ExprRHS>(expr_rhs));
   auto result = _lhs.accept(visitor);
-  positivity::propagate_pow(base_tags, exp_tags, result);
+  // pow(e, 1/2) is spelled sqrt(e) (docs/canonical-spellings.md).
+  using view = detail::power_view<domain_traits<tensor_to_scalar_expression>>;
+  if (is_same<tensor_to_scalar_pow>(result) &&
+      view::is_half(result.template get<tensor_to_scalar_pow>().expr_rhs()))
+    result = t2s_rules::make_function<detail::fn_sqrt>(
+        result.template get<tensor_to_scalar_pow>().expr_lhs());
+  // stored for direct reads of the facts; the result may be an operand
+  infer_assumptions(result);
   return result;
 }
 
 template <tensor_to_scalar_expr_holder ExprLHS, typename ExprRHS>
-requires std::is_arithmetic_v<std::remove_cvref_t<ExprRHS>>
+requires detail::cas_number<ExprRHS>
 [[nodiscard]] auto pow(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs) {
-  auto constant{make_expression<tensor_to_scalar_scalar_wrapper>(
-      make_expression<scalar_constant>(expr_rhs))};
+  auto constant{domain_traits<tensor_to_scalar_expression>::from_scalar(
+      make_scalar_constant(std::remove_cvref_t<ExprRHS>(expr_rhs)))};
   return pow(std::forward<ExprLHS>(expr_lhs), std::move(constant));
 }
 
 template <tensor_to_scalar_expr_holder ExprLHS, typename ExprRHS>
-requires std::is_fundamental_v<std::remove_cvref_t<ExprRHS>>
+requires detail::cas_number<ExprRHS>
 [[nodiscard]] auto pow(ExprLHS const &expr_lhs, ExprRHS &&expr_rhs) {
-  auto constant{make_expression<tensor_to_scalar_scalar_wrapper>(
-      make_expression<scalar_constant>(expr_rhs))};
+  auto constant{domain_traits<tensor_to_scalar_expression>::from_scalar(
+      make_scalar_constant(std::remove_cvref_t<ExprRHS>(expr_rhs)))};
   return pow(expr_lhs, std::move(constant));
 }
 
 template <tensor_to_scalar_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
 [[nodiscard]] auto pow(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs) {
+  require_valid("pow", expr_lhs, expr_rhs);
   return pow(std::forward<ExprLHS>(expr_lhs),
-             make_expression<tensor_to_scalar_scalar_wrapper>(
+             domain_traits<tensor_to_scalar_expression>::from_scalar(
                  std::forward<ExprRHS>(expr_rhs)));
 }
 
+namespace t2s_rules {
+// Fn(e): the first rule of Fn that fires, otherwise the node.
+template <typename Fn, tensor_to_scalar_expr_holder Expr>
+auto make_function(Expr &&expr) {
+  require_valid(Fn::name.data(), expr);
+  if (auto r = fold<Fn>(expr))
+    return *r;
+  return make_expression<detail::function_node<traits, Fn>>(
+      std::forward<Expr>(expr));
+}
+} // namespace t2s_rules
+
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto log(Expr &&expr) {
-  return make_expression<tensor_to_scalar_log>(std::forward<Expr>(expr));
+  return t2s_rules::make_function<detail::fn_log>(std::forward<Expr>(expr));
 }
 
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto exp(Expr &&expr) {
-  if (auto r = t2s_rules::try_exp_zero(expr))
-    return *r;
-  if (auto r = t2s_rules::try_exp_of_log(expr))
-    return *r;
-  return make_expression<tensor_to_scalar_exp>(std::forward<Expr>(expr));
+  return t2s_rules::make_function<detail::fn_exp>(std::forward<Expr>(expr));
 }
 
+// sqrt(e) is pow(e,1/2): the power is simplified, and a power that stays is
+// the sqrt node (docs/canonical-spellings.md). A double radicand takes the
+// function rules, which fold it to the double root inside the domain.
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto sqrt(Expr &&expr) {
-  if (auto r = t2s_rules::try_sqrt_zero(expr))
-    return *r;
-  if (auto r = t2s_rules::try_sqrt_one(expr))
-    return *r;
-  if (auto r = t2s_rules::try_sqrt_wrapper_one(expr))
-    return *r;
-  return make_expression<tensor_to_scalar_sqrt>(std::forward<Expr>(expr));
+  require_valid("sqrt", expr);
+  if (auto const v =
+          domain_traits<tensor_to_scalar_expression>::try_numeric(expr);
+      v && !is_exact(*v))
+    return t2s_rules::make_function<detail::fn_sqrt>(std::forward<Expr>(expr));
+  return pow(std::forward<Expr>(expr),
+             make_scalar_constant(scalar_number{1, 2}));
 }
 
 namespace tensor_to_scalar_detail {
 [[nodiscard]] inline expression_holder<tensor_to_scalar_expression>
-t2s_constant(scalar_number v) {
-  return make_expression<tensor_to_scalar_scalar_wrapper>(
-      make_expression<scalar_constant>(v));
+t2s_constant(scalar_number const &v) {
+  return domain_traits<tensor_to_scalar_expression>::from_scalar(
+      make_scalar_constant(v));
 }
 } // namespace tensor_to_scalar_detail
 
-// log10, sinh, cosh, tanh, asinh, acosh, atanh are compositions of
-// log/exp/sqrt/pow and differentiate through them.
+// log10 is a composition of log and differentiates through it.
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto log10(Expr &&expr) {
   auto log_ten = make_expression<tensor_to_scalar_log>(
@@ -136,67 +202,44 @@ template <tensor_to_scalar_expr_holder Expr>
   return log(std::forward<Expr>(expr)) / std::move(log_ten);
 }
 
+// sinh, cosh and tanh are nodes: the compositions of exp lose digits near
+// their zero and overflow early.
 template <tensor_to_scalar_expr_holder Expr>
-[[nodiscard]] auto sinh(Expr const &expr) {
-  if (is_same<tensor_to_scalar_zero>(expr))
-    return make_expression<tensor_to_scalar_zero>();
-  auto two = tensor_to_scalar_detail::t2s_constant(scalar_number{2});
-  return (exp(expr) - exp(-expr)) / std::move(two);
+[[nodiscard]] auto sinh(Expr &&expr) {
+  return t2s_rules::make_function<detail::fn_sinh>(std::forward<Expr>(expr));
 }
 
 template <tensor_to_scalar_expr_holder Expr>
-[[nodiscard]] auto cosh(Expr const &expr) {
-  if (is_same<tensor_to_scalar_zero>(expr))
-    return make_expression<tensor_to_scalar_one>();
-  if (is_same<tensor_to_scalar_negative>(expr))
-    return cosh(expr.template get<tensor_to_scalar_negative>().expr());
-  auto two = tensor_to_scalar_detail::t2s_constant(scalar_number{2});
-  return (exp(expr) + exp(-expr)) / std::move(two);
+[[nodiscard]] auto cosh(Expr &&expr) {
+  return t2s_rules::make_function<detail::fn_cosh>(std::forward<Expr>(expr));
 }
 
 template <tensor_to_scalar_expr_holder Expr>
-[[nodiscard]] auto tanh(Expr const &expr) {
-  if (is_same<tensor_to_scalar_zero>(expr))
-    return make_expression<tensor_to_scalar_zero>();
-  if (is_same<tensor_to_scalar_negative>(expr))
-    return -tanh(expr.template get<tensor_to_scalar_negative>().expr());
-  // (exp(2x) - 1) / (exp(2x) + 1): a single exp term, so differentiation does
-  // not insert the same exp(x) child twice into one add (unlike sinh/cosh).
-  auto two = tensor_to_scalar_detail::t2s_constant(scalar_number{2});
-  auto e2x = exp(std::move(two) * expr);
-  auto num = e2x - make_expression<tensor_to_scalar_one>();
-  auto den = std::move(e2x) + make_expression<tensor_to_scalar_one>();
-  return std::move(num) / std::move(den);
+[[nodiscard]] auto tanh(Expr &&expr) {
+  return t2s_rules::make_function<detail::fn_tanh>(std::forward<Expr>(expr));
+}
+
+// asinh, acosh and atanh are nodes: the compositions of log and sqrt lose
+// digits near their zero, and acosh overflows above 1e154.
+template <tensor_to_scalar_expr_holder Expr>
+[[nodiscard]] auto asinh(Expr &&expr) {
+  return t2s_rules::make_function<detail::fn_asinh>(std::forward<Expr>(expr));
+}
+
+// sqrt(g^2 + 1) as a node evaluated by std::hypot(g, 1); see scalar hypot1.
+template <tensor_to_scalar_expr_holder Expr>
+[[nodiscard]] auto hypot1(Expr &&expr) {
+  return t2s_rules::make_function<detail::fn_hypot1>(std::forward<Expr>(expr));
 }
 
 template <tensor_to_scalar_expr_holder Expr>
-[[nodiscard]] auto asinh(Expr const &expr) {
-  if (is_same<tensor_to_scalar_zero>(expr))
-    return make_expression<tensor_to_scalar_zero>();
-  return log(expr +
-             sqrt(pow(expr, 2) + make_expression<tensor_to_scalar_one>()));
+[[nodiscard]] auto acosh(Expr &&expr) {
+  return t2s_rules::make_function<detail::fn_acosh>(std::forward<Expr>(expr));
 }
 
 template <tensor_to_scalar_expr_holder Expr>
-[[nodiscard]] auto acosh(Expr const &expr) {
-  using traits = domain_traits<tensor_to_scalar_expression>;
-  if (is_same<tensor_to_scalar_one>(expr))
-    return make_expression<tensor_to_scalar_zero>();
-  if (auto val = traits::try_numeric(expr); val && *val == scalar_number{1})
-    return make_expression<tensor_to_scalar_zero>();
-  return log(expr +
-             sqrt(pow(expr, 2) - make_expression<tensor_to_scalar_one>()));
-}
-
-template <tensor_to_scalar_expr_holder Expr>
-[[nodiscard]] auto atanh(Expr const &expr) {
-  if (is_same<tensor_to_scalar_zero>(expr))
-    return make_expression<tensor_to_scalar_zero>();
-  // operator/'s operand evaluation order is unspecified; bind both first.
-  auto num = make_expression<tensor_to_scalar_one>() + expr;
-  auto den = make_expression<tensor_to_scalar_one>() - expr;
-  auto two = tensor_to_scalar_detail::t2s_constant(scalar_number{2});
-  return log(std::move(num) / std::move(den)) / std::move(two);
+[[nodiscard]] auto atanh(Expr &&expr) {
+  return t2s_rules::make_function<detail::fn_atanh>(std::forward<Expr>(expr));
 }
 
 // ─── if_then_else (#135 / #210) ────────────────────────────────────────
@@ -212,9 +255,7 @@ template <tensor_to_scalar_expr_holder Cond, tensor_to_scalar_expr_holder Then,
           tensor_to_scalar_expr_holder Else>
 [[nodiscard]] auto if_then_else(Cond &&cond, Then &&then_expr,
                                 Else &&else_expr) {
-  assert(cond.is_valid());
-  assert(then_expr.is_valid());
-  assert(else_expr.is_valid());
+  require_valid("if_then_else", cond, then_expr, else_expr);
   if (is_same<tensor_to_scalar_zero>(cond))
     return std::forward<Else>(else_expr);
   if (is_same<tensor_to_scalar_one>(cond))

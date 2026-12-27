@@ -1,8 +1,10 @@
 #ifndef TENSOREXPRESSIONTEST_H
 #define TENSOREXPRESSIONTEST_H
 
+#include "cas_test_helpers.h"
 #include "gtest/gtest.h"
 #include <numsim_cas/numsim_cas.h>
+#include <numsim_cas/tensor/visitors/tensor_evaluator.h>
 
 #include <cmath>
 #include <cstddef>
@@ -19,6 +21,12 @@ using TestDims = ::testing::Types<std::integral_constant<std::size_t, 1>,
 template <typename DimTag> class TensorExpressionTest : public ::testing::Test {
 protected:
   static constexpr std::size_t Dim = DimTag::value;
+
+  // The print of the zero tensor of this dimension and the given rank.
+  static std::string zero(std::size_t rank) {
+    return "zero_tensor(" + std::to_string(Dim) + "," + std::to_string(rank) +
+           ")";
+  }
 
   using tensor_t =
       numsim::cas::expression_holder<numsim::cas::tensor_expression>;
@@ -77,7 +85,7 @@ TYPED_TEST(TensorExpressionTest, TensorExpressionTestPrint) {
 
   EXPECT_PRINT(One * X, "X");
   EXPECT_PRINT(One * A, "A");
-  EXPECT_PRINT(Zero * X, "0{2}");
+  EXPECT_PRINT(Zero * X, TestFixture::zero(2));
   EXPECT_PRINT(One, "I");
   EXPECT_PRINT(Y, "Y");
   EXPECT_PRINT(Z, "Z");
@@ -176,7 +184,7 @@ TYPED_TEST(TensorExpressionTest, TensorScalarExpressionTestPrint) {
 
   // 0/x → 0
   auto &Zero = this->_Zero;
-  EXPECT_PRINT(Zero / x, "0{2}");
+  EXPECT_PRINT(Zero / x, TestFixture::zero(2));
 }
 
 TYPED_TEST(TensorExpressionTest, TensorSubtractionAndNegationPrint) {
@@ -185,12 +193,12 @@ TYPED_TEST(TensorExpressionTest, TensorSubtractionAndNegationPrint) {
   auto &Z = this->Z;
 
   EXPECT_PRINT(-X, "-X");
-  EXPECT_PRINT(X - X, "0{2}");
+  EXPECT_PRINT(X - X, TestFixture::zero(2));
   EXPECT_PRINT(-X - X, "-2*X");
-  EXPECT_PRINT(X - X - Y - Z, "-(Y+Z)");
-  EXPECT_PRINT(-X - X - Y - Z, "-(2*X+Y+Z)");
-  EXPECT_PRINT(-X - Y - Z - Y, "-(X+2*Y+Z)");
-  EXPECT_PRINT(-X - Y - Z - Z, "-(X+Y+2*Z)");
+  EXPECT_PRINT(X - X - Y - Z, "-Y-Z");
+  EXPECT_PRINT(-X - X - Y - Z, "-2*X-Y-Z");
+  EXPECT_PRINT(-X - Y - Z - Y, "-X-2*Y-Z");
+  EXPECT_PRINT(-X - Y - Z - Z, "-X-Y-2*Z");
 }
 
 // -----------------------------------------------------------------------------
@@ -206,7 +214,7 @@ TYPED_TEST(TensorExpressionTest, TensorInnerproductPrint) {
   // auto &B = this->B;
   // auto &x = this->x;
 
-  EXPECT_PRINT(inner_product(X, seq{2}, X, seq{1}), "X*X");
+  EXPECT_PRINT(inner_product(X, seq{2}, X, seq{1}), "pow(X,2)");
   EXPECT_PRINT(inner_product(A, seq{3, 4}, X, seq{1, 2}), "A:X");
   // EXPECT_PRINT(dot_product(A, seq{1, 2, 3, 4}, B, seq{1, 2, 3, 4}),
   //           "A::B");
@@ -244,8 +252,8 @@ TYPED_TEST(TensorExpressionTest, TensorIdentityAndZeroMore) {
   EXPECT_PRINT(X + Zero, "X"); // additive identity
   EXPECT_PRINT(Zero + X, "X");
 
-  EXPECT_PRINT(X * Zero, "0{2}"); // annihilator (right)
-  EXPECT_PRINT(Zero * X, "0{2}"); // annihilator (left)
+  EXPECT_PRINT(X * Zero, TestFixture::zero(2)); // annihilator (right)
+  EXPECT_PRINT(Zero * X, TestFixture::zero(2)); // annihilator (left)
 }
 
 TYPED_TEST(TensorExpressionTest, TensorAdditionAssociativityCanonical) {
@@ -297,9 +305,9 @@ TYPED_TEST(TensorExpressionTest, TensorNegationCombinations) {
   auto &X = this->X;
   auto &Y = this->Y;
 
-  EXPECT_PRINT(X + (-X), "0{2}");
+  EXPECT_PRINT(X + (-X), TestFixture::zero(2));
   EXPECT_PRINT((-X) + (-X), "-2*X");
-  EXPECT_PRINT(-(X + Y), "-(X+Y)");
+  EXPECT_PRINT(-(X + Y), "-X-Y");
 }
 
 // -----------------------------------------------------------------------------
@@ -318,7 +326,7 @@ TYPED_TEST(TensorExpressionTest, AddZeroIdentity) {
   // rank 2
   EXPECT_PRINT(Zero + X, "X");
   EXPECT_PRINT(X + Zero, "X");
-  EXPECT_PRINT(Zero + Zero, "0{2}");
+  EXPECT_PRINT(Zero + Zero, TestFixture::zero(2));
   // rank 4
   EXPECT_PRINT(Zero4 + A, "A");
   EXPECT_PRINT(A + Zero4, "A");
@@ -347,12 +355,12 @@ TYPED_TEST(TensorExpressionTest, AddNegativeCancellation) {
   auto &Y = this->Y;
   auto &A = this->A;
 
-  EXPECT_PRINT(X + (-X), "0{2}");
-  EXPECT_PRINT(Y + (-Y), "0{2}");
-  EXPECT_PRINT(A + (-A), "0{4}");
+  EXPECT_PRINT(X + (-X), TestFixture::zero(2));
+  EXPECT_PRINT(Y + (-Y), TestFixture::zero(2));
+  EXPECT_PRINT(A + (-A), TestFixture::zero(4));
   // negative + positive (reversed order)
-  EXPECT_PRINT((-X) + X, "0{2}");
-  EXPECT_PRINT((-A) + A, "0{4}");
+  EXPECT_PRINT((-X) + X, TestFixture::zero(2));
+  EXPECT_PRINT((-A) + A, TestFixture::zero(4));
 }
 
 // add_negative: (-X) + (-Y) → -(X+Y)
@@ -361,9 +369,9 @@ TYPED_TEST(TensorExpressionTest, AddTwoNegatives) {
   auto &Y = this->Y;
   auto &Z = this->Z;
 
-  EXPECT_PRINT((-X) + (-Y), "-(X+Y)");
+  EXPECT_PRINT((-X) + (-Y), "-X-Y");
   EXPECT_PRINT((-X) + (-X), "-2*X");
-  EXPECT_PRINT((-Y) + (-Z), "-(Y+Z)");
+  EXPECT_PRINT((-Y) + (-Z), "-Y-Z");
 }
 
 // symbol_add: same symbol → 2*X
@@ -483,8 +491,8 @@ TYPED_TEST(TensorExpressionTest, AddRank4) {
 
   EXPECT_PRINT(A + B, "A+B");
   EXPECT_PRINT(A + A, "2*A");
-  EXPECT_PRINT(A + (-A), "0{4}");
-  EXPECT_PRINT((-A) + A, "0{4}");
+  EXPECT_PRINT(A + (-A), TestFixture::zero(4));
+  EXPECT_PRINT((-A) + A, TestFixture::zero(4));
   EXPECT_PRINT(A + B + C, "A+B+C");
   EXPECT_PRINT((A + B) + (B + C), "A+2*B+C");
   EXPECT_PRINT(_2 * A + A, "3*A");
@@ -508,7 +516,7 @@ TYPED_TEST(TensorExpressionTest, AddGenericFallback) {
   // dev + zero → dev(X)
   EXPECT_PRINT(dX + this->_Zero, "dev(X)");
   // dev + (-dev) → 0
-  EXPECT_PRINT(dX + (-dX), "0{2}");
+  EXPECT_PRINT(dX + (-dX), TestFixture::zero(2));
 }
 
 TYPED_TEST(TensorExpressionTest, TensorDecomposition) {
@@ -672,7 +680,7 @@ TYPED_TEST(TensorExpressionTest, TransTransSimplification) {
 TYPED_TEST(TensorExpressionTest, TransSkewSimplification) {
   constexpr std::size_t Dim = TestFixture::Dim;
   auto S = numsim::cas::make_expression<numsim::cas::tensor>("S", Dim, 2);
-  numsim::cas::assume_skew(S);
+  S.assumption(numsim::cas::Skew{});
 
   // trans(S) → -S when S is skew
   EXPECT_PRINT(numsim::cas::trans(S), "-S");
@@ -682,18 +690,26 @@ TYPED_TEST(TensorExpressionTest, TransSkewSimplification) {
 
   // Symmetric variable: trans should still be identity
   auto &X = this->X;
-  numsim::cas::assume_symmetric(X);
+  X.assumption(numsim::cas::Symmetric{});
   EXPECT_PRINT(numsim::cas::trans(X), "X");
 }
 
 // -----------------------------------------------------------------------------
-// inv(inv(A)) → A simplification
+// inv(inv(A)) → A simplification, for an invertible A
 // -----------------------------------------------------------------------------
 TYPED_TEST(TensorExpressionTest, InvInvSimplification) {
   auto &X = this->X;
 
-  // inv(inv(X)) → X
-  EXPECT_PRINT(numsim::cas::inv(numsim::cas::inv(X)), "X");
+  // inv(inv(X)) stays for an X that may be singular: inv(X) is undefined
+  // there, X is not
+  EXPECT_PRINT(numsim::cas::inv(numsim::cas::inv(X)), "inv(inv(X))");
+  // inv(inv(P)) → P for a positive definite P
+  auto P = numsim::cas::make_expression<numsim::cas::tensor>("P", 3, 2);
+  P.assumption(numsim::cas::positive_definite{});
+  EXPECT_PRINT(numsim::cas::inv(numsim::cas::inv(P)), "P");
+  // inv(X) is invertible wherever it is defined
+  EXPECT_PRINT(numsim::cas::inv(numsim::cas::inv(numsim::cas::inv(X))),
+               "inv(X)");
   // single inv still works
   EXPECT_PRINT(numsim::cas::inv(X), "inv(X)");
 }
@@ -720,11 +736,15 @@ TYPED_TEST(TensorExpressionTest, TensorPowOfInvLiftsToInvOfPow) {
   auto &X = this->X;
   EXPECT_PRINT(numsim::cas::pow(numsim::cas::inv(X), 2), "inv(pow(X,2))");
   EXPECT_PRINT(numsim::cas::pow(numsim::cas::inv(X), 3), "inv(pow(X,3))");
-  // Composes with inv(inv(A)) → A: pow(inv(inv(A)), 2) should collapse
-  // to pow(A, 2) — the inv(inv) collapses *before* this rule fires
-  // because tensor_inv short-circuit runs first inside inv().
+  // Composes with inv(inv(A)) → A for an invertible A: pow(inv(inv(A)), 2)
+  // collapses to pow(A, 2) because the tensor_inv short-circuit runs first
+  // inside inv(). An A that may be singular keeps both inverses.
   EXPECT_PRINT(numsim::cas::pow(numsim::cas::inv(numsim::cas::inv(X)), 2),
-               "pow(X,2)");
+               "inv(inv(pow(X,2)))");
+  auto P = numsim::cas::make_expression<numsim::cas::tensor>("P", 3, 2);
+  P.assumption(numsim::cas::positive_definite{});
+  EXPECT_PRINT(numsim::cas::pow(numsim::cas::inv(numsim::cas::inv(P)), 2),
+               "pow(P,2)");
 }
 
 // -----------------------------------------------------------------------------
@@ -774,7 +794,7 @@ TYPED_TEST(TensorExpressionTest, InvRank4SymbolBuilds) {
 TYPED_TEST(TensorExpressionTest, InvRank4WithMinorAnnotation) {
   // Annotated rank-4 also builds (evaluator will route to tmech::inv).
   auto &A = this->A;
-  numsim::cas::assume_minor(A);
+  A.assumption(numsim::cas::Minor{});
   auto r = numsim::cas::inv(A);
   EXPECT_TRUE(numsim::cas::is_same<numsim::cas::tensor_inv>(r));
   // Space annotation propagates through inv (existing behavior).
@@ -783,18 +803,20 @@ TYPED_TEST(TensorExpressionTest, InvRank4WithMinorAnnotation) {
 
 TYPED_TEST(TensorExpressionTest, InvRank4WithMinorMajorAnnotation) {
   auto &A = this->A;
-  numsim::cas::assume_minor_major(A);
+  A.assumption(numsim::cas::MinorMajor{});
   auto r = numsim::cas::inv(A);
   EXPECT_TRUE(numsim::cas::is_same<numsim::cas::tensor_inv>(r));
   EXPECT_TRUE(numsim::cas::is_minor_major(r));
 }
 
 TYPED_TEST(TensorExpressionTest, InvRank4InvInvCollapsesAtAnyRank) {
-  // inv(inv(A)) → A — the existing fold runs before the rank gate, so
-  // it works for rank-4 too.
+  // The inverse-of-inverse fold runs before the rank gate, so it works for
+  // rank-4 too: inv(inv(inv(A))) → inv(A), since inv(A) is invertible. A
+  // itself may be singular, so inv(inv(A)) stays.
   auto &A = this->A;
   auto r = numsim::cas::inv(numsim::cas::inv(A));
-  EXPECT_EQ(r, A);
+  EXPECT_NE(r, A);
+  EXPECT_EQ(numsim::cas::inv(r), numsim::cas::inv(A));
 }
 
 TYPED_TEST(TensorExpressionTest, InvRank4ScalarPullOutPreserved) {
@@ -804,7 +826,7 @@ TYPED_TEST(TensorExpressionTest, InvRank4ScalarPullOutPreserved) {
   // routes through the new rank-4 path — exercises that the existing
   // fold composes with the rank-4 dispatch.
   auto &A = this->A;
-  numsim::cas::assume_minor_major(A);
+  A.assumption(numsim::cas::MinorMajor{});
   auto two = numsim::cas::make_scalar_constant(2);
   auto r = numsim::cas::inv(two * A);
   // Expected structural form: a t2s-scalar-mul wrapping inv(A) by the
@@ -820,7 +842,7 @@ TYPED_TEST(TensorExpressionTest, InvRank4SkewAnnotationStillBuilds) {
   // the dispatch sends anything other than Minor/MinorMajor to invf.
   // Construction-time sanity — just verify the node builds.
   auto &A = this->A;
-  numsim::cas::assume_skew(A);
+  A.assumption(numsim::cas::Skew{});
   auto r = numsim::cas::inv(A);
   EXPECT_TRUE(numsim::cas::is_same<numsim::cas::tensor_inv>(r));
   EXPECT_EQ(r.get().rank(), 4u);
@@ -833,7 +855,7 @@ TYPED_TEST(TensorExpressionTest, InvRank4SkewLosesAnnotation) {
   // result's space should be cleared rather than incorrectly preserving
   // Skew, which would mislead downstream simplifiers.
   auto &A = this->A;
-  numsim::cas::assume_skew(A);
+  A.assumption(numsim::cas::Skew{});
   ASSERT_TRUE(numsim::cas::is_skew(A));
   auto r = numsim::cas::inv(A);
   EXPECT_FALSE(numsim::cas::is_skew(r))
@@ -846,7 +868,7 @@ TYPED_TEST(TensorExpressionTest, InvRank4MinorPreservesAnnotation) {
   // Annotation propagation at rank-4 + Minor: tmech::inv (Voigt path)
   // preserves the minor symmetry, so the result IS still Minor.
   auto &A = this->A;
-  numsim::cas::assume_minor(A);
+  A.assumption(numsim::cas::Minor{});
   auto r = numsim::cas::inv(A);
   EXPECT_TRUE(numsim::cas::is_minor(r));
 }
@@ -855,7 +877,7 @@ TYPED_TEST(TensorExpressionTest, InvRank4MinorMajorPreservesAnnotation) {
   // Same for MinorMajor — both symmetries are preserved through the
   // Voigt inverse.
   auto &A = this->A;
-  numsim::cas::assume_minor_major(A);
+  A.assumption(numsim::cas::MinorMajor{});
   auto r = numsim::cas::inv(A);
   EXPECT_TRUE(numsim::cas::is_minor_major(r));
 }
@@ -1027,6 +1049,9 @@ TYPED_TEST(TensorExpressionTest, PermuteIndicesDuplicateIndexThrows) {
               std::string::npos)
         << "what() should identify the duplicate; was:\n"
         << e.what();
+    EXPECT_NE(std::string(e.what()).find("indices must form a permutation"),
+              std::string::npos)
+        << e.what();
   }
 }
 
@@ -1054,6 +1079,23 @@ TYPED_TEST(TensorExpressionTest, ProjectionsRank2StillWork) {
   EXPECT_NO_THROW({ [[maybe_unused]] auto r = numsim::cas::trans(X); });
 }
 
+// The four projections share one construction and keep their behaviour.
+TEST(TensorProjections, ShareOneConstruction) {
+  using namespace numsim::cas;
+  auto const A = make_expression<tensor>("A", 3, 2);
+  auto const I = make_expression<identity_tensor>(3, 2);
+  EXPECT_TRUE(is_same<tensor_zero>(dev(I)));
+  EXPECT_TRUE(is_same<tensor_zero>(skew(I)));
+  EXPECT_EQ(sym(I), I);
+  EXPECT_EQ(vol(I), I);
+  EXPECT_EQ(dev(dev(A)), dev(A));
+  EXPECT_EQ(sym(-A), -sym(A));
+  EXPECT_TRUE(is_same<tensor_zero>(skew(sym(A))));
+  EXPECT_THROW(
+      { [[maybe_unused]] auto e = vol(make_expression<tensor>("v", 3, 1)); },
+      invalid_expression_error);
+}
+
 // -----------------------------------------------------------------------------
 // #71: inv(α·A) → inv(A) / α
 // -----------------------------------------------------------------------------
@@ -1071,9 +1113,12 @@ TYPED_TEST(TensorExpressionTest, InvScalarMulSimplification) {
   // "(1/2)*inv(X)" rather than "inv(X)/2".
   EXPECT_PRINT(numsim::cas::inv(_2 * X), "(1/2)*inv(X)");
 
-  // Recurse: inv(x·inv(A)) → A / x  (the inner inv(inv(...)) collapses,
-  // the outer inv(x·A_inner) pulls out x).
-  EXPECT_PRINT(numsim::cas::inv(x * numsim::cas::inv(X)), "X/x");
+  // Recurse: inv(x·inv(A)) → inv(inv(A)) / x (the outer inv pulls out x;
+  // the inner inv(inv(...)) collapses for an invertible A only).
+  EXPECT_PRINT(numsim::cas::inv(x * numsim::cas::inv(X)), "inv(inv(X))/x");
+  auto P = numsim::cas::make_expression<numsim::cas::tensor>("P", 3, 2);
+  P.assumption(numsim::cas::positive_definite{});
+  EXPECT_PRINT(numsim::cas::inv(x * numsim::cas::inv(P)), "P/x");
 }
 
 // -----------------------------------------------------------------------------
@@ -1194,27 +1239,27 @@ TYPED_TEST(TensorExpressionTest, OperatorEarlyExit_SubZero) {
   EXPECT_PRINT(Zero - X, "-X");
   // X - Zero → X
   EXPECT_PRINT(X - Zero, "X");
-  // Zero - Zero → 0{2}
-  EXPECT_PRINT(Zero - Zero, "0{2}");
+  // Zero - Zero → zero tensor
+  EXPECT_PRINT(Zero - Zero, TestFixture::zero(2));
 }
 
 TYPED_TEST(TensorExpressionTest, OperatorEarlyExit_NegZero) {
   auto &Zero = this->_Zero;
 
-  // -Zero → 0{2} (tensor_zero)
+  // -Zero → zero tensor (tensor_zero)
   auto result = -Zero;
   EXPECT_TRUE(numsim::cas::is_same<numsim::cas::tensor_zero>(result));
-  EXPECT_PRINT(result, "0{2}");
+  EXPECT_PRINT(result, TestFixture::zero(2));
 }
 
 TYPED_TEST(TensorExpressionTest, OperatorEarlyExit_ScalarZeroMulTensor) {
   auto &X = this->X;
   auto &_zero = this->_zero;
 
-  // scalar_zero * tensor → 0{2}
-  EXPECT_PRINT(_zero * X, "0{2}");
-  // tensor * scalar_zero → 0{2}
-  EXPECT_PRINT(X * _zero, "0{2}");
+  // scalar_zero * tensor → zero tensor
+  EXPECT_PRINT(_zero * X, TestFixture::zero(2));
+  // tensor * scalar_zero → zero tensor
+  EXPECT_PRINT(X * _zero, TestFixture::zero(2));
 }
 
 TYPED_TEST(TensorExpressionTest, OperatorEarlyExit_ScalarMulTensorZero) {
@@ -1222,20 +1267,20 @@ TYPED_TEST(TensorExpressionTest, OperatorEarlyExit_ScalarMulTensorZero) {
   auto &x = this->x;
   auto &_2 = this->_2;
 
-  // non-zero scalar * tensor_zero → 0{2}
-  EXPECT_PRINT(x * Zero, "0{2}");
-  // tensor_zero * non-zero scalar → 0{2}
-  EXPECT_PRINT(Zero * x, "0{2}");
-  // numeric constant * tensor_zero → 0{2}
-  EXPECT_PRINT(_2 * Zero, "0{2}");
-  // tensor_zero * numeric constant → 0{2}
-  EXPECT_PRINT(Zero * _2, "0{2}");
-  // pow(2,-1) * tensor_zero → 0{2} (the "0/2" pattern)
-  EXPECT_PRINT(pow(this->_2, -this->_one) * Zero, "0{2}");
-  // scalar_constant(0) * tensor → 0{2}
+  // non-zero scalar * tensor_zero → zero tensor
+  EXPECT_PRINT(x * Zero, TestFixture::zero(2));
+  // tensor_zero * non-zero scalar → zero tensor
+  EXPECT_PRINT(Zero * x, TestFixture::zero(2));
+  // numeric constant * tensor_zero → zero tensor
+  EXPECT_PRINT(_2 * Zero, TestFixture::zero(2));
+  // tensor_zero * numeric constant → zero tensor
+  EXPECT_PRINT(Zero * _2, TestFixture::zero(2));
+  // pow(2,-1) * tensor_zero → zero tensor (the "0/2" pattern)
+  EXPECT_PRINT(pow(this->_2, -this->_one) * Zero, TestFixture::zero(2));
+  // scalar_constant(0) * tensor → zero tensor
   auto sc0 = numsim::cas::make_expression<numsim::cas::scalar_constant>(0);
-  EXPECT_PRINT(sc0 * this->X, "0{2}");
-  EXPECT_PRINT(this->X * sc0, "0{2}");
+  EXPECT_PRINT(sc0 * this->X, TestFixture::zero(2));
+  EXPECT_PRINT(this->X * sc0, TestFixture::zero(2));
 }
 
 TYPED_TEST(TensorExpressionTest, OperatorEarlyExit_TensorMulZero) {
@@ -1243,11 +1288,11 @@ TYPED_TEST(TensorExpressionTest, OperatorEarlyExit_TensorMulZero) {
   auto &Zero = this->_Zero;
 
   // tensor_zero * tensor → tensor_zero
-  EXPECT_PRINT(Zero * X, "0{2}");
+  EXPECT_PRINT(Zero * X, TestFixture::zero(2));
   // tensor * tensor_zero → tensor_zero
-  EXPECT_PRINT(X * Zero, "0{2}");
+  EXPECT_PRINT(X * Zero, TestFixture::zero(2));
   // tensor_zero * tensor_zero → tensor_zero
-  EXPECT_PRINT(Zero * Zero, "0{2}");
+  EXPECT_PRINT(Zero * Zero, TestFixture::zero(2));
 }
 
 TYPED_TEST(TensorExpressionTest, OperatorEarlyExit_AddSubZero) {
@@ -1391,6 +1436,30 @@ TEST(TensorShapeValidation, AddSubZeroOfOtherShapeThrows) {
   EXPECT_NO_THROW((void)(Z - X));
 }
 
+// The branch-shape gate must fire before the constant-condition folds, or a
+// mismatched pair is silently accepted whenever the condition folds.
+TEST(TensorShapeValidation, IfThenElseBranchesShareShape) {
+  using namespace numsim::cas;
+  auto X = make_expression<tensor>("X", 3, 2);
+  auto Y = make_expression<tensor>("Y", 3, 2);
+  auto C = make_expression<tensor>("C", 3, 4);
+  auto W = make_expression<tensor>("W", 2, 2);
+  auto [s] = make_scalar_variable("s");
+  auto zero = get_scalar_zero();
+  auto t2s_zero = make_expression<tensor_to_scalar_zero>();
+  EXPECT_THROW((void)if_then_else(zero, X, C), invalid_expression_error);
+  EXPECT_THROW((void)if_then_else(zero, X, W), invalid_expression_error);
+  EXPECT_THROW((void)if_then_else(s, X, C), invalid_expression_error);
+  EXPECT_THROW((void)if_then_else(t2s_zero, X, C), invalid_expression_error);
+  auto one = get_scalar_one();
+  auto t2s_one = make_expression<tensor_to_scalar_one>();
+  EXPECT_THROW((void)if_then_else(one, X, C), invalid_expression_error);
+  EXPECT_THROW((void)if_then_else(t2s_one, X, C), invalid_expression_error);
+  EXPECT_THROW((void)if_then_else(trace(X), X, W), invalid_expression_error);
+  EXPECT_NO_THROW((void)if_then_else(s, X, Y));
+  EXPECT_NO_THROW((void)if_then_else(trace(X), X, Y));
+}
+
 TEST(TensorShapeValidation, InnerProductValidatesDimAndIndices) {
   using namespace numsim::cas;
   auto X = make_expression<tensor>("X", 3, 2);
@@ -1469,6 +1538,32 @@ TEST(TensorShapeValidation, DotProductRequiresFullContraction) {
   EXPECT_NO_THROW((void)dot_product(X, sequence{1, 2}, Y, sequence{2, 1}));
 }
 
+// The factory validates the permutation; the node must too, so rebuild,
+// substitution and direct construction cannot mint a lying index set.
+TEST(TensorShapeValidation, PermuteWrapperCtorValidatesIndices) {
+  using namespace numsim::cas;
+  auto C = make_expression<tensor>("C", 3, 4);
+  auto X = make_expression<tensor>("X", 3, 2);
+  auto build = [](auto const &e, sequence indices) {
+    return make_expression<permute_indices_wrapper>(e, std::move(indices));
+  };
+
+  // a rank-2 transpose sequence on a rank-4 operand: the node would claim to
+  // be trans(C) while wrapping a rank-4 tensor
+  for (auto const &[e, indices] :
+       {std::pair{C, sequence{2, 1}}, std::pair{X, sequence{1, 3}},
+        std::pair{X, sequence{1, 1}}}) {
+    EXPECT_THROW(
+        { [[maybe_unused]] const auto node = build(e, indices); },
+        invalid_expression_error);
+  }
+
+  EXPECT_NO_THROW(
+      { [[maybe_unused]] const auto node = build(X, sequence{2, 1}); });
+  EXPECT_NO_THROW(
+      { [[maybe_unused]] const auto node = build(C, sequence{2, 1, 4, 3}); });
+}
+
 TEST(TensorShapeValidation, DotRequiresRank2) {
   using namespace numsim::cas;
   auto u = make_expression<tensor>("u", 3, 1);
@@ -1486,8 +1581,8 @@ TEST(TensorIfThenElseAnnotations, ScalarCondSharedSpacePropagates) {
   auto cond = make_expression<scalar>("c");
   auto A = make_expression<tensor>("A", 3, 2);
   auto B = make_expression<tensor>("B", 3, 2);
-  assume_symmetric(A);
-  assume_symmetric(B);
+  A.assumption(Symmetric{});
+  B.assumption(Symmetric{});
   EXPECT_TRUE(is_symmetric(if_then_else(cond, A, B)));
 }
 
@@ -1497,8 +1592,8 @@ TEST(TensorIfThenElseAnnotations, T2sCondSharedSpacePropagates) {
   auto cond = trace(A);
   auto X = make_expression<tensor>("X", 3, 2);
   auto Y = make_expression<tensor>("Y", 3, 2);
-  assume_symmetric(X);
-  assume_symmetric(Y);
+  X.assumption(Symmetric{});
+  Y.assumption(Symmetric{});
   EXPECT_TRUE(is_symmetric(if_then_else(cond, X, Y)));
 }
 
@@ -1509,8 +1604,8 @@ TEST(TensorIfThenElseAnnotations, IncompatibleSpaceArmsDropAnnotation) {
   auto cond = make_expression<scalar>("c");
   auto A = make_expression<tensor>("A", 3, 2);
   auto B = make_expression<tensor>("B", 3, 2);
-  assume_symmetric(A);
-  assume_skew(B);
+  A.assumption(Symmetric{});
+  B.assumption(Skew{});
   auto e = if_then_else(cond, A, B);
   EXPECT_FALSE(e.get().space().has_value());
   EXPECT_FALSE(is_symmetric(e));
@@ -1554,6 +1649,271 @@ TYPED_TEST(TensorExpressionTest, TensorIfThenElseDiffEqualBranchesCollapses) {
       << "Equal branches should collapse before diff sees a "
          "tensor_if_then_else_scalar; got: "
       << numsim::cas::to_string(d);
+}
+
+TEST(TensorPowNumericExponent, ConstantPowersShareTheBaseHash) {
+  using namespace numsim::cas;
+  auto C = make_expression<tensor>("C", 3, 2);
+  auto const h = C.get().hash_value();
+  EXPECT_EQ(pow(C, 2).get().hash_value(), h);
+  EXPECT_EQ(pow(C, -1).get().hash_value(), h);
+  EXPECT_EQ(pow(C, -3).get().hash_value(), h);
+  EXPECT_EQ(pow(C, -make_scalar_constant(2)).get().hash_value(), h);
+  EXPECT_EQ(pow(C, make_scalar_constant(-3)).get().hash_value(), h);
+}
+
+TEST(TensorPowNumericExponent, NegatedConstantPowersCollect) {
+  using namespace numsim::cas;
+  auto C = make_expression<tensor>("C", 3, 2);
+  EXPECT_PRINT(pow(C, -1) + pow(C, -make_scalar_constant(1)), "2*pow(C,-1)");
+  EXPECT_PRINT(C * pow(C, -2), "pow(C,-1)");
+  EXPECT_PRINT(C * pow(C, -make_scalar_constant(2)), "pow(C,-1)");
+  // C*pow(C,-1) is undefined for a singular C, I is not.
+  EXPECT_PRINT(C * pow(C, -1), "C*pow(C,-1)");
+  auto P = make_expression<tensor>("P", 3, 2);
+  P.assumption(positive_definite{});
+  EXPECT_PRINT(P * pow(P, -1), "I");
+}
+
+// Contracting one slot of each Kronecker pair of the identity renames the
+// other operand's slots: the operand itself or a permutation of it.
+TEST(TensorIdentityContraction, FullPairsGiveTheOperand) {
+  using namespace numsim::cas;
+  auto X = make_expression<tensor>("X", 3, 2);
+  auto A = make_expression<tensor>("A", 3, 4);
+  auto I2 = make_expression<identity_tensor>(3, std::size_t{2});
+  auto I4 = make_expression<identity_tensor>(3, std::size_t{4});
+
+  EXPECT_EQ(inner_product(X, sequence{1, 2}, I4, sequence{1, 2}), X);
+  EXPECT_EQ(inner_product(X, sequence{1, 2}, I4, sequence{3, 4}), X);
+  EXPECT_EQ(inner_product(I4, sequence{3, 4}, X, sequence{1, 2}), X);
+  EXPECT_EQ(inner_product(I4, sequence{1, 2}, X, sequence{1, 2}), X);
+  EXPECT_EQ(inner_product(X, sequence{2, 1}, I4, sequence{1, 2}), trans(X));
+  EXPECT_EQ(inner_product(I4, sequence{1, 2}, X, sequence{2, 1}), trans(X));
+
+  EXPECT_EQ(inner_product(X, sequence{2}, I2, sequence{1}), X);
+  EXPECT_EQ(inner_product(I2, sequence{2}, X, sequence{1}), X);
+  EXPECT_EQ(inner_product(X, sequence{1}, I2, sequence{1}), trans(X));
+  EXPECT_EQ(inner_product(I2, sequence{1}, X, sequence{2}), trans(X));
+
+  EXPECT_EQ(inner_product(A, sequence{3, 4}, I4, sequence{1, 2}), A);
+  EXPECT_EQ(inner_product(I4, sequence{3, 4}, A, sequence{1, 2}), A);
+  EXPECT_EQ(inner_product(A, sequence{1, 2}, I4, sequence{1, 2}),
+            permute_indices(A, sequence{3, 4, 1, 2}));
+  EXPECT_EQ(inner_product(I4, sequence{3, 4}, A, sequence{3, 4}),
+            permute_indices(A, sequence{3, 4, 1, 2}));
+  EXPECT_EQ(inner_product(I4, sequence{3, 4}, I4, sequence{1, 2}), I4);
+}
+
+TEST(TensorIdentityContraction, PermutedIdentity) {
+  using namespace numsim::cas;
+  auto X = make_expression<tensor>("X", 3, 2);
+  auto I4 = make_expression<identity_tensor>(3, std::size_t{4});
+  // P_abkl = δ_bk δ_al, so X_ab P_abkl = X_lk
+  auto P = permute_indices(I4, sequence{2, 1, 3, 4});
+  EXPECT_EQ(inner_product(X, sequence{1, 2}, P, sequence{1, 2}), trans(X));
+  EXPECT_EQ(inner_product(P, sequence{3, 4}, X, sequence{1, 2}), trans(X));
+  EXPECT_EQ(inner_product(X, sequence{1, 2}, P, sequence{2, 1}), X);
+}
+
+// One slot of only some pairs: the untouched pairs stay as an outer identity.
+TEST(TensorIdentityContraction, PartialContractionGivesOuterIdentity) {
+  using namespace numsim::cas;
+  auto X = make_expression<tensor>("X", 3, 2);
+  auto I2 = make_expression<identity_tensor>(3, std::size_t{2});
+  auto I4 = make_expression<identity_tensor>(3, std::size_t{4});
+  auto r = inner_product(X, sequence{2}, I4, sequence{1});
+  EXPECT_EQ(r, otimesu(X, I2));
+  EXPECT_FALSE(is_same<inner_product_wrapper>(r));
+  // I_ijal X_am = X_im δ_jl
+  EXPECT_EQ(inner_product(I4, sequence{3}, X, sequence{1}),
+            otimes(X, sequence{1, 4}, I2, sequence{2, 3}));
+}
+
+// Both slots of one pair contracted is a trace of the operand: kept.
+// Odd-rank identities have no Kronecker pairing: left unsimplified.
+TEST(TensorIdentityContraction, OddRankIdentityIsKept) {
+  using namespace numsim::cas;
+  auto X = make_expression<tensor>("X", 3, 2);
+  for (std::size_t r : {1, 3, 5}) {
+    auto I = make_expression<identity_tensor>(3, r);
+    auto lhs = inner_product(X, sequence{2}, I, sequence{1});
+    EXPECT_TRUE(is_same<inner_product_wrapper>(lhs)) << r;
+    EXPECT_EQ(lhs.get().rank(), r);
+    auto rhs = inner_product(I, sequence{1}, X, sequence{1});
+    EXPECT_TRUE(is_same<inner_product_wrapper>(rhs)) << r;
+    EXPECT_EQ(rhs.get().rank(), r);
+  }
+}
+
+TEST(TensorIdentityContraction, TraceLikeContractionIsKept) {
+  using namespace numsim::cas;
+  auto X = make_expression<tensor>("X", 3, 2);
+  auto A = make_expression<tensor>("A", 3, 4);
+  auto I2 = make_expression<identity_tensor>(3, std::size_t{2});
+  auto I4 = make_expression<identity_tensor>(3, std::size_t{4});
+  EXPECT_TRUE(is_same<inner_product_wrapper>(
+      inner_product(I2, sequence{1, 2}, A, sequence{1, 2})));
+  EXPECT_TRUE(is_same<inner_product_wrapper>(
+      inner_product(X, sequence{1, 2}, I4, sequence{1, 3})));
+}
+
+// Permutations composing to the identity cancel.
+TEST(TensorIdentityContraction, InversePermutationsCancel) {
+  using namespace numsim::cas;
+  auto A = make_expression<tensor>("A", 3, 4);
+  auto P = permute_indices(A, sequence{2, 1, 3, 4});
+  EXPECT_EQ(permute_indices(P, sequence{2, 1, 3, 4}), A);
+}
+
+// #576: scalar integer assumptions do not validate evaluator bindings.
+TYPED_TEST(TensorExpressionTest, MatrixPowerPreservesSymbolicExponentDomains) {
+  using namespace numsim::cas;
+  auto X = this->X;
+  for (bool integer_assumptions : {false, true}) {
+    // the first pass uses a and b; the second declares new ones as integers
+    auto [a, b] = integer_assumptions
+                      ? make_scalar_variable("a", "b", integer{})
+                      : std::tuple{this->a, this->b};
+    auto inner = pow(X, a);
+    auto nested = pow(inner, b);
+    ASSERT_TRUE(is_same<tensor_pow>(nested));
+    EXPECT_EQ(nested.template get<tensor_pow>().expr_lhs(), inner);
+    EXPECT_EQ(pow(inner, 2).template get<tensor_pow>().expr_lhs(), inner);
+    EXPECT_EQ(pow(inner, 0).template get<tensor_pow>().expr_lhs(), inner);
+    EXPECT_EQ(pow(inner, 1), inner);
+    EXPECT_EQ(pow(pow(X, 2), b).template get<tensor_pow>().expr_lhs(),
+              pow(X, 2));
+
+    tensor_evaluator<double> ev;
+    auto data = std::make_shared<tensor_data<double, TestFixture::Dim, 2>>();
+    for (std::size_t i = 0; i < TestFixture::Dim; ++i)
+      data->data()(i, i) = 2.0;
+    ev.set(X, data);
+    ev.set_scalar(a, 0.5);
+    ev.set_scalar(b, 2.0);
+    EXPECT_THROW((void)ev.apply(nested), evaluation_error);
+    EXPECT_THROW((void)ev.apply(pow(inner, 0)), evaluation_error);
+    EXPECT_THROW((void)ev.apply(inner * inner), evaluation_error);
+    if (integer_assumptions) {
+      EXPECT_THROW((void)substitute(nested, a, make_scalar_constant(0.5)),
+                   invalid_expression_error);
+    } else {
+      auto replaced =
+          substitute(substitute(nested, a, make_scalar_constant(0.5)), b,
+                     make_scalar_constant(2));
+      EXPECT_THROW((void)ev.apply(replaced), evaluation_error);
+    }
+    ev.set_scalar(a, 2.0);
+    ev.set_scalar(b, 0.5);
+    EXPECT_THROW((void)ev.apply(nested), evaluation_error);
+
+    auto product = pow(X, a) * pow(X, b);
+    auto right = X * pow(X, a);
+    auto left = pow(X, a) * X;
+    EXPECT_TRUE(is_same<tensor_mul>(product));
+    EXPECT_TRUE(is_same<tensor_mul>(right));
+    EXPECT_TRUE(is_same<tensor_mul>(left));
+    ev.set_scalar(a, 0.5);
+    ev.set_scalar(b, 0.5);
+    EXPECT_THROW((void)ev.apply(product), evaluation_error);
+    EXPECT_THROW((void)ev.apply(right), evaluation_error);
+    EXPECT_THROW((void)ev.apply(left), evaluation_error);
+    ev.set_scalar(a, 2.0);
+    ev.set_scalar(b, 3.0);
+    EXPECT_NEAR(ev.apply(nested)->raw_data()[0], 64.0, 1e-12);
+    EXPECT_NEAR(ev.apply(product)->raw_data()[0], 32.0, 1e-12);
+    // The inverse data wrapper supports dimensions 2 and 3 only.
+    if constexpr (TestFixture::Dim > 1) {
+      ev.set_scalar(b, -1.0);
+      EXPECT_NEAR(ev.apply(nested)->raw_data()[0], 0.25, 1e-12);
+      EXPECT_NEAR(ev.apply(product)->raw_data()[0], 2.0, 1e-12);
+    }
+  }
+}
+
+TYPED_TEST(TensorExpressionTest, MatrixPowerIntegerCompositionAndOrder) {
+  using namespace numsim::cas;
+  auto X = this->X;
+  auto Y = this->Y;
+  EXPECT_EQ(pow(pow(X, 2), 3), pow(X, 6));
+  EXPECT_EQ(pow(pow(X, -2), 3), pow(X, -6));
+  EXPECT_EQ(pow(pow(X, 2), -3), pow(X, -6));
+  auto ordered = pow(X, this->a) * Y * pow(X, this->b);
+  ASSERT_TRUE(is_same<tensor_mul>(ordered));
+  auto const &factors = ordered.template get<tensor_mul>().data();
+  ASSERT_EQ(factors.size(), 3U);
+  EXPECT_EQ(factors[0], pow(X, this->a));
+  EXPECT_EQ(factors[1], Y);
+  EXPECT_EQ(factors[2], pow(X, this->b));
+}
+
+// operator* of two vectors would be a scalar in the tensor domain; it is
+// rejected and points to dot_product. Matrix-vector products still build.
+TYPED_TEST(TensorExpressionTest, VectorTimesVectorThrowsNamingDotProduct) {
+  using namespace numsim::cas;
+  constexpr auto Dim = TestFixture::Dim;
+  auto a = make_expression<tensor>("a", Dim, 1);
+  auto b = make_expression<tensor>("b", Dim, 1);
+  try {
+    [[maybe_unused]] auto r = a * b;
+    FAIL() << "Expected a * b of two vectors to throw";
+  } catch (invalid_expression_error const &e) {
+    EXPECT_NE(std::string(e.what()).find("dot_product"), std::string::npos)
+        << "error message should name dot_product; got: " << e.what();
+  }
+  auto zero = make_expression<tensor_zero>(Dim, 1);
+  EXPECT_THROW(
+      { [[maybe_unused]] auto r = zero * b; }, invalid_expression_error);
+  EXPECT_THROW(
+      { [[maybe_unused]] auto r = a * zero; }, invalid_expression_error);
+}
+
+// A rank-0 operand has no index for operator* to contract, whatever the rank
+// of the other operand.
+TYPED_TEST(TensorExpressionTest, RankZeroOperandTimesRankThreeThrows) {
+  using namespace numsim::cas;
+  constexpr auto Dim = TestFixture::Dim;
+  auto s = make_expression<tensor>("s", Dim, 0);
+  auto T3 = make_expression<tensor>("T3", Dim, 3);
+  auto T4 = make_expression<tensor>("T4", Dim, 4);
+  auto expect_rank0_error = [](auto const &build) {
+    try {
+      [[maybe_unused]] auto r = build();
+      FAIL() << "Expected a product with a rank-0 operand to throw";
+    } catch (invalid_expression_error const &e) {
+      EXPECT_NE(std::string(e.what()).find("rank-0 operand"), std::string::npos)
+          << "error message should name the rank-0 operand; got: " << e.what();
+    }
+  };
+  expect_rank0_error([&] { return s * T3; });
+  expect_rank0_error([&] { return T3 * s; });
+  expect_rank0_error([&] { return s * T4; });
+  expect_rank0_error([&] { return T4 * s; });
+  auto zero0 = make_expression<tensor_zero>(Dim, 0);
+  expect_rank0_error([&] { return zero0 * T3; });
+  expect_rank0_error([&] { return T3 * zero0; });
+  auto a = make_expression<tensor>("a", Dim, 1);
+  auto b = make_expression<tensor>("b", Dim, 1);
+  auto ab = inner_product(a, sequence{1}, b, sequence{1});
+  ASSERT_EQ(ab.get().rank(), 0U);
+  expect_rank0_error([&] { return ab * T3; });
+  expect_rank0_error([&] { return T3 * ab; });
+}
+
+TYPED_TEST(TensorExpressionTest, MatrixVectorProductStillBuilds) {
+  using namespace numsim::cas;
+  constexpr auto Dim = TestFixture::Dim;
+  auto &X = this->X;
+  auto b = make_expression<tensor>("b", Dim, 1);
+  auto Xb = X * b;
+  auto bX = b * X;
+  EXPECT_EQ(Xb.get().rank(), 1U);
+  EXPECT_EQ(bX.get().rank(), 1U);
+  EXPECT_EQ(Xb.get().dim(), Dim);
+  EXPECT_EQ(bX.get().dim(), Dim);
+  auto zero = make_expression<tensor_zero>(Dim, 2);
+  EXPECT_EQ((zero * b).get().rank(), 1U);
 }
 
 #endif // TENSOREXPRESSIONTEST_H

@@ -6,6 +6,8 @@
 
 namespace numsim::cas {
 
+template <> inline constexpr bool is_sum_node_v<scalar_add> = true;
+
 class scalar_add final : public n_ary_tree<scalar_node_base_t<scalar_add>> {
 public:
   using base = n_ary_tree<scalar_node_base_t<scalar_add>>;

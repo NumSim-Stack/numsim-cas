@@ -31,8 +31,6 @@ public:
     if (this->expr().get().rank() != 2)
       throw invalid_expression_error(
           "tensor_eigenprojection: input must be a rank-2 tensor");
-    // E_i = n_i ⊗ n_i is symmetric by construction.
-    this->set_space({Symmetric{}, AnyTraceTag{}});
   }
 
   tensor_eigenprojection(tensor_eigenprojection const &e)
@@ -45,16 +43,7 @@ public:
 
   [[nodiscard]] std::size_t index() const noexcept { return m_index; }
 
-protected:
-  // Fold the index in: two eigenprojections of the same tensor differ
-  // only by index (mirrors tensor_to_scalar_eigenvalue).
-  void update_hash_value() const override {
-    this->m_hash_value = 0;
-    hash_combine(this->m_hash_value, this->get_id());
-    if (this->expr().is_valid())
-      hash_combine(this->m_hash_value, this->expr().get().hash_value());
-    hash_combine(this->m_hash_value, m_index);
-  }
+  [[nodiscard]] auto fields() const noexcept { return std::tie(m_index); }
 
 private:
   std::size_t m_index;
