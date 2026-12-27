@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <map>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -1190,6 +1191,53 @@ TEST(NonFiniteNumber, ZeroKeepsAPowerOfNumbersThatIsNotReal) {
   }
 }
 
+// A kept zero product has no sign: unary minus leaves it as the product with
+// a negated operand does, in every domain, and a zero that a power or a
+// product of a negative number computes has one form with the written one.
+TEST(NonFiniteNumber, NegatedZeroProductsHaveNoSign) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const r = pow(c(-0.5), c(rational_t{1, 2}));
+  auto const z = c(0.0) * r;
+  EXPECT_EQ(-z, z * c(-1)) << str(-z) << " | " << str(z * c(-1));
+  EXPECT_EQ(-(c(0.0) * (r * x)), (c(0.0) * r) * (-x));
+  EXPECT_EQ(-(-z), z);
+  expect_ieee(eval(-z), nan, "-(0.0*r): " + str(-z));
+  EXPECT_EQ(-(c(0) * c(inf)), (c(0) * c(inf)) * c(-1));
+  auto const u = trace(A);
+  EXPECT_EQ(-(c(0.0) * (r * u)), (c(0.0) * r) * (-u))
+      << str(-(c(0.0) * (r * u)));
+  EXPECT_EQ(-(c(0.0) * (r * u)), c(-1) * (c(0.0) * (r * u)));
+  EXPECT_EQ(-(c(0) * (c(inf) * u)), (c(0) * c(inf)) * (-u))
+      << str(-(c(0) * (c(inf) * u)));
+  tensor_holder const T = -(c(0.0) * (r * A));
+  tensor_holder const S = (c(0.0) * r) * (-A);
+  EXPECT_EQ(str(T), str(S));
+  EXPECT_EQ(T, S);
+  expect_ieee(T, A, [](double) { return nan; }, "-(0.0*(r*A))");
+
+  // the odd power of a negative scaled factor that underflows
+  auto const cube = [](auto const &f) { return f * f * f; };
+  auto const p = pow(c(-1e-160) * u, c(3));
+  EXPECT_EQ(p, cube(c(-1e-160) * u)) << str(p);
+  EXPECT_EQ(p, pow(c(1e-160) * u, c(3))) << str(p);
+  EXPECT_EQ(str(p), "0.0*pow(tr(A),3)");
+  auto const s = sin(c(inf));
+  auto const q = pow(c(-1e300) * s, c(-3));
+  EXPECT_EQ(q, pow(c(1e300) * s, c(-3))) << str(q);
+  EXPECT_EQ(q, c(0.0) / pow(s, c(3))) << str(q);
+  EXPECT_EQ(str(q), "0.0/pow(sin(inf),3)");
+  // a zero meets the number of the product it is kept beside
+  for (auto const &e : {c(0.0) * (x * c(inf)), c(0.0) * (c(inf) * r),
+                        c(0) * -(c(inf) * r), (c(0.0) * r) * c(inf)}) {
+    EXPECT_EQ(str(e), "nan");
+    EXPECT_EQ(e, c(nan));
+  }
+  EXPECT_EQ(str(c(0.0) * (u * c(inf))), "nan");
+  EXPECT_EQ(c(0.0) * (c(2) * r), z);
+}
+
 // A NaN takes a sum or a product it is in with it: nan*x and nan+x are nan in
 // the scalar and tensor-to-scalar domains. A tensor keeps its shape only, as
 // nan times the zero tensor, so a zero, inf and A give one form in every
@@ -1299,6 +1347,7 @@ struct grouping_sweep {
   }
 
   int differing = 0, out_of_range = 0, sets = 0, wrong_values = 0;
+  std::map<std::string, int> by_family;
   std::vector<std::string> first, wrong;
 
   // One set: its forms over every order and bracketing, and its C values.
@@ -1327,6 +1376,7 @@ struct grouping_sweep {
     }
     if (forms.size() > 1) {
       ++differing;
+      ++by_family[what];
       if (first.size() < 6)
         first.push_back(what + " of " + listed(ops) + *forms.begin() + " | " +
                         *forms.rbegin());
@@ -1442,7 +1492,12 @@ TEST(NonFiniteNumber, NumbersHaveOneFormInEveryGrouping) {
     return s;
   };
   EXPECT_EQ(g.differing, 0) << "of " << g.sets << " sets, first:\n"
-                            << report(g.first);
+                            << report(g.first) << [&g] {
+                                 std::string s;
+                                 for (auto const &[w, n] : g.by_family)
+                                   s += w + ": " + std::to_string(n) + "\n";
+                                 return s;
+                               }();
   EXPECT_EQ(g.wrong_values, 0) << report(g.wrong);
 }
 

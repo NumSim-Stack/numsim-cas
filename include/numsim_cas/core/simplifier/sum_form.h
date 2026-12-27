@@ -348,13 +348,13 @@ public:
 
   // Zero, a number, a single term or the sum.
   [[nodiscard]] expr_holder_t rebuild() {
+    // a NaN takes the whole sum with it: nan+x is nan
+    if (m_nan.is_valid())
+      return std::move(m_nan);
     pair_by_key();
     if (auto whole = join_set_aside())
       return std::move(*whole);
     join_numbers();
-    // a NaN takes the whole sum with it: nan+x is nan
-    if (m_nan.is_valid())
-      return std::move(m_nan);
     if (auto const c = node().coeff();
         c.is_valid() && detail::is_nan_form<Traits>(c))
       return c;

@@ -934,6 +934,16 @@ append_unmerged(typename Traits::expr_holder_t &lhs,
   return edited<mul_type>(lhs, [&f](mul_type &mul) { mul.push_back(f); });
 }
 
+template <typename Traits>
+typename Traits::expr_holder_t
+zero_product(typename Traits::expr_holder_t const &zero,
+             typename Traits::expr_holder_t const &e) {
+  product_form<Traits> p;
+  p.absorb(zero);
+  p.absorb(e);
+  return p.rebuild();
+}
+
 // lhs * rhs in normal form; the larger product is absorbed first, so it is
 // copied once instead of rebuilt factor by factor.
 // lhs is moved from only when the result is returned, so a throw leaves it

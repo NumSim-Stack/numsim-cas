@@ -58,4 +58,11 @@ binary_scalar_sub_simplify(expression_holder<scalar_expression> &&lhs,
                                                              rhs);
 }
 
+// kept_zero builds through the product form also where its header is not
+// included.
+template domain_traits<scalar_expression>::expr_holder_t
+detail::zero_product<domain_traits<scalar_expression>>(
+    domain_traits<scalar_expression>::expr_holder_t const &,
+    domain_traits<scalar_expression>::expr_holder_t const &);
+
 } // namespace numsim::cas
