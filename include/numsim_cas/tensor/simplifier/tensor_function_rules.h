@@ -2,6 +2,7 @@
 #define TENSOR_FUNCTION_RULES_H
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -123,6 +124,19 @@ sum_factor(sum_holder const &e);
 // or times a number, the content goes back into it: a number times one sum
 // keeps the flat sum.
 [[nodiscard]] sum_holder with_factor(scalar_number const &c, sum_holder t);
+
+// A product of the operands that is linear in each, as A*B, otimes or an
+// inner product of A and B.
+using bilinear_product =
+    std::function<sum_holder(sum_holder const &, sum_holder const &)>;
+
+// make(A,B) with the signs, scalars and tensor-to-scalar factors of A and B
+// moved out, make(s*A,B*g) = s*(make(A,B)*g) and make(-A,B) = -make(A,B), so a
+// product has one coefficient whatever the bracketing; nullopt if A and B
+// have none, if the joined factor folds to zero or if make(A,B) is the zero.
+[[nodiscard]] std::optional<sum_holder>
+factor_out_scalars(sum_holder const &lhs, sum_holder const &rhs,
+                   bilinear_product const &make);
 
 } // namespace numsim::cas::tensor_detail::simplifier
 

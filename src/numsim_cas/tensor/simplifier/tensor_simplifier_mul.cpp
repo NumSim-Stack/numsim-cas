@@ -283,8 +283,9 @@ tensor_holder_t leading_factors(tensor_mul const &product, std::size_t count) {
   return lead;
 }
 
-std::optional<tensor_holder_t> factor_out_scalars(tensor_holder_t const &lhs,
-                                                  tensor_holder_t const &rhs) {
+std::optional<tensor_holder_t>
+factor_out_scalars(tensor_holder_t const &lhs, tensor_holder_t const &rhs,
+                   bilinear_product const &make) {
   product_operand const l{lhs};
   product_operand const r{rhs};
   if (!l.has_factor() && !r.has_factor())
@@ -293,7 +294,7 @@ std::optional<tensor_holder_t> factor_out_scalars(tensor_holder_t const &lhs,
   auto const s = product_operand::times(l.scalar, r.scalar);
   if (!movable_factor(g) || !movable_factor(s))
     return std::nullopt;
-  auto product = l.bare * r.bare;
+  auto product = make(l.bare, r.bare);
   if (is_nan_factor(s))
     return domain_traits<tensor_expression>::nan_form(product);
   // A zero product would drop factors that may be undefined somewhere.

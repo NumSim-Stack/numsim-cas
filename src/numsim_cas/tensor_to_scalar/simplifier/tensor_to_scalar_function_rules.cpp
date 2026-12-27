@@ -251,7 +251,13 @@ std::optional<t2s_holder> try_det_scalar_mul(tensor_holder const &e) {
     auto const &sm = e.get<tensor_scalar_mul>();
     auto dim = static_cast<int>(sm.expr_rhs().get().dim());
     auto dim_expr = make_scalar_constant(dim);
-    return pow(sm.expr_lhs(), std::move(dim_expr)) * det(sm.expr_rhs());
+    auto r = pow(sm.expr_lhs(), std::move(dim_expr)) * det(sm.expr_rhs());
+    // a zero drops the factor, which must then be defined, as the det of
+    // an outer product asks of its operands
+    if (is_same<tensor_to_scalar_zero>(r) &&
+        !detail::may_drop_defined<domain_traits<tensor_expression>>(e))
+      return {};
+    return r;
   }
   return {};
 }

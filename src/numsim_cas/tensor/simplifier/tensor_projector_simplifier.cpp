@@ -98,8 +98,11 @@ void tensor_projector_simplifier::operator()(inner_product_wrapper const &v) {
   }
 
   // Default: rebuild the inner product
-  m_result = make_expression<inner_product_wrapper>(
-      std::move(lhs), v.indices_lhs(), std::move(rhs), v.indices_rhs());
+  m_result = factors_outside(
+      lhs, rhs, [&](tensor_holder_t const &a, tensor_holder_t const &b) {
+        return make_expression<inner_product_wrapper>(a, v.indices_lhs(), b,
+                                                      v.indices_rhs());
+      });
 }
 
 // ─── tensor_add: factor common arguments and combine projectors ─────────────

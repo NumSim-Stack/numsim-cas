@@ -285,7 +285,8 @@ tag_invoke(mul_fn, L &&lhs, [[maybe_unused]] R &&rhs) {
     const auto rank{rhs.get().rank() + lhs.get().rank() - 2};
     return make_expression<tensor_zero>(lhs.get().dim(), rank);
   }
-  if (auto product = tensor_detail::simplifier::factor_out_scalars(lhs, rhs))
+  if (auto product = tensor_detail::simplifier::factor_out_scalars(
+          lhs, rhs, [](auto const &l, auto const &r) { return l * r; }))
     return std::move(*product);
   // A*(B*C) = (A*B)*C: the factors of a product after its nested leading
   // part join one at a time, where they re-associate.
