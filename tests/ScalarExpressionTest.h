@@ -325,12 +325,12 @@ TEST_F(ScalarFixture, PRINT_Division_NoCancel) {
   EXPECT_PRINT(x * pow(x, x), "x*pow(x,x)");
   EXPECT_PRINT(pow(x, x) / x, "pow(x,x)/x");
   EXPECT_PRINT(pow(x, x) * (2 / x), "2*pow(x,x)/x");
-  EXPECT_PRINT(x * pow(x, x) * (2 / x), "2*x*pow(x,x)/x");
-  EXPECT_PRINT(pow(nz, nz) / nz, "pow(nz,nz)/nz");
+  EXPECT_PRINT(x * pow(x, x) * (2 / x), "2*pow(x,1+x)/x");
+  EXPECT_PRINT(pow(nz, nz) / nz, "pow(nz,-1+nz)");
   EXPECT_PRINT(nz * pow(nz, nz) * (2 / nz), "2*pow(nz,nz)");
   EXPECT_PRINT(pow(x, _1) * (x * y * z), "pow(x,2)*y*z");
   EXPECT_PRINT(pow(x, _1 + x) / x, "pow(x,1+x)/x");
-  EXPECT_PRINT(pow(nz, _1 + nz) / nz, "pow(nz,1+nz)/nz");
+  EXPECT_PRINT(pow(nz, _1 + nz) / nz, "pow(nz,nz)");
   EXPECT_PRINT((a * b) / a, "a*b/a");
   EXPECT_PRINT((x / y) * y, "x*y/y");
 }

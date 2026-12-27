@@ -172,9 +172,9 @@ bool integer_valued(typename Traits::expr_holder_t const &e) {
   return Traits::integer(e);
 }
 
-// Whether the power f stays apart from the other powers of its base: the base
-// is not known nonnegative and the symbolic exponent not known to be an
-// integer. x^y*x^y is real only for an integer y, x^(2*y) also for y = 1/2.
+// Whether the power f has a symbolic exponent not known to be an integer over
+// a base not known nonnegative. Two such exponents do not add: x^y*x^y is real
+// only for an integer y, x^(2*y) also for y = 1/2. One of them and integers do.
 template <typename Traits>
 bool keeps_power_apart(typename Traits::expr_holder_t const &f) {
   using view = power_view<Traits>;
@@ -305,6 +305,58 @@ private:
   scalar_number m_whole;
   scalar_number m_remainder;
 };
+
+// An exponent as rest + number + symbolic: the whole part of the number of a
+// sum and its integer-valued terms next to a term that is none. rest is the
+// exponent itself where nothing splits off.
+template <typename Traits> struct exponent_parts {
+  typename Traits::expr_holder_t rest;
+  scalar_number number{0};
+  typename Traits::expr_holder_t symbolic{};
+};
+
+template <typename Traits>
+exponent_parts<Traits> split_exponent(typename Traits::expr_holder_t const &e) {
+  using holder = typename Traits::expr_holder_t;
+  // a domain that wraps scalars splits the wrapped one
+  if constexpr (requires { Traits::split_wrapped_exponent(e); })
+    if (is_same<typename Traits::constant_type>(e)) {
+      auto [rest, number, symbolic] = Traits::split_wrapped_exponent(e);
+      return {std::move(rest), number, std::move(symbolic)};
+    }
+  if (!is_same<typename Traits::add_type>(e))
+    return {e};
+  auto const &sum = e.template get<typename Traits::add_type>();
+  auto const join = [](holder &a, holder const &b) {
+    a = a.is_valid() ? a + b : b;
+  };
+  scalar_number number{0};
+  holder rest, symbolic;
+  if (sum.coeff().is_valid()) {
+    auto const c = Traits::try_numeric(sum.coeff());
+    if (!c || !is_finite(*c))
+      return {e};
+    if (is_integer_exponent_number(*c)) {
+      number = *c;
+    } else if (auto const split = rational_exponent_split::of(*c)) {
+      number = split->whole();
+      rest = Traits::make_constant(split->remainder());
+    } else if (auto const *d = std::get_if<double>(&c->raw())) {
+      number = scalar_number{std::floor(*d)};
+      rest = Traits::make_constant(*c - number);
+    } else {
+      return {e};
+    }
+  }
+  bool const has_other = std::ranges::any_of(
+      sum.symbol_map() | std::views::values,
+      [](auto const &t) { return !integer_valued<Traits>(t); });
+  for (auto const &t : sum.symbol_map() | std::views::values)
+    join(has_other && integer_valued<Traits>(t) ? symbolic : rest, t);
+  if (number == scalar_number{0} && !symbolic.is_valid())
+    return {e};
+  return {std::move(rest), number, std::move(symbolic)};
+}
 
 // pow(c, k) of a number and an integer exponent, of any number kind, is the
 // number the power evaluates to.

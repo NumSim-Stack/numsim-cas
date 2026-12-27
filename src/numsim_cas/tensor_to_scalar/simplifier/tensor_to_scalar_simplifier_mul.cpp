@@ -38,6 +38,16 @@ bool domain_traits<tensor_to_scalar_expression>::integer(
   return positivity::read(e).contains(cas::integer{});
 }
 
+std::tuple<expression_holder<tensor_to_scalar_expression>, scalar_number,
+           expression_holder<tensor_to_scalar_expression>>
+domain_traits<tensor_to_scalar_expression>::split_wrapped_exponent(
+    expr_holder_t const &e) {
+  auto const s = detail::split_exponent<domain_traits<scalar_expression>>(
+      e.template get<tensor_to_scalar_scalar_wrapper>().expr());
+  return {from_scalar(s.rest), s.number,
+          s.symbolic.is_valid() ? from_scalar(s.symbolic) : expr_holder_t{}};
+}
+
 namespace tensor_to_scalar_detail {
 namespace simplifier {
 

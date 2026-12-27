@@ -197,10 +197,10 @@ and `sqrt(A)` where `A` is and positive definite. Eigenprojections, eigenvectors
 and spectral guards are not followed: `E_i(A)` has no unique value where
 eigenvalues of `A` coincide.
 
-Equal powers of one base merge when the base is known nonnegative or the
-exponents are integers (`keeps_power_apart`); otherwise `x^y * x^y` is
-`pow(pow(x,y),2)`. Declare physical quantities positive to get the merged form
-`x^(2*y)`.
+Powers of one base merge when the base is known nonnegative or all but one of
+the exponents are known integers (`keeps_power_apart`): `x^y * x^y` stays
+`pow(pow(x,y),2)` and `x^y * x^z` two factors. A pole at `x = 0` stays apart.
+Declare physical quantities positive to get the merged form `x^(2*y)`.
 
 A new widening rewrite adds a rule with its facts; a new kind of precondition
 adds a fact type and one traits query.
