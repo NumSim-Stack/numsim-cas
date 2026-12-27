@@ -686,8 +686,8 @@ scalar_result_t solve_constant(scalar_holder_t const &value) {
   return solve_independent{};
 }
 
-// A symbolic root or condition can hold a double fold kept unfolded because
-// it overflowed: its value is not a double.
+// A symbolic root or condition can hold an inf or NaN number or a power of
+// numbers that is not real: its value is not a double.
 bool holds_out_of_range(scalar_result_t const &result) {
   if (!result.is<solve_roots<scalar_expression>>())
     return false;

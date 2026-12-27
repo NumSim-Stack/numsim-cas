@@ -1011,6 +1011,58 @@ TEST(NonFiniteNumber, OrderedFoldsOfNaNAreNaN) {
   EXPECT_EQ(max(-big, c(1)), c(1));
 }
 
+// pow(c*f,n) has the form of the written product of n copies of c*f in every
+// domain, whatever the power of c folds to: no power is kept for the range
+// of a double.
+TEST(NonFiniteNumber, PowerOfAScaledFactorIsTheWrittenProduct) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto y = make_expression<scalar>("y");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  auto const one_form = [](auto const &f, int n) {
+    auto written = f;
+    for (int k = 1; k < n; ++k)
+      written = written * f;
+    auto const power = pow(f, n);
+    EXPECT_EQ(power, written) << str(f) << " ^ " << n;
+    EXPECT_EQ(str(power), str(written)) << str(f) << " ^ " << n;
+  };
+  for (double const v : {1e200, 1e-200, 1e300, -1e300, 1e-160, inf, nan}) {
+    for (int const n : {2, 3}) {
+      one_form(c(v) * x, n);
+      one_form(c(v) * log(x), n);
+      one_form(c(v) * (x + y), n);
+      one_form(c(v) * t, n);
+      one_form(c(v) * (x * t), n);
+    }
+    one_form(c(v) * A, 2);
+  }
+  EXPECT_EQ(str(pow(c(1e200) * x, 2)), "inf*pow(x,2)");
+  EXPECT_EQ(str(pow(c(1e-200) * x, 2)), "0.0");
+  EXPECT_EQ(str(pow(c(1e200) * t, 2)), "inf*pow(tr(A),2)");
+  EXPECT_EQ(str(pow(c(1e-200) * t, 2)), "0.0*pow(tr(A),2)");
+  // a zero factor stays in the tensor power, which it would drop
+  EXPECT_EQ(str(pow(c(1e200) * A, 2)), "inf*pow(A,2)");
+  EXPECT_EQ(str(pow(c(1e-200) * A, 2)), "pow(1e-200*A,2)");
+}
+
+// A power of numbers that does not fold and is not real, or is not finite
+// as C computes it, keeps the zero beside it.
+TEST(NonFiniteNumber, ZeroKeepsAPowerOfNumbersThatIsNotReal) {
+  using namespace nonfinite_test;
+  auto const half = c(scalar_number{1, 2});
+  auto const negative = c(-2) * pow(c(3), half);
+  EXPECT_EQ(str(c(0.0) * pow(negative, half)), "0.0*sqrt(-2*sqrt(3))");
+  EXPECT_EQ(str(c(0) * pow(c(-2), half)), "0*sqrt(-2)");
+  EXPECT_EQ(str(c(0.0) * pow(c(1e300), c(1.5))), "0.0*pow(1e+300,1.5)");
+  EXPECT_EQ(c(0.0) * pow(c(2.0), c(0.5)), c(0.0));
+  // an exact base below the range of a double keeps its sign
+  auto const tiny = pow(c(3), c(-100000));
+  EXPECT_FALSE(is_number(c(0) * pow(-tiny, half)));
+  EXPECT_EQ(c(0) * pow(tiny, half), c(0));
+}
+
 } // namespace numsim::cas
 
 #endif // NONFINITENUMBERTEST_H

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <exception>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -632,9 +633,10 @@ TEST(ProductScalarFactor, NegativePowerOfAScaledOperand) {
   }
 }
 
-// A factor moves out of a power or product only if its fold is not 0 and
-// finite: 1e-200^2 underflows and 10^400 overflows, the operand does not.
-TEST(ProductScalarFactor, FactorWithAnUnrepresentableFoldStaysInside) {
+// A factor moves out of a power or product unless its fold is a zero, which
+// would leave the operand in a zero product: 1e-200^2 underflows. Any other
+// fold moves out as C computes it: 1e200^2 is inf, 10^400 is exact.
+TEST(ProductScalarFactor, FactorWhoseFoldIsZeroStaysInside) {
   using product_scalar_factor_test::c;
   using product_scalar_factor_test::tensor_t;
   auto [A, B] =
@@ -655,12 +657,14 @@ TEST(ProductScalarFactor, FactorWithAnUnrepresentableFoldStaysInside) {
   };
   EXPECT_DOUBLE_EQ(first(pow(c(1e-200) * A, 2), 1e200), 1.0);
   EXPECT_DOUBLE_EQ(first((c(1e-200) * A) * (c(1e-200) * A), 1e200), 1.0);
-  EXPECT_DOUBLE_EQ(first(pow(c(1e200) * A, 2), 1e-200), 1.0);
   EXPECT_DOUBLE_EQ(first(pow(c(0.1) * A, 400), 20.0), std::pow(2.0, 400));
-  EXPECT_DOUBLE_EQ(first(pow(c(10) * A, 400), 0.05), std::pow(0.5, 400));
-  EXPECT_DOUBLE_EQ(first(pow(c(10.0) * A, 400), 0.05), std::pow(0.5, 400));
-  EXPECT_TRUE(is_same<tensor_pow>(pow(c(10) * A, -400)));
   EXPECT_TRUE(is_same<tensor_pow>(pow(c(10.0) * A, -400)));
+  auto const inf = c(std::numeric_limits<double>::infinity());
+  EXPECT_EQ(pow(c(1e200) * A, 2), inf * pow(A, 2));
+  EXPECT_EQ((c(1e200) * A) * (c(1e200) * A), inf * pow(A, 2));
+  EXPECT_EQ(pow(c(10) * A, 400), pow(c(10), 400) * pow(A, 400));
+  EXPECT_EQ(pow(c(10.0) * A, 400), inf * pow(A, 400));
+  EXPECT_EQ(pow(c(10) * A, -400), pow(c(10), -400) * pow(A, -400));
   EXPECT_EQ(pow(c(10) * A, -2), pow(c(10), -2) * pow(A, -2));
   auto const both = (c(1e-200) * A) * (c(1e-200) * B);
   EXPECT_FALSE(is_same<tensor_zero>(both));
