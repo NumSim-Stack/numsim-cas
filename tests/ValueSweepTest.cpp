@@ -509,7 +509,7 @@ std::array<form_budgets, 3> form_table() {
                       .rest = 1}},
            {.domain = sorts::t2s,
             .grouping = {.rounding = 0,
-                         .kind = 1,
+                         .kind = 0,
                          .negated_sum = 0,
                          .kept_zero = 1,
                          .zero_coefficient = 0},

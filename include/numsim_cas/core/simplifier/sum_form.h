@@ -189,10 +189,9 @@ template <typename Traits> struct normal_form_traits {
   // The numeric content of a sum: the largest number of which every
   // coefficient, the number of the sum included, is an integer multiple.
   // Nothing if it is 1, the sum is not plain, or a term is not defined
-  // everywhere. One pass that builds no node; a later rational may still
-  // lower a content of 1.
+  // everywhere. It builds no node.
   static std::optional<coeff_t>
-  content_number(typename Traits::add_type const &sum) {
+  content_number(typename Traits::add_type const &sum, bool whole = false) {
     coeff_t g{0};
     auto const take = [&g](std::optional<coeff_t> const &c) {
       if (!c)
@@ -207,9 +206,16 @@ template <typename Traits> struct normal_form_traits {
     };
     if (sum.coeff().is_valid() && !take(plain_number(sum.coeff())))
       return std::nullopt;
-    for (auto const &term : sum.symbol_map() | std::views::values)
-      if (!take(plain_coefficient(term)))
+    for (auto const &term : sum.symbol_map() | std::views::values) {
+      // At a content of 1 only a fraction can lower it: the terms are then
+      // only scanned for one, and the sum is read as a whole if one is there.
+      if (!whole && g == scalar_number{1}) {
+        if (!integer_coefficient(term))
+          return content_number(sum, true);
+      } else if (!take(plain_coefficient(term))) {
         return std::nullopt;
+      }
+    }
     // S and g*S' are one product then, and cancel against each other: only
     // where no term can lack a value, so that no such term is dropped.
     if (g == scalar_number{1} ||
@@ -218,6 +224,19 @@ template <typename Traits> struct normal_form_traits {
             [](holder_t const &t) { return Traits::defined(t); }))
       return std::nullopt;
     return g;
+  }
+
+  // Whether the coefficient of a term is a 64-bit integer, or 1.
+  static bool integer_coefficient(holder_t const &term) {
+    using mul_type = typename Traits::mul_type;
+    using negative_type = typename Traits::negative_type;
+    if (is_same<negative_type>(term))
+      return integer_coefficient(term.template get<negative_type>().expr());
+    if (!is_same<mul_type>(term) ||
+        !term.template get<mul_type>().coeff().is_valid())
+      return true;
+    auto const c = Traits::try_numeric(term.template get<mul_type>().coeff());
+    return c && std::holds_alternative<std::int64_t>(c->raw());
   }
 
   // Whether every coefficient of the sum is an exact number other than 0 on
@@ -248,14 +267,17 @@ template <typename Traits> struct normal_form_traits {
              !is_same<typename Traits::constant_type>(f) &&
              !Traits::try_numeric(f);
     };
-    if (auto const inner = detail::negated_core<Traits>(term)) {
-      auto c = plain_coefficient(*inner);
-      if (c)
-        c = -*c;
-      return c;
-    }
-    if (!is_same<mul_type>(term))
+    if (!is_same<mul_type>(term)) {
+      // a negated node only: another negated form is a wrapped scalar
+      if (is_same<typename Traits::negative_type>(term)) {
+        auto c = plain_coefficient(
+            term.template get<typename Traits::negative_type>().expr());
+        if (c)
+          c = -*c;
+        return c;
+      }
       return single(term) ? std::optional{coeff_t{1}} : std::nullopt;
+    }
     auto const &mul = term.template get<mul_type>();
     auto const factors = mul.symbol_map() | std::views::values;
     if (std::ranges::any_of(factors, [](holder_t const &f) {
