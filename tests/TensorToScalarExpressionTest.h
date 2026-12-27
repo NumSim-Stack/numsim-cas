@@ -684,7 +684,7 @@ TYPED_TEST(TensorToScalarExpressionTest,
   EXPECT_FALSE(r::try_exp_of_log(logtr));
   {
     auto P = numsim::cas::make_expression<numsim::cas::tensor>("P", 3, 2);
-    numsim::cas::assume_positive_definite(P);
+    P.assumption(numsim::cas::positive_definite{});
     EXPECT_TRUE(r::try_exp_of_log(numsim::cas::log(numsim::cas::det(P))));
   }
   EXPECT_TRUE(r::try_log_of_exp(numsim::cas::exp(trX)));
@@ -764,7 +764,7 @@ TYPED_TEST(TensorToScalarExpressionTest,
   EXPECT_PRINT(det(inv(inv(X))), "pow(pow(det(X),-1),-1)");
   {
     auto P = numsim::cas::make_expression<numsim::cas::tensor>("P", 3, 2);
-    numsim::cas::assume_positive_definite(P);
+    P.assumption(numsim::cas::positive_definite{});
     EXPECT_PRINT(det(inv(inv(P))), "det(P)");
   }
 
@@ -915,7 +915,7 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_ExpSimplification) {
   EXPECT_PRINT(exp(log(trX)), "exp(log(tr(X)))");
   {
     auto P = numsim::cas::make_expression<numsim::cas::tensor>("P", 3, 2);
-    numsim::cas::assume_positive_definite(P);
+    P.assumption(numsim::cas::positive_definite{});
     EXPECT_PRINT(exp(log(numsim::cas::det(P))), "det(P)");
   }
   EXPECT_PRINT(log(exp(trX)), "tr(X)");
@@ -1226,7 +1226,7 @@ TEST(T2sScalarFold, OneOperandFoldsInBothOrders) {
   auto C = make_expression<tensor>("C", 3, 2);
   auto x = make_expression<scalar>("x");
   // x/x is 1 only for a nonzero x
-  assume(x, nonzero{});
+  x.assumption(nonzero{});
   for (auto const &q :
        {trace(C), det(C), trace(C) + det(C), trace(C) * det(C)}) {
     for (auto const &o : ones(x)) {
@@ -1547,7 +1547,7 @@ TEST(T2sScalarParts, ConstantsStayCanonicalAcrossPaths) {
   EXPECT_FALSE(is_same<tensor_to_scalar_one>(w(x) * w(pow(x, -1))));
   {
     auto nz = make_expression<scalar>("nz");
-    assume(nz, nonzero{});
+    nz.assumption(nonzero{});
     EXPECT_TRUE(is_same<tensor_to_scalar_one>(w(nz) * w(pow(nz, -1))));
   }
   EXPECT_TRUE(*(w(make_scalar_constant(2)) * w(n3)) ==

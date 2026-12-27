@@ -498,18 +498,13 @@ auto [S] = make_tensor_variable(std::tuple{"S", 3, 2}, Symmetric{});
 Facts go on a symbol before it is used in an expression; afterwards a new
 fact throws (see [assumptions.md](assumptions.md)).
 
-The legacy named helpers remain:
+The rotation chiralities have named helpers:
 
 ```cpp
-assume_symmetric(A);            assume_skew(A);
-assume_volumetric(A);           assume_deviatoric(A);
-assume_minor(A);                assume_major(A);
-assume_minor_major(A);
-assume_orthogonal(A);
-assume_positive_definite(A);    assume_positive_semidefinite(A);
+assume_proper_rotation(R);      assume_improper_rotation(R);
 ```
 
-All 10 helpers and the variadic method throw `invalid_assumption_error`
+Both helpers and the variadic method throw `invalid_assumption_error`
 on non-Symbols (compounds, closed-form constants, wrappers).
 
 ### Implication chains (cross-mechanism)

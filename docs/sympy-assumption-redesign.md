@@ -10,6 +10,9 @@ throws `invalid_assumption_error`.
 This doc tracks the multi-step migration. Each step is one PR. Behavior is
 expected to be unchanged until step 3 onwards.
 
+The `assume(holder, tag)` overloads and the ten `assume_*(holder)` helpers this
+document mentions are removed in 2.0; `assumption()` replaces them.
+
 ---
 
 ## Three (effective four) leaf categories

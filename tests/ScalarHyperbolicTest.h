@@ -96,7 +96,7 @@ TEST(ScalarHyperbolic, Printing) {
 TEST(ScalarHyperbolic, Assumptions) {
   auto x = make_expression<scalar>("x");
   auto p = make_expression<scalar>("p");
-  assume(p, positive{});
+  p.assumption(positive{});
   EXPECT_TRUE(is_positive(cosh(x)));
   EXPECT_TRUE(is_positive(sinh(p)));
   EXPECT_TRUE(is_positive(tanh(p)));

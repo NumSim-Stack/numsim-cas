@@ -467,8 +467,8 @@ template <tensor_expr_holder Expr>
   // skew tensors and products like B * skew(A).
   //
   // NOTE on ordering: this singularity check runs BEFORE the orthogonal
-  // fold below. A user who asserts both assume_skew(R) AND
-  // assume_orthogonal(R) for an odd-dim R has a logical contradiction
+  // fold below. A user who asserts both assumption(Skew) AND
+  // assumption(orthogonal) for an odd-dim R has a logical contradiction
   // (skew odd-dim ⇒ det = 0; orthogonal ⇒ det = ±1). Honoring the
   // skew claim and throwing is safer than silently folding to trans(R)
   // via the orthogonal claim and hiding the contradiction.
