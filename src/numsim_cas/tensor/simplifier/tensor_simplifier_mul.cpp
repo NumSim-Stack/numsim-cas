@@ -1,4 +1,3 @@
-#include <numsim_cas/core/holds_nonfinite.h>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/tensor/operators/scalar/tensor_scalar_mul.h>
@@ -9,7 +8,6 @@
 #include <numsim_cas/tensor/tensor_operators.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
 
-#include <cmath>
 #include <cstdint>
 #include <limits>
 
@@ -240,21 +238,10 @@ struct product_operand {
 };
 
 // Whether a factor folded of the operands may move out of a product or power:
-// a fold of finite numbers to 0 or inf, also as a double, changes the value,
-// as 1e-200^2 = 0 does in pow(1e-200*A,2). An invalid factor is 1.
-template <typename Expr, typename... Operands>
-bool movable_factor(expression_holder<Expr> const &f,
-                    Operands const &...operands) {
-  auto const infinite = [](auto const &e) {
-    auto const v = e.is_valid() ? detail::numbers_value(e) : std::nullopt;
-    return v && std::isinf(*v);
-  };
-  if (!f.is_valid() || (infinite(operands) || ...))
-    return true;
-  if (is_same<typename domain_traits<Expr>::zero_type>(f))
-    return false;
-  auto const v = detail::numbers_value(f);
-  return !v || (*v != 0.0 && !std::isinf(*v));
+// a zero would leave the tensor factors in a zero product that drops them, as
+// 1e-200^2 = 0.0 does in pow(1e-200*A,2). An invalid factor is 1.
+template <typename Expr> bool movable_factor(expression_holder<Expr> const &f) {
+  return !f.is_valid() || !detail::is_zero_number<domain_traits<Expr>>(f);
 }
 } // namespace
 
@@ -297,8 +284,7 @@ std::optional<tensor_holder_t> factor_out_scalars(tensor_holder_t const &lhs,
     return std::nullopt;
   auto const g = product_operand::times(l.t2s, r.t2s);
   auto const s = product_operand::times(l.scalar, r.scalar);
-  if (!movable_factor(g, l.t2s, r.t2s) ||
-      !movable_factor(s, l.scalar, r.scalar))
+  if (!movable_factor(g) || !movable_factor(s))
     return std::nullopt;
   auto product = l.bare * r.bare;
   // A zero product would drop factors that may be undefined somewhere.
@@ -334,7 +320,7 @@ factor_out_of_power(tensor_holder_t const &base,
     g = pow(b.t2s, exponent);
   if (b.scalar.is_valid())
     s = pow(b.scalar, exponent);
-  if (!movable_factor(g, b.t2s) || !movable_factor(s, b.scalar))
+  if (!movable_factor(g) || !movable_factor(s))
     return std::nullopt;
   auto power = pow(b.bare, exponent);
   // As in a product, a zero power would drop factors undefined somewhere.
