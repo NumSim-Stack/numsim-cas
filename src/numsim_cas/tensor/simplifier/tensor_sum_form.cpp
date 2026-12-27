@@ -164,6 +164,21 @@ tensor_holder_t scaled_term(tensor_holder_t const &term,
     return scaled_term(negative->expr(), -k);
   return scalar_traits::make_constant(k) * term;
 }
+
+// Whether the number in the coefficient of a term is a 64-bit integer, or 1.
+bool integer_coefficient(tensor_holder_t const &term) {
+  if (auto const *negative = detail::as<tensor_negative>(term))
+    return integer_coefficient(negative->expr());
+  auto const *mul = detail::as<tensor_scalar_mul>(term);
+  if (!mul)
+    return true;
+  auto const *product = detail::as<scalar_mul>(mul->expr_lhs());
+  if (product && !product->coeff().is_valid())
+    return true;
+  auto const c =
+      scalar_traits::try_numeric(product ? product->coeff() : mul->expr_lhs());
+  return !c || std::holds_alternative<std::int64_t>(c->raw());
+}
 } // namespace
 
 std::optional<scalar_number>
@@ -171,7 +186,23 @@ tensor_form::content_number(tensor_add const &sum) {
   if (sum.coeff().is_valid())
     return std::nullopt;
   scalar_number g{0};
+  bool whole{false};
   for (auto const &term : sum.symbol_map() | std::views::values) {
+    // At a content of 1 only a fraction can lower it: the terms are then
+    // only scanned for one, and the sum is read again as a whole.
+    if (!whole && g == scalar_number{1}) {
+      if (integer_coefficient(term))
+        continue;
+      whole = true;
+      g = scalar_number{0};
+      for (auto const &t : sum.symbol_map() | std::views::values) {
+        auto const c = plain_coefficient(t);
+        if (!c)
+          return std::nullopt;
+        detail::join_content(g, *c);
+      }
+      break;
+    }
     auto const c = plain_coefficient(term);
     if (!c)
       return std::nullopt;
@@ -289,13 +320,9 @@ sum_factor(sum_holder const &e) {
   return detail::sum_operand<tensor_traits>(e);
 }
 
-std::optional<sum_holder> factored_sum(sum_holder const &e) {
-  auto const s = sum_factor(e);
-  if (!s || s->first == scalar_number{-1})
-    return std::nullopt;
-  bool const negative = numeric_less(s->first, scalar_number{0});
-  auto stored =
-      scalar_traits::make_constant(negative ? -s->first : s->first) * s->second;
+sum_holder scaled_sum(scalar_number const &c, sum_holder const &sum) {
+  bool const negative = numeric_less(c, scalar_number{0});
+  auto stored = scalar_traits::make_constant(negative ? -c : c) * sum;
   return negative ? -std::move(stored) : stored;
 }
 
