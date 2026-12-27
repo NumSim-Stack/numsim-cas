@@ -105,10 +105,10 @@ inline expression_holder<scalar_expression> tag_invoke(div_fn, L &&lhs,
   if (is_same<scalar_zero>(lhs) && detail::may_drop<traits>(rhs)) {
     return lhs;
   }
-  // x / 1 → x for a one of any kind, which keeps the kind of x
+  // x / 1 → x for the exact 1; x / 1.0 is 1.0*x
   auto lhs_val = traits::try_numeric(lhs);
   auto rhs_val = traits::try_numeric(rhs);
-  if (rhs_val && *rhs_val == scalar_number{1}) {
+  if (rhs_val && is_one(*rhs_val)) {
     return std::forward<L>(lhs);
   }
   // constant / constant → exact rational constant

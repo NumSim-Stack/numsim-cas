@@ -106,7 +106,7 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
   static expr_holder_t make_constant(scalar_number const &value) {
     if (is_exact(value) && value == scalar_number{0})
       return zero();
-    if (is_exact(value) && value == scalar_number{1})
+    if (is_one(value))
       return one();
     return make_expression<tensor_to_scalar_scalar_wrapper>(
         detail::tag_invoke(detail::make_constant_fn{},

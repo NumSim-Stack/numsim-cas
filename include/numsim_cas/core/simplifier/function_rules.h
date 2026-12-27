@@ -75,8 +75,8 @@ integer_exponent(typename Traits::expr_holder_t const &n) {
   return v ? pow_integer_exponent(*v) : std::nullopt;
 }
 
-// c and e/c for a product e with a number c other than 1 or -1 as its
-// coefficient; e/c is e without it, a single factor standing for itself.
+// c and e/c for a product e with a number c other than the exact 1 or -1 as
+// its coefficient; e/c is e without it, a single factor standing for itself.
 template <typename Traits>
 std::optional<std::pair<scalar_number, typename Traits::expr_holder_t>>
 split_coefficient(typename Traits::expr_holder_t const &e) {
@@ -85,7 +85,7 @@ split_coefficient(typename Traits::expr_holder_t const &e) {
   if (!mul || !mul->coeff().is_valid())
     return std::nullopt;
   auto const c = Traits::try_numeric(mul->coeff());
-  if (!c || *c == scalar_number{1} || *c == scalar_number{-1})
+  if (!c || is_one(*c) || is_one(-*c))
     return std::nullopt;
   if (mul->symbol_map().size() == 1)
     return std::pair{*c, mul->symbol_map().begin()->second};
@@ -120,7 +120,7 @@ template <int Value> struct value_at_one {
     using holder = typename Traits::expr_holder_t;
     static std::optional<rule_match<holder>> match(holder const &e) {
       auto const v = Traits::try_numeric(e);
-      if (!v || !is_exact(*v) || *v != scalar_number{1})
+      if (!v || !is_one(*v))
         return std::nullopt;
       return folds_to(Traits::make_constant(scalar_number{Value}));
     }
@@ -762,7 +762,7 @@ struct wrapped_scalar_product {
                                        holder const &t) {
       if (c == scalar_number{0})
         return std::nullopt;
-      if (c == scalar_number{1})
+      if (is_one(c))
         return t;
       return Traits::from_scalar(
           Traits::inner_product(inner::make_constant(c), *classify(t)));
@@ -781,7 +781,7 @@ struct wrapped_scalar_product {
         content = true;
       }
       std::vector<holder> out;
-      if (c != scalar_number{1})
+      if (!is_one(c))
         out.push_back(Traits::make_constant(c));
       if (out.empty() && !content)
         return {std::move(t)};

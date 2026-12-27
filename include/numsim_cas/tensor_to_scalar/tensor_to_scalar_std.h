@@ -63,7 +63,7 @@ template <tensor_to_scalar_expr_holder ExprLHS,
           tensor_to_scalar_expr_holder ExprRHS>
 [[nodiscard]] auto pow(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs) {
   require_valid("pow", expr_lhs, expr_rhs);
-  // pow(1, nan) --> nan, as every function of NaN
+  // pow(1, nan) and pow(1.0, nan) --> nan, as every function of NaN
   {
     using traits = domain_traits<tensor_to_scalar_expression>;
     auto const base = traits::try_numeric(expr_lhs);
@@ -92,11 +92,12 @@ template <tensor_to_scalar_expr_holder ExprLHS,
     if (rhs_val) {
       if (*rhs_val == scalar_number{0})
         return make_expression<tensor_to_scalar_one>();
-      if (*rhs_val == scalar_number{1})
+      if (is_one(*rhs_val))
         return std::forward<ExprLHS>(expr_lhs);
     }
+    // pow(1, x) --> 1 for the exact 1; pow(1.0, x) stays
     auto lhs_val = traits::try_numeric(expr_lhs);
-    if (lhs_val && *lhs_val == scalar_number{1})
+    if (lhs_val && is_one(*lhs_val))
       return make_expression<tensor_to_scalar_one>();
     // a power of wrapped scalars is one wrapped scalar, as their sum and
     // product are

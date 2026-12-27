@@ -170,6 +170,7 @@ private:
   exact_numerator(scalar_number const &value);
   friend std::optional<scalar_number>
   exact_denominator(scalar_number const &value);
+  friend std::optional<scalar_number> exact_value(scalar_number const &value);
   friend std::optional<scalar_number> exact_floor(scalar_number const &value);
   friend std::optional<scalar_number> exact_gcd(scalar_number const &a,
                                                 scalar_number const &b);
@@ -204,6 +205,12 @@ std::ostream &write_number(std::ostream &os, scalar_number const &value,
          std::holds_alternative<big_exact>(value.raw());
 }
 
+/// True for the exact 1, the identity of a product and of an exponent in every
+/// domain. A double 1.0 is a number like any other: 1.0*x stays 1.0*x.
+[[nodiscard]] inline bool is_one(scalar_number const &value) {
+  return is_exact(value) && value == scalar_number{1};
+}
+
 /// True for an exact integer of any size.
 [[nodiscard]] bool is_integer(scalar_number const &value) noexcept;
 
@@ -213,6 +220,10 @@ std::ostream &write_number(std::ostream &os, scalar_number const &value,
 exact_numerator(scalar_number const &value);
 [[nodiscard]] std::optional<scalar_number>
 exact_denominator(scalar_number const &value);
+/// The exact number equal to a number: itself if exact, the value of a finite
+/// double; nothing for inf, NaN or a complex number.
+[[nodiscard]] std::optional<scalar_number>
+exact_value(scalar_number const &value);
 /// The largest integer not above an exact number.
 [[nodiscard]] std::optional<scalar_number>
 exact_floor(scalar_number const &value);

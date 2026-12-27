@@ -66,6 +66,12 @@ void tensor_differentiation::operator()(tensor_pow const &visitable) {
     return;
   }
 
+  // n == 1, as in pow(A,1.0): the one term T_0 : dA is dA itself
+  if (n == 1) {
+    m_result = dA;
+    return;
+  }
+
   // Build sum: sum_{r=0}^{n-1} inner_product(T_r, {3,4}, dA/dX, {1,2})
   // T_r = otimes(A^r, {1,3}, A^{n-1-r}, {4,2})
   //   so T_r[i,j,p,q] = (A^r)_{ip} * (A^{n-1-r})_{qj}

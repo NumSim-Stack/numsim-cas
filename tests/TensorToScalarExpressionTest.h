@@ -1189,8 +1189,7 @@ inline std::vector<named_scalar> ones(scalar_h const &x) {
   return {{"1", make_scalar_constant(1)},
           {"singleton", get_scalar_one()},
           {"2/2", make_scalar_constant(2) / make_scalar_constant(2)},
-          {"x/x", x / x},
-          {"raw 1.0", make_expression<scalar_constant>(1.0)}};
+          {"x/x", x / x}};
 }
 } // namespace t2s_fold_detail
 
@@ -1235,6 +1234,11 @@ TEST(T2sScalarFold, OneOperandFoldsInBothOrders) {
       EXPECT_TRUE(*(o.value * q) == *q);
       EXPECT_TRUE(*(q / o.value) == *q);
     }
+    // a double 1.0 is no identity: it stays the coefficient
+    auto const raw = make_expression<scalar_constant>(1.0);
+    EXPECT_FALSE(*(q * raw) == *q);
+    EXPECT_TRUE(*(q * raw) == *(raw * q));
+    EXPECT_TRUE(*(q / raw) == *(raw * q));
   }
 }
 
@@ -1601,8 +1605,14 @@ TEST(T2sNumericConstant, UnitCoefficientLeavesNoOneChildProduct) {
   auto const sum = make_scalar_constant(1) + tr;
   auto const minus_one = t2s_const(-1);
   EXPECT_TRUE(*(minus_one * (minus_one * sum)) == *sum);
-  EXPECT_TRUE(*(t2s_const(2) * sum * t2s_const(0.5)) == *sum);
-  EXPECT_TRUE(*(sum * t2s_const(2) * t2s_const(0.5)) == *sum);
+  auto const half = t2s_const(rational_t{1, 2});
+  EXPECT_TRUE(*(t2s_const(2) * sum * half) == *sum);
+  EXPECT_TRUE(*(sum * t2s_const(2) * half) == *sum);
+  // a double coefficient that lands on 1.0 stays on the product
+  EXPECT_TRUE(*(t2s_const(2) * sum * t2s_const(0.5)) ==
+              *(t2s_const(1.0) * sum));
+  EXPECT_TRUE(*(sum * t2s_const(2) * t2s_const(0.5)) ==
+              *(t2s_const(1.0) * sum));
   EXPECT_TRUE(*(sum * (minus_one * minus_one)) == *sum);
   auto const pool = term_pool();
   std::size_t checked{0};
