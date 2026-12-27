@@ -732,8 +732,8 @@ TEST(Definedness, TensorPowersNeedAnInvertibleBase) {
 TEST(Definedness, AnnihilatingFoldsNeedADefinedOperand) {
   using tt = domain_traits<tensor_expression>;
   auto const A = make_expression<tensor>("A", 3, 2);
-  auto const S = make_expression<tensor>("S", 3, 2);
-  assume_symmetric(S);
+  auto S = make_expression<tensor>("S", 3, 2);
+  S.assumption(Symmetric{});
   static_assert(std::same_as<tensor_rules::drops_operand::facts,
                              detail::needs<detail::fact_defined>>);
   EXPECT_TRUE(tt::defined(exp(S)));
@@ -769,12 +769,12 @@ TEST(Definedness, AnnihilatingFoldsNeedADefinedOperand) {
 // still need a defined operand.
 TEST(Definedness, SkewOfTheInverseOfASymmetricTensorIsZero) {
   auto const A = make_expression<tensor>("A", 3, 2);
-  auto const C = make_expression<tensor>("C", 3, 2);
-  auto const D = make_expression<tensor>("D", 3, 2);
-  auto const V = make_expression<tensor>("V", 3, 2);
-  assume_symmetric(C);
-  assume_deviatoric(D);
-  assume_volumetric(V);
+  auto C = make_expression<tensor>("C", 3, 2);
+  auto D = make_expression<tensor>("D", 3, 2);
+  auto V = make_expression<tensor>("V", 3, 2);
+  C.assumption(Symmetric{});
+  D.assumption(DeviatoricTag{});
+  V.assumption(VolumetricTag{});
   using tt = domain_traits<tensor_expression>;
   ASSERT_FALSE(tt::invertible(C));
   ASSERT_FALSE(tt::defined(inv(C)));
@@ -827,8 +827,8 @@ diagonal_data(double a, double b, double c) {
 // The kept forms have no value where log(S), sqrt(S) have none: at
 // S = diag(-1, 2, 3) the diagonal is NaN (vol keeps a zero off-diagonal).
 TEST(Definedness, KeptAnnihilatingFoldsHaveNoValueOutsideTheDomain) {
-  auto const S = make_expression<tensor>("S", 3, 2);
-  assume_symmetric(S);
+  auto S = make_expression<tensor>("S", 3, 2);
+  S.assumption(Symmetric{});
   tensor_evaluator<double> ev;
   ev.set(S, diagonal_data(-1.0, 2.0, 3.0));
   for (auto e : std::vector{skew(sqrt(S)), vol(dev(log(S))), skew(inv(log(S))),
@@ -850,10 +850,10 @@ TEST(Definedness, KeptAnnihilatingFoldsHaveNoValueOutsideTheDomain) {
 // drop them apply again (the Hencky strain log(C) is symmetric).
 TEST(Definedness, LogAndSqrtOfAPositiveDefiniteTensorAreDefined) {
   using tt = domain_traits<tensor_expression>;
-  auto const C = make_expression<tensor>("C", 3, 2);
-  auto const S = make_expression<tensor>("S", 3, 2);
-  assume_positive_definite(C);
-  assume_symmetric(S);
+  auto C = make_expression<tensor>("C", 3, 2);
+  auto S = make_expression<tensor>("S", 3, 2);
+  C.assumption(positive_definite{});
+  S.assumption(Symmetric{});
   EXPECT_TRUE(tt::defined(log(C)));
   EXPECT_TRUE(tt::defined(sqrt(C)));
   EXPECT_TRUE(tt::defined(exp(S)));
@@ -877,10 +877,10 @@ TEST(Definedness, PiecewiseNodesFollowTheirOperands) {
   using t2st = domain_traits<tensor_to_scalar_expression>;
   using tt = domain_traits<tensor_expression>;
   auto const [x, y] = make_scalar_variable("x", "y");
-  auto const S = make_expression<tensor>("S", 3, 2);
-  auto const C = make_expression<tensor>("C", 3, 2);
-  assume_symmetric(S);
-  assume_symmetric(C);
+  auto S = make_expression<tensor>("S", 3, 2);
+  auto C = make_expression<tensor>("C", 3, 2);
+  S.assumption(Symmetric{});
+  C.assumption(Symmetric{});
   auto const tr = trace(S);
 
   EXPECT_TRUE(st::defined(if_then_else(gt(x, y), x, y)));
@@ -904,8 +904,8 @@ TEST(Definedness, DetOfAnOuterProductNeedsDefinedFactors) {
   auto const [x] = make_scalar_variable("x");
   auto const u = make_expression<tensor>("u", 3, 1);
   auto const v = make_expression<tensor>("v", 3, 1);
-  auto const S = make_expression<tensor>("S", 3, 2);
-  assume_symmetric(S);
+  auto S = make_expression<tensor>("S", 3, 2);
+  S.assumption(Symmetric{});
   using seq = sequence;
   EXPECT_TRUE(is_same<tensor_to_scalar_zero>(det(otimes(u, v))));
   EXPECT_FALSE(is_same<tensor_to_scalar_zero>(det(otimes(log(x) * u, v))));
