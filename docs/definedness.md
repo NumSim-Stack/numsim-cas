@@ -83,6 +83,14 @@ and `(0.5*2.0)*3` and `0.5*(2.0*3)` are both `3.0`. `1.0*x == x` is false. A
 sum drops a zero of any kind: `x+0.0` is `x`. Write `1`, not `1.0`, where no
 double is meant.
 
+A function of a double is the double the evaluator gives, where the function
+has a real value and no pole: `sin(1.0)` is `0.8414709848078965`, `log(1.0)`
+is `0.0`, `sqrt(4.0)` is `2.0` and `asin(1.0)` is `1.5707963267948966`.
+Outside its real domain or at a pole it stays as written (`sqrt(-2.0)`,
+`asin(1.0000000000000002)`, `acosh(0.5)`, `log(0.0)`, `atanh(1.0)`), as the
+evaluator gives no value there; `sin(inf)` and `exp(nan)` stay too. `sign`
+of a nonzero double is the exact `1` or `-1`.
+
 Exact numbers (integers and rationals) are unbounded, so a fold of exact
 numbers is exact: `2^62*4` is `18446744073709551616`, `pow(10,400)` is the
 integer it stands for, and `0*pow(10,400)` and `pow(10,400)-pow(10,400)` are

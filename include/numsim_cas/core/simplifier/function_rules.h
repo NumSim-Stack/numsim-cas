@@ -10,6 +10,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <concepts>
 #include <cstdint>
 #include <iterator>
 #include <limits>
@@ -111,8 +113,7 @@ template <int Value> struct value_at_zero {
   };
 };
 
-// f(1) = Value at an exact 1. A double 1 would have to give a double Value, so
-// it is left to the evaluator.
+// f(1) = Value at an exact 1; a double 1 is folded by fold_function_at_double.
 template <int Value> struct value_at_one {
   static constexpr std::string_view name = "f(1)";
   template <typename Traits> struct rule {
@@ -126,6 +127,27 @@ template <int Value> struct value_at_one {
     }
   };
 };
+
+// A function the table gives an IEEE value: f(u) is Fn::value(u).
+template <typename Fn>
+concept numeric_function = requires(double u) {
+  { Fn::value(u) } -> std::same_as<double>;
+};
+
+// f(u) for a finite nonzero double u where the table admits a value and f
+// has no pole: the double the evaluator gives, so no domain is widened. A
+// zero is left to value_at_zero; inf and NaN stay.
+template <typename Traits, numeric_function Fn>
+std::optional<typename Traits::expr_holder_t>
+fold_function_at_double(typename Traits::expr_holder_t const &e) {
+  using properties = function_properties<Fn>;
+  auto const v = Traits::try_numeric(e);
+  auto const *u = v ? std::get_if<double>(&v->raw()) : nullptr;
+  if (!u || *u == 0.0 || !std::isfinite(*u) || properties::poles::at(*u) ||
+      !properties::values::admit_value(*u))
+    return std::nullopt;
+  return Traits::make_constant(scalar_number{Fn::value(*u)});
+}
 
 // f(g(x)) = x for the inverse g of f, where the domain table makes g(x)
 // defined.
@@ -922,6 +944,9 @@ template <typename Traits, typename Fn, typename... Args>
 std::optional<typename Traits::expr_holder_t>
 apply_function_rules(Args const &...args) {
   using holder = typename Traits::expr_holder_t;
+  if constexpr (sizeof...(Args) == 1 && numeric_function<Fn>)
+    if (auto r = fold_function_at_double<Traits, Fn>(args...))
+      return r;
   auto const fire = [&]<typename Entry>() -> std::optional<holder> {
     if constexpr (rule_applies<Entry, Traits>)
       return apply_rule<rule_of<Entry, Traits>, Traits>(args...);

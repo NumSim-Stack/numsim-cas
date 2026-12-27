@@ -233,18 +233,21 @@ TEST(FunctionRules, SignRulesKeepValueAndDomain) {
   }
 }
 
-// f(1) folds at an exact 1 only: a double argument cannot give an exact
-// result.
-TEST(FunctionRules, ValueAtOneNeedsAnExactOne) {
+// f(1) has the kind of its argument: an exact 1 gives an exact value, a
+// double 1 a double.
+TEST(FunctionRules, ValueAtOneHasTheKindOfTheArgument) {
   using traits = domain_traits<scalar_expression>;
   auto const one = make_scalar_constant(1);
   auto const one_d = make_scalar_constant(1.0);
   EXPECT_EQ(log(one), get_scalar_zero());
   EXPECT_EQ(sqrt(one), get_scalar_one());
   EXPECT_EQ(acos(one), get_scalar_zero());
-  EXPECT_FALSE(traits::try_numeric(log(one_d)));
-  EXPECT_FALSE(traits::try_numeric(sqrt(one_d)));
-  EXPECT_FALSE(traits::try_numeric(acos(one_d)));
+  EXPECT_EQ(traits::try_numeric(log(one_d)), scalar_number{0.0});
+  EXPECT_EQ(traits::try_numeric(sqrt(one_d)), scalar_number{1.0});
+  EXPECT_EQ(traits::try_numeric(acos(one_d)), scalar_number{0.0});
+  EXPECT_FALSE(is_exact(*traits::try_numeric(log(one_d))));
+  EXPECT_FALSE(is_exact(*traits::try_numeric(sqrt(one_d))));
+  EXPECT_FALSE(is_exact(*traits::try_numeric(acos(one_d))));
 }
 
 // The tensor-to-scalar functions take the same rules as the scalar ones.
@@ -260,8 +263,8 @@ TEST(FunctionRules, TensorToScalarFoldsMatchTheScalarOnes) {
   EXPECT_EQ(log(exp(tr)), tr);
   EXPECT_EQ(exp(log(d)), d);
   EXPECT_EQ(log(traits::one()), traits::zero());
-  EXPECT_FALSE(traits::try_numeric(log(traits::make_constant(1.0))));
-  EXPECT_FALSE(traits::try_numeric(sqrt(traits::make_constant(1.0))));
+  EXPECT_EQ(log(traits::make_constant(1.0)), traits::make_constant(0.0));
+  EXPECT_EQ(sqrt(traits::make_constant(1.0)), traits::make_constant(1.0));
   EXPECT_TRUE(is_same<tensor_to_scalar_one>(sqrt(traits::make_constant(1))));
   EXPECT_EQ(log(sqrt(tr)), log(tr) * half);
   EXPECT_EQ(log(pow(d, 3)), traits::make_constant(3) * log(d));
