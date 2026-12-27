@@ -1,6 +1,7 @@
 // Consumes NumSim_CAS through the umbrella header alone: every feature
 // exercised here must stay reachable without naming an internal path.
 #include <numsim_cas/numsim_cas.h>
+#include <numsim_cas/version.h>
 
 #include <iostream>
 #include <tuple>
@@ -33,6 +34,8 @@ int main() {
 
   scalar_function_simplifier pass;
   auto folded = pass.apply(cos(asin(x)));
+
+  static_assert(version() == NUMSIM_CAS_VERSION_STRING);
 
   return (value == 7.0 && substituted.is_valid() && derivative.is_valid() &&
           limit_of_sin.dir == limit_result::direction::zero && trace_uses_A &&
