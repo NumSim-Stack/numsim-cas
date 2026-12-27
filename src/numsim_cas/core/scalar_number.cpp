@@ -690,6 +690,28 @@ std::optional<scalar_number> exact_floor(scalar_number const &value) {
   return scalar_number(canonical(big_q(f)));
 }
 
+std::optional<scalar_number> exact_gcd(scalar_number const &a,
+                                       scalar_number const &b) {
+  if (!is_exact(a) || !is_exact(b))
+    return std::nullopt;
+  auto const big = [](scalar_number const &value) {
+    return std::visit(
+        [](auto const &x) -> big_q {
+          using T = std::decay_t<decltype(x)>;
+          if constexpr (is_i64_v<T> || is_rat_v<T> || is_big_v<T>)
+            return to_big(x);
+          else
+            return big_q{};
+        },
+        value.raw());
+  };
+  auto const p = big(a), q = big(b);
+  namespace mp = boost::multiprecision;
+  return scalar_number(canonical(
+      big_q(big_int(mp::gcd(mp::numerator(p), mp::numerator(q))),
+            big_int(mp::lcm(mp::denominator(p), mp::denominator(q))))));
+}
+
 // ─── Pow ──────────────────────────────────────────────────────────
 
 namespace {
