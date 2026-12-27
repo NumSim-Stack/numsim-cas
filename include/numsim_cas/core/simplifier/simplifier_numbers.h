@@ -47,20 +47,20 @@ namespace numsim::cas::detail {
       v.raw());
 }
 
-// Whether v is the identity n (0 of +, 1 of *) that drops next to other: a
-// 0 or 1 of any kind does, so a double one never changes the kind of the
-// other operand; of two, the exact one drops and a double one stays.
-[[nodiscard]] inline bool drops_next_to(scalar_number const &v, int n,
+// Whether v is the zero of + that drops next to other: a zero of any kind
+// does; of two, the exact zero drops and a double zero stays.
+[[nodiscard]] inline bool drops_next_to(scalar_number const &v,
                                         scalar_number const &other) {
-  return v == scalar_number{n} && (is_exact(v) || other != scalar_number{n});
+  return v == scalar_number{0} && (is_exact(v) || other != scalar_number{0});
 }
 
 // v joined into the running sum or product acc: v drops if it is the
-// identity, a zero absorbs a product of finite numbers and keeps its kind (a
-// double if either zero is), else the fold: zero times inf or NaN is NaN.
+// identity (a zero of any kind of a sum, the exact one of a product), a zero
+// absorbs a product of finite numbers and keeps its kind (a double if either
+// zero is), else the fold: zero times inf or NaN is NaN.
 [[nodiscard]] inline scalar_number joined_sum(scalar_number const &acc,
                                               scalar_number const &v) {
-  if (drops_next_to(v, 0, acc))
+  if (drops_next_to(v, acc))
     return acc;
   return acc + v;
 }
@@ -74,7 +74,7 @@ joined_product(scalar_number const &acc, scalar_number const &v) {
       return v;
     return v == scalar_number{0} && is_exact(acc) ? v : acc;
   }
-  if (drops_next_to(v, 1, acc))
+  if (is_one(v))
     return acc;
   return acc * v;
 }
@@ -88,10 +88,10 @@ number_power(scalar_number const &base, scalar_number const &exponent) {
   return pow(base, exponent);
 }
 
-// a * b of two operands: either may drop as the identity.
+// a * b of two operands: the exact one drops on either side.
 [[nodiscard]] inline std::optional<scalar_number>
 number_product(scalar_number const &a, scalar_number const &b) {
-  if (a != scalar_number{0} && b != scalar_number{0} && drops_next_to(a, 1, b))
+  if (a != scalar_number{0} && b != scalar_number{0} && is_one(a))
     return b;
   return joined_product(a, b);
 }
@@ -147,7 +147,8 @@ fold_function_at_zero(typename Traits::expr_holder_t const &e, int v) {
                                             : scalar_number{double(v)});
 }
 
-// Whether a number is the identity or annihilator n, of any kind.
+// Whether a number is n by value, of any kind: a zero of any kind is the
+// identity of a sum and the annihilator of a product.
 inline bool acts_as(std::optional<scalar_number> const &v, int n) {
   return v && *v == scalar_number{n};
 }
@@ -159,7 +160,7 @@ fold_numbers_add(typename Traits::expr_holder_t const &lhs,
                  typename Traits::expr_holder_t const &rhs) {
   auto const a = Traits::try_numeric(lhs);
   auto const b = Traits::try_numeric(rhs);
-  if (acts_as(a, 0) && (!b || drops_next_to(*a, 0, *b)))
+  if (acts_as(a, 0) && (!b || drops_next_to(*a, *b)))
     return rhs;
   if (acts_as(b, 0))
     return lhs;
@@ -174,7 +175,7 @@ fold_numbers_sub(typename Traits::expr_holder_t const &lhs,
                  typename Traits::expr_holder_t const &rhs) {
   auto const a = Traits::try_numeric(lhs);
   auto const b = Traits::try_numeric(rhs);
-  if (acts_as(b, 0) && (!a || drops_next_to(*b, 0, *a)))
+  if (acts_as(b, 0) && (!a || drops_next_to(*b, *a)))
     return lhs;
   if (acts_as(a, 0))
     return -rhs;
@@ -196,9 +197,9 @@ fold_numbers_mul(typename Traits::expr_holder_t const &lhs,
     return kept_zero<Traits>(lhs, rhs);
   if (acts_as(b, 0))
     return kept_zero<Traits>(rhs, lhs);
-  if (acts_as(a, 1) && (!b || drops_next_to(*a, 1, *b)))
+  if (a && is_one(*a))
     return rhs;
-  if (acts_as(b, 1))
+  if (b && is_one(*b))
     return lhs;
   if (a && b)
     return Traits::make_constant(*a * *b);

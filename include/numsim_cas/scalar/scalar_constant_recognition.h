@@ -10,20 +10,15 @@
 
 namespace numsim::cas {
 
-// Numeric-constant recognition (#262, Layer A). Is `e` numerically exactly
-// 1 / 0 in either representable form — the scalar_one/scalar_zero singleton, or
-// a scalar_constant carrying that value? These replace the hand-spelled idiom
-//   is_same<scalar_one>(e) || (is_same<scalar_constant>(e) && value() == 1)
-// duplicated across the scalar/tensor construction-time simplifiers. Exact
-// match to the checks they replace (no negation unwrap — same behavior as
-// before). Kept in this leaf header (constant nodes only) so consumers avoid
-// the scalar_std ↔ scalar_domain_traits include cycle that delegating to
-// domain_traits::try_numeric would introduce.
+// Numeric-constant recognition (#262, Layer A), of constant nodes only (no
+// negation unwrap). is_constant_one is the exact 1 of is_one, the identity of
+// a product and an exponent; is_constant_zero a zero of any kind. Kept in this
+// leaf header so consumers avoid the scalar_std <-> scalar_domain_traits
+// include cycle that delegating to domain_traits::try_numeric would introduce.
 [[nodiscard]] inline bool
 is_constant_one(expression_holder<scalar_expression> const &e) {
-  return is_same<scalar_one>(e) ||
-         (is_same<scalar_constant>(e) &&
-          e.get<scalar_constant>().value() == scalar_number{1});
+  return is_same<scalar_one>(e) || (is_same<scalar_constant>(e) &&
+                                    is_one(e.get<scalar_constant>().value()));
 }
 
 [[nodiscard]] inline bool

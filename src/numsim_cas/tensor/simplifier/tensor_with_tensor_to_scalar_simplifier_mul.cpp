@@ -57,7 +57,7 @@ scalar_factor_out(mul_base::expr_holder_tensor_t const &lhs,
           detail::numeric_operand<domain_traits<tensor_to_scalar_expression>>(
               rhs)) {
     auto rest = lhs * g->second;
-    if (g->first == scalar_number{-1})
+    if (is_one(-g->first))
       return -std::move(rest);
     return domain_traits<scalar_expression>::make_constant(g->first) *
            std::move(rest);

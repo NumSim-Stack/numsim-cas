@@ -283,7 +283,7 @@ template <typename Traits> struct rational_power_fold {
 
   static std::optional<typename Traits::expr_holder_t>
   apply(scalar_number const &base, scalar_number const &exponent) {
-    if (!is_exact(base) || !facts::admit(base) || base == scalar_number{1})
+    if (!is_exact(base) || !facts::admit(base) || is_one(base))
       return std::nullopt;
     auto const split = rational_exponent_split::of(exponent);
     if (!split || split->whole() == scalar_number{0})
@@ -379,11 +379,11 @@ template <typename Traits> struct rejoined_powers {
     }
     if (!rejoined)
       return std::nullopt;
-    if (*coeff == scalar_number{1} && factors.size() == 1)
+    if (is_one(*coeff) && factors.size() == 1)
       return factors.begin()->second;
     auto out = make_expression<mul_type>();
     auto &product = out.template get<mul_type>();
-    if (*coeff != scalar_number{1})
+    if (!is_one(*coeff))
       product.set_coeff(Traits::make_constant(*coeff));
     product.set_terms(std::move(factors));
     return out;

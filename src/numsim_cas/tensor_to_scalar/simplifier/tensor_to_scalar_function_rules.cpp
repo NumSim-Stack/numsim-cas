@@ -188,7 +188,7 @@ std::optional<tensor_holder> without_sign(tensor_holder const &e,
   auto const sum = tensor_detail::simplifier::sum_factor(e);
   if (!sum)
     return std::nullopt;
-  if (sum->first == scalar_number{-1})
+  if (is_one(-sum->first))
     return sum->second;
   negative = false;
   return tensor_detail::simplifier::scaled_sum(sum->first, sum->second);

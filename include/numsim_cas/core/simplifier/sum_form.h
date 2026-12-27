@@ -103,13 +103,14 @@ template <typename Traits> struct normal_form_traits {
   }
 
   // coeff * core, the only builder of a scaled term: the sign is outside,
-  // a magnitude of 1 is no coefficient, and a NaN takes the core with it.
+  // a magnitude of exact 1 is no coefficient, and a NaN takes the core with
+  // it.
   static holder_t scale(coeff_t const &coeff, holder_t const &core) {
     if (detail::is_nan(coeff))
       return Traits::make_constant(coeff);
     bool const negative = is_negative(coeff);
     auto const magnitude = negative ? -coeff : coeff;
-    auto body = magnitude == scalar_number{1}
+    auto body = is_one(magnitude)
                     ? core
                     : with_coefficient(Traits::make_constant(magnitude), core);
     return negative ? -body : body;
@@ -135,7 +136,7 @@ template <typename Traits> struct normal_form_traits {
     for (auto const &term : sum.symbol_map() | std::views::values) {
       // At a content of 1 only a fraction can lower it: the terms are then
       // only scanned for one, and the sum is read as a whole if one is there.
-      if (!whole && g == scalar_number{1}) {
+      if (!whole && is_one(g)) {
         if (!integer_coefficient(term))
           return content_number(sum, true);
       } else if (!take(plain_coefficient(term))) {
@@ -144,10 +145,9 @@ template <typename Traits> struct normal_form_traits {
     }
     // S and g*S' are one product then, and cancel against each other: only
     // where no term can lack a value, so that no such term is dropped.
-    if (g == scalar_number{1} ||
-        !std::ranges::all_of(
-            sum.symbol_map() | std::views::values,
-            [](holder_t const &t) { return Traits::defined(t); }))
+    if (is_one(g) || !std::ranges::all_of(
+                         sum.symbol_map() | std::views::values,
+                         [](holder_t const &t) { return Traits::defined(t); }))
       return std::nullopt;
     return g;
   }
@@ -248,7 +248,7 @@ template <typename Traits> struct normal_form_traits {
       auto const q = s.coeff * k;
       auto const magnitude = is_negative(q) ? -q : q;
       auto body =
-          magnitude == scalar_number{1}
+          is_one(magnitude)
               ? s.core
               : bare_with_coefficient(Traits::make_constant(magnitude), s.core);
       tree.push_back(is_negative(q) ? -body : body);

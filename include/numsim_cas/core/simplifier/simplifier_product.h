@@ -367,7 +367,8 @@ private:
 };
 
 // c times nonempty factors with the sign outside: -(|c|*f*g) for c < 0, and a
-// magnitude of 1 is no coefficient, so -1*f is -f and -1*S flips the sum S.
+// magnitude of exact 1 is no coefficient, so -1*f is -f and -1*S flips the
+// sum S; a double 1.0 stays the coefficient.
 template <typename Traits, typename Map>
 typename Traits::expr_holder_t signed_product(scalar_number const &c,
                                               Map factors) {
@@ -375,12 +376,12 @@ typename Traits::expr_holder_t signed_product(scalar_number const &c,
   bool const negative = numeric_less(c, scalar_number{0});
   auto const magnitude = negative ? -c : c;
   typename Traits::expr_holder_t body;
-  if (magnitude == scalar_number{1} && factors.size() == 1) {
+  if (is_one(magnitude) && factors.size() == 1) {
     body = factors.begin()->second;
   } else {
     body = make_expression<mul_type>();
     auto &mul = body.template get<mul_type>();
-    if (magnitude != scalar_number{1})
+    if (!is_one(magnitude))
       mul.set_coeff(Traits::make_constant(magnitude));
     mul.set_terms(std::move(factors));
   }
@@ -494,7 +495,7 @@ public:
     // every grouping of the operands decides alike.
     m_content_settled = true;
     if (auto const content = std::exchange(m_content, scalar_number{1});
-        content != scalar_number{1}) {
+        !is_one(content)) {
       if (auto whole = alone(content, product_form{*this}.rebuild()))
         return std::move(*whole);
       absorb_number(content);
@@ -768,12 +769,12 @@ private:
   }
 
   // No coefficient, or one rebuild keeps on the node: a number above zero
-  // other than one (the sign of a product stays outside it).
+  // other than the exact one (the sign of a product stays outside it).
   static bool kept_coefficient(mul_type const &mul) {
     if (!mul.coeff().is_valid())
       return true;
     auto const c = Traits::try_numeric(mul.coeff());
-    return c && numeric_less(scalar_number{0}, *c) && *c != scalar_number{1};
+    return c && numeric_less(scalar_number{0}, *c) && !is_one(*c);
   }
 
   static bool add_checked(std::int64_t &sum, std::int64_t e) {
@@ -977,7 +978,7 @@ sum_power(typename Traits::expr_holder_t const &base,
   if (auto const sum = sum_operand<Traits>(base)) {
     bool const negative = numeric_less(sum->first, scalar_number{0});
     auto const g = negative ? -sum->first : sum->first;
-    if (g == scalar_number{1})
+    if (is_one(g))
       return signed_power(pow(sum->second, n), negative);
     return signed_power(pow(Traits::make_constant(g), n) * pow(sum->second, n),
                         negative);

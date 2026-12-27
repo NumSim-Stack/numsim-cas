@@ -19,9 +19,9 @@ tag_invoke(make_constant_fn, std::type_identity<scalar_expression>,
            scalar_number const &v) {
   if (is_exact(v) && v == scalar_number{0})
     return get_scalar_zero();
-  if (is_exact(v) && v == scalar_number{1})
+  if (is_one(v))
     return get_scalar_one();
-  if (is_exact(v) && v == scalar_number{-1})
+  if (is_one(-v))
     return make_expression<scalar_negative>(get_scalar_one());
   if (std::holds_alternative<double>(v.raw()) && v == scalar_number{0})
     return make_expression<scalar_constant>(0.0); // -0.0 too

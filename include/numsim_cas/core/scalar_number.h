@@ -204,6 +204,12 @@ std::ostream &write_number(std::ostream &os, scalar_number const &value,
          std::holds_alternative<big_exact>(value.raw());
 }
 
+/// True for the exact 1, the identity of a product and of an exponent in every
+/// domain. A double 1.0 is a number like any other: 1.0*x stays 1.0*x.
+[[nodiscard]] inline bool is_one(scalar_number const &value) {
+  return is_exact(value) && value == scalar_number{1};
+}
+
 /// True for an exact integer of any size.
 [[nodiscard]] bool is_integer(scalar_number const &value) noexcept;
 
