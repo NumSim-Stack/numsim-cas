@@ -17,6 +17,13 @@ namespace simplifier {
 NUMSIM_CAS_TENSOR_TO_SCALAR_NODE_LIST(NUMSIM_LOOP_OVER, NUMSIM_LOOP_OVER)
 #undef NUMSIM_LOOP_OVER
 
+std::optional<expression_holder<tensor_to_scalar_expression>>
+sum_power(expression_holder<tensor_to_scalar_expression> const &lhs,
+          expression_holder<tensor_to_scalar_expression> const &rhs) {
+  return detail::sum_power<domain_traits<tensor_to_scalar_expression>>(lhs,
+                                                                       rhs);
+}
+
 // --- pow_base ---
 pow_base::pow_base(expr_holder_t lhs, expr_holder_t rhs)
     : m_lhs(std::move(lhs)), m_rhs(std::move(rhs)) {}
