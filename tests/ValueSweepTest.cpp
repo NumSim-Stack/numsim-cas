@@ -89,13 +89,23 @@ sweep_options &options() {
   return o;
 }
 
+// The scalar functions the table states as odd; neg is one by its sign.
+std::vector<std::string> odd_functions() {
+  std::vector<std::string> out;
+  for_each_function(scalar_function_table{}, [&]<class Function>() {
+    using parity = typename detail::function_properties<Function>::parity;
+    if constexpr (std::is_same_v<parity, detail::odd_function> &&
+                  !std::is_same_v<Function, detail::fn_negative>)
+      out.push_back(operation_tag<Function>());
+  });
+  return out;
+}
+
 // The classes of widening, read off the shadow that every domain shares.
 widening_classes const &widening() {
   static const recipe_facts facts{
-      make_shadow_operations(),
-      make_plain_operations(),
-      make_sample_points(),
-      {"asin", "atan", "sin", "tan"},
+      make_shadow_operations(), make_plain_operations(), make_sample_points(),
+      odd_functions(),
       std::make_unique<built_identity>(make_library_leaves(),
                                        make_library_operations())};
   static const widening_classes classes{facts};
@@ -462,10 +472,18 @@ bool kept_zero(failure const &f) {
   static const std::regex printed{
       R"((^|[^\d.])0(\.0)?[*/]|/0(\.0)?([^\d.]|$)|zero_tensor\(|pow\(0,)"};
   static const std::regex not_real{
-      R"(pow\(-\d[\d./]*,(([\d./]+\*)?(pow|sqrt)\(|-?\d*[./]\d+)|sqrt\(-\d)"};
+      R"(pow\(-\d[\d./]*,((\(?[\d./]+\)?\*)?(pow|sqrt)\(|-?\d*[./]\d+)|sqrt\(-\d)"};
   return !only_number_kind(f) && std::regex_search(f.detail, not_real) &&
          (std::regex_search(f.detail, printed) ||
           std::regex_search(f.recipe.to_string(), leaf));
+}
+
+// A negative power of hypot1 prints as a quotient, which reads back as the
+// folded positive power.
+bool reciprocal_of_hypot1_power(failure const &f) {
+  auto const forms = two_forms::of(f);
+  return forms && has(forms->first, "pow(hypot1(") &&
+         !has(forms->second, "pow(hypot1(");
 }
 
 // Budgets of the bracketing classes. Absent: the class is not known in the
@@ -479,7 +497,8 @@ struct grouping_budgets {
 // Budgets of the round trip, by print or by ==.
 struct round_trip_budgets {
   long no_tensor_parse = 0, zero = 0, nested_power = 0, zero_base = 0,
-       negated_sum = 0, kept_zero = 0, same_print = 0, rest = 0;
+       negated_sum = 0, kept_zero = 0, same_print = 0, hypot1_power = 0,
+       rest = 0;
 };
 
 struct form_budgets {
@@ -491,34 +510,36 @@ struct form_budgets {
 // Measured counts on the fixed seed.
 std::array<form_budgets, 3> form_table() {
   return {{{.domain = sorts::scalar,
-            .grouping = {.rounding = 12,
-                         .kind = 12,
+            .grouping = {.rounding = 3,
+                         .kind = 4,
                          .negated_sum = 0,
-                         .kept_zero = 12,
+                         .kept_zero = 5,
                          .sign_factors = 0},
             .print = {.nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
-                      .kept_zero = 6,
+                      .kept_zero = 5,
+                      .hypot1_power = 5,
                       .rest = 1},
             .equal = {.nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
                       .kept_zero = 6,
                       .same_print = 0,
+                      .hypot1_power = 5,
                       .rest = 1}},
            {.domain = sorts::t2s,
             .grouping = {.rounding = 0,
                          .kind = 0,
                          .negated_sum = 0,
-                         .kept_zero = 1,
+                         .kept_zero = 0,
                          .zero_coefficient = 0},
             .print = {.zero = 0,
                       .nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
                       .rest = 0},
-            .equal = {.zero = 3,
+            .equal = {.zero = 5,
                       .nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
@@ -529,14 +550,14 @@ std::array<form_budgets, 3> form_table() {
                          .rounding = 0,
                          .kind = 0,
                          .negated_sum = 0,
-                         .kept_zero = 2,
+                         .kept_zero = 0,
                          .sum_and_copy = 0,
                          .one_base = 0},
-            .print = {.no_tensor_parse = 1399,
+            .print = {.no_tensor_parse = 1387,
                       .zero = 0,
                       .nested_power = 0,
                       .zero_base = 0},
-            .equal = {.no_tensor_parse = 1399,
+            .equal = {.no_tensor_parse = 1387,
                       .zero = 0,
                       .nested_power = 0,
                       .zero_base = 0,
@@ -579,6 +600,7 @@ void add_round_trip_gaps(budget_table &t, std::string const &domain,
   allow("#701", negated_sum, n.negated_sum);
   allow("#741", kept_zero, n.kept_zero);
   allow("#754", same_print_with_a_double, n.same_print);
+  allow("#849", reciprocal_of_hypot1_power, n.hypot1_power);
   allow("#554", any, n.rest);
 }
 
@@ -598,9 +620,9 @@ void add_form_gaps(budget_table &t) {
 budget_table const &budgets() {
   static const budget_table table = [] {
     budget_table t;
-    allow_widening(t, sorts::scalar, {43, 346, 563, 0});
-    allow_widening(t, sorts::t2s, {1, 16, 11, 0});
-    allow_widening(t, sorts::tensor, {0, 2, 36, 0, 0});
+    allow_widening(t, sorts::scalar, {27, 221, 419, 0});
+    allow_widening(t, sorts::t2s, {0, 3, 6, 0});
+    allow_widening(t, sorts::tensor, {0, 2, 37, 0, 0});
     add_form_gaps(t);
     return t;
   }();
@@ -890,7 +912,8 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
        {r{"div", {two, r{"log", {zero}}}},
         r{"atan", {r{"pow", {real_zero, r{"k-2", {}}}}}},
         r{"pow", {r{"div", {x, real_zero}}, r{"-0.5", {}}}},
-        r{"exp", {r{"log", {zero}}}}})
+        r{"exp", {r{"log", {zero}}}},
+        r{"div", {two, r{"atanh", {r{"-1", {}}}}}}})
     EXPECT_EQ(widening_gap_of(crossing), "#684") << crossing.to_string();
   for (auto const &crossing : {r{"atan", {r{"pow", {zero, y}}}},
                                r{"div", {r{"3", {}}, r{"pow", {zero, x}}}}})
@@ -1042,6 +1065,30 @@ TEST(ValueSweep, AFoldedPoleIsInNoGap) {
             << quotient.caused << " widenings of e/0 -> 0 and " << power.excused
             << " of " << power.caused
             << " of pow(0,e) -> 0 are in a known gap\n";
+}
+
+// The shadow is written by hand, apart from the table: every function of a
+// table has an entry there, with a value exactly where the table gives one.
+template <class... Entries>
+void expect_shadow_guards(detail::function_table<Entries...>) {
+  auto const shadow = make_shadow_operations();
+  auto const check = [&]<class Entry>() {
+    auto const tag = operation_tag<typename Entry::function>();
+    auto const *entry = shadow.find(tag, {1});
+    ASSERT_NE(entry, nullptr) << tag << " has no shadow entry";
+    for (double const u : {-2.0, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0}) {
+      std::array const operand{shadow_value{{u}, true, true, true, false}};
+      EXPECT_EQ((*entry)(operand).defined,
+                Entry::values::admit_value(u) && !Entry::poles::at(u))
+          << tag << " at " << u;
+    }
+  };
+  (check.template operator()<Entries>(), ...);
+}
+
+TEST(ValueSweep, ShadowGuardsEveryFunctionOfTheTables) {
+  expect_shadow_guards(scalar_function_table{});
+  expect_shadow_guards(tensor_to_scalar_function_table{});
 }
 
 // A matrix that is zero by construction has no inverse, a small one has.
