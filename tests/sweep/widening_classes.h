@@ -123,13 +123,20 @@ public:
   // Whether the value does not depend on the operands that have none at
   // the point: with other values in their place, of both signs, it is there
   // and always the same.
-  [[nodiscard]] bool ignores_operands_without_value(expression_recipe const &r,
-                                                    std::size_t point) const {
+  [[nodiscard]] bool
+  ignores_operands_without_value(expression_recipe const &spelled,
+                                 std::size_t point) const {
     auto const &at_point = m_points[point];
     std::vector<expression_recipe> without_value;
-    collect_without_value(r, at_point, without_value);
+    collect_without_value(spelled, at_point, without_value);
     if (without_value.empty())
       return false;
+    // A node the library builds to one of them is that operand again.
+    auto const r = as_built(spelled, at_point, without_value);
+    if (r != spelled) {
+      without_value.clear();
+      collect_without_value(r, at_point, without_value);
+    }
     // The fill leaves are not numbers while the operands are compared.
     auto unfilled = at_point;
     for (std::size_t i = 0; i < without_value.size(); ++i)
@@ -217,6 +224,28 @@ private:
       out.push_back(r);
     for (auto const &a : r.args)
       collect_without_value(a, point, out);
+  }
+
+  // r with every node above the operands that has no value either, and
+  // that the library builds to one of them or to its negation, spelled as
+  // that operand: pow(sqrt(y),-1) as pow(y,-1/2), sign(-0.5/0) as -1/0.
+  [[nodiscard]] expression_recipe
+  as_built(expression_recipe const &r, sample_point const &point,
+           std::vector<expression_recipe> const &operands) const {
+    if (r.is_leaf() || at(r, point).defined ||
+        std::ranges::find(operands, r) != operands.end())
+      return r;
+    for (auto const &operand : operands) {
+      int const relation = m_identity->relation(r, operand);
+      if (relation > 0)
+        return operand;
+      if (relation < 0)
+        return {"neg", {operand}};
+    }
+    auto out = r;
+    for (auto &a : out.args)
+      a = as_built(a, point, operands);
+    return out;
   }
 
   // pow(u,1/2) as the library builds it: sqrt(u) (docs/canonical-spellings.md).

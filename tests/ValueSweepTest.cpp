@@ -89,8 +89,8 @@ sweep_options &options() {
   return o;
 }
 
-// The classes of widening, read off the shadow that every domain shares.
-widening_classes const &widening() {
+// What the shadow that every domain shares says about a recipe.
+recipe_facts const &shadow_facts() {
   static const recipe_facts facts{
       make_shadow_operations(),
       make_plain_operations(),
@@ -98,9 +98,16 @@ widening_classes const &widening() {
       {"asin", "atan", "sin", "tan"},
       std::make_unique<built_identity>(make_library_leaves(),
                                        make_library_operations())};
-  static const widening_classes classes{facts};
+  return facts;
+}
+
+// The classes of widening, read off that shadow.
+widening_classes const &widening() {
+  static const widening_classes classes{shadow_facts()};
   return classes;
 }
+
+bool rounded_zero(failure const &f);
 
 struct widening_counts {
   long zero_to_a_symbolic_power, infinite_intermediate, dropped_operand,
@@ -128,6 +135,7 @@ void allow_widening(budget_table &t, std::string const &domain,
   // Seen on further seeds only.
   allow("#563", w.overflowing_power(), 0);
   allow("#813, powers of a negative base", w.merged_powers(), 0);
+  allow("#772 policy, a zero by rounding", rounded_zero, 0);
 }
 
 bool any(failure const &) { return true; }
@@ -141,6 +149,26 @@ bool has(std::string const &text, char const *part) {
 bool has_double_leaf(failure const &f) {
   auto const r = f.recipe.to_string();
   return has(r, "2.0") || has(r, "0.5") || has(r, "0.0");
+}
+
+// Policy of #772: doubles fold with rounding, so a zero of the recipe may be
+// built as a small number, which is no pole: pow((1/3-0.5)+(1/2-1/3),-2).
+// Some node is zero in the recipe and a rounding residue in the library.
+bool rounded_zero(failure const &f) {
+  static const domain_setup<scalar_expression> d;
+  auto const residue = [](expression_recipe const &r, std::size_t point) {
+    if (r.is_leaf() || !shadow_facts().is_zero(r, point))
+      return false;
+    try {
+      auto const built =
+          d.evaluator.evaluate(d.builder.interpret(r), d.points[point]);
+      return std::ranges::any_of(
+          built, [](double x) { return x != 0 && std::abs(x) < 1e-9; });
+    } catch (std::exception const &) {
+      return false;
+    }
+  };
+  return f.point && has_double_leaf(f) && anywhere(f.recipe, *f.point, residue);
 }
 
 bool parser_reads_no_tensor_product(failure const &f) {
@@ -395,6 +423,52 @@ expression_recipe with_exact_leaves(expression_recipe r) {
   return r;
 }
 
+// The other bracketing of a grouping failure, read from its detail.
+std::optional<expression_recipe> other_bracketing(failure const &f) {
+  auto const from = f.detail.find(" from ");
+  if (from == std::string::npos)
+    return std::nullopt;
+  auto const line = f.detail.substr(from + 6, f.detail.find('\n') - from - 6);
+  std::size_t at = 0;
+  return parse_recipe(line, at);
+}
+
+// A number next to one sum is in the terms on one side and outside on the
+// other, once a factor between them cancelled (#851): (1/2)*(1+2*p) against
+// 1/2+p. One print has a number times a sum, and the quotient of the two
+// folds to a number or to one sum over itself.
+bool content_of_one_sum(failure const &f) {
+  static const std::regex scaled_sum{R"((^|[^\w.)])\(?\d[\d./]*\)?\*\()"};
+  static const std::regex number{R"(-?\(?\d[\d./e+-]*\)?)"};
+  static const library_leaves leaves = make_library_leaves();
+  static const library_operations operations = make_library_operations();
+  static const library_builder builder{leaves, operations};
+  auto const forms = two_forms::of(f);
+  if (!forms || (!std::regex_search(forms->first, scaled_sum) &&
+                 !std::regex_search(forms->second, scaled_sum)))
+    return false;
+  try {
+    auto const other = other_bracketing(f);
+    if (!other)
+      return false;
+    auto const quotient = std::visit(
+        [](auto const &a, auto const &b) -> std::string {
+          if constexpr (std::is_same_v<decltype(a), decltype(b)> &&
+                        !std::is_same_v<decltype(a), tensor_holder const &>)
+            return to_string(a / b);
+          else
+            return "";
+        },
+        builder.interpret(f.recipe), builder.interpret(*other));
+    auto const half = quotient.size() / 2;
+    return std::regex_match(quotient, number) ||
+           (quotient.size() % 2 == 1 && quotient[half] == '/' &&
+            quotient.substr(0, half) == quotient.substr(half + 1));
+  } catch (std::exception const &) {
+    return false;
+  }
+}
+
 // Policy of #772: a double 0 or 1 drops whatever its neighbour, so where a
 // double fold lands on 0.0 or 1.0 the kind of the result depends on the
 // bracketing. Such a failure goes away once every double leaf of both
@@ -405,16 +479,13 @@ bool number_kind_of_a_double_fold(failure const &f) {
   static const library_operations operations = make_library_operations();
   static const library_builder builder{leaves, operations};
   auto const forms = two_forms::of(f);
-  auto const from = f.detail.find(" from ");
   if (!forms || keeps_a_double_identity(forms->first) ||
-      keeps_a_double_identity(forms->second) || from == std::string::npos)
+      keeps_a_double_identity(forms->second))
     return false;
-  auto const line = f.detail.substr(from + 6, f.detail.find('\n') - from - 6);
-  std::size_t at = 0;
   try {
-    auto const other = parse_recipe(line, at);
-    return builder.interpret(with_exact_leaves(f.recipe)) ==
-           builder.interpret(with_exact_leaves(other));
+    auto const other = other_bracketing(f);
+    return other && builder.interpret(with_exact_leaves(f.recipe)) ==
+                        builder.interpret(with_exact_leaves(*other));
   } catch (std::exception const &) {
     return false;
   }
@@ -473,7 +544,7 @@ bool kept_zero(failure const &f) {
 struct grouping_budgets {
   std::optional<long> scaled_power{}, rounding{}, kind{}, negated_sum{},
       kept_zero{}, sum_and_copy{}, sign_factors{}, one_base{},
-      zero_coefficient{};
+      zero_coefficient{}, content{};
 };
 
 // Budgets of the round trip, by print or by ==.
@@ -495,7 +566,8 @@ std::array<form_budgets, 3> form_table() {
                          .kind = 12,
                          .negated_sum = 0,
                          .kept_zero = 12,
-                         .sign_factors = 0},
+                         .sign_factors = 0,
+                         .content = 0},
             .print = {.nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
@@ -512,7 +584,8 @@ std::array<form_budgets, 3> form_table() {
                          .kind = 0,
                          .negated_sum = 0,
                          .kept_zero = 1,
-                         .zero_coefficient = 0},
+                         .zero_coefficient = 0,
+                         .content = 0},
             .print = {.zero = 0,
                       .nested_power = 0,
                       .zero_base = 0,
@@ -561,6 +634,7 @@ void add_grouping_gaps(budget_table &t, std::string const &domain,
   allow("#683, sign and abs", sign_factors, n.sign_factors);
   allow("#554, powers of one base", powers_of_one_base, n.one_base);
   allow("#554, zero coefficient", zero_coefficient, n.zero_coefficient);
+  allow("#851, content of one sum", content_of_one_sum, n.content);
 }
 
 // The last entry takes what the earlier ones leave.
@@ -906,6 +980,12 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
         r{"sub", {r{"pow", {y, r{"1/3", {}}}}, r{"pow", {y, r{"k1/3", {}}}}}},
         r{"sub", {r{"pow", {x, r{"1/2", {}}}}, r{"pow", {x, r{"k1/2", {}}}}}},
         r{"sub", {r{"sqrt", {x}}, r{"pow", {x, r{"1/2", {}}}}}},
+        r{"sub",
+          {r{"pow", {r{"sqrt", {y}}, r{"k-1", {}}}},
+           r{"add", {r{"-2", {}}, r{"pow", {y, r{"k-1/2", {}}}}}}}},
+        r{"sub",
+          {r{"div", {r{"-1", {}}, zero}},
+           r{"sign", {r{"div", {r{"-0.5", {}}, zero}}}}}},
         r{"add", {no_value, r{"asin", {r{"2", {}}}}}}})
     EXPECT_EQ(widening_gap_of(dropped), "#629") << dropped.to_string();
 
@@ -960,6 +1040,16 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
   EXPECT_FALSE(w.dropped_operand()(at_first_point(
       {"add", {r{"div", {r{"1/2", {}}, zero}}, r{"log", {zero}}}}, 0)));
 
+  // 1/3 - 0.5 is rounded, so the sum is a residue and no zero base.
+  r const third{"1/3", {}}, half{"1/2", {}};
+  r const residue{"add",
+                  {r{"add", {third, r{"-0.5", {}}}}, r{"sub", {half, third}}}};
+  EXPECT_EQ(widening_gap_of(r{"pow", {residue, r{"k-2", {}}}}),
+            "#772 policy, a zero by rounding");
+  EXPECT_FALSE(rounded_zero(at_first_point({"div", {two, real_zero}}, 0)));
+  EXPECT_FALSE(
+      rounded_zero(at_first_point({"div", {two, r{"sub", {half, half}}}}, 0)));
+
   r const huge{"pow", {r{"pow", {r{"3", {}}, r{"k4", {}}}}, r{"k2", {}}}};
   EXPECT_TRUE(w.overflowing_power()(at_first_point({"pow", {x, huge}}, 0)));
   EXPECT_FALSE(
@@ -971,6 +1061,39 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
       w.merged_powers()(at_first_point({"mul", {power, r{"pow", {x, n}}}}, 0)));
   EXPECT_TRUE(w.merged_powers()(at_first_point(
       {"mul", {r{"mul", {power, x}}, r{"mul", {two, power}}}}, 0)));
+}
+
+// The first gap of the table that takes the two forms the library shows for
+// the bracketings of a recipe; empty when it shows one form.
+std::string grouping_gap_of(expression_recipe const &recipe) {
+  domain_setup<scalar_expression> d;
+  auto const v = checked(d.grouping, recipe, d.builder.interpret(recipe));
+  if (v.holds)
+    return "";
+  auto const f = failure::of(recipe, v);
+  for (auto const &gap : budgets().gaps(sorts::scalar, "grouping_independent"))
+    if (gap.explains(f))
+      return gap.issue;
+  return "none";
+}
+
+// The bracketing classes take the forms that further seeds showed.
+TEST(FormSweep, GroupingClassesTakeTheirForms) {
+  using r = expression_recipe;
+  r const p{"p", {}}, n{"n", {}}, two{"2", {}}, real_two{"2.0", {}};
+  // A zero divisor is kept, so only the kind of the fold differs.
+  r const over_zero{"div", {r{"-0.5", {}}, r{"0.0", {}}}};
+  r const kind{"mul", {r{"mul", {two, real_two}}, over_zero}};
+  EXPECT_EQ(grouping_gap_of(kind), "#772 policy, number kind of a double fold");
+  EXPECT_EQ(grouping_gap_of({"add", {p, kind}}),
+            "#772 policy, number kind of a double fold");
+  // n cancels after the sum gave its content to the product.
+  r const sum_over_n{
+      "mul", {r{"add", {r{"1/2", {}}, p}}, r{"pow", {n, r{"k-1", {}}}}}};
+  EXPECT_EQ(grouping_gap_of({"mul", {sum_over_n, n}}),
+            "#851, content of one sum");
+  EXPECT_EQ(grouping_gap_of({"mul", {sum_over_n, r{"mul", {real_two, n}}}}),
+            "#851, content of one sum");
 }
 
 // How many of the widenings that an added rule causes, on the first
