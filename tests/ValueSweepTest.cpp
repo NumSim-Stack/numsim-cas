@@ -143,21 +143,28 @@ std::vector<std::string> odd_functions() {
   return out;
 }
 
-struct widening_counts {
-  long zero_to_a_symbolic_power, infinite_intermediate, dropped_operand,
-      inverse_pair_or_sign, inverse_of_an_infinite_multiple = 0;
-};
-
-// The classes of widening, read off the shadow that every domain shares.
-widening_classes const &widening() {
+// What the shadow that every domain shares says about a recipe.
+recipe_facts const &shadow_facts() {
   static const recipe_facts facts{
       make_shadow_operations(), make_plain_operations(), make_sample_points(),
       odd_functions(),
       std::make_unique<built_identity>(make_library_leaves(),
                                        make_library_operations())};
-  static const widening_classes classes{facts};
+  return facts;
+}
+
+// The classes of widening, read off that shadow.
+widening_classes const &widening() {
+  static const widening_classes classes{shadow_facts()};
   return classes;
 }
+
+bool widened_by_a_double_fold(failure const &f);
+
+struct widening_counts {
+  long zero_to_a_symbolic_power, infinite_intermediate, dropped_operand,
+      inverse_pair_or_sign, inverse_of_an_infinite_multiple = 0;
+};
 
 // A product, quotient or numeric power as its number, in C arithmetic, times
 // the rest; without a rest it is a number.
@@ -260,8 +267,9 @@ bool dropped_behind_range(failure const &f) {
 
 // One known gap per class of widening, in a ranked list: the first that
 // matches takes the failure. The #684 classes refine one another, so the
-// ones that say most come first; #629, #607, #563 and #813 simply take what
-// the classes before them leave. A widening of no class is not allowed.
+// ones that say most come first; #629, #607, #563, #813 and the double fold
+// simply take what the classes before them leave. A widening of no class is
+// not allowed.
 void allow_widening(budget_table &t, std::string const &domain,
                     widening_counts const &n) {
   auto const &w = widening();
@@ -286,6 +294,7 @@ void allow_widening(budget_table &t, std::string const &domain,
   // Seen on further seeds only.
   allow("#563", w.overflowing_power(), 0);
   allow("#813, powers of a negative base", w.merged_powers(), 0);
+  allow("#772 policy, double fold", widened_by_a_double_fold, 0);
 }
 
 bool any(failure const &) { return true; }
@@ -541,6 +550,34 @@ expression_recipe with_exact_leaves(expression_recipe r) {
   for (auto &a : r.args)
     a = with_exact_leaves(std::move(a));
   return r;
+}
+
+// Policy of #772: doubles fold with rounding, so a zero of the recipe may be
+// built to a residue, which is no pole: pow((1/3-0.5)+(1/2-1/3),-2). That is
+// the cause where the expression has a value and loses it once every double
+// leaf is exact, and no node of the exact recipe without a value keeps one:
+// the exact pole must not hide another widening beside it.
+bool widened_by_a_double_fold(failure const &f) {
+  static const domain_setup<scalar_expression> d;
+  auto const exact = with_exact_leaves(f.recipe);
+  if (!f.point || exact == f.recipe)
+    return false;
+  auto const &point = d.points[*f.point];
+  auto const finite_value = [&](expression_recipe const &r) {
+    try {
+      auto const v = d.evaluator.evaluate(d.builder.interpret(r), point);
+      return std::ranges::all_of(v, [](double x) { return std::isfinite(x); });
+    } catch (std::exception const &) {
+      return false;
+    }
+  };
+  std::function<bool(expression_recipe const &)> const keeps_a_value =
+      [&](expression_recipe const &r) {
+        return (!r.is_leaf() && shadow_facts().lacks_value(r, *f.point) &&
+                finite_value(r)) ||
+               std::ranges::any_of(r.args, keeps_a_value);
+      };
+  return finite_value(f.recipe) && !keeps_a_value(exact);
 }
 
 // Whether a bracketing failure goes away once one change is made to every
@@ -1141,6 +1178,20 @@ std::string widening_gap_of(expression_recipe const &recipe) {
   return v.holds ? "" : widening_gap_of(failure::of(recipe, v));
 }
 
+// A library that builds every recipe to an infinity.
+class builds_infinities final : public operand_identity {
+public:
+  [[nodiscard]] int relation(expression_recipe const &,
+                             expression_recipe const &) const override {
+    return 0;
+  }
+
+  [[nodiscard]] components built_value(expression_recipe const &,
+                                       sample_point const &) const override {
+    return {std::numeric_limits<double>::infinity()};
+  }
+};
+
 // Each class of widening takes its own causes and leaves the others.
 TEST(ValueSweep, WideningClassesTellTheCausesApart) {
   using r = expression_recipe;
@@ -1156,6 +1207,32 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
         r{"exp", {r{"log", {zero}}}},
         r{"div", {two, r{"atanh", {r{"-1", {}}}}}}})
     EXPECT_EQ(widening_gap_of(crossing), "#684") << crossing.to_string();
+  // The sign of a number over zero is built to the pole itself, so the
+  // crossing is read from the built infinity, not from sign(inf) = 1.
+  auto const atan_sign_of = [](r const &numerator, r const &divisor) {
+    return r{"atan", {r{"sign", {r{"div", {numerator, divisor}}}}}};
+  };
+  for (auto const &crossing :
+       {atan_sign_of(r{"-0.5", {}}, zero), atan_sign_of(r{"-1", {}}, zero),
+        atan_sign_of(r{"2", {}}, real_zero)})
+    EXPECT_EQ(widening_gap_of(crossing), "#684") << crossing.to_string();
+  // Only a node without a value is read as built: were everything built
+  // to an infinity, atan(x) would still be its own value.
+  recipe_facts const all_poles{make_shadow_operations(),
+                               make_plain_operations(),
+                               make_sample_points(),
+                               {},
+                               std::make_unique<builds_infinities>()};
+  r const atan_x{"atan", {x}};
+  auto const every = [](expression_recipe const &) { return true; };
+  auto const none = [](expression_recipe const &) { return false; };
+  EXPECT_EQ(all_poles.plain_value_as_built(atan_x, 0, every),
+            all_poles.plain_value(atan_x, 0));
+  EXPECT_TRUE(std::isinf(
+      all_poles.plain_value_as_built({"add", {x, no_value}}, 0, every)[0]));
+  // Only a node that holds a pole is read as built.
+  EXPECT_FALSE(std::isinf(
+      all_poles.plain_value_as_built({"add", {x, no_value}}, 0, none)[0]));
   for (auto const &crossing : {r{"atan", {r{"pow", {zero, y}}}},
                                r{"div", {r{"3", {}}, r{"pow", {zero, x}}}}})
     EXPECT_EQ(widening_gap_of(crossing), "#684, pow(0, symbol)")
@@ -1170,6 +1247,12 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
         r{"sub", {r{"pow", {y, r{"1/3", {}}}}, r{"pow", {y, r{"k1/3", {}}}}}},
         r{"sub", {r{"pow", {x, r{"1/2", {}}}}, r{"pow", {x, r{"k1/2", {}}}}}},
         r{"sub", {r{"sqrt", {x}}, r{"pow", {x, r{"1/2", {}}}}}},
+        r{"sub",
+          {r{"pow", {r{"sqrt", {y}}, r{"k-1", {}}}},
+           r{"add", {r{"-2", {}}, r{"pow", {y, r{"k-1/2", {}}}}}}}},
+        r{"sub",
+          {r{"div", {r{"-1", {}}, zero}},
+           r{"sign", {r{"div", {r{"-0.5", {}}, zero}}}}}},
         r{"add", {no_value, r{"asin", {r{"2", {}}}}}}})
     EXPECT_EQ(widening_gap_of(dropped), "#629") << dropped.to_string();
 
@@ -1223,6 +1306,45 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
       {"sub", {r{"div", {two, zero}}, r{"pow", {zero, r{"k-2", {}}}}}}, 0)));
   EXPECT_FALSE(w.dropped_operand()(at_first_point(
       {"add", {r{"div", {r{"1/2", {}}, zero}}, r{"log", {zero}}}}, 0)));
+
+  // 1/3 - 0.5 is rounded, so the sum is a residue and no zero base; with
+  // exact leaves it is the pole pow(0,-2).
+  r const third{"1/3", {}}, half{"1/2", {}};
+  r const residue{"add",
+                  {r{"add", {third, r{"-0.5", {}}}}, r{"sub", {half, third}}}};
+  EXPECT_EQ(widening_gap_of(r{"pow", {residue, r{"k-2", {}}}}),
+            "#772 policy, double fold");
+  EXPECT_TRUE(widened_by_a_double_fold(at_first_point(
+      {"mul", {r{"atan", {r{"-1", {}}}}, r{"pow", {residue, r{"k-2", {}}}}}},
+      0)));
+  // No double leaf, or no value to lose.
+  EXPECT_FALSE(widened_by_a_double_fold(
+      at_first_point({"div", {two, r{"sub", {half, half}}}}, 0)));
+  EXPECT_FALSE(
+      widened_by_a_double_fold(at_first_point({"div", {two, real_zero}}, 0)));
+  // A residue beside a dropped pair of poles: exact leaves keep the value.
+  r const minus_pole{"div", {r{"-1", {}}, zero}};
+  EXPECT_FALSE(widened_by_a_double_fold(at_first_point(
+      {"add", {r{"sub", {minus_pole, minus_pole}}, residue}}, 0)));
+  // The pole that exact leaves restore does not hide another widening
+  // beside it: a crossing or a dropped pair of poles keeps its value.
+  r const rounded_pole{"pow", {residue, r{"k-2", {}}}};
+  r const sign_of_pole{"sign", {r{"div", {r{"-0.5", {}}, zero}}}};
+  r const crossing{"atan", {r{"div", {r{"3", {}}, zero}}}};
+  for (auto const &mix :
+       {r{"mul", {r{"atan", {sign_of_pole}}, rounded_pole}},
+        r{"mul", {crossing, rounded_pole}}, r{"add", {crossing, rounded_pole}},
+        r{"add", {r{"sub", {minus_pole, minus_pole}}, rounded_pole}}})
+    EXPECT_FALSE(widened_by_a_double_fold(at_first_point(mix, 0)))
+        << mix.to_string();
+  // -1/0 and sign(-0.5/0) are one term, but their sum keeps it.
+  EXPECT_FALSE(w.dropped_operand()(
+      at_first_point({"add", {minus_pole, sign_of_pole}}, 0)));
+  // A value that no fill gives is not the dropped operand's.
+  EXPECT_FALSE(w.dropped_operand()(
+      at_first_point({"add", {two, r{"sub", {no_value, no_value}}}}, 3)));
+  EXPECT_TRUE(w.dropped_operand()(
+      at_first_point({"add", {two, r{"sub", {no_value, no_value}}}}, 2)));
 
   r const huge{"pow", {r{"pow", {r{"3", {}}, r{"k4", {}}}}, r{"k2", {}}}};
   EXPECT_TRUE(w.overflowing_power()(at_first_point({"pow", {x, huge}}, 0)));
@@ -1330,6 +1452,11 @@ TEST(FormSweep, GroupingClassesTellTheCausesApart) {
       {sorts::tensor, fold, "mul(mul(mul(1/3, 2.0), -0.5), mul(y, add(B, A)))",
        "-0.3333333333333333*y*(A+B) against -(1/3)*y*(A+B) from mul(1/3, "
        "mul(mul(2.0, -0.5), mul(y, add(B, A))))"},
+      // A zero divisor stays; only the kind of the fold differs.
+      {sorts::scalar, fold,
+       "add(abs(mul(-1, p)), mul(mul(2, 2.0), div(-0.5, 0.0)))",
+       "-2.0/0.0+p against -2/0.0+p from add(abs(mul(-1, p)), mul(2, "
+       "mul(2.0, div(-0.5, 0.0))))"},
       // A kept zero that exact leaves fold away is a double fold.
       {sorts::scalar, fold, "mul(tan(0.0), mul(pow(-2, k3/2), 0))",
        "0.0*0*pow(-2,3/2) against 0*0.0*pow(-2,3/2) from "

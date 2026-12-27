@@ -11,6 +11,7 @@
 #include <exception>
 #include <functional>
 #include <limits>
+#include <map>
 #include <memory>
 #include <string>
 #include <type_traits>
@@ -29,6 +30,11 @@ public:
   // the negation of the other, 0 otherwise.
   [[nodiscard]] virtual int relation(expression_recipe const &a,
                                      expression_recipe const &b) const = 0;
+
+  // The value at the point of what the recipe is built to; empty when it
+  // does not build or evaluate.
+  [[nodiscard]] virtual components
+  built_value(expression_recipe const &r, sample_point const &point) const = 0;
 };
 
 // Asks the library: builds both and compares the expressions.
@@ -52,6 +58,17 @@ public:
     } catch (std::exception const &) {
       // A recipe that does not build is no operand of the library's.
       return 0;
+    }
+  }
+
+  [[nodiscard]] components
+  built_value(expression_recipe const &r,
+              sample_point const &point) const override {
+    try {
+      library_builder const builder{m_leaves, m_operations};
+      return library_evaluator{m_leaves}.evaluate(builder.interpret(r), point);
+    } catch (std::exception const &) {
+      return {};
     }
   }
 
@@ -127,16 +144,48 @@ public:
     return plain_evaluator{m_operations, m_plain, m_points[point]}.interpret(r);
   }
 
+  // The same with further leaves, given by their values.
+  [[nodiscard]] components
+  plain_value(expression_recipe const &r, std::size_t point,
+              std::map<std::string, components> const &leaves) const {
+    auto with_leaves = m_points[point];
+    for (auto const &[id, value] : leaves)
+      with_leaves.symbols[id] = value;
+    return plain_evaluator{m_operations, m_plain, with_leaves}.interpret(r);
+  }
+
+  // What plain arithmetic gives when every node without a value that holds
+  // a pole is read as the library builds it, where that is an infinity:
+  // sign(-0.5/0) is built to -pow(0,-1), so atan of it is atan(-inf). A node
+  // with a value stays.
+  [[nodiscard]] components
+  plain_value_as_built(expression_recipe const &r, std::size_t point,
+                       std::function<bool(expression_recipe const &)> const
+                           &holds_a_pole) const {
+    std::map<std::string, components> infinities;
+    auto const read =
+        with_built_infinities(r, m_points[point], holds_a_pole, infinities);
+    return plain_value(read, point, infinities);
+  }
+
   // Whether the value does not depend on the operands that have none at
-  // the point: with other values in their place, of both signs, it is there
-  // and always the same.
-  [[nodiscard]] bool ignores_operands_without_value(expression_recipe const &r,
-                                                    std::size_t point) const {
+  // the point: with other values in their place, of both signs, it is there,
+  // always the same, and the value that was observed.
+  [[nodiscard]] bool
+  ignores_operands_without_value(expression_recipe const &spelled,
+                                 std::size_t point,
+                                 components const &observed) const {
     auto const &at_point = m_points[point];
     std::vector<expression_recipe> without_value;
-    collect_without_value(r, at_point, without_value);
+    collect_without_value(spelled, at_point, without_value);
     if (without_value.empty())
       return false;
+    // A node the library builds to one of them is that operand again.
+    auto const r = as_built(spelled, at_point, without_value);
+    if (r != spelled) {
+      without_value.clear();
+      collect_without_value(r, at_point, without_value);
+    }
     // The fill leaves are not numbers while the operands are compared.
     auto unfilled = at_point;
     for (std::size_t i = 0; i < without_value.size(); ++i)
@@ -157,7 +206,7 @@ public:
       if (auto const v = at(filled, trial); has_value(v))
         seen.push_back(v.value);
     }
-    return seen.size() >= 2 &&
+    return seen.size() >= 2 && close(seen[0], observed) &&
            std::ranges::all_of(
                seen, [&](components const &c) { return close(c, seen[0]); });
   }
@@ -224,6 +273,49 @@ private:
       out.push_back(r);
     for (auto const &a : r.args)
       collect_without_value(a, point, out);
+  }
+
+  // r with a leaf for each outermost node that has no value, holds a pole
+  // and that the library builds to an infinity; the leaves hold the
+  // infinities.
+  [[nodiscard]] expression_recipe with_built_infinities(
+      expression_recipe const &r, sample_point const &point,
+      std::function<bool(expression_recipe const &)> const &holds_a_pole,
+      std::map<std::string, components> &leaves) const {
+    if (r.is_leaf() || at(r, point).defined || !holds_a_pole(r))
+      return r;
+    if (auto const built = m_identity->built_value(r, point);
+        built.size() == 1 && std::isinf(built.front())) {
+      auto const id = "?b" + std::to_string(leaves.size());
+      leaves[id] = built;
+      return {id, {}};
+    }
+    auto out = r;
+    for (auto &a : out.args)
+      a = with_built_infinities(a, point, holds_a_pole, leaves);
+    return out;
+  }
+
+  // r with every node above the operands that has no value either, and
+  // that the library builds to one of them or to its negation, spelled as
+  // that operand: pow(sqrt(y),-1) as pow(y,-1/2), sign(-0.5/0) as -1/0.
+  [[nodiscard]] expression_recipe
+  as_built(expression_recipe const &r, sample_point const &point,
+           std::vector<expression_recipe> const &operands) const {
+    if (r.is_leaf() || at(r, point).defined ||
+        std::ranges::find(operands, r) != operands.end())
+      return r;
+    for (auto const &operand : operands) {
+      int const relation = m_identity->relation(r, operand);
+      if (relation > 0)
+        return operand;
+      if (relation < 0)
+        return {"neg", {operand}};
+    }
+    auto out = r;
+    for (auto &a : out.args)
+      a = as_built(a, point, operands);
+    return out;
   }
 
   // pow(u,1/2) as the library builds it: sqrt(u) (docs/canonical-spellings.md).
@@ -361,7 +453,8 @@ public:
   [[nodiscard]] failure_pattern dropped_operand() const {
     return [this](failure const &f) {
       return f.point &&
-             (m_facts.ignores_operands_without_value(f.recipe, *f.point) ||
+             (m_facts.ignores_operands_without_value(f.recipe, *f.point,
+                                                     f.observed) ||
               anywhere(f.recipe, *f.point,
                        [this](auto const &r, std::size_t point) {
                          return (r.op == "div" &&
@@ -442,17 +535,26 @@ public:
 
 private:
   // Whether the recipe holds such a pole and plain arithmetic carries it
-  // to the finite value the expression has. A rule that folds the pole to
-  // another value does not match; one that agrees with the IEEE limit, as
-  // an unguarded exp(log(e)) -> e at e = 0, cannot be told from evaluation.
+  // to the finite value the expression has, from the recipe as it is spelled
+  // or from the infinities the library builds its nodes without a value to. A
+  // rule that folds the pole to another value does not match; one that agrees
+  // with the IEEE limit, as an unguarded exp(log(e)) -> e at e = 0, cannot be
+  // told from evaluation.
   [[nodiscard]] bool crosses_a_pole(failure const &f,
                                     node_pattern const &pole) const {
     if (!f.point || !anywhere(f.recipe, *f.point, pole))
       return false;
-    auto const plain = m_facts.plain_value(f.recipe, *f.point);
-    return std::ranges::all_of(plain,
-                               [](double x) { return std::isfinite(x); }) &&
-           recipe_facts::close(plain, f.observed);
+    auto const carried = [&](components const &plain) {
+      return std::ranges::all_of(plain,
+                                 [](double x) { return std::isfinite(x); }) &&
+             recipe_facts::close(plain, f.observed);
+    };
+    auto const holds_the_pole = [&](expression_recipe const &r) {
+      return anywhere(r, *f.point, pole);
+    };
+    return carried(m_facts.plain_value(f.recipe, *f.point)) ||
+           carried(m_facts.plain_value_as_built(f.recipe, *f.point,
+                                                holds_the_pole));
   }
 
   // The bases of the powers among the factors of a product or quotient.
