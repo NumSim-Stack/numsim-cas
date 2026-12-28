@@ -155,10 +155,6 @@ mul_base::expr_holder_t mul_base::dispatch(tensor const &) {
   return _rhs.accept(visitor);
 }
 
-mul_base::expr_holder_t mul_base::dispatch(tensor_zero const &) {
-  return m_lhs;
-}
-
 mul_base::expr_holder_t mul_base::dispatch(tensor_pow const &) {
   auto &_rhs{m_rhs.template get<tensor_visitable_t>()};
   tensor_pow_mul visitor(std::move(m_lhs), std::move(m_rhs));
@@ -329,6 +325,17 @@ std::optional<tensor_holder_t> factor_out_scalars(tensor_holder_t const &lhs,
     product = -std::move(product);
   auto const content = l.content * r.content;
   return is_one(content) ? product : with_factor(content, std::move(product));
+}
+
+tensor_holder_t zero_power(std::size_t dim,
+                           expression_holder<scalar_expression> const &zero) {
+  auto const one =
+      one_of_kind(*domain_traits<scalar_expression>::try_numeric(zero));
+  auto identity = make_expression<identity_tensor>(dim, std::size_t{2});
+  if (is_one(one))
+    return identity;
+  return domain_traits<scalar_expression>::make_constant(one) *
+         std::move(identity);
 }
 
 std::optional<tensor_holder_t>

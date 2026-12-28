@@ -252,16 +252,16 @@ TEST(NumberKind, WholeDoubleExponentFoldsLikeAnIntegerExponent) {
   }
 }
 
-TEST(NumberKind, OtherDoubleExponentsAreLeftAlone) {
+TEST(NumberKind, OtherDoubleExponentsFoldWhereRealAndNoPole) {
   auto const c = [](auto v) { return make_scalar_constant(v); };
-  EXPECT_TRUE(is_same<scalar_pow>(pow(c(2), c(0.5))));
-  EXPECT_TRUE(is_same<scalar_pow>(pow(c(2.0), c(-1.5))));
+  auto const inf = std::numeric_limits<double>::infinity();
+  EXPECT_EQ(pow(c(2), c(0.5)), c(std::pow(2.0, 0.5)));
+  EXPECT_EQ(pow(c(2.0), c(-1.5)), c(std::pow(2.0, -1.5)));
   EXPECT_TRUE(is_same<scalar_pow>(pow(c(0.0), c(-1.0))));
-  EXPECT_TRUE(is_same<scalar_pow>(pow(c(2), c(1e30))));
-  EXPECT_TRUE(is_same<scalar_pow>(pow(c(2), c(-9223372036854775808.0))));
-  EXPECT_TRUE(is_same<scalar_pow>(
-      pow(c(2), c(std::numeric_limits<double>::infinity()))));
-  EXPECT_EQ(exponent_kind(pow(c(2), c(0.5))), "double");
+  EXPECT_EQ(pow(c(2), c(1e30)), c(inf));
+  EXPECT_EQ(pow(c(2), c(-9223372036854775808.0)), c(0.0));
+  EXPECT_EQ(pow(c(2), c(inf)), c(inf));
+  EXPECT_EQ(number_kind(pow(c(2), c(0.5))), "double");
 }
 
 TEST(NumberKind, ACoefficientFoldingToOneIsDropped) {

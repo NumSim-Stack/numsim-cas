@@ -442,7 +442,9 @@ TEST(ProductNormalForm, ExponentOrderSweep) {
   // Ratchet: a double exponent sum may round differently by order. The pool's
   // doubles are dyadic and add exactly; these sets mix them with exact
   // non-dyadic rationals (1/3, 1/6), rounded into the sum at different steps.
-  EXPECT_LE(sweep.with_double, 132) << "of " << sweep.sets << " sets";
+  // Two more keep a double 1 (pow(p,1.0) | 1.0*pow(p,1.0), pow(p,4.0) |
+  // 1.0*pow(p,4)): a partial double sum cancels to 0.0 and pow(p,0.0) is 1.0.
+  EXPECT_LE(sweep.with_double, 134) << "of " << sweep.sets << " sets";
 }
 
 // Symbolic exponents such as y-1/2 may be integers, so they never decide the

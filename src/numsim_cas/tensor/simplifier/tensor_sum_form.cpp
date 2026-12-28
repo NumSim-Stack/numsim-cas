@@ -329,23 +329,6 @@ projector_pair::match(holder const &a, holder const &b) {
 
 } // namespace tensor_rules
 
-namespace detail {
-// A kept zero has no sign and no content: of S, -S and c*S it keeps the sum
-// without its numeric content, with the sign a sum gives.
-expression_holder<tensor_expression>
-unsigned_sum(expression_holder<tensor_expression> const &t) {
-  auto const *sum = as<tensor_add>(t);
-  if (!sum)
-    return t;
-  auto rest = t;
-  if (auto const g = tensor_form::content_number(*sum))
-    rest = tensor_form::with_content(scalar_number{1} / *g, *sum);
-  if (auto flipped = flipped_sum<tensor_traits>(rest))
-    return std::move(*flipped);
-  return rest;
-}
-} // namespace detail
-
 namespace tensor_detail::simplifier {
 
 expression_holder<tensor_expression>

@@ -55,7 +55,22 @@ gives its domain: its pole `base^-1` and its root `base^(k-floor(k))`, so
 is `0/x`. The kept zero has the value 0 where its factors have one and NaN
 elsewhere, and is not equal to 0 (`0*log(x) == 0` is false). The zero tensor
 keeps such a scalar or tensor-to-scalar the same way (`log(x)*0{2}`), and
-`0*inv(A)` stays for an `A` not known invertible.
+`0*inv(A)` stays for an `A` not known invertible. A tensor product with a
+zero has one form in every grouping: the scalar and tensor-to-scalar factors
+and the tensor operands it keeps, `log(x)*zero_tensor(3,2)` with no operand
+left, else the number zero times them, so `(A-A)*inv(A)`, `A*(0*inv(A))` and
+`0*(A*inv(A))` are `0*inv(A)`, and `(log(x)*zero_tensor(3,2))*inv(A)` is
+`0*log(x)*inv(A)`. Where the zero tensor has another shape than the product,
+in `otimes`, an inner product or a product of a zero of rank 4, the product
+keeps it as an operand: `otimes(zero_tensor(3,2), inv(A))` stays. Such a
+product is the zero of its shape: a factor, sign or number beside it that may
+be dropped goes, so `otimes(x*zero_tensor(3,2), inv(A))` and
+`otimes(zero_tensor(3,2), -inv(A))` are `otimes(zero_tensor(3,2), inv(A))`.
+A rank-2 factor of the other operand that may be dropped goes as in `A*B`:
+`otimes(zero_tensor(3,2), B*inv(A))` is `otimes(zero_tensor(3,2), inv(A))`.
+Like the zero tensor, a kept zero tensor has no number kind, as a double 0 is
+kind-neutral (#772): `0.0*inv(A)` is `0*inv(A)`, while the scalar
+`0.0*log(x)` keeps `0.0`.
 
 A sum keeps a cancelled pair that may have no value as the zero times the
 term, which keeps only what carries the domain: `log(x) - log(x)` is
@@ -70,8 +85,13 @@ stays undecided (`0*atanh(1)` stays). A kept zero is nonnegative and
 nonpositive. The sum drops a kept zero
 whose factors are all factors of another term of the sum, which has no value
 where the zero has none: `(x*asin(inf) - asin(inf)*x) + x*asin(inf)` is
-`x*asin(inf)`. A tensor solve reads such a kept zero as no constant term:
-`log(x)*X = 0` gives the zero tensor, as `y*log(x) = 0` gives 0.
+`x*asin(inf)`. A tensor solve reads a kept zero that its probe `X = 0`
+makes as no constant term: `log(x)*X = 0` gives the zero tensor, as
+`y*log(x) = 0` gives 0. A kept zero `0*T` the equation holds stays, as in
+the scalar solve: `X + 0*inv(A) = 0` gives `0*inv(A)`, as `y + 0*log(x) = 0`
+gives `0*log(x)`; a written `s*zero_tensor` goes, as before. A kept zero
+with `X` as written is not linear in `X`: `X + 0*inv(A + X) = 0` is refused,
+as `y + 0*log(x + y) = 0` is.
 
 A power of a base that is not zero has a value at `pow(n,1+y)` where it has
 one at `pow(n,y)`, so a zero keeps `0*pow(n,y)` for a negative `n`; for a
@@ -106,7 +126,8 @@ the form of three or more such numbers can depend on their grouping as it
 does in C (`1e300*1e300*1e-300*1e-300` is `0.0`, `1.0`, `inf` or `nan`).
 Division by zero is not such a fold: `1.0/0.0` stays the product
 `1.0*pow(0.0,-1)`, printed `1.0/0.0`. A zero power is 1 for every base, so
-`pow(inf,0)` and `pow(nan,0)` are the exact 1.
+`pow(inf,0)` and `pow(nan,0)` are the exact 1, and `pow(inf,0.0)` and
+`pow(nan,0.0)` the double `1.0`.
 
 The identity of a product and of an exponent is the exact 1, in every
 domain; a double 1.0 is a number like any other, and a fold with a double
@@ -125,6 +146,17 @@ is `0.0`, `sqrt(4.0)` is `2.0`, and `asin(1.0)` and `acos(0.0)` are
 `inf` is the C result (`sin(inf)` is `nan`, `exp(-inf)` is `0.0`, `atan(inf)`
 is `1.5707963267948966`), and a function of `nan` is `nan`. `sign` of a
 nonzero double is the exact `1` or `-1`.
+
+A power of two numbers with a double among them is the double the evaluator
+gives it where it has a real value and no pole (`function_properties<fn_pow>`
+in `core/simplifier/function_domains.h`): `pow(2,0.5)` is
+`1.4142135623730951`, `pow(2,1e30)` is `inf`, `pow(-2.0,3)` is `-8.0`, and a
+NaN operand gives `nan`; the exact exponent 1/2 is the node `sqrt`, a function
+of a double as above. A negative base with a finite non-integer exponent
+(`pow(-8,1/3.0)`, `pow(-inf,0.5)`) and a zero base with a negative exponent
+(`pow(0.0,-0.5)`) stay powers. A zero power is the 1 of the exponent's kind:
+`pow(e,0)` is the exact 1 for every base, `pow(2.0,0)` included, and
+`pow(e,0.0)` is `1.0` (`1.0*I` for a tensor).
 
 Exact numbers (integers and rationals) are unbounded, so a fold of exact
 numbers is exact: `2^62*4` is `18446744073709551616`, `pow(10,400)` is the
@@ -246,7 +278,9 @@ A derivative is the derivative of the function's real extension, so its domain c
 For the same reason the chain rule's product with a zero derivative is 0 and
 keeps no operand: `diff(log(y), x)` and `diff(pow(y,-1), x)` are 0, and so is
 the derivative of a kept zero such as `0*log(x)`, also inside a power:
-`diff(pow(-0.5, 0.0*tan(x)), x)` is `0.0`.
+`diff(pow(-0.5, 0.0*tan(x)), x)` is `0.0`. The derivative of a kept zero
+tensor is the zero tensor: `diff(0*inv(A), A)`, `diff(log(x)*zero_tensor(3,2),
+x)` and `diff(otimes(zero_tensor(3,2), inv(A)), A)`.
 
 ## Evaluation
 
@@ -261,8 +295,6 @@ does and keeps 1 for `pow(1, NaN)` and `pow(NaN, 0)`.
 - Some folds still drop an operand that is undefined somewhere:
   `pow(e, 0) -> 1`, `pow(1, e) -> 1` (scalar and
   tensor-to-scalar), the tensor `pow(A, 0) -> I`, `if_then_else(c, a, a) -> a`.
-- A zero tensor operand of a tensor product drops the other operand:
-  `(A-A)*inv(A)` is the zero tensor, while `0*(A*inv(A))` keeps `inv(A)`.
 - The scalar evaluator computes `pow(0, -1)` as `inf` and `pow(inf, -1)` as
   `0`, so the kept `pow(pow(x,-1),-1)` evaluates to `0` at `x = 0`.
 - At poles (`log(0)`, `atanh(±1)`, `pow(0, a)` with `a < 0`) the evaluators

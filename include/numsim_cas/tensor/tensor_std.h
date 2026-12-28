@@ -59,6 +59,11 @@ namespace tensor_detail::simplifier {
 [[nodiscard]] std::optional<expression_holder<tensor_expression>>
 factor_out_of_power(expression_holder<tensor_expression> const &base,
                     expression_holder<scalar_expression> const &exponent);
+
+// pow(A, z) of a zero z, the identity times the one of z's kind: I, or 1.0*I
+// for a double zero.
+[[nodiscard]] expression_holder<tensor_expression>
+zero_power(std::size_t dim, expression_holder<scalar_expression> const &zero);
 } // namespace tensor_detail::simplifier
 
 template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
@@ -105,11 +110,10 @@ template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
                                        std::forward<ExprRHS>(expr_rhs));
   }
 
-  // pow(A, 0) → identity
-  if (is_constant_zero(expr_rhs)) {
-    return make_expression<identity_tensor>(expr_lhs.get().dim(),
-                                            std::size_t{2});
-  }
+  // pow(A, 0) → identity, times 1.0 for pow(A, 0.0)
+  if (is_constant_zero(expr_rhs))
+    return tensor_detail::simplifier::zero_power(expr_lhs.get().dim(),
+                                                 expr_rhs);
 
   // pow(A, 1) → A
   if (is_constant_one(expr_rhs)) {
