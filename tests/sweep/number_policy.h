@@ -16,6 +16,14 @@ inline bool keeps_a_double_identity(std::string const &print) {
   return std::regex_search(print, identity);
 }
 
+// Whether a print keeps a double 0 of a sum, which drops whatever its
+// neighbour (x+0.0 is x); a double 1 of a product stays, as doubles spread.
+inline bool keeps_a_double_zero(std::string const &print) {
+  static const std::regex zero{
+      R"((^|[(,+\-*/])0\.0[+\-]|[+\-]0\.0($|[^\d.e]))"};
+  return std::regex_search(print, zero);
+}
+
 } // namespace numsim::cas::sweep
 
 #endif // NUMSIM_CAS_TESTS_SWEEP_NUMBER_POLICY_H
