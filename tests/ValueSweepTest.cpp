@@ -542,9 +542,11 @@ bool holds_tensor_product(expression_recipe const &r) {
 // (zero_tensor against 0*B*sqrt(B), A against A+0*A*sqrt(B)).
 bool zero_tensor_operand(failure const &f) {
   static const std::regex kept{R"((^|[^\d.])0(\.0)?\*)"};
+  // a zero tensor is a kept zero only next to a factor: s*Z, Z*g or Z/s
+  static const std::regex beside{R"(\*zero_tensor\(|zero_tensor\([^)]*\)[*/])"};
   auto const forms = two_forms::of(f);
   auto const kept_zero = [](std::string const &s) {
-    return std::regex_search(s, kept) || has(s, "zero_tensor(");
+    return std::regex_search(s, kept) || std::regex_search(s, beside);
   };
   return forms && holds_tensor_product(f.recipe) &&
          (kept_zero(forms->first) || kept_zero(forms->second));

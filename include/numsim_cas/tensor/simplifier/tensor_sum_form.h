@@ -44,6 +44,8 @@ template <> struct normal_form_traits<domain_traits<tensor_expression>> {
   // the term t, which then covers it (see sum_form).
   static bool zero_term(holder_t const &t);
   static bool covers(holder_t const &zero, holder_t const &t);
+  // Appends the hashes of the factors that covers compares.
+  static void factor_hashes(holder_t const &t, std::vector<std::size_t> &out);
   static bool may_hold_covered(tensor_add const &sum, holder_t const &t);
 
   static holder_t empty_sum(holder_t const &like) {

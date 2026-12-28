@@ -16,6 +16,8 @@
 #include <optional>
 #include <ranges>
 #include <type_traits>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -34,25 +36,24 @@ inline void join_content(scalar_number &g, scalar_number const &c) {
     g = *exact_gcd(g, c);
 }
 
-// The factors of a term without its sign and number: x and log(x) for
-// -(2*x*log(x)); a wrapped product w(x*y) gives w(x) and w(y).
-template <typename Traits>
-std::vector<typename Traits::expr_holder_t>
-term_factors(typename Traits::expr_holder_t e) {
+// Calls fn on each factor of a term without its sign and number: x and
+// log(x) for -(2*x*log(x)); a wrapped product w(x*y) gives w(x) and w(y).
+template <typename Traits, typename Fn>
+void for_each_factor(typename Traits::expr_holder_t e, Fn const &fn) {
   using holder_t = typename Traits::expr_holder_t;
   using mul_type = typename Traits::mul_type;
   while (is_same<typename Traits::negative_type>(e)) {
     auto inner = e.template get<typename Traits::negative_type>().expr();
     e = std::move(inner);
   }
-  std::vector<holder_t> out;
-  auto const take = [&out](holder_t const &f) {
+  auto const take = [&fn](holder_t const &f) {
     if constexpr (requires { Traits::wrapped_factors(f); })
       if (is_same<typename Traits::constant_type>(f)) {
-        std::ranges::move(Traits::wrapped_factors(f), std::back_inserter(out));
+        for (auto const &w : Traits::wrapped_factors(f))
+          fn(w);
         return;
       }
-    out.push_back(f);
+    fn(f);
   };
   if (is_same<mul_type>(e))
     for (auto const &f :
@@ -60,6 +61,15 @@ term_factors(typename Traits::expr_holder_t e) {
       take(f);
   else
     take(e);
+}
+
+// The factors of a term, as for_each_factor gives them.
+template <typename Traits>
+std::vector<typename Traits::expr_holder_t>
+term_factors(typename Traits::expr_holder_t e) {
+  std::vector<typename Traits::expr_holder_t> out;
+  for_each_factor<Traits>(std::move(e),
+                          [&out](auto const &f) { out.push_back(f); });
   return out;
 }
 
@@ -144,6 +154,12 @@ template <typename Traits> struct normal_form_traits {
         detail::term_factors<Traits>(zero), [&of_t](holder_t const &f) {
           return std::ranges::find(of_t, f) != of_t.end();
         });
+  }
+
+  // Appends the hashes of the factors that covers compares.
+  static void factor_hashes(holder_t const &t, std::vector<std::size_t> &out) {
+    detail::for_each_factor<Traits>(
+        t, [&out](holder_t const &f) { out.push_back(f.get().hash_value()); });
   }
 
   // Whether the sum may hold a kept zero that the term t covers, looked up
@@ -438,7 +454,7 @@ public:
     pair_by_key();
     if (auto whole = join_set_aside())
       return std::move(*whole);
-    if (m_check_zeros)
+    if (!m_new_zeros.empty() || !m_new_covering.empty())
       drop_covered_zeros();
     join_numbers();
     if (auto const c = node().coeff();
@@ -545,10 +561,12 @@ private:
     }
     if (pos == add.symbol_map().end()) {
       note_rule_term(entry);
-      // a kept zero, or a term that may cover one, asks for the pass
-      m_check_zeros = m_check_zeros || form::zero_term(entry) ||
-                      (!detail::may_drop<Traits>(entry) &&
-                       form::may_hold_covered(add, entry));
+      // a kept zero, or a term that may cover one, is compared in the pass
+      if (form::zero_term(entry))
+        m_new_zeros.push_back(entry);
+      if (!detail::may_drop<Traits>(entry) &&
+          form::may_hold_covered(add, entry))
+        m_new_covering.push_back(entry);
       add.push_back(entry);
       return;
     }
@@ -697,7 +715,10 @@ private:
       for (auto &term : joined)
         for (auto &part : rule::parts(std::move(term))) {
           if (rule::classify(part)) {
-            m_check_zeros = m_check_zeros || form::zero_term(part);
+            if (form::zero_term(part)) {
+              m_new_zeros.push_back(part);
+              m_new_covering.push_back(part);
+            }
             add.push_back(std::move(part));
           } else
             absorb(part);
@@ -708,22 +729,74 @@ private:
 
   // A kept zero whose factors are all factors of another term goes, as that
   // term has no value where it has none: 0*log(x) + y*log(x) is y*log(x).
+  // Only the zeros and covering terms stored by this form are compared, each
+  // pair through the first factor of the zero, so the pass is linear.
   void drop_covered_zeros() {
     auto &add = node();
-    std::vector<expr_holder_t> zeros;
-    for (auto const &t : add.symbol_map() | std::views::values)
-      if (form::zero_term(t))
-        zeros.push_back(t);
-    for (auto const &z : zeros) {
-      auto const &terms = add.symbol_map() | std::views::values;
-      if (std::ranges::any_of(terms, [&z](expr_holder_t const &t) {
-            return t != z && form::covers(z, t);
-          }))
-        add.erase_term(add.symbol_map().find(z));
+    auto const gone = [&add](expr_holder_t const &t) {
+      auto const it = add.symbol_map().find(t);
+      return it == add.symbol_map().end() || &it->second.get() != &t.get();
+    };
+    std::erase_if(m_new_zeros, gone);
+    std::erase_if(m_new_covering, gone);
+    std::vector<expr_holder_t> dropped;
+    std::unordered_set<void const *> is_dropped;
+    auto const test = [&](expr_holder_t const &z, expr_holder_t const &t) {
+      if (&z.get() != &t.get() && !is_dropped.contains(&z.get()) &&
+          !is_dropped.contains(&t.get()) && form::covers(z, t)) {
+        is_dropped.insert(&z.get());
+        dropped.push_back(z);
+      }
+    };
+    std::vector<std::size_t> hashes;
+    auto const read = [&hashes](expr_holder_t const &t) -> auto const & {
+      hashes.clear();
+      form::factor_hashes(t, hashes);
+      return hashes;
+    };
+    auto const &terms = add.symbol_map() | std::views::values;
+    // each new zero against the terms that hold its first factor
+    std::unordered_multimap<std::size_t, expr_holder_t const *> zeros;
+    for (auto const &z : m_new_zeros) {
+      if (auto const &h = read(z); !h.empty())
+        zeros.emplace(h.front(), &z);
+      else
+        for (auto const &t : terms)
+          test(z, t);
     }
+    if (!zeros.empty())
+      for (auto const &t : terms)
+        for (auto const h : read(t)) {
+          auto const [first, last] = zeros.equal_range(h);
+          for (auto it = first; it != last; ++it)
+            test(*it->second, t);
+        }
+    // each zero against the new terms that hold its first factor
+    std::unordered_multimap<std::size_t, expr_holder_t const *> covering;
+    for (auto const &t : m_new_covering)
+      for (auto const h : read(t))
+        covering.emplace(h, &t);
+    if (!m_new_covering.empty())
+      for (auto const &z : terms) {
+        if (!form::zero_term(z))
+          continue;
+        if (auto const &h = read(z); !h.empty()) {
+          auto const [first, last] = covering.equal_range(h.front());
+          for (auto it = first; it != last; ++it)
+            test(z, *it->second);
+        } else {
+          for (auto const &t : m_new_covering)
+            test(z, t);
+        }
+      }
+    for (auto const &z : dropped)
+      add.erase_term(add.symbol_map().find(z));
+    m_new_zeros.clear();
+    m_new_covering.clear();
   }
 
-  bool m_check_zeros = false;
+  std::vector<expr_holder_t> m_new_zeros;
+  std::vector<expr_holder_t> m_new_covering;
   expr_holder_t m_sum;
   expr_holder_t m_nan;
   std::vector<expr_holder_t> m_numbers;

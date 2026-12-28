@@ -1013,6 +1013,15 @@ TEST(TensorSolve, CoefficientThatMayBeUndefinedAgreesWithScalar) {
     EXPECT_EQ(shifted[0].root, (numsim::cas::get_scalar_one() / c) * A);
     ASSERT_EQ(shifted[0].conditions.size(), 1u) << c;
   }
+  // a kept zero beside X: its derivative is plain zero, so X is linear
+  auto B = make_expression<tensor>("B", 2, 2);
+  auto const zero = numsim::cas::make_scalar_constant(0);
+  for (auto const &e : {X + (zero * log(y)) * B, X + log(y) * (B - B)}) {
+    auto const roots = numsim::cas::solve(e, X).roots();
+    ASSERT_EQ(roots.size(), 1u) << e;
+    EXPECT_TRUE(roots[0].conditions.empty()) << e;
+    EXPECT_TRUE(is_same<tensor_zero>(roots[0].root)) << roots[0].root;
+  }
 }
 
 TEST(TensorSolve, RootOutsideDoubleRangeAgreesWithScalar) {
