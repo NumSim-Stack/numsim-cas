@@ -71,32 +71,21 @@ template <tensor_to_scalar_expr_holder ExprLHS,
               expr_lhs, expr_rhs))
         return std::move(*wrapped);
   }
-  // pow(1, x) --> 1
-  if (is_same<tensor_to_scalar_one>(expr_lhs))
-    return make_expression<tensor_to_scalar_one>();
-
-  // pow(x, 0) --> 1
-  if (is_same<tensor_to_scalar_zero>(expr_rhs))
-    return make_expression<tensor_to_scalar_one>();
-
-  // pow(x, 1) --> x
-  if (is_same<tensor_to_scalar_one>(expr_rhs))
-    return std::forward<ExprLHS>(expr_lhs);
-
-  // Check numeric 0/1 via try_numeric (catches scalar_wrapper constants)
+  // the numbers 0 and 1 of any spelling (singleton, wrapped scalar): pow(x, 0)
+  // is the one of the exponent's kind and pow(1, x) the exact 1, both keeping
+  // x where it may not be dropped; pow(x, 1) is x, pow(1.0, x) stays
   {
     using traits = domain_traits<tensor_to_scalar_expression>;
     auto rhs_val = traits::try_numeric(expr_rhs);
     if (rhs_val) {
       if (*rhs_val == scalar_number{0})
-        return traits::make_constant(one_of_kind(*rhs_val));
+        return detail::one_keeping<traits>(expr_lhs, expr_rhs);
       if (is_one(*rhs_val))
         return std::forward<ExprLHS>(expr_lhs);
     }
-    // pow(1, x) --> 1 for the exact 1; pow(1.0, x) stays
     auto lhs_val = traits::try_numeric(expr_lhs);
     if (lhs_val && is_one(*lhs_val))
-      return make_expression<tensor_to_scalar_one>();
+      return detail::one_keeping<traits>(expr_rhs);
     // a power of wrapped scalars is one wrapped scalar, as their sum and
     // product are
     if (auto wrapped = tensor_to_scalar_detail::simplifier::wrapped_power(
@@ -248,7 +237,8 @@ template <tensor_to_scalar_expr_holder Expr>
 // Construction-time simplifications (mirroring scalar_if_then_else):
 //   if_then_else(t2s_zero, a, b) → b
 //   if_then_else(t2s_one, a, b)  → a
-//   if_then_else(cond, a, a) → a   (then and else identical)
+//   if_then_else(cond, a, a) → a   (then and else identical, cond may be
+//   dropped)
 template <tensor_to_scalar_expr_holder Cond, tensor_to_scalar_expr_holder Then,
           tensor_to_scalar_expr_holder Else>
 [[nodiscard]] auto if_then_else(Cond &&cond, Then &&then_expr,
@@ -258,8 +248,9 @@ template <tensor_to_scalar_expr_holder Cond, tensor_to_scalar_expr_holder Then,
     return std::forward<Else>(else_expr);
   if (is_same<tensor_to_scalar_one>(cond))
     return std::forward<Then>(then_expr);
-  // Identical branches collapse regardless of cond
-  if (then_expr == else_expr)
+  // Identical branches collapse where cond may be dropped
+  if (then_expr == else_expr &&
+      detail::may_drop<domain_traits<tensor_to_scalar_expression>>(cond))
     return std::forward<Then>(then_expr);
   return make_expression<tensor_to_scalar_if_then_else>(
       std::forward<Cond>(cond), std::forward<Then>(then_expr),

@@ -331,15 +331,16 @@ std::optional<tensor_holder_t> factor_out_scalars(tensor_holder_t const &lhs,
   return is_one(content) ? product : with_factor(content, std::move(product));
 }
 
-tensor_holder_t zero_power(std::size_t dim,
+tensor_holder_t zero_power(tensor_holder_t const &base,
                            expression_holder<scalar_expression> const &zero) {
   auto const one =
       one_of_kind(*domain_traits<scalar_expression>::try_numeric(zero));
-  auto identity = make_expression<identity_tensor>(dim, std::size_t{2});
-  if (is_one(one))
-    return identity;
-  return domain_traits<scalar_expression>::make_constant(one) *
-         std::move(identity);
+  tensor_holder_t identity =
+      make_expression<identity_tensor>(base.get().dim(), std::size_t{2});
+  if (!is_one(one))
+    identity = domain_traits<scalar_expression>::make_constant(one) *
+               std::move(identity);
+  return std::move(identity) + zero * base;
 }
 
 std::optional<tensor_holder_t>

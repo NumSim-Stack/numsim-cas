@@ -60,10 +60,11 @@ namespace tensor_detail::simplifier {
 factor_out_of_power(expression_holder<tensor_expression> const &base,
                     expression_holder<scalar_expression> const &exponent);
 
-// pow(A, z) of a zero z, the identity times the one of z's kind: I, or 1.0*I
-// for a double zero.
+// pow(A, z) of a zero z, the identity times the one of z's kind (I, or 1.0*I
+// for a double zero), plus z*A, which keeps A where it may not be dropped.
 [[nodiscard]] expression_holder<tensor_expression>
-zero_power(std::size_t dim, expression_holder<scalar_expression> const &zero);
+zero_power(expression_holder<tensor_expression> const &base,
+           expression_holder<scalar_expression> const &zero);
 } // namespace tensor_detail::simplifier
 
 template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
@@ -110,10 +111,9 @@ template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
                                        std::forward<ExprRHS>(expr_rhs));
   }
 
-  // pow(A, 0) → identity, times 1.0 for pow(A, 0.0)
+  // pow(A, 0) → identity, times 1.0 for pow(A, 0.0); I+0*inv(A) keeps A
   if (is_constant_zero(expr_rhs))
-    return tensor_detail::simplifier::zero_power(expr_lhs.get().dim(),
-                                                 expr_rhs);
+    return tensor_detail::simplifier::zero_power(expr_lhs, expr_rhs);
 
   // pow(A, 1) → A
   if (is_constant_one(expr_rhs)) {
@@ -184,7 +184,8 @@ requires(detail::cas_number<ExprRHS> &&
 // Construction-time simplifications:
 //   if_then_else(scalar_zero, a, b) → b
 //   if_then_else(scalar_one, a, b)  → a
-//   if_then_else(cond, a, a) → a   (then and else identical)
+//   if_then_else(cond, a, a) → a   (then and else identical, cond may be
+//   dropped)
 template <scalar_expr_holder Cond, tensor_expr_holder Then,
           tensor_expr_holder Else>
 [[nodiscard]] auto if_then_else(Cond &&cond, Then &&then_expr,
@@ -196,7 +197,8 @@ template <scalar_expr_holder Cond, tensor_expr_holder Then,
     return std::forward<Else>(else_expr);
   if (is_same<scalar_one>(cond))
     return std::forward<Then>(then_expr);
-  if (then_expr == else_expr)
+  if (then_expr == else_expr &&
+      detail::may_drop<domain_traits<scalar_expression>>(cond))
     return std::forward<Then>(then_expr);
   return make_expression<tensor_if_then_else_scalar>(
       std::forward<Cond>(cond), std::forward<Then>(then_expr),
@@ -221,7 +223,8 @@ template <tensor_to_scalar_expr_holder Cond, tensor_expr_holder Then,
     return std::forward<Else>(else_expr);
   if (is_same<tensor_to_scalar_one>(cond))
     return std::forward<Then>(then_expr);
-  if (then_expr == else_expr)
+  if (then_expr == else_expr &&
+      detail::may_drop<domain_traits<tensor_to_scalar_expression>>(cond))
     return std::forward<Then>(then_expr);
   return make_expression<tensor_if_then_else_t2s>(
       std::forward<Cond>(cond), std::forward<Then>(then_expr),

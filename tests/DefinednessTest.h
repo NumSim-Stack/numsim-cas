@@ -1169,6 +1169,78 @@ TEST(Definedness, AOneKeepsTheOperandThatMayNotBeDropped) {
 
   EXPECT_TRUE(is_same<tensor_to_scalar_one>(
       detail::one_keeping<t2st>(t2s_definedness_holder{trace(A)})));
+  // the one has the kind of the zero
+  auto const double_zero = make_scalar_constant(0.0);
+  EXPECT_EQ(detail::one_keeping<st>(x, double_zero), make_scalar_constant(1.0));
+  EXPECT_EQ(detail::one_keeping<st>(log(x), double_zero),
+            make_scalar_constant(1.0) + double_zero * log(x));
+}
+
+// pow(e,0) and pow(1,e) drop e: 1 for a defined e, else 1 plus the kept zero,
+// with no value where e has none; one form for both spellings.
+TEST(Definedness, PowersKeepTheOperandThatMayNotBeDropped) {
+  using st = domain_traits<scalar_expression>;
+  using t2st = domain_traits<tensor_to_scalar_expression>;
+  auto const [x, y] = make_scalar_variable("x", "y");
+  auto const A = make_expression<tensor>("A", 3, 2);
+  auto const zero = make_scalar_constant(0);
+  auto const one = make_scalar_constant(1);
+  auto const double_zero = make_scalar_constant(0.0);
+
+  EXPECT_TRUE(is_same<scalar_one>(pow(x, zero)));
+  EXPECT_TRUE(is_same<scalar_one>(pow(one, x)));
+  EXPECT_EQ(pow(x, double_zero), make_scalar_constant(1.0));
+  EXPECT_EQ(to_string(pow(log(x), zero)), "1+0*log(x)");
+  EXPECT_EQ(to_string(pow(one / x, zero)), "1+0/x");
+  EXPECT_EQ(pow(log(x), zero), pow(one, log(x)));
+  EXPECT_EQ(pow(log(x), zero) - one, zero * log(x));
+  EXPECT_EQ(pow(log(x), double_zero),
+            make_scalar_constant(1.0) + double_zero * log(x));
+  EXPECT_EQ(pow(log(x), y - y), pow(log(x), zero));
+  scalar_evaluator<double> ev;
+  ev.set(x, -1.0);
+  EXPECT_TRUE(std::isnan(ev.apply(pow(log(x), zero))));
+  EXPECT_TRUE(std::isnan(ev.apply(pow(one, log(x)))));
+  ev.set(x, 2.0);
+  EXPECT_EQ(ev.apply(pow(log(x), zero)), 1.0);
+
+  t2s_definedness_holder const t = trace(A);
+  t2s_definedness_holder const t2s_zero = t2st::zero();
+  t2s_definedness_holder const t2s_one = t2st::one();
+  EXPECT_TRUE(is_same<tensor_to_scalar_one>(pow(t, t2s_zero)));
+  EXPECT_TRUE(is_same<tensor_to_scalar_one>(pow(t2s_one, t)));
+  EXPECT_EQ(to_string(pow(log(t), t2s_zero)), "1+0*log(tr(A))");
+  EXPECT_EQ(pow(log(t), t2s_zero), pow(t2s_one, log(t)));
+  EXPECT_EQ(pow(log(t), t2st::from_scalar(zero)), pow(log(t), t2s_zero));
+  EXPECT_EQ(pow(log(t), t2st::from_scalar(double_zero)),
+            t2st::from_scalar(make_scalar_constant(1.0)) +
+                t2st::from_scalar(double_zero) * log(t));
+  EXPECT_FALSE(st::defined(pow(log(x), zero)));
+  EXPECT_FALSE(t2st::defined(pow(log(t), t2s_zero)));
+
+  EXPECT_TRUE(is_same<identity_tensor>(pow(A, zero)));
+  auto kept = pow(inv(A), zero);
+  EXPECT_FALSE(is_same<identity_tensor>(kept)) << to_string(kept);
+  EXPECT_EQ(kept, make_expression<identity_tensor>(3, 2) + zero * inv(A));
+  EXPECT_FALSE(domain_traits<tensor_expression>::defined(kept));
+}
+
+// if_then_else(c,a,a) is a only for a condition that may be dropped: where c
+// has no value, neither has the node.
+TEST(Definedness, PiecewiseWithEqualBranchesKeepsItsCondition) {
+  auto const [x, y] = make_scalar_variable("x", "y");
+  auto const A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+
+  EXPECT_EQ(if_then_else(gt(x, y), y, y), y);
+  EXPECT_TRUE(is_same<scalar_if_then_else>(if_then_else(log(x), y, y)));
+  EXPECT_EQ(if_then_else(t, t, t), t);
+  EXPECT_TRUE(
+      is_same<tensor_to_scalar_if_then_else>(if_then_else(log(t), t, t)));
+  EXPECT_EQ(if_then_else(x, A, A), A);
+  EXPECT_TRUE(is_same<tensor_if_then_else_scalar>(if_then_else(log(x), A, A)));
+  EXPECT_EQ(if_then_else(t, A, A), A);
+  EXPECT_TRUE(is_same<tensor_if_then_else_t2s>(if_then_else(log(t), A, A)));
 }
 
 // A product whose number is zero keeps the factors that are not defined

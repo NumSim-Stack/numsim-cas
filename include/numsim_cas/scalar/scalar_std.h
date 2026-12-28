@@ -68,16 +68,13 @@ template <scalar_expr_holder L, scalar_expr_holder R>
   if (auto folded = fold_scalar_numeric_pow(expr_lhs, expr_rhs))
     return std::move(*folded);
 
-  // pow(1, x) is 1 for the exact 1; pow(1.0, x) stays
+  // pow(1, x) is 1 for the exact 1, pow(x, 0) the one of the exponent's kind;
+  // both keep x where it may not be dropped (1+0*log(x)). pow(1.0, x) stays.
+  using traits = domain_traits<scalar_expression>;
   if (is_constant_one(expr_lhs))
-    return get_scalar_one();
-
-  // pow(x, 0) is the one of the exponent's kind: 1, or 1.0 for pow(x, 0.0)
-  if (is_constant_zero(expr_rhs)) {
-    auto const one = one_of_kind(*detail::try_extract_scalar_number(expr_rhs));
-    return is_one(one) ? get_scalar_one()
-                       : make_expression<scalar_constant>(one);
-  }
+    return detail::one_keeping<traits>(expr_rhs);
+  if (is_constant_zero(expr_rhs))
+    return detail::one_keeping<traits>(expr_lhs, expr_rhs);
 
   if (is_constant_one(expr_rhs))
     return std::forward<L>(expr_lhs);
@@ -521,7 +518,8 @@ template <scalar_expr_holder E> [[nodiscard]] auto hypot1(E &&e) {
 //   if_then_else(scalar_one, a, b)  → a
 //   if_then_else(scalar_constant{c}, a, b) → a if c != 0 else b
 //   if_then_else(NaN, a, b) → NaN
-//   if_then_else(cond, a, a) → a   (then and else identical)
+//   if_then_else(cond, a, a) → a   (then and else identical, cond may be
+//   dropped: where cond has no value the node has none)
 template <scalar_expr_holder Cond, scalar_expr_holder Then,
           scalar_expr_holder Else>
 [[nodiscard]] auto if_then_else(Cond &&cond, Then &&then_expr,
@@ -539,8 +537,9 @@ template <scalar_expr_holder Cond, scalar_expr_holder Then,
     return (*cval == scalar_number{0}) ? std::forward<Else>(else_expr)
                                        : std::forward<Then>(then_expr);
   }
-  // Identical branches collapse regardless of cond
-  if (then_expr == else_expr)
+  // Identical branches collapse where cond may be dropped
+  if (then_expr == else_expr &&
+      detail::may_drop<domain_traits<scalar_expression>>(cond))
     return std::forward<Then>(then_expr);
   return make_expression<scalar_if_then_else>(std::forward<Cond>(cond),
                                               std::forward<Then>(then_expr),

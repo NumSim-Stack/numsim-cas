@@ -120,12 +120,13 @@ kept_zero(typename Traits::expr_holder_t const &zero,
   return zero_product<Traits>(zero, e);
 }
 
-// The one of a fold that drops e, such as pow(e,0): 1 plus the kept zero.
+// The one of a fold that drops e, such as pow(e,0): the 1 of the kind of zero
+// plus the kept zero, so pow(e,0.0) is 1.0+0.0*e. Defined for the scalar and
+// tensor-to-scalar traits in one_keeping.cpp, where their sums are declared.
 template <typename Traits>
 [[nodiscard]] typename Traits::expr_holder_t
-one_keeping(typename Traits::expr_holder_t const &e) {
-  return Traits::one() + kept_zero<Traits>(Traits::zero(), e);
-}
+one_keeping(typename Traits::expr_holder_t const &e,
+            typename Traits::expr_holder_t const &zero = Traits::zero());
 
 // A product whose number is zero: the kept zero 0*e of a scalar or
 // tensor-to-scalar e.
