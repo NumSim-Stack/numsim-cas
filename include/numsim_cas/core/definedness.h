@@ -3,6 +3,7 @@
 
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/domain_traits.h>
+#include <numsim_cas/core/holds_nonfinite.h>
 #include <numsim_cas/core/simplifier/function_domains.h>
 #include <numsim_cas/core/simplifier/rule_facts.h>
 #include <numsim_cas/core/simplifier/simplifier_pow.h>
@@ -145,6 +146,10 @@ bool walk_defined(typename Traits::expr_holder_t const &e) {
       return operands_defined<needs<>>(e.template get<mul>());
   if constexpr (!std::is_void_v<pow>)
     if (is_same<pow>(e)) {
+      // a power of numbers alone that does not fold is defined where it is
+      // real, also for an exponent that is no number: pow(-2,pow(2,100))
+      if (auto const real = numbers_alone_real(e))
+        return *real;
       auto const &p = e.template get<pow>();
       return power_defined<Traits>(p) && operands_defined<needs<>>(p);
     }

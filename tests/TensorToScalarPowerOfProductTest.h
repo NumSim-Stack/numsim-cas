@@ -192,18 +192,18 @@ TEST(TensorToScalarPowerOfProduct, NumberOutOfRangeFoldsAsC) {
   EXPECT_TRUE(is_same<tensor_to_scalar_pow>(pow(2 * exp(tr), c(inf))));
   for (auto const &[e, written, form] :
        {std::tuple{pow(c(1e-200) * tr, 2), (c(1e-200) * tr) * (c(1e-200) * tr),
-                   "0.0*pow(tr(A),2)"},
+                   "0.0"},
         std::tuple{pow(c(1e200) * tr, 2), (c(1e200) * tr) * (c(1e200) * tr),
                    "inf*pow(tr(A),2)"},
         std::tuple{pow(c(1e200) * tr, -2),
                    pow(c(1e200) * tr, -1) * pow(c(1e200) * tr, -1),
-                   "0.0/pow(tr(A),2)"},
+                   "0.0/tr(A)"},
         std::tuple{pow(c(1e-160) * tr, 2), (c(1e-160) * tr) * (c(1e-160) * tr),
                    "1e-320*pow(tr(A),2)"}}) {
     EXPECT_EQ(e, written) << to_string(e);
     EXPECT_EQ(to_string(e), form);
   }
-  EXPECT_EQ(to_string(pow(c(0.125) * tr, 400)), "0.0*pow(tr(A),400)");
+  EXPECT_EQ(to_string(pow(c(0.125) * tr, 400)), "0.0");
 
   using st = domain_traits<scalar_expression>;
   auto const s = [](double v) { return st::make_constant(v); };

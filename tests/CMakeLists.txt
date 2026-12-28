@@ -83,6 +83,14 @@ if(NOT (WIN32 AND BUILD_SHARED_LIBS))
   endif()
 endif()
 
+# The version test compares version.h with these. The parent's version is named
+# explicitly: the project() call above resets PROJECT_VERSION.
+target_compile_definitions(numsim_cas_test PRIVATE
+    NUMSIM_CAS_EXPECTED_VERSION="${NumSim_CAS_VERSION}"
+    NUMSIM_CAS_EXPECTED_VERSION_MAJOR=${NumSim_CAS_VERSION_MAJOR}
+    NUMSIM_CAS_EXPECTED_VERSION_MINOR=${NumSim_CAS_VERSION_MINOR}
+    NUMSIM_CAS_EXPECTED_VERSION_PATCH=${NumSim_CAS_VERSION_PATCH})
+
 # Lets the umbrella-header coverage test walk the shipped headers.
 target_compile_definitions(numsim_cas_test
     PRIVATE NUMSIM_CAS_INCLUDE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../include")

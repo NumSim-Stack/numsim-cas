@@ -9,6 +9,7 @@
 #include <numsim_cas/printer_base.h>
 #include <optional>
 #include <ranges>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -62,6 +63,18 @@ auto partition_mul_fractions(Factors const &factors)
     }
     return e;
   };
+  // A zero base: the number, or the kept zero 0*e, which a product folds too.
+  auto const zero_base = [](expr_holder_t const &b) {
+    if (Traits::try_numeric(b) == scalar_number{0})
+      return true;
+    using mul_type = typename Traits::mul_type;
+    if constexpr (!std::is_void_v<mul_type>) {
+      auto const m = is_same_r<mul_type>(b);
+      return m && m->get().coeff().is_valid() &&
+             Traits::try_numeric(m->get().coeff()) == scalar_number{0};
+    }
+    return false;
+  };
   std::vector<split_factor> split;
   std::size_t divisors = 0, zeros = 0;
   bool first_power = true;
@@ -83,7 +96,7 @@ auto partition_mul_fractions(Factors const &factors)
       if (num && numeric_less(*num, scalar_number{0}) && !double_first &&
           (!nested || first) &&
           divisor_reads_back<Traits>(child, base, -(*num))) {
-        bool const zero = Traits::try_numeric(base) == scalar_number{0};
+        bool const zero = zero_base(base);
         split.push_back({child, fraction_entry<expr_holder_t>{base, -(*num)},
                          zero, nested});
         ++divisors;
