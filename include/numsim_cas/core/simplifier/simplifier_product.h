@@ -187,12 +187,16 @@ public:
   }
 
   // The base of a pole without its number and sign: -0.5*x has the pole of
-  // x, and pow(-0.5*x,-1) is no normal form.
+  // x, and pow(-0.5*x,-1) is no normal form. A kept zero is a pole
+  // everywhere and stays whole: 0*sqrt(y) is not the pole of sqrt(y).
   static expr_holder_t pole_base(expr_holder_t const &base) {
     if (auto const *n = as<typename Traits::negative_type>(base))
       return pole_base(n->expr());
     auto const *m = as<typename Traits::mul_type>(base);
-    if (!m || !m->coeff().is_valid() || !Traits::try_numeric(m->coeff()))
+    if (!m || !m->coeff().is_valid())
+      return base;
+    auto const c = Traits::try_numeric(m->coeff());
+    if (!c || *c == scalar_number{0})
       return base;
     if (m->size() == 1)
       return m->symbol_map().begin()->second;

@@ -294,11 +294,13 @@ template <typename Fn> struct scaled_argument {
       // NaN has no sign to take out: sign(nan*x) stays, and is NaN.
       if (is_nan(c))
         return std::nullopt;
+      // a kept zero has no sign: sign(0*x) is 0*x, as sign(x) may have a
+      // value where x has none (sign(log(0)) is -1)
+      if (std::is_same_v<Fn, fn_sign> && c == scalar_number{0})
+        return folds_to(Traits::make_constant(c) * x);
       bool const negative = numeric_less(c, scalar_number{0});
-      // sign(0*x) is 0*sign(x), which keeps x where it may not be dropped
-      auto const factor = std::is_same_v<Fn, fn_abs> ? (negative ? -c : c)
-                          : c == scalar_number{0}
-                              ? c
+      auto const factor = std::is_same_v<Fn, fn_abs>
+                              ? (negative ? -c : c)
                               : scalar_number{negative ? -1 : 1};
       return folds_to(Traits::make_constant(factor) * Fn::call(x));
     }

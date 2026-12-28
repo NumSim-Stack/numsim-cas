@@ -1339,7 +1339,11 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
         r{"add", {no_value, r{"asin", {r{"2", {}}}}}},
         // pow(e,0) and pow(1,e) keep the e the value does not depend on
         r{"pow", {no_value, r{"sub", {y, y}}}},
-        r{"pow", {r{"sign", {r{"p", {}}}}, no_value}}})
+        r{"pow", {r{"sign", {r{"p", {}}}}, no_value}},
+        // a kept zero has no sign and is a pole everywhere
+        r{"sign", {r{"mul", {real_zero, r{"log", {zero}}}}}},
+        r{"div", {zero, r{"div", {real_zero, zero}}}},
+        r{"div", {r{"sqrt", {zero}}, r{"mul", {zero, r{"sqrt", {y}}}}}}})
     EXPECT_EQ(widening_gap_of(kept), "") << kept.to_string();
 
   // A number out of the double range is no zero: 1e-200/0 is a pole.

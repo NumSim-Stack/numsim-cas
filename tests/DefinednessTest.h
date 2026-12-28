@@ -1243,6 +1243,41 @@ TEST(Definedness, PiecewiseWithEqualBranchesKeepsItsCondition) {
   EXPECT_TRUE(is_same<tensor_if_then_else_t2s>(if_then_else(log(t), A, A)));
 }
 
+// A kept zero has no sign, as sign(log(0)) = -1 has a value where log(0) has
+// none, and is a pole everywhere: neither sign(0*e) nor 0/(0*e) drops e.
+TEST(Definedness, AKeptZeroKeepsItsOperandUnderSignAndDivision) {
+  using st = domain_traits<scalar_expression>;
+  using t2st = domain_traits<tensor_to_scalar_expression>;
+  auto const [x, y] = make_scalar_variable("x", "y");
+  auto const A = make_expression<tensor>("A", 3, 2);
+  auto const zero = make_scalar_constant(0);
+  auto const double_zero = make_scalar_constant(0.0);
+
+  EXPECT_EQ(sign(double_zero * log(zero)), double_zero * log(zero));
+  EXPECT_EQ(sign(zero * log(x)), zero * log(x));
+  EXPECT_EQ(sign(asin(y) * (zero / zero)), asin(y) * (zero / zero));
+  EXPECT_TRUE(is_same<scalar_zero>(sign(zero * x)));
+  EXPECT_EQ(sign(make_scalar_constant(-2) * log(x)), -sign(log(x)));
+  EXPECT_EQ(to_string(zero / (zero * sqrt(y))), "0/(0*sqrt(y))");
+  EXPECT_EQ(to_string(zero / (double_zero / zero)), "0/(0.0/0)");
+  EXPECT_EQ(to_string(double_zero / (double_zero * asin(y))),
+            "0.0/(0.0*asin(y))");
+  EXPECT_EQ(make_scalar_constant(2) / (make_scalar_constant(-2) * y),
+            -pow(y, make_scalar_constant(-1)));
+  scalar_evaluator<double> ev;
+  ev.set(y, 0.25);
+  EXPECT_TRUE(std::isnan(ev.apply(sign(double_zero * log(zero)))));
+  EXPECT_TRUE(std::isnan(ev.apply(zero / (zero * sqrt(y)))));
+  EXPECT_TRUE(std::isnan(ev.apply(zero / (double_zero / zero))));
+  EXPECT_FALSE(st::defined(zero / (zero * sqrt(y))));
+
+  t2s_definedness_holder const t = trace(A);
+  t2s_definedness_holder const t2s_zero = t2st::zero();
+  auto const over = (t2s_zero * t) / (acosh(y) * t2s_zero);
+  EXPECT_EQ(to_string(over), "0/(0*acosh(y))");
+  EXPECT_FALSE(t2st::defined(over));
+}
+
 // A product whose number is zero keeps the factors that are not defined
 // everywhere, each as what carries its domain, and no sign; every spelling
 // gives one form, which has no value where a kept factor has none.
