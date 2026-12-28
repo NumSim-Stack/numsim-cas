@@ -20,7 +20,7 @@ public:
 
   using base::base;
   scalar_lt(scalar_lt const &expr) : base(static_cast<base const &>(expr)) {}
-  scalar_lt(scalar_lt &&expr) noexcept
+  scalar_lt(scalar_lt &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   scalar_lt() = delete;
   ~scalar_lt() override = default;

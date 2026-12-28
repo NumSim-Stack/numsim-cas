@@ -86,8 +86,7 @@ public:
     }
   }
 
-  // NOLINTNEXTLINE(performance-noexcept-move-constructor)
-  levi_civita_tensor(levi_civita_tensor &&data) noexcept(base::nothrow_move)
+  levi_civita_tensor(levi_civita_tensor &&data) noexcept(false)
       : base(static_cast<base &&>(data), data.dim(), data.rank()) {}
   levi_civita_tensor(levi_civita_tensor const &data)
       : base(static_cast<base const &>(data), data.dim(), data.rank()) {}

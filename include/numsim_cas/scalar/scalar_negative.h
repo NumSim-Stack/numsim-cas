@@ -12,7 +12,7 @@ public:
   using base = negation_op<scalar_node_base_t<scalar_negative>>;
 
   using base::base;
-  scalar_negative(scalar_negative &&data) noexcept
+  scalar_negative(scalar_negative &&data) noexcept(false)
       : base(std::move(static_cast<base &&>(data))) {}
   scalar_negative(scalar_negative const &data)
       : base(static_cast<base const &>(data)) {}

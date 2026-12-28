@@ -198,19 +198,11 @@ void mark_operand(expression_holder<ExprBase> const &h) noexcept {
     node->seal().close();
 }
 
-// Whether take_unless_operand can neither throw nor allocate for a T: it
-// copies or moves, so both must be nothrow.
-template <typename T>
-inline constexpr bool nothrow_take_v =
-    std::is_nothrow_copy_constructible_v<T> &&
-    std::is_nothrow_move_constructible_v<T>;
-
 // What a move constructor takes from a member of `source`: a copy once
 // `source` has been used as an operand, since its parents still read it.
-// A move constructor that takes a T is noexcept only if nothrow_take_v<T>.
+// Copying may allocate, so node move constructors are noexcept(false).
 template <typename Node, typename T>
-T take_unless_operand(Node const &source,
-                      T &member) noexcept(nothrow_take_v<T>) {
+T take_unless_operand(Node const &source, T &member) {
   if (source.seal().closed())
     return member;
   return std::move(member);

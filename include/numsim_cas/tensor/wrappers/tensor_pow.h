@@ -20,8 +20,7 @@ public:
       : base(std::forward<ExprTensor>(tensor), std::forward<ExprScalar>(scalar),
              tensor.get().dim(), tensor.get().rank()) {}
   tensor_pow(tensor_pow const &expr) : base(static_cast<base const &>(expr)) {}
-  // NOLINTNEXTLINE(performance-noexcept-move-constructor)
-  tensor_pow(tensor_pow &&expr) noexcept(base::nothrow_move)
+  tensor_pow(tensor_pow &&expr) noexcept(false)
       : base(static_cast<base &&>(expr)) {}
   tensor_pow() = delete;
   ~tensor_pow() override = default;

@@ -19,8 +19,7 @@ public:
   ~tensor_to_scalar_add() override = default;
   tensor_to_scalar_add(tensor_to_scalar_add const &data)
       : base(static_cast<base const &>(data)) {}
-  // NOLINTNEXTLINE(performance-noexcept-move-constructor)
-  tensor_to_scalar_add(tensor_to_scalar_add &&data) noexcept(base::nothrow_move)
+  tensor_to_scalar_add(tensor_to_scalar_add &&data) noexcept(false)
       : base(std::forward<base>(data)) {}
 
   const tensor_to_scalar_add &operator=(tensor_to_scalar_add &&) = delete;

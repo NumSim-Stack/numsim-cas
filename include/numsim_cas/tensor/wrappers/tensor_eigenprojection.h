@@ -35,11 +35,8 @@ public:
 
   tensor_eigenprojection(tensor_eigenprojection const &e)
       : base(static_cast<base const &>(e)), m_index(e.m_index) {}
-  // NOLINTBEGIN(performance-noexcept-move-constructor)
-  tensor_eigenprojection(tensor_eigenprojection &&e) noexcept(
-      base::nothrow_move)
+  tensor_eigenprojection(tensor_eigenprojection &&e) noexcept(false)
       : base(std::move(static_cast<base &&>(e))), m_index(e.m_index) {}
-  // NOLINTEND(performance-noexcept-move-constructor)
   tensor_eigenprojection() = delete;
   ~tensor_eigenprojection() override = default;
   const tensor_eigenprojection &operator=(tensor_eigenprojection &&) = delete;

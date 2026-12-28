@@ -19,8 +19,7 @@ public:
   scalar_add(Expr &&...expr) : base(std::forward<Expr>(expr)...) {}
   ~scalar_add() override = default;
   scalar_add(scalar_add const &add) : base(static_cast<base const &>(add)) {}
-  // NOLINTNEXTLINE(performance-noexcept-move-constructor)
-  scalar_add(scalar_add &&add) noexcept(base::nothrow_move)
+  scalar_add(scalar_add &&add) noexcept(false)
       : base(std::forward<base>(add)) {}
   const scalar_add &operator=(scalar_add &&) = delete;
 };

@@ -13,7 +13,7 @@ public:
   using base::base;
   scalar_atan(scalar_atan const &expr)
       : base(static_cast<base const &>(expr)) {}
-  scalar_atan(scalar_atan &&expr) noexcept
+  scalar_atan(scalar_atan &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   scalar_atan() = delete;
   ~scalar_atan() override = default;

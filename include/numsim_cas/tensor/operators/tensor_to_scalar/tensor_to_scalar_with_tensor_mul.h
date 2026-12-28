@@ -21,11 +21,9 @@ public:
 
   tensor_to_scalar_with_tensor_mul(tensor_to_scalar_with_tensor_mul const &data)
       : base(static_cast<base const &>(data)) {}
-  // NOLINTBEGIN(performance-noexcept-move-constructor)
   tensor_to_scalar_with_tensor_mul(
-      tensor_to_scalar_with_tensor_mul &&data) noexcept(base::nothrow_move)
+      tensor_to_scalar_with_tensor_mul &&data) noexcept(false)
       : base(std::forward<base>(data)) {}
-  // NOLINTEND(performance-noexcept-move-constructor)
   const tensor_to_scalar_with_tensor_mul &
   operator=(tensor_to_scalar_with_tensor_mul &&) = delete;
 };

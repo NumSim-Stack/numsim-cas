@@ -24,8 +24,7 @@ public:
   // expression()'s DEFAULT ctor and silently drops m_assumption. Bug
   // surfaced in the step-1 critical review; locked in by
   // AssumptionFixture.TensorSymbolMovePreservesAssumptions.
-  // NOLINTNEXTLINE(performance-noexcept-move-constructor)
-  tensor(tensor &&data) noexcept(base::nothrow_move)
+  tensor(tensor &&data) noexcept(false)
       : base(std::move(static_cast<base &&>(data))) {}
 
   // is_symbol() is inherited from symbol_base (returns true). No need to

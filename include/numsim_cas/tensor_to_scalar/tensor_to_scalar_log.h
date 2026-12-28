@@ -14,7 +14,7 @@ public:
   using base::base;
   tensor_to_scalar_log(tensor_to_scalar_log const &expr)
       : base(static_cast<base const &>(expr)) {}
-  tensor_to_scalar_log(tensor_to_scalar_log &&expr) noexcept
+  tensor_to_scalar_log(tensor_to_scalar_log &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   tensor_to_scalar_log() = delete;
   ~tensor_to_scalar_log() override = default;

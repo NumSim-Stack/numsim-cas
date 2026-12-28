@@ -90,24 +90,20 @@ TEST(CoreBugFix, CoeffConstReturnsConstRef) {
   (void)add_node.coeff(); // suppress unused warning
 }
 
-// Allocating paths must let std::bad_alloc propagate instead of terminating;
-// moves stay noexcept where they cannot allocate. A move copies the members
-// of a source that is an operand, so n-ary, index-carrying, symbol and tensor
-// nodes may allocate.
-// No node's move is noexcept when a member it takes may allocate.
+// Allocating paths must let std::bad_alloc propagate instead of terminating.
+// A node's move copies the members of a source that is an operand, so no
+// node's move constructor is noexcept.
 template <typename... Nodes>
-constexpr bool noexcept_moves_cannot_allocate =
-    ((!std::is_nothrow_move_constructible_v<Nodes> || Nodes::nothrow_move) &&
-     ...);
+constexpr bool no_node_move_is_noexcept =
+    (!std::is_nothrow_move_constructible_v<Nodes> && ...);
 #define NUMSIM_CAS_TEST_NODE_FIRST(T) T
 #define NUMSIM_CAS_TEST_NODE_NEXT(T) , T
-static_assert(noexcept_moves_cannot_allocate<NUMSIM_CAS_SCALAR_NODE_LIST(
+static_assert(no_node_move_is_noexcept<NUMSIM_CAS_SCALAR_NODE_LIST(
                   NUMSIM_CAS_TEST_NODE_FIRST, NUMSIM_CAS_TEST_NODE_NEXT)>);
-static_assert(noexcept_moves_cannot_allocate<NUMSIM_CAS_TENSOR_NODE_LIST(
+static_assert(no_node_move_is_noexcept<NUMSIM_CAS_TENSOR_NODE_LIST(
                   NUMSIM_CAS_TEST_NODE_FIRST, NUMSIM_CAS_TEST_NODE_NEXT)>);
-static_assert(
-    noexcept_moves_cannot_allocate<NUMSIM_CAS_TENSOR_TO_SCALAR_NODE_LIST(
-        NUMSIM_CAS_TEST_NODE_FIRST, NUMSIM_CAS_TEST_NODE_NEXT)>);
+static_assert(no_node_move_is_noexcept<NUMSIM_CAS_TENSOR_TO_SCALAR_NODE_LIST(
+                  NUMSIM_CAS_TEST_NODE_FIRST, NUMSIM_CAS_TEST_NODE_NEXT)>);
 #undef NUMSIM_CAS_TEST_NODE_FIRST
 #undef NUMSIM_CAS_TEST_NODE_NEXT
 
@@ -133,11 +129,6 @@ TEST(CoreBugFix, AllocatingPathsAreNotNoexcept) {
   static_assert(!std::is_nothrow_move_constructible_v<scalar>);
   static_assert(!std::is_nothrow_move_constructible_v<
                 tensor_to_scalar_divided_difference>);
-  static_assert(std::is_nothrow_move_constructible_v<scalar_sin>);
-  static_assert(std::is_nothrow_move_constructible_v<scalar_pow>);
-  static_assert(std::is_nothrow_move_constructible_v<scalar_if_then_else>);
-  static_assert(std::is_nothrow_move_constructible_v<scalar_negative>);
-  static_assert(std::is_nothrow_move_constructible_v<tensor_trace>);
   static_assert(std::is_nothrow_move_constructible_v<
                 expression_holder<scalar_expression>>);
   static_assert(std::is_nothrow_move_constructible_v<

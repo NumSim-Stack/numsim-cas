@@ -75,16 +75,8 @@ public:
   template <typename... Args>
   n_ary_tree(Args &&...args) : base_t(std::forward<Args>(args)...) {}
 
-  // The maps are copied from a source that is an operand, and MSVC's
-  // std::map move allocates; either may throw.
-  static constexpr bool nothrow_move =
-      base_t::nothrow_move && detail::nothrow_take_v<expr_holder_t> &&
-      detail::nothrow_take_v<expr_ordered_map<expr_holder_t>> &&
-      detail::nothrow_take_v<like_index_t>;
-
   template <typename... Args>
-  n_ary_tree(n_ary_tree &&data, Args &&...args) noexcept(
-      nothrow_move && std::is_nothrow_constructible_v<base_t, Args...>)
+  n_ary_tree(n_ary_tree &&data, Args &&...args) noexcept(false)
       : base_t(std::forward<Args>(args)...),
         m_coeff(detail::take_unless_operand(data, data.m_coeff)),
         m_symbol_map(detail::take_unless_operand(data, data.m_symbol_map)),

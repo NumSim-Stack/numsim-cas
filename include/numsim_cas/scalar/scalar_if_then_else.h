@@ -51,7 +51,7 @@ public:
   using base::base;
   scalar_if_then_else(scalar_if_then_else const &expr)
       : base(static_cast<base const &>(expr)) {}
-  scalar_if_then_else(scalar_if_then_else &&expr) noexcept
+  scalar_if_then_else(scalar_if_then_else &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   scalar_if_then_else() = delete;
   ~scalar_if_then_else() override = default;

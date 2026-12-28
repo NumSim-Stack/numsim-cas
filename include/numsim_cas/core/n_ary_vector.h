@@ -25,14 +25,8 @@ public:
   template <typename... Args>
   n_ary_vector(Args &&...args) : base_t(std::forward<Args>(args)...) {}
 
-  // The factors are copied from a source that is an operand.
-  static constexpr bool nothrow_move =
-      base_t::nothrow_move && detail::nothrow_take_v<expr_holder_t> &&
-      detail::nothrow_take_v<expr_vector<expr_holder_t>>;
-
   template <typename... Args>
-  n_ary_vector(n_ary_vector &&data, Args &&...args) noexcept(
-      nothrow_move && std::is_nothrow_constructible_v<base_t, Args...>)
+  n_ary_vector(n_ary_vector &&data, Args &&...args) noexcept(false)
       : base_t(std::forward<Args>(args)...),
         m_coeff(detail::take_unless_operand(data, data.m_coeff)),
         m_data(detail::take_unless_operand(data, data.m_data)) {

@@ -30,10 +30,7 @@ public:
                                  m_rhs_indices);
   }
 
-  static constexpr bool nothrow_move =
-      base::nothrow_move && detail::nothrow_take_v<sequence>;
-  // NOLINTNEXTLINE(performance-noexcept-move-constructor)
-  inner_product_wrapper(inner_product_wrapper &&data) noexcept(nothrow_move)
+  inner_product_wrapper(inner_product_wrapper &&data) noexcept(false)
       : base(std::move(static_cast<base &&>(data))),
         m_lhs_indices(detail::take_unless_operand(data, data.m_lhs_indices)),
         m_rhs_indices(detail::take_unless_operand(data, data.m_rhs_indices)) {}

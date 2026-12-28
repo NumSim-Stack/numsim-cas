@@ -16,7 +16,8 @@ public:
   tensor_to_scalar_expression() = default;
   tensor_to_scalar_expression(tensor_to_scalar_expression const &data)
       : expression(static_cast<expression const &>(data)) {}
-  tensor_to_scalar_expression(tensor_to_scalar_expression &&data) noexcept
+  tensor_to_scalar_expression(tensor_to_scalar_expression &&data) noexcept(
+      false)
       : expression(std::move(static_cast<expression &&>(data))) {}
   ~tensor_to_scalar_expression() override = default;
 

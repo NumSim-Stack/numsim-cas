@@ -17,8 +17,7 @@ public:
   // factors.
   tensor_mul(tensor_mul const &mul, std::size_t rank)
       : base(static_cast<const base &>(mul), mul.dim(), rank) {}
-  // NOLINTNEXTLINE(performance-noexcept-move-constructor)
-  tensor_mul(tensor_mul &&add) noexcept(base::nothrow_move)
+  tensor_mul(tensor_mul &&add) noexcept(false)
       : base(static_cast<base &&>(add), add.dim(), add.rank()) {}
   ~tensor_mul() override = default;
   const tensor_mul &operator=(tensor_mul &&) = delete;

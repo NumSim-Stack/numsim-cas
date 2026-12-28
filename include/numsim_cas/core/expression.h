@@ -59,16 +59,11 @@ public:
       : m_assumption(data.m_assumption), m_depth(data.m_depth),
         m_hash_value(data.m_hash_value) {}
 
-  // True when a move of this class cannot allocate. A class whose move takes
-  // more members combines its base's value with theirs; a node's move
-  // constructor may be noexcept only where this is true.
-  static constexpr bool nothrow_move = true;
-
   /**
    * @brief Move constructor.
    * @param data The expression object to move from.
    */
-  expression(expression &&data) noexcept
+  expression(expression &&data) noexcept(false)
       : m_assumption(std::move(data.m_assumption)), m_depth(data.m_depth),
         m_hash_value(data.m_hash_value) {}
 

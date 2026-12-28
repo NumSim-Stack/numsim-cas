@@ -15,8 +15,7 @@ public:
 
   explicit scalar(scalar const &data) = delete;
 
-  // NOLINTNEXTLINE(performance-noexcept-move-constructor)
-  explicit scalar(scalar &&data) noexcept(base_t::nothrow_move)
+  explicit scalar(scalar &&data) noexcept(false)
       : base_t(std::move(static_cast<base_t &&>(data))) {}
 
   // is_symbol() is inherited from symbol_base (returns true). No need to
@@ -30,13 +29,10 @@ public:
     return *this;
   }
 
-  // NOLINTBEGIN(performance-noexcept-move-constructor)
-  const scalar &
-  operator=(scalar &&data) noexcept(detail::nothrow_take_v<std::string>) {
+  const scalar &operator=(scalar &&data) noexcept(false) {
     this->m_name = detail::take_unless_operand(data, data.m_name);
     return *this;
   }
-  // NOLINTEND(performance-noexcept-move-constructor)
 };
 
 } // namespace numsim::cas

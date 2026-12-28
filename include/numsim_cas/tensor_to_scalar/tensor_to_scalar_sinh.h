@@ -14,7 +14,7 @@ public:
   using base::base;
   tensor_to_scalar_sinh(tensor_to_scalar_sinh const &expr)
       : base(static_cast<base const &>(expr)) {}
-  tensor_to_scalar_sinh(tensor_to_scalar_sinh &&expr) noexcept
+  tensor_to_scalar_sinh(tensor_to_scalar_sinh &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   tensor_to_scalar_sinh() = delete;
   ~tensor_to_scalar_sinh() override = default;

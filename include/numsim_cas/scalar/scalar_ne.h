@@ -14,7 +14,7 @@ public:
 
   using base::base;
   scalar_ne(scalar_ne const &expr) : base(static_cast<base const &>(expr)) {}
-  scalar_ne(scalar_ne &&expr) noexcept
+  scalar_ne(scalar_ne &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   scalar_ne() = delete;
   ~scalar_ne() override = default;

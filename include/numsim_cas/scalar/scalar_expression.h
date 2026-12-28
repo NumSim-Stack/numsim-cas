@@ -19,7 +19,7 @@ public:
   scalar_expression(Args &&...args) : expression(std::forward<Args>(args)...) {}
   scalar_expression(scalar_expression const &data)
       : expression(static_cast<expression const &>(data)) {}
-  scalar_expression(scalar_expression &&data) noexcept
+  scalar_expression(scalar_expression &&data) noexcept(false)
       : expression(std::move(static_cast<expression &&>(data))) {}
   ~scalar_expression() override = default;
 

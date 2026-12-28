@@ -14,8 +14,7 @@ public:
 
   scalar_mul() : base() {}
   scalar_mul(scalar_mul const &mul) : base(static_cast<base const &>(mul)) {}
-  // NOLINTNEXTLINE(performance-noexcept-move-constructor)
-  scalar_mul(scalar_mul &&mul) noexcept(base::nothrow_move)
+  scalar_mul(scalar_mul &&mul) noexcept(false)
       : base(std::forward<base>(mul)) {}
   ~scalar_mul() override = default;
 

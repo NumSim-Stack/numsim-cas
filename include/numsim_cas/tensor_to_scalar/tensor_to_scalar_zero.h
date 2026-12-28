@@ -30,7 +30,7 @@ public:
     a.insert_derived(rational{});
     a.set_inferred();
   }
-  tensor_to_scalar_zero(tensor_to_scalar_zero &&data) noexcept
+  tensor_to_scalar_zero(tensor_to_scalar_zero &&data) noexcept(false)
       : base(static_cast<base &&>(data)) {}
   tensor_to_scalar_zero(tensor_to_scalar_zero const &data)
       : base(static_cast<base const &>(data)) {}

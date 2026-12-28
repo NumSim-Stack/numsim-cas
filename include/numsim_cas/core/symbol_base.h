@@ -14,9 +14,7 @@ public:
 
   symbol_base() = delete;
   symbol_base(symbol_base const &) noexcept = delete;
-  static constexpr bool nothrow_move =
-      base_t::nothrow_move && detail::nothrow_take_v<std::string>;
-  symbol_base(symbol_base &&data) noexcept(nothrow_move)
+  symbol_base(symbol_base &&data) noexcept(false)
       : base_t(std::move(static_cast<base_t &&>(data))),
         m_name(detail::take_unless_operand(data, data.m_name)) {
     protect_symbol_facts();
