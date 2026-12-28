@@ -63,6 +63,7 @@ public:
   /**
    * @brief Look up an existing scalar declaration or declare a new one.
    *
+   * @throws syntax_error if `name` is `inf` or `nan`.
    * @throws type_collision_error if `name` was previously declared
    *         as a tensor.
    */
@@ -74,6 +75,7 @@ public:
    *
    * On re-declaration the (rank, dim) must match the prior values.
    *
+   * @throws syntax_error if `name` is `inf` or `nan`.
    * @throws redeclaration_error if `name` was previously declared as
    *         a tensor with different (rank, dim).
    * @throws type_collision_error if `name` was previously declared
