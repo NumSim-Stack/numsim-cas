@@ -837,6 +837,7 @@ TEST(ProductScalarFactor, BilinearProductsTakeFactorsOut) {
 // outermost, and the value is that of the factors times the product.
 TEST(ProductScalarFactor, BilinearProductForms) {
   using product_scalar_factor_test::c;
+  using product_scalar_factor_test::tensor_t;
   auto [x] = make_scalar_variable("x");
   auto [A, B] =
       make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
@@ -859,6 +860,21 @@ TEST(ProductScalarFactor, BilinearProductForms) {
   auto const u = make_expression<tensor>("u", 3, 1);
   auto const v = make_expression<tensor>("v", 3, 1);
   EXPECT_FALSE(is_same<tensor_to_scalar_zero>(det(log(x) * otimes(u, v))));
+  EXPECT_EQ(det(otimes(log(x) * u, v)), det(log(x) * otimes(u, v)));
+  auto skew_det =
+      det(inner_product(log(x) * A, sequence{1}, skew(B), sequence{1}));
+  EXPECT_NE(to_string(skew_det).find("log(x)"), std::string::npos)
+      << to_string(skew_det);
+  // a projection that is zero keeps log(x) beside the zero tensor
+  auto const kept = log(x) * make_expression<tensor_zero>(3, 2);
+  auto const at = [&](tensor_t const &P, tensor_t const &X) {
+    return inner_product(P, sequence{3, 4}, X, sequence{1, 2});
+  };
+  EXPECT_EQ(sym(at(log(x) * P_skew(3), A)), kept);
+  EXPECT_EQ(sym(at(P_skew(3), log(x) * A)), kept);
+  EXPECT_EQ(skew(at(log(x) * P_sym(3), A)), kept);
+  EXPECT_EQ(vol(at(log(x) * P_devi(3), A)), kept);
+  EXPECT_EQ(dev(at(log(x) * P_vol(3), A)), kept);
   // a factor that overflows when joined stays inside: inf*0 would be NaN
   auto const big = c(1e200);
   for (auto const &e :
