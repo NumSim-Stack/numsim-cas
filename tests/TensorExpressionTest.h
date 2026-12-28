@@ -182,9 +182,9 @@ TYPED_TEST(TensorExpressionTest, TensorScalarExpressionTestPrint) {
   EXPECT_PRINT(X / (x + y + z), "X/(x+y+z)");
   EXPECT_PRINT(X / (x * (y + z)), "X/(x*(y+z))");
 
-  // 0/x → 0
+  // 0/x keeps the pole of x
   auto &Zero = this->_Zero;
-  EXPECT_PRINT(Zero / x, TestFixture::zero(2));
+  EXPECT_PRINT(Zero / x, TestFixture::zero(2) + "/x");
 }
 
 TYPED_TEST(TensorExpressionTest, TensorSubtractionAndNegationPrint) {
@@ -571,8 +571,9 @@ TYPED_TEST(TensorExpressionTest, TensorDivByOneIsIdentity) {
   EXPECT_TRUE(numsim::cas::is_same<numsim::cas::tensor>(X / _1));
   // integer literal (goes through make_constant → scalar_constant)
   EXPECT_TRUE(numsim::cas::is_same<numsim::cas::tensor>(X / 1));
-  // zero numerator early return
-  EXPECT_TRUE(numsim::cas::is_same<numsim::cas::tensor_zero>(_Zero / x));
+  // a zero numerator keeps the pole of x, and folds over a number
+  EXPECT_FALSE(numsim::cas::is_same<numsim::cas::tensor_zero>(_Zero / x));
+  EXPECT_TRUE(numsim::cas::is_same<numsim::cas::tensor_zero>(_Zero / 2));
 }
 
 // -----------------------------------------------------------------------------

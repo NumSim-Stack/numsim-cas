@@ -17,6 +17,7 @@
 
 #include "cas_test_helpers.h"
 
+#include "decimal_literal.h"
 #include <numsim_cas/parser/parse_error.h>
 #include <numsim_cas/parser/parser.h>
 #include <numsim_cas/parser/symbol_table.h>
@@ -27,7 +28,9 @@
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_diff.h>
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
 
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <limits>
 #include <locale>
@@ -331,6 +334,65 @@ TEST(ParserDiagnostics, OutOfRangeLiteralsReportRange) {
     EXPECT_NE(what.find("decimal literal exceeds representable range"),
               std::string::npos)
         << literal << ": " << what;
+  }
+}
+
+// The reader used without floating-point std::from_chars gives the same bits
+// and the same errors; the expected values are libstdc++'s from_chars.
+TEST(ParserDecimalLiteral, FallbackMatchesFromChars) {
+  namespace decimal = numsim::cas::parser::decimal;
+  struct literal_case {
+    char const *text;
+    std::errc ec;
+    double value;
+  };
+  auto const ok = std::errc{};
+  auto const range = std::errc::result_out_of_range;
+  auto const malformed = std::errc::invalid_argument;
+  double const denorm = std::numeric_limits<double>::denorm_min();
+  literal_case const cases[] = {
+      {"0.0", ok, 0.0},
+      {"1.0", ok, 1.0},
+      {"0.1", ok, 0.1},
+      {"2.5e-3", ok, 2.5e-3},
+      {"2.", ok, 2.0},
+      {"1E+5", ok, 1e5},
+      {"1e308", ok, 1e308},
+      {"1.7976931348623157e308", ok, std::numeric_limits<double>::max()},
+      {"1.7976931348623158e308", ok, std::numeric_limits<double>::max()},
+      {"1.7976931348623159e308", range, 0.0},
+      {"1e309", range, 0.0},
+      {"1e-310", ok, 1e-310},
+      {"4.9e-324", ok, denorm},
+      {"2.48e-324", ok, denorm},
+      {"2.47e-324", range, 0.0},
+      {"1e-400", range, 0.0},
+      {"0e-400", ok, 0.0},
+      {"0.000e999", ok, 0.0},
+      {"123456789012345678901234567890.0", ok, 1.2345678901234568e29},
+      {"", malformed, 0.0},
+      {".", malformed, 0.0},
+      {"e5", malformed, 0.0},
+      {"1e", malformed, 0.0},
+      {"1e+", malformed, 0.0},
+      {"1.0.0", malformed, 0.0},
+      {"1,5", malformed, 0.0},
+      {"1.0x", malformed, 0.0},
+      {"0x1p3", malformed, 0.0},
+      {"+1.0", malformed, 0.0},
+      {" 1.0", malformed, 0.0},
+  };
+  for (auto const &c : cases) {
+    double const untouched = -7.0;
+    auto const expected =
+        std::bit_cast<std::uint64_t>(c.ec == ok ? c.value : untouched);
+    double fallback = untouched;
+    EXPECT_EQ(decimal::parse_decimal_fallback(c.text, fallback), c.ec)
+        << c.text;
+    EXPECT_EQ(std::bit_cast<std::uint64_t>(fallback), expected) << c.text;
+    double selected = untouched;
+    EXPECT_EQ(decimal::parse_decimal(c.text, selected), c.ec) << c.text;
+    EXPECT_EQ(std::bit_cast<std::uint64_t>(selected), expected) << c.text;
   }
 }
 
@@ -3032,10 +3094,14 @@ TEST(ParserT2sScalar, ZeroAndOneFoldToTheirExplicitForms) {
   symbol_table syms;
   auto C = syms.get_or_declare_tensor("C", 2, 3);
   auto q = trace(C);
-  for (char const *src : {"trace(C) * 0", "0 * trace(C)", "0 / trace(C)"}) {
+  for (char const *src : {"trace(C) * 0", "0 * trace(C)"}) {
     SCOPED_TRACE(src);
     EXPECT_TRUE(is_same<tensor_to_scalar_zero>(parse_t2s(src, syms)));
   }
+  // 0/tr(C) keeps the pole of tr(C)
+  EXPECT_TRUE(*parse_t2s("0 / trace(C)", syms) ==
+              *(make_scalar_constant(0) / q));
+  EXPECT_FALSE(is_same<tensor_to_scalar_zero>(parse_t2s("0 / trace(C)", syms)));
   for (char const *src : {"trace(C) + 0", "0 + trace(C)", "trace(C) - 0",
                           "trace(C) * 1", "1 * trace(C)", "trace(C) / 1"}) {
     SCOPED_TRACE(src);

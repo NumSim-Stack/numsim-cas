@@ -63,7 +63,7 @@ jobs:
   # Step timeouts make a hang a failure; a job that never starts is cancelled.
   macos:
     if: github.repository == 'NumSim-Stack/numsim-cas'
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 60
     strategy:
       fail-fast: false

@@ -258,7 +258,11 @@ inline fact_corpus annotated_corpus() {
 inline fact_corpus sweep_corpus(std::vector<std::uint64_t> const &seeds,
                                 long count) {
   using namespace sweep;
-  auto const pool = sweep_domain<tensor_to_scalar_expression>::pool();
+  auto pool = sweep_domain<tensor_to_scalar_expression>::pool();
+  // The facts are checked against doubles, where exp(-1e300) underflows to
+  // the 0.0 that its exact value is not.
+  std::erase_if(pool.leaves,
+                [](auto const &l) { return l.id.starts_with("1e"); });
   auto const leaves = make_library_leaves();
   auto const operations = make_library_operations();
   library_builder const builder{leaves, operations};

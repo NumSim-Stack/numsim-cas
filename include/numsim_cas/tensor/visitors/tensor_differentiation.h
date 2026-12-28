@@ -220,9 +220,10 @@ public:
   void operator()(tensor_scalar_mul const &visitable) override {
     // (scalar * tensor)' = scalar * tensor' (scalar is constant w.r.t. tensor
     // arg)
+    // a zero derivative stays plain zero, as in the scalar domain
     auto dt = detail::diff_operand(visitable.expr_rhs(), m_variable, *m_memo);
     if (dt.is_valid()) {
-      m_result = visitable.expr_lhs() * dt;
+      m_result = is_same<tensor_zero>(dt) ? dt : visitable.expr_lhs() * dt;
     }
   }
 

@@ -68,7 +68,8 @@ template <> struct sweep_domain<scalar_expression> {
                 {"0", scalar},      {"0.0", scalar},    {"k2", exponent},
                 {"k3", exponent},   {"k-1", exponent},  {"k-2", exponent},
                 {"k4", exponent},   {"k1/2", exponent}, {"k-1/2", exponent},
-                {"k1/3", exponent}, {"k3/2", exponent}};
+                {"k1/3", exponent}, {"k3/2", exponent}, {"1e200", scalar},
+                {"1e-200", scalar}, {"1e300", scalar},  {"1e-300", scalar}};
     p.operations = {{"add", scalar, {scalar, scalar}, 2, true},
                     {"sub", scalar, {scalar, scalar}, 2},
                     {"mul", scalar, {scalar, scalar}, 4, true},

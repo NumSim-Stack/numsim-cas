@@ -201,7 +201,7 @@ TEST(ExactOneIdentity, OneFormOverEveryGrouping) {
       {{c(0.5), c(2.0), c(3)}, {"3.0"}},
       {{c(-1.0), c(-1), x}, {"1.0*x"}},
       {{c(1.0), x, pow(x, -1)}, {"1.0*x/x"}},
-      {{c(1.0), c(0.0), log(x)}, {"0.0"}}};
+      {{c(1.0), c(0.0), log(x)}, {"0.0*log(x)"}}};
   for (auto const &[operands, expected] : scalar)
     EXPECT_EQ(products(operands), expected) << *expected.begin();
   EXPECT_EQ(sums(std::array{c(0.5) * x, c(0.5) * x, x}), names{"2.0*x"});
@@ -303,7 +303,6 @@ TEST(ExactOneIdentity, OnlyIsOneDecidesTheIdentity) {
       {"include/numsim_cas/core/scalar_number.h", 1},
       {"include/numsim_cas/core/print_mul_fractions.h", 5},
       {"include/numsim_cas/core/simplifier/simplifier_product.h", 1},
-      {"include/numsim_cas/tensor/visitors/tensor_latex_printer.h", 1},
       {"src/numsim_cas/core/scalar_number.cpp", 2},
       {"src/numsim_cas/scalar/visitors/scalar_latex_printer.cpp", 1},
       {"src/numsim_cas/tensor_to_scalar/visitors/"

@@ -678,8 +678,9 @@ void tensor_differentiation::operator()(
 
   tensor_holder_t result;
 
+  // a zero derivative stays plain zero, as in the scalar domain
   if (dA.is_valid()) {
-    result = std::move(dA) * f;
+    result = is_same<tensor_zero>(dA) ? std::move(dA) : std::move(dA) * f;
   }
 
   if (df.is_valid()) {

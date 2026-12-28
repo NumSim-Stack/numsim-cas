@@ -162,9 +162,9 @@ TEST_F(ScalarFixture, PRINT_DivisionFormat) {
   EXPECT_PRINT((a / b) / (c / nz), "a*nz/(b*c)");
   EXPECT_PRINT((a + b) / (c + d), "(a+b)/(c+d)");
 
-  // 0/x → 0
+  // 0/x keeps the pole of x; 0/2 is 0
   auto &zero = this->_zero;
-  EXPECT_PRINT(zero / x, "0");
+  EXPECT_PRINT(zero / x, "0/x");
   EXPECT_PRINT(zero / _2, "0");
 }
 

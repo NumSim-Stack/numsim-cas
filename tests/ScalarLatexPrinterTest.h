@@ -124,12 +124,9 @@ TEST_F(ScalarLatexFixture, LATEX_DoubleConstantsKeepAllDigits) {
                "0.3333333333333333");
   EXPECT_LATEX(numsim::cas::make_scalar_constant(1.23456789012345678e-7),
                "1.2345678901234568e-07");
-  // typeset output is not parsed, so a whole double has no ".0"
-  EXPECT_LATEX(numsim::cas::make_scalar_constant(2.0), "2");
-  EXPECT_LATEX(numsim::cas::make_scalar_constant(2.0) * x,
-               numsim::cas::to_latex(numsim::cas::make_scalar_constant(2) * x));
-  EXPECT_LATEX(pow(x, numsim::cas::make_scalar_constant(2.0)),
-               numsim::cas::to_latex(pow(x, 2)));
+  EXPECT_LATEX(numsim::cas::make_scalar_constant(2.0), "2.0");
+  EXPECT_LATEX(numsim::cas::make_scalar_constant(2.0) * x, "2.0 \\cdot x");
+  EXPECT_LATEX(pow(x, numsim::cas::make_scalar_constant(2.0)), "{x}^{2.0}");
 }
 
 // --- Comparison nodes (#136) ---
@@ -146,6 +143,16 @@ TEST_F(ScalarLatexFixture, LATEX_Comparisons) {
   EXPECT_LATEX(ge(x, y), "\\left(x \\ge y\\right)");
   EXPECT_LATEX(eq(x, y), "\\left(x = y\\right)");
   EXPECT_LATEX(ne(x, y), "\\left(x \\ne y\\right)");
+}
+
+// A whole double prints with ".0"; an exact number does not.
+TEST_F(ScalarLatexFixture, LATEX_WholeDouble) {
+  auto const c = [](double v) { return numsim::cas::make_scalar_constant(v); };
+  EXPECT_LATEX(c(1.0) * x, "1.0 \\cdot x");
+  EXPECT_LATEX(pow(x, c(1.0)), "{x}^{1.0}");
+  EXPECT_LATEX(c(2.0) * x, "2.0 \\cdot x");
+  EXPECT_LATEX(_2 * x, "2 \\cdot x");
+  EXPECT_LATEX(x * pow(y, c(-2.0)), "\\frac{x}{{y}^{2.0}}");
 }
 
 #undef EXPECT_LATEX

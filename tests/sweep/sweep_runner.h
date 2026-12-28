@@ -3,6 +3,7 @@
 
 #include "sweep_properties.h"
 
+#include <algorithm>
 #include <exception>
 #include <functional>
 #include <map>
@@ -48,7 +49,28 @@ struct known_gap {
   // Takes what it explains where no other gap of its list does: a named
   // remainder, so it overlaps none of them.
   bool remainder = false;
+  // What it explains but does not count, where platforms differ on it.
+  std::function<bool(failure const &)> uncounted = {};
+
+  [[nodiscard]] long count(std::vector<failure> const &explained) const {
+    return std::ranges::count_if(explained, [this](failure const &f) {
+      return !uncounted || !uncounted(f);
+    });
+  }
 };
+
+// Whether sin, cos or tan takes an argument with a 1e200 or 1e300 leaf: its
+// fold reduces that in libm, whose last bit differs between platforms.
+inline bool reduces_a_huge_argument(expression_recipe const &r) {
+  std::function<bool(expression_recipe const &)> const huge =
+      [&](expression_recipe const &a) {
+        return a.op == "1e200" || a.op == "1e300" ||
+               std::ranges::any_of(a.args, huge);
+      };
+  bool const periodic = r.op == "sin" || r.op == "cos" || r.op == "tan";
+  return (periodic && std::ranges::any_of(r.args, huge)) ||
+         std::ranges::any_of(r.args, reduces_a_huge_argument);
+}
 
 // The known gaps of one property in one domain. Their classes must not
 // overlap: a failure that two of them explain is ambiguous. A ranked list

@@ -139,8 +139,8 @@ template <scalar_expr_holder E> [[nodiscard]] auto abs(E &&e) {
 }
 
 // sqrt(e) is pow(e,1/2): the power is simplified, and a power that stays is
-// the sqrt node (docs/canonical-spellings.md). A double radicand keeps the
-// function rules: a double argument gives no exact result.
+// the sqrt node (docs/canonical-spellings.md). A double radicand takes the
+// function rules, which fold it to the double root inside the domain.
 template <scalar_expr_holder E> [[nodiscard]] auto sqrt(E &&e) {
   require_valid("sqrt", e);
   if (auto const v = detail::try_extract_scalar_number(e); v && !is_exact(*v))

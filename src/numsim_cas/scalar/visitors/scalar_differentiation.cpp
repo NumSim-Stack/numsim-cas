@@ -43,7 +43,8 @@ void scalar_differentiation::operator()(scalar_mul const &visitable) {
 
   // NOTE: This assumes coeff() is constant w.r.t. m_arg
   if (visitable.coeff().is_valid()) {
-    m_result = std::move(expr_result) * visitable.coeff();
+    m_result = detail::derivative_times<domain_traits<scalar_expression>>(
+        expr_result, visitable.coeff());
   } else {
     m_result = std::move(expr_result);
   }
@@ -74,26 +75,39 @@ void scalar_differentiation::operator()(scalar_pow const &visitable) {
   auto dg{detail::diff_operand(g, m_variable, *m_memo)};
   auto dh{detail::diff_operand(h, m_variable, *m_memo)};
 
-  bool dh_zero = !dh.is_valid() || is_same<scalar_zero>(dh);
-  bool dg_zero = !dg.is_valid() || is_same<scalar_zero>(dg);
+  // a zero number of any kind: the derivative of 0.0*tan(x) is 0.0
+  auto const zero = [](expr_holder_t const &d) {
+    return !d.is_valid() ||
+           detail::acts_as(domain_traits<scalar_expression>::try_numeric(d), 0);
+  };
+  bool dh_zero = zero(dh);
+  bool dg_zero = zero(dg);
 
   if (dg_zero && dh_zero) {
-    m_result = get_scalar_zero();
+    m_result = dg.is_valid() && !is_same<scalar_zero>(dg) ? dg
+               : dh.is_valid()                            ? dh
+                                                          : get_scalar_zero();
     return;
   }
 
+  // a zero inner derivative gives the zero, also where the outer one has
+  // no value
+  auto const times = [](expr_holder_t const &a, expr_holder_t const &b) {
+    return detail::derivative_times<domain_traits<scalar_expression>>(a, b);
+  };
   if (dh_zero) {
     // h is constant (w.r.t. m_arg)
-    m_result = h * pow(g, h - one) * dg;
+    m_result = times(h * pow(g, h - one), dg);
   } else if (dg_zero &&
-             detail::is_zero_number<domain_traits<scalar_expression>>(g)) {
+             (detail::is_zero_number<domain_traits<scalar_expression>>(g) ||
+              detail::is_kept_zero<domain_traits<scalar_expression>>(g))) {
     m_result = detail::zero_base_power_derivative(g, h, std::move(dh));
   } else if (dg_zero) {
     // g is constant (w.r.t. m_arg)
-    m_result = pow(g, h) * dh * log(g);
+    m_result = times(pow(g, h) * log(g), dh);
   } else {
     // general case
-    m_result = pow(g, h - one) * (h * dg + dh * log(g) * g);
+    m_result = times(pow(g, h - one), times(h, dg) + times(log(g) * g, dh));
   }
 }
 

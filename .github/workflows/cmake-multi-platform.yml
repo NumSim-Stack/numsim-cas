@@ -29,18 +29,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS: Apple Clang. Its runners are scarce, so pull requests run
+        # macOS: Apple Clang on the pinned macos-15 image (macos-latest, now
+        # macos-26, often gets no runner). Runners are scarce, so pull requests run
         # Release only; main runs both. The other rows are listed below.
-        os: [ macos-latest ]
+        os: [ macos-15 ]
         c_compiler: [ clang ]
         cpp_compiler: [ clang++ ]
         build_type: ${{ fromJSON(github.event_name == 'pull_request' && '["Release"]' || '["Debug", "Release"]') }}
         include:
           # ── macOS: names for the rows above ────────────
           # The first entry names both, the second renames Release.
-          - os: macos-latest
+          - os: macos-15
             name: macos-debug
-          - os: macos-latest
+          - os: macos-15
             build_type: Release
             name: macos-release-parser
             parser: ON

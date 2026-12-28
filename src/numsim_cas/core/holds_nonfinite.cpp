@@ -21,7 +21,6 @@
 #include <optional>
 #include <ranges>
 #include <type_traits>
-#include <unordered_set>
 #include <variant>
 
 namespace numsim::cas::detail {
@@ -130,19 +129,19 @@ class nonfinite_walk {
 public:
   bool found = false;
 
+  // A part without a value of numbers alone and without inf or NaN is kept
+  // on its node, whose operands are frozen: a later walk skips it.
   template <typename Expr>
   std::optional<number_value> operator()(expression_holder<Expr> const &e) {
-    if (found || !e.is_valid() || m_clean.contains(e.data().get()))
+    if (found || !e.is_valid() || e.get().cached_finite())
       return std::nullopt;
     auto const v = value_of(e);
-    if (!v && !found && ++m_seen > record_threshold)
-      m_clean.insert(e.data().get());
+    if (!v && !found)
+      e.get().cache_finite();
     return v;
   }
 
 private:
-  static constexpr std::size_t record_threshold = 64;
-
   template <typename Expr>
   std::optional<number_value> value_of(expression_holder<Expr> const &e) {
     using traits = domain_traits<Expr>;
@@ -247,9 +246,6 @@ private:
     part.lost = part.value == 0.0 && (part.lost || (product && !zero_part));
     return numbers_only ? std::optional{part} : std::nullopt;
   }
-
-  std::unordered_set<void const *> m_clean;
-  std::size_t m_seen = 0;
 };
 
 } // namespace
@@ -265,5 +261,52 @@ template bool holds_nonfinite(expression_holder<scalar_expression> const &);
 template bool
 holds_nonfinite(expression_holder<tensor_to_scalar_expression> const &);
 template bool holds_nonfinite(expression_holder<tensor_expression> const &);
+
+template <typename Expr>
+std::optional<bool> numbers_alone_real(expression_holder<Expr> const &e) {
+  nonfinite_walk w;
+  auto const v = w(e);
+  if (w.found)
+    return false;
+  if (!v)
+    return std::nullopt;
+  return true;
+}
+
+namespace {
+struct symbol_search {
+  bool found = false;
+  template <typename Expr> void operator()(expression_holder<Expr> const &e) {
+    using traits = domain_traits<Expr>;
+    if (found || !e.is_valid())
+      return;
+    if constexpr (requires { typename traits::symbol_type; } &&
+                  !std::is_void_v<typename traits::symbol_type>)
+      if (is_same<typename traits::symbol_type>(e)) {
+        found = true;
+        return;
+      }
+    node_operands<typename traits::visitor_return_expr_t>::of(e, *this);
+  }
+};
+} // namespace
+
+template <typename Expr> bool holds_symbol(expression_holder<Expr> const &e) {
+  symbol_search s;
+  s(e);
+  return s.found;
+}
+
+template bool holds_symbol(expression_holder<scalar_expression> const &);
+template bool
+holds_symbol(expression_holder<tensor_to_scalar_expression> const &);
+template bool holds_symbol(expression_holder<tensor_expression> const &);
+
+template std::optional<bool>
+numbers_alone_real(expression_holder<scalar_expression> const &);
+template std::optional<bool>
+numbers_alone_real(expression_holder<tensor_to_scalar_expression> const &);
+template std::optional<bool>
+numbers_alone_real(expression_holder<tensor_expression> const &);
 
 } // namespace numsim::cas::detail
