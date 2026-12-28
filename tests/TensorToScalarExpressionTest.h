@@ -1340,7 +1340,7 @@ TEST(T2sNumericConstant, OneRepresentationInAddCoefficients) {
   EXPECT_TRUE(*(one + (tr + dt)) == *A);
   EXPECT_TRUE(*((one - tr) + one + make_scalar_constant(-1)) == *(one - tr));
   EXPECT_TRUE(*(A * B) == *pow(A, 2));
-  EXPECT_TRUE(is_same<tensor_to_scalar_zero>(log(A) - log(B)));
+  EXPECT_EQ(log(A) - log(B), make_scalar_constant(0) * log(A));
   EXPECT_TRUE(*(tr * A + tr * B) == *(tr * A + tr * A));
   EXPECT_TRUE(*((x + one) - (dt + one)) == *(x - dt));
   EXPECT_TRUE(*((x + one) - (one - dt)) == *(x + dt));

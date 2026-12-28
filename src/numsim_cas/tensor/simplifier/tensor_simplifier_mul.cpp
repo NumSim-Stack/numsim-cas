@@ -1,3 +1,4 @@
+#include <numsim_cas/core/holds_nonfinite.h>
 #include <numsim_cas/core/operators.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/tensor/operators/scalar/tensor_scalar_mul.h>
@@ -250,6 +251,18 @@ bool is_nan_factor(expression_holder<scalar_expression> const &s) {
 template <typename Expr> bool movable_factor(expression_holder<Expr> const &f) {
   return !f.is_valid() || !detail::is_zero_number<domain_traits<Expr>>(f);
 }
+
+// Whether the factor joined of a and b overflows, inf or NaN of finite a and
+// b: moved out, it would turn a zero entry of the product into NaN.
+template <typename Expr>
+bool overflows(expression_holder<Expr> const &joined,
+               expression_holder<Expr> const &a,
+               expression_holder<Expr> const &b) {
+  auto const nonfinite = [](auto const &f) {
+    return f.is_valid() && detail::holds_nonfinite(f);
+  };
+  return nonfinite(joined) && !nonfinite(a) && !nonfinite(b);
+}
 } // namespace
 
 std::size_t nested_prefix(tensor_mul const &product) {
@@ -284,7 +297,9 @@ tensor_holder_t leading_factors(tensor_mul const &product, std::size_t count) {
 }
 
 std::optional<tensor_holder_t> factor_out_scalars(tensor_holder_t const &lhs,
-                                                  tensor_holder_t const &rhs) {
+                                                  tensor_holder_t const &rhs,
+                                                  bilinear_product const &make,
+                                                  bool moves_overflow) {
   product_operand const l{lhs};
   product_operand const r{rhs};
   if (!l.has_factor() && !r.has_factor())
@@ -300,7 +315,10 @@ std::optional<tensor_holder_t> factor_out_scalars(tensor_holder_t const &lhs,
   if (!movable_factor(g) ||
       (!movable_factor(s) && !zero_of(l.scalar) && !zero_of(r.scalar)))
     return std::nullopt;
-  auto product = l.bare * r.bare;
+  if (!moves_overflow &&
+      (overflows(g, l.t2s, r.t2s) || overflows(s, l.scalar, r.scalar)))
+    return std::nullopt;
+  auto product = make(l.bare, r.bare);
   if (is_nan_factor(s))
     return domain_traits<tensor_expression>::nan_form(product);
   if (g.is_valid())

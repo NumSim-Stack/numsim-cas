@@ -46,6 +46,15 @@ tag_invoke(detail::diff_fn, std::type_identity<tensor_to_scalar_expression>,
            differentiation_variable<tensor_expression> const &,
            detail::derivative_memo &);
 
+namespace detail {
+// A tensor derivative that is zero: none, or the zero tensor. A zero inner
+// derivative gives the zero, also where the outer factor has no value
+// (docs/definedness.md, Derivatives).
+inline bool zero_derivative(expression_holder<tensor_expression> const &d) {
+  return !d.is_valid() || is_same<tensor_zero>(d);
+}
+} // namespace detail
+
 } // namespace numsim::cas
 
 namespace numsim::cas {
@@ -175,7 +184,7 @@ public:
     tensor_holder_t sum;
     for (auto &child : visitable.symbol_map() | std::views::values) {
       auto d = detail::diff_operand(child, m_variable, *m_memo);
-      if (d.is_valid()) {
+      if (!detail::zero_derivative(d)) {
         sum += d;
       }
     }
@@ -184,7 +193,7 @@ public:
 
   void operator()(tensor_negative const &visitable) override {
     auto d = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
-    if (d.is_valid()) {
+    if (!detail::zero_derivative(d)) {
       m_result = -d;
     }
   }
@@ -220,10 +229,9 @@ public:
   void operator()(tensor_scalar_mul const &visitable) override {
     // (scalar * tensor)' = scalar * tensor' (scalar is constant w.r.t. tensor
     // arg)
-    // a zero derivative stays plain zero, as in the scalar domain
     auto dt = detail::diff_operand(visitable.expr_rhs(), m_variable, *m_memo);
-    if (dt.is_valid()) {
-      m_result = is_same<tensor_zero>(dt) ? dt : visitable.expr_lhs() * dt;
+    if (!detail::zero_derivative(dt)) {
+      m_result = visitable.expr_lhs() * dt;
     }
   }
 
