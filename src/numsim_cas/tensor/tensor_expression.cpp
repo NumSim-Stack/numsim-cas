@@ -10,6 +10,9 @@
 #include <numsim_cas/tensor/tensor_negative.h>
 #include <numsim_cas/tensor/tensor_operators.h>
 #include <numsim_cas/tensor/tensor_zero.h>
+#include <numsim_cas/tensor/wrappers/inner_product_wrapper.h>
+#include <numsim_cas/tensor/wrappers/outer_product_wrapper.h>
+#include <numsim_cas/tensor/wrappers/simple_outer_product.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_domain_traits.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
 
@@ -18,8 +21,8 @@
 namespace numsim::cas {
 
 bool domain_traits<tensor_expression>::has_no_sign(expr_holder_t const &e) {
-  // the zero tensor beside the factors a zero keeps is a kept zero
-  if (detail::is_zero_tensor_term(e))
+  // a kept zero tensor has no sign
+  if (detail::is_kept_zero_tensor(e))
     return true;
   auto const *scaled = detail::as<tensor_scalar_mul>(e);
   if (!scaled)
@@ -93,25 +96,41 @@ without_zero(typename Traits::expr_holder_t const &kept) {
   return factors;
 }
 
-// The operands a zero keeps of t: the factors of a product of rank-2
-// factors, else t, without those that may be dropped. True if one went.
+} // namespace
+
+bool holds_zero_operand(tensor_holder_t const &t) {
+  auto const any = [](auto const &operands) {
+    return std::ranges::any_of(operands, is_zero_like);
+  };
+  if (auto const *mul = as<tensor_mul>(t))
+    return any(mul->data());
+  if (auto const *outer = as<simple_outer_product>(t))
+    return any(outer->data());
+  if (auto const *outer = as<outer_product_wrapper>(t))
+    return is_zero_like(outer->expr_lhs()) || is_zero_like(outer->expr_rhs());
+  if (auto const *inner = as<inner_product_wrapper>(t))
+    return is_zero_like(inner->expr_lhs()) || is_zero_like(inner->expr_rhs());
+  return false;
+}
+
 bool keep_operands(tensor_holder_t const &t,
                    std::vector<tensor_holder_t> &kept) {
-  if (auto const *mul = as<tensor_mul>(t);
-      mul && t.get().rank() == 2 &&
-      std::ranges::all_of(mul->data(),
-                          [](auto const &f) { return f.get().rank() == 2; })) {
-    bool dropped{false};
-    for (auto const &f : mul->data())
-      dropped = keep_operands(f, kept) || dropped;
-    return dropped;
-  }
   if (may_drop<domain_traits<tensor_expression>>(t))
     return true;
+  // a rank-2 factor of a single-contraction product leaves its shape
+  if (auto const *mul = as<tensor_mul>(t)) {
+    bool dropped{false};
+    for (auto const &f : mul->data()) {
+      if (f.get().rank() == 2)
+        dropped = keep_operands(f, kept) || dropped;
+      else
+        kept.push_back(f);
+    }
+    return dropped;
+  }
   kept.push_back(t);
   return false;
 }
-} // namespace
 
 void take_factor(zero_parts &parts, expression_holder<scalar_expression> f) {
   if (auto const v = scalar_traits::try_numeric(f);
@@ -157,37 +176,45 @@ zero_parts read_zero_parts(tensor_holder_t t) {
       break;
     }
   }
-  if (is_same<tensor_zero>(t))
+  if (is_same<tensor_zero>(t)) {
     parts.holds_zero = true;
-  else
+  } else if (holds_zero_operand(t)) {
+    parts.holds_zero = true;
+    parts.zero = std::move(t);
+  } else {
     parts.tensors.push_back(std::move(t));
+  }
   return parts;
 }
 
-std::optional<zero_parts> kept_zero_parts(tensor_holder_t const &t) {
+bool is_kept_zero_tensor(tensor_holder_t const &t) {
   // the zero sits in the outer factors or is the tensor itself; the walk
   // reads no sum, so most tensors leave at once
   for (auto const *e = &t;;) {
-    if (is_same<tensor_zero>(*e))
-      return read_zero_parts(t);
     if (auto const *n = as<tensor_negative>(*e)) {
       e = &n->expr();
     } else if (auto const *m = as<tensor_scalar_mul>(*e)) {
       auto const v = scalar_traits::try_numeric(m->expr_lhs());
       if ((v && *v == scalar_number{0}) ||
           is_kept_zero<scalar_traits>(m->expr_lhs()))
-        return read_zero_parts(t);
+        return true;
       e = &m->expr_rhs();
     } else if (auto const *g = as<tensor_to_scalar_with_tensor_mul>(*e)) {
       if (is_kept_zero<t2s_traits>(g->expr_rhs()) ||
           (is_same<tensor_to_scalar_scalar_wrapper>(g->expr_rhs()) &&
            t2s_traits::wraps_kept_zero(g->expr_rhs())))
-        return read_zero_parts(t);
+        return true;
       e = &g->expr_lhs();
     } else {
-      return std::nullopt;
+      return is_zero_like(*e);
     }
   }
+}
+
+std::optional<zero_parts> kept_zero_parts(tensor_holder_t const &t) {
+  if (is_kept_zero_tensor(t))
+    return read_zero_parts(t);
+  return std::nullopt;
 }
 
 tensor_holder_t kept_zero_tensor(zero_parts parts) {
@@ -222,10 +249,12 @@ tensor_holder_t kept_zero_tensor(zero_parts parts) {
                : zero;
   }
   auto const v = scalar_traits::try_numeric(kept);
-  auto const shape = make_expression<tensor_zero>(parts.dim, parts.rank);
+  auto const shape = parts.zero.is_valid()
+                         ? parts.zero
+                         : make_expression<tensor_zero>(parts.dim, parts.rank);
   if (v && is_nan(*v))
     return domain_traits<tensor_expression>::nan_form(shape);
-  if (operands.empty()) {
+  if (operands.empty() || parts.zero.is_valid()) {
     auto body = g.is_valid()
                     ? make_expression<tensor_to_scalar_with_tensor_mul>(
                           shape, std::move(g))

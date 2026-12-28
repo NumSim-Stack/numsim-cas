@@ -62,7 +62,13 @@ left, else the number zero times them, so `(A-A)*inv(A)`, `A*(0*inv(A))` and
 `0*(A*inv(A))` are `0*inv(A)`, and `(log(x)*zero_tensor(3,2))*inv(A)` is
 `0*log(x)*inv(A)`. Where the zero tensor has another shape than the product,
 in `otimes`, an inner product or a product of a zero of rank 4, the product
-keeps it as an operand: `otimes(zero_tensor(3,2), inv(A))` stays.
+keeps it as an operand: `otimes(zero_tensor(3,2), inv(A))` stays. Such a
+product is the zero of its shape: a factor, sign or number beside it that may
+be dropped goes, so `otimes(x*zero_tensor(3,2), inv(A))` and
+`otimes(zero_tensor(3,2), -inv(A))` are `otimes(zero_tensor(3,2), inv(A))`.
+Like the zero tensor, a kept zero tensor has no number kind, as a double 0 is
+kind-neutral (#772): `0.0*inv(A)` is `0*inv(A)`, while the scalar
+`0.0*log(x)` keeps `0.0`.
 
 A sum keeps a cancelled pair that may have no value as the zero times the
 term, which keeps only what carries the domain: `log(x) - log(x)` is
@@ -77,8 +83,11 @@ stays undecided (`0*atanh(1)` stays). A kept zero is nonnegative and
 nonpositive. The sum drops a kept zero
 whose factors are all factors of another term of the sum, which has no value
 where the zero has none: `(x*asin(inf) - asin(inf)*x) + x*asin(inf)` is
-`x*asin(inf)`. A tensor solve reads such a kept zero as no constant term:
-`log(x)*X = 0` gives the zero tensor, as `y*log(x) = 0` gives 0.
+`x*asin(inf)`. A tensor solve reads a kept zero that its probe `X = 0`
+makes as no constant term: `log(x)*X = 0` gives the zero tensor, as
+`y*log(x) = 0` gives 0. A kept zero `0*T` the equation holds stays, as in
+the scalar solve: `X + 0*inv(A) = 0` gives `0*inv(A)`, as `y + 0*log(x) = 0`
+gives `0*log(x)`; a written `s*zero_tensor` goes, as before.
 
 A power of a base that is not zero has a value at `pow(n,1+y)` where it has
 one at `pow(n,y)`, so a zero keeps `0*pow(n,y)` for a negative `n`; for a
@@ -265,7 +274,9 @@ A derivative is the derivative of the function's real extension, so its domain c
 For the same reason the chain rule's product with a zero derivative is 0 and
 keeps no operand: `diff(log(y), x)` and `diff(pow(y,-1), x)` are 0, and so is
 the derivative of a kept zero such as `0*log(x)`, also inside a power:
-`diff(pow(-0.5, 0.0*tan(x)), x)` is `0.0`.
+`diff(pow(-0.5, 0.0*tan(x)), x)` is `0.0`. The derivative of a kept zero
+tensor is the zero tensor: `diff(0*inv(A), A)`, `diff(log(x)*zero_tensor(3,2),
+x)` and `diff(otimes(zero_tensor(3,2), inv(A)), A)`.
 
 ## Evaluation
 

@@ -126,6 +126,9 @@ public:
     m_result = factors_outside(
         apply(v.expr_lhs()), apply(v.expr_rhs()),
         [&](tensor_holder_t const &a, tensor_holder_t const &b) {
+          // a zero operand goes through the product, which may fold it
+          if (detail::is_zero_like(a) || detail::is_zero_like(b))
+            return inner_product(a, v.indices_lhs(), b, v.indices_rhs());
           return make_expression<inner_product_wrapper>(a, v.indices_lhs(), b,
                                                         v.indices_rhs());
         });
@@ -135,6 +138,9 @@ public:
     m_result = factors_outside(
         apply(v.expr_lhs()), apply(v.expr_rhs()),
         [&](tensor_holder_t const &a, tensor_holder_t const &b) {
+          if (detail::is_zero_like(a) || detail::is_zero_like(b))
+            return otimes(a, sequence(v.indices_lhs()), b,
+                          sequence(v.indices_rhs()));
           return make_expression<outer_product_wrapper>(
               a, sequence(v.indices_lhs()), b, sequence(v.indices_rhs()));
         });

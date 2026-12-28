@@ -256,6 +256,24 @@ zero_tensor_like(expression_holder<tensor_expression> const &t) {
   return make_expression<tensor_zero>(t.get().dim(), t.get().rank());
 }
 
+// A product that keeps the zero tensor as an operand because the shape does
+// not fit, zero_tensor(3,4)*T, otimes(zero_tensor, T), inner_product(zero, T),
+// also nested: the zero of its shape.
+[[nodiscard]] bool
+holds_zero_operand(expression_holder<tensor_expression> const &t);
+
+// The zero tensor or a product that holds it as an operand.
+[[nodiscard]] inline bool
+is_zero_like(expression_holder<tensor_expression> const &t) {
+  return is_same<tensor_zero>(t) || holds_zero_operand(t);
+}
+
+// The operands a zero keeps of t, appended to kept: the factors of a product
+// without the rank-2 ones that may be dropped (the shape stays), else t
+// unless it may be dropped. True if an operand went.
+bool keep_operands(expression_holder<tensor_expression> const &t,
+                   std::vector<expression_holder<tensor_expression>> &kept);
+
 // A tensor times a zero as its parts: the scalar and tensor-to-scalar
 // factors beside the zero and the tensor operands, in order, of the shape
 // dim, rank. An invalid factor is 1.
@@ -263,6 +281,9 @@ struct zero_parts {
   expression_holder<scalar_expression> scalar;
   expression_holder<tensor_to_scalar_expression> t2s;
   std::vector<expression_holder<tensor_expression>> tensors;
+  // the zero of the shape where it is a product holding the zero tensor;
+  // invalid for the zero tensor itself
+  expression_holder<tensor_expression> zero;
   std::size_t dim{0}, rank{0};
   // whether a zero was read: a zero number or factor, or the zero tensor
   bool holds_zero{false};
@@ -273,8 +294,12 @@ struct zero_parts {
 [[nodiscard]] zero_parts
 read_zero_parts(expression_holder<tensor_expression> t);
 
-// t as the parts of a kept zero, 0*T, s*zero_tensor, zero_tensor*g or the
-// zero tensor; nothing if t holds no zero.
+// Whether t is a kept zero tensor: 0*T, s*zero_tensor, zero_tensor*g, a
+// product holding the zero tensor or the zero tensor, with its scalings.
+[[nodiscard]] bool
+is_kept_zero_tensor(expression_holder<tensor_expression> const &t);
+
+// t as the parts of a kept zero; nothing if t holds no zero.
 [[nodiscard]] std::optional<zero_parts>
 kept_zero_parts(expression_holder<tensor_expression> const &t);
 
@@ -286,9 +311,9 @@ void take_factor(zero_parts &parts,
 
 // The one form of a kept zero tensor: a factor or operand that may be dropped
 // goes, as do numbers and signs (0*inf is NaN). Without an operand left it is
-// s*(zero_tensor*g), else 0*s*((T1*...*Tk)*g): scalars outside, the
-// tensor-to-scalar factors inside. The operands of a product of rank-2
-// factors are its factors; the operands must have the shape of the parts.
+// s*(zero*g), else 0*s*((T1*...*Tk)*g): scalars outside, the
+// tensor-to-scalar factors inside; zero is the zero tensor or the product
+// that holds it. The operands must have the shape of the parts.
 [[nodiscard]] expression_holder<tensor_expression>
 kept_zero_tensor(zero_parts parts);
 
@@ -338,15 +363,29 @@ inline expression_holder<tensor_expression>
 tag_invoke(mul_fn, L &&lhs, [[maybe_unused]] R &&rhs) {
   validate_same_dim("tensor operator*", lhs.get(), rhs.get());
   validate_single_contraction("tensor operator*", lhs.get(), rhs.get());
-  if (is_same<tensor_zero>(lhs) || is_same<tensor_zero>(rhs)) {
+  if (detail::is_zero_like(lhs) || detail::is_zero_like(rhs)) {
     const auto rank{rhs.get().rank() + lhs.get().rank() - 2};
-    auto const &other = is_same<tensor_zero>(lhs) ? rhs : lhs;
-    if (detail::may_drop<domain_traits<tensor_expression>>(other))
-      return make_expression<tensor_zero>(lhs.get().dim(), rank);
+    bool const zero_lhs = detail::is_zero_like(lhs);
+    auto const &zero = zero_lhs ? lhs : rhs;
+    auto const &other = zero_lhs ? rhs : lhs;
+    if (detail::may_drop<domain_traits<tensor_expression>>(other)) {
+      if (is_same<tensor_zero>(zero))
+        return make_expression<tensor_zero>(lhs.get().dim(), rank);
+      if (zero.get().rank() == rank)
+        return zero;
+    }
     // a zero tensor of rank 2 keeps the other operand as the number zero
-    // does, 0*T; of another rank it stays an operand of the product
-    if (other.get().rank() == rank)
+    // does, 0*T; of another rank it stays an operand of the product, without
+    // the rank-2 factors of the other operand that may be dropped
+    if (is_same<tensor_zero>(zero) && other.get().rank() == rank)
       return detail::kept_zero_tensor(detail::read_zero_parts(other));
+    std::vector<expression_holder<tensor_expression>> kept;
+    if (detail::keep_operands(other, kept) && !kept.empty()) {
+      auto rest = std::move(kept.front());
+      for (std::size_t i = 1; i < kept.size(); ++i)
+        rest = std::move(rest) * kept[i];
+      return zero_lhs ? zero * rest : rest * zero;
+    }
   }
   // A*B moves an overflowed coefficient out too, as pow(1e200*A,2) does
   if (auto product = tensor_detail::simplifier::factor_out_scalars(

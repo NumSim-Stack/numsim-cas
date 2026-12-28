@@ -1597,7 +1597,10 @@ TEST(OrderIndependence, TensorProductsWithAZero) {
       {"ptr", pow(trace(B), c(rational_t{1, 3}))},
       {"nr", pow(c(-2), c(rational_t{1, 3}))},
       {"S", sqrt(B) - A},
-      {"nS", A - sqrt(B)}};
+      {"nS", A - sqrt(B)},
+      {"m1", c(-1)},
+      {"Z4", make_expression<tensor_zero>(3, 4)},
+      {"iC", inv(make_expression<tensor>("C", 3, 4))}};
   std::vector<std::vector<std::string>> const lists{
       {"B", "0", "iA"},
       {"iA", "0", "B"},
@@ -1624,7 +1627,18 @@ TEST(OrderIndependence, TensorProductsWithAZero) {
       {"iA", "0", "iA", "B"},
       {"Z", "iA", "ptr", "lx"},
       {"B", "0", "iA", "lx", "ltr"},
-      {"ltr", "B", "Z", "iA", "lx"}};
+      {"ltr", "B", "Z", "iA", "lx"},
+      {"x", "Z4", "iA"},
+      {"Z4", "m1", "iA"},
+      {"Z4", "B", "iA"},
+      {"Z4", "iA", "B"},
+      {"Z4", "iA", "iB"},
+      {"lx", "Z4", "iA", "ltr"},
+      {"Z4", "x", "iA", "m1"},
+      {"iC", "Z", "B"},
+      {"iC", "B", "Z"},
+      {"iC", "Z", "iB"},
+      {"iC", "Z", "x", "B"}};
   for (auto const &names : lists) {
     std::vector<V> ops;
     std::string label;
@@ -1638,6 +1652,20 @@ TEST(OrderIndependence, TensorProductsWithAZero) {
           << label << ": " << std::visit([](auto e) { return to_string(e); }, f)
           << " against "
           << std::visit([](auto e) { return to_string(e); }, forms.front());
+  }
+  // an outer product that holds the zero tensor takes a factor of either
+  // operand as a product does: one form wherever the factor stands
+  auto const Z = make_expression<tensor_zero>(3, 2);
+  auto const iA = inv(A);
+  for (auto const &name : {"x", "m1", "nr", "lx", "ltr"}) {
+    auto const f = pool.at(name);
+    auto const scale = [&f, &times](T const &t) {
+      return std::get<T>(times(f, t));
+    };
+    auto const outer = scale(otimes(Z, iA));
+    for (auto e : {otimes(scale(Z), iA), otimes(Z, scale(iA)),
+                   std::get<T>(times(otimes(Z, iA), f))})
+      EXPECT_EQ(e, outer) << name << ": " << to_string(e);
   }
 }
 
