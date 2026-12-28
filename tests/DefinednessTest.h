@@ -1223,6 +1223,57 @@ TEST(Definedness, PowersKeepTheOperandThatMayNotBeDropped) {
   EXPECT_FALSE(is_same<identity_tensor>(kept)) << to_string(kept);
   EXPECT_EQ(kept, make_expression<identity_tensor>(3, 2) + zero * inv(A));
   EXPECT_FALSE(domain_traits<tensor_expression>::defined(kept));
+  // no other rule drops the base first: a power of a power, the zero tensor
+  auto const I = make_expression<identity_tensor>(3, 2);
+  auto const m1 = make_scalar_constant(-1);
+  auto const m2 = make_scalar_constant(-2);
+  for (auto base : {pow(A, m1), pow(A, m2)}) {
+    EXPECT_EQ(pow(base, zero), I + zero * base) << to_string(base);
+    EXPECT_EQ(pow(base, y - y), I + zero * base) << to_string(base);
+  }
+  // a power of a symbolic exponent stays a node, which keeps it (#576)
+  EXPECT_TRUE(is_same<tensor_pow>(pow(pow(A, y), zero)));
+  EXPECT_TRUE(is_same<identity_tensor>(pow(A - A, zero)));
+}
+
+// A product or power of a sum takes its kept zeros out, so they are terms of
+// the sum in every grouping: P*y is y+0*log(x) for P = pow(log(x),0).
+TEST(Definedness, AKeptOneHasOneFormInProductsAndPowers) {
+  auto const [x, y, z] = make_scalar_variable("x", "y", "z");
+  auto const A = make_expression<tensor>("A", 3, 2);
+  auto const zero = make_scalar_constant(0);
+  auto const one = make_scalar_constant(1);
+  auto const two = make_scalar_constant(2);
+  auto const L = log(x);
+  auto const P = pow(L, zero);
+  auto const Z = zero * L;
+
+  EXPECT_EQ(P * L, L);
+  EXPECT_EQ(L * P, L);
+  EXPECT_EQ(P * y, y + Z);
+  EXPECT_EQ(to_string(P * y), "y+0*log(x)");
+  EXPECT_EQ(P * y - y, Z);
+  EXPECT_EQ(P * P, P);
+  EXPECT_EQ(pow(P, two), P);
+  EXPECT_EQ(pow(P, make_scalar_constant(-1)), P);
+  EXPECT_EQ(y / P, y + Z);
+  EXPECT_EQ(two * P, P + P);
+  EXPECT_EQ((P * y) * z, P * (y * z));
+  EXPECT_EQ((y + Z) * z, y * z + Z);
+  EXPECT_EQ(pow(y + Z, two), pow(y, two) + Z);
+  EXPECT_EQ((y + Z) * (y + Z), pow(y + Z, two));
+  EXPECT_EQ(pow(one, L) * y, P * y);
+
+  using t2st = domain_traits<tensor_to_scalar_expression>;
+  t2s_definedness_holder const t = trace(A);
+  auto const Pt = pow(log(t), t2st::zero());
+  auto const Zt = t2st::zero() * log(t);
+  EXPECT_EQ(Pt * t, t + Zt);
+  EXPECT_EQ(Pt * log(t), log(t));
+  EXPECT_EQ(Pt * t - t, Zt);
+  EXPECT_EQ(Pt * Pt, Pt);
+  EXPECT_EQ(pow(Pt, t2st::make_constant(scalar_number{2})), Pt);
+  EXPECT_EQ((Pt * t) * det(A), Pt * (t * det(A)));
 }
 
 // if_then_else(c,a,a) is a only for a condition that may be dropped: where c

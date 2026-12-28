@@ -1207,6 +1207,47 @@ zero_product(typename Traits::expr_holder_t const &zero,
   return p.rebuild();
 }
 
+// The sum s without its kept zeros, and the kept zeros; nothing for a sum
+// with none or another s. A kept zero is zero where it has a value, so a
+// product or power takes it out of the sum: c*(r+0*e) is c*r + 0*e.
+template <typename Traits>
+std::optional<std::pair<typename Traits::expr_holder_t,
+                        std::vector<typename Traits::expr_holder_t>>>
+split_kept_zeros(typename Traits::expr_holder_t const &s) {
+  using add_type = typename Traits::add_type;
+  auto const *add = as<add_type>(s);
+  if (!add)
+    return std::nullopt;
+  std::vector<typename Traits::expr_holder_t> keys, zeros;
+  for (auto const &[key, t] : add->symbol_map())
+    if (normal_form_traits<Traits>::zero_term(t)) {
+      keys.push_back(key);
+      zeros.push_back(t);
+    }
+  if (zeros.empty())
+    return std::nullopt;
+  auto rest = make_expression<add_type>(*add);
+  for (auto const &key : keys)
+    rest.template get<add_type>().erase_term(key);
+  return std::pair{finalize_add<Traits>(std::move(rest)), std::move(zeros)};
+}
+
+// s*c of a sum s holding kept zeros: the rest of s times c, which keeps c,
+// plus the kept zeros, so they stay terms of the sum in any grouping:
+// y*(1+0*log(x)) is y+0*log(x), log(x)*(1+0*log(x)) is log(x).
+template <typename Traits>
+std::optional<typename Traits::expr_holder_t>
+times_kept_zeros(typename Traits::expr_holder_t const &s,
+                 typename Traits::expr_holder_t const &c) {
+  auto split = split_kept_zeros<Traits>(s);
+  if (!split)
+    return std::nullopt;
+  auto out = split->first * c;
+  for (auto const &z : split->second)
+    out = std::move(out) + z;
+  return out;
+}
+
 // lhs * rhs in normal form; the larger product is absorbed first, so it is
 // copied once instead of rebuilt factor by factor.
 // lhs is moved from only when the result is returned, so a throw leaves it
@@ -1215,6 +1256,10 @@ template <typename Traits>
 typename Traits::expr_holder_t
 multiply(typename Traits::expr_holder_t &&lhs,
          typename Traits::expr_holder_t const &rhs) {
+  if (auto out = times_kept_zeros<Traits>(lhs, rhs))
+    return std::move(*out);
+  if (auto out = times_kept_zeros<Traits>(rhs, lhs))
+    return std::move(*out);
   if (auto appended = append_unmerged<Traits>(lhs, rhs))
     return std::move(*appended);
   bool const rhs_first = product_size<Traits>(rhs) > product_size<Traits>(lhs);
@@ -1234,6 +1279,13 @@ sum_power(typename Traits::expr_holder_t const &base,
   auto const k = integer_exponent<Traits>(n);
   if (!k)
     return std::nullopt;
+  // pow(r+0*e, n) is pow(r, n)+0*e, as the product of the n factors gives it
+  if (auto split = split_kept_zeros<Traits>(base)) {
+    auto out = pow(split->first, n);
+    for (auto const &z : split->second)
+      out = std::move(out) + z;
+    return out;
+  }
   auto const signed_power = [&](auto p, bool negative) {
     return negative && *k % 2 != 0 ? -p : p;
   };

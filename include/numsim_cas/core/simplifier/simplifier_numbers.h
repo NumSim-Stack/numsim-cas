@@ -79,12 +79,10 @@ joined_product(scalar_number const &acc, scalar_number const &v) {
   return acc * v;
 }
 
-// pow(base, exponent) of numbers where it folds. The zero power of inf or NaN
-// is left to the rule for pow(e,0), as that of any base.
+// pow(base, exponent) of numbers where it folds. A zero exponent does not get
+// here: zero_exponent_fold gives the one of its kind first, for any base.
 [[nodiscard]] inline std::optional<scalar_number>
 number_power(scalar_number const &base, scalar_number const &exponent) {
-  if (exponent == scalar_number{0} && !is_finite(base))
-    return std::nullopt;
   return pow(base, exponent);
 }
 

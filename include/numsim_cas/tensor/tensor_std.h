@@ -91,6 +91,13 @@ template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
                                      "constant whose magnitude fits int64");
     }
   }
+  // pow(A, 0) → identity, times 1.0 for pow(A, 0.0); I+0*inv(A) keeps A.
+  // First, so that no other rule drops A: pow(pow(A,-1),0) is I+0*pow(A,-1)
+  // and pow(0, 0) is I. A power of a symbolic exponent stays a node (#576).
+  if (is_constant_zero(expr_rhs) &&
+      !(is_same<tensor_pow>(expr_lhs) &&
+        !try_int_constant(expr_lhs.template get<tensor_pow>().expr_rhs())))
+    return tensor_detail::simplifier::zero_power(expr_lhs, expr_rhs);
   // pow(0, n) → 0
   if (is_same<tensor_zero>(expr_lhs))
     return make_expression<tensor_zero>(expr_lhs.get().dim(),
@@ -110,10 +117,6 @@ template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
     return make_expression<tensor_pow>(std::forward<ExprLHS>(expr_lhs),
                                        std::forward<ExprRHS>(expr_rhs));
   }
-
-  // pow(A, 0) → identity, times 1.0 for pow(A, 0.0); I+0*inv(A) keeps A
-  if (is_constant_zero(expr_rhs))
-    return tensor_detail::simplifier::zero_power(expr_lhs, expr_rhs);
 
   // pow(A, 1) → A
   if (is_constant_one(expr_rhs)) {
