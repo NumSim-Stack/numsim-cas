@@ -34,7 +34,7 @@ public:
 
   tensor_spectral_guard(tensor_spectral_guard const &e)
       : base(static_cast<base const &>(e)), m_kind(e.m_kind) {}
-  tensor_spectral_guard(tensor_spectral_guard &&e) noexcept
+  tensor_spectral_guard(tensor_spectral_guard &&e) noexcept(false)
       : base(std::move(static_cast<base &&>(e))), m_kind(e.m_kind) {}
   tensor_spectral_guard() = delete;
   ~tensor_spectral_guard() override = default;

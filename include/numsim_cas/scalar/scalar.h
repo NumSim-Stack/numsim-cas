@@ -15,7 +15,7 @@ public:
 
   explicit scalar(scalar const &data) = delete;
 
-  explicit scalar(scalar &&data) noexcept
+  explicit scalar(scalar &&data) noexcept(false)
       : base_t(std::move(static_cast<base_t &&>(data))) {}
 
   // is_symbol() is inherited from symbol_base (returns true). No need to
@@ -29,7 +29,7 @@ public:
     return *this;
   }
 
-  const scalar &operator=(scalar &&data) noexcept {
+  const scalar &operator=(scalar &&data) noexcept(false) {
     this->m_name = detail::take_unless_operand(data, data.m_name);
     return *this;
   }

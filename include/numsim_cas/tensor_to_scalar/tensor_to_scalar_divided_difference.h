@@ -43,7 +43,7 @@ public:
       : base(static_cast<base const &>(e)), m_kind(e.m_kind),
         m_indices(e.m_indices) {}
   tensor_to_scalar_divided_difference(
-      tensor_to_scalar_divided_difference &&e) noexcept
+      tensor_to_scalar_divided_difference &&e) noexcept(false)
       : base(std::move(static_cast<base &&>(e))), m_kind(e.m_kind),
         m_indices(detail::take_unless_operand(e, e.m_indices)) {}
   tensor_to_scalar_divided_difference() = delete;

@@ -17,7 +17,7 @@ public:
   using base::base;
   tensor_trace(tensor_trace const &expr)
       : base(static_cast<base const &>(expr)) {}
-  tensor_trace(tensor_trace &&expr) noexcept
+  tensor_trace(tensor_trace &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   tensor_trace() = delete;
   ~tensor_trace() override = default;

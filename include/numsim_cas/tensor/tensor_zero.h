@@ -14,7 +14,7 @@ public:
 
   tensor_zero() = delete;
   tensor_zero(std::size_t dim, std::size_t rank) : base(dim, rank) {}
-  tensor_zero(tensor_zero &&data) noexcept
+  tensor_zero(tensor_zero &&data) noexcept(false)
       : base(static_cast<base &&>(data), data.dim(), data.rank()) {}
   tensor_zero(tensor_zero const &data)
       : base(static_cast<base const &>(data), data.dim(), data.rank()) {}

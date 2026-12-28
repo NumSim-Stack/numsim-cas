@@ -13,7 +13,7 @@ public:
   using base::base;
   scalar_acosh(scalar_acosh const &expr)
       : base(static_cast<base const &>(expr)) {}
-  scalar_acosh(scalar_acosh &&expr) noexcept
+  scalar_acosh(scalar_acosh &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   scalar_acosh() = delete;
   ~scalar_acosh() override = default;

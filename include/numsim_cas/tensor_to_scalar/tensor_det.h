@@ -16,7 +16,7 @@ public:
 
   using base::base;
   tensor_det(tensor_det const &expr) : base(static_cast<base const &>(expr)) {}
-  tensor_det(tensor_det &&expr) noexcept
+  tensor_det(tensor_det &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   tensor_det() = delete;
   ~tensor_det() override = default;

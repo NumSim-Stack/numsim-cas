@@ -139,6 +139,22 @@ TEST(Complexity, SumAppendIsLinear) {
   EXPECT_LT(ratio, linear_growth);
 }
 
+// A number times one sum is the flat sum: each term once, for an exact
+// number through the rescaled terms, for a double through the product of each
+// term.
+TEST(Complexity, ScaledSumIsLinear) {
+  using traits = domain_traits<scalar_expression>;
+  auto const ratio = growth(400, [](std::vector<holder> const &v) {
+    auto s = v[0];
+    for (std::size_t i = 1; i < v.size(); ++i)
+      s += v[i];
+    auto const exact = traits::make_constant(scalar_number{3}) * s;
+    auto const inexact = traits::make_constant(scalar_number{0.5}) * exact;
+    ASSERT_EQ(inexact.get<scalar_add>().size(), v.size());
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
 // A negated or scaled term is appended like a bare one: the sum is not
 // copied, and neither is it searched term by term for its sign.
 TEST(Complexity, SumAppendOfNegatedTermsIsLinear) {
@@ -699,9 +715,10 @@ TEST(Complexity, TensorEvaluationOfSharedSubtreesIsLinear) {
 // product form.
 TEST(AllocationFailure, ProductAppendLeavesTheProductUnchanged) {
 #if defined(_MSC_VER) && _ITERATOR_DEBUG_LEVEL != 0
-  // MSVC's checked iterators allocate a proxy in noexcept container moves;
-  // a failed allocation there terminates instead of throwing.
-  GTEST_SKIP() << "MSVC debug iterators allocate in noexcept moves";
+  // MSVC's checked iterators allocate a container proxy inside the noexcept
+  // default constructor of std::vector; a failed allocation there terminates
+  // in the STL. The move test below runs there.
+  GTEST_SKIP() << "MSVC debug std::vector() allocates in a noexcept frame";
 #else
   auto [x, y, z] = make_scalar_variable("af_x", "af_y", "af_z");
   for (auto const &factor : {sin(z), pow(x, 2)}) {
@@ -731,6 +748,89 @@ TEST(AllocationFailure, ProductAppendLeavesTheProductUnchanged) {
     EXPECT_GT(failures, 0u);
   }
 #endif
+}
+
+// Moves node `source` into a new node, failing each allocation in turn. A
+// node that is an operand is copied, so the move allocates; a failure must
+// reach the caller and leave `source` as it was.
+template <typename Node, typename Holder>
+void expect_move_from_operand_throws(Holder &source) {
+  ASSERT_TRUE(source.get().seal().closed());
+  auto const before = source.get().hash_value();
+  bool completed = false;
+  std::size_t failures = 0;
+  for (std::size_t k = 1; k < 10000 && !completed; ++k) {
+    g_fail_in = k;
+    try {
+      auto moved =
+          make_expression<Node>(std::move(source.template get<Node>()));
+      g_fail_in = 0;
+      completed = true;
+      EXPECT_EQ(moved.get().hash_value(), before);
+    } catch (std::bad_alloc const &) {
+      g_fail_in = 0;
+      ++failures;
+    }
+    g_fail_in = 0;
+    EXPECT_EQ(source.get().hash_value(), before) << "allocation " << k;
+  }
+  EXPECT_TRUE(completed);
+  // The first allocation is the new node's; later ones are the copies.
+  EXPECT_GT(failures, 1u);
+}
+
+TEST(AllocationFailure, MoveFromAnOperandThrowsInsteadOfTerminating) {
+  auto [x, y, z] =
+      make_scalar_variable("am_symbol_with_a_long_name", "am_y", "am_z");
+  auto const name = std::string("am_named_expression_with_a_long_name");
+  holder product = make_scalar_constant(3) * x * y;
+  holder sum = product + z;
+  holder const sine = sin(sum);
+  holder named = make_expression<scalar_named_expression>(name, x + y);
+  holder const named_sine = sin(named);
+  expect_move_from_operand_throws<scalar_mul>(product);
+  expect_move_from_operand_throws<scalar_add>(sum);
+  expect_move_from_operand_throws<scalar_named_expression>(named);
+  expect_move_from_operand_throws<scalar>(x);
+  // The parents still read the members the moves copied.
+  EXPECT_EQ(sine, sin(make_scalar_constant(3) * x * y + z));
+  EXPECT_EQ(named_sine,
+            sin(make_expression<scalar_named_expression>(name, x + y)));
+
+  using tensor_holder = expression_holder<tensor_expression>;
+  auto [A, B] =
+      make_tensor_variable(std::tuple{"am_A", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"am_B", std::size_t{3}, std::size_t{2}});
+  auto make_product = [&] {
+    tensor_holder p = make_expression<tensor_mul>(3, 2);
+    p.get<tensor_mul>().push_back(A);
+    p.get<tensor_mul>().push_back(B);
+    return p;
+  };
+  auto make_sum = [](tensor_holder const &lhs, tensor_holder const &rhs) {
+    tensor_holder s =
+        make_expression<tensor_add>(lhs.get().dim(), lhs.get().rank());
+    s.get<tensor_add>().push_back(lhs);
+    s.get<tensor_add>().push_back(rhs);
+    return s;
+  };
+  auto make_outer = [](tensor_holder const &lhs, tensor_holder const &rhs) {
+    return make_expression<outer_product_wrapper>(lhs, sequence{1, 2}, rhs,
+                                                  sequence{3, 4});
+  };
+  auto make_permuted = [&] {
+    return make_expression<permute_indices_wrapper>(A, sequence{2, 1});
+  };
+  tensor_holder tensor_product = make_product();
+  tensor_holder permuted = make_permuted();
+  tensor_holder const tensor_sum = make_sum(tensor_product, permuted);
+  tensor_holder outer = make_outer(A, B);
+  tensor_holder const outer_sum = make_sum(outer, make_outer(B, A));
+  expect_move_from_operand_throws<tensor_mul>(tensor_product);
+  expect_move_from_operand_throws<permute_indices_wrapper>(permuted);
+  expect_move_from_operand_throws<outer_product_wrapper>(outer);
+  EXPECT_EQ(tensor_sum, make_sum(make_product(), make_permuted()));
+  EXPECT_EQ(outer_sum, make_sum(make_outer(A, B), make_outer(B, A)));
 }
 } // namespace numsim::cas
 

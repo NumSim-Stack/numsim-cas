@@ -24,6 +24,15 @@ jobs:
       - name: Check changelog fragments
         run: python3 tools/assemble_changelog.py --check
 
+      # Exception types are API: the library throws cas_error subclasses only.
+      - name: Check for std exceptions
+        run: |
+          # Comment lines may name a std exception.
+          if grep -rnE 'throw[[:space:]]+(::)?std::' include src \
+            | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|/?\*)'; then
+            echo "throw a cas_error subclass (core/cas_error.h)"; exit 1
+          fi
+
       # Pinned to the exact version .pre-commit-config.yaml uses: Ubuntu's
       # clang-format-18 is 18.1.3, and the two patch levels format some
       # constructs differently, so a hook-clean commit could still fail here.

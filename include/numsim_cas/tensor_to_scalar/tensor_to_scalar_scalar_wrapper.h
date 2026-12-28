@@ -19,7 +19,7 @@ public:
   using base::base;
 
   tensor_to_scalar_scalar_wrapper(
-      tensor_to_scalar_scalar_wrapper &&data) noexcept
+      tensor_to_scalar_scalar_wrapper &&data) noexcept(false)
       : base(std::move(static_cast<base &&>(data))) {}
   tensor_to_scalar_scalar_wrapper(tensor_to_scalar_scalar_wrapper const &data)
       : base(data) {}

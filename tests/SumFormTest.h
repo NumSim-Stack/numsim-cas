@@ -314,8 +314,10 @@ TEST(SumForm, CoefficientPastInt64IsNotOverwritten) {
   // c*S - S for a sum S and a c past int64
   auto const S = y + z;
   auto const twice = B * S + B * S;
-  EXPECT_EQ(to_string(twice), "18000000000000000000*(sk_y+sk_z)");
-  EXPECT_EQ(to_string(twice - S), "17999999999999999999*(sk_y+sk_z)");
+  EXPECT_EQ(to_string(twice),
+            "18000000000000000000*sk_y+18000000000000000000*sk_z");
+  EXPECT_EQ(to_string(twice - S),
+            "17999999999999999999*sk_y+17999999999999999999*sk_z");
   EXPECT_EQ(twice - B * S, B * S);
 
   // a coefficient past the range of a double is inf, and so is twice the term

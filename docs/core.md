@@ -122,7 +122,7 @@ the thread's stack. Building a node deeper than the limit therefore throws
 - `max_expression_depth()` reads the limit, `set_max_expression_depth(n)`
   changes it for all threads and for nodes built afterwards; existing trees
   are kept. Set it before building, for example at program start. `n` must be
-  in `[1, 2^32 - 2]`, else `std::invalid_argument`.
+  in `[1, 2^32 - 2]`, else `invalid_expression_error`.
 - The limit counts node levels, not written brackets: one written level can
   cost more than one node level. `sin(a) + x` nests a sum over the sine, two
   levels; `T - T` builds `-T` first, and `T / T` builds an inverse, one level
@@ -482,6 +482,10 @@ tensor-to-scalar domain wraps scalar expressions.
 ## Error Hierarchy
 
 ### `cas_error.h` (`core/cas_error.h`)
+
+Every exception the library itself throws derives from `cas_error`; CI rejects
+a `throw std::` in `include/` and `src/`. Allocation failures (`std::bad_alloc`)
+are not wrapped.
 
 ```mermaid
 classDiagram

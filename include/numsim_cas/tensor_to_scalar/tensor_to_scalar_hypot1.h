@@ -15,7 +15,7 @@ public:
   using base::base;
   tensor_to_scalar_hypot1(tensor_to_scalar_hypot1 const &expr)
       : base(static_cast<base const &>(expr)) {}
-  tensor_to_scalar_hypot1(tensor_to_scalar_hypot1 &&expr) noexcept
+  tensor_to_scalar_hypot1(tensor_to_scalar_hypot1 &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   tensor_to_scalar_hypot1() = delete;
   ~tensor_to_scalar_hypot1() override = default;

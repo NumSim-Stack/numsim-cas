@@ -14,7 +14,7 @@ public:
 
   using base::base;
   scalar_ge(scalar_ge const &expr) : base(static_cast<base const &>(expr)) {}
-  scalar_ge(scalar_ge &&expr) noexcept
+  scalar_ge(scalar_ge &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   scalar_ge() = delete;
   ~scalar_ge() override = default;

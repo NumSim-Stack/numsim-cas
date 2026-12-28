@@ -18,7 +18,7 @@ public:
 
   using base::base;
   scalar_eq(scalar_eq const &expr) : base(static_cast<base const &>(expr)) {}
-  scalar_eq(scalar_eq &&expr) noexcept
+  scalar_eq(scalar_eq &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   scalar_eq() = delete;
   ~scalar_eq() override = default;

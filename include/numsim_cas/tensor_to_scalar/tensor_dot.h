@@ -16,7 +16,7 @@ public:
 
   using base::base;
   tensor_dot(tensor_dot const &expr) : base(static_cast<base const &>(expr)) {}
-  tensor_dot(tensor_dot &&expr) noexcept
+  tensor_dot(tensor_dot &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   tensor_dot() = delete;
   ~tensor_dot() override = default;

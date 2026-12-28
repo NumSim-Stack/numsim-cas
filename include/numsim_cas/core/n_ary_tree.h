@@ -76,8 +76,7 @@ public:
   n_ary_tree(Args &&...args) : base_t(std::forward<Args>(args)...) {}
 
   template <typename... Args>
-  n_ary_tree(n_ary_tree &&data, Args &&...args) noexcept(
-      std::is_nothrow_constructible_v<base_t, Args...>)
+  n_ary_tree(n_ary_tree &&data, Args &&...args) noexcept(false)
       : base_t(std::forward<Args>(args)...),
         m_coeff(detail::take_unless_operand(data, data.m_coeff)),
         m_symbol_map(detail::take_unless_operand(data, data.m_symbol_map)),

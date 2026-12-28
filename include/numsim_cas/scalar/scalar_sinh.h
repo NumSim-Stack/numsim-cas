@@ -13,7 +13,7 @@ public:
   using base::base;
   scalar_sinh(scalar_sinh const &expr)
       : base(static_cast<base const &>(expr)) {}
-  scalar_sinh(scalar_sinh &&expr) noexcept
+  scalar_sinh(scalar_sinh &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   scalar_sinh() = delete;
   ~scalar_sinh() override = default;

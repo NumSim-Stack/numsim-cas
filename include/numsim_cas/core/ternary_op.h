@@ -42,7 +42,7 @@ public:
     this->attach_operand(m_else);
   }
 
-  ternary_op(ternary_op &&data) noexcept
+  ternary_op(ternary_op &&data) noexcept(false)
       : base(std::forward<base_expr>(data)),
         m_cond(detail::take_unless_operand(data, data.m_cond)),
         m_then(detail::take_unless_operand(data, data.m_then)),

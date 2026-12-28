@@ -55,9 +55,9 @@ class symbol_table {
 public:
   symbol_table() = default;
   symbol_table(symbol_table const &) = default;
-  symbol_table(symbol_table &&) noexcept = default;
+  symbol_table(symbol_table &&) noexcept(false) = default;
   symbol_table &operator=(symbol_table const &) = default;
-  symbol_table &operator=(symbol_table &&) noexcept = default;
+  symbol_table &operator=(symbol_table &&) noexcept(false) = default;
   ~symbol_table() = default;
 
   /**

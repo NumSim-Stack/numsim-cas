@@ -30,7 +30,7 @@ public:
                                  m_rhs_indices);
   }
 
-  inner_product_wrapper(inner_product_wrapper &&data) noexcept
+  inner_product_wrapper(inner_product_wrapper &&data) noexcept(false)
       : base(std::move(static_cast<base &&>(data))),
         m_lhs_indices(detail::take_unless_operand(data, data.m_lhs_indices)),
         m_rhs_indices(detail::take_unless_operand(data, data.m_rhs_indices)) {}

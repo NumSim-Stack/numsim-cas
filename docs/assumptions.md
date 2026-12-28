@@ -133,4 +133,6 @@ threads start, or give each thread its own copy of the expression.
 Construction-time folds read the final facts of the symbols they are built
 from, because a used symbol takes no new facts; they are never revisited.
 Substitution changes the expression and must separately check that replacements
-satisfy the old symbol's assumptions (#461/#446).
+satisfy the old symbol's assumptions (#461/#446) or, for a compound pattern, its
+inferred facts that rest on assertions (#646). Facts that follow from structure
+alone are not checked (see `cross-domain.md`).

@@ -156,14 +156,7 @@ void tensor_differentiation_wrt_scalar::operator()(
     }
   }
 
-  // Apply coefficient if present AND sum is valid. Guarding on
-  // sum.is_valid() avoids constructing a tensor_scalar_mul with an
-  // invalid LHS when every factor's derivative was zero.
-  if (visitable.coeff().is_valid() && sum.is_valid()) {
-    m_result = std::move(sum) * visitable.coeff();
-  } else {
-    m_result = std::move(sum);
-  }
+  m_result = std::move(sum);
 }
 
 // simple_outer_product: d/ds(A_1 ⊗ ... ⊗ A_n) = sum_j A_1 ⊗ ... ⊗

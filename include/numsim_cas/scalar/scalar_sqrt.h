@@ -13,7 +13,7 @@ public:
   using base::base;
   scalar_sqrt(scalar_sqrt const &expr)
       : base(static_cast<base const &>(expr)) {}
-  scalar_sqrt(scalar_sqrt &&expr) noexcept
+  scalar_sqrt(scalar_sqrt &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   scalar_sqrt() = delete;
   ~scalar_sqrt() override = default;

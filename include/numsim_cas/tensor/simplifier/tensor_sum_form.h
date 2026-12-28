@@ -54,17 +54,13 @@ template <> struct normal_form_traits<domain_traits<tensor_expression>> {
 
   // The numeric content of a sum, as the generic form reads it: the largest
   // number of which every coefficient is an integer multiple. The number of
-  // a term is that of its scalar coefficient. Nothing if it is 1, the sum is
-  // not plain, or a term is not defined everywhere.
+  // a term is that of its scalar coefficient. Nothing if it is 1 or the sum
+  // is not plain.
   static std::optional<scalar_number> content_number(tensor_add const &sum);
 
   // A sum as g*S for its content g.
   static std::optional<std::pair<scalar_number, holder_t>>
   content(tensor_add const &sum);
-
-  // Whether every term has an exact coefficient other than 0 and is no
-  // number times a sum.
-  static bool plain(tensor_add const &sum);
 
   // g*S term by term for a plain sum S and an exact number g other than 0.
   static holder_t with_content(scalar_number const &g, tensor_add const &sum);

@@ -15,7 +15,7 @@ public:
   using base::base;
   scalar_hypot1(scalar_hypot1 const &expr)
       : base(static_cast<base const &>(expr)) {}
-  scalar_hypot1(scalar_hypot1 &&expr) noexcept
+  scalar_hypot1(scalar_hypot1 &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   scalar_hypot1() = delete;
   ~scalar_hypot1() override = default;

@@ -12,7 +12,7 @@ public:
 
   using base::base;
   scalar_cos(scalar_cos const &expr) : base(static_cast<base const &>(expr)) {}
-  scalar_cos(scalar_cos &&expr) noexcept
+  scalar_cos(scalar_cos &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   scalar_cos() = delete;
   ~scalar_cos() override = default;

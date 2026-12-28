@@ -111,10 +111,13 @@ TEST(StructuralSubstitution, MatchKeepsTheDomain) {
   auto const three_halves = make_scalar_constant(scalar_number{3, 2});
   expect_substituted(substitute_counted(pow(x, 3), pow(x, three_halves), y),
                      pow(x, 3), 0);
-  // unless x is known nonnegative
+  // unless x is known nonnegative; the replacement carries the pattern's facts
   auto [p] = make_scalar_variable("p", positive{});
-  expect_substituted(substitute_counted(pow(p, 3), pow(p, three_halves), y),
-                     pow(y, 2), 1);
+  auto [w] = make_scalar_variable("w", positive{});
+  expect_substituted(substitute_counted(pow(p, 3), pow(p, three_halves), w),
+                     pow(w, 2), 1);
+  EXPECT_THROW((void)substitute_counted(pow(p, 3), pow(p, three_halves), y),
+               invalid_expression_error);
 }
 
 TEST(StructuralSubstitution, InexactCoefficientsAreNotDivided) {
@@ -178,6 +181,87 @@ TEST(StructuralSubstitution, AssumptionGuardStillApplies) {
                invalid_expression_error);
 }
 
+// A compound pattern is held to the inferred facts that rest on assertions,
+// as a symbol is to its asserted ones: a fold may have read them.
+TEST(StructuralSubstitution, CompoundPatternGuard) {
+  auto [p] = make_scalar_variable("p", positive{});
+  auto [q] = make_scalar_variable("q", positive{});
+  auto [s] = make_scalar_variable("s", positive{});
+  auto [t, x, y] = make_scalar_variable("t", "x", "y");
+  auto const e = sqrt(pow(p * q, 2));
+  ASSERT_TRUE(e == p * q) << testcas::S(e);
+  EXPECT_THROW((void)substitute(e, p * q, t), invalid_expression_error);
+  EXPECT_THROW((void)substitute(e, p * q, t, exact_match),
+               invalid_expression_error);
+  EXPECT_THROW((void)substitute_counted(e + x, p * q, t),
+               invalid_expression_error);
+  EXPECT_THROW((void)substitute(e, p * q, -s), invalid_expression_error);
+  expect_substituted(substitute_counted(e, p * q, s), s, 1);
+  expect_substituted(substitute_counted(e, p * q, s * x * x + 1), s * x * x + 1,
+                     1);
+  // a pattern without facts, and one whose facts are only `real`
+  expect_substituted(substitute_counted(x * y * p, x * y, t), t * p, 1);
+  expect_substituted(substitute_counted(x * p + q, x * p, t), t + q, 1);
+
+  auto [S, T, G, X] =
+      make_tensor_variable(std::tuple{"S", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"T", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"G", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"X", std::size_t{3}, std::size_t{2}});
+  S.assumption(Symmetric{});
+  T.assumption(Symmetric{});
+  ASSERT_TRUE(is_same<tensor_zero>(skew(S + T))) << testcas::S(skew(S + T));
+  EXPECT_THROW((void)substitute(sym(S + T) + G, S + T, G),
+               invalid_expression_error);
+  expect_substituted(substitute_counted(sym(S + T) + G, S + T, sym(X)),
+                     sym(X) + G, 1);
+  // sym(S*X) is symmetric by structure, so G need not be
+  expect_substituted(substitute_counted(sym(S * X) + X, sym(S * X), G), G + X,
+                     1);
+
+  auto [C] =
+      make_tensor_variable(std::tuple{"C", std::size_t{3}, std::size_t{2}});
+  C.assumption(positive_definite{});
+  auto const J = sqrt(pow(det(C), 2));
+  ASSERT_TRUE(J == det(C)) << testcas::S(J);
+  EXPECT_THROW((void)substitute(J, det(C), trace(X)), invalid_expression_error);
+  EXPECT_THROW(
+      (void)substitute(J, det(C),
+                       make_expression<tensor_to_scalar_scalar_wrapper>(t)),
+      invalid_expression_error);
+  auto const ws = make_expression<tensor_to_scalar_scalar_wrapper>(s);
+  expect_substituted(substitute_counted(J, det(C), ws), ws, 1);
+
+  // norm(dev(S)) >= 0 holds without the assertion on S, so it is not required
+  auto const nd = norm(dev(S));
+  auto const wt = make_expression<tensor_to_scalar_scalar_wrapper>(t);
+  expect_substituted(substitute_counted(nd + trace(X), nd, wt), wt + trace(X),
+                     1);
+}
+
+// Exactly the facts that rest on assertions are required, and none when the
+// pattern holds no assumed symbol: a fold on facts of structure alone is a
+// known limit (docs/cross-domain.md).
+TEST(StructuralSubstitution, CompoundPatternRequiresAssertedFactsOnly) {
+  auto [p] = make_scalar_variable("p", positive{});
+  auto [s] = make_scalar_variable("s", positive{});
+  auto [u] = make_scalar_variable("u", nonnegative{});
+  auto [t, x] = make_scalar_variable("t", "x");
+  // pow(x,2) + p is positive only through p
+  auto const pattern = pow(x, 2) + p;
+  try {
+    [[maybe_unused]] auto const r = substitute(sin(pattern), pattern, u);
+    ADD_FAILURE() << "a nonnegative replacement was accepted";
+  } catch (invalid_expression_error const &err) {
+    EXPECT_NE(std::string(err.what()).find("'positive'"), std::string::npos)
+        << err.what();
+  }
+  expect_substituted(substitute_counted(sin(pattern), pattern, s), sin(s), 1);
+
+  expect_substituted(substitute_counted(abs(pow(x, 2)), pow(x, 2), t), t, 1);
+  expect_substituted(substitute_counted(pow(x, 2) + p, pow(x, 2), t), t + p, 1);
+}
+
 // The numeric coefficient of a pattern divides out of a product node only; a
 // lone factor is not a product, so x is left alone by the pattern 2*x.
 TEST(StructuralSubstitution, PatternCoefficientDividesOutOfProductsOnly) {
@@ -213,16 +297,16 @@ TEST(StructuralSubstitution, NegatedProductPattern) {
   expect_substituted(substitute_counted(x * y * z, -(x * y), t), -t * z, 1);
 }
 
-// A site matched with k != 1 comes back undistributed: the round trip is
-// structural only where k == 1.
-TEST(StructuralSubstitution, ScaledSiteComesBackUndistributed) {
+// A site matched with k != 1 comes back as k times the pattern, which is the
+// flat sum: the round trip gives e back.
+TEST(StructuralSubstitution, ScaledSiteComesBackDistributed) {
   auto [x, y, z, t] = make_scalar_variable("x", "y", "z", "t");
   auto const e = 2 * x + 2 * y + z;
   auto const forward = substitute_counted(e, x + y, t);
   expect_substituted(forward, 2 * t + z, 1);
   auto const back = substitute(forward.expr, t, x + y);
   EXPECT_TRUE(back == 2 * (x + y) + z) << testcas::S(back);
-  EXPECT_FALSE(back == e) << testcas::S(back);
+  EXPECT_TRUE(back == e) << testcas::S(back);
 }
 
 // A strategy of the caller's goes through the same assumption check.
@@ -259,6 +343,13 @@ TEST(StructuralSubstitution, RoundTripOfRandomSubMultisets) {
   auto [a, b, c, d, t] = make_scalar_variable("a", "b", "c", "d", "t");
   auto [q] = make_scalar_variable("q", positive{});
   std::vector<holder_t> const symbols{a, b, c, d, q};
+  // A pattern holding q needs a replacement that carries its facts; the
+  // weakest one that does keeps the way back open.
+  auto [t_pos] = make_scalar_variable("t_pos", positive{});
+  auto [t_neg] = make_scalar_variable("t_neg", negative{});
+  auto [t_nonneg] = make_scalar_variable("t_nonneg", nonnegative{});
+  auto [t_nonpos] = make_scalar_variable("t_nonpos", nonpositive{});
+  std::vector<holder_t> const replacements{t, t_nonneg, t_nonpos, t_pos, t_neg};
   // mt19937's output is fixed by the standard; the distributions are not
   std::mt19937 rng{613};
   auto pick = [&](int lo, int hi) {
@@ -330,7 +421,8 @@ TEST(StructuralSubstitution, RoundTripOfRandomSubMultisets) {
                                                 {-1.2, 0.6, 1.7, -0.8, 0.5},
                                                 {1.5, -0.9, 0.3, 1.4, 2.0}};
 
-  int checked = 0, round_trips = 0, derived = 0, values = 0, not_fixed = 0;
+  int checked = 0, round_trips = 0, derived = 0, values = 0, not_fixed = 0,
+      guarded = 0;
   for (int i = 0; i < 600; ++i) {
     auto const e = draw(3);
     // the round trip rebuilds e, so e has to be a fixed point of its own
@@ -362,12 +454,29 @@ TEST(StructuralSubstitution, RoundTripOfRandomSubMultisets) {
     ++checked;
     derived += unit_site ? 0 : 1;
 
-    auto const forward = substitute_counted(e, p, t);
+    // only a pattern holding q can be refused for t
+    holder_t r = t;
+    substitution_result<scalar_expression> forward;
+    if (!contains_expression(p, q)) {
+      forward = substitute_counted(e, p, t);
+    } else {
+      r = holder_t{};
+      for (auto const &candidate : replacements) {
+        try {
+          forward = substitute_counted(e, p, candidate);
+          r = candidate;
+          break;
+        } catch (invalid_expression_error const &) {
+        }
+      }
+      ASSERT_TRUE(r.is_valid()) << testcas::S(p);
+      guarded += r == t ? 0 : 1;
+    }
     if (unit_site) {
       EXPECT_GE(forward.count, 1u) << testcas::S(e) << " / " << testcas::S(p);
     }
     if (unit_site && forward.count == 1) {
-      auto const back = substitute(forward.expr, t, p);
+      auto const back = substitute(forward.expr, r, p);
       EXPECT_TRUE(back == e)
           << testcas::S(e) << " / " << testcas::S(p) << " -> "
           << testcas::S(forward.expr) << " -> " << testcas::S(back);
@@ -382,7 +491,7 @@ TEST(StructuralSubstitution, RoundTripOfRandomSubMultisets) {
       double const expected = ev.apply(e);
       if (!std::isfinite(tv) || !std::isfinite(expected))
         continue;
-      ev.set(t, tv);
+      ev.set(r, tv);
       double const got = ev.apply(forward.expr);
       EXPECT_NEAR(got, expected, 1e-7 * (1.0 + std::abs(expected)))
           << testcas::S(e) << " / " << testcas::S(p) << " -> "
@@ -395,8 +504,10 @@ TEST(StructuralSubstitution, RoundTripOfRandomSubMultisets) {
   RecordProperty("structural_round_trips", round_trips);
   RecordProperty("value_checks", values);
   RecordProperty("not_fixed_point", not_fixed);
+  RecordProperty("guarded_patterns", guarded);
   EXPECT_GT(checked, 200) << not_fixed << " inputs not a fixed point";
   EXPECT_GT(round_trips, 100);
+  EXPECT_GT(guarded, 0);
 }
 
 } // namespace numsim::cas

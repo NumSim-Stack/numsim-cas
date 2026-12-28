@@ -63,7 +63,7 @@ public:
    * @brief Move constructor.
    * @param data The expression object to move from.
    */
-  expression(expression &&data) noexcept
+  expression(expression &&data) noexcept(false)
       : m_assumption(std::move(data.m_assumption)), m_depth(data.m_depth),
         m_hash_value(data.m_hash_value) {}
 
