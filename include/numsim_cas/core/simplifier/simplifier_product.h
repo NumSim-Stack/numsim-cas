@@ -1239,6 +1239,10 @@ template <typename Traits>
 std::optional<typename Traits::expr_holder_t>
 times_kept_zeros(typename Traits::expr_holder_t const &s,
                  typename Traits::expr_holder_t const &c) {
+  // a zero c makes a kept zero of the product, which keeps what carries the
+  // domain of the sum's terms
+  if (normal_form_traits<Traits>::zero_term(c) || is_zero_number<Traits>(c))
+    return std::nullopt;
   auto split = split_kept_zeros<Traits>(s);
   if (!split)
     return std::nullopt;

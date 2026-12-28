@@ -1263,6 +1263,10 @@ TEST(Definedness, AKeptOneHasOneFormInProductsAndPowers) {
   EXPECT_EQ(pow(y + Z, two), pow(y, two) + Z);
   EXPECT_EQ((y + Z) * (y + Z), pow(y + Z, two));
   EXPECT_EQ(pow(one, L) * y, P * y);
+  // beside a zero, the product is the kept zero
+  auto const pole = zero * pow(x, make_scalar_constant(-2));
+  EXPECT_EQ(pow(one, pow(y, x)) * pole,
+            (pow(one, pow(y, x)) * zero) * pow(x, make_scalar_constant(-2)));
 
   using t2st = domain_traits<tensor_to_scalar_expression>;
   t2s_definedness_holder const t = trace(A);
