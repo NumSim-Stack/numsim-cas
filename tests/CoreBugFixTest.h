@@ -90,8 +90,23 @@ TEST(CoreBugFix, CoeffConstReturnsConstRef) {
   (void)add_node.coeff(); // suppress unused warning
 }
 
-// Allocating paths must let std::bad_alloc propagate instead of terminating;
-// genuine moves stay noexcept so containers keep their move optimizations.
+// Allocating paths must let std::bad_alloc propagate instead of terminating.
+// A node's move copies the members of a source that is an operand, so no
+// node's move constructor is noexcept.
+template <typename... Nodes>
+constexpr bool no_node_move_is_noexcept =
+    (!std::is_nothrow_move_constructible_v<Nodes> && ...);
+#define NUMSIM_CAS_TEST_NODE_FIRST(T) T
+#define NUMSIM_CAS_TEST_NODE_NEXT(T) , T
+static_assert(no_node_move_is_noexcept<NUMSIM_CAS_SCALAR_NODE_LIST(
+                  NUMSIM_CAS_TEST_NODE_FIRST, NUMSIM_CAS_TEST_NODE_NEXT)>);
+static_assert(no_node_move_is_noexcept<NUMSIM_CAS_TENSOR_NODE_LIST(
+                  NUMSIM_CAS_TEST_NODE_FIRST, NUMSIM_CAS_TEST_NODE_NEXT)>);
+static_assert(no_node_move_is_noexcept<NUMSIM_CAS_TENSOR_TO_SCALAR_NODE_LIST(
+                  NUMSIM_CAS_TEST_NODE_FIRST, NUMSIM_CAS_TEST_NODE_NEXT)>);
+#undef NUMSIM_CAS_TEST_NODE_FIRST
+#undef NUMSIM_CAS_TEST_NODE_NEXT
+
 TEST(CoreBugFix, AllocatingPathsAreNotNoexcept) {
   using expr_cref = expression const &;
   static_assert(
@@ -104,13 +119,16 @@ TEST(CoreBugFix, AllocatingPathsAreNotNoexcept) {
       std::declval<expression_holder<tensor_expression> const &>())));
   static_assert(!noexcept(get_scalar_zero()));
 
-  static_assert(std::is_nothrow_move_constructible_v<scalar_add>);
-  static_assert(std::is_nothrow_move_constructible_v<tensor_add>);
-  static_assert(std::is_nothrow_move_constructible_v<tensor_to_scalar_mul>);
-  static_assert(std::is_nothrow_move_constructible_v<permute_indices_wrapper>);
-  static_assert(std::is_nothrow_move_constructible_v<scalar_mul>);
-  static_assert(std::is_nothrow_move_constructible_v<tensor_mul>);
-  static_assert(std::is_nothrow_move_constructible_v<tensor_to_scalar_add>);
+  static_assert(!std::is_nothrow_move_constructible_v<scalar_add>);
+  static_assert(!std::is_nothrow_move_constructible_v<tensor_add>);
+  static_assert(!std::is_nothrow_move_constructible_v<tensor_to_scalar_mul>);
+  static_assert(!std::is_nothrow_move_constructible_v<permute_indices_wrapper>);
+  static_assert(!std::is_nothrow_move_constructible_v<scalar_mul>);
+  static_assert(!std::is_nothrow_move_constructible_v<tensor_mul>);
+  static_assert(!std::is_nothrow_move_constructible_v<tensor_to_scalar_add>);
+  static_assert(!std::is_nothrow_move_constructible_v<scalar>);
+  static_assert(!std::is_nothrow_move_constructible_v<
+                tensor_to_scalar_divided_difference>);
   static_assert(std::is_nothrow_move_constructible_v<
                 expression_holder<scalar_expression>>);
   static_assert(std::is_nothrow_move_constructible_v<

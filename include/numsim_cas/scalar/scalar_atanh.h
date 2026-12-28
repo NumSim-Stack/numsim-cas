@@ -13,7 +13,7 @@ public:
   using base::base;
   scalar_atanh(scalar_atanh const &expr)
       : base(static_cast<base const &>(expr)) {}
-  scalar_atanh(scalar_atanh &&expr) noexcept
+  scalar_atanh(scalar_atanh &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   scalar_atanh() = delete;
   ~scalar_atanh() override = default;

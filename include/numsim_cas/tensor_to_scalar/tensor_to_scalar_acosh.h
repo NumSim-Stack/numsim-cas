@@ -14,7 +14,7 @@ public:
   using base::base;
   tensor_to_scalar_acosh(tensor_to_scalar_acosh const &expr)
       : base(static_cast<base const &>(expr)) {}
-  tensor_to_scalar_acosh(tensor_to_scalar_acosh &&expr) noexcept
+  tensor_to_scalar_acosh(tensor_to_scalar_acosh &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   tensor_to_scalar_acosh() = delete;
   ~tensor_to_scalar_acosh() override = default;

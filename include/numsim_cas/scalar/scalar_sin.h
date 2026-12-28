@@ -12,7 +12,7 @@ public:
 
   using base::base;
   scalar_sin(scalar_sin const &expr) : base(static_cast<base const &>(expr)) {}
-  scalar_sin(scalar_sin &&expr) noexcept
+  scalar_sin(scalar_sin &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   scalar_sin() = delete;
   ~scalar_sin() override = default;

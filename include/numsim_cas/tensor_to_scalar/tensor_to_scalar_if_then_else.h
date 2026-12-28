@@ -44,7 +44,8 @@ public:
   using base::base;
   tensor_to_scalar_if_then_else(tensor_to_scalar_if_then_else const &expr)
       : base(static_cast<base const &>(expr)) {}
-  tensor_to_scalar_if_then_else(tensor_to_scalar_if_then_else &&expr) noexcept
+  tensor_to_scalar_if_then_else(tensor_to_scalar_if_then_else &&expr) noexcept(
+      false)
       : base(std::move(static_cast<base &&>(expr))) {}
   tensor_to_scalar_if_then_else() = delete;
   ~tensor_to_scalar_if_then_else() override = default;

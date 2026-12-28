@@ -17,7 +17,7 @@ public:
   using base::base;
   tensor_norm(tensor_norm const &expr)
       : base(static_cast<base const &>(expr)) {}
-  tensor_norm(tensor_norm &&expr) noexcept
+  tensor_norm(tensor_norm &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   tensor_norm() = delete;
   ~tensor_norm() override = default;

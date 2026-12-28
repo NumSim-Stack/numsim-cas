@@ -13,7 +13,7 @@ public:
   using base::base;
   scalar_asin(scalar_asin const &expr)
       : base(static_cast<base const &>(expr)) {}
-  scalar_asin(scalar_asin &&expr) noexcept
+  scalar_asin(scalar_asin &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   scalar_asin() = delete;
   ~scalar_asin() override = default;

@@ -29,7 +29,7 @@ public:
 
   using base::base;
   scalar_min(scalar_min const &expr) : base(static_cast<base const &>(expr)) {}
-  scalar_min(scalar_min &&expr) noexcept
+  scalar_min(scalar_min &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   scalar_min() = delete;
   ~scalar_min() override = default;

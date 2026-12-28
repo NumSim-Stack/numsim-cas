@@ -12,7 +12,7 @@ public:
 
   using base::base;
   scalar_log(scalar_log const &expr) : base(static_cast<base const &>(expr)) {}
-  scalar_log(scalar_log &&expr) noexcept
+  scalar_log(scalar_log &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   scalar_log() = delete;
   ~scalar_log() override = default;

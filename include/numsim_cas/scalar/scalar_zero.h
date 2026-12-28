@@ -21,7 +21,8 @@ public:
     a.insert_derived(nonpositive{});
     a.set_inferred();
   }
-  scalar_zero(scalar_zero &&data) noexcept : base(static_cast<base &&>(data)) {}
+  scalar_zero(scalar_zero &&data) noexcept(false)
+      : base(static_cast<base &&>(data)) {}
   scalar_zero(scalar_zero const &data)
       : base(static_cast<base const &>(data)) {}
   ~scalar_zero() override = default;

@@ -35,12 +35,12 @@ public:
 
   unary_op() = default;
   unary_op(unary_op const &) = default;
-  unary_op(unary_op &&data) noexcept
+  unary_op(unary_op &&data) noexcept(false)
       : base_t(static_cast<base_t &&>(data)),
         m_expr(detail::take_unless_operand(data, data.m_expr)) {}
 
   unary_op &operator=(unary_op const &) = delete;
-  unary_op &operator=(unary_op &&) noexcept = default;
+  unary_op &operator=(unary_op &&) noexcept(false) = default;
 
   /**
    * @brief Virtual destructor.
@@ -139,7 +139,7 @@ public:
   using base::base;
   using typename base::expr_holder_t;
   negation_op(negation_op const &) = default;
-  negation_op(negation_op &&) noexcept = default;
+  negation_op(negation_op &&) noexcept(false) = default;
   ~negation_op() override = default;
 
   [[nodiscard]] bool like_term_of(expression const &rhs) const override {

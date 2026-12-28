@@ -28,7 +28,7 @@ public:
     a.insert_derived(rational{});
     a.set_inferred();
   }
-  tensor_to_scalar_one(tensor_to_scalar_one &&data) noexcept
+  tensor_to_scalar_one(tensor_to_scalar_one &&data) noexcept(false)
       : base(std::move(static_cast<base &&>(data))) {}
   tensor_to_scalar_one(tensor_to_scalar_one const &data)
       : base(static_cast<base const &>(data)) {}

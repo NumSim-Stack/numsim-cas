@@ -12,7 +12,7 @@ public:
   using base::base;
   scalar_acos(scalar_acos const &expr)
       : base(static_cast<base const &>(expr)) {}
-  scalar_acos(scalar_acos &&expr) noexcept
+  scalar_acos(scalar_acos &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   scalar_acos() = delete;
   ~scalar_acos() override = default;

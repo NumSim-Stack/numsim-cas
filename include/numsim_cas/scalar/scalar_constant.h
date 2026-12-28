@@ -35,7 +35,7 @@ public:
     this->m_value_hash = this->compute_value_hash();
   }
   scalar_constant(scalar_constant const &) = default;
-  scalar_constant(scalar_constant &&) noexcept = default;
+  scalar_constant(scalar_constant &&) noexcept(false) = default;
   scalar_constant &operator=(scalar_constant const &) = delete;
   scalar_constant &operator=(scalar_constant &&) noexcept = delete;
   ~scalar_constant() override = default;

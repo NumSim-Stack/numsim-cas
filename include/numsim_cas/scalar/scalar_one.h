@@ -21,7 +21,7 @@ public:
     a.insert_derived(nonzero{});
     a.set_inferred();
   }
-  scalar_one(scalar_one &&data) noexcept
+  scalar_one(scalar_one &&data) noexcept(false)
       : base(std::move(static_cast<base &&>(data))) {}
   scalar_one(scalar_one const &data) : base(static_cast<base const &>(data)) {}
   ~scalar_one() override = default;

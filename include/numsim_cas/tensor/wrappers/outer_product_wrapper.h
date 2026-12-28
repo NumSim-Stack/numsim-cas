@@ -26,6 +26,13 @@ public:
                                    m_rhs_indices);
   }
 
+  outer_product_wrapper(outer_product_wrapper const &) = default;
+  // Copies the indices of a source that is an operand; its parents read them.
+  outer_product_wrapper(outer_product_wrapper &&data) noexcept(false)
+      : base(static_cast<base &&>(data)),
+        m_lhs_indices(detail::take_unless_operand(data, data.m_lhs_indices)),
+        m_rhs_indices(detail::take_unless_operand(data, data.m_rhs_indices)) {}
+
   const auto &indices_lhs() const noexcept { return m_lhs_indices; }
   const auto &indices_rhs() const noexcept { return m_rhs_indices; }
 

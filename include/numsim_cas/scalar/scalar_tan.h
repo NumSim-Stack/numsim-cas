@@ -11,7 +11,7 @@ public:
   using base = unary_op<scalar_node_base_t<scalar_tan>>;
   using base::base;
   scalar_tan(scalar_tan const &expr) : base(static_cast<base const &>(expr)) {}
-  scalar_tan(scalar_tan &&expr) noexcept
+  scalar_tan(scalar_tan &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   scalar_tan() = delete;
   ~scalar_tan() override = default;

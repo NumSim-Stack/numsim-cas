@@ -42,7 +42,8 @@ public:
    * @brief Move constructor.
    * @param data The permute_indices_wrapper object to move from.
    */
-  explicit permute_indices_wrapper(permute_indices_wrapper &&data) noexcept
+  explicit permute_indices_wrapper(permute_indices_wrapper &&data) noexcept(
+      false)
       : base(static_cast<base &&>(data)),
         m_indices(detail::take_unless_operand(data, data.m_indices)) {}
 

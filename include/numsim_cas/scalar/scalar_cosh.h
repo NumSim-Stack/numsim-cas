@@ -13,7 +13,7 @@ public:
   using base::base;
   scalar_cosh(scalar_cosh const &expr)
       : base(static_cast<base const &>(expr)) {}
-  scalar_cosh(scalar_cosh &&expr) noexcept
+  scalar_cosh(scalar_cosh &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   scalar_cosh() = delete;
   ~scalar_cosh() override = default;

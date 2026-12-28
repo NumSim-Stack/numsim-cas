@@ -46,7 +46,7 @@ public:
 
   using base::base;
   scalar_max(scalar_max const &expr) : base(static_cast<base const &>(expr)) {}
-  scalar_max(scalar_max &&expr) noexcept
+  scalar_max(scalar_max &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   scalar_max() = delete;
   ~scalar_max() override = default;

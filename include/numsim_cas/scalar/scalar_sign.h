@@ -13,7 +13,7 @@ public:
   using base::base;
   scalar_sign(scalar_sign const &expr)
       : base(static_cast<base const &>(expr)) {}
-  scalar_sign(scalar_sign &&expr) noexcept
+  scalar_sign(scalar_sign &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   scalar_sign() = delete;
   ~scalar_sign() override = default;

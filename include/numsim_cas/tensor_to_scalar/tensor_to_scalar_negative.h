@@ -14,7 +14,7 @@ public:
       negation_op<tensor_to_scalar_node_base_t<tensor_to_scalar_negative>>;
 
   using base::base;
-  tensor_to_scalar_negative(tensor_to_scalar_negative &&data) noexcept
+  tensor_to_scalar_negative(tensor_to_scalar_negative &&data) noexcept(false)
       : base(std::move(static_cast<base &&>(data))) {}
   tensor_to_scalar_negative(tensor_to_scalar_negative const &data)
       : base(static_cast<base const &>(data)) {}

@@ -16,7 +16,7 @@ public:
   ~tensor_to_scalar_mul() override = default;
   tensor_to_scalar_mul(tensor_to_scalar_mul const &data)
       : base(static_cast<base const &>(data)) {}
-  tensor_to_scalar_mul(tensor_to_scalar_mul &&data) noexcept
+  tensor_to_scalar_mul(tensor_to_scalar_mul &&data) noexcept(false)
       : base(std::forward<base>(data)) {}
 
   const tensor_to_scalar_mul &operator=(tensor_to_scalar_mul &&) = delete;

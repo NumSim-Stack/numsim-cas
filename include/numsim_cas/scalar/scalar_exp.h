@@ -12,7 +12,7 @@ public:
 
   using base::base;
   scalar_exp(scalar_exp const &expr) : base(static_cast<base const &>(expr)) {}
-  scalar_exp(scalar_exp &&expr) noexcept
+  scalar_exp(scalar_exp &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   scalar_exp() = delete;
   ~scalar_exp() override = default;

@@ -14,7 +14,7 @@ public:
   using base::base;
   tensor_to_scalar_sqrt(tensor_to_scalar_sqrt const &expr)
       : base(static_cast<base const &>(expr)) {}
-  tensor_to_scalar_sqrt(tensor_to_scalar_sqrt &&expr) noexcept
+  tensor_to_scalar_sqrt(tensor_to_scalar_sqrt &&expr) noexcept(false)
       : base(std::move(static_cast<base &&>(expr))) {}
   tensor_to_scalar_sqrt() = delete;
   ~tensor_to_scalar_sqrt() override = default;

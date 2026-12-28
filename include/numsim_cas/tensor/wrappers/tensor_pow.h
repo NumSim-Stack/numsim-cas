@@ -20,7 +20,8 @@ public:
       : base(std::forward<ExprTensor>(tensor), std::forward<ExprScalar>(scalar),
              tensor.get().dim(), tensor.get().rank()) {}
   tensor_pow(tensor_pow const &expr) : base(static_cast<base const &>(expr)) {}
-  tensor_pow(tensor_pow &&expr) noexcept : base(static_cast<base &&>(expr)) {}
+  tensor_pow(tensor_pow &&expr) noexcept(false)
+      : base(static_cast<base &&>(expr)) {}
   tensor_pow() = delete;
   ~tensor_pow() override = default;
   const tensor_pow &operator=(tensor_pow &&) = delete;

@@ -26,8 +26,7 @@ public:
   n_ary_vector(Args &&...args) : base_t(std::forward<Args>(args)...) {}
 
   template <typename... Args>
-  n_ary_vector(n_ary_vector &&data, Args &&...args) noexcept(
-      std::is_nothrow_constructible_v<base_t, Args...>)
+  n_ary_vector(n_ary_vector &&data, Args &&...args) noexcept(false)
       : base_t(std::forward<Args>(args)...),
         m_coeff(detail::take_unless_operand(data, data.m_coeff)),
         m_data(detail::take_unless_operand(data, data.m_data)) {
