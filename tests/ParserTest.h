@@ -1040,6 +1040,37 @@ TEST(ParserGrammar, InfAndNaNReadBackAsNumbers) {
   EXPECT_EQ(to_string(parse_t2s("inf*trace(A)-inf*trace(A)", syms)), "nan");
 }
 
+// A declaration named inf or nan could never be referred to: the bare name
+// reads as the number.
+TEST(ParserGrammar, InfAndNaNCannotBeDeclared) {
+  for (std::string const name : {"inf", "nan"}) {
+    symbol_table syms;
+    auto const decl = name + "{rank=2, dim=3}";
+    EXPECT_THROW((void)parse(decl, syms), syntax_error) << name;
+    EXPECT_THROW((void)parse_scalar("trace(" + decl + ")", syms), syntax_error);
+    EXPECT_THROW((void)parse_tensor(name + " {dim=3, rank=2}", syms),
+                 syntax_error);
+    EXPECT_THROW((void)parse_t2s("trace(" + decl + ")", syms), syntax_error);
+    EXPECT_THROW((void)syms.get_or_declare_scalar(name), syntax_error);
+    EXPECT_THROW((void)syms.get_or_declare_tensor(name, 2, 3), syntax_error);
+    EXPECT_FALSE(syms.has(name));
+    try {
+      (void)parse("x + " + decl, syms);
+      ADD_FAILURE() << "declared " << name;
+    } catch (syntax_error const &e) {
+      EXPECT_EQ(e.column(), 5u);
+      EXPECT_NE(std::string(e.what()).find(
+                    "'" + name + "' is a number and cannot be declared"),
+                std::string::npos)
+          << e.what();
+    }
+    EXPECT_EQ(syms.size(), 0u);
+  }
+  symbol_table syms;
+  EXPECT_NO_THROW((void)parse("trace(infty{rank=2, dim=3}) + Inf + NaN", syms));
+  EXPECT_EQ(syms.size(), 3u);
+}
+
 TEST(ParserGrammar, DoubleUnaryMinusOnTensorCancels) {
   symbol_table syms;
   auto parsed = parse_tensor("- -A{rank=2, dim=3}", syms);

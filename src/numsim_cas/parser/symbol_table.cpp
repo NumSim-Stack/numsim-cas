@@ -10,9 +10,21 @@
 
 namespace numsim::cas::parser {
 
+namespace {
+// inf and nan read as number constants, so no symbol may take the name
+void check_not_reserved(std::string const &name) {
+  if (name == "inf" || name == "nan") {
+    throw syntax_error("'" + name +
+                           "' is a number and cannot be declared as a symbol",
+                       0, std::string_view{});
+  }
+}
+} // namespace
+
 expression_holder<scalar_expression>
 symbol_table::get_or_declare_scalar(std::string_view name) {
   std::string key(name);
+  check_not_reserved(key);
   auto it = m_entries.find(key);
   if (it == m_entries.end()) {
     auto expr = make_expression<scalar>(key);
@@ -32,6 +44,7 @@ expression_holder<tensor_expression>
 symbol_table::get_or_declare_tensor(std::string_view name, std::size_t rank,
                                     std::size_t dim) {
   std::string key(name);
+  check_not_reserved(key);
   auto it = m_entries.find(key);
   if (it == m_entries.end()) {
     auto expr = make_expression<tensor>(key, dim, rank);

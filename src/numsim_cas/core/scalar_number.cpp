@@ -818,16 +818,16 @@ std::optional<scalar_number> pow(scalar_number const &base,
         r.raw());
   };
 
+  // Anything to the exact 0 is the exact 1, 0^0 included; to a double 0 it is
+  // the double 1.
+  if (n == 0)
+    return double_exp ? scalar_number{1.0} : scalar_number{1};
+
   if (base == scalar_number{0}) {
     if (n < 0)
       return std::nullopt; // division by zero
-    if (n == 0)
-      return promote(scalar_number{1}); // 0^0 = 1 by convention
     return promote(scalar_number{0});
   }
-
-  if (n == 0)
-    return promote(scalar_number{1});
 
   // A double base goes through std::pow, which rounds once; repeated squaring
   // drifts. n must be exact as a double (it is when it came from one).

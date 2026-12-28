@@ -121,6 +121,7 @@ Identifiers are typed lazily by the parser:
 - **`Name{rank=R, dim=D}`** → tensor declaration. After the first use, bare `Name` references resolve to the same tensor holder via the symbol table.
 - **Identical re-declaration** (`A{rank=2, dim=3}` after a prior `A{rank=2, dim=3}`) is a no-op.
 - **Mismatched re-declaration** (different `rank` or `dim`) raises `redeclaration_error`.
+- **Reserved names**: `inf` and `nan` are number constants. Declaring either one, as `inf{rank=2, dim=3}` or through `symbol_table`, raises `syntax_error`.
 - **Cross-type collision** (`x` as scalar then `x{rank=2, dim=3}` as tensor, or vice versa) raises `type_collision_error`.
 
 ### Mixed-domain operator coercion
@@ -284,7 +285,7 @@ which itself inherits from `cas_error`. Each carries `position()`,
 | Subclass | When fired | Extra fields |
 |----------|-----------|--------------|
 | `lexical_error` | malformed literal: `[0, …]` (1-based index), bracket-list overflow, decimal literal out of range | — |
-| `syntax_error` | unexpected token, missing `)` / `}` / `]`, premature EOF, zero rank/dim in tensor decl, duplicate `rank=` / `dim=` keyword, PEGTL `must<>` failure, nesting deeper than `max_expression_depth()` node levels, where one written level can cost more than one (see [the depth limit](core.md#expression-depth-limit-coreexpression_depthh)) | — |
+| `syntax_error` | unexpected token, missing `)` / `}` / `]`, premature EOF, zero rank/dim in tensor decl, `inf` / `nan` as a declared name, duplicate `rank=` / `dim=` keyword, PEGTL `must<>` failure, nesting deeper than `max_expression_depth()` node levels, where one written level can cost more than one (see [the depth limit](core.md#expression-depth-limit-coreexpression_depthh)) | — |
 | `unknown_function_error` | identifier in call position not in the registry | `name()` |
 | `arity_error` | function called with wrong number of arguments | `function()`, `expected_arity()` (smallest), `expected_arities()` (all registered), `actual_arity()` |
 | `type_mismatch_error` | wrong domain for an operator or function argument (e.g. `sin(A{…})`) | — |

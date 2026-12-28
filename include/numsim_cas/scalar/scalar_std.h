@@ -64,24 +64,20 @@ template <scalar_expr_holder L, scalar_expr_holder R>
   require_valid("pow", expr_lhs, expr_rhs);
 
   // pow(number, number) in its normal form. It runs before the identities so
-  // that a double operand gives a double result.
+  // that a double operand gives a double result and a NaN operand NaN.
   if (auto folded = fold_scalar_numeric_pow(expr_lhs, expr_rhs))
     return std::move(*folded);
-
-  // pow(1, nan) and pow(1.0, nan) are NaN, as every function of NaN
-  if (auto const b = detail::try_extract_scalar_number(expr_lhs);
-      b && *b == scalar_number{1}) {
-    if (auto const e = detail::try_extract_scalar_number(expr_rhs);
-        e && detail::is_nan(*e))
-      return expression_holder<scalar_expression>{std::forward<R>(expr_rhs)};
-  }
 
   // pow(1, x) is 1 for the exact 1; pow(1.0, x) stays
   if (is_constant_one(expr_lhs))
     return get_scalar_one();
 
-  if (is_constant_zero(expr_rhs))
-    return get_scalar_one();
+  // pow(x, 0) is the one of the exponent's kind: 1, or 1.0 for pow(x, 0.0)
+  if (is_constant_zero(expr_rhs)) {
+    auto const one = one_of_kind(*detail::try_extract_scalar_number(expr_rhs));
+    return is_one(one) ? get_scalar_one()
+                       : make_expression<scalar_constant>(one);
+  }
 
   if (is_constant_one(expr_rhs))
     return std::forward<L>(expr_lhs);

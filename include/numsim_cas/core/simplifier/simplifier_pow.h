@@ -4,8 +4,10 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <limits>
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/domain_traits.h>
+#include <numsim_cas/core/piecewise_kernel.h>
 #include <numsim_cas/core/scalar_number.h>
 #include <numsim_cas/core/simplifier/rule_facts.h>
 #include <numsim_cas/core/simplifier/simplifier_common.h>
@@ -405,6 +407,48 @@ template <typename Traits> struct rational_power_fold {
   }
 };
 
+// pow(a, b) of two real numbers with a double among them is the value the
+// evaluator gives the power without asking its policy: no pole, inside
+// values_of_power, NaN for a NaN operand. The table is asked on the exact
+// numbers' classes, as a double can lose them: a negative exact base that
+// underflows stays negative, an exact non-integer exponent stays one, and the
+// sign of a negative base to an exact integer is the integer's parity. A zero
+// exponent is left to the rule for pow(e, 0), and the exact exponent 1/2 to
+// the rules of the sqrt node it is spelled as.
+template <typename Traits> struct double_power_fold {
+  static std::optional<typename Traits::expr_holder_t>
+  apply(scalar_number const &base, scalar_number const &exponent) {
+    if ((is_exact(base) && is_exact(exponent)) ||
+        exponent == scalar_number{0} ||
+        (is_exact(exponent) && exponent == scalar_number{1, 2}))
+      return std::nullopt;
+    auto const a = as_double(base);
+    auto const b = as_double(exponent);
+    // an exact exponent whose double underflows to 0 is no zero power
+    if (!a || !b || *b == 0.0)
+      return std::nullopt;
+    bool const negative =
+        is_exact(base) ? numeric_less(base, scalar_number{0}) : *a < 0.0;
+    bool const exact_integer = is_exact(exponent) && is_integer(exponent);
+    double const a_class =
+        negative && *a == 0.0 ? -std::numeric_limits<double>::denorm_min() : *a;
+    double const b_class =
+        is_exact(exponent) && !exact_integer ? (*b < 0.0 ? -0.5 : 0.5) : *b;
+    using poles = function_properties<fn_pow>::poles;
+    piecewise_kernel<double> const kernel;
+    if (poles::at(*a, *b) || poles::at(a_class, b_class) ||
+        !kernel.apply_inside_domain<fn_pow>(a_class, b_class))
+      return std::nullopt;
+    auto value = kernel.apply_inside_domain<fn_pow>(*a, *b);
+    if (!value)
+      return std::nullopt;
+    if (negative && exact_integer)
+      value = is_integer(exponent / scalar_number{2}) ? std::abs(*value)
+                                                      : -std::abs(*value);
+    return Traits::make_constant(*value);
+  }
+};
+
 // How often an exact c > 0, c != 1 divides an exact m > 0: m = c^k * rest
 // with an integer k. Exact division of numerators and denominators only.
 class base_multiplicity {
@@ -543,7 +587,8 @@ struct numeric_power_folds {
 
 template <typename Traits>
 using numeric_power_normal_form =
-    numeric_power_folds<Traits, integer_exponent_fold, rational_power_fold>;
+    numeric_power_folds<Traits, integer_exponent_fold, rational_power_fold,
+                        double_power_fold>;
 
 //==============================================================================
 // pow_dispatch<Traits, Derived> — Base algorithm for pow(A, B)
