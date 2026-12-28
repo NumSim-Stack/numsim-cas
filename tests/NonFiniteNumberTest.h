@@ -1235,10 +1235,10 @@ TEST(NonFiniteNumber, OrderedFoldsOfNaNAreNaN) {
       expect_ieee(eval(e, x, 2.0), nan, name + " for " + at + ": " + str(e));
     }
   }
-  // a one base with any other exponent is 1, as it was
+  // a one base with any other exponent is 1, and 1.0 for a double exponent
   EXPECT_TRUE(is_same<scalar_one>(pow(c(1), x)));
-  EXPECT_TRUE(is_same<scalar_one>(pow(c(1), big)));
-  EXPECT_TRUE(is_same<scalar_one>(pow(c(1), c(2.5))));
+  EXPECT_EQ(pow(c(1), big), c(1.0));
+  EXPECT_EQ(pow(c(1), c(2.5)), c(1.0));
   // inf has an order
   EXPECT_EQ(max(big, c(1)), c(inf));
   EXPECT_EQ(max(c(1), big), c(inf));
@@ -1292,7 +1292,7 @@ TEST(NonFiniteNumber, ZeroKeepsAPowerOfNumbersThatIsNotReal) {
   auto const negative = c(-2) * pow(c(3), half);
   EXPECT_EQ(str(c(0.0) * pow(negative, half)), "0.0*sqrt(-2*sqrt(3))");
   EXPECT_EQ(str(c(0) * pow(c(-2), half)), "0*sqrt(-2)");
-  EXPECT_EQ(str(c(0.0) * pow(c(1e300), c(1.5))), "0.0*pow(1e+300,1.5)");
+  EXPECT_EQ(str(c(0.0) * pow(c(1e300), c(1.5))), "nan"); // 0.0*inf
   EXPECT_EQ(c(0.0) * pow(c(2.0), c(0.5)), c(0.0));
   // an exact base below the range of a double keeps its sign
   auto const tiny = pow(c(3), c(-100000));

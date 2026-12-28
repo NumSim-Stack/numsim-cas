@@ -1939,7 +1939,7 @@ TEST(PowDivisionConfusion, NegativeExponentIsNotDivision) {
   EXPECT_EQ(to_string(pow(x, -1.0) * x), "pow(x,-1.0)*pow(x,1.0)");
   auto [nz] = make_scalar_variable("nz");
   nz.assumption(nonzero{});
-  EXPECT_EQ(to_string(pow(nz, -1.0) * nz), "1");
+  EXPECT_EQ(to_string(pow(nz, -1.0) * nz), "1.0");
 }
 
 // Review on #344: the sign pull-out must recurse through pow() so nested
@@ -2107,10 +2107,11 @@ TEST(RoundTwoReview, PowSplitCollapsesSingleChildMul) {
 TEST(RoundTwoReview, MulPowEraseProducesCanonicalRemainder) {
   auto [x, y] = make_scalar_variable("x", "y");
   x.assumption(nonzero{});         // x/x is 1 only for a nonzero x
-  auto r = (x * y) * pow(x, -1.0); // must be the bare symbol y
-  EXPECT_TRUE(*r == *y);
-  EXPECT_TRUE(is_same<scalar>(r));
-  EXPECT_EQ(to_string(sin(r) - sin(y)), "0"); // no stale hash either
+  auto r = (x * y) * pow(x, -1.0); // pow(x, 0.0) is 1.0: 1.0*y
+  EXPECT_TRUE(*r == *(make_scalar_constant(1.0) * y));
+  EXPECT_TRUE(is_same<scalar_mul>(r));
+  EXPECT_EQ(to_string(sin(r) - sin(make_scalar_constant(1.0) * y)),
+            "0"); // no stale hash either
 }
 
 // #349 — scalar_number int64 arithmetic must not wrap (UB / silent

@@ -113,7 +113,8 @@ the form of three or more such numbers can depend on their grouping as it
 does in C (`1e300*1e300*1e-300*1e-300` is `0.0`, `1.0`, `inf` or `nan`).
 Division by zero is not such a fold: `1.0/0.0` stays the product
 `1.0*pow(0.0,-1)`, printed `1.0/0.0`. A zero power is 1 for every base, so
-`pow(inf,0)` and `pow(nan,0)` are the exact 1.
+`pow(inf,0)` and `pow(nan,0)` are the exact 1, and `pow(inf,0.0)` and
+`pow(nan,0.0)` the double `1.0`.
 
 The identity of a product and of an exponent is the exact 1, in every
 domain; a double 1.0 is a number like any other, and a fold with a double
@@ -132,6 +133,17 @@ is `0.0`, `sqrt(4.0)` is `2.0`, and `asin(1.0)` and `acos(0.0)` are
 `inf` is the C result (`sin(inf)` is `nan`, `exp(-inf)` is `0.0`, `atan(inf)`
 is `1.5707963267948966`), and a function of `nan` is `nan`. `sign` of a
 nonzero double is the exact `1` or `-1`.
+
+A power of two numbers with a double among them is the double the evaluator
+gives it where it has a real value and no pole (`function_properties<fn_pow>`
+in `core/simplifier/function_domains.h`): `pow(2,0.5)` is
+`1.4142135623730951`, `pow(2,1e30)` is `inf`, `pow(-2.0,3)` is `-8.0`, and a
+NaN operand gives `nan`; the exact exponent 1/2 is the node `sqrt`, a function
+of a double as above. A negative base with a finite non-integer exponent
+(`pow(-8,1/3.0)`, `pow(-inf,0.5)`) and a zero base with a negative exponent
+(`pow(0.0,-0.5)`) stay powers. A zero power is the 1 of the exponent's kind:
+`pow(e,0)` is the exact 1 for every base, `pow(2.0,0)` included, and
+`pow(e,0.0)` is `1.0` (`1.0*I` for a tensor).
 
 Exact numbers (integers and rationals) are unbounded, so a fold of exact
 numbers is exact: `2^62*4` is `18446744073709551616`, `pow(10,400)` is the

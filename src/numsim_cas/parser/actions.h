@@ -735,8 +735,11 @@ template <> struct action<grammar::tensor_decl> {
       state.values.emplace_back(std::move(expr));
     } catch (parse_error const &e) {
       // symbol_table threw position-less; re-throw with our pos.
-      // dynamic_cast preserves the redeclaration_error subtype so a
-      // caller can pattern-match on the error kind.
+      // dynamic_cast preserves the error subtype so a caller can
+      // pattern-match on the error kind.
+      if (dynamic_cast<syntax_error const *>(&e)) {
+        throw syntax_error(e.what(), pos, state.source);
+      }
       if (dynamic_cast<redeclaration_error const *>(&e)) {
         throw redeclaration_error(e.what(), pos, state.source);
       }
