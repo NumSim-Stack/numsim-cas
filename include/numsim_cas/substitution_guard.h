@@ -6,6 +6,7 @@
 #include <variant>
 
 #include <numsim_cas/core/cas_error.h>
+#include <numsim_cas/core/contains_expression.h>
 #include <numsim_cas/core/substitute.h>
 #include <numsim_cas/scalar/scalar_assume.h>
 #include <numsim_cas/tensor/tensor_assume.h>
@@ -17,14 +18,17 @@ namespace numsim::cas {
 // A fold may have consumed the assumptions asserted on a symbol and erased
 // the operation that used them (skew(S) -> 0 for symmetric S), so a
 // replacement that does not provably carry the same assumptions would leave
-// an unjustified result behind. Unprovable counts as not carried.
+// an unjustified result behind. Unprovable counts as not carried. A compound
+// pattern holding such a symbol is held to the facts inferred for it, as a
+// fold reads those too (sqrt(pow(p*q,2)) -> p*q for positive p, q); facts
+// that follow from structure alone (pow(x,2) >= 0) are not checked.
 
 namespace detail {
 
 [[noreturn]] inline void reject_substitution(std::string const &fact) {
   throw invalid_expression_error(
       "substitute: replacement does not carry the assumption '" + fact +
-      "' asserted on the symbol it replaces");
+      "' of the pattern it replaces");
 }
 
 // Every expression is real here, so `real` needs no proof.
@@ -47,6 +51,19 @@ template <class Expr> numeric_assumption_manager inferred_facts(Expr const &e) {
   }
 }
 
+// Whether the pattern's facts can rest on an assertion.
+template <class Expr> bool guarded_pattern(Expr const &e) {
+  return e.get().is_symbol() || contains_assumed_symbol(e);
+}
+
+// The facts a fold may have used: a symbol's asserted ones, else the
+// inferred ones.
+template <class Expr> numeric_assumption_manager pattern_facts(Expr const &e) {
+  if (e.get().is_symbol())
+    return e.get().assumptions();
+  return inferred_facts(e);
+}
+
 inline std::string
 tensor_algebra_assumption_name(tensor_algebra_assumption const &a) {
   return std::visit(
@@ -61,25 +78,28 @@ tensor_algebra_assumption_name(tensor_algebra_assumption const &a) {
 inline void
 validate_substitution(expression_holder<scalar_expression> const &old_val,
                       expression_holder<scalar_expression> const &new_val) {
-  if (!old_val.is_valid() || !new_val.is_valid() || !old_val.get().is_symbol())
+  if (!old_val.is_valid() || !new_val.is_valid() ||
+      !detail::guarded_pattern(old_val))
     return;
-  auto const &facts = old_val.get().assumptions().data();
-  if (facts.empty())
+  auto const facts = detail::pattern_facts(old_val);
+  if (facts.data().empty())
     return;
-  detail::require_numeric_facts(facts, detail::inferred_facts(new_val));
+  detail::require_numeric_facts(facts.data(), detail::inferred_facts(new_val));
 }
 
 inline void
 validate_substitution(expression_holder<tensor_expression> const &old_val,
                       expression_holder<tensor_expression> const &new_val) {
-  if (!old_val.is_valid() || !new_val.is_valid() || !old_val.get().is_symbol())
+  if (!old_val.is_valid() || !new_val.is_valid() ||
+      !detail::guarded_pattern(old_val))
     return;
+  // a symbol's own facts, else the inferred ones
+  auto const old_facts = tensor_facts(old_val);
 
   // Zero belongs to every tensor space, even when its node carries no space
   // tag (for example, it has both Minor and Major symmetry). Algebra facts
   // such as positive definiteness still need to be checked below.
-  if (auto const &sp = old_val.get().space();
-      sp && !is_same<tensor_zero>(new_val)) {
+  if (auto const &sp = old_facts.space; sp && !is_same<tensor_zero>(new_val)) {
     bool perm_ok = true;
     if (std::holds_alternative<Symmetric>(sp->perm))
       perm_ok = is_symmetric(new_val);
@@ -114,7 +134,7 @@ validate_substitution(expression_holder<tensor_expression> const &old_val,
     }
   }
 
-  for (auto const &a : old_val.get().tensor_algebra_assumptions().data()) {
+  for (auto const &a : old_facts.algebra.data()) {
     bool ok = false;
     if (std::holds_alternative<orthogonal>(a))
       ok = is_orthogonal(new_val);
@@ -134,7 +154,8 @@ validate_substitution(expression_holder<tensor_expression> const &old_val,
 inline void validate_substitution(
     expression_holder<tensor_to_scalar_expression> const &old_val,
     expression_holder<tensor_to_scalar_expression> const &new_val) {
-  if (!old_val.is_valid() || !new_val.is_valid() || !old_val.get().is_symbol())
+  if (!old_val.is_valid() || !new_val.is_valid() ||
+      !detail::guarded_pattern(old_val))
     return;
   // A t2s symbol is a wrapped scalar, and the facts sit on the wrapped
   // expression; a non-wrapper replacement must carry them itself.
@@ -146,7 +167,7 @@ inline void validate_substitution(
   };
   auto old_inner = unwrap(old_val);
   if (!old_inner.is_valid()) {
-    detail::require_numeric_facts(old_val.get().assumptions().data(),
+    detail::require_numeric_facts(detail::pattern_facts(old_val).data(),
                                   detail::inferred_facts(new_val));
     return;
   }
@@ -154,7 +175,7 @@ inline void validate_substitution(
     validate_substitution(old_inner, new_inner);
     return;
   }
-  detail::require_numeric_facts(old_inner.get().assumptions().data(),
+  detail::require_numeric_facts(detail::pattern_facts(old_inner).data(),
                                 detail::inferred_facts(new_val));
 }
 

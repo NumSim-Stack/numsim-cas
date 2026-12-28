@@ -24,6 +24,13 @@ bool contains_t2s_expression(
 bool contains_t2s_expression(
     expression_holder<tensor_expression> const &haystack,
     expression_holder<tensor_to_scalar_expression> const &needle);
+
+// Does expr hold a symbol with asserted facts, in any domain below it? A
+// scalar's `real` alone does not count.
+bool contains_assumed_symbol(expression_holder<scalar_expression> const &expr);
+bool contains_assumed_symbol(expression_holder<tensor_expression> const &expr);
+bool contains_assumed_symbol(
+    expression_holder<tensor_to_scalar_expression> const &expr);
 } // namespace detail
 
 // Cross-domain: does a T2S expression depend on a given tensor variable?
