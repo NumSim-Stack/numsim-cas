@@ -34,7 +34,7 @@ parser reads no tensor product and no tensor power yet (#649).
 **Errors.** The error types are API; the text of their messages is not. Every
 exception the library throws derives from `cas_error` (parser errors from
 `parse_error`, which is a `cas_error`); only an allocation failure
-(`std::bad_alloc`) is passed on as it is. <!-- needs #887 --> An error that a
+(`std::bad_alloc`) is passed on as it is. An error that a
 library function raises while the parser builds an expression reaches the
 caller as that error, not as a `parse_error`, and without a position (#282).
 
@@ -112,7 +112,7 @@ these are its assumptions; for a compound pattern that holds an assumed
 symbol, the facts that follow for the pattern. With `p` and `q` positive,
 `sqrt(pow(p*q,2))` is `p*q`; replacing `p*q` by a `t` with no assumptions
 throws, as the true value is `abs(t)`, and a positive replacement is
-accepted. <!-- needs #646 --> A pattern without an assumed symbol is
+accepted. A pattern without an assumed symbol is
 replaced as written, also where a fold used a fact that follows from its form
 alone (`pow(x,2) >= 0`).
 
@@ -136,7 +136,7 @@ These are the main rules of 2.0.0.
 - **Sums** are flat. A number times one sum is the sum of the scaled terms,
   in every domain: `2*(x+y)` is `2*x+2*y`, and `3*(2*A-2*B)` is `6*A-6*B`. A
   symbol times a sum stays a product. A term that cancels is gone:
-  `(2*x+2*log(y))*z - 2*(x+log(y))*z` is `0`. <!-- needs #884 -->
+  `(2*x+2*log(y))*z - 2*(x+log(y))*z` is `0`.
   <!-- needs zero-fold PR --> <!-- verify after zero-fold -->
 
 ## Numbers
@@ -196,7 +196,7 @@ issue named with each limit tracks it.
 - **Substitution.** A compound pattern without an assumed symbol is replaced
   as written, without a check against the folds (see
   [Definedness](#definedness)), and `substitute` replaces one pattern per call.
-  <!-- needs #646 --> Workaround: give the replacement the facts of the
+  Workaround: give the replacement the facts of the
   pattern (declare it `positive` if the pattern is), and call `substitute`
   once per pair (#646, #567).
 - **`inv` of a rank-4 tensor tagged only `Minor`** inverts the full 9×9
@@ -261,6 +261,3 @@ evaluation, or write one spelling.
   #472). Sort keys cost size times depth (#691), and some appends are
   quadratic in the number of terms (#689). Workaround: do not print large
   shared expressions.
-- An allocation failure while a sum or product node is moved ends the
-  program through `std::terminate` (#695). <!-- #888 removes this entry -->
-<!-- needs #887: without it, also list here that to_string takes no const tensor holder (#571) and that three sites throw std:: exceptions outside cas_error (#483) -->
