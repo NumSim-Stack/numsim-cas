@@ -253,19 +253,6 @@ public:
       ip.evaluate(visitable.dim(), rhs_rank, lhs_rank);
       accumulated = std::move(result);
     }
-    if (visitable.coeff().is_valid()) {
-      auto coeff_data = apply(visitable.coeff());
-      auto temp =
-          make_tensor_data<ValueType>(visitable.dim(), visitable.rank());
-      const auto size = compute_size(visitable.dim(), visitable.rank());
-      auto *dst = temp->raw_data();
-      const auto *lhs = accumulated->raw_data();
-      const auto *rhs = coeff_data->raw_data();
-      for (std::size_t i = 0; i < size; ++i) {
-        dst[i] = lhs[i] * rhs[i];
-      }
-      accumulated = std::move(temp);
-    }
     m_result = std::move(accumulated);
   }
 

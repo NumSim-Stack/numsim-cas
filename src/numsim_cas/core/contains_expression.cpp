@@ -208,8 +208,6 @@ public:
   }
 
   void operator()(tensor_mul const &v) override {
-    if (v.coeff().is_valid())
-      check(v.coeff());
     for (auto const &child : v.data()) {
       if (m_found)
         return;
