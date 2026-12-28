@@ -181,8 +181,8 @@ TEST(StructuralSubstitution, AssumptionGuardStillApplies) {
                invalid_expression_error);
 }
 
-// A compound pattern is held to the facts inferred for it, as a symbol is to
-// its asserted ones: a fold may have read them.
+// A compound pattern is held to the inferred facts that rest on assertions,
+// as a symbol is to its asserted ones: a fold may have read them.
 TEST(StructuralSubstitution, CompoundPatternGuard) {
   auto [p] = make_scalar_variable("p", positive{});
   auto [q] = make_scalar_variable("q", positive{});
@@ -228,6 +228,35 @@ TEST(StructuralSubstitution, CompoundPatternGuard) {
       invalid_expression_error);
   auto const ws = make_expression<tensor_to_scalar_scalar_wrapper>(s);
   expect_substituted(substitute_counted(J, det(C), ws), ws, 1);
+
+  // norm(dev(S)) >= 0 holds without the assertion on S, so it is not required
+  auto const nd = norm(dev(S));
+  auto const wt = make_expression<tensor_to_scalar_scalar_wrapper>(t);
+  expect_substituted(substitute_counted(nd + trace(X), nd, wt), wt + trace(X),
+                     1);
+}
+
+// Exactly the facts that rest on assertions are required, and none when the
+// pattern holds no assumed symbol: a fold on facts of structure alone is a
+// known limit (docs/cross-domain.md).
+TEST(StructuralSubstitution, CompoundPatternRequiresAssertedFactsOnly) {
+  auto [p] = make_scalar_variable("p", positive{});
+  auto [s] = make_scalar_variable("s", positive{});
+  auto [u] = make_scalar_variable("u", nonnegative{});
+  auto [t, x] = make_scalar_variable("t", "x");
+  // pow(x,2) + p is positive only through p
+  auto const pattern = pow(x, 2) + p;
+  try {
+    (void)substitute(sin(pattern), pattern, u);
+    ADD_FAILURE() << "a nonnegative replacement was accepted";
+  } catch (invalid_expression_error const &err) {
+    EXPECT_NE(std::string(err.what()).find("'positive'"), std::string::npos)
+        << err.what();
+  }
+  expect_substituted(substitute_counted(sin(pattern), pattern, s), sin(s), 1);
+
+  expect_substituted(substitute_counted(abs(pow(x, 2)), pow(x, 2), t), t, 1);
+  expect_substituted(substitute_counted(pow(x, 2) + p, pow(x, 2), t), t + p, 1);
 }
 
 // The numeric coefficient of a pattern divides out of a product node only; a
@@ -422,21 +451,23 @@ TEST(StructuralSubstitution, RoundTripOfRandomSubMultisets) {
     ++checked;
     derived += unit_site ? 0 : 1;
 
-    holder_t r;
+    // only a pattern holding q can be refused for t
+    holder_t r = t;
     substitution_result<scalar_expression> forward;
-    for (auto const &candidate : replacements) {
-      try {
-        forward = substitute_counted(e, p, candidate);
-        r = candidate;
-        break;
-      } catch (invalid_expression_error const &) {
+    if (!contains_expression(p, q)) {
+      forward = substitute_counted(e, p, t);
+    } else {
+      r = holder_t{};
+      for (auto const &candidate : replacements) {
+        try {
+          forward = substitute_counted(e, p, candidate);
+          r = candidate;
+          break;
+        } catch (invalid_expression_error const &) {
+        }
       }
-    }
-    ASSERT_TRUE(r.is_valid()) << testcas::S(p);
-    if (!(r == t)) {
-      ++guarded;
-      EXPECT_THROW((void)substitute_counted(e, p, t), invalid_expression_error)
-          << testcas::S(p);
+      ASSERT_TRUE(r.is_valid()) << testcas::S(p);
+      guarded += r == t ? 0 : 1;
     }
     if (unit_site) {
       EXPECT_GE(forward.count, 1u) << testcas::S(e) << " / " << testcas::S(p);

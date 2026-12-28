@@ -4,6 +4,8 @@
 #include <numsim_cas/core/expression_holder.h>
 #include <numsim_cas/numsim_cas_forward.h>
 
+#include <vector>
+
 namespace numsim::cas {
 
 // Scalar domain: does haystack contain needle as a sub-expression?
@@ -25,11 +27,17 @@ bool contains_t2s_expression(
     expression_holder<tensor_expression> const &haystack,
     expression_holder<tensor_to_scalar_expression> const &needle);
 
-// Does expr hold a symbol with asserted facts, in any domain below it? A
+// The symbols with asserted facts below expr, in any domain, each once. A
 // scalar's `real` alone does not count.
-bool contains_assumed_symbol(expression_holder<scalar_expression> const &expr);
-bool contains_assumed_symbol(expression_holder<tensor_expression> const &expr);
-bool contains_assumed_symbol(
+struct assumed_symbols {
+  std::vector<expression_holder<scalar_expression>> scalars;
+  std::vector<expression_holder<tensor_expression>> tensors;
+};
+assumed_symbols
+find_assumed_symbols(expression_holder<scalar_expression> const &expr);
+assumed_symbols
+find_assumed_symbols(expression_holder<tensor_expression> const &expr);
+assumed_symbols find_assumed_symbols(
     expression_holder<tensor_to_scalar_expression> const &expr);
 } // namespace detail
 
