@@ -722,8 +722,8 @@ TEST(SumContent, ValuesAtAZeroOfTheSum) {
     EXPECT_FALSE(std::isfinite(ev.apply(std::get<S>(content_build(e))))) << e;
 }
 
-// Content is that of exact numbers: a double coefficient, a number that is
-// not finite and a term that is a scaled sum leave the sum as it is.
+// Content is that of exact numbers: coprime coefficients or a double
+// coefficient leave the sum as it is.
 TEST(SumContent, SumsWithoutContentStayWhole) {
   for (std::string sum :
        {"2 x * 3 y * +", "0.5 x * 0.5 y * +", "2.0 x * 4 y * +"}) {
@@ -1022,8 +1022,7 @@ TEST(SumContent, SumsWithAnUndefinedTermTakeTheirContent) {
   EXPECT_TRUE(std::isnan(ev.apply(std::get<S>(with_zero))));
   auto const cancelled = std::get<S>(
       content_build("2 x * 2 y log * + x sin * 2 x y log + * x sin * -"));
-  EXPECT_FALSE(domain_traits<scalar_expression>::try_numeric(cancelled))
-      << cancelled;
+  EXPECT_EQ(cancelled, num(scalar_number{0}) * log(sc.y)) << cancelled;
   EXPECT_TRUE(std::isnan(ev.apply(cancelled))) << cancelled;
 
   using X = tensor_checker::X;
@@ -1141,6 +1140,13 @@ TEST(Distribution, KeptZeroTermsLeaveTheContent) {
   auto const S = n(2) * ck.A + n(0) * log(ck.x) * ck.B;
   EXPECT_EQ((n(4) * S) * ck.x, S * (n(4) * ck.x));
   EXPECT_EQ(n(4) * S, n(8) * ck.A + n(0) * log(ck.x) * ck.B);
+  // a kept zero 0*T or (0*K)*T, whose tensor may not be dropped
+  auto const tr_c = trace(ck.C);
+  for (auto const &s : {n(2) * (ck.A + inv(ck.B)) - n(2) * inv(ck.B),
+                        n(2) * ck.A + n(0) * log(ck.x) * inv(ck.B)}) {
+    EXPECT_EQ((n(4) * s) * ck.x, s * (n(4) * ck.x)) << s;
+    EXPECT_EQ((n(4) * s) * tr_c, s * (n(4) * tr_c)) << s;
+  }
 }
 
 // A double has no content: (0.5*(x+y))*z is z*(0.5*x+0.5*y), and 0.5*((x+y)*z)

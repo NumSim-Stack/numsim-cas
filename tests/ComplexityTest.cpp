@@ -139,8 +139,6 @@ TEST(Complexity, SumAppendIsLinear) {
   EXPECT_LT(ratio, linear_growth);
 }
 
-// A negated or scaled term is appended like a bare one: the sum is not
-// copied, and neither is it searched term by term for its sign.
 // A number times one sum is the flat sum: each term once, for an exact
 // number through the rescaled terms, for a double through the product of each
 // term.
@@ -157,6 +155,8 @@ TEST(Complexity, ScaledSumIsLinear) {
   EXPECT_LT(ratio, linear_growth);
 }
 
+// A negated or scaled term is appended like a bare one: the sum is not
+// copied, and neither is it searched term by term for its sign.
 TEST(Complexity, SumAppendOfNegatedTermsIsLinear) {
   auto const ratio = growth(400, [](std::vector<holder> const &v) {
     auto s = v[0];
