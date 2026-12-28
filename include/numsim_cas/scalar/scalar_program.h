@@ -41,7 +41,7 @@ public:
                  undefined_policy<double> const &&policy) = delete;
 
   /// Column-major: in[k * n + i] is input k at point i, out[j * n + i] output
-  /// j at point i. Throws std::invalid_argument if a span has the wrong size.
+  /// j at point i. Throws evaluation_error if a span has the wrong size.
   void evaluate(std::span<double const> in, std::size_t n,
                 std::span<double> out,
                 std::span<double const> parameters = {}) const;
