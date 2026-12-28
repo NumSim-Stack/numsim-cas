@@ -11,6 +11,7 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <numeric>
 #include <random>
 #include <string>
 #include <vector>
@@ -531,9 +532,11 @@ TEST(ProductNormalForm, CountOfAKeptExponentDoesNotOverflow) {
   EXPECT_THROW(std::ignore = many * many, internal_error);
 }
 
-// Every order and bracketing of three and four powers of one base gives one
-// form, with the value of the factors and none where they have none.
-TEST(ProductNormalForm, KeptExponentsOrderSweep) {
+// Every order and bracketing of `size` powers of one base, three or four, from
+// the picked entries of the pool gives one form, with the value of the factors
+// and none where they have none.
+inline void sweep_kept_exponents(std::size_t size,
+                                 std::vector<std::size_t> const &entries) {
   auto [x, y, z, n, u, nz, q] =
       make_scalar_variable("x", "y", "z", "n", "u", "nz", "q");
   auto [m] = make_scalar_variable("m");
@@ -553,7 +556,7 @@ TEST(ProductNormalForm, KeptExponentsOrderSweep) {
   int wrong = 0, dependent = 0;
   std::string first;
   for (auto const &[b, points] : bases) {
-    std::vector<product_holder> const pool{
+    std::vector<product_holder> const all{
         b,
         pow(b, 2),
         pow(b, -1),
@@ -571,6 +574,9 @@ TEST(ProductNormalForm, KeptExponentsOrderSweep) {
         pow(b, n + y),
         pow(b, q + m),
     };
+    std::vector<product_holder> pool;
+    for (auto const i : entries)
+      pool.push_back(all.at(i));
     auto const value = [&](product_holder const &e, double bv, double yv,
                            double nv) {
       scalar_evaluator<double> ev;
@@ -583,61 +589,69 @@ TEST(ProductNormalForm, KeptExponentsOrderSweep) {
       ev.set(m, 2);
       return ev.apply(e);
     };
-    for (std::size_t size : {std::size_t{3}, std::size_t{4}}) {
-      std::vector<std::size_t> pick(size, 0);
-      // every multiset of the pool
-      while (true) {
-        std::vector<product_holder> forms;
-        auto order = pick;
-        do {
-          std::vector<product_holder> f;
-          for (auto const i : order)
-            f.push_back(pool[i]);
-          std::vector<product_holder> built;
-          if (size == 3)
-            built = {(f[0] * f[1]) * f[2], f[0] * (f[1] * f[2])};
-          else
-            built = {((f[0] * f[1]) * f[2]) * f[3],
-                     (f[0] * f[1]) * (f[2] * f[3]),
-                     f[0] * (f[1] * (f[2] * f[3]))};
-          for (auto const &e : built)
-            if (std::ranges::find(forms, e) == forms.end())
-              forms.push_back(e);
-        } while (std::ranges::next_permutation(order).found);
-        if (forms.size() > 1) {
-          ++dependent;
-          if (first.empty())
-            first = to_string(forms[0]) + " | " + to_string(forms[1]);
-        }
-        for (double bv : points)
-          for (double yv : {-1.0, -0.5, 0.5, 2.0})
-            for (double nv : {-1.0, 2.0}) {
-              double reference = 1;
-              for (auto const i : pick)
-                reference *= value(pool[i], bv, yv, nv);
-              double const got = value(forms[0], bv, yv, nv);
-              bool const ok =
-                  std::isfinite(reference)
-                      ? std::abs(got - reference) <=
-                            1e-9 * std::max(1.0, std::abs(reference))
-                      : !std::isfinite(got);
-              if (!ok && ++wrong == 1)
-                first = to_string(forms[0]) + " at " + std::to_string(bv) +
-                        ", " + std::to_string(yv);
-            }
-        std::size_t i = size;
-        while (i > 0 && pick[i - 1] == pool.size() - 1)
-          --i;
-        if (i == 0)
-          break;
-        auto const next = pick[i - 1] + 1;
-        for (auto j = i - 1; j < size; ++j)
-          pick[j] = next;
+    std::vector<std::size_t> pick(size, 0);
+    // every multiset of the pool
+    while (true) {
+      std::vector<product_holder> forms;
+      auto order = pick;
+      do {
+        std::vector<product_holder> f;
+        for (auto const i : order)
+          f.push_back(pool[i]);
+        std::vector<product_holder> built;
+        if (size == 3)
+          built = {(f[0] * f[1]) * f[2], f[0] * (f[1] * f[2])};
+        else
+          built = {((f[0] * f[1]) * f[2]) * f[3], (f[0] * f[1]) * (f[2] * f[3]),
+                   f[0] * (f[1] * (f[2] * f[3]))};
+        for (auto const &e : built)
+          if (std::ranges::find(forms, e) == forms.end())
+            forms.push_back(e);
+      } while (std::ranges::next_permutation(order).found);
+      if (forms.size() > 1) {
+        ++dependent;
+        if (first.empty())
+          first = to_string(forms[0]) + " | " + to_string(forms[1]);
       }
+      for (double bv : points)
+        for (double yv : {-1.0, -0.5, 0.5, 2.0})
+          for (double nv : {-1.0, 2.0}) {
+            double reference = 1;
+            for (auto const i : pick)
+              reference *= value(pool[i], bv, yv, nv);
+            double const got = value(forms[0], bv, yv, nv);
+            bool const ok = std::isfinite(reference)
+                                ? std::abs(got - reference) <=
+                                      1e-9 * std::max(1.0, std::abs(reference))
+                                : !std::isfinite(got);
+            if (!ok && ++wrong == 1)
+              first = to_string(forms[0]) + " at " + std::to_string(bv) + ", " +
+                      std::to_string(yv);
+          }
+      std::size_t i = size;
+      while (i > 0 && pick[i - 1] == pool.size() - 1)
+        --i;
+      if (i == 0)
+        break;
+      auto const next = pick[i - 1] + 1;
+      for (auto j = i - 1; j < size; ++j)
+        pick[j] = next;
     }
   }
   EXPECT_EQ(wrong, 0) << first;
   EXPECT_EQ(dependent, 0) << first;
+}
+
+TEST(ProductNormalForm, KeptExponentsOrderSweep) {
+  std::vector<std::size_t> entries(16);
+  std::iota(entries.begin(), entries.end(), std::size_t{0});
+  sweep_kept_exponents(3, entries);
+}
+
+// Four factors from fewer entries, as the sets grow with the fourth power of
+// the pool: b, 1/b, b^y, b^n, b^(y+1), (b^y)^2, sqrt(b) and b^(-1/2).
+TEST(ProductNormalForm, KeptExponentsAndRootsOrderSweep) {
+  sweep_kept_exponents(4, {0, 2, 3, 7, 9, 11, 12, 13});
 }
 
 // A base known nonnegative merges all its powers, in both domains.

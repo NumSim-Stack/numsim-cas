@@ -231,14 +231,9 @@ public:
     }
     // Over a base that may be zero no number below zero is read back, so a
     // kept exponent holding one, or met by one past the pole, stays as it is.
-    // The number of the factors, wherever it stands: in S or next to it.
-    auto const total = symbolic.is_valid()
-                           ? number + split_exponent<Traits>(symbolic).number
-                           : number;
     if (atoms.size() == 1 && !m_restricted &&
         (nonzero(base) ||
-         (!negative(total + scalar_number{1}) &&
-          !negative(split_exponent<Traits>(atoms.front().first).number))) &&
+         adds_no_pole(number, symbolic, atoms.front().first)) &&
         rule_permits<merge_signed_power<Traits>, Traits>(
             base, may_be_negative<Traits>(atoms.front().first), m_negative)) {
       auto &[e, count] = atoms.front();
@@ -347,6 +342,16 @@ private:
 
   static bool nonzero(expr_holder_t const &base) {
     return rule_permits<merge_signed_power<Traits>, Traits>(base, true, false);
+  }
+
+  // Whether the number of the factors, wherever it stands (in S or next to
+  // it), is not below -1 and the kept exponent holds none below zero.
+  static bool adds_no_pole(scalar_number number, expr_holder_t const &symbolic,
+                           expr_holder_t const &kept) {
+    if (symbolic.is_valid())
+      number = number + split_exponent<Traits>(symbolic).number;
+    return !negative(number + scalar_number{1}) &&
+           !negative(split_exponent<Traits>(kept).number);
   }
 
   // The terms of a sum without a number, e itself, or none if e is invalid.

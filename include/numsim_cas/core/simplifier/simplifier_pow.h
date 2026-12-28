@@ -8,6 +8,7 @@
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/scalar_number.h>
 #include <numsim_cas/core/simplifier/rule_facts.h>
+#include <numsim_cas/core/simplifier/simplifier_common.h>
 #include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <optional>
 #include <ranges>
@@ -327,9 +328,6 @@ exponent_parts<Traits> split_exponent(typename Traits::expr_holder_t const &e) {
   if (!is_same<typename Traits::add_type>(e))
     return {e};
   auto const &sum = e.template get<typename Traits::add_type>();
-  auto const join = [](holder &a, holder const &b) {
-    a = a.is_valid() ? a + b : b;
-  };
   scalar_number number{0};
   holder rest, symbolic;
   if (sum.coeff().is_valid()) {
@@ -348,14 +346,28 @@ exponent_parts<Traits> split_exponent(typename Traits::expr_holder_t const &e) {
       return {e};
     }
   }
-  bool const has_other = std::ranges::any_of(
-      sum.symbol_map() | std::views::values,
-      [](auto const &t) { return !integer_valued<Traits>(t); });
+  std::vector<holder> others, integers;
   for (auto const &t : sum.symbol_map() | std::views::values)
-    join(has_other && integer_valued<Traits>(t) ? symbolic : rest, t);
-  if (number == scalar_number{0} && !symbolic.is_valid())
+    (integer_valued<Traits>(t) ? integers : others).push_back(t);
+  if (others.empty())
+    others.swap(integers);
+  if (number == scalar_number{0} && integers.empty())
     return {e};
-  return {std::move(rest), number, std::move(symbolic)};
+  // The terms of a settled sum do not combine, so the parts are built node by
+  // node: adding them one at a time copies the sum for every term.
+  auto const sum_of = [](std::vector<holder> const &terms,
+                         holder const &coeff) -> holder {
+    if (terms.empty())
+      return coeff;
+    auto out = make_expression<typename Traits::add_type>();
+    auto &node = out.template get<typename Traits::add_type>();
+    for (auto const &t : terms)
+      node.push_back(t);
+    if (coeff.is_valid())
+      node.set_coeff(coeff);
+    return finalize_add<Traits>(std::move(out));
+  };
+  return {sum_of(others, rest), number, sum_of(integers, {})};
 }
 
 // pow(c, k) of a number and an integer exponent, of any number kind, is the
