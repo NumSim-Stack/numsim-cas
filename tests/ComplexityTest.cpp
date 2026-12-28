@@ -191,6 +191,32 @@ TEST(Complexity, SumMergeOfRuleTermsIsLinear) {
   EXPECT_LT(ratio, quadrupled_linear_growth);
 }
 
+// Kept zeros 0*log(c) of symbols of their own, none of which covers another:
+// each new zero is looked up by its factor, not compared with every term.
+TEST(Complexity, SumAppendOfKeptZerosIsLinear) {
+  auto const zero = make_expression<scalar_constant>(0);
+  auto const ratio = growth(400, [&zero](std::vector<holder> const &v) {
+    holder s;
+    for (auto const &c : v)
+      s += zero * log(c);
+    ASSERT_EQ(s.get<scalar_add>().size(), v.size());
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
+TEST(Complexity, SubstitutionOfZeroIntoASumIsLinear) {
+  auto const zero = make_expression<scalar_constant>(0);
+  auto const z = make_expression<scalar>("z");
+  auto const ratio = growth(400, [&](std::vector<holder> const &v) {
+    holder s;
+    for (auto const &c : v)
+      s += z * log(c);
+    auto const r = substitute(s, z, zero);
+    ASSERT_EQ(r.get<scalar_add>().size(), v.size());
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
 // Allocations of a tensor-to-scalar sum of n traces, each of a tensor of its
 // own, over those of n / 2; x is a scalar symbol.
 template <typename Run> double trace_sum_growth(std::size_t n, Run run) {

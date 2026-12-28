@@ -201,7 +201,7 @@ TEST(ExactOneIdentity, OneFormOverEveryGrouping) {
       {{c(0.5), c(2.0), c(3)}, {"3.0"}},
       {{c(-1.0), c(-1), x}, {"1.0*x"}},
       {{c(1.0), x, pow(x, -1)}, {"1.0*x/x"}},
-      {{c(1.0), c(0.0), log(x)}, {"0.0"}}};
+      {{c(1.0), c(0.0), log(x)}, {"0.0*log(x)"}}};
   for (auto const &[operands, expected] : scalar)
     EXPECT_EQ(products(operands), expected) << *expected.begin();
   EXPECT_EQ(sums(std::array{c(0.5) * x, c(0.5) * x, x}), names{"2.0*x"});

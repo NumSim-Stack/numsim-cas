@@ -127,6 +127,18 @@ one_keeping(typename Traits::expr_holder_t const &e) {
   return Traits::one() + kept_zero<Traits>(Traits::zero(), e);
 }
 
+// A product whose number is zero: the kept zero 0*e of a scalar or
+// tensor-to-scalar e.
+template <typename Traits>
+requires(!std::is_void_v<typename Traits::mul_type>)
+bool is_kept_zero(typename Traits::expr_holder_t const &e) {
+  using mul_type = typename Traits::mul_type;
+  if (!is_same<mul_type>(e) || !e.template get<mul_type>().coeff().is_valid())
+    return false;
+  auto const v = Traits::try_numeric(e.template get<mul_type>().coeff());
+  return v && *v == scalar_number{0};
+}
+
 // Zero by value, of any kind: a cancelled coefficient or term is dropped.
 template <typename Traits>
 bool is_zero_number(typename Traits::expr_holder_t const &e) {
@@ -204,6 +216,22 @@ fold_numbers_mul(typename Traits::expr_holder_t const &lhs,
   if (a && b)
     return Traits::make_constant(*a * *b);
   return std::nullopt;
+}
+
+// a*b in a derivative: a zero factor beside an expression gives the zero, so
+// F'(u)*u' is 0 for a constant u also where F'(u) has no value; a derivative
+// is that of the real extension (docs/definedness.md, Derivatives).
+template <typename Traits>
+[[nodiscard]] typename Traits::expr_holder_t
+derivative_times(typename Traits::expr_holder_t const &a,
+                 typename Traits::expr_holder_t const &b) {
+  auto const x = Traits::try_numeric(a);
+  auto const y = Traits::try_numeric(b);
+  if (acts_as(x, 0) && !y)
+    return a;
+  if (acts_as(y, 0) && !x)
+    return b;
+  return a * b;
 }
 
 } // namespace numsim::cas::detail

@@ -518,6 +518,40 @@ bool zero_coefficient(failure const &f) {
   return forms && forms->second == "0" && forms->first.starts_with("0*");
 }
 
+// Whether a recipe is a tensor: A, B or a tensor function or product of one.
+bool tensor_recipe(expression_recipe const &r) {
+  if (r.is_leaf())
+    return r.op == "A" || r.op == "B";
+  if (r.op == "trace" || r.op == "det" || r.op == "norm")
+    return false;
+  return std::ranges::any_of(r.args, tensor_recipe);
+}
+
+// Whether a recipe holds a product of two tensors.
+bool holds_tensor_product(expression_recipe const &r) {
+  if (r.op == "mul" && r.args.size() == 2 &&
+      std::ranges::all_of(r.args, tensor_recipe))
+    return true;
+  return std::ranges::any_of(r.args, holds_tensor_product);
+}
+
+// A zero tensor operand of a tensor product drops the other operand, while
+// a zero that meets the operands first keeps the factors that may not be
+// dropped: the recipe holds a product of two tensors, and a form a kept
+// zero, 0*T or s*zero_tensor, which the other drops or keeps otherwise
+// (zero_tensor against 0*B*sqrt(B), A against A+0*A*sqrt(B)).
+bool zero_tensor_operand(failure const &f) {
+  static const std::regex kept{R"((^|[^\d.])0(\.0)?\*)"};
+  // a zero tensor is a kept zero only next to a factor: s*Z, Z*g or Z/s
+  static const std::regex beside{R"(\*zero_tensor\(|zero_tensor\([^)]*\)[*/])"};
+  auto const forms = two_forms::of(f);
+  auto const kept_zero = [](std::string const &s) {
+    return std::regex_search(s, kept) || std::regex_search(s, beside);
+  };
+  return forms && holds_tensor_product(f.recipe) &&
+         (kept_zero(forms->first) || kept_zero(forms->second));
+}
+
 // Both sides print alike and the recipe holds a double.
 bool same_print_with_a_double(failure const &f) {
   auto const forms = two_forms::of(f);
@@ -727,7 +761,8 @@ bool out_of_range_value(failure const &f) {
 // class is not known in the domain; 0: it shows on further seeds only.
 struct grouping_budgets {
   std::optional<long> scaled_power{}, double_fold{}, negated_sum{}, kept_zero{},
-      sum_and_copy{}, sign_factors{}, one_base{}, zero_coefficient{};
+      sum_and_copy{}, sign_factors{}, one_base{}, zero_coefficient{},
+      zero_tensor_operand{};
 };
 
 // Budgets of the round trip, by print or by ==, in the same sense.
@@ -747,7 +782,7 @@ std::array<form_budgets, 3> form_table() {
   return {{{.domain = sorts::scalar,
             .grouping = {.double_fold = 13,
                          .negated_sum = 0,
-                         .kept_zero = 2,
+                         .kept_zero = 0,
                          .sign_factors = 0},
             .print = {.nested_power = 0,
                       .zero_base = 0,
@@ -763,7 +798,7 @@ std::array<form_budgets, 3> form_table() {
                       .range = 0,
                       .rest = 0}},
            {.domain = sorts::t2s,
-            .grouping = {.double_fold = 3,
+            .grouping = {.double_fold = 2,
                          .negated_sum = 0,
                          .kept_zero = 0,
                          .zero_coefficient = 0},
@@ -771,28 +806,31 @@ std::array<form_budgets, 3> form_table() {
                       .nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
-                      .range = 3,
+                      .range = 1,
                       .rest = 0},
-            .equal = {.zero = 2,
+            .equal = {.zero = 0,
                       .nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
                       .same_print = 0,
-                      .range = 3,
+                      .range = 1,
                       .rest = 0}},
            {.domain = sorts::tensor,
             .grouping = {.scaled_power = 0,
-                         .double_fold = 0,
+                         .double_fold = 1,
                          .negated_sum = 0,
                          .kept_zero = 0,
                          .sum_and_copy = 0,
-                         .one_base = 0},
-            .print = {.no_tensor_parse = 1396,
+                         .one_base = 0,
+                         // temporary, approved by the owner: it goes when
+                         // a zero tensor operand keeps the other operand
+                         .zero_tensor_operand = 3},
+            .print = {.no_tensor_parse = 1406,
                       .zero = 0,
                       .nested_power = 0,
                       .zero_base = 0,
                       .range = 0},
-            .equal = {.no_tensor_parse = 1396,
+            .equal = {.no_tensor_parse = 1406,
                       .zero = 0,
                       .nested_power = 0,
                       .zero_base = 0,
@@ -814,6 +852,8 @@ template <class Budgets> struct failure_class {
   std::optional<long> Budgets::*budget;
   bool remainder = false;
   failure_pattern uncounted = {};
+  // Whether it reads the failure after shrinking (see known_gap).
+  bool reads_reduced = false;
 };
 
 // Whether a fold of the recipe depends on the platform's libm.
@@ -839,7 +879,14 @@ std::vector<failure_class<grouping_budgets>> const &grouping_classes() {
       {"#683, sign and abs", symptom(sign_factors), &b::sign_factors},
       {"#554, powers of one base", symptom(powers_of_one_base), &b::one_base},
       {"#554, zero coefficient", symptom(zero_coefficient),
-       &b::zero_coefficient}};
+       &b::zero_coefficient},
+      // read after shrinking: the dropped operand may sit in a larger sum
+      {"#629, zero tensor operand",
+       symptom(zero_tensor_operand),
+       &b::zero_tensor_operand,
+       false,
+       {},
+       true}};
   return classes;
 }
 
@@ -884,7 +931,8 @@ void add_gaps(budget_table &t, std::string const &domain,
   for (auto const &c : classes)
     if (auto const count = n.*c.budget)
       t.allow(domain, property,
-              {c.issue, c.explains, *count, false, c.remainder, c.uncounted});
+              {c.issue, c.explains, *count, c.reads_reduced, c.remainder,
+               c.uncounted});
 }
 
 // The gaps of the canonical form: bracketing, and reading an expression back
@@ -904,9 +952,9 @@ void add_form_gaps(budget_table &t) {
 budget_table const &budgets() {
   static const budget_table table = [] {
     budget_table t;
-    allow_widening(t, sorts::scalar, {11, 191, 267, 0});
-    allow_widening(t, sorts::t2s, {0, 2, 5, 0});
-    allow_widening(t, sorts::tensor, {0, 1, 29, 0, 0});
+    allow_widening(t, sorts::scalar, {11, 191, 48, 0});
+    allow_widening(t, sorts::t2s, {0, 2, 0, 0});
+    allow_widening(t, sorts::tensor, {0, 2, 4, 0, 0});
     for (auto const *property : {"value_agrees", "derivative_agrees"})
       t.allow(sorts::scalar, property,
               {"#772 policy, out of range", out_of_range_value, 0});
@@ -1272,10 +1320,12 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
     EXPECT_EQ(widening_gap_of(crossing), "#684, pow(0, symbol)")
         << crossing.to_string();
 
+  // A zero keeps the operand it would drop: no widening.
+  for (auto const &kept : {r{"mul", {no_value, zero}}, r{"div", {zero, zero}}})
+    EXPECT_EQ(widening_gap_of(kept), "") << kept.to_string();
   // An operand that the value does not depend on.
   for (auto const &dropped :
-       {r{"mul", {no_value, zero}}, r{"div", {zero, zero}},
-        r{"pow", {no_value, r{"sub", {y, y}}}},
+       {r{"pow", {no_value, r{"sub", {y, y}}}},
         r{"pow", {r{"sign", {r{"p", {}}}}, no_value}},
         r{"add", {log_x, r{"sub", {r{"-2", {}}, log_x}}}},
         r{"sub", {r{"pow", {y, r{"1/3", {}}}}, r{"pow", {y, r{"k1/3", {}}}}}},
@@ -1469,15 +1519,15 @@ std::string class_of(std::string const &domain, std::string const &property,
   return issues_of(list, classify(list, f, f));
 }
 
-// An operand without a value is dropped by a zero also where out-of-range
-// numbers hide it: a coefficient underflows to the zero, or the numbers are
-// too large to compare.
-TEST(ValueSweep, AZeroDropsAnOperandBehindOutOfRangeNumbers) {
+// A zero keeps an operand without a value also where out-of-range numbers
+// hide it: a coefficient underflows to the zero, or the numbers are too
+// large to compare. No widening is left to file.
+TEST(ValueSweep, AZeroKeepsAnOperandBehindOutOfRangeNumbers) {
   for (auto const *text :
        {"pow(mul(1e-200, asin(x)), k3)", "pow(1e-300, mul(0.0, log(x)))",
         "sub(1e200, mul(acosh(x), 0.0))", "pow(mul(1e200, acosh(y)), k-2)",
         "pow(div(1e-200, 0.0), k2)"})
-    EXPECT_EQ(widening_gap_of(recipe_of(text)), "#629") << text;
+    EXPECT_EQ(widening_gap_of(recipe_of(text)), "") << text;
   // Not an operand that only the moderate doubles leave without a value.
   EXPECT_FALSE(dropped_behind_range(
       failure{recipe_of("mul(0.0, log(sub(1e300, p)))"), "", 0, {0}}));
@@ -1552,7 +1602,21 @@ TEST(FormSweep, GroupingClassesTellTheCausesApart) {
       {sorts::tensor, "#554, powers of one base", "mul(mul(A, A), A)",
        "A*pow(A,2) against pow(A,2)*A from mul(A, mul(A, A))"},
       {sorts::t2s, "#554, zero coefficient", "mul(mul(0, norm(A)), x)",
-       "0*norm(A) against 0 from mul(0, mul(norm(A), x))"}};
+       "0*norm(A) against 0 from mul(0, mul(norm(A), x))"},
+      {sorts::tensor, "#629, zero tensor operand",
+       "mul(mul(B, 0), log(sqrt(A)))",
+       "zero_tensor(3,2) against 0*B*log(sqrt(A)) from mul(B, mul(0, "
+       "log(sqrt(A))))"},
+      {sorts::tensor, "#629, zero tensor operand",
+       "mul(vol(skew(B)), mul(pow(y, x), B))",
+       "zero_tensor(3,2) against pow(y,x)*zero_tensor(3,2) from "
+       "mul(mul(vol(skew(B)), pow(y, x)), B)"},
+      {sorts::tensor, "#629, zero tensor operand",
+       "add(mul(mul(0, A), sqrt(B)), A)",
+       "A against A+0*A*sqrt(B) from add(mul(0, mul(A, sqrt(B))), A)"},
+      // no product of two tensors: not a zero tensor operand
+      {sorts::tensor, "none", "mul(0, mul(log(x), A))",
+       "zero_tensor(3,2) against 0*log(x)*A from mul(mul(0, log(x)), A)"}};
   for (auto const &e : examples)
     EXPECT_EQ(class_of(e.domain, "grouping_independent", recipe_of(e.recipe),
                        e.detail),

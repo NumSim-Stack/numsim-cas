@@ -731,6 +731,23 @@ TEST(NonFiniteNumber, LikeTermsHoldingInfOrNaNJoin) {
     EXPECT_EQ(str(c(2) * s + c(3) * s), "5*" + name);
     EXPECT_EQ((c(2) * s + x) + c(3) * s, c(5) * s + x) << name;
     EXPECT_EQ(x * s - s * x, c(0) * (x * s)) << name;
+    // a kept zero goes beside a term that has its factors
+    EXPECT_EQ((x * s - s * x) + x * s, x * s) << name;
+    EXPECT_EQ((x * s + x * s) - s * x, x * s) << name;
+    EXPECT_EQ(x * s + (x * s - s * x), x * s) << name;
+    auto const y = make_expression<scalar>("y");
+    EXPECT_EQ((y + (x * s - s * x)) + x * s, y + x * s) << name;
+    EXPECT_EQ((y + x * s * log(y)) + (x * s - s * x), y + x * s * log(y))
+        << name;
+    auto const ts = t2s_traits::from_scalar(x * s) * t;
+    EXPECT_EQ(ts - ts, c(0) * ts) << name;
+    EXPECT_EQ((ts - ts) + ts, ts) << name;
+    EXPECT_EQ((ts + ts) - ts, ts) << name;
+    for (auto const &T : {s * inv(A), s * A}) {
+      EXPECT_EQ(x * T - T * x, c(0) * (x * T)) << name;
+      EXPECT_EQ((x * T - T * x) + x * T, x * T) << name;
+      EXPECT_EQ((x * T + x * T) - T * x, x * T) << name;
+    }
     EXPECT_EQ(x * s + s * x, c(2) * (x * s)) << name;
     expect_ieee(eval(s - s, x, 2.0), 0.0 * eval(s, x, 2.0), name + "-" + name);
     // one form in every order and grouping
@@ -760,7 +777,8 @@ TEST(NonFiniteNumber, LikeTermsHoldingInfOrNaNJoin) {
   groupings::expect_one({p, t, -p}, '+', str(t + t2s_zero * p), "p+t-p");
 
   auto const T = p * A;
-  EXPECT_EQ(str(T - T), "0*pow(tr(A),inf)*A");
+  EXPECT_EQ(T - T, c(0) * T);
+  EXPECT_EQ(str(T - T), "pow(tr(A),inf)*zero_tensor(3,2)");
   EXPECT_EQ(str(c(2) * T + c(3) * T), "5*pow(tr(A),inf)*A");
   expect_ieee(T - T, A, [](double) { return nan; }, "T-T");
   groupings::expect_one({T, A, -T}, '+', str(A + (T - T)), "T+A-T");
@@ -816,6 +834,111 @@ TEST(NonFiniteNumber, KeptZerosJoinAndHaveNoSign) {
   sets(p * A, B, "p*A");
   sets((x * s) * A, B, "x*s*A");
   sets((trace(B) * p) * A, B, "tr(B)*p*A");
+}
+
+// A base that is not zero has a value at pow(n,1+y) where it has one at
+// pow(n,y), and no base at pow(x,1+k) for a constant k without a value: a
+// zero keeps the power without the integer addend.
+TEST(NonFiniteNumber, ZeroKeepsASymbolicPowerWithoutItsIntegerAddend) {
+  using namespace nonfinite_test;
+  auto n = make_expression<scalar>("n");
+  n.assumption(negative{});
+  auto x = make_expression<scalar>("x");
+  auto y = make_expression<scalar>("y");
+  for (auto const &z : {c(0), c(0.0)}) {
+    EXPECT_EQ((z * n) * pow(n, y), z * (n * pow(n, y))) << str(z);
+    EXPECT_EQ(str(z * pow(n, c(1) + y)), str(z * pow(n, y))) << str(z);
+    // x may be zero: pow(x,1+y) has a value at x = 0 for y = 0
+    EXPECT_EQ(str(z * pow(x, c(1) + y)), str(z) + "*pow(x,1+y)") << str(z);
+    // an exponent of constants without a value: no power of x has one
+    auto const k = atanh(c(3));
+    EXPECT_EQ((pow(x, k) * z) * x, pow(x, k) * (z * x)) << str(z);
+  }
+}
+
+// A zero meets a tensor times a tensor-to-scalar in any grouping alike: a
+// factor that may be dropped goes, the others stay beside the zero tensor.
+TEST(NonFiniteNumber, ZeroTimesATensorProductHasOneForm) {
+  using namespace nonfinite_test;
+  using t2s_traits = domain_traits<tensor_to_scalar_expression>;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  for (auto const &z : {c(0), c(0.0)}) {
+    for (auto const &g :
+         {log(trace(A)), t2s_traits::from_scalar(x),
+          t2s_traits::from_scalar(log(x)), sqrt(trace(A)), trace(A)}) {
+      auto const want = z * (B * g);
+      EXPECT_EQ((z * B) * g, want) << str(z) << ", " << str(g);
+      EXPECT_EQ(B * (z * g), want) << str(z) << ", " << str(g);
+      EXPECT_EQ(str((z * B) * g), str(want)) << str(z) << ", " << str(g);
+      EXPECT_EQ(str(B * (z * g)), str(want)) << str(z) << ", " << str(g);
+    }
+  }
+  EXPECT_EQ(str(c(0) * (B * log(trace(A)))), "log(tr(A))*zero_tensor(3,2)");
+  // a kept zero has no sign, also beside a sum
+  auto const S = sqrt(A) - B;
+  for (auto const &z : {c(0), c(0.0)})
+    for (auto const &form : {z * (-S), z * (c(2) * S), (z * c(2)) * S}) {
+      EXPECT_EQ(form, z * S) << str(form);
+      EXPECT_EQ(str(form), str(z * S));
+    }
+}
+
+// Factors that meet a zero tensor in any order and grouping give one form:
+// numbers, signs and factors that may be dropped go, the others stay.
+TEST(NonFiniteNumber, FactorsOfAZeroTensorHaveOneForm) {
+  using namespace nonfinite_test;
+  using t2s_traits = domain_traits<tensor_to_scalar_expression>;
+  using factor = std::variant<scalar_holder, t2s_holder>;
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto const times = [](factor const &f, tensor_holder const &t) {
+    return std::visit([&t](auto const &g) -> tensor_holder { return t * g; },
+                      f);
+  };
+  auto const scalar_of = [](factor const &f) {
+    return std::visit(
+        [](auto const &g) -> t2s_holder {
+          if constexpr (std::same_as<std::decay_t<decltype(g)>, scalar_holder>)
+            return t2s_traits::from_scalar(g);
+          else
+            return g;
+        },
+        f);
+  };
+  std::vector<factor> const pool{c(1) / c(2),
+                                 -x,
+                                 x,
+                                 log(x),
+                                 trace(B),
+                                 -log(trace(A)),
+                                 t2s_traits::from_scalar(log(x + c(1))),
+                                 sqrt(trace(A))};
+  for (std::size_t i = 0; i < pool.size(); ++i) {
+    for (std::size_t j = 0; j < pool.size(); ++j) {
+      for (std::size_t k = 0; k < pool.size(); ++k) {
+        std::vector<factor> fs{pool[i], pool[j], pool[k]};
+        auto const what = str(scalar_of(fs[0])) + ", " + str(scalar_of(fs[1])) +
+                          ", " + str(scalar_of(fs[2]));
+        auto const want =
+            (scalar_of(fs[0]) * scalar_of(fs[1]) * scalar_of(fs[2])) *
+            (c(0) * B);
+        std::vector<tensor_holder> forms{
+            times(fs[2], times(fs[1], times(fs[0], c(0) * B))),
+            times(fs[0], times(fs[1], times(fs[2], B - B))),
+            times(fs[2], times(fs[1], times(fs[0], B) * c(0))),
+            times(fs[2], -times(fs[1], times(fs[0], c(0) * B))),
+            times(fs[1], (scalar_of(fs[0]) * scalar_of(fs[2])) * (c(0) * B)),
+            c(0) * times(fs[2], times(fs[1], times(fs[0], B)))};
+        for (std::size_t n = 0; n < forms.size(); ++n) {
+          EXPECT_EQ(forms[n], want) << what << " #" << n;
+          EXPECT_EQ(str(forms[n]), str(want)) << what << " #" << n;
+        }
+      }
+    }
+  }
 }
 
 // There is one NaN: it has no sign, is equal to itself and has one hash,
@@ -1155,7 +1278,7 @@ TEST(NonFiniteNumber, PowerOfAScaledFactorIsTheWrittenProduct) {
   EXPECT_EQ(str(pow(c(1e200) * x, 2)), "inf*pow(x,2)");
   EXPECT_EQ(str(pow(c(1e-200) * x, 2)), "0.0");
   EXPECT_EQ(str(pow(c(1e200) * t, 2)), "inf*pow(tr(A),2)");
-  EXPECT_EQ(str(pow(c(1e-200) * t, 2)), "0.0*pow(tr(A),2)");
+  EXPECT_EQ(str(pow(c(1e-200) * t, 2)), "0.0");
   // a zero factor stays in the tensor power, which it would drop
   EXPECT_EQ(str(pow(c(1e200) * A, 2)), "inf*pow(A,2)");
   EXPECT_EQ(str(pow(c(1e-200) * A, 2)), "pow(1e-200*A,2)");
@@ -1223,7 +1346,7 @@ TEST(NonFiniteNumber, NegatedZeroProductsHaveNoSign) {
   auto const p = pow(c(-1e-160) * u, c(3));
   EXPECT_EQ(p, cube(c(-1e-160) * u)) << str(p);
   EXPECT_EQ(p, pow(c(1e-160) * u, c(3))) << str(p);
-  EXPECT_EQ(str(p), "0.0*pow(tr(A),3)");
+  EXPECT_EQ(str(p), "0.0");
   auto const s = asin(c(inf));
   auto const q = pow(c(-1e300) * s, c(-3));
   EXPECT_EQ(q, pow(c(1e300) * s, c(-3))) << str(q);
@@ -1513,16 +1636,15 @@ TEST(NonFiniteNumber, NumbersHaveOneFormInEveryGrouping) {
       s += l + "\n";
     return s;
   };
-  // Sets whose forms differ though C gives one value: which finite factors
-  // stay beside a kept zero is the zero rule's (R-d), as 0*x*sqrt(-0.5)
-  // against 0*sqrt(-0.5). The bound only goes down.
-  EXPECT_LE(g.differing, 54) << "of " << g.sets << " sets, first:\n"
-                             << report(g.first) << [&g] {
-                                  std::string s;
-                                  for (auto const &[w, n] : g.by_family)
-                                    s += w + ": " + std::to_string(n) + "\n";
-                                  return s;
-                                }();
+  // No set has forms that differ though C gives one value: a kept zero keeps
+  // the same factors in every grouping, 0*sqrt(-0.5) for 0*x*sqrt(-0.5).
+  EXPECT_EQ(g.differing, 0) << "of " << g.sets << " sets, first:\n"
+                            << report(g.first) << [&g] {
+                                 std::string s;
+                                 for (auto const &[w, n] : g.by_family)
+                                   s += w + ": " + std::to_string(n) + "\n";
+                                 return s;
+                               }();
   // Sets whose C values depend on the grouping and whose forms differ (#772
   // policy, out of range); the bound only goes down.
   EXPECT_LE(g.out_of_range, 0) << "out of range";

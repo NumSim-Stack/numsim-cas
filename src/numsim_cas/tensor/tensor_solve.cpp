@@ -16,9 +16,31 @@
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_domain_traits.h>
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_substitution.h>
 
+#include <algorithm>
+#include <ranges>
+
 namespace numsim::cas {
 
 namespace {
+
+// The constant term without its kept zeros s*zero_tensor: they are 0 where
+// they have a value. A kept zero the user wrote goes too, so the root keeps
+// only the domain of the coefficient.
+expression_holder<tensor_expression>
+without_kept_zeros(expression_holder<tensor_expression> const &b) {
+  if (detail::is_zero_tensor_term(b))
+    return make_expression<tensor_zero>(b.get().dim(), b.get().rank());
+  auto const *sum = detail::as<tensor_add>(b);
+  if (!sum || std::ranges::none_of(sum->symbol_map() | std::views::values,
+                                   detail::is_zero_tensor_term))
+    return b;
+  expression_holder<tensor_expression> rest =
+      make_expression<tensor_zero>(b.get().dim(), b.get().rank());
+  for (auto const &t : sum->symbol_map() | std::views::values)
+    if (!detail::is_zero_tensor_term(t))
+      rest = rest + t;
+  return rest;
+}
 
 using tensor_holder_t = expression_holder<tensor_expression>;
 using scalar_holder_t = expression_holder<scalar_expression>;
@@ -84,9 +106,9 @@ solve_result<tensor_expression> tensor_solver::solve() const {
       make_expression<tensor_zero>(m_x.get().dim(), m_x.get().rank());
   // X = 0 reads off the constant term; it is a probe, not a claim that zero
   // satisfies X's assumptions, so it uses the unchecked typed call.
-  auto b = substitute(std::type_identity<tensor_expression>{},
-                      std::type_identity<tensor_expression>{}, m_expr, m_x,
-                      zero_tensor);
+  auto b = without_kept_zeros(substitute(
+      std::type_identity<tensor_expression>{},
+      std::type_identity<tensor_expression>{}, m_expr, m_x, zero_tensor));
 
   // 6. Build solution
   auto neg_b = -b;
@@ -97,8 +119,9 @@ solve_result<tensor_expression> tensor_solver::solve() const {
     auto const value = domain_traits<scalar_expression>::try_numeric(*factor);
     if (value && *value == scalar_number{0})
       return solve_unsupported{"the derivative by the unknown is zero"};
-    solve_branch<tensor_expression> branch{(get_scalar_one() / *factor) * neg_b,
-                                           {}};
+    // c*X = 0 holds at X = 0 for every c: the zero, not 0/c.
+    solve_branch<tensor_expression> branch{
+        is_same<tensor_zero>(b) ? b : (get_scalar_one() / *factor) * neg_b, {}};
     // A root that holds inf or NaN is not a double, as in the scalar domain.
     if (detail::holds_nonfinite(branch.root))
       return solve_unsupported{"a root is outside the range of a double"};
