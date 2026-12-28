@@ -372,6 +372,18 @@ exponent_parts<Traits> split_exponent(typename Traits::expr_holder_t const &e) {
   return {sum_of(others, rest), number, sum_of(integers, {})};
 }
 
+// pow(c, z) of a number c and a zero z is the one of z's kind, also for an
+// inf or NaN c (as SymEngine): a number has no domain to keep.
+template <typename Traits> struct zero_exponent_fold {
+  static std::optional<typename Traits::expr_holder_t>
+  apply([[maybe_unused]] scalar_number const &base,
+        scalar_number const &exponent) {
+    if (exponent != scalar_number{0})
+      return std::nullopt;
+    return Traits::make_constant(one_of_kind(exponent));
+  }
+};
+
 // pow(c, k) of a number and an integer exponent, of any number kind, is the
 // number the power evaluates to.
 template <typename Traits> struct integer_exponent_fold {
@@ -413,7 +425,7 @@ template <typename Traits> struct rational_power_fold {
 // numbers' classes, as a double can lose them: a negative exact base that
 // underflows stays negative, an exact non-integer exponent stays one, and the
 // sign of a negative base to an exact integer is the integer's parity. A zero
-// exponent is left to the rule for pow(e, 0), and the exact exponent 1/2 to
+// exponent is left to zero_exponent_fold, and the exact exponent 1/2 to
 // the rules of the sqrt node it is spelled as.
 template <typename Traits> struct double_power_fold {
   static std::optional<typename Traits::expr_holder_t>
@@ -587,8 +599,8 @@ struct numeric_power_folds {
 
 template <typename Traits>
 using numeric_power_normal_form =
-    numeric_power_folds<Traits, integer_exponent_fold, rational_power_fold,
-                        double_power_fold>;
+    numeric_power_folds<Traits, zero_exponent_fold, integer_exponent_fold,
+                        rational_power_fold, double_power_fold>;
 
 //==============================================================================
 // pow_dispatch<Traits, Derived> — Base algorithm for pow(A, B)

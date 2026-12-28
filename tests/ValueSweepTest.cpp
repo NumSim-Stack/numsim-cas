@@ -954,7 +954,7 @@ void add_form_gaps(budget_table &t) {
 budget_table const &budgets() {
   static const budget_table table = [] {
     budget_table t;
-    allow_widening(t, sorts::scalar, {11, 191, 45, 0});
+    allow_widening(t, sorts::scalar, {11, 185, 0, 0});
     allow_widening(t, sorts::t2s, {0, 2, 0, 0});
     allow_widening(t, sorts::tensor, {0, 2, 3, 0, 0});
     for (auto const *property : {"value_agrees", "derivative_agrees"})
@@ -1336,12 +1336,11 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
         r{"sub",
           {r{"div", {r{"-1", {}}, zero}},
            r{"sign", {r{"div", {r{"-0.5", {}}, zero}}}}}},
-        r{"add", {no_value, r{"asin", {r{"2", {}}}}}}})
+        r{"add", {no_value, r{"asin", {r{"2", {}}}}}},
+        // pow(e,0) and pow(1,e) keep the e the value does not depend on
+        r{"pow", {no_value, r{"sub", {y, y}}}},
+        r{"pow", {r{"sign", {r{"p", {}}}}, no_value}}})
     EXPECT_EQ(widening_gap_of(kept), "") << kept.to_string();
-  // An operand that the value does not depend on.
-  for (auto const &dropped : {r{"pow", {no_value, r{"sub", {y, y}}}},
-                              r{"pow", {r{"sign", {r{"p", {}}}}, no_value}}})
-    EXPECT_EQ(widening_gap_of(dropped), "#629") << dropped.to_string();
 
   // A number out of the double range is no zero: 1e-200/0 is a pole.
   r const tiny{"1e-200", {}};
