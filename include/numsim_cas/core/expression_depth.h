@@ -17,8 +17,8 @@ inline constexpr std::size_t default_max_expression_depth = 256;
 
 /// Sets max_expression_depth() for nodes built from now on, in all threads.
 /// Each level costs stack in every recursive operation: raise it only with
-/// threads of a matching stack size. Throws std::invalid_argument for 0 or a
-/// value above 2^32 - 2.
+/// threads of a matching stack size. Throws invalid_expression_error for 0 or
+/// a value above 2^32 - 2.
 void set_max_expression_depth(std::size_t depth);
 
 namespace detail {

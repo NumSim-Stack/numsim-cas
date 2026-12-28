@@ -244,9 +244,9 @@ TEST_F(ExpressionDepth, RaisingTheLimitAdmitsDeeperTrees) {
 }
 
 TEST_F(ExpressionDepth, TheLimitMustBePositiveAndFit32Bits) {
-  EXPECT_THROW(set_max_expression_depth(0), std::invalid_argument);
+  EXPECT_THROW(set_max_expression_depth(0), invalid_expression_error);
   EXPECT_THROW(set_max_expression_depth(std::size_t{1} << 40),
-               std::invalid_argument);
+               invalid_expression_error);
   EXPECT_EQ(max_expression_depth(), default_max_expression_depth);
   set_max_expression_depth(1);
   EXPECT_NO_THROW((void)sin_chain(x, 1));

@@ -33,8 +33,9 @@ namespace numsim::cas {
   return ss.str();
 }
 
-[[nodiscard]] inline auto to_string(
-    numsim::cas::expression_holder<numsim::cas::tensor_expression> &expr) {
+[[nodiscard]] inline auto
+to_string(numsim::cas::expression_holder<numsim::cas::tensor_expression> const
+              &expr) {
   std::stringstream ss;
   numsim::cas::tensor_printer<std::stringstream> printer(ss);
   printer.apply(expr);
