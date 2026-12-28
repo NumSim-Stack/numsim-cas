@@ -24,7 +24,7 @@ public:
 
   // A tensor product has no coefficient: no consumer reads one. A factor of
   // the whole product is a tensor_scalar_mul around it.
-  void set_coeff([[maybe_unused]] expr_holder_t coeff) {
+  void set_coeff([[maybe_unused]] expr_holder_t const &coeff) {
     throw invalid_expression_error(
         "tensor_mul: a tensor product has no coefficient");
   }
