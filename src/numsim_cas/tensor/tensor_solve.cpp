@@ -24,8 +24,8 @@ namespace numsim::cas {
 namespace {
 
 // The constant term without its kept zeros s*zero_tensor: they are 0 where
-// they have a value, and the root keeps the domain of the coefficient, as
-// the scalar solve of y*log(x) = 0 gives 0.
+// they have a value. A kept zero the user wrote goes too, so the root keeps
+// only the domain of the coefficient.
 expression_holder<tensor_expression>
 without_kept_zeros(expression_holder<tensor_expression> const &b) {
   if (detail::is_zero_tensor_term(b))

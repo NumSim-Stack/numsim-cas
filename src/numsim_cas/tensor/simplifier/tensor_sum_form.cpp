@@ -128,29 +128,36 @@ tensor_holder_t tensor_form::cancelled(split_term const &s) {
 }
 
 namespace {
-// The scalar and tensor-to-scalar factors of a tensor term, read through its
-// sign and scalings: x*s*A gives x and s, log(tr(A))*zero_tensor log(tr(A)).
-void read_factors(
-    tensor_holder_t e,
-    std::vector<expression_holder<scalar_expression>> &scalars,
-    std::vector<expression_holder<tensor_to_scalar_expression>> &t2s) {
+// Calls on_scalar and on_t2s on the scalar and tensor-to-scalar factors of a
+// tensor term, read through its sign and scalings: x*s*A gives x and s,
+// log(tr(A))*zero_tensor log(tr(A)).
+template <typename OnScalar, typename OnT2s>
+void read_factors(tensor_holder_t e, OnScalar const &on_scalar,
+                  OnT2s const &on_t2s) {
   using t2s_traits = domain_traits<tensor_to_scalar_expression>;
   for (;;) {
     if (auto const *n = detail::as<tensor_negative>(e)) {
       e = n->expr();
     } else if (auto const *m = detail::as<tensor_scalar_mul>(e)) {
-      std::ranges::move(detail::term_factors<scalar_traits>(m->expr_lhs()),
-                        std::back_inserter(scalars));
+      detail::for_each_factor<scalar_traits>(m->expr_lhs(), on_scalar);
       e = m->expr_rhs();
     } else if (auto const *g =
                    detail::as<tensor_to_scalar_with_tensor_mul>(e)) {
-      std::ranges::move(detail::term_factors<t2s_traits>(g->expr_rhs()),
-                        std::back_inserter(t2s));
+      detail::for_each_factor<t2s_traits>(g->expr_rhs(), on_t2s);
       e = g->expr_lhs();
     } else {
       return;
     }
   }
+}
+
+void read_factors(
+    tensor_holder_t const &e,
+    std::vector<expression_holder<scalar_expression>> &scalars,
+    std::vector<expression_holder<tensor_to_scalar_expression>> &t2s) {
+  read_factors(
+      e, [&scalars](auto const &f) { scalars.push_back(f); },
+      [&t2s](auto const &f) { t2s.push_back(f); });
 }
 } // namespace
 
@@ -163,6 +170,14 @@ bool tensor_form::may_hold_covered(tensor_add const &sum, holder_t const &t) {
   return sum.may_hold<tensor_to_scalar_with_tensor_mul>() ||
          sum.find_like(detail::zero_tensor_like(t), zero_term) !=
              sum.symbol_map().end();
+}
+
+void tensor_form::factor_hashes(holder_t const &t,
+                                std::vector<std::size_t> &out) {
+  auto const take = [&out](auto const &f) {
+    out.push_back(f.get().hash_value());
+  };
+  read_factors(t, take, take);
 }
 
 bool tensor_form::covers(holder_t const &zero, holder_t const &t) {
