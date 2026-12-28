@@ -18,6 +18,11 @@ public:
       : base(std::move(expr)), m_name(name) {}
   scalar_named_expression(std::string const &name, expression const &expr)
       : base(expr), m_name(name) {}
+  scalar_named_expression(scalar_named_expression const &) = default;
+  // Copies the name of a source that is an operand; its parents read it.
+  scalar_named_expression(scalar_named_expression &&data) noexcept(false)
+      : base(static_cast<base &&>(data)),
+        m_name(detail::take_unless_operand(data, data.m_name)) {}
 
   const auto &name() const { return m_name; }
 

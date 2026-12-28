@@ -782,22 +782,55 @@ void expect_move_from_operand_throws(Holder &source) {
 TEST(AllocationFailure, MoveFromAnOperandThrowsInsteadOfTerminating) {
   auto [x, y, z] =
       make_scalar_variable("am_symbol_with_a_long_name", "am_y", "am_z");
+  auto const name = std::string("am_named_expression_with_a_long_name");
   holder product = make_scalar_constant(3) * x * y;
-  holder const sum = product + z;
+  holder sum = product + z;
+  holder const sine = sin(sum);
+  holder named = make_expression<scalar_named_expression>(name, x + y);
+  holder const named_sine = sin(named);
   expect_move_from_operand_throws<scalar_mul>(product);
+  expect_move_from_operand_throws<scalar_add>(sum);
+  expect_move_from_operand_throws<scalar_named_expression>(named);
   expect_move_from_operand_throws<scalar>(x);
-  EXPECT_EQ(sum, make_scalar_constant(3) * x * y + z);
+  // The parents still read the members the moves copied.
+  EXPECT_EQ(sine, sin(make_scalar_constant(3) * x * y + z));
+  EXPECT_EQ(named_sine,
+            sin(make_expression<scalar_named_expression>(name, x + y)));
 
   using tensor_holder = expression_holder<tensor_expression>;
   auto [A, B] =
       make_tensor_variable(std::tuple{"am_A", std::size_t{3}, std::size_t{2}},
                            std::tuple{"am_B", std::size_t{3}, std::size_t{2}});
-  tensor_holder tensor_product = make_expression<tensor_mul>(3, 2);
-  tensor_product.get<tensor_mul>().push_back(A);
-  tensor_product.get<tensor_mul>().push_back(B);
-  tensor_holder tensor_sum = make_expression<tensor_add>(3, 2);
-  tensor_sum.get<tensor_add>().push_back(tensor_product);
+  auto make_product = [&] {
+    tensor_holder p = make_expression<tensor_mul>(3, 2);
+    p.get<tensor_mul>().push_back(A);
+    p.get<tensor_mul>().push_back(B);
+    return p;
+  };
+  auto make_sum = [](tensor_holder const &lhs, tensor_holder const &rhs) {
+    tensor_holder s =
+        make_expression<tensor_add>(lhs.get().dim(), lhs.get().rank());
+    s.get<tensor_add>().push_back(lhs);
+    s.get<tensor_add>().push_back(rhs);
+    return s;
+  };
+  auto make_outer = [](tensor_holder const &lhs, tensor_holder const &rhs) {
+    return make_expression<outer_product_wrapper>(lhs, sequence{1, 2}, rhs,
+                                                  sequence{3, 4});
+  };
+  auto make_permuted = [&] {
+    return make_expression<permute_indices_wrapper>(A, sequence{2, 1});
+  };
+  tensor_holder tensor_product = make_product();
+  tensor_holder permuted = make_permuted();
+  tensor_holder const tensor_sum = make_sum(tensor_product, permuted);
+  tensor_holder outer = make_outer(A, B);
+  tensor_holder const outer_sum = make_sum(outer, make_outer(B, A));
   expect_move_from_operand_throws<tensor_mul>(tensor_product);
+  expect_move_from_operand_throws<permute_indices_wrapper>(permuted);
+  expect_move_from_operand_throws<outer_product_wrapper>(outer);
+  EXPECT_EQ(tensor_sum, make_sum(make_product(), make_permuted()));
+  EXPECT_EQ(outer_sum, make_sum(make_outer(A, B), make_outer(B, A)));
 }
 } // namespace numsim::cas
 
