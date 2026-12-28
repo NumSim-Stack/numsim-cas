@@ -278,8 +278,8 @@ read_zero_parts(expression_holder<tensor_expression> t);
 [[nodiscard]] std::optional<zero_parts>
 kept_zero_parts(expression_holder<tensor_expression> const &t);
 
-// A factor f joins the parts; a zero number or kept zero gives its zero.
-// Like the zero tensor, a kept zero tensor has no number kind.
+// A factor f joins the parts; a zero number or a kept zero adds its zero,
+// of no number kind, as the zero tensor has none.
 void take_factor(zero_parts &parts, expression_holder<scalar_expression> f);
 void take_factor(zero_parts &parts,
                  expression_holder<tensor_to_scalar_expression> f);

@@ -212,7 +212,7 @@ tensor_holder_t kept_zero_tensor(zero_parts parts) {
       kept = scalar_traits::make_constant(*v);
     } else {
       auto [s, rest] = tensor_to_scalar_detail::simplifier::scalar_factor(k);
-      kept = s.is_valid() ? std::move(s) : zero;
+      kept = s.is_valid() ? s : zero;
       if (!is_same<tensor_to_scalar_one>(rest))
         g = std::move(rest);
     }
