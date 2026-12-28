@@ -141,6 +141,22 @@ TEST(Complexity, SumAppendIsLinear) {
 
 // A negated or scaled term is appended like a bare one: the sum is not
 // copied, and neither is it searched term by term for its sign.
+// A number times one sum is the flat sum: each term once, for an exact
+// number through the rescaled terms, for a double through the product of each
+// term.
+TEST(Complexity, ScaledSumIsLinear) {
+  using traits = domain_traits<scalar_expression>;
+  auto const ratio = growth(400, [](std::vector<holder> const &v) {
+    auto s = v[0];
+    for (std::size_t i = 1; i < v.size(); ++i)
+      s += v[i];
+    auto const exact = traits::make_constant(scalar_number{3}) * s;
+    auto const inexact = traits::make_constant(scalar_number{0.5}) * exact;
+    ASSERT_EQ(inexact.get<scalar_add>().size(), v.size());
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
 TEST(Complexity, SumAppendOfNegatedTermsIsLinear) {
   auto const ratio = growth(400, [](std::vector<holder> const &v) {
     auto s = v[0];

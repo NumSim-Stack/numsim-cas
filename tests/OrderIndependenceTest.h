@@ -16,6 +16,7 @@
 #include <exception>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -278,12 +279,12 @@ struct checker {
       else if (hashes(*rep) != hashes(e))
         hard.push_back(set + ": " + spelling + " is == but hashes differ");
     }
-    // Only the number kind may differ: no structure keeps a double 0 or 1
-    // that should have dropped.
+    // Only the number kind may differ: no structure keeps a double 0 of a
+    // sum, which drops; a double 1 stays, as doubles spread.
     auto const kept_identity = [](V const &e) {
       std::ostringstream out;
       std::visit([&](auto const &x) { out << x; }, e);
-      return sweep::keeps_a_double_identity(out.str());
+      return sweep::keeps_a_double_zero(out.str());
     };
     if (reps.size() > 1)
       ++(std::ranges::none_of(reps, kept_identity) &&
@@ -724,9 +725,8 @@ TEST(SumContent, ValuesAtAZeroOfTheSum) {
 // Content is that of exact numbers: a double coefficient, a number that is
 // not finite and a term that is a scaled sum leave the sum as it is.
 TEST(SumContent, SumsWithoutContentStayWhole) {
-  for (std::string sum :
-       {"2 x * 3 y * +", "0.5 x * 0.5 y * +", "2.0 x * 4 y * +",
-        "2 x y log + * 2 y log * -", "2 x * 2 y log * +"}) {
+  for (std::string sum : {"2 x * 3 y * +", "0.5 x * 0.5 y * +",
+                          "2.0 x * 4 y * +", "2 x y log + * 2 y log * -"}) {
     auto const s = content_build(sum);
     auto const product =
         postfix("a x sin *", {{"a", s}, {"x", the_sample().x}});
@@ -790,10 +790,9 @@ TEST(SumContent, StoredNumberTimesSumIsReadAsAFactor) {
   EXPECT_EQ(A * (t * g), g * (n(3) * A));
 }
 
-// Known gap, to be closed by the distribution of a number over a sum (the
-// other half of #709): a factor that cancels after the content became the
-// number of a stored product leaves g*S' where the sum alone is flat. The
-// count may only go down.
+// A factor that cancels leaves a number times one sum, which is the flat sum
+// in every grouping. norm(A)/norm(A) does not cancel, as norm(A) may be 0, so
+// its pair stays two forms. The count may only go down.
 TEST(SumContent, CancellingFactorsLeaveTheContentOutside) {
   int two_forms = 0;
   for (auto const &[a, b] :
@@ -802,7 +801,7 @@ TEST(SumContent, CancellingFactorsLeaveTheContentOutside) {
         std::pair{"2 x * 2 y * + abs 2 x * 2 y * + sign *", "2 x * 2 y * +"},
         std::pair{"2 tr * 2 det * + norm * norm /", "2 tr * 2 det * +"}})
     two_forms += !(content_build(a) == content_build(b));
-  int const budget = 3;
+  int const budget = 1;
   EXPECT_LE(two_forms, budget);
   if (two_forms < budget)
     std::cout << "[ order    ] content left outside by a cancelled factor: "
@@ -931,6 +930,7 @@ inline std::vector<tensor_site> tensor_content_sites(tensor_checker const &ck) {
 
 // A tensor sum gives its numeric content where a scaled tensor gives its
 // coefficient: f(S term by term) is f(g*S'), with the value of f at the sum.
+// A number times one sum is the flat sum, so both spellings are one tree.
 TEST(SumContent, TensorSitesTakeTheContentOfASum) {
   tensor_content_sample smp;
   for (auto const &[flat, factored] :
@@ -942,7 +942,7 @@ TEST(SumContent, TensorSitesTakeTheContentOfASum) {
         std::pair{"A B - A B - +", "2 A B - *"}}) {
     auto const a = smp.ck.parse(flat, {});
     auto const b = smp.ck.parse(factored, {});
-    EXPECT_NE(a, b) << flat;
+    EXPECT_EQ(a, b) << flat;
     auto const at = smp.ck.eval(a);
     smp.bind(smp.D, at.data());
     for (auto const &[name, f] : tensor_content_sites(smp.ck)) {
@@ -956,17 +956,15 @@ TEST(SumContent, TensorSitesTakeTheContentOfASum) {
   }
 }
 
-// A number times one tensor sum keeps the content in the sum, as a scalar
-// sum does, and a coefficient that is no number takes it in every grouping.
-TEST(SumContent, NumberTimesOneTensorSumKeepsTheSum) {
+// A number times one tensor sum is the flat sum, as a scalar sum is, and a
+// coefficient that is no number takes the content in every grouping.
+TEST(SumContent, NumberTimesOneTensorSumIsTheFlatSum) {
   tensor_checker ck;
   auto const flat = ck.parse("2 A * 2 B * -", {});
   auto const rest = ck.parse("A B -", {});
   auto const three = num(scalar_number{3});
-  for (auto const &e : {three * flat, flat * three}) {
-    ASSERT_TRUE(is_same<tensor_scalar_mul>(e)) << e;
-    EXPECT_EQ(e.template get<tensor_scalar_mul>().expr_rhs(), flat) << e;
-  }
+  for (auto const &e : {three * flat, flat * three})
+    EXPECT_EQ(e, ck.parse("6 A * 6 B * -", {})) << e;
   EXPECT_EQ(flat * make_expression<identity_tensor>(3, 2), flat);
   EXPECT_EQ(make_expression<identity_tensor>(3, 2) * flat, flat);
   EXPECT_EQ(-flat, ck.parse("2 B * 2 A * -", {}));
@@ -978,17 +976,15 @@ TEST(SumContent, NumberTimesOneTensorSumKeepsTheSum) {
             num(scalar_number{6}) * (rest * trace(ck.C)));
 }
 
-// No content: coprime or double coefficients, a number times a sum as a term,
-// and a term that is not defined everywhere, which must not be cancelled
-// between S and g*S'.
+// No content: coprime or double coefficients. A term that is not defined
+// everywhere does not stop the content: where S and g*S' cancel, it stays as
+// a kept zero.
 TEST(SumContent, TensorSumsWithoutContentStayWhole) {
   tensor_checker ck;
   auto const two = num(scalar_number{2});
-  auto const &A = ck.A, &B = ck.B, &C = ck.C;
+  auto const &A = ck.A, &B = ck.B;
   for (auto const &s :
-       {two * A + num(scalar_number{3}) * B, num(0.5) * A - num(0.5) * B,
-        two * A + two * inv(B), two * A + two * log(ck.x) * B,
-        two * A + two / ck.x * B, two * A + two * (B - C)}) {
+       {two * A + num(scalar_number{3}) * B, num(0.5) * A - num(0.5) * B}) {
     for (auto const &[name, f] : tensor_content_sites(ck)) {
       if (name == "det" || name == "norm")
         continue;
@@ -1003,6 +999,66 @@ TEST(SumContent, TensorSumsWithoutContentStayWhole) {
   }
   auto const kept = sym(two * A + two * inv(B)) - two * sym(A + inv(B));
   EXPECT_FALSE(is_same<tensor_zero>(kept)) << kept;
+}
+
+// A number other than 0 times one sum is the flat sum in every domain: a sum
+// and its scaled copies meet term by term, and a content left in one sum is
+// one form with its distributed spelling (#851).
+TEST(Distribution, NumberTimesOneSumIsTheFlatSum) {
+  expect_one_form({"1/2 x -", "1/2 1 2 x * - *", "1 2 x * - 1/2 *"});
+  expect_one_form({"0.5 1/2 1/3 sin - *", "0.25 1 2 1/3 sin * - *"});
+  expect_one_form({"2 x y + *", "2 x * 2 y * +", "x y + 2 *"});
+  expect_one_form({"2 tr det - *", "2 tr * 2 det * -"});
+  expect_one_form({"1/2 2 x * 2 y * + *", "x y +"});
+  auto &smp = the_sample();
+  auto const &x = smp.x, &y = smp.y;
+  auto const &A = smp.A;
+  auto const n = [](std::int64_t a) { return num(scalar_number{a}); };
+  tensor_checker ck;
+  auto const S = ck.A - ck.B;
+  EXPECT_EQ((x * (n(2) * ck.A - n(2) * ck.B)) / x, (n(2) * x * S) / x);
+  EXPECT_EQ(n(2) * S, n(2) * ck.A - n(2) * ck.B);
+  EXPECT_EQ((n(2) + x) * S - x * S, n(2) * ck.A - n(2) * ck.B);
+  // a double distributes too: 1.0 stays the coefficient of each term
+  EXPECT_EQ(num(1.0) * (x + y), num(1.0) * x + num(1.0) * y);
+  EXPECT_EQ((x + y) + num(1.0) * (x + y), num(2.0) * x + num(2.0) * y);
+  // a number goes into a wrapped scalar term, and the content reads it
+  using t2s = domain_traits<tensor_to_scalar_expression>;
+  auto const w = t2s::from_scalar(x + y);
+  EXPECT_EQ(n(2) * (trace(A) + w),
+            n(2) * trace(A) + t2s::from_scalar(n(2) * x + n(2) * y));
+  EXPECT_EQ((n(2) * trace(A) + t2s::from_scalar(n(2) * x + n(2) * y)) * det(A),
+            n(2) * ((trace(A) + w) * det(A)));
+}
+
+// What distributing a number keeps: a term whose coefficient underflows to
+// 0.0 is a zero product, kept where its factor may have no value; an inf
+// distributes like every number; a cancelled term that may have no value
+// stays as a kept zero.
+TEST(Distribution, TermsKeepTheirDomain) {
+  auto &smp = the_sample();
+  auto const &x = smp.x, &y = smp.y;
+  auto const n = [](std::int64_t a) { return num(scalar_number{a}); };
+  auto const tiny = num(1e-200);
+  EXPECT_EQ(tiny * (tiny * log(x) + y), tiny * y + num(0.0) * log(x));
+  EXPECT_EQ(tiny * (tiny * x + y), tiny * y);
+  auto const inf = num(std::numeric_limits<double>::infinity());
+  EXPECT_EQ(inf * (x + y), inf * x + inf * y);
+  EXPECT_EQ(n(2) * (x + log(y)) - n(2) * log(y), n(2) * x + n(0) * log(y));
+  for (auto const &c : {n(3), n(-3), num(scalar_number{1, 2}), num(0.5)})
+    EXPECT_EQ(c * (x + n(0) * log(y)), c * x + n(0) * log(y)) << c;
+}
+
+// A double has no content: (0.5*(x+y))*z is z*(0.5*x+0.5*y), and 0.5*((x+y)*z)
+// is 0.5*z*(x+y), as in SymPy and SymEngine (#772 policy, double fold). With
+// exact numbers the two are one form.
+TEST(Distribution, DoubleCoefficientsHaveNoContent) {
+  auto &smp = the_sample();
+  auto const &x = smp.x, &y = smp.y;
+  auto const z = make_expression<scalar>("z");
+  auto const half = num(0.5), exact = num(scalar_number{1, 2});
+  EXPECT_NE((half * (x + y)) * z, half * ((x + y) * z));
+  EXPECT_EQ((exact * (x + y)) * z, exact * ((x + y) * z));
 }
 
 } // namespace order_independence
@@ -1238,7 +1294,7 @@ TEST(OrderIndependence, ScalarSumsAgainstScaledCopies) {
              "2 x y - *", "-2 x y - *", "1/2 x y - *", "0.5 x y - *",
              "3 x y - *", "x sin x y - *", "x sin x y - * neg",
              "x y - x sin +"}),
-      5, 8, 1);
+      0, 0, 0);
 }
 
 TEST(OrderIndependence, TensorToScalarSumsAgainstScaledCopies) {
@@ -1248,7 +1304,7 @@ TEST(OrderIndependence, TensorToScalarSumsAgainstScaledCopies) {
              "tr det - neg", "2 tr det - *", "-2 tr det - *", "1/2 tr det - *",
              "0.5 tr det - *", "3 tr det - *", "x tr det - *",
              "x tr det - * neg", "tr det - norm +", "tr x -", "2 tr x - *"}),
-      5, 8, 1);
+      0, 0, 0);
 }
 
 TEST(OrderIndependence, TensorSumsAgainstScaledCopies) {
@@ -1290,14 +1346,17 @@ TEST(OrderIndependence, TensorSumsAgainstScaledCopies) {
   EXPECT_TRUE(ck.hard.empty())
       << ck.hard.size() << " hard failures, first: " << ck.hard.front();
   tensor_checker::report("tensor sum and copy, pairs", pairs, pair_sets, 0);
+  // sym(S)+sym(S)+skew(S): a projector pair is joined in one order (#771)
   tensor_checker::report("tensor sum and copy, sums of three", triples,
-                         triple_sets, 15);
+                         triple_sets, 2);
 }
 
 TEST(OrderIndependence, ProductsOfThree) {
   checker ck;
   check_triples(ck, '*', false, atoms({"2 x y + *"}));
-  ck.expect_within("scalar products of three", 0, 0);
+  // number kind: a double has no content, so (0.5*(x+y))*z and 0.5*((x+y)*z)
+  // are two forms, one with exact numbers (#772 policy, double fold)
+  ck.expect_within("scalar products of three", 0, 126);
 }
 
 TEST(OrderIndependence, ExactTokensKeepTheSign) {
@@ -1410,7 +1469,8 @@ TEST(OrderIndependence, TensorToScalarSumsOfThree) {
 TEST(OrderIndependence, TensorToScalarProductsOfThree) {
   checker ck;
   check_triples(ck, '*', true, atoms({"2 x y + *", "2 tr det + *"}));
-  ck.expect_within("tensor-to-scalar products of three", 0, 0);
+  // number kind: a double has no content (#772 policy, double fold)
+  ck.expect_within("tensor-to-scalar products of three", 0, 369);
 }
 
 TEST(OrderIndependence, Subtraction) {
@@ -1453,7 +1513,8 @@ TEST(OrderIndependence, SignAndCoefficientOfProducts) {
       [](double a, double b) { return -0.5 * a * b; }, true, sums);
   // A double fold that lands on 1.0 keeps its kind, so no set depends on
   // the order, in kind either.
-  ck.expect_within("sign and coefficient of products", 0, 0);
+  // number kind: a double has no content (#772 policy, double fold)
+  ck.expect_within("sign and coefficient of products", 0, 324);
 }
 
 // A negated tensor sum against its terms negated one by one.

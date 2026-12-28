@@ -536,12 +536,12 @@ template <tensor_expr_holder Expr>
     }
     return -inv(inner);
   }
-  // a sum gives its sign; one with numeric content is read as the scaled
-  // sum it equals
+  // a sum gives its sign and its numeric content c: inv(c*S) = inv(S)/c
   if (auto const sum = tensor_detail::simplifier::sum_factor(expr)) {
     if (is_one(-sum->first))
       return -inv(sum->second);
-    return inv(tensor_detail::simplifier::scaled_sum(sum->first, sum->second));
+    return inv(sum->second) /
+           domain_traits<scalar_expression>::make_constant(sum->first);
   }
   if (is_same<tensor_scalar_mul>(expr)) {
     auto const &sm = expr.template get<tensor_scalar_mul>();

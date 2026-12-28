@@ -764,7 +764,7 @@ TEST(NonFiniteNumber, LikeTermsHoldingInfOrNaNJoin) {
   // c*S - S for a sum S that holds inf
   auto const S = x + asin(c(inf));
   EXPECT_EQ((c(3) * S) - S, c(2) * S);
-  EXPECT_EQ(str((c(3) * S) - S), "2*(x+asin(inf))");
+  EXPECT_EQ(str((c(3) * S) - S), "2*x+2*asin(inf)");
 
   auto const p = pow(t, c(inf));
   auto const t2s_zero = t2s_traits::zero();

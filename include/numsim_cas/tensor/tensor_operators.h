@@ -254,8 +254,8 @@ inline bool is_zero_tensor_term(expression_holder<tensor_expression> t) {
   return false;
 }
 
-// A kept zero has no sign: of S and -S it keeps the sum that a scaled sum
-// stores, 2*(sqrt(A)-B) being -2*(B-sqrt(A)).
+// A kept zero has no sign and no content: of S, -S and c*S it keeps the sum
+// without its content, with the sign a sum gives.
 expression_holder<tensor_expression>
 unsigned_sum(expression_holder<tensor_expression> const &t);
 
@@ -492,19 +492,15 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
     return std::forward<R>(rhs);
   // (-c)*T -> -(c*T): a negative coefficient moves out as in scalar products,
   // so c(-1)*A is -A and c(-3)*A is -(3*A); a sum on either side gives its
-  // sign as a product's factor does, and a scalar sum its numeric content.
-  if (auto const c = numeric_operand<domain_traits<scalar_expression>>(lhs)) {
-    auto rest = c->second * std::forward<R>(rhs);
-    if (is_one(-c->first))
-      return -std::move(rest);
-    return domain_traits<scalar_expression>::make_constant(c->first) *
-           std::move(rest);
-  }
-  // a tensor sum gives its content to a coefficient that is no number: a
-  // number times one sum keeps the flat sum
+  // sign as a product's factor does. The content of a scalar sum stays in
+  // the coefficient, where a number joins the sum term by term.
+  if (auto const u = unsigned_operand<domain_traits<scalar_expression>>(lhs))
+    return -(*u * std::forward<R>(rhs));
+  // a number times one sum is the flat sum; a tensor sum gives its content
+  // to a coefficient that is no number
   if (domain_traits<scalar_expression>::try_numeric(lhs)) {
-    if (auto const t = flipped_sum<domain_traits<tensor_expression>>(rhs))
-      return -(std::forward<L>(lhs) * *t);
+    if (auto const *sum = as<tensor_add>(rhs))
+      return tensor_detail::simplifier::distributed(lhs, *sum);
   } else if (auto const t = tensor_detail::simplifier::sum_factor(rhs)) {
     return tensor_detail::simplifier::with_factor(
         t->first, std::forward<L>(lhs) * t->second);

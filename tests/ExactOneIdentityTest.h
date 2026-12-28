@@ -77,8 +77,8 @@ TEST(ExactOneIdentity, ScalarProductsKeepADoubleOne) {
   EXPECT_EQ(c(0.5) * (c(2.0) * c(3)), c(3.0));
   EXPECT_EQ((c(2.0) * c(rational_t{1, 2})) * x, one * x);
   EXPECT_EQ((c(0.5) * x) * c(2), one * x);
-  EXPECT_EQ(str(one * (x + y)), "1.0*(x+y)");
-  EXPECT_EQ(str(c(-1.0) * (x + y)), "-1.0*(x+y)");
+  EXPECT_EQ(str(one * (x + y)), "1.0*x+1.0*y");
+  EXPECT_EQ(str(c(-1.0) * (x + y)), "-1.0*x-1.0*y");
   // the exact one stays the identity
   EXPECT_EQ(c(1) * x, x);
   EXPECT_EQ(x / c(1), x);
@@ -174,7 +174,7 @@ TEST(ExactOneIdentity, TensorKeepsADoubleOne) {
   EXPECT_TRUE(is_same<tensor_zero>(A - one * A));
   EXPECT_EQ(str(pow(A, one)), "pow(A,1.0)");
   EXPECT_EQ((one * x) * A, x * (one * A));
-  EXPECT_EQ(str(one * (A + B)), "1.0*(A+B)");
+  EXPECT_EQ(str(one * (A + B)), "1.0*A+1.0*B");
   // the exact one stays the identity
   EXPECT_EQ(c(1) * A, A);
   EXPECT_EQ(A / c(1), A);

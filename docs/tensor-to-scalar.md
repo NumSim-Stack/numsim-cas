@@ -181,7 +181,10 @@ is taken outside (`a*(-b) = -(a*b)`), the wrapped scalars are one factor
 (`w(x)*(w(y)*tr(A)) = w(x*y)*tr(A)`), a wrapped scalar gives its number to the
 coefficient (`w(2*x)*tr(A) = 2*w(x)*tr(A)`), a negative coefficient is a
 negation of the product with a positive one (`(-1)*tr(A) = -tr(A)`), and a
-product of wrapped scalars alone is one wrapped scalar. A product whose
+product of wrapped scalars alone is one wrapped scalar. A number times one
+sum is the flat sum, and the number goes into a wrapped scalar term
+(`2*(tr(A)+w(x+y))` is `2*tr(A)+w(2*x+2*y)`); a sum factor gives its sign and
+its numeric content, read in a wrapped term too. A product whose
 number comes out zero keeps its factors (`0.0*x*tr(A)` is not a number where
 `x` is not finite); the scalar product drops factors that are all finite.
 The powers of a number and of a wrapped scalar stay apart

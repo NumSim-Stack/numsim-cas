@@ -105,20 +105,6 @@ zero_term_times(expression_holder<scalar_expression> const &f,
 }
 
 expression_holder<tensor_expression>
-unsigned_sum(expression_holder<tensor_expression> const &t) {
-  if (!is_same<tensor_add>(t))
-    return t;
-  auto scaled =
-      domain_traits<scalar_expression>::make_constant(scalar_number{2}) * t;
-  if (auto const *n = as<tensor_negative>(scaled))
-    scaled = n->expr();
-  if (auto const *m = as<tensor_scalar_mul>(scaled);
-      m && is_same<tensor_add>(m->expr_rhs()))
-    return m->expr_rhs();
-  return t;
-}
-
-expression_holder<tensor_expression>
 zero_term_times(expression_holder<tensor_to_scalar_expression> const &f,
                 expression_holder<tensor_expression> t) {
   return times_zero_term(f, std::move(t));
