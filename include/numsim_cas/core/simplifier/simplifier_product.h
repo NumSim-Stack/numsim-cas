@@ -41,12 +41,22 @@ merged_exponentials(typename Traits::expr_holder_t const &lhs,
   return exp(a + b);
 }
 
+// sum += e; false, with sum unchanged, if that overflows.
+inline bool add_checked(std::int64_t &sum, std::int64_t e) {
+  using limits = std::numeric_limits<std::int64_t>;
+  if ((e > 0 && sum > limits::max() - e) || (e < 0 && sum < limits::min() - e))
+    return false;
+  sum += e;
+  return true;
+}
+
 // The factors of one base as the sum of their numeric exponents, the sum of
-// their symbolic exponents, each kept whole, whether a numeric exponent is not
-// an integer (real only for a base >= 0) and whether one is negative (undefined
-// at base = 0). A symbolic exponent that may be negative stays apart where the
-// base may be zero. The merged form depends only on these, so not on the order
-// in which the factors of one group arrive.
+// their symbolic exponents, each kept whole, the exponents that do not add to
+// each other (keeps_power_apart) with their counts, whether a numeric exponent
+// is not an integer (real only for a base >= 0) and whether one is negative
+// (undefined at base = 0). A symbolic exponent that may be negative stays apart
+// where the base may be zero. The merged form depends only on these, so not on
+// the order in which the factors of one group arrive.
 template <typename Traits> class power_group {
 public:
   using expr_holder_t = typename Traits::expr_holder_t;
@@ -55,12 +65,13 @@ public:
 
   // b for b, pow(b,e) and sqrt(b); also for pow(pow(b,a),n) with a
   // non-integer number a and an integer n, which is b^(a*n) for b >= 0 and
-  // not real otherwise, and so for pow(sqrt(b),n).
+  // not real otherwise, and so for pow(sqrt(b),n), and for a counted
+  // exponent that stays apart, pow(pow(b,e),n).
   static expr_holder_t const &base_of(expr_holder_t const &f) {
     if (!view::is_power(f))
       return f;
     auto const &lhs = view::base(f);
-    return root_power(f) ? view::base(lhs) : lhs;
+    return root_power(f) || counted_power(f) ? view::base(lhs) : lhs;
   }
 
   // A factor with a numeric exponent that is not an integer. A symbolic
@@ -191,6 +202,16 @@ public:
   }
 
   void add(expr_holder_t const &f) {
+    if (counted_power(f)) {
+      auto const &p = f.template get<pow_type>();
+      add_atom(m_atoms, p.expr_lhs().template get<pow_type>().expr_rhs(),
+               *integer_exponent<Traits>(p.expr_rhs()));
+      return;
+    }
+    if (keeps_power_apart<Traits>(f)) {
+      add_atom(m_atoms, f.template get<pow_type>().expr_rhs(), 1);
+      return;
+    }
     m_restricted = m_restricted || restricted(f);
     m_numbers = m_numbers || !is_same<pow_type>(f) ||
                 view::numeric_exponent(f).has_value();
@@ -239,24 +260,63 @@ public:
 
   // base^(S+k) for the symbolic sum S and numeric sum k, with base^-1 kept
   // apart where merging would drop a pole, and the numbers kept apart from
-  // base^S where the base may be negative (docs/definedness.md).
+  // base^S where the base may be negative (docs/definedness.md). One exponent
+  // that stays apart joins S; several are each a factor of their own.
   [[nodiscard]] std::vector<expr_holder_t>
   factors(expr_holder_t const &base) const {
     auto number = m_inexact ? m_exact + *m_inexact : m_exact;
     std::vector<expr_holder_t> out;
+    auto exponents = m_symbolic;
+    bool has_numbers = m_numbers;
+    bool has_signed = m_signed;
+    auto atoms = split_atoms(base, number, has_numbers, exponents, has_signed);
     bool const apart = !rule_permits<merge_signed_power<Traits>, Traits>(
-        base, m_signed, m_negative);
+        base, has_signed, m_negative);
     expr_holder_t symbolic;
     std::vector<expr_holder_t> signed_exponents;
-    for (auto const &[e, may_be] : m_symbolic) {
+    for (auto const &[e, may_be] : exponents) {
       if (apart && may_be)
         signed_exponents.push_back(e);
       else
         symbolic = symbolic.is_valid() ? symbolic + e : e;
     }
+    if (symbolic.is_valid()) {
+      if (auto const v = Traits::try_numeric(symbolic)) {
+        number = number + *v;
+        symbolic = {};
+        has_numbers = true;
+      }
+    }
+    // Over a base that may be zero no number below zero is read back, so a
+    // kept exponent holding one, or met by one past the pole, stays as it is.
+    if (atoms.size() == 1 && !m_restricted &&
+        (nonzero(base) ||
+         adds_no_pole(number, symbolic, atoms.front().first)) &&
+        rule_permits<merge_signed_power<Traits>, Traits>(
+            base, may_be_negative<Traits>(atoms.front().first), m_negative)) {
+      auto &[e, count] = atoms.front();
+      if (count == 1) {
+        symbolic = symbolic.is_valid() ? symbolic + e : e;
+        atoms.clear();
+      } else if (has_numbers && !symbolic.is_valid() &&
+                 signed_exponents.empty() && (!m_negative || nonzero(base))) {
+        // (b^(e+j))^count holds an integer sum count*j.
+        auto const k = scalar_number{count};
+        auto const j = number / k;
+        if (is_integer_exponent_number(j) && j * k == number) {
+          e = e + Traits::make_constant(j);
+          number = scalar_number{0};
+          has_numbers = false;
+        }
+      }
+    }
     for (auto const &e : merged_by_sign(std::move(signed_exponents)))
       out.push_back(pow(base, e));
-    if (!m_numbers && !symbolic.is_valid())
+    for (auto const &[e, count] : atoms)
+      out.push_back(count == 1 ? pow(base, e)
+                               : pow(pow(base, e), Traits::make_constant(
+                                                       scalar_number{count})));
+    if (!has_numbers && !symbolic.is_valid())
       return out;
     if (symbolic.is_valid()) {
       if (auto const v = Traits::try_numeric(symbolic)) {
@@ -265,6 +325,16 @@ public:
       }
     }
     bool const merged = !m_restricted || nonnegative_power_base<Traits>(base);
+    // Numbers that stay apart take the whole part of S too, so x^(n+1) and
+    // x^n*x read the same whether the root came before them or after.
+    if (!merged && symbolic.is_valid()) {
+      auto parts = split_exponent<Traits>(symbolic);
+      // S holds integers only, so next to a pole they read back either way.
+      if (m_negative || exact_split(base, parts)) {
+        number = number + parts.number;
+        symbolic = std::move(parts.rest);
+      }
+    }
     // The numbers alone already hold the pole if they stay apart from
     // base^S and their sum is not positive, or if their sum is negative.
     bool const numbers_hold_pole =
@@ -306,6 +376,108 @@ public:
   }
 
 private:
+  using atom_list = std::vector<std::pair<expr_holder_t, std::int64_t>>;
+
+  // pow(pow(b,e),n) with an integer n >= 2 and an e that stays apart.
+  static bool counted_power(expr_holder_t const &f) {
+    if (!is_same<pow_type>(f))
+      return false;
+    auto const &p = f.template get<pow_type>();
+    auto const n = integer_exponent<Traits>(p.expr_rhs());
+    return n && *n >= 2 && keeps_power_apart<Traits>(p.expr_lhs());
+  }
+
+  static void add_atom(atom_list &atoms, expr_holder_t const &e,
+                       std::int64_t count) {
+    for (auto &[f, n] : atoms)
+      if (same_term(f, e)) {
+        if (!add_checked(n, count))
+          throw internal_error("power_group: the count of a factor overflows");
+        return;
+      }
+    atoms.emplace_back(e, count);
+  }
+
+  static bool nonzero(expr_holder_t const &base) {
+    return rule_permits<merge_signed_power<Traits>, Traits>(base, true, false);
+  }
+
+  // Whether the number of the factors, wherever it stands (in S or next to
+  // it), is not below -1 and the kept exponent holds none below zero.
+  static bool adds_no_pole(scalar_number number, expr_holder_t const &symbolic,
+                           expr_holder_t const &kept) {
+    if (symbolic.is_valid())
+      number = number + split_exponent<Traits>(symbolic).number;
+    return !negative(number + scalar_number{1}) &&
+           !negative(split_exponent<Traits>(kept).number);
+  }
+
+  // The terms of a sum without a number, e itself, or none if e is invalid.
+  static std::vector<expr_holder_t> terms_of(expr_holder_t const &e) {
+    using add_type = typename Traits::add_type;
+    if (!e.is_valid())
+      return {};
+    if (!is_same<add_type>(e))
+      return {e};
+    std::vector<expr_holder_t> out;
+    for (auto const &t :
+         e.template get<add_type>().symbol_map() | std::views::values)
+      out.push_back(t);
+    return out;
+  }
+
+  // Whether b^(rest+number+symbolic) may be read as the product of its parts:
+  // for a nonzero base, or for a number that adds no pole, next to a kept
+  // pole or with parts that are all nonnegative. A root does not change it.
+  bool exact_split(expr_holder_t const &base,
+                   exponent_parts<Traits> const &s) const {
+    return nonzero(base) ||
+           (!negative(s.number) &&
+            (m_negative || (!may_be_negative<Traits>(s.rest) &&
+                            (!s.symbolic.is_valid() ||
+                             !may_be_negative<Traits>(s.symbolic)))));
+  }
+
+  // The exponents that stay apart, with the integers of each moved into the
+  // number and symbolic sums where that is exact, so that x^(y+1) is read as
+  // x^y*x.
+  atom_list split_atoms(expr_holder_t const &base, scalar_number &number,
+                        bool &has_numbers,
+                        std::vector<std::pair<expr_holder_t, bool>> &exponents,
+                        bool &has_signed) const {
+    atom_list out;
+    if (m_atoms.empty())
+      return out;
+    // The integer powers of a number are numbers, not factors of the base, so
+    // its exponents keep their number.
+    bool const numeric_base = Traits::try_numeric(base).has_value();
+    for (auto const &[e, count] : m_atoms) {
+      auto s = split_exponent<Traits>(e);
+      if (numeric_base && s.number != scalar_number{0}) {
+        s.rest = s.rest + Traits::make_constant(s.number);
+        s.number = scalar_number{0};
+      }
+      if (!exact_split(base, s)) {
+        add_atom(out, e, count);
+        continue;
+      }
+      auto const k = scalar_number{count};
+      if (s.number != scalar_number{0}) {
+        number = number + k * s.number;
+        has_numbers = true;
+      }
+      // term by term, so that 2*(m+n) and 2*m+2*n do not both arise
+      for (auto const &t : terms_of(s.symbolic)) {
+        auto const i = count == 1 ? t : Traits::make_constant(k) * t;
+        bool const may_be = may_be_negative<Traits>(i);
+        has_signed = has_signed || may_be;
+        exponents.emplace_back(i, may_be);
+      }
+      add_atom(out, s.rest, count);
+    }
+    return out;
+  }
+
   static bool integer(scalar_number const &v) {
     return is_integer_exponent_number(v);
   }
@@ -428,6 +600,8 @@ private:
 
   scalar_number m_exact{0};
   std::optional<scalar_number> m_inexact;
+  // Each exponent that stays apart, and how often it occurs.
+  atom_list m_atoms;
   // Each symbolic exponent, and whether it may be negative.
   std::vector<std::pair<expr_holder_t, bool>> m_symbolic;
   bool m_restricted{false};
@@ -867,15 +1041,6 @@ private:
     return c && numeric_less(scalar_number{0}, *c) && !is_one(*c);
   }
 
-  static bool add_checked(std::int64_t &sum, std::int64_t e) {
-    using limits = std::numeric_limits<std::int64_t>;
-    if ((e > 0 && sum > limits::max() - e) ||
-        (e < 0 && sum < limits::min() - e))
-      return false;
-    sum += e;
-    return true;
-  }
-
   // A base that absorb stores as one factor and that is its own power base,
   // so its power b^k is found again.
   static bool kept_whole(expr_holder_t const &b) {
@@ -939,17 +1104,24 @@ private:
     return std::nullopt;
   }
 
-  // f as g^k for a factor g whose base keeps its powers apart and a count
+  // Whether f is counted with its equals and meets no other exponent: also a
+  // power of a power that stays apart, which is no power of its base.
+  static bool counted(expr_holder_t const &f) {
+    auto const &base = group::base_of(f);
+    return !groups_powers(base) || keeps_power_apart<Traits>(base);
+  }
+
+  // f as g^k for such a factor g and a count
   // k >= 1: g itself, or pow(g,k) with an integer k >= 2. Nothing for any
   // other factor.
   static std::optional<std::pair<expr_holder_t, std::int64_t>>
   apart_count(expr_holder_t const &f) {
     if (auto const *p = as<pow_type>(f)) {
       auto const k = integer_exponent<Traits>(p->expr_rhs());
-      if (k && *k >= 2 && !groups_powers(group::base_of(p->expr_lhs())))
+      if (k && *k >= 2 && counted(p->expr_lhs()))
         return std::pair{p->expr_lhs(), *k};
     }
-    if (!groups_powers(group::base_of(f)))
+    if (counted(f))
       return std::pair{f, std::int64_t{1}};
     return std::nullopt;
   }

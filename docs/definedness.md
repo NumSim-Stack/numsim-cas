@@ -229,6 +229,13 @@ and `sqrt(A)` where `A` is and positive definite. Eigenprojections, eigenvectors
 and spectral guards are not followed: `E_i(A)` has no unique value where
 eigenvalues of `A` coincide.
 
+Powers of one base merge when the base is known nonnegative or all but one of
+the exponents are known integers (`keeps_power_apart`): `x^y * x^y` stays
+`pow(pow(x,y),2)` and `x^y * x^z` two factors. A pole at `x = 0` stays apart,
+and over a base that may be zero no number below zero is read back out of an
+exponent. Declare physical quantities positive to get the merged form
+`x^(2*y)`.
+
 A new widening rewrite adds a rule with its facts; a new kind of precondition
 adds a fact type and one traits query.
 
@@ -251,9 +258,6 @@ does and keeps 1 for `pow(1, NaN)` and `pow(NaN, 0)`.
 
 ## Not covered yet
 
-- Symbolic exponents of a base that may be negative still merge:
-  `x^y * x^y -> x^(2*y)` and `(-2)^n * (-2)^n -> (-2)^(2*n)` add the points
-  `x < 0` where `y` is not an integer and `2*y` is (#813).
 - Some folds still drop an operand that is undefined somewhere:
   `pow(e, 0) -> 1`, `pow(1, e) -> 1` (scalar and
   tensor-to-scalar), the tensor `pow(A, 0) -> I`, `if_then_else(c, a, a) -> a`.

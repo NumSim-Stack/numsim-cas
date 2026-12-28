@@ -8,6 +8,7 @@
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_definitions.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_function_domains.h>
 #include <optional>
+#include <tuple>
 #include <vector>
 
 namespace numsim::cas {
@@ -48,6 +49,10 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
   static bool nonnegative(expr_holder_t const &base);
   static bool positive(expr_holder_t const &e);
   static bool nonzero(expr_holder_t const &e);
+  static bool integer(expr_holder_t const &e);
+  // The parts of a wrapped scalar exponent (detail::split_exponent).
+  static std::tuple<expr_holder_t, scalar_number, expr_holder_t>
+  split_wrapped_exponent(expr_holder_t const &e);
 
   // Whether an expression has a value at every point of its symbols.
   static bool defined(expr_holder_t const &e);

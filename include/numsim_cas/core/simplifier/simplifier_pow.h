@@ -8,6 +8,7 @@
 #include <numsim_cas/core/domain_traits.h>
 #include <numsim_cas/core/scalar_number.h>
 #include <numsim_cas/core/simplifier/rule_facts.h>
+#include <numsim_cas/core/simplifier/simplifier_common.h>
 #include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <optional>
 #include <ranges>
@@ -142,6 +143,49 @@ bool may_be_negative(typename Traits::expr_holder_t const &e) {
   return !nonnegative_power_base<Traits>(e);
 }
 
+// Whether e is an integer at every point: a number, a fact of the domain, or a
+// sum, product or natural power of such. The facts of a sum or product hold no
+// integer, so x^n*x^n -> x^(2*n) would else lose it.
+template <typename Traits>
+bool integer_valued(typename Traits::expr_holder_t const &e) {
+  if (auto const v = Traits::try_numeric(e))
+    return is_integer_exponent_number(*v);
+  auto const all = [](auto const &node) {
+    return (!node.coeff().is_valid() || integer_valued<Traits>(node.coeff())) &&
+           std::ranges::all_of(
+               node.symbol_map() | std::views::values,
+               [](auto const &c) { return integer_valued<Traits>(c); });
+  };
+  if (is_same<typename Traits::negative_type>(e))
+    return integer_valued<Traits>(
+        e.template get<typename Traits::negative_type>().expr());
+  if (is_same<typename Traits::add_type>(e))
+    return all(e.template get<typename Traits::add_type>());
+  if (is_same<typename Traits::mul_type>(e))
+    return all(e.template get<typename Traits::mul_type>());
+  if (is_same<typename Traits::pow_type>(e)) {
+    auto const &p = e.template get<typename Traits::pow_type>();
+    auto const k = Traits::try_numeric(p.expr_rhs());
+    if (k && is_integer_exponent_number(*k) &&
+        !numeric_less(*k, scalar_number{0}))
+      return integer_valued<Traits>(p.expr_lhs());
+  }
+  return Traits::integer(e);
+}
+
+// Whether the power f has a symbolic exponent not known to be an integer over
+// a base not known nonnegative. Two such exponents do not add: x^y*x^y is real
+// only for an integer y, x^(2*y) also for y = 1/2. One of them and integers do.
+template <typename Traits>
+bool keeps_power_apart(typename Traits::expr_holder_t const &f) {
+  using view = power_view<Traits>;
+  if (!view::is_power(f) || view::numeric_exponent(f))
+    return false;
+  return !nonnegative_power_base<Traits>(view::base(f)) &&
+         !integer_valued<Traits>(
+             f.template get<typename Traits::pow_type>().expr_rhs());
+}
+
 // (x^a)^n -> x^(a*n) with a possibly negative and n not known positive: the
 // input is undefined at x = 0 where the result may not be.
 template <typename Traits> struct compose_negative_powers {
@@ -262,6 +306,69 @@ private:
   scalar_number m_whole;
   scalar_number m_remainder;
 };
+
+// An exponent as rest + number + symbolic: the whole part of the number of a
+// sum and its integer-valued terms next to a term that is none. rest is the
+// exponent itself where nothing splits off.
+template <typename Traits> struct exponent_parts {
+  typename Traits::expr_holder_t rest;
+  scalar_number number{0};
+  typename Traits::expr_holder_t symbolic{};
+};
+
+template <typename Traits>
+exponent_parts<Traits> split_exponent(typename Traits::expr_holder_t const &e) {
+  using holder = typename Traits::expr_holder_t;
+  // a domain that wraps scalars splits the wrapped one
+  if constexpr (requires { Traits::split_wrapped_exponent(e); })
+    if (is_same<typename Traits::constant_type>(e)) {
+      auto [rest, number, symbolic] = Traits::split_wrapped_exponent(e);
+      return {std::move(rest), number, std::move(symbolic)};
+    }
+  if (!is_same<typename Traits::add_type>(e))
+    return {e};
+  auto const &sum = e.template get<typename Traits::add_type>();
+  scalar_number number{0};
+  holder rest, symbolic;
+  if (sum.coeff().is_valid()) {
+    auto const c = Traits::try_numeric(sum.coeff());
+    if (!c || !is_finite(*c))
+      return {e};
+    if (is_integer_exponent_number(*c)) {
+      number = *c;
+    } else if (auto const split = rational_exponent_split::of(*c)) {
+      number = split->whole();
+      rest = Traits::make_constant(split->remainder());
+    } else if (auto const *d = std::get_if<double>(&c->raw())) {
+      number = scalar_number{std::floor(*d)};
+      rest = Traits::make_constant(*c - number);
+    } else {
+      return {e};
+    }
+  }
+  std::vector<holder> others, integers;
+  for (auto const &t : sum.symbol_map() | std::views::values)
+    (integer_valued<Traits>(t) ? integers : others).push_back(t);
+  if (others.empty())
+    others.swap(integers);
+  if (number == scalar_number{0} && integers.empty())
+    return {e};
+  // The terms of a settled sum do not combine, so the parts are built node by
+  // node: adding them one at a time copies the sum for every term.
+  auto const sum_of = [](std::vector<holder> const &terms,
+                         holder const &coeff) -> holder {
+    if (terms.empty())
+      return coeff;
+    auto out = make_expression<typename Traits::add_type>();
+    auto &node = out.template get<typename Traits::add_type>();
+    for (auto const &t : terms)
+      node.push_back(t);
+    if (coeff.is_valid())
+      node.set_coeff(coeff);
+    return finalize_add<Traits>(std::move(out));
+  };
+  return {sum_of(others, rest), number, sum_of(integers, {})};
+}
 
 // pow(c, k) of a number and an integer exponent, of any number kind, is the
 // number the power evaluates to.
