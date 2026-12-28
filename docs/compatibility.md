@@ -1,7 +1,8 @@
 # Compatibility
 
 What a release of numsim-cas may change, from 2.0.0 on, and what the library
-promises about the parser, threads, definedness and numbers.
+promises about the parser, threads, definedness and numbers. The last section
+lists the known limits of 2.0.0.
 
 ## Versions
 
@@ -30,8 +31,12 @@ key, or depend on `==` between different spellings, across minor versions.
 in a later one, and not every print parses even in the same release: the
 parser reads no tensor product and no tensor power yet (#649).
 
-**Error messages.** The error types are API; the text of their messages is
-not.
+**Errors.** The error types are API; the text of their messages is not. Every
+exception the library throws derives from `cas_error` (parser errors from
+`parse_error`, which is a `cas_error`); only an allocation failure
+(`std::bad_alloc`) is passed on as it is. <!-- needs #887 --> An error that a
+library function raises while the parser builds an expression reaches the
+caller as that error, not as a `parse_error`, and without a position (#282).
 
 **Hash values**, and the order of terms that follows from them, are stable only
 within one release.
@@ -76,27 +81,185 @@ race. Give each thread its own expressions.
 **No simplification makes an expression defined on more points than it was.** A
 rewrite that would do so fires only when the known facts show that the input is
 defined there. [definedness.md](definedness.md) states the rules.
+<!-- needs #883 --><!-- needs #885 --><!-- needs #882 -->
 
-Not yet true everywhere:
+**Kept zeros.** Where a fold would drop an operand that may have no value, the
+operand stays in a kept zero `0*e`. It is 0 where `e` has a value and NaN
+elsewhere, and it is not equal to 0. An operand defined everywhere is dropped
+as usual.
 
-- drop-folds such as `e - e -> 0`, `0*e -> 0` and `pow(e, 0) -> 1` drop an
-  operand that may be undefined (#629);
-- equal symbolic powers of a base that may be negative merge (#813);
-- some tensor `log` and `sqrt` rules (#807).
+- `log(x) - log(x)` and `0*log(x)` are `0*log(x)`. A constant with a value
+  drops (`0*log(2)` is 0), one without stays (`0*sqrt(-2)`).
+- `pow(e, 0)` and `pow(1, e)` are `1+0*e`: `pow(log(x), 0)` is
+  `1+0*log(x)`. The tensor `pow(A, 0)` is `I+0*A` for such an `A`:
+  `pow(inv(A), 0)` is `I+0*inv(A)`. <!-- needs #883 -->
+- `if_then_else(c, a, a)` is `a` only where `c` has a value everywhere; else
+  the node stays. <!-- needs #883 -->
+- A kept zero has no sign: `-(0*e)` is `0*e`, and so is `sign(0*e)`. A kept
+  zero as a divisor stays whole: `0/(0*sqrt(y))` does not become
+  `0/sqrt(y)`. <!-- needs #885 -->
+- A tensor product with a zero has one form in every grouping:
+  `(A-A)*inv(A)`, `B*(0*inv(A))` and `0*(B*inv(A))` are `0*inv(A)`. Where
+  the zero has another shape than the product, as in `otimes` or an inner
+  product, the product keeps it: `otimes(zero_tensor(3,2), inv(A))` stays.
+  <!-- needs #882 -->
+
+**Substitution.** `substitute` throws `invalid_expression_error` for a
+replacement that does not carry the facts a fold may have used. For a symbol
+these are its assumptions; for a compound pattern that holds an assumed
+symbol, the facts that follow for the pattern. With `p` and `q` positive,
+`sqrt(pow(p*q,2))` is `p*q`; replacing `p*q` by a `t` with no assumptions
+throws, as the true value is `abs(t)`, and a positive replacement is
+accepted. <!-- needs #646 --> A pattern without an assumed symbol is
+replaced as written, also where a fold used a fact that follows from its form
+alone (`pow(x,2) >= 0`).
 
 A derivative is that of the function's real extension, so it may be defined
 where the function is not; this is intended.
 
+Evaluation is not covered by this rule: it follows IEEE arithmetic (see
+[Known limits](#known-limits-of-200)).
+
+## Forms in 2.0.0
+
+Forms are not promised across minor versions (see [Versions](#versions)).
+These are the main rules of 2.0.0.
+
+- **Powers of one base** merge only where that is an identity over the
+  reals: the base is known nonnegative, or all exponents but one are known
+  integers. For an `x` of unknown sign, `x^y*x^y` is `pow(pow(x,y),2)`.
+  Declare positive quantities, such as lengths, stretches, moduli or
+  temperatures, with `x.assumption(positive{})` to get the merged forms:
+  `p^y*p^y` is `pow(p,2*y)`.
+- **Sums** are flat. A number times one sum is the sum of the scaled terms,
+  in every domain: `2*(x+y)` is `2*x+2*y`, and `3*(2*A-2*B)` is `6*A-6*B`. A
+  symbol times a sum stays a product. A term that cancels and may have no
+  value stays a kept zero: `(2*x+2*log(y))*z - 2*(x+log(y))*z` is
+  `0*log(y)`. <!-- needs #884 -->
+
 ## Numbers
 
-- Exact numbers (integers and rationals) are unbounded, so their folds are
-  exact. An exact power that would need more than 65536 bits stays a power.
-- A double 0 or 1 used as an identity of `+` or `*` does not change the number
-  kind of the other operand: `0.0+3` is the exact `3`.
-- Doubles fold at construction. A fold whose result is not finite is not done.
-- Double results that differ only by rounding between groupings are accepted:
-  two bracketings of one sum or product need not compare equal.
+- **Exact numbers** (integers and rationals) are unbounded, so their folds
+  are exact: `2^62*4` is `18446744073709551616`. Only an exact power that
+  would need more than 65536 bits stays a power, such as `pow(3,100000)`.
+- **Doubles** fold when the expression is built, as C computes them: an
+  overflow is `inf`, an underflow `0.0`, and `inf-inf` and `0*inf` are
+  `nan`. A fold with a double among its numbers gives a double:
+  `0.5*2.0*3` is `3.0`. Division by zero is not folded: `1.0/0.0` stays.
+- **One and zero.** The exact 1 is the identity of a product and of an
+  exponent. A double `1.0` is a number like any other: `1.0*x` stays,
+  `x+1.0*x` is `2.0*x` and `1.0*3` is `3.0`. A sum drops a zero of any
+  kind, so a double zero does not change the kind of the rest: `x+0.0` is
+  `x` and `1+0.0` is the exact `1`. A kept zero tensor has no number kind:
+  `0.0*inv(A)` is `0*inv(A)`, while the scalar `0.0*log(x)` keeps `0.0`.
+  <!-- needs #882 -->
+- **`inf` and `nan`** are numbers, and there is one NaN, equal to itself. A
+  NaN takes a sum or a product with it: `nan*x` and `nan+x` are `nan`, and a
+  tensor keeps only its shape (`nan*A` is `nan*zero_tensor(3,2)`). A
+  function of `nan` is `nan`, and so is `pow(1,nan)`.
+- **Zero powers.** A zero power of a number is 1 of the exponent's kind:
+  `pow(inf,0)` and `pow(nan,0)` are the exact 1, `pow(inf,0.0)` is `1.0`.
+- **`sign`** of a nonzero double is the exact `1` or `-1`.
+- **Out of range.** Outside the range of a double there is no promise of an
+  accurate value, only of no crash, no hang, no widened domain and one form
+  for one construction. Three or more such numbers can give a result that
+  depends on their grouping, as in C: `1e300*1e300*1e-300*1e-300` is `0.0`,
+  `1.0`, `inf` or `nan`. Doubles with a wider exponent range are planned
+  (#842).
+- **Grouping.** Double results may differ between groupings in rounding and
+  in number kind, so two bracketings of one sum or product need not compare
+  equal. Exact numbers have one result.
 
-Not yet true everywhere: some numbers still have more than one kept form
-depending on grouping (#741, #759), and the sign of a double folds to an exact
-number (#602).
+## Known limits of 2.0.0
+
+What you may run into with 2.0.0, with a workaround where there is one. The
+issue named with each limit tracks it.
+
+### Values
+
+- **Evaluation through an infinite value.** The evaluators follow IEEE
+  arithmetic, so an expression with no real value can evaluate to a finite
+  number: `2.0/log(0)` gives `-0.0` and `atan(pow(0,-2))` gives `pi/2`.
+  Workaround: evaluate with the `throw_on_undefined` policy, which throws at
+  poles (#684).
+- **Numbers out of range** (see [Numbers](#numbers)). `1e200*A*(1e200*inv(B))`
+  is `inf*A*inv(B)`, which gives NaN where `A` has a zero entry, and a large
+  exact coefficient taken out of a power can evaluate to `inf*0`. Workaround:
+  scale the problem so that its numbers stay well inside the double range
+  (#842).
+- **Doubles and grouping** (see [Numbers](#numbers)). Workaround: write exact
+  numbers (`1/2`, not `0.5`) where forms are compared, and compare values with
+  a tolerance (#772).
+- **Substitution.** A compound pattern without an assumed symbol is replaced
+  as written, without a check against the folds (see
+  [Definedness](#definedness)), and `substitute` replaces one pattern per call.
+  <!-- needs #646 --> Workaround: give the replacement the facts of the
+  pattern (declare it `positive` if the pattern is), and call `substitute`
+  once per pair (#646, #567).
+- **`inv` of a rank-4 tensor tagged only `Minor`** inverts the full 9×9
+  matrix, which is singular for an exactly minor-symmetric tensor: the result
+  is NaN or rounding noise. Workaround: invert the reduced 6×6 matrix
+  yourself (#727).
+- **`solve` with double coefficients** may refuse an equation because
+  `b^2-4ac` rounds. Workaround: exact coefficients (#772).
+
+### Equal values that do not compare equal
+
+`==` compares forms. These equal values can have two forms; compare them by
+evaluation, or write one spelling.
+
+- Products of `sign` or `abs` with a pole at 0 or with a non-integer power of
+  the same base (#682, #683). A base declared positive or nonzero helps.
+- Powers of one base with symbolic exponents, and products that hold
+  doubles, can depend on the order of the factors (#619). A positive base
+  and exact numbers give one form.
+- A root of an exact perfect power is not folded: `sqrt(4)` is not `2`, and
+  `pow(4,81/2)` is not `pow(2,81)` (#737). Write the number.
+- `hypot1(b)` and `sqrt(b^2+1)` (#764); `sym(A)-skew(A)` and `trans(A)`
+  (#771); `I:X` and `tr(X)` (#564); `tr(skew(X))`, `tr(dev(X))` and
+  `sym(X):skew(Y)`, which are not folded to 0 (#561); in the tensor-to-scalar
+  domain, `pow(e,1/2)` and `sqrt(e)` of a kept number (#776).
+
+### Facts and derivatives
+
+- Facts are right but not complete: definiteness under a tensor-to-scalar
+  factor (#751), `inv((-n)*Q)` (#622), isotropic tensor functions (#496),
+  products of orthogonal tensors (#393), sums and powers of positive definite
+  tensors (#395). A fold that needs such a fact does not happen; the result
+  stays right but less simple. Workaround: replace the expression by a symbol
+  and assert the fact on it.
+- The derivative of `tr(f(A))` for an isotropic `f` is right but larger than
+  needed: the full tangent contracted with `I` (#562).
+
+### Printing and parsing
+
+- A print is not promised to read back (see [Versions](#versions)). The
+  parser reads no tensor product, tensor power, `pow` with a tensor-to-scalar
+  exponent, `I`, `I{4}`, `eps{3}`, `eig_k(A)`, indexed `dot`, spectral
+  tangents or `zero_tensor(d,0)` (#649, #775, #540). Workaround: build these
+  expressions in C++.
+- A tensor-to-scalar kept zero inside a function argument prints without its
+  operand (`log(0*norm(A))` prints `log(0)`) and reads back as another
+  expression (#662).
+- No symbol may be named `inf` or `nan` (#864, #881).
+- Nesting is limited to 256 levels; `set_max_expression_depth` raises the
+  limit. The parser counts a bracketed binary minus as two levels, so
+  `x-(x-(x-...))` is refused at about 128 brackets (#775). A missing operand
+  (`x + `) is reported as "unexpected trailing input" (#466).
+
+### API, threads and cost
+
+- Expressions are not shared between threads, and `deep_copy` exists for
+  scalar expressions only (#580); see [Threads](#threads). The thread claims
+  were checked with ThreadSanitizer locally, not in CI (#380).
+- The evaluators handle tensors up to dimension 3 (#270) and rank 8 (#383),
+  and throw `evaluation_error` beyond. Some derivatives are not implemented
+  yet and throw `not_implemented_error` (#287).
+- Printing writes every copy of a shared subtree, so the text can grow
+  exponentially with nesting; differentiation and evaluation do not (#820,
+  #472). Sort keys cost size times depth (#691), and some appends are
+  quadratic in the number of terms (#689). Workaround: do not print large
+  shared expressions.
+- An allocation failure while a sum or product node is moved ends the
+  program through `std::terminate` (#695). <!-- #888 removes this entry -->
+<!-- needs #887: without it, also list here that to_string takes no const tensor holder (#571) and that three sites throw std:: exceptions outside cas_error (#483) -->
