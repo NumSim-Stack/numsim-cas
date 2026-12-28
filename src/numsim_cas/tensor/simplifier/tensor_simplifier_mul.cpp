@@ -291,14 +291,18 @@ std::optional<tensor_holder_t> factor_out_scalars(tensor_holder_t const &lhs,
     return std::nullopt;
   auto const g = product_operand::times(l.t2s, r.t2s);
   auto const s = product_operand::times(l.scalar, r.scalar);
-  if (!movable_factor(g) || !movable_factor(s))
+  // the zero of an operand moves out, so B*(0*T) is 0*(B*T); a zero that
+  // two numbers underflow to does not
+  auto const zero_of = [](auto const &f) {
+    return f.is_valid() &&
+           detail::is_zero_number<domain_traits<scalar_expression>>(f);
+  };
+  if (!movable_factor(g) ||
+      (!movable_factor(s) && !zero_of(l.scalar) && !zero_of(r.scalar)))
     return std::nullopt;
   auto product = l.bare * r.bare;
   if (is_nan_factor(s))
     return domain_traits<tensor_expression>::nan_form(product);
-  // A zero product would drop factors that may be undefined somewhere.
-  if (is_same<tensor_zero>(product))
-    return std::nullopt;
   if (g.is_valid())
     product = std::move(product) * g;
   if (s.is_valid())

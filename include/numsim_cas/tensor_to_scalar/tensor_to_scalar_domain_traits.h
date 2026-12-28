@@ -9,6 +9,7 @@
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_function_domains.h>
 #include <optional>
 #include <tuple>
+#include <vector>
 
 namespace numsim::cas {
 
@@ -55,9 +56,6 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
 
   // Whether an expression has a value at every point of its symbols.
   static bool defined(expr_holder_t const &e);
-  // Whether a fold that drops an operand needs it defined (may_drop); off, a
-  // fold keeps only an operand that holds an inf or NaN number.
-  static constexpr bool drop_needs_defined = false;
   // Besides sums, products, powers and functions: the nodes defined_everywhere
   // follows. Eigenvalues and divided differences are not.
   using defined_nodes = type_list<
@@ -77,9 +75,17 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
   inner_product(expression_holder<scalar_expression> const &s,
                 expression_holder<scalar_expression> const &t);
 
-  // A product whose number came out zero keeps its factors: 0.0*x*tr(A) is
-  // not a number where x is not finite.
-  static constexpr bool keeps_zero_product = true;
+  // What a zero keeps beside the wrapped scalar w(s), wrapped again:
+  // w(pow(x,2)/x) leaves w(1/x). Out of line, as inner_product.
+  static expr_holder_t zero_carriers(expr_holder_t const &w);
+  // zero*w(s) as the wrapped scalar w(zero*s), the one form of a product of
+  // a number and a wrapped scalar.
+  static expr_holder_t wrapped_zero(scalar_number const &zero,
+                                    expr_holder_t const &w);
+  // Whether w wraps a kept zero 0*s, and the factors of the wrapped scalar,
+  // each wrapped: w(x*y) gives w(x) and w(y). For the kept zeros of a sum.
+  static bool wraps_kept_zero(expr_holder_t const &w);
+  static std::vector<expr_holder_t> wrapped_factors(expr_holder_t const &w);
 
   // The powers of a number or of a wrapped scalar do not merge in a product:
   // pow(-2,tr(A))*pow(-2,det(A)) is not pow(-2,tr(A)+det(A)), which has a

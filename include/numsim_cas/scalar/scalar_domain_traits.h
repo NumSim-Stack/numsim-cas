@@ -62,9 +62,6 @@ template <> struct domain_traits<scalar_expression> {
 
   // Whether an expression has a value at every point of its symbols.
   static bool defined(expr_holder_t const &e);
-  // Whether a fold that drops an operand needs it defined (may_drop); off, a
-  // fold keeps only an operand that holds an inf or NaN number.
-  static constexpr bool drop_needs_defined = false;
   // Besides sums, products, powers and functions: the nodes defined_everywhere
   // follows. Named expressions are not followed.
   using defined_nodes = type_list<

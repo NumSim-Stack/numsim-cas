@@ -3,6 +3,8 @@
 
 #include <numsim_cas/numsim_cas_forward.h>
 
+#include <optional>
+
 namespace numsim::cas::detail {
 
 // Whether e holds, in an operand of any domain, an inf or NaN number or a
@@ -10,6 +12,17 @@ namespace numsim::cas::detail {
 // rewrite that drops or cancels e then does not fire.
 template <typename Expr>
 [[nodiscard]] bool holds_nonfinite(expression_holder<Expr> const &e);
+
+// For an e built of numbers alone that does not fold, such as
+// pow(-2,pow(2,100)): whether it is a real number. Nothing for an e with a
+// symbol or a pole in it.
+template <typename Expr>
+[[nodiscard]] std::optional<bool>
+numbers_alone_real(expression_holder<Expr> const &e);
+
+// Whether e holds a symbol of any domain: x in log(x), A in tr(A).
+template <typename Expr>
+[[nodiscard]] bool holds_symbol(expression_holder<Expr> const &e);
 
 } // namespace numsim::cas::detail
 
