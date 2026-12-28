@@ -176,8 +176,6 @@ public:
 
   void operator()(tensor_mul const &v) override {
     tensor_holder_t result;
-    if (v.coeff().is_valid())
-      result *= apply(v.coeff());
     for (auto &child : v.data())
       result *= apply(child);
     m_result = std::move(result);

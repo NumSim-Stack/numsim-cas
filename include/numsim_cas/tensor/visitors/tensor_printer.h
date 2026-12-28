@@ -154,10 +154,6 @@ public:
 
     begin(precedence, parent_precedence);
     bool first = true;
-    if (visitable.coeff().is_valid()) {
-      apply(visitable.coeff(), precedence);
-      m_out << "*";
-    }
     // The stored grouping is printed: a factor that is a product keeps its
     // brackets, P*(b*C) is not (P*b)*C.
     for (auto &child : visitable.data()) {
