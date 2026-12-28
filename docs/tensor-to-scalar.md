@@ -185,8 +185,8 @@ product of wrapped scalars alone is one wrapped scalar. A number times one
 sum is the flat sum, and the number goes into a wrapped scalar term
 (`2*(tr(A)+w(x+y))` is `2*tr(A)+w(2*x+2*y)`); a sum factor gives its sign and
 its numeric content, read in a wrapped term too. A product whose
-number comes out zero keeps its factors (`0.0*x*tr(A)` is not a number where
-`x` is not finite); the scalar product drops factors that are all finite.
+number comes out zero is that zero, as in the scalar domain: `0.0*x*tr(A)` is
+`0.0` ([definedness](definedness.md)). <!-- needs zero-fold PR --> <!-- verify after zero-fold -->
 The powers of a number and of a wrapped scalar stay apart
 (`pow(-2,tr(A))*pow(-2,det(A))` is two factors: their merge would have a value
 where they have none). A factor of such a base that is repeated `n` times is

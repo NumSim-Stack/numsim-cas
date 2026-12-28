@@ -14,7 +14,7 @@ Releases follow [semantic versioning](https://semver.org),
 | Removing or renaming public API | major |
 | Adding API, nodes, facts or parser functions | minor |
 | A different stored normal form, printed form or `==` result | minor, listed in the changelog |
-| Fixing a wrong value, a crash or a widened domain | patch, even if a form changes with it |
+| Fixing a wrong value, a crash or a widened domain (other than the [named exception](#definedness)) | patch, even if a form changes with it |
 | Build and documentation fixes | patch |
 | The text of an error message | patch |
 
@@ -78,31 +78,33 @@ race. Give each thread its own expressions.
 
 ## Definedness
 
-**No simplification makes an expression defined on more points than it was.** A
-rewrite that would do so fires only when the known facts show that the input is
-defined there. [definedness.md](definedness.md) states the rules.
-<!-- needs #883 --><!-- needs #885 --><!-- needs #882 -->
+**No simplification makes an expression defined on more points than it was,
+with one named exception: a fold whose result does not depend on an operand
+drops that operand.** Every other rewrite that would add points fires only when
+the known facts show that the input is defined there.
+[definedness.md](definedness.md) states the rules.
 
-**Kept zeros.** Where a fold would drop an operand that may have no value, the
-operand stays in a kept zero `0*e`. It is 0 where `e` has a value and NaN
-elsewhere, and it is not equal to 0. An operand defined everywhere is dropped
-as usual.
+**The named exception.** These folds fire for every symbolic operand, also one
+without a value at some or all points, so the result can have a value where the
+input has none: `0*(1/x)` is `0` and gives 0 at `x = 0`.
+<!-- needs zero-fold PR --> <!-- verify after zero-fold -->
 
-- `log(x) - log(x)` and `0*log(x)` are `0*log(x)`. A constant with a value
-  drops (`0*log(2)` is 0), one without stays (`0*sqrt(-2)`).
-- `pow(e, 0)` and `pow(1, e)` are `1+0*e`: `pow(log(x), 0)` is
-  `1+0*log(x)`. The tensor `pow(A, 0)` is `I+0*A` for such an `A`:
-  `pow(inv(A), 0)` is `I+0*inv(A)`. <!-- needs #883 -->
-- `if_then_else(c, a, a)` is `a` only where `c` has a value everywhere; else
-  the node stays. <!-- needs #883 -->
-- A kept zero has no sign: `-(0*e)` is `0*e`, and so is `sign(0*e)`. A kept
-  zero as a divisor stays whole: `0/(0*sqrt(y))` does not become
-  `0/sqrt(y)`. <!-- needs #885 -->
-- A tensor product with a zero has one form in every grouping:
-  `(A-A)*inv(A)`, `B*(0*inv(A))` and `0*(B*inv(A))` are `0*inv(A)`. Where
-  the zero has another shape than the product, as in `otimes` or an inner
-  product, the product keeps it: `otimes(zero_tensor(3,2), inv(A))` stays.
-  <!-- needs #882 -->
+- `0*e`, `0/e`, `0/0`, and the zero tensor times or divided by anything are
+  zero: `0*log(x)` and `0*sqrt(-2)` are `0`, `(A-A)*inv(A)` is
+  `zero_tensor(3,2)`.
+- A cancelled term is gone: `log(x) - log(x)` is `0`, and
+  `exp(log(x))*exp(-log(x))` is `1`.
+- `pow(e, 0)`, `pow(1, e)` and `if_then_else(c, a, a)` are `1`, `1` and `a`.
+- `sign(e)` and a comparison fold where the signs or identity decide them:
+  `sign(exp(log(x)))` is `1`.
+- A projection that annihilates its operand's space is zero, such as
+  `skew(S)` for a symmetric `S`, and so is `det` of a provably singular
+  tensor.
+
+`x/x` and `x^y*x^-y` are not part of it: they stay unless the assumptions show
+the base nonzero (and nonnegative for exponents that are not integers).
+Numbers are not affected either: `0*inf` and `0*nan` are `nan`, and
+`pow(inf,0)` and `pow(nan,0)` are 1.
 
 **Substitution.** `substitute` throws `invalid_expression_error` for a
 replacement that does not carry the facts a fold may have used. For a symbol
@@ -133,9 +135,9 @@ These are the main rules of 2.0.0.
   `p^y*p^y` is `pow(p,2*y)`.
 - **Sums** are flat. A number times one sum is the sum of the scaled terms,
   in every domain: `2*(x+y)` is `2*x+2*y`, and `3*(2*A-2*B)` is `6*A-6*B`. A
-  symbol times a sum stays a product. A term that cancels and may have no
-  value stays a kept zero: `(2*x+2*log(y))*z - 2*(x+log(y))*z` is
-  `0*log(y)`. <!-- needs #884 -->
+  symbol times a sum stays a product. A term that cancels is gone:
+  `(2*x+2*log(y))*z - 2*(x+log(y))*z` is `0`. <!-- needs #884 -->
+  <!-- needs zero-fold PR --> <!-- verify after zero-fold -->
 
 ## Numbers
 
@@ -145,14 +147,15 @@ These are the main rules of 2.0.0.
 - **Doubles** fold when the expression is built, as C computes them: an
   overflow is `inf`, an underflow `0.0`, and `inf-inf` and `0*inf` are
   `nan`. A fold with a double among its numbers gives a double:
-  `0.5*2.0*3` is `3.0`. Division by zero is not folded: `1.0/0.0` stays.
+  `0.5*2.0*3` is `3.0`. Division by zero is not folded: `1.0/0.0` stays. A
+  zero numerator is the exception: `0/0` is `0`. <!-- needs zero-fold PR -->
 - **One and zero.** The exact 1 is the identity of a product and of an
   exponent. A double `1.0` is a number like any other: `1.0*x` stays,
   `x+1.0*x` is `2.0*x` and `1.0*3` is `3.0`. A sum drops a zero of any
   kind, so a double zero does not change the kind of the rest: `x+0.0` is
-  `x` and `1+0.0` is the exact `1`. A kept zero tensor has no number kind:
-  `0.0*inv(A)` is `0*inv(A)`, while the scalar `0.0*log(x)` keeps `0.0`.
-  <!-- needs #882 -->
+  `x` and `1+0.0` is the exact `1`. The zero tensor has no number kind:
+  `0.0*inv(A)` is `zero_tensor(3,2)`, while the scalar `0.0*log(x)` is `0.0`.
+  <!-- needs zero-fold PR -->
 - **`inf` and `nan`** are numbers, and there is one NaN, equal to itself. A
   NaN takes a sum or a product with it: `nan*x` and `nan+x` are `nan`, and a
   tensor keeps only its shape (`nan*A` is `nan*zero_tensor(3,2)`). A
@@ -161,11 +164,11 @@ These are the main rules of 2.0.0.
   `pow(inf,0)` and `pow(nan,0)` are the exact 1, `pow(inf,0.0)` is `1.0`.
 - **`sign`** of a nonzero double is the exact `1` or `-1`.
 - **Out of range.** Outside the range of a double there is no promise of an
-  accurate value, only of no crash, no hang, no widened domain and one form
-  for one construction. Three or more such numbers can give a result that
-  depends on their grouping, as in C: `1e300*1e300*1e-300*1e-300` is `0.0`,
-  `1.0`, `inf` or `nan`. Doubles with a wider exponent range are planned
-  (#842).
+  accurate value, only of no crash, no hang, no widened domain (other than
+  the [named exception](#definedness)) and one form for one construction.
+  Three or more such numbers can give a result that depends on their grouping,
+  as in C: `1e300*1e300*1e-300*1e-300` is `0.0`, `1.0`, `inf` or `nan`.
+  Doubles with a wider exponent range are planned (#842).
 - **Grouping.** Double results may differ between groupings in rounding and
   in number kind, so two bracketings of one sum or product need not compare
   equal. Exact numbers have one result.
@@ -238,9 +241,7 @@ evaluation, or write one spelling.
   exponent, `I`, `I{4}`, `eps{3}`, `eig_k(A)`, indexed `dot`, spectral
   tangents or `zero_tensor(d,0)` (#649, #775, #540). Workaround: build these
   expressions in C++.
-- A tensor-to-scalar kept zero inside a function argument prints without its
-  operand (`log(0*norm(A))` prints `log(0)`) and reads back as another
-  expression (#662).
+<!-- verify after zero-fold: whether a tensor-to-scalar log(0) reads back as the same expression (#662) -->
 - No symbol may be named `inf` or `nan` (#864, #881).
 - Nesting is limited to 256 levels; `set_max_expression_depth` raises the
   limit. The parser counts a bracketed binary minus as two levels, so
