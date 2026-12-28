@@ -1336,6 +1336,39 @@ TYPED_TEST(TensorExpressionTest, OperatorEarlyExit_PowZeroBase) {
   EXPECT_TRUE(numsim::cas::is_same<numsim::cas::tensor_zero>(r2));
 }
 
+TYPED_TEST(TensorExpressionTest, PowZeroBaseZeroExponentIsIdentity) {
+  using numsim::cas::substitute;
+  auto &X = this->X;
+  auto &Zero = this->_Zero;
+  auto &One = this->_One;
+  auto &x = this->x;
+  auto const exact_zero = numsim::cas::make_scalar_constant(0);
+  auto const double_zero = numsim::cas::make_scalar_constant(0.0);
+  auto const one_point_zero = numsim::cas::make_scalar_constant(1.0) * One;
+
+  EXPECT_EQ(pow(Zero, 0), One);
+  EXPECT_EQ(pow(Zero, this->_zero), One);
+  EXPECT_EQ(pow(Zero, exact_zero), One);
+  EXPECT_EQ(pow(Zero, double_zero), one_point_zero);
+  EXPECT_EQ(pow(X - X, 0), One);
+
+  // the base, then the exponent, becomes zero by substitution
+  auto const power = pow(X, x);
+  auto const zero_base = substitute(power, X, Zero);
+  EXPECT_EQ(substitute(zero_base, x, exact_zero), One);
+  EXPECT_EQ(substitute(zero_base, x, double_zero), one_point_zero);
+  EXPECT_EQ(substitute(substitute(power, x, exact_zero), X, Zero), One);
+  EXPECT_EQ(substitute(pow(X, 2), X, Zero), Zero);
+
+  // matrix powers are rank 2 only
+  numsim::cas::expression_holder<numsim::cas::tensor_expression> Zero4{
+      numsim::cas::make_expression<numsim::cas::tensor_zero>(TypeParam::value,
+                                                             4)};
+  EXPECT_THROW((void)pow(Zero4, 0), numsim::cas::invalid_expression_error);
+  EXPECT_THROW((void)pow(Zero4, double_zero),
+               numsim::cas::invalid_expression_error);
+}
+
 // ---------------------------------------------------------------------------
 // #135 / #210 — tensor_if_then_else_scalar (mixed-base: scalar cond, tensor
 // branches)

@@ -91,8 +91,8 @@ template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
                                      "constant whose magnitude fits int64");
     }
   }
-  // pow(0, n) → 0
-  if (is_same<tensor_zero>(expr_lhs))
+  // pow(0, n) → 0; pow(0, 0) is the identity, by the zero exponent rule below
+  if (is_same<tensor_zero>(expr_lhs) && !is_constant_zero(expr_rhs))
     return make_expression<tensor_zero>(expr_lhs.get().dim(),
                                         expr_lhs.get().rank());
   // CONTRACT NOTE (#576): keep symbolic intermediate exponents visible to
