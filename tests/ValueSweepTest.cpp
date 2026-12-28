@@ -952,7 +952,7 @@ void add_form_gaps(budget_table &t) {
 budget_table const &budgets() {
   static const budget_table table = [] {
     budget_table t;
-    allow_widening(t, sorts::scalar, {11, 191, 48, 0});
+    allow_widening(t, sorts::scalar, {11, 191, 45, 0});
     allow_widening(t, sorts::t2s, {0, 2, 0, 0});
     allow_widening(t, sorts::tensor, {0, 2, 4, 0, 0});
     for (auto const *property : {"value_agrees", "derivative_agrees"})
