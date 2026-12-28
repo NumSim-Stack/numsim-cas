@@ -1,11 +1,11 @@
 # Compatibility
 
-> **DRAFT, awaiting the owner's decision.** Nothing on this page is a promise
-> yet. It is a proposal for the first release, 2.0.0.
+What a release of numsim-cas may change, from 2.0.0 on, and what the library
+promises about the parser, threads, definedness and numbers.
 
 ## Versions
 
-Releases would follow [semantic versioning](https://semver.org),
+Releases follow [semantic versioning](https://semver.org),
 `MAJOR.MINOR.PATCH`.
 
 | Change | Allowed in |
@@ -15,6 +15,7 @@ Releases would follow [semantic versioning](https://semver.org),
 | A different stored normal form, printed form or `==` result | minor, listed in the changelog |
 | Fixing a wrong value, a crash or a widened domain | patch, even if a form changes with it |
 | Build and documentation fixes | patch |
+| The text of an error message | patch |
 
 **Public API** means what [public-api.md](public-api.md) and `public_api.json`
 list. Other names in the headers, including simplifier helpers in public
@@ -25,16 +26,29 @@ stored is not: a new simplification can change the printed text and make two
 expressions compare equal that did not before. Do not store printed text as a
 key, or depend on `==` between different spellings, across minor versions.
 
+**Parsing printed text.** A print from one release is not promised to parse
+in a later one, and not every print parses even in the same release: the
+parser reads no tensor product and no tensor power yet (#649).
+
+**Error messages.** The error types are API; the text of their messages is
+not.
+
 **Hash values**, and the order of terms that follows from them, are stable only
 within one release.
 
 **Binary compatibility** is not promised between releases: rebuild consumers
 with each new version.
 
+## Parser
+
+Since 2.0.0 the parser reads `inf` and `nan` as numbers (#864), so the print
+of a non-finite number reads back as that number. The text `inf` or `nan` no
+longer reads as a scalar symbol of that name.
+
 ## Threads
 
-This describes what is safe today, read from the code. No CI job runs
-ThreadSanitizer yet (#380).
+This describes what is safe, read from the code. These claims were checked
+locally with ThreadSanitizer, not in CI (#380).
 
 **Expressions are not thread-safe.** A node caches its hashes and facts on first
 use, and the hash caches are not synchronised, so even reading, comparing,

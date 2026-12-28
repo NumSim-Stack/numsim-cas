@@ -19,7 +19,8 @@ scalar, the tensor-to-scalar and the tensor domain.
 | `sin(asin(x)) -> x`, `cos(acos(x)) -> x` | `-1 <= x <= 1` | kept |
 | `pow(pow(x,a),n) -> pow(x,a*n)` with `a < 0` and `n <= 0` (a symbolic `n` counts unless it is known positive) | `x != 0` | kept |
 | `x^a * x^b -> x^(a+b)` with a number `a < 0` and `a+b >= 0` or symbolic (so `x/x -> 1`) | `x != 0` | `x^(a+b+1) / x` |
-| `x^a * x^b -> x^(a+b)` with a symbolic `a` that may be negative and no number below zero (so `x^y * x^-y -> 1`) | `x != 0` | the product (`x^y * x^-y`) |
+| `x^a * x^b -> x^(a+b)` with two exponents that are not known integers (so `x^y * x^y -> pow(x,2*y)`) | `x >= 0` | kept apart (`pow(pow(x,y),2)`) |
+| `x^a * x^b -> x^(a+b)` with a symbolic `a` that may be negative and no number below zero (so `x^y * x^-y -> 1`) | `x != 0`, and `x >= 0` unless the exponents are known integers | the product (`x^y * x^-y`) |
 | `inv(inv(A)) -> A` | `A` invertible | `inv(inv(A))` |
 | `pow(pow(A,a),n) -> pow(A,a*n)` with `a < 0` and `n < 0` | `A` invertible | kept |
 | `pow(A,a) * pow(A,b) -> pow(A,a+b)` with a negative exponent and `a+b >= 0` (so `A * pow(A,-1) -> I`) | `A` invertible | the product |
@@ -66,8 +67,10 @@ beside a zero keeps the carriers of its terms (`0*(x+y*log(z))` is
 with a value drops beside a zero (`0*log(2)` and `0*tan(3)` are 0): the
 walk evaluates a function of numbers alone through the evaluator's table,
 and a value at the edge of a domain, which its double may round across,
-stays undecided (`0*atanh(1)` stays). A kept zero is nonnegative and
-nonpositive. The sum drops a kept zero
+stays undecided (`0*atanh(1)` stays). Only functions of written numbers
+are decided this way. A constant without a value keeps its kept zero:
+`0*sqrt(-2)`, `0*asin(2)` and `0*log(-1)` stay, and `sqrt(-2)-sqrt(-2)` is
+`0*sqrt(-2)`. A kept zero is nonnegative and nonpositive. The sum drops a kept zero
 whose factors are all factors of another term of the sum, which has no value
 where the zero has none: `(x*asin(inf) - asin(inf)*x) + x*asin(inf)` is
 `x*asin(inf)`. A tensor solve reads such a kept zero as no constant term:
@@ -83,13 +86,29 @@ A product keeps the pole of a base that may be zero as one factor `base^-1`:
 value needs no extra factor (`x * x^-3` is `pow(x,-2)`). Every order of the
 same factors gives this one form.
 
-A symbolic exponent that may be negative stays apart from the other powers of
-a base that may be zero, unless a number below zero already keeps the pole:
-`x^y * x^z`, `x^y * x^-y` and `x^y * x^2` keep their factors, and `x^y * x^y`
-is `pow(x,2*y)`, since exponents of one sign are negative at the same points.
-Exponents known to be nonnegative merge (`x^q * x^2` is `pow(x,2+q)` for
-`q >= 0`), and a nonzero base merges all of them (`x^y * x^-y` is `1` for a
-`nonzero` or `positive` `x`).
+Equal powers of one base merge only where that is an identity over the reals:
+the base is known nonnegative (a nonnegative number, or a symbol assumed
+`positive` or `nonnegative`), or at most one of the exponents is not a known
+integer. Otherwise they stay apart: `x^y * x^y` is `pow(pow(x,y),2)` and
+`x^y * x^z` keeps both factors, since for `x < 0` the merged power would have
+a value where the product has none. Integer exponents may merge
+(`x^n * x^n` is `pow(x,2*n)` for an `integer` `n`), and so may one exponent
+that is not a known integer with integer ones (`nz^y * nz^2` is
+`pow(nz,2+y)` for a `nonzero` `nz`); the pole rule below still applies.
+
+A symbolic exponent that may be negative also stays apart from the other
+powers of a base that may be zero, unless a number below zero already keeps
+the pole: `x^y * x^-y`, `x^y * x^2` and `x^n * x^m` keep their factors.
+For the pole, equal exponents are negative at the same points
+(`x^n * x^n` merges), and exponents known to be nonnegative merge
+(`x^q * x^2` is `pow(x,2+q)` for `q >= 0`). A nonzero base whose sign is
+unknown merges no two exponents that are not known integers (`nz^y * nz^-y`
+stays), and a positive base merges all of them (`p^y * p^-y` is `1` and
+`p^y * p^y` is `pow(p,2*y)` for a `positive` `p`).
+
+The usual simplified forms need these facts. Declare quantities that are
+positive, such as lengths, stretches, moduli or temperatures, with
+`x.assumption(positive{})` (or `nonnegative{}`), and their powers merge.
 
 ## Numbers that are not finite
 
@@ -229,12 +248,10 @@ and `sqrt(A)` where `A` is and positive definite. Eigenprojections, eigenvectors
 and spectral guards are not followed: `E_i(A)` has no unique value where
 eigenvalues of `A` coincide.
 
-Powers of one base merge when the base is known nonnegative or all but one of
-the exponents are known integers (`keeps_power_apart`): `x^y * x^y` stays
-`pow(pow(x,y),2)` and `x^y * x^z` two factors. A pole at `x = 0` stays apart,
-and over a base that may be zero no number below zero is read back out of an
-exponent. Declare physical quantities positive to get the merged form
-`x^(2*y)`.
+`keeps_power_apart` in `core/simplifier/simplifier_pow.h` marks a power whose
+exponent does not add to another such exponent of the same base (the rule
+above). Over a base that may be zero no
+number below zero is read back out of an exponent.
 
 A new widening rewrite adds a rule with its facts; a new kind of precondition
 adds a fact type and one traits query.

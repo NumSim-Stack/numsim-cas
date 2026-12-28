@@ -138,6 +138,9 @@ from the project version. It defines `NUMSIM_CAS_VERSION_MAJOR`, `_MINOR`,
 `numsim::cas::version()`, `version_major()`, `version_minor()` and
 `version_patch()`.
 
+What a release may change, and how far expressions can be shared between
+threads, is stated in [docs/compatibility.md](docs/compatibility.md).
+
 ## Architecture
 
 ```
