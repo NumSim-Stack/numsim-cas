@@ -155,10 +155,6 @@ mul_base::expr_holder_t mul_base::dispatch(tensor const &) {
   return _rhs.accept(visitor);
 }
 
-mul_base::expr_holder_t mul_base::dispatch(tensor_zero const &) {
-  return m_lhs;
-}
-
 mul_base::expr_holder_t mul_base::dispatch(tensor_pow const &) {
   auto &_rhs{m_rhs.template get<tensor_visitable_t>()};
   tensor_pow_mul visitor(std::move(m_lhs), std::move(m_rhs));

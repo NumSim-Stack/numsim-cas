@@ -1511,6 +1511,189 @@ TEST(Definedness, ZeroTensorsAndTensorToScalarZerosKeepTheirOperands) {
       EXPECT_FALSE(is_same<tensor_zero>(kept)) << to_string(kept);
 }
 
+// A tensor product with a zero has one form in every grouping: the factors
+// and the operands it keeps, beside the zero tensor or times the number zero.
+TEST(Definedness, ATensorProductWithAZeroHasOneKeptForm) {
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto zero = make_scalar_constant(0);
+  auto Z = make_expression<tensor_zero>(3, 2);
+  auto iA = inv(A), iB = inv(B);
+  auto lx = log(x);
+  auto g = log(trace(A));
+  auto kept = zero * iA;
+  for (auto e : {Z * iA, iA * Z, (B - B) * iA, B * (zero * iA), zero * (B * iA),
+                 (zero * iA) * B, x * (Z * iA), -(Z * iA),
+                 make_scalar_constant(2) * (Z * iA), (Z * iA) * trace(B)})
+    EXPECT_EQ(e, kept) << to_string(e);
+  EXPECT_EQ(to_string(kept), "0*inv(A)");
+  auto kept_log = (zero * lx) * iA;
+  for (auto e : {(lx * Z) * iA, iA * (lx * Z), lx * (zero * iA), Z * (lx * iA),
+                 (B * (lx * Z)) * iA})
+    EXPECT_EQ(e, kept_log) << to_string(e);
+  EXPECT_EQ(to_string(kept_log), "0*log(x)*inv(A)");
+  // a tensor-to-scalar factor stays inside, a scalar outside: one tree
+  auto kept_g = (zero * iA) * g;
+  for (auto e : {(Z * g) * iA, iA * (Z * g), Z * (iA * g)})
+    EXPECT_EQ(e, kept_g) << to_string(e);
+  EXPECT_EQ(to_string(kept_g), "0*log(tr(A))*inv(A)");
+  auto p = pow(trace(B), make_scalar_constant(rational_t{1, 3}));
+  EXPECT_EQ((lx * Z) * p, lx * (Z * p));
+  EXPECT_EQ((Z * p) * lx, (lx * Z) * p);
+  EXPECT_EQ((zero * lx) * (iA * p), lx * ((Z * iA) * p));
+  // a zero keeps the operands of a product that may not be dropped, in order
+  EXPECT_EQ(zero * ((iA * B) * iB), zero * (iA * iB));
+  EXPECT_EQ(to_string(Z * (iA * iB)), "0*inv(A)*inv(B)");
+  EXPECT_EQ(zero * (sqrt(B) - A), zero * (A - sqrt(B)));
+  EXPECT_EQ((zero * (sqrt(B) - A)) * iA, zero * ((A - sqrt(B)) * iA));
+  // like the zero tensor, the kept zero has no number kind
+  auto const z0 = make_scalar_constant(0.0);
+  EXPECT_EQ((z0 * A) * sqrt(A), z0 * (A * sqrt(A)));
+  EXPECT_EQ((make_scalar_constant(2.0) * Z) * (lx * iA),
+            make_scalar_constant(2.0) * (Z * (lx * iA)));
+  EXPECT_EQ(z0 * iA, kept);
+  for (auto e : {Z * B, B * Z, Z * (x * B), (zero * B) * A})
+    EXPECT_TRUE(is_same<tensor_zero>(e)) << to_string(e);
+  // an inner product of matrices is their product
+  EXPECT_EQ(inner_product(Z, sequence{2}, iA, sequence{1}), kept);
+  // a zero of another shape than the product stays an operand
+  auto Z4 = make_expression<tensor_zero>(3, 4);
+  for (auto e :
+       {otimes(Z, iA), otimes(iA, Z), otimesu(Z, iA), otimesl(iA, Z), Z4 * iA,
+        inner_product(Z4, sequence{3, 4}, iA, sequence{1, 2})})
+    EXPECT_FALSE(is_same<tensor_zero>(e)) << to_string(e);
+  for (auto e : {otimes(Z, A), otimesu(A, Z), Z4 * A,
+                 inner_product(Z4, sequence{3, 4}, A, sequence{1, 2})})
+    EXPECT_TRUE(is_same<tensor_zero>(e)) << to_string(e);
+  EXPECT_EQ(otimes(lx * Z, iA), lx * otimes(Z, iA));
+  EXPECT_EQ(otimes(Z, lx * iA), lx * otimes(Z, iA));
+  EXPECT_EQ(to_string(otimes(lx * Z, A)), "log(x)*zero_tensor(3,4)");
+}
+
+// A product that keeps the zero tensor as an operand, because the shape does
+// not fit, is the zero of its shape: a factor, a sign or a number that may be
+// dropped goes in every grouping, one that may not stays outside.
+TEST(Definedness, AProductHoldingTheZeroTensorIsAKeptZero) {
+  auto x = make_expression<scalar>("x");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto C = make_expression<tensor>("C", 3, 4);
+  auto Z = make_expression<tensor_zero>(3, 2);
+  auto Z4 = make_expression<tensor_zero>(3, 4);
+  auto zero = make_scalar_constant(0);
+  auto two = make_scalar_constant(2);
+  auto iA = inv(A), iC = inv(C);
+  auto lx = log(x);
+  auto const outer = otimes(Z, iA);
+  for (auto e :
+       {otimes(x * Z, iA), otimes(Z, x * iA), x * outer, otimes(Z, -iA),
+        otimes(-Z, iA), otimes(two * Z, iA), otimes(Z, two * iA), zero * outer,
+        outer - outer, outer + outer})
+    EXPECT_EQ(e, outer) << to_string(e);
+  EXPECT_EQ(otimesu(x * Z, iA), otimesu(Z, iA));
+  EXPECT_EQ(otimesl(Z, -iA), otimesl(Z, iA));
+  auto mul = Z4 * iA;
+  for (auto e : {(x * Z4) * iA, Z4 * (x * iA), (-Z4) * iA, Z4 * (-iA),
+                 (Z4 * B) * iA, Z4 * (B * iA), (Z4 * iA) * B, Z4 * (iA * B)})
+    EXPECT_EQ(e, mul) << to_string(e);
+  EXPECT_EQ(to_string(mul), "zero_tensor(3,4)*inv(A)");
+  auto const inner = inner_product(Z4, sequence{3, 4}, iA, sequence{1, 2});
+  EXPECT_EQ(inner_product(x * Z4, sequence{3, 4}, iA, sequence{1, 2}), inner);
+  EXPECT_EQ(inner_product(Z4, sequence{3, 4}, x * iA, sequence{1, 2}), inner);
+  // a factor that may not be dropped stays outside, without a sign
+  auto const kept_log = lx * outer;
+  for (auto e : {otimes(lx * Z, -iA), -(lx * outer), otimes(Z, lx * (x * iA))})
+    EXPECT_EQ(e, kept_log) << to_string(e);
+  EXPECT_EQ(lx * (Z4 * iA), Z4 * (lx * iA));
+  auto const g = log(trace(A));
+  EXPECT_EQ((Z4 * iA) * g, Z4 * (iA * g));
+  EXPECT_EQ(lx * ((Z4 * iA) * g), (lx * (Z4 * iA)) * g);
+  // a rank-2 zero beside a rank-4 operand drops a rank-2 factor that may be
+  // dropped, as a zero of rank 2 does
+  for (auto e : {(iC * Z) * B, iC * (Z * B), (iC * B) * Z, zero * (iC * B),
+                 (iC * Z) * (x * B)})
+    EXPECT_EQ(e, zero * iC) << to_string(e);
+  EXPECT_EQ((iC * Z) * inv(B), iC * (Z * inv(B)));
+}
+
+// A kept zero tensor has no value where an operand it keeps has none, as the
+// product it comes from; one that keeps nothing is the zero.
+TEST(Definedness, AKeptZeroTensorHasNoValueAtASingularOperand) {
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto Z = make_expression<tensor_zero>(3, 2);
+  auto zero = make_scalar_constant(0);
+  tensor_evaluator<double> ev;
+  ev.set(A, diagonal_data(0.0, 1.0, 2.0));
+  ev.set(B, diagonal_data(1.0, 1.0, 2.0));
+  for (auto e : {(B - B) * inv(A), B * (Z * inv(A)), (Z * B) * inv(A),
+                 zero * (inv(A) * B), Z * (inv(A) * inv(B))}) {
+    ASSERT_FALSE(is_same<tensor_zero>(e)) << to_string(e);
+    auto value = ev.apply(e);
+    EXPECT_TRUE(std::isnan(value->raw_data()[0])) << to_string(e);
+  }
+  EXPECT_EQ(ev.apply(Z * B)->raw_data()[0], 0.0);
+  // a product that holds the zero tensor has no value there either
+  auto Z4 = make_expression<tensor_zero>(3, 4);
+  for (auto e : {Z4 * inv(A), otimes(Z, inv(A))}) {
+    auto value = ev.apply(e);
+    EXPECT_TRUE(std::isnan(value->raw_data()[0])) << to_string(e);
+  }
+}
+
+// A tensor solve reads a kept zero that X = 0 makes as no constant term; a
+// kept zero 0*T the equation holds stays in the root, as in the scalar solve.
+TEST(Definedness, ATensorSolveKeepsOnlyTheKeptZerosOfTheEquation) {
+  auto x = make_expression<scalar>("x");
+  auto y = make_expression<scalar>("y");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto X = make_expression<tensor>("X", 3, 2);
+  auto Z = make_expression<tensor_zero>(3, 2);
+  auto zero = make_scalar_constant(0);
+  auto const root = [&X](auto e) {
+    auto roots = solve(e, X).roots();
+    EXPECT_EQ(roots.size(), 1u) << to_string(e);
+    return roots.empty() ? expression_holder<tensor_expression>{}
+                         : roots.front().root;
+  };
+  for (auto e : {log(x) * X, X + log(x) * Z})
+    EXPECT_TRUE(is_same<tensor_zero>(root(e))) << to_string(e);
+  auto const scalar_roots = solve(y + zero * log(x), y).roots();
+  ASSERT_EQ(scalar_roots.size(), 1u);
+  EXPECT_EQ(scalar_roots.front().root, zero * log(x));
+  for (auto e : {X + zero * inv(A), X + Z * inv(A)})
+    EXPECT_EQ(root(e), zero * inv(A)) << to_string(e);
+  EXPECT_EQ(root(X + (log(x) * Z) * inv(A)), (zero * log(x)) * inv(A));
+  EXPECT_EQ(root(X - A + zero * inv(A)), A + zero * inv(A));
+}
+
+// A kept zero with X as written has no value where its operand has none, so
+// the tensor solve refuses it as not linear, as the scalar solve refuses
+// y + 0*log(x + y); a kept zero whose operand beside the zero drops X is one
+// without X.
+TEST(Definedness, ATensorSolveRefusesAKeptZeroWithTheUnknown) {
+  auto x = make_expression<scalar>("x");
+  auto y = make_expression<scalar>("y");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto X = make_expression<tensor>("X", 3, 2);
+  auto Z = make_expression<tensor_zero>(3, 2);
+  auto Z4 = make_expression<tensor_zero>(3, 4);
+  auto zero = make_scalar_constant(0);
+  EXPECT_TRUE(solve(y + zero * log(x + y), y).is<solve_unsupported>());
+  for (auto e : {X + zero * inv(A + X), X - A + zero * inv(A + X),
+                 X + Z * inv(X), X + log(trace(X)) * Z,
+                 X + inner_product(Z4, sequence{3, 4}, inv(X), sequence{1, 2})})
+    EXPECT_TRUE(solve(e, X).is<solve_unsupported>()) << to_string(e);
+  auto const e =
+      X + inner_product(Z4, sequence{3, 4}, X * inv(A), sequence{1, 2});
+  EXPECT_EQ(e, X + inner_product(Z4, sequence{3, 4}, inv(A), sequence{1, 2}));
+  auto const roots = solve(e, X).roots();
+  ASSERT_EQ(roots.size(), 1u);
+  EXPECT_EQ(roots.front().root,
+            inner_product(Z4, sequence{3, 4}, inv(A), sequence{1, 2}));
+}
+
 // The chain rule's product with a zero derivative is 0: a derivative is that
 // of the real extension, also beside a kept zero.
 TEST(Definedness, DerivativesOfConstantsStayZero) {
@@ -1526,6 +1709,15 @@ TEST(Definedness, DerivativesOfConstantsStayZero) {
   EXPECT_TRUE(is_same<tensor_zero>(diff(inv(B), A)));
   EXPECT_TRUE(is_same<tensor_zero>(diff(log(x) * B, A)));
   EXPECT_TRUE(is_same<tensor_zero>(diff(-(log(x) * B), A)));
+  // a kept zero tensor, also one that holds the zero tensor as an operand
+  auto const Z = make_expression<tensor_zero>(3, 2);
+  auto const Z4 = make_expression<tensor_zero>(3, 4);
+  for (auto d :
+       {diff(Z * inv(A), A), diff((A - A) * inv(A), A),
+        diff(make_scalar_constant(0) * inv(A), A), diff(Z4 * inv(A), A),
+        diff(otimes(Z, inv(A)), A), diff((log(x) * Z) * inv(A), x),
+        diff(log(x) * otimes(Z, inv(A)), x), diff(Z4 * (x * inv(A)), x)})
+    EXPECT_TRUE(is_same<tensor_zero>(d)) << to_string(d);
   // a kept zero in a power: its zero derivative takes the chain rule along
   auto const z = make_scalar_constant(0.0);
   auto n = make_expression<scalar>("n");

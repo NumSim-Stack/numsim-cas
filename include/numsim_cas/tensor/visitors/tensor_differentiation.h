@@ -92,7 +92,9 @@ public:
       if (expr.is_valid()) {
         m_expr = expr;
         m_rank_result = expr.get().rank() + m_rank_arg;
-        expr.get<tensor_visitable_t>().accept(*this);
+        // a kept zero tensor has the derivative 0, that of the real extension
+        if (!detail::is_kept_zero_tensor(expr))
+          expr.get<tensor_visitable_t>().accept(*this);
       }
       if (!m_result.is_valid()) {
         return make_expression<tensor_zero>(m_dim, m_rank_result);

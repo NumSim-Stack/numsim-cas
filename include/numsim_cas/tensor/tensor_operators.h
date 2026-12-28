@@ -37,6 +37,7 @@
 #include <unordered_map>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace numsim::cas::tensor_detail::simplifier {
 
@@ -235,29 +236,19 @@ is_trans_of(expression_holder<tensor_expression> const &a,
   return true;
 }
 
-// A tensor scaled by a zero number: the kept zero 0*T.
-inline bool is_zero_scaled(expression_holder<tensor_expression> const &t) {
-  auto const *mul = as<tensor_scalar_mul>(t);
-  return mul && domain_traits<scalar_expression>::try_numeric(
-                    mul->expr_lhs()) == scalar_number{0};
-}
-
-// The zero tensor beside the factors a zero keeps, s*zero_tensor or
-// zero_tensor*g: a kept zero, which has no sign.
+// The zero tensor beside the factors a zero keeps, s*zero_tensor,
+// zero_tensor*g or s*(zero_tensor*g): a kept zero, which has no sign.
 inline bool is_zero_tensor_term(expression_holder<tensor_expression> t) {
   if (auto const *n = as<tensor_negative>(t))
     t = n->expr();
   if (auto const *m = as<tensor_scalar_mul>(t))
-    return is_same<tensor_zero>(m->expr_rhs());
+    t = m->expr_rhs();
+  else if (!is_same<tensor_to_scalar_with_tensor_mul>(t))
+    return false;
   if (auto const *m = as<tensor_to_scalar_with_tensor_mul>(t))
-    return is_same<tensor_zero>(m->expr_lhs());
-  return false;
+    t = m->expr_lhs();
+  return is_same<tensor_zero>(t);
 }
-
-// A kept zero has no sign: of S and -S it keeps the sum that a scaled sum
-// stores, 2*(sqrt(A)-B) being -2*(B-sqrt(A)).
-expression_holder<tensor_expression>
-unsigned_sum(expression_holder<tensor_expression> const &t);
 
 // The zero tensor of the shape of t.
 inline expression_holder<tensor_expression>
@@ -265,57 +256,71 @@ zero_tensor_like(expression_holder<tensor_expression> const &t) {
   return make_expression<tensor_zero>(t.get().dim(), t.get().rank());
 }
 
-// zero*s for the zero tensor and a scalar or tensor-to-scalar s: as 0*s, the
-// numbers of s fold into the zero (0*inf is NaN) and it has no sign, the
-// factors s keeps beside a zero stay beside the zero tensor (build), and the
-// zero tensor alone where s may be dropped.
-template <typename Traits, typename Build>
-expression_holder<tensor_expression>
-zero_tensor_times(typename Traits::expr_holder_t const &s,
-                  expression_holder<tensor_expression> zero, Build build) {
-  using mul_type = typename Traits::mul_type;
-  auto const kept =
-      kept_zero<Traits>(Traits::make_constant(scalar_number{0}), s);
-  if (auto const v = Traits::try_numeric(kept))
-    return is_nan(*v) ? domain_traits<tensor_expression>::nan_form(zero) : zero;
-  // a kept zero of a wrapped scalar is the scalar factor
-  if constexpr (requires { typename Traits::inner_traits; })
-    if (auto const *w = as<typename Traits::constant_type>(kept))
-      return zero_tensor_times<typename Traits::inner_traits>(
-          w->expr(), std::move(zero), [](auto factors, auto z) {
-            return make_expression<tensor_scalar_mul>(std::move(factors),
-                                                      std::move(z));
-          });
-  auto const *mul = as<mul_type>(kept);
-  if (!mul || mul->size() == 0)
-    return build(s, std::move(zero));
-  if (mul->size() == 1)
-    return build(mul->symbol_map().begin()->second, std::move(zero));
-  auto factors = make_expression<mul_type>(*mul);
-  factors.template get<mul_type>().set_coeff({});
-  return build(std::move(factors), std::move(zero));
+// A product that keeps the zero tensor as an operand because the shape does
+// not fit, zero_tensor(3,4)*T, otimes(zero_tensor, T), inner_product(zero, T),
+// also nested: the zero of its shape.
+[[nodiscard]] bool
+holds_zero_operand(expression_holder<tensor_expression> const &t);
+
+// The zero tensor or a product that holds it as an operand.
+[[nodiscard]] inline bool
+is_zero_like(expression_holder<tensor_expression> const &t) {
+  return is_same<tensor_zero>(t) || holds_zero_operand(t);
 }
 
-// The zero tensor beside the tensor-to-scalar factors a zero keeps; a
-// wrapped scalar is the scalar factor, as in tensor * scalar.
-inline expression_holder<tensor_expression>
-t2s_beside_zero(expression_holder<tensor_to_scalar_expression> factors,
-                expression_holder<tensor_expression> zero) {
-  if (auto const *w = as<tensor_to_scalar_scalar_wrapper>(factors))
-    return make_expression<tensor_scalar_mul>(w->expr(), std::move(zero));
-  return make_expression<tensor_to_scalar_with_tensor_mul>(std::move(zero),
-                                                           std::move(factors));
-}
+// The operands a zero keeps of t, appended to kept: the factors of a product
+// without the rank-2 ones that may be dropped (the shape stays), else t
+// unless it may be dropped. True if an operand went.
+bool keep_operands(expression_holder<tensor_expression> const &t,
+                   std::vector<expression_holder<tensor_expression>> &kept);
 
-// A scalar or tensor-to-scalar f times a kept zero K*zero_tensor or
-// zero_tensor*g: f joins the factors beside the zero tensor, so a number,
-// a sign or a factor that may be dropped meets the zero in every grouping.
-expression_holder<tensor_expression>
-zero_term_times(expression_holder<scalar_expression> const &f,
-                expression_holder<tensor_expression> t);
-expression_holder<tensor_expression>
-zero_term_times(expression_holder<tensor_to_scalar_expression> const &f,
-                expression_holder<tensor_expression> t);
+// t beside a zero without the operands keep_operands drops, as their product;
+// nullopt where none goes or none stays.
+[[nodiscard]] std::optional<expression_holder<tensor_expression>>
+kept_beside_zero(expression_holder<tensor_expression> const &t);
+
+// A tensor times a zero as its parts: the scalar and tensor-to-scalar
+// factors beside the zero and the tensor operands, in order, of the shape
+// dim, rank. An invalid factor is 1.
+struct zero_parts {
+  expression_holder<scalar_expression> scalar;
+  expression_holder<tensor_to_scalar_expression> t2s;
+  std::vector<expression_holder<tensor_expression>> tensors;
+  // the zero of the shape where it is a product holding the zero tensor;
+  // invalid for the zero tensor itself
+  expression_holder<tensor_expression> zero;
+  std::size_t dim{0}, rank{0};
+  // whether a zero was read: a zero number or factor, or the zero tensor
+  bool holds_zero{false};
+};
+
+// The parts of t read through its sign, scalings and tensor-to-scalar
+// factors; a sum gives its sign and numeric content, which fold into a zero.
+[[nodiscard]] zero_parts
+read_zero_parts(expression_holder<tensor_expression> t);
+
+// Whether t is a kept zero tensor: 0*T, s*zero_tensor, zero_tensor*g, a
+// product holding the zero tensor or the zero tensor, with its scalings.
+[[nodiscard]] bool
+is_kept_zero_tensor(expression_holder<tensor_expression> const &t);
+
+// t as the parts of a kept zero; nothing if t holds no zero.
+[[nodiscard]] std::optional<zero_parts>
+kept_zero_parts(expression_holder<tensor_expression> const &t);
+
+// A factor f joins the parts; a zero number or a kept zero adds its zero,
+// of no number kind, as the zero tensor has none.
+void take_factor(zero_parts &parts, expression_holder<scalar_expression> f);
+void take_factor(zero_parts &parts,
+                 expression_holder<tensor_to_scalar_expression> f);
+
+// The one form of a kept zero tensor: a factor or operand that may be dropped
+// goes, as do numbers and signs (0*inf is NaN). Without an operand left it is
+// s*(zero*g), else 0*s*((T1*...*Tk)*g): scalars outside, the
+// tensor-to-scalar factors inside; zero is the zero tensor or the product
+// that holds it. The operands must have the shape of the parts.
+[[nodiscard]] expression_holder<tensor_expression>
+kept_zero_tensor(zero_parts parts);
 
 // scalar binary ops
 template <class L, class R>
@@ -363,9 +368,24 @@ inline expression_holder<tensor_expression>
 tag_invoke(mul_fn, L &&lhs, [[maybe_unused]] R &&rhs) {
   validate_same_dim("tensor operator*", lhs.get(), rhs.get());
   validate_single_contraction("tensor operator*", lhs.get(), rhs.get());
-  if (is_same<tensor_zero>(lhs) || is_same<tensor_zero>(rhs)) {
+  if (detail::is_zero_like(lhs) || detail::is_zero_like(rhs)) {
     const auto rank{rhs.get().rank() + lhs.get().rank() - 2};
-    return make_expression<tensor_zero>(lhs.get().dim(), rank);
+    bool const zero_lhs = detail::is_zero_like(lhs);
+    auto const &zero = zero_lhs ? lhs : rhs;
+    auto const &other = zero_lhs ? rhs : lhs;
+    if (detail::may_drop<domain_traits<tensor_expression>>(other)) {
+      if (is_same<tensor_zero>(zero))
+        return make_expression<tensor_zero>(lhs.get().dim(), rank);
+      if (zero.get().rank() == rank)
+        return zero;
+    }
+    // a zero tensor of rank 2 keeps the other operand as the number zero
+    // does, 0*T; of another rank it stays an operand of the product, without
+    // the rank-2 factors of the other operand that may be dropped
+    if (is_same<tensor_zero>(zero) && other.get().rank() == rank)
+      return detail::kept_zero_tensor(detail::read_zero_parts(other));
+    if (auto rest = detail::kept_beside_zero(other))
+      return zero_lhs ? zero * *rest : *rest * zero;
   }
   // A*B moves an overflowed coefficient out too, as pow(1e200*A,2) does
   if (auto product = tensor_detail::simplifier::factor_out_scalars(
@@ -443,53 +463,19 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
                                    detail::is_nan(*number * scalar_number{0}))))
     return tensor_traits::is_nan_form(rhs) ? std::forward<R>(rhs)
                                            : tensor_traits::nan_form(rhs);
-  if (detail::is_zero_tensor_term(rhs))
-    return zero_term_times(expression_holder<scalar_expression>(lhs), rhs);
-  bool const zero_number = number && *number == scalar_number{0};
-  // a kept zero times a tensor that may be dropped is the zero tensor beside
-  // the kept factors, as the zero tensor times the factors is
-  if ((is_same<tensor_zero>(rhs) && !number) ||
-      (is_kept_zero<domain_traits<scalar_expression>>(lhs) &&
-       detail::may_drop<tensor_traits>(rhs)))
-    return zero_tensor_times<domain_traits<scalar_expression>>(
-        lhs, zero_tensor_like(rhs), [](auto factors, auto zero) {
-          return make_expression<tensor_scalar_mul>(std::move(factors),
-                                                    std::move(zero));
-        });
-  // a kept zero has no sign: 0*(-T) is 0*T
-  bool const any_zero =
-      zero_number || is_kept_zero<domain_traits<scalar_expression>>(lhs);
-  if (any_zero && is_same<tensor_negative>(rhs))
-    return std::forward<L>(lhs) * rhs.template get<tensor_negative>().expr();
-  // a zero drops a tensor-to-scalar factor that may be dropped, 0*(T*tr(A))
-  // is 0*T; where 0*T is the zero tensor or one beside factors, g joins it
-  if (any_zero && is_same<tensor_to_scalar_with_tensor_mul>(rhs)) {
-    auto const &m = rhs.template get<tensor_to_scalar_with_tensor_mul>();
-    if (detail::may_drop<domain_traits<tensor_to_scalar_expression>>(
-            m.expr_rhs()))
-      return std::forward<L>(lhs) * m.expr_lhs();
-    auto zero = lhs * m.expr_lhs();
-    if (is_same<tensor_zero>(zero) || is_zero_tensor_term(zero))
-      return std::move(zero) * m.expr_rhs();
-  }
-  if (is_same<tensor_zero>(rhs) || zero_number) {
-    if (detail::may_drop<domain_traits<scalar_expression>>(lhs) &&
-        detail::may_drop<tensor_traits>(rhs))
-      return make_expression<tensor_zero>(rhs.get().dim(), rhs.get().rank());
-    // a zero meets the coefficient of a scaled tensor first: 0.0*(inf*A)
-    // is (0.0*inf)*A
-    if (!zero_number ||
-        (!is_same<tensor_scalar_mul>(rhs) && !is_same<tensor_negative>(rhs)))
-      return make_expression<tensor_scalar_mul>(std::forward<L>(lhs),
-                                                unsigned_sum(rhs));
+  // a factor joins a kept zero, and a zero takes the factors and operands
+  // of the tensor: one builder gives the kept zero its one form
+  auto parts = detail::kept_zero_parts(rhs);
+  if (!parts && ((number && *number == scalar_number{0}) ||
+                 is_kept_zero<domain_traits<scalar_expression>>(lhs)))
+    parts = detail::read_zero_parts(rhs);
+  if (parts) {
+    detail::take_factor(*parts, expression_holder<scalar_expression>(lhs));
+    return detail::kept_zero_tensor(std::move(*parts));
   }
   if (is_constant_one(lhs)) {
     return std::forward<R>(rhs);
   }
-  // a kept zero tensor drops a factor that may be dropped: x*(0*inv(A))
-  if (!number && is_zero_scaled(rhs) &&
-      detail::may_drop<domain_traits<scalar_expression>>(lhs))
-    return std::forward<R>(rhs);
   // (-c)*T -> -(c*T): a negative coefficient moves out as in scalar products,
   // so c(-1)*A is -A and c(-3)*A is -(3*A); a sum on either side gives its
   // sign as a product's factor does, and a scalar sum its numeric content.
@@ -538,17 +524,15 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
            rhs.template get<tensor_to_scalar_scalar_wrapper>().expr();
   if (is_same<tensor_to_scalar_zero>(rhs))
     return domain_traits<scalar_expression>::zero() * std::forward<L>(lhs);
-  if (is_zero_tensor_term(lhs))
-    return zero_term_times(expression_holder<tensor_to_scalar_expression>(rhs),
-                           lhs);
-  if (is_same<tensor_zero>(lhs) ||
-      (is_kept_zero<domain_traits<tensor_to_scalar_expression>>(rhs) &&
-       detail::may_drop<domain_traits<tensor_expression>>(lhs)))
-    return zero_tensor_times<domain_traits<tensor_to_scalar_expression>>(
-        rhs, zero_tensor_like(lhs), t2s_beside_zero);
-  if (is_zero_scaled(lhs) &&
-      detail::may_drop<domain_traits<tensor_to_scalar_expression>>(rhs))
-    return std::forward<L>(lhs);
+  // as in scalar * tensor: one builder for the kept zero
+  auto parts = detail::kept_zero_parts(lhs);
+  if (!parts && is_kept_zero<domain_traits<tensor_to_scalar_expression>>(rhs))
+    parts = detail::read_zero_parts(lhs);
+  if (parts) {
+    detail::take_factor(*parts,
+                        expression_holder<tensor_to_scalar_expression>(rhs));
+    return detail::kept_zero_tensor(std::move(*parts));
+  }
   if (is_same<tensor_to_scalar_one>(rhs)) {
     return std::forward<L>(lhs);
   }

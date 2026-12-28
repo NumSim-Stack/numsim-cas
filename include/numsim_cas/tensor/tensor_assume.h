@@ -150,10 +150,8 @@ inline void remove_assumption(expression_holder<tensor_expression> const &expr,
 // --- Query assumptions ---
 
 inline bool is_symmetric(expression_holder<tensor_expression> const &expr) {
-  // Zero short-circuit: 0 = 0^T trivially, so zero is symmetric at any rank.
-  // tensor_zero never appears as a subterm (collapse-rules ensure it's only
-  // ever a top-level result), so direct holder queries are the only path
-  // that reaches this. See docs/sympy-assumption-redesign.md.
+  // Zero short-circuit: 0 = 0^T trivially, so zero is symmetric at any rank,
+  // also as the operand a kept zero holds (s*zero_tensor, otimes(zero, T)).
   if (is_same<tensor_zero>(expr))
     return true;
   // PD / PSD imply symmetric independently of the projector-space tag, so
