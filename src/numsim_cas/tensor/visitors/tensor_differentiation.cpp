@@ -46,7 +46,7 @@ void tensor_differentiation::operator()(tensor_pow const &visitable) {
   }
 
   auto dA = detail::diff_operand(A, m_variable, *m_memo);
-  if (!dA.is_valid()) {
+  if (detail::zero_derivative(dA)) {
     return;
   }
 
@@ -100,7 +100,7 @@ void tensor_differentiation::operator()(tensor_mul const &visitable) {
 
   for (std::size_t j = 0; j < factors.size(); ++j) {
     auto dAj = detail::diff_operand(factors[j], m_variable, *m_memo);
-    if (!dAj.is_valid()) {
+    if (detail::zero_derivative(dAj)) {
       continue;
     }
 
@@ -191,7 +191,7 @@ void tensor_differentiation::operator()(simple_outer_product const &visitable) {
 
   for (std::size_t j = 0; j < factors.size(); ++j) {
     auto dAj = detail::diff_operand(factors[j], m_variable, *m_memo);
-    if (!dAj.is_valid()) {
+    if (detail::zero_derivative(dAj)) {
       continue;
     }
 
@@ -335,7 +335,7 @@ void tensor_differentiation::operator()(simple_outer_product const &visitable) {
 // dB/dX over the B indices.
 void tensor_differentiation::operator()(tensor_eigenprojection const &v) {
   auto dB = detail::diff_operand(v.expr(), m_variable, *m_memo);
-  if (!dB.is_valid() || is_same<tensor_zero>(dB))
+  if (detail::zero_derivative(dB))
     return;
   auto dEdB = eigen_decomposition(v.expr()).basis_derivative(v.index());
   m_result = inner_product(std::move(dEdB), sequence{3, 4}, std::move(dB),
@@ -357,7 +357,7 @@ void tensor_differentiation::operator()(
 void tensor_differentiation::operator()(
     tensor_isotropic_function const &visitable) {
   auto dB = detail::diff_operand(visitable.expr(), m_variable, *m_memo);
-  if (!dB.is_valid() || is_same<tensor_zero>(dB))
+  if (detail::zero_derivative(dB))
     return;
   m_result = isotropic_derivative(visitable.expr(), visitable.kind(), dB);
 }
@@ -365,7 +365,7 @@ void tensor_differentiation::operator()(
 void tensor_differentiation::operator()(
     tensor_spectral_guard const &visitable) {
   auto dT = detail::diff_operand(visitable.expr_lhs(), m_variable, *m_memo);
-  if (!dT.is_valid() || is_same<tensor_zero>(dT))
+  if (detail::zero_derivative(dT))
     return;
   m_result = spectral_guard(dT, visitable.expr_rhs(), visitable.kind());
 }
@@ -379,7 +379,7 @@ void tensor_differentiation::operator()(tensor_cof const &visitable) {
 void tensor_differentiation::operator()(tensor_inv const &visitable) {
   auto const &A = visitable.expr();
   auto dA = detail::diff_operand(A, m_variable, *m_memo);
-  if (!dA.is_valid()) {
+  if (detail::zero_derivative(dA)) {
     return;
   }
 
@@ -540,7 +540,7 @@ void tensor_differentiation::operator()(
 
   tensor_holder_t result;
 
-  if (dA.is_valid() && !is_same<tensor_zero>(dA)) {
+  if (!detail::zero_derivative(dA)) {
     // dA has rank = rank_lhs + rank_arg, derivative indices appended.
     // Contraction indices are at the same positions as in the original A.
     auto term_lhs =
@@ -572,7 +572,7 @@ void tensor_differentiation::operator()(
     result = std::move(term_lhs);
   }
 
-  if (dB.is_valid() && !is_same<tensor_zero>(dB)) {
+  if (!detail::zero_derivative(dB)) {
     // dB has rank = rank_rhs + rank_arg, derivative indices appended.
     // Contraction indices are at the same positions as in the original B.
     auto term_rhs =
@@ -596,7 +596,7 @@ void tensor_differentiation::operator()(
   auto const &indices = visitable.indices();
 
   auto dA = detail::diff_operand(child, m_variable, *m_memo);
-  if (!dA.is_valid()) {
+  if (detail::zero_derivative(dA)) {
     return;
   }
 
@@ -628,7 +628,7 @@ void tensor_differentiation::operator()(
 
   tensor_holder_t result;
 
-  if (dA.is_valid()) {
+  if (!detail::zero_derivative(dA)) {
     // dA has extra rank_arg indices at the end
     // New lhs indices: original seq_lhs positions
     sequence new_lhs_idx(seq_lhs.size() + m_rank_arg);
@@ -642,7 +642,7 @@ void tensor_differentiation::operator()(
                     sequence(seq_rhs));
   }
 
-  if (dB.is_valid()) {
+  if (!detail::zero_derivative(dB)) {
     // dB has extra rank_arg indices at the end
     sequence new_rhs_idx(seq_rhs.size() + m_rank_arg);
     for (std::size_t i = 0; i < seq_rhs.size(); ++i) {
@@ -678,11 +678,11 @@ void tensor_differentiation::operator()(
 
   tensor_holder_t result;
 
-  if (dA.is_valid()) {
+  if (!detail::zero_derivative(dA)) {
     result = std::move(dA) * f;
   }
 
-  if (df.is_valid()) {
+  if (!detail::zero_derivative(df)) {
     auto outer_term = otimes(A, df);
     if (result.is_valid()) {
       result += outer_term;

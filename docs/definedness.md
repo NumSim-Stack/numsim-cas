@@ -57,8 +57,17 @@ elsewhere, and is not equal to 0 (`0*log(x) == 0` is false). The zero tensor
 keeps such a scalar or tensor-to-scalar the same way (`log(x)*0{2}`), and
 `0*inv(A)` stays for an `A` not known invertible.
 
-A sum keeps a cancelled pair that holds inf or NaN as the zero times the
-term (`x*asin(inf) - asin(inf)*x` is `0*asin(inf)`), and drops a kept zero
+A sum keeps a cancelled pair that may have no value as the zero times the
+term, which keeps only what carries the domain: `log(x) - log(x)` is
+`0*log(x)`, `x*asin(inf) - asin(inf)*x` is `0*asin(inf)`, and a sum factor
+beside a zero keeps the carriers of its terms (`0*(x+y*log(z))` is
+`0*log(z)`). `sin(e)^2 + cos(e)^2` is `1+0*e`, and `exp(a)*exp(b)` is always
+`exp(a+b)`, so `exp(log(x))*exp(-log(x))` is `exp(0*log(x))`. A constant
+with a value drops beside a zero (`0*log(2)` and `0*tan(3)` are 0): the
+walk evaluates a function of numbers alone through the evaluator's table,
+and a value at the edge of a domain, which its double may round across,
+stays undecided (`0*atanh(1)` stays). A kept zero is nonnegative and
+nonpositive. The sum drops a kept zero
 whose factors are all factors of another term of the sum, which has no value
 where the zero has none: `(x*asin(inf) - asin(inf)*x) + x*asin(inf)` is
 `x*asin(inf)`. A tensor solve reads such a kept zero as no constant term:
@@ -245,9 +254,9 @@ does and keeps 1 for `pow(1, NaN)` and `pow(NaN, 0)`.
 - Symbolic exponents of a base that may be negative still merge:
   `x^y * x^y -> x^(2*y)` and `(-2)^n * (-2)^n -> (-2)^(2*n)` add the points
   `x < 0` where `y` is not an integer and `2*y` is (#813).
-- Some folds still drop an operand that is undefined somewhere: `e - e -> 0`,
+- Some folds still drop an operand that is undefined somewhere:
   `pow(e, 0) -> 1`, `pow(1, e) -> 1` (scalar and
-  tensor-to-scalar), the tensor `pow(A, 0) -> I`, `if_then_else(c, a, a) -> a`, and `exp(a) * exp(-a) -> 1`.
+  tensor-to-scalar), the tensor `pow(A, 0) -> I`, `if_then_else(c, a, a) -> a`.
 - A zero tensor operand of a tensor product drops the other operand:
   `(A-A)*inv(A)` is the zero tensor, while `0*(A*inv(A))` keeps `inv(A)`.
 - The scalar evaluator computes `pow(0, -1)` as `inf` and `pow(inf, -1)` as

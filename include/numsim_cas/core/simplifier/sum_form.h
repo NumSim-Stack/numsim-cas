@@ -116,10 +116,10 @@ template <typename Traits> struct normal_form_traits {
   // Whether the coefficient of a joined term is zero.
   static bool is_zero(split_term const &s) { return is_zero(s.coeff); }
 
-  // A joined term whose coefficient is zero: dropped unless the core holds
-  // an inf or NaN number, else zero*core as the product builds it.
+  // A joined term whose coefficient is zero: dropped where the core may be
+  // dropped, else zero*core as the product builds it.
   static holder_t cancelled(split_term const &s) {
-    if (!detail::holds_nonfinite(s.core))
+    if (detail::may_drop<Traits>(s.core))
       return {};
     auto zero =
         detail::zero_product<Traits>(Traits::make_constant(s.coeff), s.core);

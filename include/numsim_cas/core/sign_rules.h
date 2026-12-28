@@ -123,12 +123,20 @@ public:
       all_have_sign_ = false;
     all_nonzero_ &= factor.contains(nonzero{});
     all_real_ &= factor.contains(real_tag{});
+    any_zero_ |= factor.contains(nonnegative{}) &&
+                 factor.contains(nonpositive{}) && !factor.contains(nonzero{});
   }
 
   facts result() const {
     facts m;
     if (all_real_)
       m.insert(real_tag{});
+    // a zero factor makes the product zero where it has a value: 0*log(x)
+    if (any_zero_) {
+      m.insert(nonnegative{});
+      m.insert(nonpositive{});
+      return closed(m);
+    }
     if (all_nonzero_)
       m.insert(nonzero{});
     if (all_have_sign_ && (neg_count_ % 2 == 0)) {
@@ -146,6 +154,7 @@ public:
 private:
   int neg_count_{0};
   bool all_nonzero_{true}, all_real_{true}, all_have_sign_{true};
+  bool any_zero_{false};
 };
 
 // What a domain knows of an exponent's value beyond its facts: it is a number

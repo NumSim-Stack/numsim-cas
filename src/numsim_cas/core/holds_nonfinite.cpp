@@ -174,6 +174,11 @@ private:
     if constexpr (requires { typename traits::sqrt_type; })
       if (auto const *r = as<typename traits::sqrt_type>(e))
         return root(*r);
+    if constexpr (requires { typename traits::function_table; }) {
+      std::optional<number_value> v;
+      if (function_of(e, v, typename traits::function_table{}))
+        return v;
+    }
     if constexpr (!std::is_void_v<typename traits::mul_type>)
       if (auto const *m = as<typename traits::mul_type>(e))
         return nary(*m, 1.0, std::multiplies<>{});
@@ -207,6 +212,58 @@ private:
     if (!b || b->pole())
       return std::nullopt;
     return real_power(*b, number_value{0.5, false}, std::sqrt(b->value));
+  }
+
+  // A function node of the table: true, with its value in v if its argument
+  // is built of numbers alone.
+  template <typename Expr, typename... Entries>
+  bool function_of(expression_holder<Expr> const &e,
+                   std::optional<number_value> &v, function_table<Entries...>) {
+    return (function_of<Entries>(e, v) || ...);
+  }
+
+  template <typename Entry, typename Expr>
+  bool function_of(expression_holder<Expr> const &e,
+                   std::optional<number_value> &v) {
+    using node = typename Entry::node;
+    using fn = typename Entry::function;
+    if constexpr (requires(node const &n) {
+                    n.expr();
+                    fn::value(1.0);
+                  }) {
+      if (!is_same<node>(e))
+        return false;
+      if (auto const u = (*this)(e.template get<node>().expr()))
+        v = function_value<fn>(*u);
+      return true;
+    } else {
+      return false;
+    }
+  }
+
+  // f(u) as the evaluator's table gives it: a pole or a value outside the
+  // domain has no value. The double of an exact u is rounded, so it decides
+  // only away from a domain edge; exactly 0 is the exact zero.
+  template <typename Fn>
+  std::optional<number_value> function_value(number_value const &u) {
+    using properties = function_properties<Fn>;
+    double const x = u.value;
+    if (std::isnan(x) || u.lost || (!u.inexact && !std::isfinite(x)))
+      return std::nullopt;
+    auto const inside = [](double y) {
+      return !properties::poles::at(y) && properties::values::admit_value(y);
+    };
+    double const margin = std::abs(x) * 1e-9;
+    if (!u.inexact && x != 0.0 &&
+        (inside(x - margin) != inside(x) || inside(x + margin) != inside(x)))
+      return std::nullopt;
+    if (!inside(x)) {
+      found = true;
+      return std::nullopt;
+    }
+    number_value f{Fn::value(x), u.inexact};
+    found = found || f.nonfinite();
+    return f;
   }
 
   number_value real_power(number_value const &b, number_value const &x,
