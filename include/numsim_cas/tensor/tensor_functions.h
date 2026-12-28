@@ -217,6 +217,21 @@ drop_beside_zero(expression_holder<tensor_expression> const &lhs,
       return make(*rest, rhs);
   return std::nullopt;
 }
+
+// A matrix product with a kept zero operand, built before the zero moves out:
+// the kept zero is its own transpose, as in trans(k)*B = k*B.
+inline std::optional<expression_holder<tensor_expression>>
+kept_zero_matrix_product(expression_holder<tensor_expression> const &lhs,
+                         sequence const &lhs_indices,
+                         expression_holder<tensor_expression> const &rhs,
+                         sequence const &rhs_indices) {
+  auto const kept = [](expression_holder<tensor_expression> const &t) {
+    return !is_same<tensor_zero>(t) && is_kept_zero_tensor(t);
+  };
+  if (!kept(lhs) && !kept(rhs))
+    return std::nullopt;
+  return detail_ip::try_matrix_product(lhs, lhs_indices, rhs, rhs_indices);
+}
 } // namespace detail
 
 template <tensor_expr_holder ExprLHS, tensor_expr_holder ExprRHS>
@@ -225,6 +240,9 @@ inner_product(ExprLHS &&lhs, sequence &&lhs_indices, ExprRHS &&rhs,
               sequence &&rhs_indices) {
   detail::validate_contraction("inner_product", lhs.get(), lhs_indices,
                                rhs.get(), rhs_indices);
+  if (auto r =
+          detail::kept_zero_matrix_product(lhs, lhs_indices, rhs, rhs_indices))
+    return std::move(*r);
   // the factors of the operands move out first, as they do out of A*B
   if (auto r = tensor_detail::simplifier::factor_out_scalars(
           lhs, rhs, [&](auto const &a, auto const &b) {
@@ -261,6 +279,9 @@ inner_product(ExprLHS &&lhs, sequence const &lhs_indices, ExprRHS &&rhs,
 
   detail::validate_contraction("inner_product", lhs.get(), lhs_indices,
                                rhs.get(), rhs_indices);
+  if (auto r =
+          detail::kept_zero_matrix_product(lhs, lhs_indices, rhs, rhs_indices))
+    return std::move(*r);
   if (auto r = tensor_detail::simplifier::factor_out_scalars(
           lhs, rhs, [&](auto const &a, auto const &b) {
             return inner_product(a, lhs_indices, b, rhs_indices);
@@ -440,8 +461,10 @@ template <tensor_expr_holder Expr>
         return std::forward<Expr>(expr);
     }
   }
-  if (is_same<tensor_zero>(expr))
-    return make_expression<tensor_zero>(expr.get().dim(), expr.get().rank());
+  // a zero is its own permutation; a kept zero keeps its operands as they
+  // are, which carry only its domain
+  if (detail::is_kept_zero_tensor(expr))
+    return std::forward<Expr>(expr);
   if (is_same<permute_indices_wrapper>(expr)) {
     auto &tensor{expr.template get<permute_indices_wrapper>()};
     const auto &t_indices{tensor.indices()};
@@ -507,8 +530,9 @@ template <tensor_expr_holder Expr>
     if (std::holds_alternative<Skew>(sp->perm))
       return -std::forward<Expr>(expr);
   }
-  if (is_same<tensor_zero>(expr))
-    return make_expression<tensor_zero>(expr.get().dim(), expr.get().rank());
+  // as in permute_indices: a zero or kept zero is its own transpose
+  if (detail::is_kept_zero_tensor(expr))
+    return std::forward<Expr>(expr);
   if (is_same<permute_indices_wrapper>(expr)) {
     auto const &bc = expr.template get<permute_indices_wrapper>();
     if (bc.indices() == sequence{2, 1})

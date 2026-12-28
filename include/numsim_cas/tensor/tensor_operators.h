@@ -289,6 +289,9 @@ struct zero_parts {
   // the zero of the shape where it is a product holding the zero tensor;
   // invalid for the zero tensor itself
   expression_holder<tensor_expression> zero;
+  // kept zeros added to the one of the parts: those of a sum whose terms
+  // keep operands of their own
+  std::vector<expression_holder<tensor_expression>> terms;
   std::size_t dim{0}, rank{0};
   // whether a zero was read: a zero number or factor, or the zero tensor
   bool holds_zero{false};

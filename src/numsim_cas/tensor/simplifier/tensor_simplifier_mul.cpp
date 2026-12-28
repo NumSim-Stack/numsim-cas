@@ -299,7 +299,7 @@ kept_zero_terms_out(tensor_holder_t const &lhs, tensor_holder_t const &rhs,
     auto const &sum = left ? lhs : rhs;
     auto const &other = left ? rhs : lhs;
     // a zero operand makes one kept zero of the product
-    if (detail::is_kept_zero_tensor(other))
+    if (!detail::as<tensor_add>(sum) || detail::is_kept_zero_tensor(other))
       continue;
     auto split = detail::split_kept_zero_tensors(sum);
     if (!split)

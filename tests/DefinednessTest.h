@@ -1278,6 +1278,12 @@ TEST(Definedness, AKeptOneHasOneFormInProductsAndPowers) {
   EXPECT_EQ(Pt * Pt, Pt);
   EXPECT_EQ(pow(Pt, t2st::make_constant(scalar_number{2})), Pt);
   EXPECT_EQ((Pt * t) * det(A), Pt * (t * det(A)));
+  // a sum of only kept zeros has no value to a negative power: it stays one
+  auto const m1 = make_scalar_constant(-1);
+  EXPECT_TRUE(is_same<scalar_pow>(pow(zero / y + Z, m1)));
+  EXPECT_TRUE(is_same<tensor_to_scalar_pow>(
+      pow(t2st::from_scalar(zero / y) + Zt,
+          t2st::make_constant(scalar_number{-1}))));
 }
 
 // A sum holding kept zeros times a tensor T is r*T plus the kept zeros in the
@@ -1344,15 +1350,80 @@ TEST(Definedness, AKeptZeroOfASumTimesATensorHasOneForm) {
   // a zero times the sum is one kept zero of the factors of all its terms
   EXPECT_EQ(zero * (s * (xi * A)), ((zero * s) * xi) * A);
   EXPECT_EQ(to_string(zero * (s * (xi * A))), "zero_tensor(3,2)/(x*y)");
+  // the zero keeps only the operands that stay: B and A*B go, inv(A) stays
+  auto const C = make_expression<tensor>("C", 3, 2);
+  auto const S = B + zero * inv(A);
+  auto const zAS = two(zero, A, S);
+  one_form(zAS);
+  EXPECT_EQ(zAS.front(), zero * inv(A));
+  auto const zSC = two(zero, S, C);
+  one_form(zSC);
+  EXPECT_EQ(zSC.front(), zero * inv(A));
+  auto const zxS = three(zero, xi, S);
+  one_form(zxS);
+  EXPECT_EQ(zxS.front(), (zero / x) * inv(A));
+  // where two terms keep operands, the zero takes the factors of the rest and
+  // the kept zeros stay: no kept zero holds a sum
+  auto const zt = make_expression<tensor_zero>(3, 2);
+  auto const S3 = zt / y + B + zero * inv(A) + zero * inv(C);
+  EXPECT_EQ(zero * S3, zt / y + zero * inv(A) + zero * inv(C));
+  one_form(three(zero, xi, S3));
+  one_form(three(zero, det(C), S3));
+  EXPECT_EQ(xi * (zero * S3), zt / x + zero * S3);
+  auto const K = make_expression<tensor>("K", 3, 4);
+  EXPECT_EQ(inner_product(K, sequence{1, 2}, S3, sequence{1, 2}),
+            zt / y + inner_product(K, sequence{1, 2}, B, sequence{1, 2}) +
+                zero * inv(A) + zero * inv(C));
+  EXPECT_EQ(zero * inner_product(K, sequence{1, 2}, S3, sequence{1, 2}),
+            zero * S3);
+  auto const SS = otimes(S3, S3);
+  EXPECT_EQ(to_string(SS).find("0*("), std::string::npos) << to_string(SS);
+  EXPECT_EQ(to_string(zero * SS).find("0*("), std::string::npos)
+      << to_string(zero * SS);
+  EXPECT_EQ(zero * SS, SS - otimes(B, B));
   // the kept zero keeps y
   tensor_evaluator<double> ev;
   ev.set(A, diagonal_data(1.0, 2.0, 3.0));
   ev.set(B, diagonal_data(1.0, 1.0, 2.0));
+  ev.set(C, diagonal_data(1.0, 2.0, 2.0));
   ev.set_scalar(x, 2.0);
   ev.set_scalar(y, 0.0);
   EXPECT_TRUE(std::isnan(ev.apply(pair.front())->raw_data()[0]));
+  EXPECT_TRUE(std::isnan(ev.apply(zero * S3)->raw_data()[0]));
   ev.set_scalar(y, 1.0);
   EXPECT_EQ(ev.apply(pair.front())->raw_data()[0], 2.0);
+  EXPECT_EQ(ev.apply(zero * S3)->raw_data()[0], 0.0);
+  ev.set(A, diagonal_data(1.0, 0.0, 3.0));
+  EXPECT_TRUE(std::isnan(ev.apply(zAS.front())->raw_data()[0]));
+  EXPECT_TRUE(std::isnan(ev.apply(zero * S3)->raw_data()[0]));
+}
+
+// A substitution rebuilds products, powers and transposes through their
+// builders, so it gives the form of direct construction; a kept zero is its
+// own transpose.
+TEST(Definedness, ASubstitutionGivesTheDirectFormOfAKeptZero) {
+  auto const y = make_expression<scalar>("y");
+  auto const A = make_expression<tensor>("A", 3, 2);
+  auto const B = make_expression<tensor>("B", 3, 2);
+  auto const C = make_expression<tensor>("C", 3, 2);
+  auto const D = make_expression<tensor>("D", 3, 2);
+  auto const zero = make_scalar_constant(0);
+  auto const zt = make_expression<tensor_zero>(3, 2);
+  auto const SD = B + zero * inv(D);
+  auto const SC = B + zero * inv(C);
+  auto const SZ = zt / y + B;
+  EXPECT_EQ(substitute(otimes(A, C), A, SD), otimes(SD, C));
+  EXPECT_EQ(substitute(inner_product(A, sequence{1}, C, sequence{1}), A, SD),
+            inner_product(SD, sequence{1}, C, sequence{1}));
+  EXPECT_EQ(
+      substitute(inner_product(A, sequence{1, 2}, C, sequence{1, 2}), A, SC),
+      inner_product(SC, sequence{1, 2}, C, sequence{1, 2}));
+  EXPECT_EQ(substitute(trace(C) * A, C, SC), trace(SC) * A);
+  EXPECT_EQ(substitute(pow(A, 2), A, SZ), pow(SZ, 2));
+  EXPECT_EQ(substitute(pow(A, 2), A, zt), zt);
+  EXPECT_EQ(trans(SD) * C, inner_product(SD, sequence{1}, C, sequence{1}));
+  EXPECT_EQ(trans(zero * inv(D)), zero * inv(D));
+  EXPECT_EQ(trans(SD), trans(B) + zero * inv(D));
 }
 
 // if_then_else(c,a,a) is a only for a condition that may be dropped: where c

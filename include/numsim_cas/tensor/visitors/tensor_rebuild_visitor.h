@@ -11,6 +11,7 @@
 #include <numsim_cas/tensor/tensor_functions.h>
 #include <numsim_cas/tensor/tensor_isotropic_functions.h>
 #include <numsim_cas/tensor/tensor_operators.h>
+#include <numsim_cas/tensor/tensor_std.h>
 #include <ranges>
 
 namespace numsim::cas {
@@ -126,8 +127,9 @@ public:
     m_result = factors_outside(
         apply(v.expr_lhs()), apply(v.expr_rhs()),
         [&](tensor_holder_t const &a, tensor_holder_t const &b) {
-          // a zero operand goes through the product, which may fold it
-          if (detail::is_zero_like(a) || detail::is_zero_like(b))
+          // a zero or kept zero operand goes through the product, which
+          // gives it its one form
+          if (detail::is_kept_zero_tensor(a) || detail::is_kept_zero_tensor(b))
             return inner_product(a, v.indices_lhs(), b, v.indices_rhs());
           return make_expression<inner_product_wrapper>(a, v.indices_lhs(), b,
                                                         v.indices_rhs());
@@ -138,7 +140,7 @@ public:
     m_result = factors_outside(
         apply(v.expr_lhs()), apply(v.expr_rhs()),
         [&](tensor_holder_t const &a, tensor_holder_t const &b) {
-          if (detail::is_zero_like(a) || detail::is_zero_like(b))
+          if (detail::is_kept_zero_tensor(a) || detail::is_kept_zero_tensor(b))
             return otimes(a, sequence(v.indices_lhs()), b,
                           sequence(v.indices_rhs()));
           return make_expression<outer_product_wrapper>(
@@ -146,10 +148,10 @@ public:
         });
   }
 
-  // Binary tensor x scalar -> tensor (cross-domain!)
+  // Binary tensor x scalar -> tensor (cross-domain!): through pow(), which
+  // keeps the normal form of a rebuilt base
   void operator()(tensor_pow const &v) override {
-    m_result = make_expression<tensor_pow>(apply(v.expr_lhs()),
-                                           apply_scalar(v.expr_rhs()));
+    m_result = pow(apply(v.expr_lhs()), apply_scalar(v.expr_rhs()));
   }
 
   // Binary scalar x tensor -> tensor (cross-domain!)
@@ -158,12 +160,17 @@ public:
   }
 
   // Binary tensor x t2s -> tensor (cross-domain!). A factor that became a
-  // number or the NaN of a shape goes through the product, so it folds.
+  // number, a sum or a zero, or the NaN of a shape, goes through the product,
+  // so it folds or multiplies out as in direct construction.
   void operator()(tensor_to_scalar_with_tensor_mul const &v) override {
+    using t2s_traits = domain_traits<tensor_to_scalar_expression>;
     auto lhs = apply(v.expr_lhs());
     auto rhs = apply_t2s(v.expr_rhs());
-    if (domain_traits<tensor_to_scalar_expression>::try_numeric(rhs) ||
-        domain_traits<tensor_expression>::is_nan_form(lhs))
+    if (t2s_traits::try_numeric(rhs) ||
+        domain_traits<tensor_expression>::is_nan_form(lhs) ||
+        is_same<tensor_add>(lhs) || is_same<tensor_to_scalar_add>(rhs) ||
+        detail::is_kept_zero_tensor(lhs) ||
+        detail::is_kept_zero<t2s_traits>(rhs))
       m_result = std::move(lhs) * std::move(rhs);
     else
       m_result = make_expression<tensor_to_scalar_with_tensor_mul>(

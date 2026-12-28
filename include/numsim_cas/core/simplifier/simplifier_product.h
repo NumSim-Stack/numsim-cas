@@ -1253,6 +1253,9 @@ sum_power(typename Traits::expr_holder_t const &base,
     return std::nullopt;
   // pow(r+0*e, n) is pow(r, n)+0*e, as the product of the n factors gives it
   if (auto split = split_kept_zeros<Traits>(base)) {
+    // only kept zeros: a negative power of the zero has no value
+    if (*k < 0 && is_zero_number<Traits>(split->first))
+      return std::nullopt;
     auto out = pow(split->first, n);
     for (auto const &z : split->second)
       out = std::move(out) + z;

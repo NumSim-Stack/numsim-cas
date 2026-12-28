@@ -131,6 +131,20 @@ bool keep_operands(tensor_holder_t const &t,
     }
     return dropped;
   }
+  // an operand of a contraction goes where the other has the shape
+  if (auto const *inner = as<inner_product_wrapper>(t)) {
+    auto const rank = t.get().rank();
+    auto const &l = inner->expr_lhs();
+    auto const &r = inner->expr_rhs();
+    using traits = domain_traits<tensor_expression>;
+    for (auto const *keep : {&r, &l}) {
+      auto const &other = keep == &r ? l : r;
+      if (keep->get().rank() == rank && may_drop<traits>(other)) {
+        keep_operands(*keep, kept);
+        return true;
+      }
+    }
+  }
   kept.push_back(t);
   return false;
 }
@@ -170,9 +184,30 @@ void take_factor(zero_parts &parts,
 }
 
 namespace {
+// The operands the kept zero of the parts keeps.
+std::vector<tensor_holder_t> kept_operands(zero_parts const &p) {
+  std::vector<tensor_holder_t> kept;
+  for (auto const &t : p.tensors)
+    keep_operands(t, kept);
+  if (p.zero.is_valid())
+    kept.push_back(p.zero);
+  kept.insert(kept.end(), p.terms.begin(), p.terms.end());
+  return kept;
+}
+
+void take_factors(zero_parts &parts, zero_parts const &term) {
+  if (term.scalar.is_valid())
+    take_factor(parts, term.scalar);
+  if (term.t2s.is_valid())
+    take_factor(parts, term.t2s);
+  parts.holds_zero = parts.holds_zero || term.holds_zero;
+}
+
 // A zero times a sum R+k1+...+kn of kept zeros ki takes the factors of every
-// term into one kept zero, as 0*(y*log(x)+0/z) is 0*log(x)/z; only where at
-// most one term gives operands, which keep their shape. False for another t.
+// term into one kept zero, as 0*(y*log(x)+0/z) is 0*log(x)/z, where the
+// terms keep at most one set of operands, which keep their shape. Else the
+// zero takes the factors of R, the operands of R get a kept zero of their own
+// and the ki stay, as c*(r+k) is c*r+k. False for another t.
 bool merge_kept_zero_terms(zero_parts &parts, tensor_holder_t const &t) {
   auto split = split_kept_zero_tensors(t);
   if (!split)
@@ -182,16 +217,37 @@ bool merge_kept_zero_terms(zero_parts &parts, tensor_holder_t const &t) {
     terms.push_back(read_zero_parts(k));
   if (split->first.is_valid())
     terms.push_back(read_zero_parts(split->first));
-  if (std::ranges::count_if(terms, [](zero_parts const &p) {
-        return !p.tensors.empty() || p.zero.is_valid();
-      }) > 1)
-    return false;
-  for (auto &term : terms) {
-    if (term.scalar.is_valid())
-      take_factor(parts, term.scalar);
-    if (term.t2s.is_valid())
-      take_factor(parts, term.t2s);
-    parts.holds_zero = parts.holds_zero || term.holds_zero;
+  // the terms that keep operands, one for each set of them
+  std::vector<std::vector<tensor_holder_t>> kept;
+  std::vector<bool> first(terms.size(), true);
+  for (std::size_t i = 0; i < terms.size(); ++i) {
+    auto operands = kept_operands(terms[i]);
+    if (operands.empty())
+      continue;
+    first[i] = std::ranges::find(kept, operands) == kept.end();
+    if (first[i])
+      kept.push_back(std::move(operands));
+  }
+  if (kept.size() > 1) {
+    zero_parts rest;
+    if (split->first.is_valid())
+      rest = std::move(terms.back());
+    take_factors(parts, rest);
+    parts.holds_zero = true;
+    zero_parts operands;
+    operands.dim = parts.dim;
+    operands.rank = parts.rank;
+    operands.tensors = std::move(rest.tensors);
+    parts.terms.push_back(kept_zero_tensor(std::move(operands)));
+    for (auto &k : split->second)
+      parts.terms.push_back(std::move(k));
+    return true;
+  }
+  for (std::size_t i = 0; i < terms.size(); ++i) {
+    auto &term = terms[i];
+    take_factors(parts, term);
+    if (!first[i])
+      continue;
     if (term.zero.is_valid())
       parts.zero = std::move(term.zero);
     for (auto &operand : term.tensors)
@@ -264,6 +320,14 @@ std::optional<zero_parts> kept_zero_parts(tensor_holder_t const &t) {
 }
 
 tensor_holder_t kept_zero_tensor(zero_parts parts) {
+  if (!parts.terms.empty()) {
+    auto terms = std::move(parts.terms);
+    parts.terms.clear();
+    auto out = kept_zero_tensor(std::move(parts));
+    for (auto &term : terms)
+      out = std::move(out) + std::move(term);
+    return out;
+  }
   std::vector<tensor_holder_t> operands;
   bool dropped{false};
   for (auto const &t : parts.tensors)
@@ -352,23 +416,29 @@ split_kept_zero_tensors(tensor_holder_t const &t) {
   auto const *add = as<tensor_add>(t);
   if (!add)
     return std::nullopt;
-  tensor_holder_t rest;
-  std::vector<tensor_holder_t> zeros;
-  for (auto const &term : add->symbol_map() | std::views::values) {
-    if (is_kept_zero_tensor(term))
+  std::vector<tensor_holder_t> keys, zeros;
+  for (auto const &[key, term] : add->symbol_map())
+    if (is_kept_zero_tensor(term)) {
+      keys.push_back(key);
       zeros.push_back(term);
-    else
-      rest = rest.is_valid() ? rest + term : term;
-  }
+    }
   if (zeros.empty())
     return std::nullopt;
+  // the rest is the sum without the kept zeros, copied, not rebuilt
+  tensor_holder_t rest;
+  if (keys.size() < add->symbol_map().size() || add->coeff().is_valid()) {
+    rest = make_expression<tensor_add>(*add);
+    for (auto const &key : keys)
+      rest.get<tensor_add>().erase_term(key);
+    rest = finalize_add<domain_traits<tensor_expression>>(std::move(rest));
+  }
   return std::pair{std::move(rest), std::move(zeros)};
 }
 
 std::optional<tensor_holder_t> kept_zero_in_shape(tensor_holder_t const &k,
                                                   std::size_t rank) {
   auto parts = read_zero_parts(k);
-  if (!parts.tensors.empty() || parts.zero.is_valid()) {
+  if (!parts.tensors.empty() || parts.zero.is_valid() || !parts.terms.empty()) {
     if (k.get().rank() == rank)
       return k;
     return std::nullopt;
