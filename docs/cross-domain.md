@@ -240,8 +240,33 @@ same value as the input but not the same structure.
 
 `substitute(expr, old, new, exact_match)` replaces whole nodes only.
 `substitute(expr, old, new, strategy)` takes any `match_strategy` of the
-target domain. Every entry point checks the replacement against the
-assumptions of a symbol `old`. `substitute_counted(expr, old, new)`, and its
+target domain. Every entry point checks the replacement against the facts
+of `old` that rest on assertions, since a fold may have used them and erased
+the operation that did. A refused call names the missing fact; give the
+replacement that fact (for example, make it a symbol asserted positive) to
+satisfy it.
+
+- A symbol `old` needs its asserted facts: for a symmetric `S`,
+  `substitute(skew(S), S, G)` throws for a general `G` and gives `0` for
+  `sym(X)`.
+- A compound `old` needs the facts inferred for it that a copy without the
+  assertions lacks: every symbol with asserted facts below it, in any domain,
+  is replaced by a fresh symbol without them, and the facts of that copy
+  follow from the structure of the pattern as stored. For positive `p` and `q`, `sqrt(pow(p*q,2))`
+  is `p*q`, so `substitute(sqrt(pow(p*q,2)), p*q, t)` throws for an
+  unconstrained `t` and gives `t` for a positive one. `pow(x,2)+p` needs
+  `positive`, which only `p` gives. The same holds for tensor space and
+  algebra facts (`S+T` for symmetric `S`, `T`) and tensor-to-scalar facts
+  (`det(C)` for positive definite `C`).
+- Facts that follow from the structure of the pattern as stored, after its own
+  folds, are never required: `norm(dev(S))` for a symmetric `S` takes an
+  unconstrained replacement, as `norm` is nonnegative anyway. A fold can make a
+  fact rest on an assertion: for a symmetric `S`, `trans(S*X)*(S*X)` is stored
+  as `trans(X)*pow(S,2)*X`, so its symmetry is required. This leaves a known gap: `abs(pow(x,2))`
+  folds to `pow(x,2)`, and `substitute(abs(pow(x,2)), pow(x,2), t)` gives
+  `t`, where `abs(t)` would hold for a negative `t`.
+
+`substitute_counted(expr, old, new)`, and its
 `exact_match` and strategy forms, return a `substitution_result{expr, count}`;
 `count == 0` means `old` did not occur.
 

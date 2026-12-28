@@ -69,8 +69,8 @@ struct substitute_fn {
   }
 
   // ergonomic call: substitute(expr, old, new) — the public entry, which
-  // rejects a replacement that does not carry the assumptions asserted on
-  // the symbol it replaces
+  // rejects a replacement that does not carry the assumptions of the
+  // pattern it replaces (substitution_guard.h)
   template <class ExprBase, class TargetBase>
   auto operator()(expression_holder<ExprBase> const &expr,
                   expression_holder<TargetBase> const &old_val,

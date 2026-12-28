@@ -1,5 +1,6 @@
 #include <numsim_cas/core/contains_expression.h>
 
+#include <algorithm>
 #include <numsim_cas/scalar/scalar_all.h>
 #include <numsim_cas/scalar/scalar_operators.h>
 #include <numsim_cas/tensor/tensor_definitions.h>
@@ -162,7 +163,30 @@ private:
 struct needles {
   expression_holder<tensor_expression> tensor;
   expression_holder<tensor_to_scalar_expression> t2s;
+  // when set, symbols with asserted facts are collected here, scalar ones
+  // included, and the walk covers the whole expression
+  detail::assumed_symbols *collect = nullptr;
 };
+
+template <class Holder>
+void add_once(std::vector<Holder> &out, Holder const &e) {
+  if (std::ranges::find(out, e) == out.end())
+    out.push_back(e);
+}
+
+void collect_assumed_scalars(expression_holder<scalar_expression> const &expr,
+                             detail::assumed_symbols &out) {
+  scalar_contains_visitor v([&out](
+                                expression_holder<scalar_expression> const &e) {
+    if (is_same<scalar>(e) &&
+        std::ranges::any_of(e.get().assumptions().data(), [](auto const &a) {
+          return !std::holds_alternative<real_tag>(a);
+        }))
+      add_once(out.scalars, e);
+    return false;
+  });
+  v.apply(expr);
+}
 
 // Defined below; the tensor and t2s visitors recurse into each other and
 // must share one absent set, or a mixed tensor/t2s DAG stays exponential.
@@ -182,6 +206,12 @@ public:
       return false;
     if (m_needles.tensor.is_valid() && expr == m_needles.tensor)
       return true;
+    if (m_needles.collect && expr.get().is_symbol()) {
+      if (expr.get().space() ||
+          !expr.get().tensor_algebra_assumptions().data().empty())
+        add_once(m_needles.collect->tensors, expr);
+      return false;
+    }
     if (m_absent.known(expr.data().get()))
       return false;
     m_found = false;
@@ -216,7 +246,10 @@ public:
   }
 
   void operator()(tensor_negative const &v) override { check(v.expr()); }
-  void operator()(tensor_pow const &v) override { check(v.expr_lhs()); }
+  void operator()(tensor_pow const &v) override {
+    check(v.expr_lhs());
+    check_scalar(v.expr_rhs());
+  }
   void operator()(tensor_inv const &v) override { check(v.expr()); }
   void operator()(tensor_cof const &v) override { check(v.expr()); }
   void operator()(tensor_eigenprojection const &v) override { check(v.expr()); }
@@ -253,7 +286,10 @@ public:
   }
 
   // tensor_scalar_mul: lhs is scalar, rhs is tensor
-  void operator()(tensor_scalar_mul const &v) override { check(v.expr_rhs()); }
+  void operator()(tensor_scalar_mul const &v) override {
+    check(v.expr_rhs());
+    check_scalar(v.expr_lhs());
+  }
 
   // The t2s factor can itself contain a needle.
   void operator()(tensor_to_scalar_with_tensor_mul const &v) override {
@@ -266,6 +302,7 @@ public:
     check(v.expr_then());
     if (!m_found)
       check(v.expr_else());
+    check_scalar(v.expr_cond());
   }
 
   // A t2s condition can contain a needle.
@@ -286,6 +323,11 @@ private:
     if (m_found)
       return;
     m_found = t2s_contains_impl(expr, m_needles, m_absent);
+  }
+
+  void check_scalar(expression_holder<scalar_expression> const &expr) {
+    if (m_needles.collect)
+      collect_assumed_scalars(expr, *m_needles.collect);
   }
 
   needles const &m_needles;
@@ -393,10 +435,14 @@ public:
     check_t2s(v.expr());
   }
 
-  // Constants / scalar wrapper: no tensor dependency
+  // Constants: no tensor dependency
   void operator()(tensor_to_scalar_zero const &) override {}
   void operator()(tensor_to_scalar_one const &) override {}
-  void operator()(tensor_to_scalar_scalar_wrapper const &) override {}
+  // A wrapped scalar holds no tensor, only scalar symbols to collect.
+  void operator()(tensor_to_scalar_scalar_wrapper const &v) override {
+    if (m_needles.collect)
+      collect_assumed_scalars(v.expr(), *m_needles.collect);
+  }
 
   // ─── if_then_else (#135 / #210) — check all three children ──────
   void operator()(tensor_to_scalar_if_then_else const &v) override {
@@ -482,6 +528,34 @@ bool detail::contains_t2s_expression(
   needles const n{{}, needle};
   tensor_contains_visitor v(n, absent);
   return v.apply(haystack);
+}
+
+detail::assumed_symbols
+detail::find_assumed_symbols(expression_holder<scalar_expression> const &expr) {
+  require_valid("find_assumed_symbols", expr);
+  assumed_symbols out;
+  collect_assumed_scalars(expr, out);
+  return out;
+}
+
+detail::assumed_symbols
+detail::find_assumed_symbols(expression_holder<tensor_expression> const &expr) {
+  require_valid("find_assumed_symbols", expr);
+  assumed_symbols out;
+  absent_set absent;
+  needles const n{{}, {}, &out};
+  tensor_contains_visitor v(n, absent);
+  v.apply(expr);
+  return out;
+}
+
+detail::assumed_symbols detail::find_assumed_symbols(
+    expression_holder<tensor_to_scalar_expression> const &expr) {
+  require_valid("find_assumed_symbols", expr);
+  assumed_symbols out;
+  absent_set absent;
+  t2s_contains_impl(expr, {{}, {}, &out}, absent);
+  return out;
 }
 
 bool depends_on_tensor(
