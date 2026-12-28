@@ -698,6 +698,12 @@ TEST(Complexity, TensorEvaluationOfSharedSubtreesIsLinear) {
 // sin(z) is appended to p's node in place, pow(x, 2) goes through the
 // product form.
 TEST(AllocationFailure, ProductAppendLeavesTheProductUnchanged) {
+#if defined(_MSC_VER) && _ITERATOR_DEBUG_LEVEL != 0
+  // MSVC's checked iterators allocate a container proxy inside the noexcept
+  // default constructor of std::vector; a failed allocation there terminates
+  // in the STL. The move test below runs there.
+  GTEST_SKIP() << "MSVC debug std::vector() allocates in a noexcept frame";
+#else
   auto [x, y, z] = make_scalar_variable("af_x", "af_y", "af_z");
   for (auto const &factor : {sin(z), pow(x, 2)}) {
     bool completed = false;
@@ -725,6 +731,7 @@ TEST(AllocationFailure, ProductAppendLeavesTheProductUnchanged) {
     EXPECT_TRUE(completed);
     EXPECT_GT(failures, 0u);
   }
+#endif
 }
 
 // Moves node `source` into a new node, failing each allocation in turn. A
