@@ -72,6 +72,20 @@ tensor_holder_t constant_term(tensor_holder_t const &expr,
                                                      expr.get().rank());
 }
 
+// Whether a term of expr with x is a kept zero as written, 0*inv(A+X): it has
+// no value where its operand has none, so it is no linear term, as the scalar
+// solve refuses y + 0*log(y).
+bool holds_kept_zero_with(tensor_holder_t const &expr,
+                          tensor_holder_t const &x) {
+  auto const kept = [&x](tensor_holder_t const &t) {
+    return detail::is_kept_zero_tensor(t) && contains_expression(t, x);
+  };
+  if (auto const *sum = detail::as<tensor_add>(expr))
+    return (sum->coeff().is_valid() && kept(sum->coeff())) ||
+           std::ranges::any_of(sum->symbol_map() | std::views::values, kept);
+  return kept(expr);
+}
+
 using scalar_holder_t = expression_holder<scalar_expression>;
 
 // Check if D is identity_tensor (possibly scaled by a scalar or negated).
@@ -123,7 +137,7 @@ solve_result<tensor_expression> tensor_solver::solve() const {
   auto D = diff(m_expr, m_x);
 
   // 3. Check linearity: derivative must not depend on X
-  if (contains_expression(D, m_x))
+  if (contains_expression(D, m_x) || holds_kept_zero_with(m_expr, m_x))
     return solve_unsupported{"the equation is not linear in the unknown"};
 
   // 4. Check D is not zero (degenerate)

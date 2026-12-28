@@ -1667,6 +1667,24 @@ TEST(OrderIndependence, TensorProductsWithAZero) {
                    std::get<T>(times(otimes(Z, iA), f))})
       EXPECT_EQ(e, outer) << name << ": " << to_string(e);
   }
+  // an inner or outer product with a zero drops a rank-2 factor of the other
+  // operand that may be dropped, as A*B does
+  auto const Z4 = std::get<T>(pool.at("Z4"));
+  std::vector<std::pair<T, T>> const pairs{
+      {inner_product(Z4, sequence{4}, B * iA, sequence{1}), Z4 * (B * iA)},
+      {inner_product(Z4, sequence{4}, iA, sequence{1}), Z4 * iA},
+      {inner_product(Z4, sequence{3, 4}, iA * B, sequence{1, 2}),
+       inner_product(Z4, sequence{3, 4}, iA, sequence{1, 2})},
+      {inner_product(B * iA, sequence{1, 2}, Z4, sequence{1, 2}),
+       inner_product(iA, sequence{1, 2}, Z4, sequence{1, 2})},
+      {otimes(Z, iA * B), otimes(Z, iA) * B},
+      {otimes(Z, B * iA), otimes(Z, iA)},
+      {otimes(B * iA, Z), otimes(iA, Z)},
+      {otimesu(Z, B * iA), otimesu(Z, iA)},
+      {otimesl(B * iA, Z), otimesl(iA, Z)},
+      {otimes(Z4 * iA, B * iA), otimes(Z4 * iA, iA)}};
+  for (auto [a, b] : pairs)
+    EXPECT_EQ(a, b) << to_string(a) << " against " << to_string(b);
 }
 
 } // namespace numsim::cas

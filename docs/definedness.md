@@ -66,6 +66,8 @@ keeps it as an operand: `otimes(zero_tensor(3,2), inv(A))` stays. Such a
 product is the zero of its shape: a factor, sign or number beside it that may
 be dropped goes, so `otimes(x*zero_tensor(3,2), inv(A))` and
 `otimes(zero_tensor(3,2), -inv(A))` are `otimes(zero_tensor(3,2), inv(A))`.
+A rank-2 factor of the other operand that may be dropped goes as in `A*B`:
+`otimes(zero_tensor(3,2), B*inv(A))` is `otimes(zero_tensor(3,2), inv(A))`.
 Like the zero tensor, a kept zero tensor has no number kind, as a double 0 is
 kind-neutral (#772): `0.0*inv(A)` is `0*inv(A)`, while the scalar
 `0.0*log(x)` keeps `0.0`.
@@ -87,7 +89,9 @@ where the zero has none: `(x*asin(inf) - asin(inf)*x) + x*asin(inf)` is
 makes as no constant term: `log(x)*X = 0` gives the zero tensor, as
 `y*log(x) = 0` gives 0. A kept zero `0*T` the equation holds stays, as in
 the scalar solve: `X + 0*inv(A) = 0` gives `0*inv(A)`, as `y + 0*log(x) = 0`
-gives `0*log(x)`; a written `s*zero_tensor` goes, as before.
+gives `0*log(x)`; a written `s*zero_tensor` goes, as before. A kept zero
+with `X` as written is not linear in `X`: `X + 0*inv(A + X) = 0` is refused,
+as `y + 0*log(x + y) = 0` is.
 
 A power of a base that is not zero has a value at `pow(n,1+y)` where it has
 one at `pow(n,y)`, so a zero keeps `0*pow(n,y)` for a negative `n`; for a

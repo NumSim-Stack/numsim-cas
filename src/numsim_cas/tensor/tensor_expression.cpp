@@ -132,6 +132,16 @@ bool keep_operands(tensor_holder_t const &t,
   return false;
 }
 
+std::optional<tensor_holder_t> kept_beside_zero(tensor_holder_t const &t) {
+  std::vector<tensor_holder_t> kept;
+  if (!keep_operands(t, kept) || kept.empty())
+    return std::nullopt;
+  auto rest = std::move(kept.front());
+  for (std::size_t i = 1; i < kept.size(); ++i)
+    rest = std::move(rest) * kept[i];
+  return rest;
+}
+
 void take_factor(zero_parts &parts, expression_holder<scalar_expression> f) {
   if (auto const v = scalar_traits::try_numeric(f);
       v && *v == scalar_number{0}) {

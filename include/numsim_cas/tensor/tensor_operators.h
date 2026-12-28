@@ -274,6 +274,11 @@ is_zero_like(expression_holder<tensor_expression> const &t) {
 bool keep_operands(expression_holder<tensor_expression> const &t,
                    std::vector<expression_holder<tensor_expression>> &kept);
 
+// t beside a zero without the operands keep_operands drops, as their product;
+// nullopt where none goes or none stays.
+[[nodiscard]] std::optional<expression_holder<tensor_expression>>
+kept_beside_zero(expression_holder<tensor_expression> const &t);
+
 // A tensor times a zero as its parts: the scalar and tensor-to-scalar
 // factors beside the zero and the tensor operands, in order, of the shape
 // dim, rank. An invalid factor is 1.
@@ -379,13 +384,8 @@ tag_invoke(mul_fn, L &&lhs, [[maybe_unused]] R &&rhs) {
     // the rank-2 factors of the other operand that may be dropped
     if (is_same<tensor_zero>(zero) && other.get().rank() == rank)
       return detail::kept_zero_tensor(detail::read_zero_parts(other));
-    std::vector<expression_holder<tensor_expression>> kept;
-    if (detail::keep_operands(other, kept) && !kept.empty()) {
-      auto rest = std::move(kept.front());
-      for (std::size_t i = 1; i < kept.size(); ++i)
-        rest = std::move(rest) * kept[i];
-      return zero_lhs ? zero * rest : rest * zero;
-    }
+    if (auto rest = detail::kept_beside_zero(other))
+      return zero_lhs ? zero * *rest : *rest * zero;
   }
   // A*B moves an overflowed coefficient out too, as pow(1e200*A,2) does
   if (auto product = tensor_detail::simplifier::factor_out_scalars(

@@ -1541,6 +1541,32 @@ TEST(Definedness, ATensorSolveKeepsOnlyTheKeptZerosOfTheEquation) {
   EXPECT_EQ(root(X - A + zero * inv(A)), A + zero * inv(A));
 }
 
+// A kept zero with X as written has no value where its operand has none, so
+// the tensor solve refuses it as not linear, as the scalar solve refuses
+// y + 0*log(x + y); a kept zero whose operand beside the zero drops X is one
+// without X.
+TEST(Definedness, ATensorSolveRefusesAKeptZeroWithTheUnknown) {
+  auto x = make_expression<scalar>("x");
+  auto y = make_expression<scalar>("y");
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto X = make_expression<tensor>("X", 3, 2);
+  auto Z = make_expression<tensor_zero>(3, 2);
+  auto Z4 = make_expression<tensor_zero>(3, 4);
+  auto zero = make_scalar_constant(0);
+  EXPECT_TRUE(solve(y + zero * log(x + y), y).is<solve_unsupported>());
+  for (auto e : {X + zero * inv(A + X), X - A + zero * inv(A + X),
+                 X + Z * inv(X), X + log(trace(X)) * Z,
+                 X + inner_product(Z4, sequence{3, 4}, inv(X), sequence{1, 2})})
+    EXPECT_TRUE(solve(e, X).is<solve_unsupported>()) << to_string(e);
+  auto const e =
+      X + inner_product(Z4, sequence{3, 4}, X * inv(A), sequence{1, 2});
+  EXPECT_EQ(e, X + inner_product(Z4, sequence{3, 4}, inv(A), sequence{1, 2}));
+  auto const roots = solve(e, X).roots();
+  ASSERT_EQ(roots.size(), 1u);
+  EXPECT_EQ(roots.front().root,
+            inner_product(Z4, sequence{3, 4}, inv(A), sequence{1, 2}));
+}
+
 // The chain rule's product with a zero derivative is 0: a derivative is that
 // of the real extension, also beside a kept zero.
 TEST(Definedness, DerivativesOfConstantsStayZero) {
