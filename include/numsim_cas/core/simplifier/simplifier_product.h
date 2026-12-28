@@ -90,8 +90,11 @@ public:
     if constexpr (requires { Traits::zero_carriers(f); })
       if (is_same<typename Traits::constant_type>(f))
         return {Traits::zero_carriers(f)};
+    // a sum holding inf or NaN stays whole: its terms lose their numbers
     if (is_same<typename Traits::add_type>(f))
-      return sum_carriers(f.template get<typename Traits::add_type>());
+      return holds_nonfinite(f)
+                 ? std::vector<expr_holder_t>{f}
+                 : sum_carriers(f.template get<typename Traits::add_type>());
     if (!view::is_power(f))
       return {f};
     bool const root = root_power(f);

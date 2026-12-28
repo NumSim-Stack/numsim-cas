@@ -1230,9 +1230,6 @@ TEST(Definedness, AZeroProductKeepsTheFactorsThatMayNotBeDropped) {
     EXPECT_TRUE(is_same<scalar_zero>(e2)) << to_string(e2);
 }
 
-// The tensor-to-scalar product keeps the same factors; a zero tensor keeps a
-// scalar or tensor-to-scalar factor that may not be dropped, and 0*T keeps a
-// tensor that may not be dropped.
 // A sum keeps a cancelled term that may have no value as the kept zero of
 // the product, and drops it where the term is defined.
 TEST(Definedness, ACancelledTermKeepsItsDomain) {
@@ -1250,6 +1247,18 @@ TEST(Definedness, ACancelledTermKeepsItsDomain) {
   EXPECT_EQ(to_string(make_scalar_constant(0) * (x + y * log(z))), "0*log(z)");
   EXPECT_EQ(make_scalar_constant(0) * (x + y * log(z)),
             make_scalar_constant(0) * (y + x * log(z)));
+  // a sum factor holding inf or NaN stays whole
+  auto const inf =
+      make_scalar_constant(std::numeric_limits<double>::infinity());
+  for (auto const &e : {make_scalar_constant(0) * (log(z) + inf),
+                        make_scalar_constant(0) * (x + inf * log(z)),
+                        make_scalar_constant(0) * x * (log(z) + inf)}) {
+    EXPECT_NE(e, make_scalar_constant(0) * log(z)) << to_string(e);
+    scalar_evaluator<double> ev_inf;
+    ev_inf.set(x, 1.0);
+    ev_inf.set(z, 1.0);
+    EXPECT_TRUE(std::isnan(ev_inf.apply(e))) << to_string(e);
+  }
   // sin(e)^2 + cos(e)^2 keeps e beside the zero
   auto const two = make_scalar_constant(2);
   EXPECT_EQ(to_string(pow(sin(e), two) + pow(cos(e), two)), "1+0*log(x)");
@@ -1303,6 +1312,17 @@ TEST(Definedness, AZeroDropsAConstantThatHasAValue) {
   EXPECT_EQ(to_string(zero * log(c(-1))), "0*log(-1)");
   EXPECT_EQ(to_string(zero * acosh(c(rational_t{1, 2}))), "0*acosh(1/2)");
   EXPECT_EQ(to_string(zero * atanh(c(1))), "0*atanh(1)");
+  // a function of a computed constant, or a sum of function values, has no
+  // known value: its double may sit on a pole or hide a zero
+  auto const one = c(1);
+  for (auto const &e :
+       {zero * tan(acos(zero)), zero * tan(c(2) * atan(one)),
+        zero / cos(c(2) * atan(one)), zero / sin(c(4) * atan(one)),
+        zero / (log(c(6)) - log(c(2)) - log(c(3))),
+        zero / (log(c(4)) - c(2) * log(c(2)))}) {
+    EXPECT_FALSE(st::try_numeric(e)) << to_string(e);
+    EXPECT_TRUE(detail::is_kept_zero<st>(e)) << to_string(e);
+  }
 
   auto const A = make_expression<tensor>("A", 3, 2);
   using t2st = domain_traits<tensor_to_scalar_expression>;
@@ -1315,6 +1335,9 @@ TEST(Definedness, AZeroDropsAConstantThatHasAValue) {
       is_same<tensor_zero>(log(c(2)) * make_expression<tensor_zero>(3, 2)));
 }
 
+// The tensor-to-scalar product keeps the same factors; a zero tensor keeps a
+// scalar or tensor-to-scalar factor that may not be dropped, and 0*T keeps a
+// tensor that may not be dropped.
 TEST(Definedness, ZeroTensorsAndTensorToScalarZerosKeepTheirOperands) {
   using t2st = domain_traits<tensor_to_scalar_expression>;
   auto const x = make_expression<scalar>("x");
