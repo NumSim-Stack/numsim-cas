@@ -501,8 +501,9 @@ struct sign_abs_product {
   };
 };
 
-// sin(x)^2 + cos(x)^2 = 1 for two terms of a sum, and -1 for the two negated.
-// The one has the kind of the exponents: exact for two exact 2, else a double.
+// sin(x)^2 + cos(x)^2 = 1 for two terms of a sum, and -1 for the two negated,
+// plus the kept zero of x. The one has the kind of the exponents: exact for
+// two exact 2, else a double.
 struct pythagorean_sum {
   static constexpr std::string_view name = "sin(x)^2+cos(x)^2";
   template <typename Traits>
@@ -565,9 +566,14 @@ struct pythagorean_sum {
       if (!x || !y || x->is_sin == y->is_sin || x->negated != y->negated ||
           x->argument != y->argument)
         return std::nullopt;
-      auto one = x->exact && y->exact ? scalar_number{1} : scalar_number{1.0};
+      bool const exact = x->exact && y->exact;
+      auto one = exact ? scalar_number{1} : scalar_number{1.0};
+      // the argument stays beside a zero where it may have no value
+      auto zero =
+          Traits::make_constant(exact ? scalar_number{0} : scalar_number{0.0});
       return folds_to(
-          Traits::make_constant(x->negated ? -one : std::move(one)));
+          Traits::make_constant(x->negated ? -one : std::move(one)) +
+          kept_zero<Traits>(zero, x->argument));
     }
   };
 };

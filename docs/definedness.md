@@ -57,8 +57,17 @@ elsewhere, and is not equal to 0 (`0*log(x) == 0` is false). The zero tensor
 keeps such a scalar or tensor-to-scalar the same way (`log(x)*0{2}`), and
 `0*inv(A)` stays for an `A` not known invertible.
 
-A sum keeps a cancelled pair that holds inf or NaN as the zero times the
-term (`x*asin(inf) - asin(inf)*x` is `0*asin(inf)`), and drops a kept zero
+A sum keeps a cancelled pair that may have no value as the zero times the
+term, which keeps only what carries the domain: `log(x) - log(x)` is
+`0*log(x)`, `x*asin(inf) - asin(inf)*x` is `0*asin(inf)`, and a sum factor
+beside a zero keeps the carriers of its terms (`0*(x+y*log(z))` is
+`0*log(z)`). `sin(e)^2 + cos(e)^2` is `1+0*e`, and `exp(a)*exp(b)` is always
+`exp(a+b)`, so `exp(log(x))*exp(-log(x))` is `exp(0*log(x))`. A constant
+with a value drops beside a zero (`0*log(2)` and `0*tan(3)` are 0): the
+walk evaluates a function of numbers alone through the evaluator's table,
+and a value at the edge of a domain, which its double may round across,
+stays undecided (`0*atanh(1)` stays). A kept zero is nonnegative and
+nonpositive. The sum drops a kept zero
 whose factors are all factors of another term of the sum, which has no value
 where the zero has none: `(x*asin(inf) - asin(inf)*x) + x*asin(inf)` is
 `x*asin(inf)`. A tensor solve reads such a kept zero as no constant term:
@@ -232,6 +241,13 @@ and `sqrt(A)` where `A` is and positive definite. Eigenprojections, eigenvectors
 and spectral guards are not followed: `E_i(A)` has no unique value where
 eigenvalues of `A` coincide.
 
+Powers of one base merge when the base is known nonnegative or all but one of
+the exponents are known integers (`keeps_power_apart`): `x^y * x^y` stays
+`pow(pow(x,y),2)` and `x^y * x^z` two factors. A pole at `x = 0` stays apart,
+and over a base that may be zero no number below zero is read back out of an
+exponent. Declare physical quantities positive to get the merged form
+`x^(2*y)`.
+
 A new widening rewrite adds a rule with its facts; a new kind of precondition
 adds a fact type and one traits query.
 
@@ -254,12 +270,9 @@ does and keeps 1 for `pow(1, NaN)` and `pow(NaN, 0)`.
 
 ## Not covered yet
 
-- Symbolic exponents of a base that may be negative still merge:
-  `x^y * x^y -> x^(2*y)` and `(-2)^n * (-2)^n -> (-2)^(2*n)` add the points
-  `x < 0` where `y` is not an integer and `2*y` is (#813).
-- Some folds still drop an operand that is undefined somewhere: `e - e -> 0`,
+- Some folds still drop an operand that is undefined somewhere:
   `pow(e, 0) -> 1`, `pow(1, e) -> 1` (scalar and
-  tensor-to-scalar), the tensor `pow(A, 0) -> I`, `if_then_else(c, a, a) -> a`, and `exp(a) * exp(-a) -> 1`.
+  tensor-to-scalar), the tensor `pow(A, 0) -> I`, `if_then_else(c, a, a) -> a`.
 - A zero tensor operand of a tensor product drops the other operand:
   `(A-A)*inv(A)` is the zero tensor, while `0*(A*inv(A))` keeps `inv(A)`.
 - The scalar evaluator computes `pow(0, -1)` as `inf` and `pow(inf, -1)` as

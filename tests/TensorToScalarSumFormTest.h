@@ -228,8 +228,8 @@ TEST(TensorToScalarSumForm, RewritesKeepValueAndDomain) {
 
 // Two sums merge their wrapped scalars, so 1/x cancels in
 // (1/x + tr) + (y - 1/x + det), as it does when the scalars meet one at a time
-// in ((1/x + tr) + (y - 1/x)) + det. It agrees wherever 1/x is a number; at
-// x = 0 and x = NaN it is the class of e - e (#629).
+// in ((1/x + tr) + (y - 1/x)) + det. The cancelled 1/x stays as 0/x, so it
+// has no value at x = 0 and x = NaN, where 1/x has none.
 TEST(TensorToScalarSumForm, MergedSumsCancelAsTheScalarSumDoes) {
   using sum_form_test::T;
   auto [x, y] = make_scalar_variable("x", "y");
@@ -239,7 +239,7 @@ TEST(TensorToScalarSumForm, MergedSumsCancelAsTheScalarSumDoes) {
   auto const inv_x = pow(x, -1);
   auto const merged = (inv_x + t) + (y - inv_x + d);
   EXPECT_EQ(merged, ((inv_x + t) + (y - inv_x)) + d);
-  EXPECT_EQ(merged, y + t + d);
+  EXPECT_EQ(merged, y + t + d + make_scalar_constant(0) / x);
   double const inf = std::numeric_limits<double>::infinity();
   double const nan = std::numeric_limits<double>::quiet_NaN();
   for (double const xv : {-2.0, 0.5, inf, -inf, 0.0, nan})
@@ -259,8 +259,7 @@ TEST(TensorToScalarSumForm, MergedSumsCancelAsTheScalarSumDoes) {
         };
         double const tv = eval(t), dv = eval(d);
         bool const pole = xv == 0.0 || std::isnan(xv);
-        double const want =
-            pole ? yv + tv + dv : (1 / xv + tv) + (yv - 1 / xv + dv);
+        double const want = pole ? nan : (1 / xv + tv) + (yv - 1 / xv + dv);
         double const got = eval(merged);
         auto const where = std::to_string(xv) + ", " + std::to_string(yv) +
                            ", " + std::to_string(a);

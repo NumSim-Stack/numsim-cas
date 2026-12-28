@@ -46,6 +46,16 @@ public:
 
   virtual t2s_holder_t apply_t2s(t2s_holder_t const &expr) { return expr; }
 
+  // make(lhs, rhs) with the factors of the operands outside, as
+  // inner_product and otimes build it.
+  static tensor_holder_t
+  factors_outside(tensor_holder_t const &lhs, tensor_holder_t const &rhs,
+                  tensor_detail::simplifier::bilinear_product const &make) {
+    if (auto r = tensor_detail::simplifier::factor_out_scalars(lhs, rhs, make))
+      return std::move(*r);
+    return make(lhs, rhs);
+  }
+
   // Leaf nodes: return as-is
   void operator()(tensor const &) override { m_result = m_current; }
   void operator()(tensor_zero const &) override { m_result = m_current; }
@@ -110,17 +120,24 @@ public:
         make_expression<permute_indices_wrapper>(apply(v.expr()), v.indices());
   }
 
-  // Binary tensor x tensor -> tensor
+  // Binary tensor x tensor -> tensor: the factors of the rebuilt operands
+  // move out, as inner_product and otimes take them out
   void operator()(inner_product_wrapper const &v) override {
-    m_result = make_expression<inner_product_wrapper>(
-        apply(v.expr_lhs()), v.indices_lhs(), apply(v.expr_rhs()),
-        v.indices_rhs());
+    m_result = factors_outside(
+        apply(v.expr_lhs()), apply(v.expr_rhs()),
+        [&](tensor_holder_t const &a, tensor_holder_t const &b) {
+          return make_expression<inner_product_wrapper>(a, v.indices_lhs(), b,
+                                                        v.indices_rhs());
+        });
   }
 
   void operator()(outer_product_wrapper const &v) override {
-    m_result = make_expression<outer_product_wrapper>(
-        apply(v.expr_lhs()), sequence(v.indices_lhs()), apply(v.expr_rhs()),
-        sequence(v.indices_rhs()));
+    m_result = factors_outside(
+        apply(v.expr_lhs()), apply(v.expr_rhs()),
+        [&](tensor_holder_t const &a, tensor_holder_t const &b) {
+          return make_expression<outer_product_wrapper>(
+              a, sequence(v.indices_lhs()), b, sequence(v.indices_rhs()));
+        });
   }
 
   // Binary tensor x scalar -> tensor (cross-domain!)

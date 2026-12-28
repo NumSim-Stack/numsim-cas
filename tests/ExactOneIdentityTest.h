@@ -232,6 +232,7 @@ TEST(ExactOneIdentity, OneFormOverEveryGrouping) {
 TEST(ExactOneIdentity, ExponentsMergeWhateverTheKindOfTheirNumbers) {
   using namespace exact_one_test;
   auto [x, y, z] = make_scalar_variable("x", "y", "z");
+  x.assumption(nonnegative{});
   auto const c = [](auto v) { return make_scalar_constant(v); };
   std::vector<std::pair<expression_holder<scalar_expression>,
                         expression_holder<scalar_expression>>> const pairs{

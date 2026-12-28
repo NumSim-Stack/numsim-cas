@@ -157,7 +157,11 @@ bool walk_defined(typename Traits::expr_holder_t const &e) {
     if (Traits::function_table::template defined<Traits>(
             e, [](auto const &x) { return Traits::defined(x); }))
       return true;
-  return listed_defined<Traits>(e, typename Traits::defined_nodes{});
+  if (listed_defined<Traits>(e, typename Traits::defined_nodes{}))
+    return true;
+  // a function of numbers alone has a value where the evaluator's table
+  // gives one: log(2), tan(3), but not log(-1)
+  return numbers_alone_real(e).value_or(false);
 }
 
 // Whether e has a value at every point of its symbols. The answer is cached

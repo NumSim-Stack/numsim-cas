@@ -56,6 +56,7 @@ template <> struct domain_traits<scalar_expression> {
   static bool nonnegative(expr_holder_t const &base);
   static bool positive(expr_holder_t const &e);
   static bool negative(expr_holder_t const &e);
+  static bool integer(expr_holder_t const &e);
   static bool nonpositive(expr_holder_t const &e);
   static bool nonzero(expr_holder_t const &e);
 

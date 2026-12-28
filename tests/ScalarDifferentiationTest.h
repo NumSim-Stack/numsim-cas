@@ -47,13 +47,13 @@ TEST(ScalarDifferentiation, AddAndMul) {
   // d/dx (x * y) = y
   {
     auto d = diff(x * y, x);
-    expect_is_zero(d - y);
+    EXPECT_EQ(d, y);
   }
 
   // d/dx (x * x) = x + x (or 2*x, depending on simplification)
   {
     auto d = diff(x * x, x);
-    expect_is_zero(d - x - x);
+    EXPECT_EQ(d, x + x);
   }
 }
 
@@ -63,7 +63,7 @@ TEST(ScalarDifferentiation, DivisionRule) {
 
   // d/dx (x / y) = 1 / y
   auto d = diff(x / y, x);
-  expect_is_zero(d - (1 / y));
+  EXPECT_EQ(d, (1 / y));
 }
 
 TEST(ScalarDifferentiation, TrigonometryChainRule) {
@@ -72,13 +72,13 @@ TEST(ScalarDifferentiation, TrigonometryChainRule) {
   // d/dx sin(x) = cos(x)
   {
     auto d = diff(sin(x), x);
-    expect_is_zero(d - cos(x));
+    EXPECT_EQ(d, cos(x));
   }
 
   // d/dx cos(x) = -sin(x)
   {
     auto d = diff(cos(x), x);
-    expect_is_zero(d + sin(x));
+    EXPECT_EQ(d, -(sin(x)));
   }
 
   // d/dx tan(x) = (1/cos(x))^2
@@ -88,7 +88,7 @@ TEST(ScalarDifferentiation, TrigonometryChainRule) {
     auto expected = pow(1 / cos(x), two);
 
     auto d = diff(tan(x), x);
-    expect_is_zero(d - expected);
+    EXPECT_EQ(d, expected);
   }
 }
 
@@ -103,7 +103,7 @@ TEST(ScalarDifferentiation, PowConstantExponent) {
   auto d = diff(expr, x);
 
   auto expected = three * pow(x, two);
-  expect_is_zero(d - expected);
+  EXPECT_EQ(d, expected);
 }
 
 // ---------------------------------------------------------------------------
@@ -119,7 +119,7 @@ TEST(ScalarDifferentiationAudit, ScalarNegative) {
   auto x = make_expression<scalar>("x");
   // d/dx (-x) = -1
   auto d = diff(-x, x);
-  expect_is_zero(d + get_scalar_one());
+  EXPECT_EQ(d, -(get_scalar_one()));
 }
 
 TEST(ScalarDifferentiationAudit, ScalarSignTreatedAsZero) {
@@ -133,14 +133,14 @@ TEST(ScalarDifferentiationAudit, ScalarLog) {
   auto x = make_expression<scalar>("x");
   // d/dx log(x) = 1/x
   auto d = diff(log(x), x);
-  expect_is_zero(d - (get_scalar_one() / x));
+  EXPECT_EQ(d, (get_scalar_one() / x));
 }
 
 TEST(ScalarDifferentiationAudit, ScalarExp) {
   auto x = make_expression<scalar>("x");
   // d/dx exp(x) = exp(x)
   auto d = diff(exp(x), x);
-  expect_is_zero(d - exp(x));
+  EXPECT_EQ(d, exp(x));
 }
 
 TEST(ScalarDifferentiationAudit, ScalarSqrt) {
@@ -148,7 +148,7 @@ TEST(ScalarDifferentiationAudit, ScalarSqrt) {
   auto two = make_expression<scalar_constant>(2);
   // d/dx sqrt(x) = 1 / (2*sqrt(x))
   auto d = diff(sqrt(x), x);
-  expect_is_zero(d - (get_scalar_one() / (two * sqrt(x))));
+  EXPECT_EQ(d, (get_scalar_one() / (two * sqrt(x))));
 }
 
 TEST(ScalarDifferentiationAudit, ScalarAsin) {
@@ -157,7 +157,7 @@ TEST(ScalarDifferentiationAudit, ScalarAsin) {
   auto two = make_expression<scalar_constant>(2);
   // d/dx asin(x) = 1 / sqrt(1 - x^2)
   auto d = diff(asin(x), x);
-  expect_is_zero(d - (one / sqrt(one - pow(x, two))));
+  EXPECT_EQ(d, (one / sqrt(one - pow(x, two))));
 }
 
 TEST(ScalarDifferentiationAudit, ScalarAcos) {
@@ -166,7 +166,7 @@ TEST(ScalarDifferentiationAudit, ScalarAcos) {
   auto two = make_expression<scalar_constant>(2);
   // d/dx acos(x) = -1 / sqrt(1 - x^2)
   auto d = diff(acos(x), x);
-  expect_is_zero(d + (one / sqrt(one - pow(x, two))));
+  EXPECT_EQ(d, -((one / sqrt(one - pow(x, two)))));
 }
 
 TEST(ScalarDifferentiationAudit, ScalarAtan) {
@@ -175,7 +175,7 @@ TEST(ScalarDifferentiationAudit, ScalarAtan) {
   auto two = make_expression<scalar_constant>(2);
   // d/dx atan(x) = 1 / (1 + x^2)
   auto d = diff(atan(x), x);
-  expect_is_zero(d - (one / (one + pow(x, two))));
+  EXPECT_EQ(d, (one / (one + pow(x, two))));
 }
 
 TEST(ScalarDifferentiationAudit, ScalarAbsPositiveOperand) {
@@ -184,7 +184,7 @@ TEST(ScalarDifferentiationAudit, ScalarAbsPositiveOperand) {
   // Using a positive constant inside abs as the simplest positive case:
   // d/dx abs(exp(x)) — exp is always positive — should be exp(x).
   auto d = diff(abs(exp(x)), x);
-  expect_is_zero(d - exp(x));
+  EXPECT_EQ(d, exp(x));
 }
 
 TEST(ScalarDifferentiationAudit, ScalarNamedExpression) {
@@ -218,7 +218,7 @@ TEST(ScalarDifferentiationAudit, PowVariableBaseVariableExponent) {
   // pow(x, x-1) * (x*1 + 1*log(x)*x) = pow(x, x-1) * (x + x*log(x))
   auto d = diff(pow(x, x), x);
   auto expected = pow(x, x - one) * (x + log(x) * x);
-  expect_is_zero(d - expected);
+  EXPECT_EQ(d, expected);
 }
 
 // ─── Accumulator-init regression (follow-up to #305) ───────────────

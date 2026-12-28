@@ -111,6 +111,9 @@ struct number_value {
   bool integer = false;
   // Known for an exact integer number.
   std::optional<bool> odd{};
+  // A rounded image of a function of a number (log(2)): its double decides
+  // no zero test, so a sum of it has no known value.
+  bool approx = false;
 
   [[nodiscard]] bool nonfinite() const {
     return inexact && !std::isfinite(value);
@@ -174,6 +177,11 @@ private:
     if constexpr (requires { typename traits::sqrt_type; })
       if (auto const *r = as<typename traits::sqrt_type>(e))
         return root(*r);
+    if constexpr (requires { typename traits::function_table; }) {
+      std::optional<number_value> v;
+      if (function_of(e, v, typename traits::function_table{}))
+        return v;
+    }
     if constexpr (!std::is_void_v<typename traits::mul_type>)
       if (auto const *m = as<typename traits::mul_type>(e))
         return nary(*m, 1.0, std::multiplies<>{});
@@ -196,6 +204,13 @@ private:
     auto const x = (*this)(p.expr_rhs());
     if (!b || !x || b->pole())
       return std::nullopt;
+    // a base that may be zero has no known power where the exponent may be
+    // negative: a cancelled sum (NaN mark), or a function value near 0, also
+    // for an exponent that is no integer
+    bool const near_zero = b->approx && std::abs(b->value) < 1e-9;
+    if ((std::isnan(b->value) && x->may_be_negative()) ||
+        (near_zero && (x->may_be_negative() || !x->integer)))
+      return std::nullopt;
     auto v = real_power(*b, *x, std::pow(b->value, x->value));
     v.integer = b->integer && x->integer && !x->may_be_negative();
     return v;
@@ -204,14 +219,71 @@ private:
   // sqrt(b) is the power b^(1/2) (docs/canonical-spellings.md).
   template <typename Root> std::optional<number_value> root(Root const &r) {
     auto const b = (*this)(r.expr());
-    if (!b || b->pole())
+    if (!b || b->pole() || (b->approx && std::abs(b->value) < 1e-9))
       return std::nullopt;
     return real_power(*b, number_value{0.5, false}, std::sqrt(b->value));
+  }
+
+  // A function node of the table: true, with its value in v if its argument
+  // is a number; a computed argument (tan(2*atan(1))) gives no value, as its
+  // double may sit on a pole the table cannot see.
+  template <typename Expr, typename... Entries>
+  bool function_of(expression_holder<Expr> const &e,
+                   std::optional<number_value> &v, function_table<Entries...>) {
+    return (function_of<Entries>(e, v) || ...);
+  }
+
+  template <typename Entry, typename Expr>
+  bool function_of(expression_holder<Expr> const &e,
+                   std::optional<number_value> &v) {
+    using node = typename Entry::node;
+    using fn = typename Entry::function;
+    if constexpr (requires(node const &n) {
+                    n.expr();
+                    fn::value(1.0);
+                  }) {
+      if (!is_same<node>(e))
+        return false;
+      auto const &x = e.template get<node>().expr();
+      auto const u = (*this)(x);
+      if (u && domain_traits<Expr>::try_numeric(x))
+        v = function_value<fn>(*u);
+      return true;
+    } else {
+      return false;
+    }
+  }
+
+  // f(u) as the evaluator's table gives it: a pole or a value outside the
+  // domain has no value. The double of an exact u is rounded, so it decides
+  // only away from a domain edge; exactly 0 is the exact zero.
+  template <typename Fn>
+  std::optional<number_value> function_value(number_value const &u) {
+    using properties = function_properties<Fn>;
+    double const x = u.value;
+    if (std::isnan(x) || u.lost || (!u.inexact && !std::isfinite(x)))
+      return std::nullopt;
+    auto const inside = [](double y) {
+      return !properties::poles::at(y) && properties::values::admit_value(y);
+    };
+    double const margin = std::abs(x) * 1e-9;
+    if (!u.inexact && x != 0.0 &&
+        (inside(x - margin) != inside(x) || inside(x + margin) != inside(x)))
+      return std::nullopt;
+    if (!inside(x)) {
+      found = true;
+      return std::nullopt;
+    }
+    number_value f{Fn::value(x), u.inexact};
+    f.approx = true;
+    found = found || f.nonfinite();
+    return f;
   }
 
   number_value real_power(number_value const &b, number_value const &x,
                           double value) {
     number_value v{value, b.inexact || x.inexact, value == 0.0};
+    v.approx = b.approx || x.approx;
     // The sign of an exact power of a negative base is that of the parity of
     // the exponent, which the double of an integer past 2^53 does not keep.
     if (!v.inexact && b.may_be_negative() && x.integer)
@@ -231,8 +303,12 @@ private:
     bool zero_part = false;
     auto const take = [&](auto const &t) {
       if (auto const w = (*this)(t)) {
-        part = {op(part.value, w->value), part.inexact || w->inexact,
-                part.lost || w->lost, part.integer && w->integer};
+        part = {op(part.value, w->value),
+                part.inexact || w->inexact,
+                part.lost || w->lost,
+                part.integer && w->integer,
+                {},
+                part.approx || w->approx};
         zero_part = zero_part || w->pole();
       } else
         numbers_only = false;
@@ -244,7 +320,9 @@ private:
     found = found || part.nonfinite();
     constexpr bool product = std::is_same_v<Op, std::multiplies<>>;
     part.lost = part.value == 0.0 && (part.lost || (product && !zero_part));
-    return numbers_only ? std::optional{part} : std::nullopt;
+    // a sum of a computed constant may cancel past its rounding
+    return numbers_only && (product || !part.approx) ? std::optional{part}
+                                                     : std::nullopt;
   }
 };
 

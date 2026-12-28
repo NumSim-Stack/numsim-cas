@@ -122,7 +122,7 @@ tensor_holder_t tensor_form::cancelled(split_term const &s) {
   // a kept zero minus itself is itself, as 0*e - 0*e is 0*e
   if (detail::is_zero_tensor_term(s.core))
     return s.core;
-  if (!detail::holds_nonfinite(s.core))
+  if (detail::may_drop<domain_traits<tensor_expression>>(s.core))
     return {};
   return scale(s);
 }
