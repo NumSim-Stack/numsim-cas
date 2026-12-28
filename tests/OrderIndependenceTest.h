@@ -1543,6 +1543,104 @@ TEST(OrderIndependence, Powers) {
   ck.expect_within("powers", 23, 2);
 }
 
+// Every bracketing of a product of tensors, scalars and tensor-to-scalars
+// with one zero among them gives one expression: the kept zero has one form
+// and one tree for one print.
+TEST(OrderIndependence, TensorProductsWithAZero) {
+  using S = expression_holder<scalar_expression>;
+  using G = expression_holder<tensor_to_scalar_expression>;
+  using T = expression_holder<tensor_expression>;
+  using V = std::variant<S, G, T>;
+  using t2s = domain_traits<tensor_to_scalar_expression>;
+  auto const times = [](V const &a, V const &b) {
+    return std::visit(
+        [](auto const &l, auto const &r) -> V {
+          using L = std::decay_t<decltype(l)>;
+          using R = std::decay_t<decltype(r)>;
+          if constexpr (std::is_same_v<L, S> && std::is_same_v<R, G>)
+            return t2s::from_scalar(l) * r;
+          else if constexpr (std::is_same_v<L, G> && std::is_same_v<R, S>)
+            return l * t2s::from_scalar(r);
+          else
+            return l * r;
+        },
+        a, b);
+  };
+  // every bracketing of ops[i..j), in order
+  std::function<std::vector<V>(std::vector<V> const &, std::size_t,
+                               std::size_t)>
+      all = [&](auto const &ops, std::size_t i, std::size_t j) {
+        if (j - i == 1)
+          return std::vector<V>{ops[i]};
+        std::vector<V> out;
+        for (std::size_t k = i + 1; k < j; ++k)
+          for (auto const &l : all(ops, i, k))
+            for (auto const &r : all(ops, k, j))
+              out.push_back(times(l, r));
+        return out;
+      };
+  auto const x = make_expression<scalar>("x");
+  auto const A = make_expression<tensor>("A", 3, 2);
+  auto const B = make_expression<tensor>("B", 3, 2);
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  std::map<std::string, V> const pool{
+      {"0", c(0)},
+      {"Z", make_expression<tensor_zero>(3, 2)},
+      {"A", A},
+      {"B", B},
+      {"iA", inv(A)},
+      {"iB", inv(B)},
+      {"x", x},
+      {"lx", log(x)},
+      {"trA", trace(A)},
+      {"ltr", log(trace(A))},
+      {"ptr", pow(trace(B), c(rational_t{1, 3}))},
+      {"nr", pow(c(-2), c(rational_t{1, 3}))},
+      {"S", sqrt(B) - A},
+      {"nS", A - sqrt(B)}};
+  std::vector<std::vector<std::string>> const lists{
+      {"B", "0", "iA"},
+      {"iA", "0", "B"},
+      {"B", "Z", "iA"},
+      {"iA", "Z", "iB"},
+      {"lx", "0", "iA"},
+      {"lx", "Z", "iA"},
+      {"iA", "lx", "Z"},
+      {"ltr", "0", "iA"},
+      {"iA", "Z", "ltr"},
+      {"0", "B", "ltr"},
+      {"lx", "Z", "ptr"},
+      {"ptr", "lx", "Z"},
+      {"0", "S", "iA"},
+      {"nS", "0", "iA"},
+      {"B", "0", "iA", "A"},
+      {"B", "iA", "Z", "iB"},
+      {"lx", "B", "0", "iA"},
+      {"ltr", "B", "0", "iA"},
+      {"lx", "0", "ltr", "iA"},
+      {"B", "0", "A", "nr"},
+      {"x", "B", "0", "iA"},
+      {"trA", "0", "B", "iA"},
+      {"iA", "0", "iA", "B"},
+      {"Z", "iA", "ptr", "lx"},
+      {"B", "0", "iA", "lx", "ltr"},
+      {"ltr", "B", "Z", "iA", "lx"}};
+  for (auto const &names : lists) {
+    std::vector<V> ops;
+    std::string label;
+    for (auto const &n : names) {
+      ops.push_back(pool.at(n));
+      label += n + " ";
+    }
+    auto const forms = all(ops, 0, ops.size());
+    for (auto const &f : forms)
+      EXPECT_TRUE(f == forms.front())
+          << label << ": " << std::visit([](auto e) { return to_string(e); }, f)
+          << " against "
+          << std::visit([](auto e) { return to_string(e); }, forms.front());
+  }
+}
+
 } // namespace numsim::cas
 
 #endif // ORDERINDEPENDENCETEST_H

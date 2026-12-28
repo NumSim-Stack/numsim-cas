@@ -23,21 +23,25 @@ namespace numsim::cas {
 
 namespace {
 
-// The constant term without its kept zeros s*zero_tensor: they are 0 where
-// they have a value. A kept zero the user wrote goes too, so the root keeps
-// only the domain of the coefficient.
+bool is_kept_zero_term(expression_holder<tensor_expression> const &t) {
+  return detail::kept_zero_parts(t).has_value();
+}
+
+// The constant term without its kept zeros, s*zero_tensor and 0*T: they are
+// 0 where they have a value. A kept zero the user wrote goes too, so the root
+// keeps only the domain of the coefficient.
 expression_holder<tensor_expression>
 without_kept_zeros(expression_holder<tensor_expression> const &b) {
-  if (detail::is_zero_tensor_term(b))
+  if (is_kept_zero_term(b))
     return make_expression<tensor_zero>(b.get().dim(), b.get().rank());
   auto const *sum = detail::as<tensor_add>(b);
   if (!sum || std::ranges::none_of(sum->symbol_map() | std::views::values,
-                                   detail::is_zero_tensor_term))
+                                   is_kept_zero_term))
     return b;
   expression_holder<tensor_expression> rest =
       make_expression<tensor_zero>(b.get().dim(), b.get().rank());
   for (auto const &t : sum->symbol_map() | std::views::values)
-    if (!detail::is_zero_tensor_term(t))
+    if (!is_kept_zero_term(t))
       rest = rest + t;
   return rest;
 }

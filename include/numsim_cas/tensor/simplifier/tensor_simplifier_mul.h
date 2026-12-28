@@ -21,9 +21,6 @@ public:
   mul_default(expr_holder_t lhs, expr_holder_t rhs)
       : m_lhs(std::move(lhs)), m_rhs(std::move(rhs)) {}
 
-  // expr * 0 --> 0
-  expr_holder_t dispatch(tensor_zero const &) { return m_rhs; }
-
   expr_holder_t dispatch(identity_tensor const &n) {
     // Rank-2 identity is the multiplicative identity for tensor_mul
     // (which is the rank-2 contraction): X · I = X. Higher-rank
@@ -165,8 +162,6 @@ protected:
 #undef NUMSIM_ADD_OVR_NEXT
 
   expr_holder_t dispatch(tensor const &);
-
-  expr_holder_t dispatch(tensor_zero const &);
 
   expr_holder_t dispatch(tensor_pow const &);
 

@@ -177,6 +177,18 @@ apply_contraction_forms(expression_holder<tensor_expression> const &lhs,
 }
 } // namespace detail_ip
 
+namespace detail {
+// Whether a product with a zero tensor operand is the zero tensor: the other
+// operand must be one that may be dropped. Else the product keeps both.
+inline bool
+zero_operand_drops(expression_holder<tensor_expression> const &lhs,
+                   expression_holder<tensor_expression> const &rhs) {
+  using traits = domain_traits<tensor_expression>;
+  return (is_same<tensor_zero>(lhs) && may_drop<traits>(rhs)) ||
+         (is_same<tensor_zero>(rhs) && may_drop<traits>(lhs));
+}
+} // namespace detail
+
 template <tensor_expr_holder ExprLHS, tensor_expr_holder ExprRHS>
 [[nodiscard]] inline expression_holder<tensor_expression>
 inner_product(ExprLHS &&lhs, sequence &&lhs_indices, ExprRHS &&rhs,
@@ -190,7 +202,7 @@ inner_product(ExprLHS &&lhs, sequence &&lhs_indices, ExprRHS &&rhs,
                                  sequence{rhs_indices});
           }))
     return std::move(*r);
-  if (is_same<tensor_zero>(lhs) || is_same<tensor_zero>(rhs)) {
+  if (detail::zero_operand_drops(lhs, rhs)) {
     const auto rank{lhs.get().rank() + rhs.get().rank() - lhs_indices.size() -
                     rhs_indices.size()};
     return make_expression<tensor_zero>(lhs.get().dim(), rank);
@@ -216,7 +228,7 @@ inner_product(ExprLHS &&lhs, sequence const &lhs_indices, ExprRHS &&rhs,
             return inner_product(a, lhs_indices, b, rhs_indices);
           }))
     return std::move(*r);
-  if (is_same<tensor_zero>(lhs) || is_same<tensor_zero>(rhs)) {
+  if (detail::zero_operand_drops(lhs, rhs)) {
     const auto rank{lhs.get().rank() + rhs.get().rank() - lhs_indices.size() -
                     rhs_indices.size()};
     return make_expression<tensor_zero>(lhs.get().dim(), rank);
@@ -261,7 +273,7 @@ otimes(ExprLHS &&lhs, ExprRHS &&rhs) {
   if (auto r = tensor_detail::simplifier::factor_out_scalars(
           lhs, rhs, [](auto const &a, auto const &b) { return otimes(a, b); }))
     return std::move(*r);
-  if (is_same<tensor_zero>(lhs) || is_same<tensor_zero>(rhs))
+  if (detail::zero_operand_drops(lhs, rhs))
     return make_expression<tensor_zero>(lhs.get().dim(),
                                         lhs.get().rank() + rhs.get().rank());
   sequence lhs_indices(lhs.get().rank()), rhs_indices(rhs.get().rank());
@@ -287,7 +299,7 @@ otimes(ExprLHS &&lhs, sequence &&lhs_indices, ExprRHS &&rhs,
             return otimes(a, sequence{lhs_indices}, b, sequence{rhs_indices});
           }))
     return std::move(*r);
-  if (is_same<tensor_zero>(lhs) || is_same<tensor_zero>(rhs))
+  if (detail::zero_operand_drops(lhs, rhs))
     return make_expression<tensor_zero>(lhs.get().dim(),
                                         lhs.get().rank() + rhs.get().rank());
   return detail::outer_with_sign_out(
@@ -307,7 +319,7 @@ otimesu(ExprLHS &&lhs, ExprRHS &&rhs) {
   if (auto r = tensor_detail::simplifier::factor_out_scalars(
           lhs, rhs, [](auto const &a, auto const &b) { return otimesu(a, b); }))
     return std::move(*r);
-  if (is_same<tensor_zero>(lhs) || is_same<tensor_zero>(rhs))
+  if (detail::zero_operand_drops(lhs, rhs))
     return make_expression<tensor_zero>(lhs.get().dim(),
                                         lhs.get().rank() + rhs.get().rank());
   return detail::outer_with_sign_out(
@@ -326,7 +338,7 @@ otimesl(ExprLHS &&lhs, ExprRHS &&rhs) {
   if (auto r = tensor_detail::simplifier::factor_out_scalars(
           lhs, rhs, [](auto const &a, auto const &b) { return otimesl(a, b); }))
     return std::move(*r);
-  if (is_same<tensor_zero>(lhs) || is_same<tensor_zero>(rhs))
+  if (detail::zero_operand_drops(lhs, rhs))
     return make_expression<tensor_zero>(lhs.get().dim(),
                                         lhs.get().rank() + rhs.get().rank());
   return detail::outer_with_sign_out(

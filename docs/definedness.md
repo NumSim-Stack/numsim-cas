@@ -55,7 +55,14 @@ gives its domain: its pole `base^-1` and its root `base^(k-floor(k))`, so
 is `0/x`. The kept zero has the value 0 where its factors have one and NaN
 elsewhere, and is not equal to 0 (`0*log(x) == 0` is false). The zero tensor
 keeps such a scalar or tensor-to-scalar the same way (`log(x)*0{2}`), and
-`0*inv(A)` stays for an `A` not known invertible.
+`0*inv(A)` stays for an `A` not known invertible. A tensor product with a
+zero has one form in every grouping: the scalar and tensor-to-scalar factors
+and the tensor operands it keeps, `log(x)*zero_tensor(3,2)` with no operand
+left, else the number zero times them, so `(A-A)*inv(A)`, `A*(0*inv(A))` and
+`0*(A*inv(A))` are `0*inv(A)`, and `(log(x)*zero_tensor(3,2))*inv(A)` is
+`0*log(x)*inv(A)`. Where the zero tensor has another shape than the product,
+in `otimes`, an inner product or a product of a zero of rank 4, the product
+keeps it as an operand: `otimes(zero_tensor(3,2), inv(A))` stays.
 
 A sum keeps a cancelled pair that may have no value as the zero times the
 term, which keeps only what carries the domain: `log(x) - log(x)` is
@@ -261,8 +268,6 @@ does and keeps 1 for `pow(1, NaN)` and `pow(NaN, 0)`.
 - Some folds still drop an operand that is undefined somewhere:
   `pow(e, 0) -> 1`, `pow(1, e) -> 1` (scalar and
   tensor-to-scalar), the tensor `pow(A, 0) -> I`, `if_then_else(c, a, a) -> a`.
-- A zero tensor operand of a tensor product drops the other operand:
-  `(A-A)*inv(A)` is the zero tensor, while `0*(A*inv(A))` keeps `inv(A)`.
 - The scalar evaluator computes `pow(0, -1)` as `inf` and `pow(inf, -1)` as
   `0`, so the kept `pow(pow(x,-1),-1)` evaluates to `0` at `x = 0`.
 - At poles (`log(0)`, `atanh(±1)`, `pow(0, a)` with `a < 0`) the evaluators
