@@ -1331,9 +1331,54 @@ TYPED_TEST(TensorExpressionTest, OperatorEarlyExit_PowZeroBase) {
   // pow(tensor_zero, 2) → tensor_zero
   auto r1 = pow(Zero, _2);
   EXPECT_TRUE(numsim::cas::is_same<numsim::cas::tensor_zero>(r1));
-  // pow(tensor_zero, x) → tensor_zero
+  // pow(tensor_zero, x) keeps the node: x may be zero or negative
   auto r2 = pow(Zero, x);
-  EXPECT_TRUE(numsim::cas::is_same<numsim::cas::tensor_zero>(r2));
+  EXPECT_TRUE(numsim::cas::is_same<numsim::cas::tensor_pow>(r2));
+}
+
+TYPED_TEST(TensorExpressionTest, PowZeroBaseSymbolicExponent) {
+  using numsim::cas::is_same;
+  using numsim::cas::substitute;
+  using numsim::cas::tensor_pow;
+  auto &X = this->X;
+  auto &Zero = this->_Zero;
+  auto &x = this->x;
+
+  auto const power = pow(Zero, x);
+  EXPECT_TRUE(is_same<tensor_pow>(power));
+  EXPECT_EQ(substitute(power, x, this->_zero), this->_One);
+  EXPECT_EQ(substitute(power, x, this->_2), Zero);
+  EXPECT_EQ(substitute(pow(X, x), X, Zero), power);
+}
+
+TYPED_TEST(TensorExpressionTest, PowZeroBaseNegativeExponentKeepsNode) {
+  using numsim::cas::is_same;
+  using numsim::cas::substitute;
+  using numsim::cas::tensor_pow;
+  auto &X = this->X;
+  auto &Zero = this->_Zero;
+  auto &x = this->x;
+  auto const minus_one = -this->_one;
+
+  auto const power = pow(Zero, -1);
+  EXPECT_TRUE(is_same<tensor_pow>(power));
+  EXPECT_EQ(substitute(pow(Zero, x), x, minus_one), power);
+  EXPECT_EQ(substitute(pow(X, -1), X, Zero), power);
+  EXPECT_EQ(pow(power, 0), this->_One);
+}
+
+TYPED_TEST(TensorExpressionTest, PowOfPowerZeroExponentIsIdentity) {
+  using numsim::cas::substitute;
+  auto &X = this->X;
+  auto &x = this->x;
+  auto &y = this->y;
+  auto &One = this->_One;
+
+  EXPECT_EQ(pow(pow(X, x), 0), One);
+  EXPECT_EQ(pow(pow(X, -1), 0), One);
+  EXPECT_EQ(pow(pow(this->_Zero, x), 0), One);
+  EXPECT_EQ(substitute(pow(pow(X, -1), x), x, this->_zero), One);
+  EXPECT_EQ(substitute(pow(pow(X, y), x), x, this->_zero), One);
 }
 
 TYPED_TEST(TensorExpressionTest, PowZeroBaseZeroExponentIsIdentity) {
@@ -1827,7 +1872,7 @@ TYPED_TEST(TensorExpressionTest, MatrixPowerPreservesSymbolicExponentDomains) {
     ASSERT_TRUE(is_same<tensor_pow>(nested));
     EXPECT_EQ(nested.template get<tensor_pow>().expr_lhs(), inner);
     EXPECT_EQ(pow(inner, 2).template get<tensor_pow>().expr_lhs(), inner);
-    EXPECT_EQ(pow(inner, 0).template get<tensor_pow>().expr_lhs(), inner);
+    EXPECT_EQ(pow(inner, 0), this->_One);
     EXPECT_EQ(pow(inner, 1), inner);
     EXPECT_EQ(pow(pow(X, 2), b).template get<tensor_pow>().expr_lhs(),
               pow(X, 2));
@@ -1840,7 +1885,6 @@ TYPED_TEST(TensorExpressionTest, MatrixPowerPreservesSymbolicExponentDomains) {
     ev.set_scalar(a, 0.5);
     ev.set_scalar(b, 2.0);
     EXPECT_THROW((void)ev.apply(nested), evaluation_error);
-    EXPECT_THROW((void)ev.apply(pow(inner, 0)), evaluation_error);
     EXPECT_THROW((void)ev.apply(inner * inner), evaluation_error);
     if (integer_assumptions) {
       EXPECT_THROW((void)substitute(nested, a, make_scalar_constant(0.5)),

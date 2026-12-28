@@ -91,10 +91,22 @@ template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
                                      "constant whose magnitude fits int64");
     }
   }
-  // pow(0, n) → 0; pow(0, 0) is the identity, by the zero exponent rule below
-  if (is_same<tensor_zero>(expr_lhs) && !is_constant_zero(expr_rhs))
-    return make_expression<tensor_zero>(expr_lhs.get().dim(),
-                                        expr_lhs.get().rank());
+  // pow(A, 0) → identity, times 1.0 for pow(A, 0.0). First, as it holds for
+  // every base, also 0, pow(A,-1) and pow(A,k).
+  if (is_constant_zero(expr_rhs))
+    return tensor_detail::simplifier::zero_power(expr_lhs.get().dim(),
+                                                 expr_rhs);
+
+  // pow(0, n) → 0 for a positive n. A negative or symbolic exponent keeps the
+  // node, as it may be singular or become zero.
+  if (is_same<tensor_zero>(expr_lhs)) {
+    auto const n = try_int_constant(expr_rhs);
+    if (n && *n > 0)
+      return make_expression<tensor_zero>(expr_lhs.get().dim(),
+                                          expr_lhs.get().rank());
+    return make_expression<tensor_pow>(std::forward<ExprLHS>(expr_lhs),
+                                       std::forward<ExprRHS>(expr_rhs));
+  }
   // CONTRACT NOTE (#576): keep symbolic intermediate exponents visible to
   // tensor_evaluator's integer gate. Integer assumptions do not constrain
   // runtime bindings. The same restriction applies to exponent addition in
@@ -110,11 +122,6 @@ template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
     return make_expression<tensor_pow>(std::forward<ExprLHS>(expr_lhs),
                                        std::forward<ExprRHS>(expr_rhs));
   }
-
-  // pow(A, 0) → identity, times 1.0 for pow(A, 0.0)
-  if (is_constant_zero(expr_rhs))
-    return tensor_detail::simplifier::zero_power(expr_lhs.get().dim(),
-                                                 expr_rhs);
 
   // pow(A, 1) → A
   if (is_constant_one(expr_rhs)) {
