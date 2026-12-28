@@ -213,16 +213,16 @@ TEST(StructuralSubstitution, NegatedProductPattern) {
   expect_substituted(substitute_counted(x * y * z, -(x * y), t), -t * z, 1);
 }
 
-// A site matched with k != 1 comes back undistributed: the round trip is
-// structural only where k == 1.
-TEST(StructuralSubstitution, ScaledSiteComesBackUndistributed) {
+// A site matched with k != 1 comes back as k times the pattern, which is the
+// flat sum: the round trip gives e back.
+TEST(StructuralSubstitution, ScaledSiteComesBackDistributed) {
   auto [x, y, z, t] = make_scalar_variable("x", "y", "z", "t");
   auto const e = 2 * x + 2 * y + z;
   auto const forward = substitute_counted(e, x + y, t);
   expect_substituted(forward, 2 * t + z, 1);
   auto const back = substitute(forward.expr, t, x + y);
   EXPECT_TRUE(back == 2 * (x + y) + z) << testcas::S(back);
-  EXPECT_FALSE(back == e) << testcas::S(back);
+  EXPECT_TRUE(back == e) << testcas::S(back);
 }
 
 // A strategy of the caller's goes through the same assumption check.

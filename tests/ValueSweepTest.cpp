@@ -676,18 +676,19 @@ bool kept_zero_shown(failure const &f) {
          vanishes_with(f, with_positive_bases);
 }
 
-// Policy of #772: a fold that leaves the double range can leave another form
-// behind, as the 0.0 coefficient of pow(1e-200*det(B), 4). That is the cause
-// where a read-back differs and, with moderate doubles, does not.
-bool out_of_range([[maybe_unused]] failure const &f) {
+// Whether a failing round trip holds once one change is made to every leaf
+// of the recipe; never where the change leaves the recipe as it is.
+bool reads_back_with(
+    [[maybe_unused]] failure const &f,
+    [[maybe_unused]] expression_recipe (*change)(expression_recipe)) {
 #ifdef NUMSIM_CAS_PARSER_ENABLED
-  if (!two_forms::of(f) || with_moderate_leaves(f.recipe) == f.recipe)
+  if (!two_forms::of(f) || change(f.recipe) == f.recipe)
     return false;
   static const library_leaves leaves = make_library_leaves();
   static const library_operations operations = make_library_operations();
   static const library_builder builder{leaves, operations};
   try {
-    auto const built = builder.interpret(with_moderate_leaves(f.recipe));
+    auto const built = builder.interpret(change(f.recipe));
     auto table = recipe_symbols(leaves);
     return read_back(built, print(built), table) == built;
   } catch (std::exception const &) {
@@ -696,6 +697,20 @@ bool out_of_range([[maybe_unused]] failure const &f) {
 #else
   return false;
 #endif
+}
+
+// Policy of #772: a fold that leaves the double range can leave another form
+// behind, as the 0.0 coefficient of pow(1e-200*det(B), 4). That is the cause
+// where a read-back differs and, with moderate doubles, does not.
+bool out_of_range(failure const &f) {
+  return reads_back_with(f, with_moderate_leaves);
+}
+
+// Policy of #772, as for a bracketing: a double has no content, so c*S*f
+// prints as one product and reads back with c*S spread into the terms. That
+// is the cause where the read-back holds once every double leaf is exact.
+bool read_back_double_fold(failure const &f) {
+  return reads_back_with(f, with_exact_leaves);
 }
 
 // The same for a value and a derivative of a scalar recipe: what a fold to
@@ -732,8 +747,8 @@ struct grouping_budgets {
 
 // Budgets of the round trip, by print or by ==, in the same sense.
 struct round_trip_budgets {
-  std::optional<long> no_tensor_parse{}, zero{}, nested_power{}, zero_base{},
-      negated_sum{}, kept_zero{}, same_print{}, range{}, rest{};
+  std::optional<long> double_fold{}, no_tensor_parse{}, zero{}, nested_power{},
+      zero_base{}, negated_sum{}, kept_zero{}, same_print{}, range{}, rest{};
 };
 
 struct form_budgets {
@@ -745,19 +760,21 @@ struct form_budgets {
 // Measured counts on the fixed seed.
 std::array<form_budgets, 3> form_table() {
   return {{{.domain = sorts::scalar,
-            // one of them: pow(1e300,-1/2) folds, and 1e-200*1e-150 is 0.0
-            // or an exact 0 by grouping
-            .grouping = {.double_fold = 14,
+            .grouping = {.double_fold = 46,
                          .negated_sum = 0,
                          .kept_zero = 0,
                          .sign_factors = 0},
-            .print = {.nested_power = 0,
+            // a double has no content: c*S*f is printed as one product and
+            // read back with c*S flat
+            .print = {.double_fold = 38,
+                      .nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
                       .kept_zero = 0,
                       .range = 0,
                       .rest = 0},
-            .equal = {.nested_power = 0,
+            .equal = {.double_fold = 38,
+                      .nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
                       .kept_zero = 0,
@@ -765,26 +782,28 @@ std::array<form_budgets, 3> form_table() {
                       .range = 0,
                       .rest = 0}},
            {.domain = sorts::t2s,
-            .grouping = {.double_fold = 2,
+            .grouping = {.double_fold = 6,
                          .negated_sum = 0,
                          .kept_zero = 0,
                          .zero_coefficient = 0},
-            .print = {.zero = 0,
+            .print = {.double_fold = 8,
+                      .zero = 0,
                       .nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
-                      .range = 1,
+                      .range = 0,
                       .rest = 0},
-            .equal = {.zero = 0,
+            .equal = {.double_fold = 8,
+                      .zero = 0,
                       .nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
                       .same_print = 0,
-                      .range = 1,
+                      .range = 0,
                       .rest = 0}},
            {.domain = sorts::tensor,
             .grouping = {.scaled_power = 0,
-                         .double_fold = 0,
+                         .double_fold = 10,
                          .negated_sum = 0,
                          .kept_zero = 0,
                          .sum_and_copy = 0,
@@ -851,23 +870,42 @@ std::vector<failure_class<grouping_budgets>> const &grouping_classes() {
 // and a zero that is not read back, or kept next to a power that is not
 // real, is the cause of a print that reads back to another expression. A
 // round trip has no bracketings to rebuild, so the prints tell the kept
-// zero. A form that only out-of-range doubles leave is the cause of what
-// else differs. The remainder takes a read-back that none of the others
-// explains.
+// zero. Where no print tells the cause, a double fold that exact leaves undo
+// is the cause of what else differs, an out-of-range fold among them; then
+// a form that only out-of-range doubles leave. A zero base or divisor goes
+// before a negated sum, whose sign it may move. The remainder takes a
+// read-back that none of the others explains.
 std::vector<failure_class<round_trip_budgets>> const &round_trip_classes() {
   using b = round_trip_budgets;
   auto const other = [](failure_pattern p) {
     return unless(out_of_range, std::move(p));
   };
+  static const failure_pattern told_by_print = other([](failure const &f) {
+    return zero_is_not_read_back(f) || nested_power(f) || kept_zero(f) ||
+           unless(zero_is_not_read_back, same_print_with_a_double)(f);
+  });
+  static const failure_pattern double_fold =
+      unless(told_by_print, read_back_double_fold);
+  auto const rebuilt = [](failure_pattern p) {
+    return unless(double_fold, unless(out_of_range, std::move(p)));
+  };
   static const std::vector<failure_class<b>> classes{
-      {"#772 policy, out of range", out_of_range, &b::range},
+      // a huge argument of sin, cos or tan folds by the platform's libm
+      {"#772 policy, double fold", double_fold, &b::double_fold, false,
+       platform_fold},
+      {"#772 policy, out of range", unless(double_fold, out_of_range),
+       &b::range},
       {"#649", parser_reads_no_tensor_product, &b::no_tensor_parse},
       {"#662", other(zero_is_not_read_back), &b::zero},
       {"#647", other(nested_power), &b::nested_power},
       {"#661",
-       other(unless(parser_reads_no_tensor_product, zero_base_or_divisor)),
+       rebuilt(unless(parser_reads_no_tensor_product, zero_base_or_divisor)),
        &b::zero_base},
-      {"#701", other(unless(kept_zero, negated_sum)), &b::negated_sum},
+      {"#701",
+       rebuilt(unless(kept_zero,
+                      unless(parser_reads_no_tensor_product,
+                             unless(zero_base_or_divisor, negated_sum)))),
+       &b::negated_sum},
       {"#741", other(kept_zero), &b::kept_zero},
       {"#754",
        other(unless(kept_zero,
@@ -1632,9 +1670,10 @@ TEST(FormSweep, RoundTripClassesTellTheCausesApart) {
        "mul(asinh(mul(x, 2)), div(pow(x, -2), sign(x)))",
        "asinh(2*x)/(pow(x,2)*sign(x)) is read back as asinh(2*x)/(x*abs(x))"}};
 #ifdef NUMSIM_CAS_PARSER_ENABLED
-  // The coefficient underflows to a 0.0 that stays beside the power.
+  // The coefficient underflows to a 0.0 that stays beside the power: exact
+  // leaves undo the fold, and no print tells another cause.
   for (auto const &property : {by_print, by_equality})
-    examples.push_back({sorts::t2s, property, "#772 policy, out of range",
+    examples.push_back({sorts::t2s, property, "#772 policy, double fold",
                         "pow(mul(1e-200, det(B)), k4)",
                         "0.0*pow(det(B),4) is read back as 0.0"});
 #endif

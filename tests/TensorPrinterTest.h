@@ -193,7 +193,7 @@ TEST(TensorPrinter, FunctionArgumentsAreNotParenthesisedByTheParent) {
   auto C = make_expression<tensor>("C", 3, 2);
   auto B = make_expression<tensor>("B", 3, 2);
   EXPECT_EQ(print(C * trans(B + C)), "C*(trans(B)+trans(C))");
-  EXPECT_EQ(print(2 * trans(B + C)), "2*(trans(B)+trans(C))");
+  EXPECT_EQ(print(2 * trans(B + C)), "2*trans(B)+2*trans(C)");
   EXPECT_EQ(print(C * inv(B + C)), "C*inv(B+C)");
   EXPECT_EQ(print(2 * inv(B + C)), "2*inv(B+C)");
   EXPECT_EQ(print(C * permute_indices(B + C, sequence{1, 2})),

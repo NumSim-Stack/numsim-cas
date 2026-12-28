@@ -142,6 +142,7 @@ int main(int argc, char **argv) {
   for (auto n : sizes) {
     auto const v = symbols(n);
     auto const c = make_scalar_constant(2);
+    auto const half = make_scalar_constant(0.5);
     auto const product = product_append(v);
     std::vector<holder> scaled;
     for (auto const &term : v)
@@ -180,6 +181,9 @@ int main(int argc, char **argv) {
         [&] { g_sink = sum_append_negated(v).is_valid(); });
     run("sum_copy_append_scaled",
         [&] { g_sink = sum_copy_append_scaled(v, c).is_valid(); });
+    // a number times one sum: the flat sum, built term by term
+    run("scale_sum", [&] { g_sink = (c * bare_sum).is_valid(); });
+    run("scale_sum_double", [&] { g_sink = (half * bare_sum).is_valid(); });
     run("merge_unrelated",
         [&] { g_sink = (bare_sum + unrelated_sum).is_valid(); });
     run("merge_scaled_like",

@@ -50,7 +50,10 @@ The generic multiplication dispatcher is removed: the products of the scalar
 and the tensor-to-scalar domain are built by `product_form`
 ([`simplifier_product.h`](../include/numsim_cas/core/simplifier/simplifier_product.h)),
 which flattens both operands into one node, merges the factors of each base
-and applies the rules of `function_rules<fn_product>`.
+and applies the rules of `function_rules<fn_product>`. A sum factor gives its
+sign and its numeric content to the number of the product, and a number other
+than 0 times one sum is the flat sum (`signed_product`, see
+[canonical spellings](canonical-spellings.md)).
 [`simplifier_mul.h`](../include/numsim_cas/core/simplifier/simplifier_mul.h)
 keeps the split of a power of a product. Tensor products are handled per
 domain.

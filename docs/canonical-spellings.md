@@ -20,6 +20,7 @@ sweep pools, before it is merged.
 |---|---|---|---|---|
 | `x^(1/2)` | `sqrt(x)` | `pow(x,1/2)` | factory rewrite of `pow`, plus a view in the power rules | #641 |
 | `det(A) A^(-T)` | `cof(A)` | `det(A)*inv(trans(A))`, `det(A)*trans(inv(A))` | none: the spellings differ at a singular `A` | #670 |
+| `c (a + b)` for a number `c` | `c*a + c*b` | `c*(a+b)` | factory rewrite of the product, plus the content of a sum factor | #709 |
 
 ## `sqrt(x)` and `pow(x,1/2)`
 
@@ -101,3 +102,40 @@ are both `1.4142135623730951`.
 - *Printer.* `cof(A)` prints as `cof(A)` (`\operatorname{cof}(A)` in LaTeX)
   and parses back to the node.
 - *Sweep.* `cof` is in the tensor pool, with a shadow entry of its own.
+
+## `c*a + c*b` and `c*(a+b)`
+
+**Choice.** A sum is stored flat. A number `c` other than 0 times one sum and
+nothing else is the sum of `c*t` over its terms, in all three domains:
+`signed_product` (`core/simplifier/simplifier_product.h`) builds it through
+`detail::distributed` (`core/simplifier/sum_form.h`) for the scalar and the
+tensor-to-scalar product, and the scalar times tensor operator through
+`tensor_detail::simplifier::distributed` for a tensor sum. In the
+tensor-to-scalar domain the number goes into a wrapped scalar term:
+`2*(tr(A)+w(x+y))` is `2*tr(A)+w(2*x+2*y)`. The two halves of one form:
+
+- *Term position.* `2*(x+y)`, `0.5*(A-B)`, `inf*(x+y)` and `1.0*(x+y)` are flat
+  (`1.0*x+1.0*y`; a double 1 stays a coefficient). A symbol or another factor
+  is not distributed (`x*(y+z)` and `2*x*(y+z)` stay), and a zero is the zero
+  rule of a product ([definedness](definedness.md)).
+- *Factor position.* A sum next to other factors, as the base of an integer
+  power, or as the argument of `abs`, `sign`, a projector, `inv`, `norm` or
+  `det`, gives its sign and its numeric content: the largest exact number of
+  which every coefficient is an integer multiple, read without building a node
+  (`normal_form_traits::content`). `(2*x+4*y)*z` is `2*z*(x+2*y)`, and
+  `inv(2*A-2*B)` is `(1/2)*inv(A-B)`.
+
+**Evidence.**
+
+- *Values.* `c*(a+b)` and `c*a+c*b` are equal for exact numbers. With a double
+  each term is one more rounding, which the number policy accepts; a term whose
+  coefficient underflows to `0.0` is a zero product
+  (`1e-200*(1e-200*log(x)+y)` is `1e-200*y+0.0*log(x)`), as C computes it.
+- *Doubles have no content.* `(0.5*(x+y))*z` is `z*(0.5*x+0.5*y)` and
+  `0.5*((x+y)*z)` is `0.5*z*(x+y)`, as in SymPy and SymEngine; with exact
+  numbers the two are one form (class "#772 policy, double fold").
+- *Size.* The terms of `c*S` are those of `S`, each with one coefficient more;
+  building it is linear in the terms (`Complexity.ScaledSumIsLinear`).
+- *Printer.* `2*(x+y)` prints as `2*x+2*y`; generated code has one more
+  multiplication per term.
+

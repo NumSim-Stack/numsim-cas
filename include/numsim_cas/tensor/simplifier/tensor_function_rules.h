@@ -115,14 +115,13 @@ using sum_holder = expression_holder<tensor_expression>;
 [[nodiscard]] std::optional<std::pair<scalar_number, sum_holder>>
 sum_factor(sum_holder const &e);
 
-// What sum_factor gave with a content, c other than -1, as the stored c*S or
-// -(c*S): the argument of a function that takes a coefficient out.
-[[nodiscard]] sum_holder scaled_sum(scalar_number const &c,
-                                    sum_holder const &sum);
+// c*S for a number c other than 0 and a sum S: the sum of c*t over the
+// terms t of S, as a number times one sum is stored.
+[[nodiscard]] sum_holder
+distributed(expression_holder<scalar_expression> const &c,
+            tensor_add const &sum);
 
-// c*t for the factor c a sum gave to t. Where t is one plain sum again, alone
-// or times a number, the content goes back into it: a number times one sum
-// keeps the flat sum.
+// c*t for the factor c a sum gave to t.
 [[nodiscard]] sum_holder with_factor(scalar_number const &c, sum_holder t);
 
 // A product of the operands that is linear in each, as A*B, otimes or an

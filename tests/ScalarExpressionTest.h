@@ -221,7 +221,7 @@ TEST_F(ScalarFixture, PRINT_Mixed) {
   EXPECT_PRINT(x * _2, "2*x");
   EXPECT_PRINT(x * _2 + x, "3*x");
   EXPECT_PRINT((x * _2 + x) + x + _2, "2+4*x");
-  EXPECT_PRINT(_2 * (x + y + z), "2*(x+y+z)");
+  EXPECT_PRINT(_2 * (x + y + z), "2*x+2*y+2*z");
   EXPECT_PRINT(_2 * _3, "6");
   EXPECT_PRINT(_2 * _3 * x, "6*x");
   EXPECT_PRINT(x * _2 * _3, "6*x");
@@ -787,7 +787,7 @@ TEST_F(ScalarFixture, FunctionRuleConstructionLockIn) {
 TEST_F(ScalarFixture, Scalar_ExpPowSimplification) {
   EXPECT_PRINT(pow(exp(x), _2), "exp(2*x)");
   EXPECT_PRINT(pow(exp(x), _3), "exp(3*x)");
-  EXPECT_PRINT(pow(exp(x + y), _2), "exp(2*(x+y))");
+  EXPECT_PRINT(pow(exp(x + y), _2), "exp(2*x+2*y)");
 }
 
 //
@@ -797,7 +797,7 @@ TEST_F(ScalarFixture, Scalar_SqrtExpSimplification) {
   // sqrt(exp(x)) → exp(x/2)
   EXPECT_PRINT(sqrt(exp(x)), "exp((1/2)*x)");
   // sqrt(exp(x+y)) → exp((x+y)/2)
-  EXPECT_PRINT(sqrt(exp(x + y)), "exp((1/2)*(x+y))");
+  EXPECT_PRINT(sqrt(exp(x + y)), "exp((1/2)*x+(1/2)*y)");
   // Chained: log(sqrt(exp(x))) → x/2
   EXPECT_PRINT(log(sqrt(exp(x))), "(1/2)*x");
 }
