@@ -491,7 +491,7 @@ TEST(Definedness, DroppingMergesNeedADefinedBase) {
   p.assumption(positive{});
   auto const e = exp(log(x));
   EXPECT_NE(e / e, get_scalar_one());
-  EXPECT_EQ(to_string(e / e), "exp(log(x))*exp(-log(x))");
+  EXPECT_EQ(to_string(e / e), "exp(0*log(x))");
   EXPECT_NE(cosh(log(x)) / cosh(log(x)), get_scalar_one());
   EXPECT_NE(exp(sqrt(x)) / exp(sqrt(x)), get_scalar_one());
   // A merge that keeps the base keeps its domain: only a cancelling one
@@ -508,15 +508,15 @@ TEST(Definedness, DroppingMergesNeedADefinedBase) {
   EXPECT_EQ(hypot1(x) / hypot1(x), get_scalar_one());
   EXPECT_EQ(pow(cosh(x), 2) / cosh(x), cosh(x));
   EXPECT_EQ(exp(x) * exp(p), exp(x + p));
-  // Exponentials merge unless like terms of two undefined arguments combine:
-  // a defined argument cancels no undefined term.
+  // Exponentials always merge: the sum keeps a cancelled term that may have
+  // no value.
   auto [y] = make_scalar_variable("y");
   auto const r = sqrt(x);
   EXPECT_EQ(exp(r) * exp(y), exp(y + r));
   EXPECT_EQ(exp(r + y) * exp(-y), exp(r));
   EXPECT_EQ(exp(r) * exp(log(x)), exp(r + log(x)));
-  EXPECT_EQ(to_string(exp(r) * exp(-r)), "exp(sqrt(x))*exp(-sqrt(x))");
-  EXPECT_EQ(to_string(exp(r + y) * exp(-r)), "exp(y+sqrt(x))*exp(-sqrt(x))");
+  EXPECT_EQ(to_string(exp(r) * exp(-r)), "exp(0*sqrt(x))");
+  EXPECT_EQ(to_string(exp(r + y) * exp(-r)), "exp(y+0*sqrt(x))");
   // Like terms that combine without cancelling keep every term.
   EXPECT_EQ(exp(2 * r) * exp(-r), exp(r));
   EXPECT_EQ(exp(r) * exp(r + y), exp(2 * r + y));
@@ -560,10 +560,6 @@ TEST(Definedness, DroppingMergesNeedADefinedBase) {
   static_assert(std::same_as<detail::cancel_negative_power<
                                  domain_traits<scalar_expression>>::facts,
                              detail::needs<detail::fact_defined>>);
-  static_assert(
-      std::same_as<
-          detail::merge_exponentials<domain_traits<scalar_expression>>::facts,
-          detail::needs<detail::fact_defined>>);
 }
 
 // f(g)/f(g) cancels for a tensor-to-scalar g where f(g) is nonzero by the
@@ -1234,6 +1230,111 @@ TEST(Definedness, AZeroProductKeepsTheFactorsThatMayNotBeDropped) {
     EXPECT_TRUE(is_same<scalar_zero>(e2)) << to_string(e2);
 }
 
+// A sum keeps a cancelled term that may have no value as the kept zero of
+// the product, and drops it where the term is defined.
+TEST(Definedness, ACancelledTermKeepsItsDomain) {
+  auto [x, y, z, p] = make_scalar_variable("x", "y", "z", "p");
+  p.assumption(positive{});
+  auto const e = log(x);
+  EXPECT_EQ(to_string(e - e), "0*log(x)");
+  EXPECT_EQ(e - e, make_scalar_constant(0) * e);
+  EXPECT_EQ(to_string((e + y) - e), "y+0*log(x)");
+  EXPECT_EQ(to_string(1 / x - 1 / x), "0/x");
+  EXPECT_EQ(to_string(x * e - e * x), "0*log(x)");
+  EXPECT_TRUE(is_same<scalar_zero>(log(p) - log(p)));
+  EXPECT_TRUE(is_same<scalar_zero>(x * y - y * x));
+  // a sum factor beside a zero keeps the carriers of its terms
+  EXPECT_EQ(to_string(make_scalar_constant(0) * (x + y * log(z))), "0*log(z)");
+  EXPECT_EQ(make_scalar_constant(0) * (x + y * log(z)),
+            make_scalar_constant(0) * (y + x * log(z)));
+  // a sum factor holding inf or NaN stays whole
+  auto const inf =
+      make_scalar_constant(std::numeric_limits<double>::infinity());
+  for (auto const &e : {make_scalar_constant(0) * (log(z) + inf),
+                        make_scalar_constant(0) * (x + inf * log(z)),
+                        make_scalar_constant(0) * x * (log(z) + inf)}) {
+    EXPECT_NE(e, make_scalar_constant(0) * log(z)) << to_string(e);
+    scalar_evaluator<double> ev_inf;
+    ev_inf.set(x, 1.0);
+    ev_inf.set(z, 1.0);
+    EXPECT_TRUE(std::isnan(ev_inf.apply(e))) << to_string(e);
+  }
+  // sin(e)^2 + cos(e)^2 keeps e beside the zero
+  auto const two = make_scalar_constant(2);
+  EXPECT_EQ(to_string(pow(sin(e), two) + pow(cos(e), two)), "1+0*log(x)");
+  EXPECT_TRUE(is_same<scalar_one>(pow(sin(x), two) + pow(cos(x), two)));
+  scalar_evaluator<double> ev;
+  ev.set(x, -1.0);
+  EXPECT_TRUE(std::isnan(ev.apply(e - e)));
+  EXPECT_TRUE(std::isnan(ev.apply(pow(sin(e), two) + pow(cos(e), two))));
+  ev.set(x, 2.0);
+  EXPECT_EQ(ev.apply(e - e), 0.0);
+}
+
+// A kept zero is zero where it has a value: nonnegative and nonpositive,
+// never positive, negative or nonzero, and defined only where its factors
+// are.
+TEST(Definedness, AKeptZeroHasTheFactsOfZero) {
+  auto [x, p] = make_scalar_variable("x", "p");
+  p.assumption(positive{});
+  for (auto const &z :
+       {log(x) - log(x), make_scalar_constant(0) * log(x),
+        make_scalar_constant(0) * exp(log(x)), make_scalar_constant(0) / x}) {
+    EXPECT_TRUE(detail::is_kept_zero<domain_traits<scalar_expression>>(z))
+        << to_string(z);
+    EXPECT_TRUE(is_nonnegative(z)) << to_string(z);
+    EXPECT_TRUE(is_nonpositive(z)) << to_string(z);
+    EXPECT_FALSE(is_positive(z)) << to_string(z);
+    EXPECT_FALSE(is_negative(z)) << to_string(z);
+    EXPECT_FALSE(is_nonzero(z)) << to_string(z);
+    EXPECT_FALSE(defined_everywhere(z)) << to_string(z);
+  }
+  // an edit that makes the factors defined folds it: x -> p
+  EXPECT_TRUE(
+      is_same<scalar_zero>(substitute(make_scalar_constant(0) * log(x), x, p)));
+}
+
+// A zero beside constants is decided by their value: it drops a constant
+// that has one, in every domain, and keeps one without a value.
+TEST(Definedness, AZeroDropsAConstantThatHasAValue) {
+  using st = domain_traits<scalar_expression>;
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  auto const zero = c(0);
+  for (auto const &e : {zero * log(c(2)), zero * tan(c(3)), c(0.0) / cos(c(1)),
+                        zero * asin(c(rational_t{1, 2})),
+                        zero * atanh(c(rational_t{1, 2})) * log(c(3))}) {
+    auto const v = st::try_numeric(e);
+    ASSERT_TRUE(v) << to_string(e);
+    EXPECT_EQ(*v, scalar_number{0}) << to_string(e);
+  }
+  // no value, or at the edge of a domain where the double may be rounded
+  EXPECT_EQ(to_string(zero * asin(c(2))), "0*asin(2)");
+  EXPECT_EQ(to_string(zero * log(c(-1))), "0*log(-1)");
+  EXPECT_EQ(to_string(zero * acosh(c(rational_t{1, 2}))), "0*acosh(1/2)");
+  EXPECT_EQ(to_string(zero * atanh(c(1))), "0*atanh(1)");
+  // a function of a computed constant, or a sum of function values, has no
+  // known value: its double may sit on a pole or hide a zero
+  auto const one = c(1);
+  for (auto const &e :
+       {zero * tan(acos(zero)), zero * tan(c(2) * atan(one)),
+        zero / cos(c(2) * atan(one)), zero / sin(c(4) * atan(one)),
+        zero / (log(c(6)) - log(c(2)) - log(c(3))),
+        zero / (log(c(4)) - c(2) * log(c(2)))}) {
+    EXPECT_FALSE(st::try_numeric(e)) << to_string(e);
+    EXPECT_TRUE(detail::is_kept_zero<st>(e)) << to_string(e);
+  }
+
+  auto const A = make_expression<tensor>("A", 3, 2);
+  using t2st = domain_traits<tensor_to_scalar_expression>;
+  EXPECT_TRUE(is_same<tensor_to_scalar_zero>(t2st::from_scalar(log(c(2))) *
+                                             t2st::zero()));
+  EXPECT_TRUE(is_same<tensor_to_scalar_zero>(
+      t2s_definedness_holder{trace(A)} * t2st::from_scalar(log(c(2))) -
+      t2st::from_scalar(log(c(2))) * trace(A)));
+  EXPECT_TRUE(
+      is_same<tensor_zero>(log(c(2)) * make_expression<tensor_zero>(3, 2)));
+}
+
 // The tensor-to-scalar product keeps the same factors; a zero tensor keeps a
 // scalar or tensor-to-scalar factor that may not be dropped, and 0*T keeps a
 // tensor that may not be dropped.
@@ -1288,6 +1389,8 @@ TEST(Definedness, DerivativesOfConstantsStayZero) {
   EXPECT_EQ(diff(x * log(y), x), log(y));
   EXPECT_TRUE(is_same<tensor_zero>(diff(log(trace(B)), A)));
   EXPECT_TRUE(is_same<tensor_zero>(diff(inv(B), A)));
+  EXPECT_TRUE(is_same<tensor_zero>(diff(log(x) * B, A)));
+  EXPECT_TRUE(is_same<tensor_zero>(diff(-(log(x) * B), A)));
   // a kept zero in a power: its zero derivative takes the chain rule along
   auto const z = make_scalar_constant(0.0);
   auto n = make_expression<scalar>("n");

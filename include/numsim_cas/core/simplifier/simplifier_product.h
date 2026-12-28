@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <ranges>
@@ -25,57 +26,7 @@ namespace numsim::cas::detail {
 template <typename Traits>
 concept has_exp_type = requires { typename Traits::exp_type; };
 
-// exp(a)*exp(b) -> exp(a+b). The sum can cancel a term of a against a like
-// term of b and so drop it (exp(log(x))*exp(-log(x)) would be 1). It merges
-// unless such a term is not defined; a defined argument cancels no undefined
-// term, since a sum only combines like terms.
-template <typename Traits> struct merge_exponentials {
-  using facts = needs<fact_defined>;
-  using holder = typename Traits::expr_holder_t;
-  using add_type = typename Traits::add_type;
-
-  // Whether exp(a)*exp(b) may become exp(sum), sum = a+b as built.
-  static bool permits(holder const &a, holder const &b, holder const &sum) {
-    return facts::template hold<Traits>(a) || facts::template hold<Traits>(b) ||
-           (keeps_terms(sum, a) && keeps_terms(sum, b));
-  }
-
-private:
-  // Whether every term of e that may be undefined has a like term in sum:
-  // dropping a defined term widens nothing.
-  static bool keeps_terms(holder const &sum, holder const &e) {
-    if (Traits::try_numeric(e))
-      return true;
-    if (!is_same<add_type>(e))
-      return keeps(sum, e);
-    for (auto const &term : e.template get<add_type>().symbol_map()) {
-      if (facts::template hold<Traits>(term.second))
-        continue;
-      if (!keeps(sum, term.second))
-        return false;
-    }
-    return true;
-  }
-
-  // Whether sum holds a like term of t: c*t, -t or t itself.
-  static bool keeps(holder const &sum, holder const &t) {
-    if (Traits::try_numeric(sum))
-      return false;
-    if (is_same<add_type>(sum))
-      return has_like(sum.template get<add_type>(), t);
-    auto single = make_expression<add_type>();
-    single.template get<add_type>().push_back(sum);
-    return has_like(single.template get<add_type>(), t);
-  }
-
-  // A sum pairs a negation with its term only through a negated probe.
-  static bool has_like(add_type const &add, holder const &t) {
-    auto const end = add.symbol_map().end();
-    return add.find_like(t) != end || add.find_like(-t) != end;
-  }
-};
-
-// exp(a+b) for two exponentials that merge; nothing otherwise.
+// exp(a+b) for two exponentials; nothing otherwise.
 template <typename Traits>
 requires has_exp_type<Traits>
 std::optional<typename Traits::expr_holder_t>
@@ -86,10 +37,8 @@ merged_exponentials(typename Traits::expr_holder_t const &lhs,
     return std::nullopt;
   auto const &a = lhs.template get<exp_type>().expr();
   auto const &b = rhs.template get<exp_type>().expr();
-  auto sum = a + b;
-  if (!merge_exponentials<Traits>::permits(a, b, sum))
-    return std::nullopt;
-  return exp(std::move(sum));
+  // the sum keeps a cancelled term that may have no value: exp(0*log(x))
+  return exp(a + b);
 }
 
 // The factors of one base as the sum of their numeric exponents, the sum of
@@ -141,6 +90,11 @@ public:
     if constexpr (requires { Traits::zero_carriers(f); })
       if (is_same<typename Traits::constant_type>(f))
         return {Traits::zero_carriers(f)};
+    // a sum holding inf or NaN stays whole: its terms lose their numbers
+    if (is_same<typename Traits::add_type>(f))
+      return holds_nonfinite(f)
+                 ? std::vector<expr_holder_t>{f}
+                 : sum_carriers(f.template get<typename Traits::add_type>());
     if (!view::is_power(f))
       return {f};
     bool const root = root_power(f);
@@ -177,6 +131,19 @@ public:
     }
     if (out.empty() || (out.size() == 1 && out.front() == f))
       return {f};
+    return out;
+  }
+
+  // A sum has no value where a term has none: its carriers are those of the
+  // factors of its terms that may not be dropped, 0*(x+y*log(z)) is
+  // 0*log(z). Nothing if every term may be dropped.
+  static std::vector<expr_holder_t>
+  sum_carriers(typename Traits::add_type const &sum) {
+    std::vector<expr_holder_t> out;
+    for (auto const &t : sum.symbol_map() | std::views::values)
+      for (auto const &f : term_factors<Traits>(t))
+        if (!may_drop<Traits>(f))
+          std::ranges::move(domain_carriers(f), std::back_inserter(out));
     return out;
   }
 
