@@ -148,10 +148,19 @@ public:
         });
   }
 
-  // Binary tensor x scalar -> tensor (cross-domain!): through pow(), which
-  // keeps the normal form of a rebuilt base
+  // Binary tensor x scalar -> tensor (cross-domain!). A base that became a
+  // sum or a zero of rank 2 goes through pow(), so it multiplies out as in
+  // direct construction; another base keeps the node, which the evaluator
+  // checks.
   void operator()(tensor_pow const &v) override {
-    m_result = pow(apply(v.expr_lhs()), apply_scalar(v.expr_rhs()));
+    auto base = apply(v.expr_lhs());
+    auto exponent = apply_scalar(v.expr_rhs());
+    if (base.get().rank() == 2 &&
+        (is_same<tensor_add>(base) || detail::is_kept_zero_tensor(base)))
+      m_result = pow(std::move(base), std::move(exponent));
+    else
+      m_result =
+          make_expression<tensor_pow>(std::move(base), std::move(exponent));
   }
 
   // Binary scalar x tensor -> tensor (cross-domain!)
