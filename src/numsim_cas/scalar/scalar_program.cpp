@@ -476,9 +476,9 @@ void scalar_program::evaluate(std::span<double const> in, std::size_t n,
                               std::span<double const> parameters) const {
   if (in.size() != m_inputs * n || out.size() != m_outputs.size() * n ||
       parameters.size() != m_parameters.size())
-    throw std::invalid_argument("scalar_program::evaluate: span sizes do not "
-                                "match the inputs, outputs, parameters and "
-                                "points");
+    throw evaluation_error("scalar_program::evaluate: span sizes do not "
+                           "match the inputs, outputs, parameters and "
+                           "points");
   if (n == 0)
     return;
   // One slot holds the points of a block; few points need a small workspace.

@@ -217,6 +217,11 @@ TEST(TensorPrinter, TensorToScalarSumFactorIsBracketed) {
   EXPECT_EQ(print(-trace(A) * A), "-tr(A)*A");
 }
 
+TEST(TensorPrinter, ConstHolderCanBePrinted) {
+  auto const A = make_expression<tensor>("A", 3, 2);
+  EXPECT_EQ(to_string(A), "A");
+}
+
 } // namespace numsim::cas
 
 #endif // TENSORPRINTERTEST_H

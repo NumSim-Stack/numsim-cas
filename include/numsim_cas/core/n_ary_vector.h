@@ -72,7 +72,8 @@ public:
   void erase_factor(std::size_t index) {
     this->begin_edit();
     if (index >= m_data.size())
-      throw std::out_of_range("n_ary_vector::erase_factor index out of range");
+      throw invalid_expression_error(
+          "n_ary_vector::erase_factor index out of range");
     bool const deepest = this->sets_depth(m_data[index]);
     m_data.erase(m_data.begin() + static_cast<std::ptrdiff_t>(index));
     if (deepest)
