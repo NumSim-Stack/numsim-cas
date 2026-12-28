@@ -468,9 +468,8 @@ TEST(ProductNormalForm, SymbolicExponentOrderSweep) {
   EXPECT_TRUE(sweep.unrounded.empty())
       << sweep.unrounded.size()
       << " sets differ, first: " << sweep.unrounded.front();
-  // Ratchets: an integer exponent joins base^S when no non-integer number is
-  // present yet, so the split between S and the numbers depends on the order.
-  EXPECT_LE(sweep.dependent, 2) << "of " << sweep.sets << " sets";
+  EXPECT_EQ(sweep.dependent, 0) << "of " << sweep.sets << " sets";
+  // Ratchet: mixed double and exact exponents may round by order.
   EXPECT_LE(sweep.with_double, 26) << "of " << sweep.sets << " sets";
 }
 
@@ -507,11 +506,38 @@ TEST(ProductNormalForm, TwoExponentsNotKnownIntegerDoNotAdd) {
   EXPECT_EQ(to_string(pow(half, y) * pow(half, z)), "pow(-1/2,y)*pow(-1/2,z)");
 }
 
+// The join and the read-back are the same in tensor-to-scalar.
+TEST(ProductNormalForm, TensorToScalarExponentsJoinAsScalarOnes) {
+  auto [y, q] = make_scalar_variable("y", "q");
+  q.assumption(nonnegative{});
+  auto const B = make_expression<tensor>("B", 3, 2);
+  auto const d = det(B);
+  auto const power = [&d](product_holder const &e) {
+    return pow(d, domain_traits<tensor_to_scalar_expression>::from_scalar(e));
+  };
+  auto const one = exact(1);
+  EXPECT_EQ(to_string(power(y + one) * pow(d, -1)), "pow(det(B),1+y)/det(B)");
+  EXPECT_EQ(power(q) * power(q) * pow(d, 2), pow(power(q + one), 2));
+  EXPECT_EQ(to_string(power(y) * d), "det(B)*pow(det(B),y)");
+  // next to the kept pole, det(B)^(y+1) is read back as det(B)^y*det(B)
+  EXPECT_EQ((power(y + one) * power(y)) * pow(d, -1),
+            power(y) * (power(y + one) * pow(d, -1)));
+}
+
+// Counts of equal exponents are checked.
+TEST(ProductNormalForm, CountOfAKeptExponentDoesNotOverflow) {
+  auto [u, y] = make_scalar_variable("u", "y");
+  auto const many = pow(pow(u, y), std::int64_t{1} << 62);
+  EXPECT_THROW(std::ignore = many * many, internal_error);
+}
+
 // Every order and bracketing of three and four powers of one base gives one
 // form, with the value of the factors and none where they have none.
 TEST(ProductNormalForm, KeptExponentsOrderSweep) {
   auto [x, y, z, n, u, nz, q] =
       make_scalar_variable("x", "y", "z", "n", "u", "nz", "q");
+  auto [m] = make_scalar_variable("m");
+  m.assumption(integer{}, nonnegative{});
   x.assumption(negative{});
   nz.assumption(nonzero{});
   n.assumption(integer{});
@@ -540,6 +566,10 @@ TEST(ProductNormalForm, KeptExponentsOrderSweep) {
         pow(b, y + exact(1)),
         pow(b, y + exact(1, 2)),
         pow(pow(b, y), 2),
+        sqrt(b),
+        pow(b, exact(-1, 2)),
+        pow(b, n + y),
+        pow(b, q + m),
     };
     auto const value = [&](product_holder const &e, double bv, double yv,
                            double nv) {
@@ -550,6 +580,7 @@ TEST(ProductNormalForm, KeptExponentsOrderSweep) {
       ev.set(z, 1 - yv);
       ev.set(q, 1.5);
       ev.set(n, nv);
+      ev.set(m, 2);
       return ev.apply(e);
     };
     for (std::size_t size : {std::size_t{3}, std::size_t{4}}) {

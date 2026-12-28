@@ -91,6 +91,15 @@ merged_exponentials(typename Traits::expr_holder_t const &lhs,
   return exp(std::move(sum));
 }
 
+// sum += e; false, with sum unchanged, if that overflows.
+inline bool add_checked(std::int64_t &sum, std::int64_t e) {
+  using limits = std::numeric_limits<std::int64_t>;
+  if ((e > 0 && sum > limits::max() - e) || (e < 0 && sum < limits::min() - e))
+    return false;
+  sum += e;
+  return true;
+}
+
 // The factors of one base as the sum of their numeric exponents, the sum of
 // their symbolic exponents, each kept whole, the exponents that do not add to
 // each other (keeps_power_apart) with their counts, whether a numeric exponent
@@ -220,7 +229,16 @@ public:
         has_numbers = true;
       }
     }
+    // Over a base that may be zero no number below zero is read back, so a
+    // kept exponent holding one, or met by one past the pole, stays as it is.
+    // The number of the factors, wherever it stands: in S or next to it.
+    auto const total = symbolic.is_valid()
+                           ? number + split_exponent<Traits>(symbolic).number
+                           : number;
     if (atoms.size() == 1 && !m_restricted &&
+        (nonzero(base) ||
+         (!negative(total + scalar_number{1}) &&
+          !negative(split_exponent<Traits>(atoms.front().first).number))) &&
         rule_permits<merge_signed_power<Traits>, Traits>(
             base, may_be_negative<Traits>(atoms.front().first), m_negative)) {
       auto &[e, count] = atoms.front();
@@ -254,6 +272,16 @@ public:
       }
     }
     bool const merged = !m_restricted || nonnegative_power_base<Traits>(base);
+    // Numbers that stay apart take the whole part of S too, so x^(n+1) and
+    // x^n*x read the same whether the root came before them or after.
+    if (!merged && symbolic.is_valid()) {
+      auto parts = split_exponent<Traits>(symbolic);
+      // S holds integers only, so next to a pole they read back either way.
+      if (m_negative || exact_split(base, parts)) {
+        number = number + parts.number;
+        symbolic = std::move(parts.rest);
+      }
+    }
     // The numbers alone already hold the pole if they stay apart from
     // base^S and their sum is not positive, or if their sum is negative.
     bool const numbers_hold_pole =
@@ -310,7 +338,8 @@ private:
                        std::int64_t count) {
     for (auto &[f, n] : atoms)
       if (same_term(f, e)) {
-        n += count;
+        if (!add_checked(n, count))
+          throw internal_error("power_group: the count of a factor overflows");
         return;
       }
     atoms.emplace_back(e, count);
@@ -320,10 +349,35 @@ private:
     return rule_permits<merge_signed_power<Traits>, Traits>(base, true, false);
   }
 
+  // The terms of a sum without a number, e itself, or none if e is invalid.
+  static std::vector<expr_holder_t> terms_of(expr_holder_t const &e) {
+    using add_type = typename Traits::add_type;
+    if (!e.is_valid())
+      return {};
+    if (!is_same<add_type>(e))
+      return {e};
+    std::vector<expr_holder_t> out;
+    for (auto const &t :
+         e.template get<add_type>().symbol_map() | std::views::values)
+      out.push_back(t);
+    return out;
+  }
+
+  // Whether b^(rest+number+symbolic) may be read as the product of its parts:
+  // for a nonzero base, or for a number that adds no pole, next to a kept
+  // pole or with parts that are all nonnegative. A root does not change it.
+  bool exact_split(expr_holder_t const &base,
+                   exponent_parts<Traits> const &s) const {
+    return nonzero(base) ||
+           (!negative(s.number) &&
+            (m_negative || (!may_be_negative<Traits>(s.rest) &&
+                            (!s.symbolic.is_valid() ||
+                             !may_be_negative<Traits>(s.symbolic)))));
+  }
+
   // The exponents that stay apart, with the integers of each moved into the
-  // number and symbolic sums, so that x^(y+1) is read as x^y*x. That is exact
-  // for a nonzero base, next to a pole that is kept in one integer power, and
-  // for two exponents that are both nonnegative.
+  // number and symbolic sums where that is exact, so that x^(y+1) is read as
+  // x^y*x.
   atom_list split_atoms(expr_holder_t const &base, scalar_number &number,
                         bool &has_numbers,
                         std::vector<std::pair<expr_holder_t, bool>> &exponents,
@@ -331,7 +385,6 @@ private:
     atom_list out;
     if (m_atoms.empty())
       return out;
-    bool const exact_split = nonzero(base) || (m_negative && !m_restricted);
     // The integer powers of a number are numbers, not factors of the base, so
     // its exponents keep their number.
     bool const numeric_base = Traits::try_numeric(base).has_value();
@@ -341,11 +394,7 @@ private:
         s.rest = s.rest + Traits::make_constant(s.number);
         s.number = scalar_number{0};
       }
-      bool const split =
-          exact_split ||
-          (!may_be_negative<Traits>(s.rest) && !negative(s.number) &&
-           (!s.symbolic.is_valid() || !may_be_negative<Traits>(s.symbolic)));
-      if (!split) {
+      if (!exact_split(base, s)) {
         add_atom(out, e, count);
         continue;
       }
@@ -354,8 +403,9 @@ private:
         number = number + k * s.number;
         has_numbers = true;
       }
-      if (s.symbolic.is_valid()) {
-        auto const i = Traits::make_constant(k) * s.symbolic;
+      // term by term, so that 2*(m+n) and 2*m+2*n do not both arise
+      for (auto const &t : terms_of(s.symbolic)) {
+        auto const i = count == 1 ? t : Traits::make_constant(k) * t;
         bool const may_be = may_be_negative<Traits>(i);
         has_signed = has_signed || may_be;
         exponents.emplace_back(i, may_be);
@@ -906,15 +956,6 @@ private:
       return true;
     auto const c = Traits::try_numeric(mul.coeff());
     return c && numeric_less(scalar_number{0}, *c) && !is_one(*c);
-  }
-
-  static bool add_checked(std::int64_t &sum, std::int64_t e) {
-    using limits = std::numeric_limits<std::int64_t>;
-    if ((e > 0 && sum > limits::max() - e) ||
-        (e < 0 && sum < limits::min() - e))
-      return false;
-    sum += e;
-    return true;
   }
 
   // A base that absorb stores as one factor and that is its own power base,
