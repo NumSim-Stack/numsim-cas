@@ -851,9 +851,15 @@ template <class Budgets> struct failure_class {
   failure_pattern explains;
   std::optional<long> Budgets::*budget;
   bool remainder = false;
+  failure_pattern uncounted = {};
   // Whether it reads the failure after shrinking (see known_gap).
   bool reads_reduced = false;
 };
+
+// Whether a fold of the recipe depends on the platform's libm.
+bool platform_fold(failure const &f) {
+  return reduces_a_huge_argument(f.recipe);
+}
 
 // A double fold is the cause of what it changes, a kept zero among them;
 // a kept zero, shown by a rebuild, is the cause of a negated sum, a sign
@@ -864,7 +870,8 @@ std::vector<failure_class<grouping_budgets>> const &grouping_classes() {
     return unless(double_fold, unless(kept_zero_shown, std::move(p)));
   };
   static const std::vector<failure_class<b>> classes{
-      {"#772 policy, double fold", double_fold, &b::double_fold},
+      {"#772 policy, double fold", double_fold, &b::double_fold, false,
+       platform_fold},
       {"#741", unless(double_fold, kept_zero_shown), &b::kept_zero},
       {"#701", symptom(negated_sum), &b::negated_sum},
       {"#731", symptom(scaled_power), &b::scaled_power},
@@ -874,8 +881,12 @@ std::vector<failure_class<grouping_budgets>> const &grouping_classes() {
       {"#554, zero coefficient", symptom(zero_coefficient),
        &b::zero_coefficient},
       // read after shrinking: the dropped operand may sit in a larger sum
-      {"#629, zero tensor operand", symptom(zero_tensor_operand),
-       &b::zero_tensor_operand, false, true}};
+      {"#629, zero tensor operand",
+       symptom(zero_tensor_operand),
+       &b::zero_tensor_operand,
+       false,
+       {},
+       true}};
   return classes;
 }
 
@@ -920,7 +931,8 @@ void add_gaps(budget_table &t, std::string const &domain,
   for (auto const &c : classes)
     if (auto const count = n.*c.budget)
       t.allow(domain, property,
-              {c.issue, c.explains, *count, c.reads_reduced, c.remainder});
+              {c.issue, c.explains, *count, c.reads_reduced, c.remainder,
+               c.uncounted});
 }
 
 // The gaps of the canonical form: bracketing, and reading an expression back
@@ -1022,7 +1034,7 @@ void expect_within_budgets(sweep_report const &report,
         << ambiguous_classes << "  reduced:\n"
         << describe(ambiguous, shrinker, shown_by);
     for (std::size_t g = 0; fixed_seed && g < gaps.size(); ++g) {
-      auto const count = static_cast<long>(explained[g].size());
+      auto const count = gaps[g].count(explained[g]);
       EXPECT_LE(count, gaps[g].allowed)
           << where << " (" << gaps[g].issue << "), reduced examples:\n"
           << describe(explained[g], shrinker, shown_by);
@@ -1484,6 +1496,19 @@ TEST(FormSweep, AFailureOfTwoClassesIsAmbiguous) {
   EXPECT_EQ(of("ab"), "a");
   list.gaps.pop_back();
   EXPECT_EQ(of("c"), "none");
+}
+
+// A double fold of a huge argument of sin, cos or tan is explained but not
+// counted: libm differs in the last bit there.
+TEST(FormSweep, APlatformFoldIsNotCounted) {
+  auto const of = [](char const *text) { return failure{recipe_of(text), ""}; };
+  known_gap const gap{"fold", any, 0, false, false, platform_fold};
+  EXPECT_EQ(gap.count({of("mul(tan(1e300), atan(1e200))"),
+                       of("cos(add(2, mul(1e200, x)))")}),
+            0);
+  EXPECT_EQ(gap.count({of("sinh(1e300)"), of("tan(1e-300)"),
+                       of("add(sin(x), 1e300)")}),
+            3);
 }
 
 // The class the sweep files a failure under: an issue, "none" or the
