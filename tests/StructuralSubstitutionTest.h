@@ -215,6 +215,9 @@ TEST(StructuralSubstitution, CompoundPatternGuard) {
                invalid_expression_error);
   expect_substituted(substitute_counted(sym(S + T) + G, S + T, sym(X)),
                      sym(X) + G, 1);
+  // sym(S*X) is symmetric by structure, so G need not be
+  expect_substituted(substitute_counted(sym(S * X) + X, sym(S * X), G), G + X,
+                     1);
 
   auto [C] =
       make_tensor_variable(std::tuple{"C", std::size_t{3}, std::size_t{2}});
@@ -247,7 +250,7 @@ TEST(StructuralSubstitution, CompoundPatternRequiresAssertedFactsOnly) {
   // pow(x,2) + p is positive only through p
   auto const pattern = pow(x, 2) + p;
   try {
-    (void)substitute(sin(pattern), pattern, u);
+    [[maybe_unused]] auto const r = substitute(sin(pattern), pattern, u);
     ADD_FAILURE() << "a nonnegative replacement was accepted";
   } catch (invalid_expression_error const &err) {
     EXPECT_NE(std::string(err.what()).find("'positive'"), std::string::npos)

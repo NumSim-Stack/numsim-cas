@@ -19,8 +19,10 @@ namespace numsim::cas {
 // replacement that does not provably carry the same assumptions would leave
 // an unjustified result behind. Unprovable counts as not carried. A compound
 // pattern is held to the inferred facts that rest on such assertions, as a
-// fold reads those too (sqrt(pow(p*q,2)) -> p*q for positive p, q); facts
-// that follow from structure alone (pow(x,2) >= 0) are never required.
+// fold reads those too (sqrt(pow(p*q,2)) -> p*q for positive p, q). Facts
+// that follow from the structure of the pattern as stored, after its own folds
+// (pow(x,2) >= 0), are never required. For symmetric S, trans(S*X)*(S*X) is
+// stored as trans(X)*pow(S,2)*X, so its symmetry rests on S and is required.
 
 namespace detail {
 
@@ -52,7 +54,7 @@ template <class Expr> numeric_assumption_manager inferred_facts(Expr const &e) {
 
 // The pattern with each symbol that carries asserted facts replaced by a
 // fresh symbol without them; invalid when it holds none. Its facts are the
-// ones that follow from structure alone.
+// ones that follow from the structure of the pattern as stored.
 expression_holder<scalar_expression>
 without_assertions(expression_holder<scalar_expression> const &e);
 expression_holder<tensor_expression>
@@ -65,10 +67,15 @@ without_assertions(expression_holder<tensor_to_scalar_expression> const &e);
 template <class Expr> auto asserted_facts(Expr const &e) {
   if (e.get().is_symbol())
     return e.get().assumptions().data();
+  auto facts = inferred_facts(e).data();
+  // `real` needs no proof, so without another fact no copy is needed
+  std::erase_if(
+      facts, [](auto const &a) { return std::holds_alternative<real_tag>(a); });
+  if (facts.empty())
+    return facts;
   auto const free = without_assertions(e);
   if (!free.is_valid())
-    return decltype(e.get().assumptions().data()){};
-  auto facts = inferred_facts(e).data();
+    return decltype(facts){};
   auto const structural = inferred_facts(free);
   std::erase_if(facts, [&](auto const &a) { return structural.contains(a); });
   return facts;
@@ -101,6 +108,19 @@ validate_substitution(expression_holder<tensor_expression> const &old_val,
                       expression_holder<tensor_expression> const &new_val) {
   if (!old_val.is_valid() || !new_val.is_valid())
     return;
+  // Zero belongs to every tensor space, even when its node carries no space
+  // tag (for example, it has both Minor and Major symmetry). Algebra facts
+  // such as positive definiteness still need to be checked.
+  auto const zero = is_same<tensor_zero>(new_val);
+  {
+    auto const facts = tensor_facts(old_val);
+    auto const &sp = facts.space;
+    bool const constrained = sp && !zero &&
+                             (!std::holds_alternative<General>(sp->perm) ||
+                              !std::holds_alternative<AnyTraceTag>(sp->trace));
+    if (!constrained && facts.algebra.data().empty())
+      return;
+  }
   // A compound needs only the facts its copy without assertions lacks.
   expression_holder<tensor_expression> free;
   if (!old_val.get().is_symbol()) {
@@ -120,10 +140,7 @@ validate_substitution(expression_holder<tensor_expression> const &old_val,
   };
   auto const old_facts = tensor_facts(old_val);
 
-  // Zero belongs to every tensor space, even when its node carries no space
-  // tag (for example, it has both Minor and Major symmetry). Algebra facts
-  // such as positive definiteness still need to be checked below.
-  if (auto const &sp = old_facts.space; sp && !is_same<tensor_zero>(new_val)) {
+  if (auto const &sp = old_facts.space; sp && !zero) {
     bool perm_ok = true;
     if (std::holds_alternative<Symmetric>(sp->perm))
       perm_ok = is_symmetric(new_val);

@@ -252,15 +252,17 @@ satisfy it.
 - A compound `old` needs the facts inferred for it that a copy without the
   assertions lacks: every symbol with asserted facts below it, in any domain,
   is replaced by a fresh symbol without them, and the facts of that copy
-  follow from structure alone. For positive `p` and `q`, `sqrt(pow(p*q,2))`
+  follow from the structure of the pattern as stored. For positive `p` and `q`, `sqrt(pow(p*q,2))`
   is `p*q`, so `substitute(sqrt(pow(p*q,2)), p*q, t)` throws for an
   unconstrained `t` and gives `t` for a positive one. `pow(x,2)+p` needs
   `positive`, which only `p` gives. The same holds for tensor space and
   algebra facts (`S+T` for symmetric `S`, `T`) and tensor-to-scalar facts
   (`det(C)` for positive definite `C`).
-- Facts that follow from structure alone are never required:
-  `norm(dev(S))` for a symmetric `S` takes an unconstrained replacement, as
-  `norm` is nonnegative anyway. This leaves a known gap: `abs(pow(x,2))`
+- Facts that follow from the structure of the pattern as stored, after its own
+  folds, are never required: `norm(dev(S))` for a symmetric `S` takes an
+  unconstrained replacement, as `norm` is nonnegative anyway. A fold can make a
+  fact rest on an assertion: for a symmetric `S`, `trans(S*X)*(S*X)` is stored
+  as `trans(X)*pow(S,2)*X`, so its symmetry is required. This leaves a known gap: `abs(pow(x,2))`
   folds to `pow(x,2)`, and `substitute(abs(pow(x,2)), pow(x,2), t)` gives
   `t`, where `abs(t)` would hold for a negative `t`.
 
