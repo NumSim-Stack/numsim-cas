@@ -92,7 +92,7 @@ void tensor_differentiation::operator()(tensor_pow const &visitable) {
 }
 
 // tensor_mul: product rule over the data() vector
-// d(A1*A2*...*An)/dX = sum_j coeff * lhs * dAj * rhs
+// d(A1*A2*...*An)/dX = sum_j lhs * dAj * rhs
 // where lhs = A0*...*A_{j-1}, rhs = A_{j+1}*...*A_{n-1}
 void tensor_differentiation::operator()(tensor_mul const &visitable) {
   auto const &factors = visitable.data();
@@ -174,12 +174,7 @@ void tensor_differentiation::operator()(tensor_mul const &visitable) {
     }
   }
 
-  // Apply coefficient if present
-  if (visitable.coeff().is_valid()) {
-    m_result = std::move(sum) * visitable.coeff();
-  } else {
-    m_result = std::move(sum);
-  }
+  m_result = std::move(sum);
 }
 
 // simple_outer_product: product rule (outer products, no contraction)

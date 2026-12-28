@@ -609,6 +609,19 @@ TYPED_TEST(TensorExpressionTest, NaryEqualityNotEqualConsistency) {
   EXPECT_TRUE((prod1 != prod2) == !(prod1 == prod2));
 }
 
+TYPED_TEST(TensorExpressionTest, TensorMulRefusesCoefficient) {
+  auto &X = this->X;
+  auto &Y = this->Y;
+
+  auto prod = numsim::cas::make_expression<numsim::cas::tensor_mul>(
+      X.get().dim(), X.get().rank());
+  auto &mul = prod.template get<numsim::cas::tensor_mul>();
+  mul.push_back(X);
+  mul.push_back(Y);
+  EXPECT_THROW(mul.set_coeff(X), numsim::cas::invalid_expression_error);
+  EXPECT_FALSE(mul.coeff().is_valid());
+}
+
 // -----------------------------------------------------------------------------
 // Differentiation
 // -----------------------------------------------------------------------------

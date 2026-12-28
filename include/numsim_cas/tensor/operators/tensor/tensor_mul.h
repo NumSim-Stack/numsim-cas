@@ -1,6 +1,7 @@
 #ifndef TENSOR_MUL_H
 #define TENSOR_MUL_H
 
+#include <numsim_cas/core/cas_error.h>
 #include <numsim_cas/core/n_ary_vector.h>
 #include <numsim_cas/tensor/tensor_expression.h>
 
@@ -20,6 +21,13 @@ public:
       : base(static_cast<base &&>(add), add.dim(), add.rank()) {}
   ~tensor_mul() override = default;
   const tensor_mul &operator=(tensor_mul &&) = delete;
+
+  // A tensor product has no coefficient: no consumer reads one. A factor of
+  // the whole product is a tensor_scalar_mul around it.
+  void set_coeff([[maybe_unused]] expr_holder_t const &coeff) {
+    throw invalid_expression_error(
+        "tensor_mul: a tensor product has no coefficient");
+  }
 };
 
 } // NAMESPACE numsim::cas
