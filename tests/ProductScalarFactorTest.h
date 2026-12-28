@@ -4,11 +4,14 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <exception>
+#include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -678,6 +681,244 @@ TEST(ProductScalarFactor, FactorWhoseFoldIsZeroStaysInside) {
     for (std::size_t j = 0; j < 3; ++j)
       nan = nan || std::isnan(r(i, j));
   EXPECT_TRUE(nan);
+}
+
+namespace bilinear_factor_test {
+
+using product_scalar_factor_test::c;
+using product_scalar_factor_test::scalar_t;
+using product_scalar_factor_test::t2s_t;
+using product_scalar_factor_test::tensor_t;
+
+inline std::string str(tensor_t e) { return to_string(e); }
+
+// A factor beside an operand: a sign, a scalar or a tensor-to-scalar.
+struct factor {
+  std::string name;
+  scalar_t s;
+  t2s_t g;
+  bool negative{false};
+  [[nodiscard]] tensor_t times(tensor_t const &t) const {
+    if (negative)
+      return -t;
+    return s.is_valid() ? s * t : t * g;
+  }
+};
+
+// The factors of one slot joined first, then put beside the operand.
+inline tensor_t times_joined(std::vector<factor> const &fs, tensor_t t) {
+  scalar_t s;
+  t2s_t g;
+  for (auto const &f : fs) {
+    if (f.g.is_valid()) {
+      g = g.is_valid() ? g * f.g : f.g;
+      continue;
+    }
+    auto const v = f.negative ? c(-1) : f.s;
+    s = s.is_valid() ? s * v : v;
+  }
+  if (g.is_valid())
+    t = std::move(t) * g;
+  return s.is_valid() ? s * std::move(t) : t;
+}
+
+using product = std::function<tensor_t(tensor_t const &, tensor_t const &)>;
+
+// Every placement of the factors (left operand, right operand or outside),
+// in every order, one at a time or joined per slot: the forms that differ
+// from the first, by name.
+inline std::vector<std::string> other_forms(product const &make,
+                                            tensor_t const &lhs,
+                                            tensor_t const &rhs,
+                                            std::vector<factor> fs) {
+  std::vector<std::string> bad;
+  std::optional<tensor_t> first;
+  auto const check = [&](tensor_t const &e, std::string const &label) {
+    if (!first) {
+      first = e;
+      return;
+    }
+    if (!(e == *first) || str(e) != str(*first))
+      bad.push_back(label + " -> " + str(e) + " vs " + str(*first));
+  };
+  std::size_t slots{1};
+  for (std::size_t i = 0; i < fs.size(); ++i)
+    slots *= 3;
+  std::ranges::sort(fs, {}, &factor::name);
+  do {
+    for (std::size_t code = 0; code < slots; ++code) {
+      std::array<std::vector<factor>, 3> slot;
+      std::string label;
+      for (std::size_t i = 0, k = code; i < fs.size(); ++i, k /= 3) {
+        slot[k % 3].push_back(fs[i]);
+        label += fs[i].name + "@" + "LRO"[k % 3] + " ";
+      }
+      auto l = lhs, r = rhs;
+      for (auto const &f : slot[0])
+        l = f.times(l);
+      for (auto const &f : slot[1])
+        r = f.times(r);
+      auto e = make(l, r);
+      for (auto const &f : slot[2])
+        e = f.times(e);
+      check(e, label);
+      check(times_joined(slot[2], make(times_joined(slot[0], lhs),
+                                       times_joined(slot[1], rhs))),
+            label + "joined");
+    }
+  } while (std::ranges::next_permutation(fs, {}, &factor::name).found);
+  return bad;
+}
+
+} // namespace bilinear_factor_test
+
+// otimes, otimesu, otimesl and inner_product take the sign, scalar and
+// tensor-to-scalar factors out of their operands as A*B does, so every
+// placement of the factors gives one form; log(x), undefined for x <= 0, is
+// never dropped.
+TEST(ProductScalarFactor, BilinearProductsTakeFactorsOut) {
+  using namespace bilinear_factor_test;
+  auto [x] = make_scalar_variable("x");
+  auto [A, B] =
+      make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"B", std::size_t{3}, std::size_t{2}});
+  std::vector<factor> const pool{{"x", x, {}},
+                                 {"log(x)", log(x), {}},
+                                 {"2", c(2), {}},
+                                 {"-", {}, {}, true},
+                                 {"tr(A)", {}, trace(A)}};
+  sequence const both{1, 2};
+  std::vector<std::pair<std::string, product>> const products{
+      {"otimes", [](auto const &l, auto const &r) { return otimes(l, r); }},
+      {"otimes{1,3}{2,4}",
+       [](auto const &l, auto const &r) {
+         return otimes(l, sequence{1, 3}, r, sequence{2, 4});
+       }},
+      {"otimesu", [](auto const &l, auto const &r) { return otimesu(l, r); }},
+      {"otimesl", [](auto const &l, auto const &r) { return otimesl(l, r); }},
+      {"inner{1,2}{1,2}",
+       [](auto const &l, auto const &r) {
+         return inner_product(l, sequence{1, 2}, r, sequence{1, 2});
+       }},
+      {"inner{1,2}{2,1} const",
+       [&](auto const &l, auto const &r) {
+         return inner_product(l, both, r, sequence{2, 1});
+       }},
+      {"inner{1}{1}", [](auto const &l, auto const &r) {
+         return inner_product(l, sequence{1}, r, sequence{1});
+       }}};
+  std::vector<std::vector<factor>> lists;
+  for (std::size_t i = 0; i < pool.size(); ++i)
+    for (std::size_t j = i + 1; j < pool.size(); ++j)
+      lists.push_back({pool[i], pool[j]});
+  lists.push_back({pool[0], pool[3], pool[4]});
+  lists.push_back({pool[1], pool[2], pool[4]});
+  lists.push_back({pool[2], pool[3], pool[0]});
+  std::vector<std::pair<tensor_t, tensor_t>> const operands{{A, B},
+                                                            {A - B, inv(B)}};
+  for (auto const &[name, make] : products)
+    for (auto const &[lhs, rhs] : operands)
+      for (auto const &fs : lists) {
+        auto const bad = other_forms(make, lhs, rhs, fs);
+        EXPECT_TRUE(bad.empty())
+            << name << " of " << str(lhs) << ", " << str(rhs) << ": "
+            << bad.size() << " other forms, first " << bad.front();
+        auto const e = make(fs[0].times(lhs), fs[1].times(rhs));
+        for (auto const &f : fs) {
+          if (f.name == "log(x)") {
+            EXPECT_NE(str(e).find("log(x)"), std::string::npos)
+                << name << ": " << str(e);
+          }
+        }
+      }
+}
+
+// The pinned forms: the factors stand outside the product, the scalar ones
+// outermost, and the value is that of the factors times the product.
+TEST(ProductScalarFactor, BilinearProductForms) {
+  using product_scalar_factor_test::c;
+  using product_scalar_factor_test::tensor_t;
+  auto [x] = make_scalar_variable("x");
+  auto [A, B] =
+      make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"B", std::size_t{3}, std::size_t{2}});
+  EXPECT_EQ(otimes(x * A, B), x * otimes(A, B));
+  EXPECT_EQ(otimes(A, x * B), x * otimes(A, B));
+  EXPECT_EQ(to_string(otimes(A, x * B)), "x*outer(A, {1, 2}, B, {3, 4})");
+  EXPECT_EQ(otimes(A * trace(A), -B), -(otimes(A, B) * trace(A)));
+  EXPECT_EQ(otimesu(c(2) * A, x * B), (c(2) * x) * otimesu(A, B));
+  EXPECT_EQ(otimesl(A + A, B), c(2) * otimesl(A, B));
+  EXPECT_EQ(inner_product(x * A, sequence{1, 2}, B, sequence{1, 2}),
+            x * inner_product(A, sequence{1, 2}, B, sequence{1, 2}));
+  auto const scaled = otimes(x * A, B * trace(A));
+  ASSERT_TRUE(is_same<tensor_scalar_mul>(scaled));
+  EXPECT_EQ(scaled.get<tensor_scalar_mul>().expr_rhs(),
+            otimes(A, B) * trace(A));
+  // a substitution rebuilds the product with the factors outside
+  EXPECT_EQ(substitute(otimes(A, B), A, x * A), x * otimes(A, B));
+  // a zero det drops log(x), undefined for x <= 0, so det stays whole
+  auto const u = make_expression<tensor>("u", 3, 1);
+  auto const v = make_expression<tensor>("v", 3, 1);
+  EXPECT_FALSE(is_same<tensor_to_scalar_zero>(det(log(x) * otimes(u, v))));
+  EXPECT_EQ(det(otimes(log(x) * u, v)), det(log(x) * otimes(u, v)));
+  auto skew_det =
+      det(inner_product(log(x) * A, sequence{1}, skew(B), sequence{1}));
+  EXPECT_NE(to_string(skew_det).find("log(x)"), std::string::npos)
+      << to_string(skew_det);
+  // a projection that is zero keeps log(x) beside the zero tensor
+  auto const kept = log(x) * make_expression<tensor_zero>(3, 2);
+  auto const at = [&](tensor_t const &P, tensor_t const &X) {
+    return inner_product(P, sequence{3, 4}, X, sequence{1, 2});
+  };
+  EXPECT_EQ(sym(at(log(x) * P_skew(3), A)), kept);
+  EXPECT_EQ(sym(at(P_skew(3), log(x) * A)), kept);
+  EXPECT_EQ(skew(at(log(x) * P_sym(3), A)), kept);
+  EXPECT_EQ(vol(at(log(x) * P_devi(3), A)), kept);
+  EXPECT_EQ(dev(at(log(x) * P_vol(3), A)), kept);
+  // a factor that overflows when joined stays inside: inf*0 would be NaN
+  auto const big = c(1e200);
+  for (auto const &e :
+       {otimes(big * A, big * inv(B)), otimesu(big * A, big * B),
+        inner_product(big * A, sequence{1, 2}, big * B, sequence{1, 2}),
+        otimes(A * (big * trace(A)), B * (big * trace(B)))}) {
+    EXPECT_FALSE(is_same<tensor_scalar_mul>(e)) << bilinear_factor_test::str(e);
+    EXPECT_FALSE(is_same<tensor_to_scalar_with_tensor_mul>(e))
+        << bilinear_factor_test::str(e);
+    EXPECT_EQ(bilinear_factor_test::str(e).find("inf"), std::string::npos)
+        << bilinear_factor_test::str(e);
+  }
+  EXPECT_EQ(otimes(big * A, B), big * otimes(A, B));
+
+  tmech::tensor<double, 3, 2> const a{1.3, 0.4, -0.7, 0.2, 2.1,
+                                      0.5, 0.9, -0.3, 1.7};
+  tmech::tensor<double, 3, 2> const b =
+      tmech::trans(a) + tmech::eye<double, 3, 2>();
+  double const xv = 0.7;
+  tensor_evaluator<double> ev;
+  ev.set(A, std::make_shared<tensor_data<double, 3, 2>>(a));
+  ev.set(B, std::make_shared<tensor_data<double, 3, 2>>(b));
+  ev.set_scalar(x, xv);
+  {
+    // an entry with A_ij = 0 stays 0 next to the overflowed ones
+    tmech::tensor<double, 3, 2> sparse = a;
+    sparse(0, 1) = 0.0;
+    tensor_evaluator<double> big_ev;
+    big_ev.set(A, std::make_shared<tensor_data<double, 3, 2>>(sparse));
+    big_ev.set(B, std::make_shared<tensor_data<double, 3, 2>>(b));
+    auto const o = big_ev.apply(otimes(big * A, big * inv(B)));
+    auto const &ov = static_cast<tensor_data<double, 3, 4> const &>(*o).data();
+    EXPECT_EQ(ov(0, 1, 0, 0), 0.0);
+    EXPECT_TRUE(std::isinf(ov(0, 0, 0, 0)));
+  }
+  auto const r = ev.apply(scaled);
+  auto const &got = static_cast<tensor_data<double, 3, 4> const &>(*r).data();
+  tmech::tensor<double, 3, 4> const want =
+      xv * tmech::trace(a) * tmech::otimes(a, b);
+  for (std::size_t i = 0; i < 3; ++i)
+    for (std::size_t j = 0; j < 3; ++j)
+      for (std::size_t k = 0; k < 3; ++k)
+        for (std::size_t l = 0; l < 3; ++l)
+          EXPECT_NEAR(got(i, j, k, l), want(i, j, k, l), 1e-12);
 }
 
 } // namespace numsim::cas
