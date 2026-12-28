@@ -36,7 +36,7 @@ public:
 
   tensor_eigenvector(tensor_eigenvector const &e)
       : base(static_cast<base const &>(e)), m_index(e.m_index) {}
-  tensor_eigenvector(tensor_eigenvector &&e) noexcept
+  tensor_eigenvector(tensor_eigenvector &&e) noexcept(base::nothrow_move)
       : base(std::move(static_cast<base &&>(e))), m_index(e.m_index) {}
   tensor_eigenvector() = delete;
   ~tensor_eigenvector() override = default;

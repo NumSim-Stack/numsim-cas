@@ -56,11 +56,15 @@ public:
     this->attach_operand(m_rhs);
   }
 
+  static constexpr bool nothrow_move =
+      base::nothrow_move &&
+      detail::nothrow_take_v<expression_holder<BaseLHS>> &&
+      detail::nothrow_take_v<expression_holder<BaseRHS>>;
   /**
    * @brief Move constructor.
    * @param data The binary_op object to move from.
    */
-  binary_op(binary_op &&data) noexcept
+  binary_op(binary_op &&data) noexcept(nothrow_move)
       : base(std::forward<base_expr>(data)),
         m_lhs(detail::take_unless_operand(data, data.m_lhs)),
         m_rhs(detail::take_unless_operand(data, data.m_rhs)) {}

@@ -698,11 +698,6 @@ TEST(Complexity, TensorEvaluationOfSharedSubtreesIsLinear) {
 // sin(z) is appended to p's node in place, pow(x, 2) goes through the
 // product form.
 TEST(AllocationFailure, ProductAppendLeavesTheProductUnchanged) {
-#if defined(_MSC_VER) && _ITERATOR_DEBUG_LEVEL != 0
-  // MSVC's checked iterators allocate a proxy in noexcept container moves;
-  // a failed allocation there terminates instead of throwing.
-  GTEST_SKIP() << "MSVC debug iterators allocate in noexcept moves";
-#else
   auto [x, y, z] = make_scalar_variable("af_x", "af_y", "af_z");
   for (auto const &factor : {sin(z), pow(x, 2)}) {
     bool completed = false;
@@ -730,7 +725,56 @@ TEST(AllocationFailure, ProductAppendLeavesTheProductUnchanged) {
     EXPECT_TRUE(completed);
     EXPECT_GT(failures, 0u);
   }
-#endif
+}
+
+// Moves node `source` into a new node, failing each allocation in turn. A
+// node that is an operand is copied, so the move allocates; a failure must
+// reach the caller and leave `source` as it was.
+template <typename Node, typename Holder>
+void expect_move_from_operand_throws(Holder &source) {
+  ASSERT_TRUE(source.get().seal().closed());
+  auto const before = source.get().hash_value();
+  bool completed = false;
+  std::size_t failures = 0;
+  for (std::size_t k = 1; k < 10000 && !completed; ++k) {
+    g_fail_in = k;
+    try {
+      auto moved =
+          make_expression<Node>(std::move(source.template get<Node>()));
+      g_fail_in = 0;
+      completed = true;
+      EXPECT_EQ(moved.get().hash_value(), before);
+    } catch (std::bad_alloc const &) {
+      g_fail_in = 0;
+      ++failures;
+    }
+    g_fail_in = 0;
+    EXPECT_EQ(source.get().hash_value(), before) << "allocation " << k;
+  }
+  EXPECT_TRUE(completed);
+  // The first allocation is the new node's; later ones are the copies.
+  EXPECT_GT(failures, 1u);
+}
+
+TEST(AllocationFailure, MoveFromAnOperandThrowsInsteadOfTerminating) {
+  auto [x, y, z] =
+      make_scalar_variable("am_symbol_with_a_long_name", "am_y", "am_z");
+  holder product = make_scalar_constant(3) * x * y;
+  holder const sum = product + z;
+  expect_move_from_operand_throws<scalar_mul>(product);
+  expect_move_from_operand_throws<scalar>(x);
+  EXPECT_EQ(sum, make_scalar_constant(3) * x * y + z);
+
+  using tensor_holder = expression_holder<tensor_expression>;
+  auto [A, B] =
+      make_tensor_variable(std::tuple{"am_A", std::size_t{3}, std::size_t{2}},
+                           std::tuple{"am_B", std::size_t{3}, std::size_t{2}});
+  tensor_holder tensor_product = make_expression<tensor_mul>(3, 2);
+  tensor_product.get<tensor_mul>().push_back(A);
+  tensor_product.get<tensor_mul>().push_back(B);
+  tensor_holder tensor_sum = make_expression<tensor_add>(3, 2);
+  tensor_sum.get<tensor_add>().push_back(tensor_product);
+  expect_move_from_operand_throws<tensor_mul>(tensor_product);
 }
 } // namespace numsim::cas
 

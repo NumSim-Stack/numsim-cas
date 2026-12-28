@@ -38,11 +38,14 @@ public:
                                  m_indices);
   }
 
+  static constexpr bool nothrow_move =
+      base::nothrow_move && detail::nothrow_take_v<sequence>;
   /**
    * @brief Move constructor.
    * @param data The permute_indices_wrapper object to move from.
    */
-  explicit permute_indices_wrapper(permute_indices_wrapper &&data) noexcept
+  explicit permute_indices_wrapper(permute_indices_wrapper &&data) noexcept(
+      nothrow_move)
       : base(static_cast<base &&>(data)),
         m_indices(detail::take_unless_operand(data, data.m_indices)) {}
 

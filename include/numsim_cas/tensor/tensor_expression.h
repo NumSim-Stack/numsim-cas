@@ -84,7 +84,11 @@ public:
       : expression(static_cast<expression const &>(data)), m_dim(data.m_dim),
         m_rank(data.m_rank), m_tensor_space(data.m_tensor_space),
         m_tensor_algebra_assumptions(data.m_tensor_algebra_assumptions) {}
-  tensor_expression(tensor_expression &&data) noexcept
+  // A space with Young or partial-trace data allocates when it is copied.
+  static constexpr bool nothrow_move =
+      expression::nothrow_move &&
+      detail::nothrow_take_v<std::optional<tensor_space>>;
+  tensor_expression(tensor_expression &&data) noexcept(nothrow_move)
       : expression(std::move(static_cast<expression &&>(data))),
         m_dim(data.m_dim), m_rank(data.m_rank),
         m_tensor_space(detail::take_unless_operand(data, data.m_tensor_space)),

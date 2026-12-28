@@ -42,7 +42,12 @@ public:
     this->attach_operand(m_else);
   }
 
-  ternary_op(ternary_op &&data) noexcept
+  static constexpr bool nothrow_move =
+      base::nothrow_move &&
+      detail::nothrow_take_v<expression_holder<BaseCond>> &&
+      detail::nothrow_take_v<expression_holder<BaseThen>> &&
+      detail::nothrow_take_v<expression_holder<BaseElse>>;
+  ternary_op(ternary_op &&data) noexcept(nothrow_move)
       : base(std::forward<base_expr>(data)),
         m_cond(detail::take_unless_operand(data, data.m_cond)),
         m_then(detail::take_unless_operand(data, data.m_then)),

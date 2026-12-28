@@ -89,7 +89,8 @@ public:
 
   tensor_if_then_else_t2s(tensor_if_then_else_t2s const &expr)
       : base(static_cast<base const &>(expr)) {}
-  tensor_if_then_else_t2s(tensor_if_then_else_t2s &&expr) noexcept
+  tensor_if_then_else_t2s(tensor_if_then_else_t2s &&expr) noexcept(
+      base::nothrow_move)
       : base(std::move(static_cast<base &&>(expr))) {}
   tensor_if_then_else_t2s() = delete;
   ~tensor_if_then_else_t2s() override = default;

@@ -42,8 +42,10 @@ public:
       tensor_to_scalar_divided_difference const &e)
       : base(static_cast<base const &>(e)), m_kind(e.m_kind),
         m_indices(e.m_indices) {}
+  static constexpr bool nothrow_move =
+      base::nothrow_move && detail::nothrow_take_v<std::vector<std::size_t>>;
   tensor_to_scalar_divided_difference(
-      tensor_to_scalar_divided_difference &&e) noexcept
+      tensor_to_scalar_divided_difference &&e) noexcept(nothrow_move)
       : base(std::move(static_cast<base &&>(e))), m_kind(e.m_kind),
         m_indices(detail::take_unless_operand(e, e.m_indices)) {}
   tensor_to_scalar_divided_difference() = delete;

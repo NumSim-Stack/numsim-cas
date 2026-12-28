@@ -29,7 +29,10 @@ public:
                                       m_rhs_indices);
   }
 
-  tensor_inner_product_to_scalar(tensor_inner_product_to_scalar &&data) noexcept
+  static constexpr bool nothrow_move =
+      base::nothrow_move && detail::nothrow_take_v<sequence>;
+  tensor_inner_product_to_scalar(
+      tensor_inner_product_to_scalar &&data) noexcept(nothrow_move)
       : base(std::move(static_cast<base &&>(data))),
         m_lhs_indices(detail::take_unless_operand(data, data.m_lhs_indices)),
         m_rhs_indices(detail::take_unless_operand(data, data.m_rhs_indices)) {}
