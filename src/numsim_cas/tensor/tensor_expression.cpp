@@ -1,4 +1,5 @@
 #include <numsim_cas/basic_functions.h>
+#include <numsim_cas/core/simplifier/simplifier_product.h>
 #include <numsim_cas/core/tag_invoke.h>
 #include <numsim_cas/functions.h>
 #include <numsim_cas/scalar/scalar_domain_traits.h>
@@ -16,7 +17,9 @@
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_domain_traits.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
 
+#include <algorithm>
 #include <limits>
+#include <ranges>
 
 namespace numsim::cas {
 
@@ -166,6 +169,38 @@ void take_factor(zero_parts &parts,
   parts.t2s = times(parts.t2s, f);
 }
 
+namespace {
+// A zero times a sum R+k1+...+kn of kept zeros ki takes the factors of every
+// term into one kept zero, as 0*(y*log(x)+0/z) is 0*log(x)/z; only where at
+// most one term gives operands, which keep their shape. False for another t.
+bool merge_kept_zero_terms(zero_parts &parts, tensor_holder_t const &t) {
+  auto split = split_kept_zero_tensors(t);
+  if (!split)
+    return false;
+  std::vector<zero_parts> terms;
+  for (auto const &k : split->second)
+    terms.push_back(read_zero_parts(k));
+  if (split->first.is_valid())
+    terms.push_back(read_zero_parts(split->first));
+  if (std::ranges::count_if(terms, [](zero_parts const &p) {
+        return !p.tensors.empty() || p.zero.is_valid();
+      }) > 1)
+    return false;
+  for (auto &term : terms) {
+    if (term.scalar.is_valid())
+      take_factor(parts, term.scalar);
+    if (term.t2s.is_valid())
+      take_factor(parts, term.t2s);
+    parts.holds_zero = parts.holds_zero || term.holds_zero;
+    if (term.zero.is_valid())
+      parts.zero = std::move(term.zero);
+    for (auto &operand : term.tensors)
+      parts.tensors.push_back(std::move(operand));
+  }
+  return true;
+}
+} // namespace
+
 zero_parts read_zero_parts(tensor_holder_t t) {
   zero_parts parts;
   parts.dim = t.get().dim();
@@ -188,6 +223,7 @@ zero_parts read_zero_parts(tensor_holder_t t) {
   }
   if (is_same<tensor_zero>(t)) {
     parts.holds_zero = true;
+  } else if (merge_kept_zero_terms(parts, t)) {
   } else if (holds_zero_operand(t)) {
     parts.holds_zero = true;
     parts.zero = std::move(t);
@@ -309,6 +345,77 @@ tensor_holder_t kept_zero_tensor(zero_parts parts) {
   }
   return make_expression<tensor_scalar_mul>(std::move(kept),
                                             std::move(product));
+}
+
+std::optional<std::pair<tensor_holder_t, std::vector<tensor_holder_t>>>
+split_kept_zero_tensors(tensor_holder_t const &t) {
+  auto const *add = as<tensor_add>(t);
+  if (!add)
+    return std::nullopt;
+  tensor_holder_t rest;
+  std::vector<tensor_holder_t> zeros;
+  for (auto const &term : add->symbol_map() | std::views::values) {
+    if (is_kept_zero_tensor(term))
+      zeros.push_back(term);
+    else
+      rest = rest.is_valid() ? rest + term : term;
+  }
+  if (zeros.empty())
+    return std::nullopt;
+  return std::pair{std::move(rest), std::move(zeros)};
+}
+
+std::optional<tensor_holder_t> kept_zero_in_shape(tensor_holder_t const &k,
+                                                  std::size_t rank) {
+  auto parts = read_zero_parts(k);
+  if (!parts.tensors.empty() || parts.zero.is_valid()) {
+    if (k.get().rank() == rank)
+      return k;
+    return std::nullopt;
+  }
+  parts.rank = rank;
+  return kept_zero_tensor(std::move(parts));
+}
+
+namespace {
+template <typename Traits>
+std::optional<tensor_holder_t>
+kept_zeros_times(typename Traits::expr_holder_t const &s,
+                 tensor_holder_t const &t) {
+  if (auto split = split_kept_zeros<Traits>(s)) {
+    auto out = split->first * t;
+    for (auto const &z : split->second) {
+      zero_parts parts;
+      parts.dim = t.get().dim();
+      parts.rank = t.get().rank();
+      take_factor(parts, z);
+      out = std::move(out) + kept_zero_tensor(std::move(parts));
+    }
+    return out;
+  }
+  // a zero s makes one kept zero of the product
+  if (is_zero_number<Traits>(s) || is_kept_zero<Traits>(s))
+    return std::nullopt;
+  auto split = split_kept_zero_tensors(t);
+  if (!split)
+    return std::nullopt;
+  auto out = s * (split->first.is_valid() ? split->first : zero_tensor_like(t));
+  for (auto const &k : split->second)
+    out = std::move(out) + k;
+  return out;
+}
+} // namespace
+
+std::optional<tensor_holder_t>
+kept_zeros_times(expression_holder<scalar_expression> const &s,
+                 tensor_holder_t const &t) {
+  return kept_zeros_times<scalar_traits>(s, t);
+}
+
+std::optional<tensor_holder_t>
+kept_zeros_times(expression_holder<tensor_to_scalar_expression> const &s,
+                 tensor_holder_t const &t) {
+  return kept_zeros_times<t2s_traits>(s, t);
 }
 } // namespace detail
 

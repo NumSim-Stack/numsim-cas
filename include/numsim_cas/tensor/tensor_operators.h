@@ -322,6 +322,29 @@ void take_factor(zero_parts &parts,
 [[nodiscard]] expression_holder<tensor_expression>
 kept_zero_tensor(zero_parts parts);
 
+// The terms of a tensor sum t that are kept zeros, and the sum of the others
+// (invalid if none); nothing for a sum without kept zeros or another t.
+[[nodiscard]] std::optional<
+    std::pair<expression_holder<tensor_expression>,
+              std::vector<expression_holder<tensor_expression>>>>
+split_kept_zero_tensors(expression_holder<tensor_expression> const &t);
+
+// The kept zero k in the shape of rank: k itself where it keeps operands of
+// its own rank; nothing where they do not fit.
+[[nodiscard]] std::optional<expression_holder<tensor_expression>>
+kept_zero_in_shape(expression_holder<tensor_expression> const &k,
+                   std::size_t rank);
+
+// s*t of a sum holding kept zeros, a scalar or tensor-to-scalar s or a tensor
+// t: the rest of the sum times the other operand, which keeps it, plus the
+// kept zeros in the shape of t, as c*(r+0*e) is c*r+0*e; nothing otherwise.
+[[nodiscard]] std::optional<expression_holder<tensor_expression>>
+kept_zeros_times(expression_holder<scalar_expression> const &s,
+                 expression_holder<tensor_expression> const &t);
+[[nodiscard]] std::optional<expression_holder<tensor_expression>>
+kept_zeros_times(expression_holder<tensor_to_scalar_expression> const &s,
+                 expression_holder<tensor_expression> const &t);
+
 // scalar binary ops
 template <class L, class R>
 requires std::same_as<std::remove_cvref_t<L>,
@@ -473,6 +496,8 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
     detail::take_factor(*parts, expression_holder<scalar_expression>(lhs));
     return detail::kept_zero_tensor(std::move(*parts));
   }
+  if (auto out = detail::kept_zeros_times(lhs, rhs))
+    return std::move(*out);
   if (is_constant_one(lhs)) {
     return std::forward<R>(rhs);
   }
@@ -533,6 +558,8 @@ inline expression_holder<tensor_expression> tag_invoke(mul_fn, L &&lhs,
                         expression_holder<tensor_to_scalar_expression>(rhs));
     return detail::kept_zero_tensor(std::move(*parts));
   }
+  if (auto out = detail::kept_zeros_times(rhs, lhs))
+    return std::move(*out);
   if (is_same<tensor_to_scalar_one>(rhs)) {
     return std::forward<L>(lhs);
   }

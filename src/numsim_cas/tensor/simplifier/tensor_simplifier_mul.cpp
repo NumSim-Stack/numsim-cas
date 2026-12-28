@@ -292,10 +292,38 @@ tensor_holder_t leading_factors(tensor_mul const &product, std::size_t count) {
   return lead;
 }
 
+std::optional<tensor_holder_t>
+kept_zero_terms_out(tensor_holder_t const &lhs, tensor_holder_t const &rhs,
+                    bilinear_product const &make) {
+  for (bool const left : {true, false}) {
+    auto const &sum = left ? lhs : rhs;
+    auto const &other = left ? rhs : lhs;
+    // a zero operand makes one kept zero of the product
+    if (detail::is_kept_zero_tensor(other))
+      continue;
+    auto split = detail::split_kept_zero_tensors(sum);
+    if (!split)
+      continue;
+    auto const times = [&](tensor_holder_t const &s) {
+      return left ? make(s, other) : make(other, s);
+    };
+    auto out = times(split->first.is_valid() ? split->first
+                                             : detail::zero_tensor_like(sum));
+    for (auto const &k : split->second) {
+      auto z = detail::kept_zero_in_shape(k, out.get().rank());
+      out = std::move(out) + (z ? *z : times(k));
+    }
+    return out;
+  }
+  return std::nullopt;
+}
+
 std::optional<tensor_holder_t> factor_out_scalars(tensor_holder_t const &lhs,
                                                   tensor_holder_t const &rhs,
                                                   bilinear_product const &make,
                                                   bool moves_overflow) {
+  if (auto out = kept_zero_terms_out(lhs, rhs, make))
+    return out;
   product_operand const l{lhs};
   product_operand const r{rhs};
   if (!l.has_factor() && !r.has_factor())
@@ -337,6 +365,24 @@ tensor_holder_t zero_power(tensor_holder_t const &base,
     identity = domain_traits<scalar_expression>::make_constant(one) *
                std::move(identity);
   return std::move(identity) + zero * base;
+}
+
+std::optional<tensor_holder_t>
+kept_zero_terms_of_power(tensor_holder_t const &base,
+                         expression_holder<scalar_expression> const &exponent) {
+  auto const n = try_int_constant(exponent);
+  if (!n)
+    return std::nullopt;
+  auto split = detail::split_kept_zero_tensors(base);
+  // only kept zeros: a negative power of the zero has no value
+  if (!split || (!split->first.is_valid() && *n < 0))
+    return std::nullopt;
+  auto out = pow(split->first.is_valid() ? split->first
+                                         : detail::zero_tensor_like(base),
+                 exponent);
+  for (auto const &k : split->second)
+    out = std::move(out) + k;
+  return out;
 }
 
 std::optional<tensor_holder_t>

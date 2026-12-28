@@ -61,6 +61,12 @@ namespace tensor_detail::simplifier {
 factor_out_of_power(expression_holder<tensor_expression> const &base,
                     expression_holder<scalar_expression> const &exponent);
 
+// pow(S,n) of a sum S holding kept zeros, for an integer constant n:
+// pow(R,n) of the rest R plus the kept zeros; nullopt otherwise.
+[[nodiscard]] std::optional<expression_holder<tensor_expression>>
+kept_zero_terms_of_power(expression_holder<tensor_expression> const &base,
+                         expression_holder<scalar_expression> const &exponent);
+
 // pow(A, z) of a zero z, the identity times the one of z's kind (I, or 1.0*I
 // for a double zero), plus z*A, which keeps A where it may not be dropped.
 [[nodiscard]] expression_holder<tensor_expression>
@@ -123,6 +129,11 @@ template <tensor_expr_holder ExprLHS, scalar_expr_holder ExprRHS>
   if (is_constant_one(expr_rhs)) {
     return std::forward<ExprLHS>(expr_lhs);
   }
+
+  // pow(R+0*K, n) is pow(R,n)+0*K, as the product of the n factors gives it
+  if (auto power = tensor_detail::simplifier::kept_zero_terms_of_power(
+          expr_lhs, expr_rhs))
+    return std::move(*power);
 
   // an integer power is even or odd in a sum whose sign is taken out
   if (auto const n = try_int_constant(expr_rhs))

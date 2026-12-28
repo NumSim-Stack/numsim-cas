@@ -1280,6 +1280,81 @@ TEST(Definedness, AKeptOneHasOneFormInProductsAndPowers) {
   EXPECT_EQ((Pt * t) * det(A), Pt * (t * det(A)));
 }
 
+// A sum holding kept zeros times a tensor T is r*T plus the kept zeros in the
+// shape of T, built by the one kept-zero builder, so every grouping gives one
+// form: (0/y+tr(B))*(A/x) is ((0/y+tr(B))/x)*A.
+TEST(Definedness, AKeptZeroOfASumTimesATensorHasOneForm) {
+  using tensor_t = expression_holder<tensor_expression>;
+  auto const [x, y, z] = make_scalar_variable("x", "y", "z");
+  auto const A = make_expression<tensor>("A", 3, 2);
+  auto const B = make_expression<tensor>("B", 3, 2);
+  auto const zero = make_scalar_constant(0);
+  auto const xi = pow(x, make_scalar_constant(-1));
+  auto const zy = zero / y;
+  auto const t = trace(B);
+  auto const s = zy + t;
+  // a, b of a scalar or tensor-to-scalar kind and a tensor c in every order
+  auto const three = [](auto const &a, auto const &b, tensor_t const &c) {
+    return std::vector<tensor_t>{
+        a * (b * c), (a * b) * c, (b * a) * c, b * (a * c), (a * c) * b,
+        (c * a) * b, a * (c * b), c * (a * b), (c * b) * a, b * (c * a)};
+  };
+  // a with the tensors c, d, which keep their order
+  auto const two = [](auto const &a, tensor_t const &c, tensor_t const &d) {
+    return std::vector<tensor_t>{a * (c * d), (a * c) * d, c * (a * d),
+                                 (c * a) * d, c * (d * a), (c * d) * a};
+  };
+  auto const one_form = [](std::vector<tensor_t> const &forms) {
+    for (auto const &e : forms)
+      EXPECT_EQ(e, forms.front())
+          << to_string(e) << " against " << to_string(forms.front());
+  };
+  auto const pair = three(s, xi, A);
+  one_form(pair);
+  EXPECT_EQ(to_string(pair.front()), "zero_tensor(3,2)/y+tr(B)*A/x");
+  one_form(three(s, xi, inv(A)));
+  one_form(three(zy + z, xi, A));
+  one_form(three(make_scalar_constant(0.0) / y + t, xi, A));
+  one_form(three(s, det(A), A));
+  one_form(three(s, s, A));
+  one_form(three(s, zero, A));
+  one_form(three(s, zero, inv(A)));
+  // several kept zeros, and a sum that is only kept zeros
+  auto const several = zy + zero * log(trace(A)) + t;
+  one_form(three(several, xi, A));
+  EXPECT_EQ(several * A, t * A + zero * (log(trace(A)) * A) + zy * A);
+  auto const only_zeros = [&](auto const &only) {
+    one_form(three(only, xi, A));
+    one_form(three(only, log(z), A));
+    one_form(two(only, A, B));
+  };
+  only_zeros(zy + zero * log(x));
+  only_zeros(zy + zero * log(trace(A)));
+  EXPECT_EQ(to_string((zy + zero * log(x)) * (xi * A)),
+            "zero_tensor(3,2)/x+zero_tensor(3,2)/y+log(x)*zero_tensor(3,2)");
+  // the products of tensors and the powers multiply the kept zeros out too
+  one_form(two(s, A, B));
+  one_form(two(s, A, inv(B)));
+  one_form(two(xi, s * A, B));
+  auto const sA = s * A;
+  one_form({inner_product(sA, sequence{1, 2}, B, sequence{1, 2}),
+            s * inner_product(A, sequence{1, 2}, B, sequence{1, 2})});
+  one_form({otimes(sA, B), s * otimes(A, B), otimes(A, s * B)});
+  one_form({pow(sA, 2), sA * sA, s * (s * (A * A)), (s * s) * pow(A, 2)});
+  // a zero times the sum is one kept zero of the factors of all its terms
+  EXPECT_EQ(zero * (s * (xi * A)), ((zero * s) * xi) * A);
+  EXPECT_EQ(to_string(zero * (s * (xi * A))), "zero_tensor(3,2)/(x*y)");
+  // the kept zero keeps y
+  tensor_evaluator<double> ev;
+  ev.set(A, diagonal_data(1.0, 2.0, 3.0));
+  ev.set(B, diagonal_data(1.0, 1.0, 2.0));
+  ev.set_scalar(x, 2.0);
+  ev.set_scalar(y, 0.0);
+  EXPECT_TRUE(std::isnan(ev.apply(pair.front())->raw_data()[0]));
+  ev.set_scalar(y, 1.0);
+  EXPECT_EQ(ev.apply(pair.front())->raw_data()[0], 2.0);
+}
+
 // if_then_else(c,a,a) is a only for a condition that may be dropped: where c
 // has no value, neither has the node.
 TEST(Definedness, PiecewiseWithEqualBranchesKeepsItsCondition) {
