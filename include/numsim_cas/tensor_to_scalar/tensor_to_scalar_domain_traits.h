@@ -8,6 +8,8 @@
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_definitions.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_function_domains.h>
 #include <optional>
+#include <tuple>
+#include <vector>
 
 namespace numsim::cas {
 
@@ -47,19 +49,21 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
   static bool nonnegative(expr_holder_t const &base);
   static bool positive(expr_holder_t const &e);
   static bool nonzero(expr_holder_t const &e);
+  static bool integer(expr_holder_t const &e);
+  // The parts of a wrapped scalar exponent (detail::split_exponent).
+  static std::tuple<expr_holder_t, scalar_number, expr_holder_t>
+  split_wrapped_exponent(expr_holder_t const &e);
 
   // Whether an expression has a value at every point of its symbols.
   static bool defined(expr_holder_t const &e);
-  // Whether a fold that drops an operand needs it defined (may_drop); off, a
-  // fold keeps only an operand that holds an inf or NaN number.
-  static constexpr bool drop_needs_defined = false;
   // Besides sums, products, powers and functions: the nodes defined_everywhere
-  // follows. Eigenvalues, divided differences and piecewise nodes are not.
+  // follows. Eigenvalues and divided differences are not.
   using defined_nodes = type_list<
       detail::defined_where<tensor_trace>, detail::defined_where<tensor_dot>,
       detail::defined_where<tensor_det>, detail::defined_where<tensor_norm>,
       detail::defined_where<tensor_inner_product_to_scalar>,
-      detail::defined_where<tensor_to_scalar_scalar_wrapper>>;
+      detail::defined_where<tensor_to_scalar_scalar_wrapper>,
+      detail::defined_where<tensor_to_scalar_if_then_else>>;
 
   // A term without its outer sign, for the sign rule of a sum: -u gives u,
   // and a wrapped negative w(-s) gives w(s).
@@ -71,9 +75,17 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
   inner_product(expression_holder<scalar_expression> const &s,
                 expression_holder<scalar_expression> const &t);
 
-  // A product whose number came out zero keeps its factors: 0.0*x*tr(A) is
-  // not a number where x is not finite.
-  static constexpr bool keeps_zero_product = true;
+  // What a zero keeps beside the wrapped scalar w(s), wrapped again:
+  // w(pow(x,2)/x) leaves w(1/x). Out of line, as inner_product.
+  static expr_holder_t zero_carriers(expr_holder_t const &w);
+  // zero*w(s) as the wrapped scalar w(zero*s), the one form of a product of
+  // a number and a wrapped scalar.
+  static expr_holder_t wrapped_zero(scalar_number const &zero,
+                                    expr_holder_t const &w);
+  // Whether w wraps a kept zero 0*s, and the factors of the wrapped scalar,
+  // each wrapped: w(x*y) gives w(x) and w(y). For the kept zeros of a sum.
+  static bool wraps_kept_zero(expr_holder_t const &w);
+  static std::vector<expr_holder_t> wrapped_factors(expr_holder_t const &w);
 
   // The powers of a number or of a wrapped scalar do not merge in a product:
   // pow(-2,tr(A))*pow(-2,det(A)) is not pow(-2,tr(A)+det(A)), which has a
@@ -105,7 +117,7 @@ template <> struct domain_traits<tensor_to_scalar_expression> {
   static expr_holder_t make_constant(scalar_number const &value) {
     if (is_exact(value) && value == scalar_number{0})
       return zero();
-    if (is_exact(value) && value == scalar_number{1})
+    if (is_one(value))
       return one();
     return make_expression<tensor_to_scalar_scalar_wrapper>(
         detail::tag_invoke(detail::make_constant_fn{},

@@ -3,10 +3,15 @@
 
 #include "numsim_cas/numsim_cas.h"
 #include "gtest/gtest.h"
+#include <bit>
 #include <cmath>
+#include <cstdint>
+#include <iomanip>
 #include <limits>
+#include <sstream>
 #include <string>
 #include <tuple>
+#include <variant>
 #include <vector>
 
 namespace numsim::cas {
@@ -49,16 +54,20 @@ std::string exponent_kind(scalar_holder const &expr) {
 
 } // namespace
 
-// Simplifications by value: exact, whatever the kind of the number.
-TEST(NumberKind, NeutralNumbersAreDroppedWhateverTheirKind) {
+// A zero of any kind drops from a sum; only the exact 1 drops from a
+// product or an exponent, a double 1.0 is kept.
+TEST(NumberKind, ADoubleOneIsKeptAndAZeroOfAnyKindDrops) {
   auto [x] = make_scalar_variable("x");
   auto const c = [](auto v) { return make_scalar_constant(v); };
-  EXPECT_EQ(c(1.0) * x, x);
-  EXPECT_EQ(x * c(1.0), x);
+  EXPECT_EQ(coefficient_kind(c(1.0) * x), "double");
+  EXPECT_EQ(coefficient_kind(x * c(1.0)), "double");
+  EXPECT_EQ(coefficient_kind(x / c(1.0)), "double");
+  EXPECT_EQ(c(1) * x, x);
   EXPECT_EQ(x + c(0.0), x);
-  EXPECT_EQ(pow(x, c(1.0)), x);
+  EXPECT_EQ(exponent_kind(pow(x, c(1.0))), "double");
+  EXPECT_EQ(pow(x, c(1)), x);
   EXPECT_EQ(number_kind(c(0.0) * x), "double");
-  EXPECT_EQ(c(0.5) * x + c(0.5) * x, x);
+  EXPECT_EQ(coefficient_kind(c(0.5) * x + c(0.5) * x), "double");
   EXPECT_TRUE(is_same<scalar_zero>(x - x));
 }
 
@@ -87,28 +96,31 @@ TEST(NumberKind, LikeTermsMergeAcrossKinds) {
   EXPECT_TRUE(is_same<scalar_zero>(c(2.0) * x * y - c(2) * x * y));
 }
 
-TEST(NumberKind, TensorNeutralNumbersAreDroppedWhateverTheirKind) {
+TEST(NumberKind, TensorKeepsADoubleOneAndDropsAZeroOfAnyKind) {
   auto [X] =
       make_tensor_variable(std::tuple{"X", std::size_t{3}, std::size_t{2}});
   auto const c = [](auto v) { return make_scalar_constant(v); };
-  EXPECT_EQ(c(1.0) * X, X);
-  EXPECT_EQ(pow(X, c(1.0)), X);
+  EXPECT_NE(c(1.0) * X, X);
+  EXPECT_EQ(c(1) * X, X);
+  EXPECT_NE(pow(X, c(1.0)), X);
+  EXPECT_EQ(pow(X, c(1)), X);
   EXPECT_TRUE(is_same<tensor_zero>(c(0.0) * X));
   EXPECT_TRUE(is_same<tensor_zero>(c(2) * X - c(2.0) * X));
 }
 
-// A double 0 or 1 never changes the kind of the other operand, so the
-// bracketing does not decide the kind; a zero factor keeps its own kind.
-TEST(NumberKind, ADoubleIdentityKeepsTheKindOfTheOtherOperand) {
+// A double 0 of a sum never changes the kind of the other operand, and a
+// double 1 of a product spreads, so the bracketing does not decide the kind;
+// a zero factor keeps its own kind.
+TEST(NumberKind, ADoubleZeroDropsAndADoubleOneSpreads) {
   auto [y] = make_scalar_variable("y");
   auto const c = [](auto v) { return make_scalar_constant(v); };
   EXPECT_EQ(number_kind(c(0.0) + c(3)), "int");
   EXPECT_EQ(number_kind(c(3) + c(0.0)), "int");
   EXPECT_EQ(number_kind(c(3) - c(0.0)), "int");
   EXPECT_EQ(number_kind(c(0.0) - c(3)), "-int");
-  EXPECT_EQ(number_kind(c(1.0) * c(3)), "int");
-  EXPECT_EQ(number_kind(c(3) * c(1.0)), "int");
-  EXPECT_EQ(number_kind(c(3) / c(1.0)), "int");
+  EXPECT_EQ(number_kind(c(1.0) * c(3)), "double");
+  EXPECT_EQ(number_kind(c(3) * c(1.0)), "double");
+  EXPECT_EQ(number_kind(c(3) / c(1.0)), "double");
   EXPECT_EQ(number_kind(c(0) + c(0.0)), "double");
   EXPECT_EQ(number_kind(c(0.0) + c(0)), "double");
   EXPECT_EQ(number_kind(c(1) * c(1.0)), "double");
@@ -122,16 +134,16 @@ TEST(NumberKind, ADoubleIdentityKeepsTheKindOfTheOtherOperand) {
   EXPECT_EQ(y + (c(0.0) + c(3)), (y + c(0.0)) + c(3));
   EXPECT_EQ(y + (c(0.0) + c(3)), c(3) + y);
   EXPECT_EQ((c(3) + y) + c(0.0), c(3) + y);
-  EXPECT_EQ((c(3) * y) * c(1.0), c(3) * y);
+  EXPECT_EQ((c(3) * y) * c(1.0), c(3.0) * y);
   EXPECT_EQ(y * (c(1.0) * c(3)), (y * c(1.0)) * c(3));
   auto [X] =
       make_tensor_variable(std::tuple{"X", std::size_t{3}, std::size_t{2}});
   auto const tr = trace(X);
   EXPECT_EQ(tr + (c(0.0) + c(3)), (tr + c(0.0)) + c(3));
   EXPECT_EQ((c(3) + tr) + c(0.0), c(3) + tr);
-  EXPECT_EQ((c(3) * tr) * c(1.0), c(3) * tr);
+  EXPECT_EQ((c(3) * tr) * c(1.0), c(3.0) * tr);
   EXPECT_EQ((c(0.0) + c(3)) * X, c(3) * X);
-  EXPECT_EQ(c(1.0) * (c(3) * X), c(3) * X);
+  EXPECT_EQ(c(1.0) * (c(3) * X), c(3.0) * X);
 }
 
 TEST(NumberKind, ExactNumbersAndDoublesAreDifferentConstants) {
@@ -269,7 +281,7 @@ TEST(NumberKind, ACoefficientFoldingToOneIsDropped) {
 }
 
 // Elementary functions at a zero of any kind give a number of the argument's
-// kind; a tiny nonzero double is not folded.
+// kind; a tiny nonzero double folds to the double value of the function.
 TEST(NumberKind, ScalarFunctionsAtZeroKeepTheArgumentKind) {
   using fn_t = scalar_holder (*)(scalar_holder const &);
   struct entry {
@@ -322,12 +334,11 @@ TEST(NumberKind, ScalarFunctionsAtZeroKeepTheArgumentKind) {
     auto const neg = f(-make_scalar_constant(0.0));
     ASSERT_EQ(number_kind(neg), "double");
     EXPECT_EQ(neg.get<scalar_constant>().value(), scalar_number{double(value)});
-    // sign decides by sign, so it evaluates anyway
-    bool const stays_unevaluated = name != std::string{"sign"};
-    if (stays_unevaluated) {
-      EXPECT_FALSE(domain_traits<scalar_expression>::try_numeric(
-          f(make_scalar_constant(1e-300))));
-    }
+    // sign decides by sign and gives the exact 1
+    auto const tiny = domain_traits<scalar_expression>::try_numeric(
+        f(make_scalar_constant(1e-300)));
+    ASSERT_TRUE(tiny.has_value());
+    EXPECT_EQ(is_exact(*tiny), name == std::string{"sign"});
   }
 }
 
@@ -370,8 +381,181 @@ TEST(NumberKind, TensorToScalarFunctionsAtZeroKeepTheArgumentKind) {
     ASSERT_TRUE(neg.has_value());
     EXPECT_FALSE(is_exact(*neg));
     EXPECT_EQ(*neg, scalar_number{double(value)});
-    EXPECT_FALSE(traits::try_numeric(f(traits::make_constant(1e-300))));
+    auto const tiny = traits::try_numeric(f(traits::make_constant(1e-300)));
+    ASSERT_TRUE(tiny.has_value());
+    EXPECT_FALSE(is_exact(*tiny));
   }
+}
+
+namespace double_fold_test {
+
+inline std::uint64_t double_bits(double v) {
+  return std::bit_cast<std::uint64_t>(v);
+}
+
+// Fn at the double u in the domain of Traits: it folds to a double equal to
+// the evaluator's value of the node bit for bit, or it stays a function (an
+// odd one of -u as the negation of its value at u).
+template <typename Traits, typename Evaluator, typename Fn>
+void expect_double_fold(double u, bool folds) {
+  std::ostringstream at;
+  at << Fn::name << "(" << std::setprecision(17) << u << ")";
+  SCOPED_TRACE(at.str());
+  using node_type = detail::function_node<Traits, Fn>;
+  auto const arg = Traits::make_constant(scalar_number{u});
+  auto const built = Fn::call(arg);
+  if (!folds) {
+    EXPECT_FALSE(Traits::try_numeric(built)) << to_string(built);
+    return;
+  }
+  auto const v = Traits::try_numeric(built);
+  ASSERT_TRUE(v.has_value()) << to_string(built);
+  auto const *d = std::get_if<double>(&v->raw());
+  ASSERT_NE(d, nullptr) << to_string(built);
+  Evaluator ev;
+  EXPECT_EQ(double_bits(*d),
+            double_bits(ev.apply(make_expression<node_type>(arg))));
+}
+
+// The arguments of each function: those that fold, then those outside its
+// real domain or at a pole, which stay.
+struct double_fold_row {
+  std::vector<double> folds;
+  std::vector<double> stays;
+};
+
+template <typename Traits, typename Evaluator, typename Fn>
+void expect_double_folds(double_fold_row const &row) {
+  for (double const u : row.folds)
+    expect_double_fold<Traits, Evaluator, Fn>(u, true);
+  for (double const u : row.stays)
+    expect_double_fold<Traits, Evaluator, Fn>(u, false);
+}
+
+constexpr double above_one = 1.0000000000000002;
+constexpr double below_one = 0.9999999999999999;
+
+inline double_fold_row const everywhere{{1.0, -2.5, 1e-300, 1e300}, {}};
+inline double_fold_row const sqrt_row{{1.0, 2.0, 4.0, 1e-300}, {-2.0, -1e-300}};
+inline double_fold_row const log_row{{1.0, 2.0, 1e-300, 1e300},
+                                     {-1.0, -1e-300}};
+inline double_fold_row const unit_row{{1.0, -1.0, 0.5, below_one},
+                                      {above_one, -above_one, 2.0}};
+inline double_fold_row const acosh_row{{1.0, above_one, 2.0, 1e300},
+                                       {below_one, 0.5, -1.0}};
+inline double_fold_row const atanh_row{{0.5, -0.5, below_one, -below_one},
+                                       {1.0, -1.0, above_one, 2.0}};
+
+// Fn at 0.0 and at -0.0 (a negated 0.0): a double equal to the evaluator's
+// value of the node, or, at a pole or outside the domain, no number.
+template <typename Traits, typename Evaluator, typename Fn>
+void expect_zero_folds(bool folds) {
+  using node_type = detail::function_node<Traits, Fn>;
+  auto const zero = Traits::make_constant(scalar_number{0.0});
+  for (auto const &arg :
+       {zero, make_expression<typename Traits::negative_type>(zero)}) {
+    SCOPED_TRACE(std::string{Fn::name} + "(" + to_string(arg) + ")");
+    auto const built = Fn::call(arg);
+    auto const v = Traits::try_numeric(built);
+    if (!folds) {
+      EXPECT_FALSE(v) << to_string(built);
+      continue;
+    }
+    ASSERT_TRUE(v.has_value()) << to_string(built);
+    auto const *d = std::get_if<double>(&v->raw());
+    ASSERT_NE(d, nullptr) << to_string(built);
+    Evaluator ev;
+    EXPECT_EQ(*d, ev.apply(make_expression<node_type>(arg)));
+  }
+}
+
+} // namespace double_fold_test
+
+// A function of a double folds to the double the evaluator gives where the
+// function has a real value and no pole; elsewhere it stays.
+TEST(NumberKind, ScalarFunctionsOfADoubleFoldInsideTheirDomain) {
+  using T = domain_traits<scalar_expression>;
+  using E = scalar_evaluator<double>;
+  using namespace detail;
+  using namespace double_fold_test;
+  expect_double_folds<T, E, fn_exp>(everywhere);
+  expect_double_folds<T, E, fn_sin>(everywhere);
+  expect_double_folds<T, E, fn_cos>(everywhere);
+  expect_double_folds<T, E, fn_tan>(everywhere);
+  expect_double_folds<T, E, fn_atan>(everywhere);
+  expect_double_folds<T, E, fn_sinh>(everywhere);
+  expect_double_folds<T, E, fn_cosh>(everywhere);
+  expect_double_folds<T, E, fn_tanh>(everywhere);
+  expect_double_folds<T, E, fn_asinh>(everywhere);
+  expect_double_folds<T, E, fn_hypot1>(everywhere);
+  expect_double_folds<T, E, fn_sqrt>(sqrt_row);
+  expect_double_folds<T, E, fn_log>(log_row);
+  expect_double_folds<T, E, fn_asin>(unit_row);
+  expect_double_folds<T, E, fn_acos>(unit_row);
+  expect_double_folds<T, E, fn_acosh>(acosh_row);
+  expect_double_folds<T, E, fn_atanh>(atanh_row);
+  // at a zero of either sign alike; log has its pole there
+  expect_zero_folds<T, E, fn_exp>(true);
+  expect_zero_folds<T, E, fn_sin>(true);
+  expect_zero_folds<T, E, fn_cos>(true);
+  expect_zero_folds<T, E, fn_tan>(true);
+  expect_zero_folds<T, E, fn_atan>(true);
+  expect_zero_folds<T, E, fn_sinh>(true);
+  expect_zero_folds<T, E, fn_cosh>(true);
+  expect_zero_folds<T, E, fn_tanh>(true);
+  expect_zero_folds<T, E, fn_asinh>(true);
+  expect_zero_folds<T, E, fn_hypot1>(true);
+  expect_zero_folds<T, E, fn_sqrt>(true);
+  expect_zero_folds<T, E, fn_asin>(true);
+  expect_zero_folds<T, E, fn_acos>(true);
+  expect_zero_folds<T, E, fn_atanh>(true);
+  expect_zero_folds<T, E, fn_log>(false);
+  expect_zero_folds<T, E, fn_acosh>(false);
+  EXPECT_TRUE(is_same<scalar_log>(log(make_scalar_constant(0.0))));
+  EXPECT_TRUE(is_same<scalar_log>(log(-make_scalar_constant(0.0))));
+  // #602: a double 1 gives a double
+  auto const one = make_scalar_constant(1.0);
+  EXPECT_EQ(number_kind(log(one)), "double");
+  EXPECT_EQ(log(one), make_scalar_constant(0.0));
+  EXPECT_EQ(acos(one), make_scalar_constant(0.0));
+  EXPECT_EQ(acosh(one), make_scalar_constant(0.0));
+  EXPECT_EQ(sqrt(one), make_scalar_constant(1.0));
+  EXPECT_EQ(number_kind(sqrt(make_scalar_constant(4.0))), "double");
+  // one form next to a tiny argument with the same value
+  auto const a0 = acos(make_scalar_constant(0.0));
+  EXPECT_EQ(a0, make_scalar_constant(1.5707963267948966));
+  EXPECT_EQ(to_string(a0 - acos(make_scalar_constant(1e-310))), "0.0");
+  // sign takes no value: it stays the exact -1, 0 or 1
+  EXPECT_TRUE(is_same<scalar_one>(sign(make_scalar_constant(2.5))));
+}
+
+TEST(NumberKind, TensorToScalarFunctionsOfADoubleFoldInsideTheirDomain) {
+  using T = domain_traits<tensor_to_scalar_expression>;
+  using E = tensor_to_scalar_evaluator<double>;
+  using namespace detail;
+  using namespace double_fold_test;
+  expect_double_folds<T, E, fn_exp>(everywhere);
+  expect_double_folds<T, E, fn_sinh>(everywhere);
+  expect_double_folds<T, E, fn_cosh>(everywhere);
+  expect_double_folds<T, E, fn_tanh>(everywhere);
+  expect_double_folds<T, E, fn_asinh>(everywhere);
+  expect_double_folds<T, E, fn_hypot1>(everywhere);
+  expect_double_folds<T, E, fn_sqrt>(sqrt_row);
+  expect_double_folds<T, E, fn_log>(log_row);
+  expect_double_folds<T, E, fn_acosh>(acosh_row);
+  expect_double_folds<T, E, fn_atanh>(atanh_row);
+  expect_zero_folds<T, E, fn_exp>(true);
+  expect_zero_folds<T, E, fn_sinh>(true);
+  expect_zero_folds<T, E, fn_cosh>(true);
+  expect_zero_folds<T, E, fn_tanh>(true);
+  expect_zero_folds<T, E, fn_asinh>(true);
+  expect_zero_folds<T, E, fn_hypot1>(true);
+  expect_zero_folds<T, E, fn_sqrt>(true);
+  expect_zero_folds<T, E, fn_atanh>(true);
+  expect_zero_folds<T, E, fn_log>(false);
+  expect_zero_folds<T, E, fn_acosh>(false);
+  EXPECT_EQ(log(T::make_constant(1.0)), T::make_constant(0.0));
+  EXPECT_EQ(sqrt(T::make_constant(1.0)), T::make_constant(1.0));
 }
 
 } // namespace numsim::cas

@@ -17,6 +17,7 @@
 
 #include "cas_test_helpers.h"
 
+#include "decimal_literal.h"
 #include <numsim_cas/parser/parse_error.h>
 #include <numsim_cas/parser/parser.h>
 #include <numsim_cas/parser/symbol_table.h>
@@ -27,8 +28,11 @@
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_diff.h>
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
 
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
+#include <limits>
 #include <locale>
 #include <memory>
 #include <stdexcept>
@@ -330,6 +334,65 @@ TEST(ParserDiagnostics, OutOfRangeLiteralsReportRange) {
     EXPECT_NE(what.find("decimal literal exceeds representable range"),
               std::string::npos)
         << literal << ": " << what;
+  }
+}
+
+// The reader used without floating-point std::from_chars gives the same bits
+// and the same errors; the expected values are libstdc++'s from_chars.
+TEST(ParserDecimalLiteral, FallbackMatchesFromChars) {
+  namespace decimal = numsim::cas::parser::decimal;
+  struct literal_case {
+    char const *text;
+    std::errc ec;
+    double value;
+  };
+  auto const ok = std::errc{};
+  auto const range = std::errc::result_out_of_range;
+  auto const malformed = std::errc::invalid_argument;
+  double const denorm = std::numeric_limits<double>::denorm_min();
+  literal_case const cases[] = {
+      {"0.0", ok, 0.0},
+      {"1.0", ok, 1.0},
+      {"0.1", ok, 0.1},
+      {"2.5e-3", ok, 2.5e-3},
+      {"2.", ok, 2.0},
+      {"1E+5", ok, 1e5},
+      {"1e308", ok, 1e308},
+      {"1.7976931348623157e308", ok, std::numeric_limits<double>::max()},
+      {"1.7976931348623158e308", ok, std::numeric_limits<double>::max()},
+      {"1.7976931348623159e308", range, 0.0},
+      {"1e309", range, 0.0},
+      {"1e-310", ok, 1e-310},
+      {"4.9e-324", ok, denorm},
+      {"2.48e-324", ok, denorm},
+      {"2.47e-324", range, 0.0},
+      {"1e-400", range, 0.0},
+      {"0e-400", ok, 0.0},
+      {"0.000e999", ok, 0.0},
+      {"123456789012345678901234567890.0", ok, 1.2345678901234568e29},
+      {"", malformed, 0.0},
+      {".", malformed, 0.0},
+      {"e5", malformed, 0.0},
+      {"1e", malformed, 0.0},
+      {"1e+", malformed, 0.0},
+      {"1.0.0", malformed, 0.0},
+      {"1,5", malformed, 0.0},
+      {"1.0x", malformed, 0.0},
+      {"0x1p3", malformed, 0.0},
+      {"+1.0", malformed, 0.0},
+      {" 1.0", malformed, 0.0},
+  };
+  for (auto const &c : cases) {
+    double const untouched = -7.0;
+    auto const expected =
+        std::bit_cast<std::uint64_t>(c.ec == ok ? c.value : untouched);
+    double fallback = untouched;
+    EXPECT_EQ(decimal::parse_decimal_fallback(c.text, fallback), c.ec)
+        << c.text;
+    EXPECT_EQ(std::bit_cast<std::uint64_t>(fallback), expected) << c.text;
+    double selected = untouched;
+    EXPECT_EQ(decimal::parse_decimal(c.text, selected), c.ec) << c.text;
+    EXPECT_EQ(std::bit_cast<std::uint64_t>(selected), expected) << c.text;
   }
 }
 
@@ -951,6 +1014,30 @@ TEST(ParserGrammar, UnaryMinusOnTensorSum) {
   auto A = syms.get_or_declare_tensor("A", 2, 3);
   auto B = syms.get_or_declare_tensor("B", 2, 3);
   EXPECT_TRUE(*parsed == *(-(A + B)));
+}
+
+// inf and nan read back as the numbers they print, so the NaN of a shape
+// survives a round trip.
+TEST(ParserGrammar, InfAndNaNReadBackAsNumbers) {
+  symbol_table syms;
+  double const inf = std::numeric_limits<double>::infinity();
+  double const nan = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_EQ(parse_scalar("nan", syms), make_scalar_constant(nan));
+  EXPECT_EQ(parse_scalar("inf", syms), make_scalar_constant(inf));
+  EXPECT_EQ(parse_scalar("-inf", syms), make_scalar_constant(-inf));
+  EXPECT_EQ(parse_scalar("x+nan", syms), make_scalar_constant(nan));
+  EXPECT_EQ(to_string(parse_scalar("2*inf*x", syms)), "inf*x");
+  auto const A = syms.get_or_declare_tensor("A", 2, 3);
+  auto const B = syms.get_or_declare_tensor("B", 2, 3);
+  auto const nan_tensor = make_scalar_constant(nan) * A;
+  for (auto e :
+       {nan_tensor, nan_tensor + B, -(make_scalar_constant(inf) * A)}) {
+    auto const text = to_string(e);
+    EXPECT_EQ(parse_tensor(text, syms), e) << text;
+  }
+  EXPECT_EQ(to_string(parse_tensor("nan*zero_tensor(3,2)+B", syms)),
+            "nan*zero_tensor(3,2)");
+  EXPECT_EQ(to_string(parse_t2s("inf*trace(A)-inf*trace(A)", syms)), "nan");
 }
 
 TEST(ParserGrammar, DoubleUnaryMinusOnTensorCancels) {
@@ -3007,10 +3094,14 @@ TEST(ParserT2sScalar, ZeroAndOneFoldToTheirExplicitForms) {
   symbol_table syms;
   auto C = syms.get_or_declare_tensor("C", 2, 3);
   auto q = trace(C);
-  for (char const *src : {"trace(C) * 0", "0 * trace(C)", "0 / trace(C)"}) {
+  for (char const *src : {"trace(C) * 0", "0 * trace(C)"}) {
     SCOPED_TRACE(src);
     EXPECT_TRUE(is_same<tensor_to_scalar_zero>(parse_t2s(src, syms)));
   }
+  // 0/tr(C) keeps the pole of tr(C)
+  EXPECT_TRUE(*parse_t2s("0 / trace(C)", syms) ==
+              *(make_scalar_constant(0) / q));
+  EXPECT_FALSE(is_same<tensor_to_scalar_zero>(parse_t2s("0 / trace(C)", syms)));
   for (char const *src : {"trace(C) + 0", "0 + trace(C)", "trace(C) - 0",
                           "trace(C) * 1", "1 * trace(C)", "trace(C) / 1"}) {
     SCOPED_TRACE(src);
@@ -3250,6 +3341,72 @@ TEST(ParserPrintGrouping, TensorProductsOfSumsReadBackByValue) {
       SCOPED_TRACE(printed(e));
       EXPECT_NEAR(svalue(parse_scalar(read(e), syms)),
                   svalue(stand_ins[i] * stand_ins[j]), 1e-9);
+    }
+  }
+}
+
+// A divisor pow(b,k) that folds on reading, as hypot1(b)^2 to 1+b^2, is not
+// printed as a quotient.
+TEST(ParserRoundTrip, ReciprocalPowerOfEveryScalarFunction) {
+  using namespace numsim::cas;
+  symbol_table syms;
+  auto x = parse_scalar("x", syms);
+  auto y = parse_scalar("y", syms);
+  auto n = parse_scalar("n", syms);
+  scalar_evaluator<double> ev;
+  auto const value = [&](auto const &e) {
+    ev.set(x, 0.3);
+    ev.set(y, 1.7);
+    ev.set(n, 2.0);
+    return ev.apply(e);
+  };
+  std::vector<expression_holder<scalar_expression>> const functions{
+      -x,       exp(x),   log(x),    sqrt(x), sin(x),  cos(x),  tan(x),
+      asin(x),  acos(x),  atan(x),   sinh(x), cosh(x), tanh(x), asinh(x),
+      acosh(y), atanh(x), hypot1(x), abs(x),  sign(x), lt(x, y)};
+  std::vector<expression_holder<scalar_expression>> exponents;
+  for (int k : {-1, -2, -3, -4})
+    exponents.push_back(make_scalar_constant(k));
+  exponents.push_back(make_scalar_constant(scalar_number{-1, 2}));
+  exponents.push_back(-(2 * n));
+  for (auto const &f : functions) {
+    for (auto const &k : exponents) {
+      auto const p = pow(f, k);
+      for (auto const &e : {p, 2 * p, y * p, p * pow(y, -2)}) {
+        auto const text = to_string(e);
+        auto const back = parse_scalar(text, syms);
+        EXPECT_EQ(back, e) << text << " read as " << to_string(back);
+        auto const v = value(e);
+        if (std::isfinite(v)) {
+          EXPECT_DOUBLE_EQ(value(back), v) << text;
+        }
+      }
+    }
+  }
+}
+
+TEST(ParserRoundTrip, FoldingDivisorStaysAPower) {
+  using namespace numsim::cas;
+  symbol_table syms;
+  auto x = parse_scalar("x", syms);
+  auto y = parse_scalar("y", syms);
+  EXPECT_EQ(to_string(y * pow(hypot1(x), -2)), "y*pow(hypot1(x),-2)");
+  EXPECT_EQ(to_string(y * pow(hypot1(x), -3)), "y/pow(hypot1(x),3)");
+  auto A = parse_tensor("A{rank=2, dim=3}", syms);
+  for (auto const &p : {pow(hypot1(x), -2), pow(hypot1(x), -4), pow(abs(x), -3),
+                        pow(sign(x), -3)}) {
+    auto t = p * A;
+    EXPECT_EQ(parse_tensor(to_string(t), syms), t) << to_string(t);
+    auto const s = p * trace(A);
+    EXPECT_EQ(parse_t2s(to_string(s), syms), s) << to_string(s);
+    auto const g = pow(hypot1(trace(A)), -2) * p;
+    EXPECT_EQ(parse_t2s(to_string(g), syms), g) << to_string(g);
+  }
+  auto tr = trace(A);
+  for (int k : {-2, -3, -4}) {
+    for (auto const &f : {hypot1(tr), cosh(tr), exp(tr), sqrt(tr)}) {
+      auto const e = det(A) * pow(f, k);
+      EXPECT_EQ(parse_t2s(to_string(e), syms), e) << to_string(e);
     }
   }
 }

@@ -4,6 +4,7 @@
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/diff.h>
 #include <numsim_cas/core/operators.h>
+#include <numsim_cas/core/simplifier/simplifier_numbers.h>
 #include <numsim_cas/scalar/scalar_all.h>
 
 namespace numsim::cas {
@@ -83,11 +84,12 @@ public:
   }
 
   /**
-   * @brief Derivative of a constant.
+   * @brief Derivative of a constant: zero, but NaN for NaN, which took the
+   * operands of its product or sum with it (d(nan*x) is nan).
    * @param visitable Constant node.
    */
-  void operator()([[maybe_unused]] scalar_constant const &visitable) override {
-    m_result = get_scalar_zero();
+  void operator()(scalar_constant const &visitable) override {
+    m_result = detail::is_nan(visitable.value()) ? m_expr : get_scalar_zero();
   }
 
   /**
@@ -352,7 +354,7 @@ private:
    * Precondition: m_result valid (the caller set F'(u); the assert
    * catches a handler that forgot — else the *= safety net would yield
    * u'(x) instead of F'(u)*u'(x)). inner is always valid now (zero for
-   * constant u), so `F'(u) * 0 = 0` is the correct outcome.
+   * constant u), and `F'(u) * 0` is 0 (detail::derivative_times).
    */
   template <typename T> void apply_inner_unary(T const &unary) {
     assert(m_result.is_valid() &&
@@ -360,7 +362,8 @@ private:
            "invoking the chain rule");
     scalar_differentiation inner_diff(m_variable, *m_memo);
     auto inner{inner_diff.apply(unary.expr())};
-    m_result *= std::move(inner);
+    m_result = detail::derivative_times<domain_traits<scalar_expression>>(
+        m_result, inner);
   }
 
   /**

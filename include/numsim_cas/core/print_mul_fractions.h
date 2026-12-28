@@ -9,6 +9,7 @@
 #include <numsim_cas/printer_base.h>
 #include <optional>
 #include <ranges>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -23,6 +24,19 @@ template <typename ExprHolder> struct fraction_entry {
 // spelled (docs/canonical-spellings.md).
 inline bool prints_as_root(scalar_number const &k) {
   return is_exact(k) && k == scalar_number{1, 2};
+}
+
+// Whether 1/b^k, written as the divisor pow(b,k) or sqrt(b), is read back as
+// factor = pow(b,-k). b^k may fold: hypot1(b)^2 is 1+b^2, sign(b)^3 is sign(b).
+template <typename Traits>
+bool divisor_reads_back(typename Traits::expr_holder_t const &factor,
+                        typename Traits::expr_holder_t const &base,
+                        scalar_number const &k) {
+  if (k == scalar_number{1})
+    return true;
+  auto const divisor =
+      prints_as_root(k) ? sqrt(base) : pow(base, Traits::make_constant(k));
+  return pow(divisor, Traits::make_constant(scalar_number{-1})) == factor;
 }
 
 // Splits the factors of a product into numerator and denominator, keeping the
@@ -49,6 +63,18 @@ auto partition_mul_fractions(Factors const &factors)
     }
     return e;
   };
+  // A zero base: the number, or the kept zero 0*e, which a product folds too.
+  auto const zero_base = [](expr_holder_t const &b) {
+    if (Traits::try_numeric(b) == scalar_number{0})
+      return true;
+    using mul_type = typename Traits::mul_type;
+    if constexpr (!std::is_void_v<mul_type>) {
+      auto const m = is_same_r<mul_type>(b);
+      return m && m->get().coeff().is_valid() &&
+             Traits::try_numeric(m->get().coeff()) == scalar_number{0};
+    }
+    return false;
+  };
   std::vector<split_factor> split;
   std::size_t divisors = 0, zeros = 0;
   bool first_power = true;
@@ -68,8 +94,9 @@ auto partition_mul_fractions(Factors const &factors)
       bool const double_first =
           num && !is_exact(*num) && *num == scalar_number{-1};
       if (num && numeric_less(*num, scalar_number{0}) && !double_first &&
-          (!nested || first)) {
-        bool const zero = Traits::try_numeric(base) == scalar_number{0};
+          (!nested || first) &&
+          divisor_reads_back<Traits>(child, base, -(*num))) {
+        bool const zero = zero_base(base);
         split.push_back({child, fraction_entry<expr_holder_t>{base, -(*num)},
                          zero, nested});
         ++divisors;

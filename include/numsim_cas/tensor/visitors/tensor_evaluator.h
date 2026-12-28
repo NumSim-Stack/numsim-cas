@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <memory>
 #include <numeric>
@@ -291,6 +292,15 @@ public:
 
     if (n == 0) {
       m_result = make_tensor_data<ValueType>(d, r);
+      // a NaN entry makes every entry NaN, as pow(NaN, 0) is NaN
+      auto const *base = base_data->raw_data();
+      if (std::any_of(base,
+                      base + compute_size(base_data->dim(), base_data->rank()),
+                      [](ValueType entry) { return std::isnan(entry); })) {
+        std::fill_n(m_result->raw_data(), compute_size(d, r),
+                    std::numeric_limits<ValueType>::quiet_NaN());
+        return;
+      }
       tensor_data_identity<ValueType> id(*m_result);
       id.evaluate(d, r);
       return;

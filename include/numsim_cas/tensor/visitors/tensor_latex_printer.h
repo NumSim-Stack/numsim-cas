@@ -343,14 +343,13 @@ public:
         m_out << "}{";
 
         if (const auto number = get_scalar_number(exp_pos)) {
-          if (*number == 1) {
+          if (is_one(*number)) {
             sp.apply(p.expr_lhs(), Precedence::Unary);
           } else {
             m_out << "{";
             sp.apply(p.expr_lhs(), Precedence::Unary);
             m_out << "}^{";
-            write_number(m_out, *number,
-                         number_format{.mark_whole_double = false});
+            m_out << *number;
             m_out << "}";
           }
         } else {

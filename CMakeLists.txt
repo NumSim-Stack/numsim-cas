@@ -147,12 +147,19 @@ if(NUMSIM_CAS_SOURCES STREQUAL "")
   )
 endif()
 
+# The version header is generated from the project version above.
+set(NUMSIM_CAS_VERSION_HEADER
+    "${CMAKE_CURRENT_BINARY_DIR}/include/numsim_cas/version.h")
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/cmake/version.h.in"
+               "${NUMSIM_CAS_VERSION_HEADER}" @ONLY)
+
 # -----------------------------
 # Library target
 # -----------------------------
 add_library(${PROJECT_NAME}
   ${NUMSIM_CAS_SOURCES}
   ${NUMSIM_CAS_HEADERS}   # for IDE visibility
+  ${NUMSIM_CAS_VERSION_HEADER}
 )
 
 add_library(NumSim_CAS::NumSim_CAS ALIAS ${PROJECT_NAME})
@@ -164,6 +171,7 @@ source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}/src"     PREFIX "Source Files" FI
 target_include_directories(${PROJECT_NAME}
   PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 
@@ -274,6 +282,7 @@ if(NUMSIM_CAS_BUILD_PARSER)
     src/numsim_cas/parser/parse_error.cpp
     src/numsim_cas/parser/symbol_table.cpp
     src/numsim_cas/parser/parser.cpp
+    src/numsim_cas/parser/stack_limit.cpp
   )
   add_library(NumSim_CAS::Parser ALIAS NumSim_CAS_Parser)
 
@@ -306,7 +315,8 @@ if(NUMSIM_CAS_BUILD_PARSER)
     target_compile_options(NumSim_CAS_Parser PRIVATE
       /W4 /EHsc /utf-8 /permissive- /Zc:preprocessor)
     # PEGTL recurses through many forwarders per nesting level. Uninlined, a
-    # Debug parse at the depth limit overflows the 1 MB main-thread stack.
+    # Debug parse at the depth limit needs more than the 1 MB main-thread
+    # stack, and the parser's stack check would reject it.
     target_compile_options(NumSim_CAS_Parser PRIVATE $<$<CONFIG:Debug>:/Ob1>)
   endif()
 
@@ -360,6 +370,9 @@ if(NUMSIM_CAS_INSTALL_LIBRARY)
       PATTERN "*.tpp"
       PATTERN "parser" EXCLUDE
   )
+
+  install(FILES "${NUMSIM_CAS_VERSION_HEADER}"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/numsim_cas")
 
   # Parser library + its public headers (must register with the export
   # set BEFORE install(EXPORT) runs below).

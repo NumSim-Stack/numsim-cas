@@ -124,14 +124,12 @@ inline void reject_contradiction(expression_holder<scalar_expression> const &e,
 
 // The one write path for user facts on a scalar symbol. The fact and its
 // implications are committed together: the seal is checked once and the
-// epoch advances once, only when something is new. `entry` names the
-// caller's spelling for messages.
+// epoch advances once, only when something is new.
 template <assertable_scalar_fact Tag>
 void assert_scalar_fact(expression_holder<scalar_expression> const &expr,
-                        Tag fact, std::string_view entry) {
+                        Tag fact) {
   using closure = scalar_fact_closure<Tag>;
-  auto const where =
-      std::string(entry) + "(" + std::string(closure::name) + ")";
+  auto const where = "assumption(" + std::string(closure::name) + ")";
   require_symbol(expr.get(), where);
   reject_contradiction(expr, where, fact);
   numeric_assumption_manager implied;
@@ -139,15 +137,6 @@ void assert_scalar_fact(expression_holder<scalar_expression> const &expr,
   expr.data()->assumptions().insert_all(implied);
 }
 } // namespace detail
-
-// ── assume(): deprecated spelling of expression_holder::assumption() ────
-// Only symbols take assertions; compounds and constants throw
-// invalid_assumption_error. Asserting a held or implied fact is a no-op.
-template <detail::assertable_scalar_fact Tag>
-[[deprecated("use expression_holder<scalar_expression>::assumption() instead")]]
-inline void assume(expression_holder<scalar_expression> const &expr, Tag fact) {
-  detail::assert_scalar_fact(expr, fact, "assume");
-}
 
 // ── remove_assumption(): remove a single assumption ─────────────────────
 
@@ -204,12 +193,13 @@ inline bool is_rational(expression_holder<scalar_expression> const &expr) {
 }
 
 // ── apply_assumption: dispatch for expression_holder::assumption() ──
-// Found via ADL from the holder's variadic assumption() method; it takes
-// the same write path as the deprecated assume().
+// Found via ADL from the holder's variadic assumption() method. Only symbols
+// take assertions; compounds and constants throw invalid_assumption_error.
+// Asserting a held or implied fact is a no-op.
 template <detail::assertable_scalar_fact Tag>
 inline void apply_assumption(expression_holder<scalar_expression> &h,
                              Tag &&tag) {
-  detail::assert_scalar_fact(h, std::remove_cvref_t<Tag>{tag}, "assumption");
+  detail::assert_scalar_fact(h, std::remove_cvref_t<Tag>{tag});
 }
 
 } // namespace numsim::cas

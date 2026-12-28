@@ -51,9 +51,14 @@ inline std::pair<std::size_t, std::size_t> hashes(V const &v) {
 }
 
 inline scalar_number parse_number(std::string const &s) {
-  if (s.find('.') != std::string::npos)
+  if (s.find_first_of(".e") != std::string::npos)
     return std::stod(s);
   auto const slash = s.find('/');
+  // Past int64, as the exact value of 1e200.
+  if (s.size() > 18)
+    return slash == std::string::npos ? *scalar_number::from_decimal_integer(s)
+                                      : parse_number(s.substr(0, slash)) /
+                                            parse_number(s.substr(slash + 1));
   if (slash == std::string::npos)
     return std::stoll(s);
   return {std::stoll(s.substr(0, slash)), std::stoll(s.substr(slash + 1))};
@@ -174,11 +179,19 @@ inline sample &the_sample() {
 }
 
 // A postfix token with a double number replaced by its exact value: 0.5 is
-// 1/2, 2.0 is 2.
+// 1/2, 2.0 is 2, 1e-200 is one over its power of ten.
 inline std::string exact_token(std::string const &t) {
   bool const number =
       !t.empty() && (std::isdigit(t[0]) != 0 ||
                      (t.size() > 1 && t[0] == '-' && std::isdigit(t[1]) != 0));
+  if (number && t.find('e') != std::string::npos) {
+    // The mantissas of the pools are 1.
+    auto const k = std::stoi(t.substr(t.find('e') + 1));
+    auto const power =
+        "1" + std::string(static_cast<std::size_t>(std::abs(k)), '0');
+    std::string const sign = t.front() == '-' ? "-" : "";
+    return sign + (k < 0 ? "1/" + power : power);
+  }
   if (!number || t.find('.') == std::string::npos)
     return t;
   double const d = std::stod(t);
@@ -214,13 +227,12 @@ struct checker {
                               std::vector<std::string> const &spellings) {
     auto args = s.leaves;
     for (std::size_t i = 0; i < operands.size(); ++i) {
-      // Only an operand with a double is a postfix name to rebuild.
+      // Only an operand with a double is rebuilt from its postfix name.
       auto const &name = operands[i]->name;
+      auto const spelled = name.substr(1, name.size() - 2);
+      auto const exact = with_exact_numbers(spelled);
       args[std::string{char('a' + i)}] =
-          name.find('.') == std::string::npos
-              ? operands[i]->expr
-              : postfix(with_exact_numbers(name.substr(1, name.size() - 2)),
-                        s.leaves);
+          exact == spelled ? operands[i]->expr : postfix(exact, s.leaves);
     }
     std::optional<V> first;
     for (auto const &spelling : spellings) {
@@ -527,6 +539,472 @@ struct tensor_checker {
   }
 };
 
+// A sum in factor position gives its numeric content to the product, as it
+// gives its sign: (2*x+2*y)*z, (2*(x+y))*z and 2*((x+y)*z) are one product.
+inline V content_build(std::string const &src) {
+  return postfix(src, the_sample().leaves);
+}
+
+inline std::string content_text(V const &v) {
+  std::ostringstream out;
+  std::visit([&](auto const &e) { out << e; }, v);
+  return out.str();
+}
+
+// The value of a postfix expression in doubles, without the library: x and y
+// at the point given, tr, det and norm as the sample evaluates the leaves.
+inline double number_value(std::string const &src, double x, double y) {
+  auto &smp = the_sample();
+  std::vector<double> st;
+  std::istringstream in(src);
+  for (std::string t; in >> t;) {
+    auto const top = [&]() -> double & { return st.back(); };
+    if (t == "x" || t == "y") {
+      st.push_back(t == "x" ? x : y);
+    } else if (smp.leaves.contains(t)) {
+      st.push_back(smp.eval(smp.leaves.at(t)));
+    } else if (t == "neg") {
+      top() = -top();
+    } else if (t == "sin") {
+      top() = std::sin(top());
+    } else if (t == "exp") {
+      top() = std::exp(top());
+    } else if (t == "log") {
+      top() = std::log(top());
+    } else if (t == "abs") {
+      top() = std::abs(top());
+    } else if (t == "sign") {
+      top() = top() > 0 ? 1 : top() < 0 ? -1 : 0;
+    } else if (t.starts_with("pow:")) {
+      auto const k = t.substr(4);
+      auto const slash = k.find('/');
+      top() =
+          std::pow(top(), slash == k.npos ? std::stod(k)
+                                          : std::stod(k.substr(0, slash)) /
+                                                std::stod(k.substr(slash + 1)));
+    } else if (t.size() == 1 && std::string("+-*/").find(t[0]) != t.npos) {
+      double const r = top();
+      st.pop_back();
+      top() = t == "+"   ? top() + r
+              : t == "-" ? top() - r
+              : t == "*" ? top() * r
+                         : top() / r;
+    } else {
+      auto const slash = t.find('/');
+      st.push_back(slash == t.npos ? std::stod(t)
+                                   : std::stod(t.substr(0, slash)) /
+                                         std::stod(t.substr(slash + 1)));
+    }
+  }
+  return st.back();
+}
+
+// Every spelling gives the structure of the first, and the value its own
+// postfix has in doubles.
+inline void expect_one_form(std::initializer_list<std::string> spellings) {
+  auto &smp = the_sample();
+  auto const first = content_build(*spellings.begin());
+  for (auto const &spelling : spellings) {
+    auto const e = content_build(spelling);
+    EXPECT_TRUE(e == first) << spelling << " is " << content_text(e) << ", not "
+                            << content_text(first);
+    double const ref = number_value(spelling, smp.x_value, smp.y_value);
+    EXPECT_NEAR(smp.eval(e), ref, 1e-12 * std::max(1.0, std::abs(ref)))
+        << spelling;
+  }
+}
+
+// c*S as a product, and as the sum of c*t over the terms t of S.
+struct scaled_sum {
+  std::string whole, by_term;
+};
+
+inline scaled_sum scaled(std::string const &c,
+                         std::vector<std::string> const &terms) {
+  std::string sum, by_term;
+  for (std::size_t i = 0; i < terms.size(); ++i) {
+    sum += terms[i] + (i == 0 ? " " : " + ");
+    by_term += c + " " + terms[i] + " * " + (i == 0 ? "" : "+ ");
+  }
+  return {c + " " + sum + "*", by_term};
+}
+
+inline std::vector<std::vector<std::string>> const &content_sums() {
+  static std::vector<std::vector<std::string>> const pool{
+      {"x", "y"},
+      {"x", "y neg"},
+      {"x", "2 y *"},
+      {"1", "x"},
+      {"x", "x sin", "x y * neg"},
+      {"2 x *", "3 y *", "5"},
+      {"tr", "det"},
+      {"tr", "2 det * neg"},
+      {"tr", "norm", "tr det *"}};
+  return pool;
+}
+
+inline std::vector<std::string> const &content_numbers() {
+  static std::vector<std::string> const pool{"2",   "-2",   "3",
+                                             "1/2", "-3/4", "12"};
+  return pool;
+}
+
+TEST(SumContent, ExactGcd) {
+  using n = scalar_number;
+  EXPECT_EQ(*exact_gcd(n{4}, n{6}), n{2});
+  EXPECT_EQ(*exact_gcd(n{-4}, n{6}), n{2});
+  EXPECT_EQ(*exact_gcd(n{0}, n{-5}), n{5});
+  EXPECT_EQ(*exact_gcd(n(1, 2), n(1, 2)), n(1, 2));
+  EXPECT_EQ(*exact_gcd(n(2, 3), n(4, 9)), n(2, 9));
+  EXPECT_EQ(*exact_gcd(n(1, 2), n{3}), n(1, 2));
+  auto const big = *n::from_decimal_integer("36000000000000000000");
+  EXPECT_EQ(*exact_gcd(big, big / n{2}), big / n{2});
+  EXPECT_FALSE(exact_gcd(n{2.0}, n{4}));
+  EXPECT_FALSE(exact_gcd(n{4}, n{0.5}));
+}
+
+TEST(SumContent, ProductTakesTheContentOfASumFactor) {
+  expect_one_form({"2 x y + * x sin *", "2 x * 2 y * + x sin *",
+                   "x sin 2 x * 2 y * + *", "2 x y + x sin * *"});
+  expect_one_form({"2 x 2 y * + * x sin *", "2 x * 4 y * + x sin *"});
+  expect_one_form({"1/2 x y + * x sin *", "x 2 / y 2 / + x sin *"});
+  expect_one_form({"2/9 3 x * 2 y * - * x sin *", "2/3 x * 4/9 y * - x sin *"});
+  expect_one_form({"-2 x y - * x sin *", "2 y * 2 x * - x sin *"});
+  expect_one_form({"2 1 x + * y *", "2 2 x * + y *"});
+  expect_one_form({"2 tr det + * norm *", "2 tr * 2 det * + norm *"});
+  // a scalar sum wrapped into a tensor-to-scalar product
+  expect_one_form({"2 x y + * tr *", "2 x * 2 y * + tr *", "2 x y + tr * *"});
+}
+
+TEST(SumContent, ScaledSumTimesFactorIsOneProduct) {
+  for (auto const &terms : content_sums())
+    for (auto const &c : content_numbers())
+      for (std::string z : {"x sin", "x", "x y *", "tr", "norm", "x tr *"}) {
+        auto const s = scaled(c, terms);
+        std::string sum = terms[0];
+        for (std::size_t i = 1; i < terms.size(); ++i)
+          sum += " " + terms[i] + " +";
+        expect_one_form({s.whole + " " + z + " *", s.by_term + " " + z + " *",
+                         z + " " + s.by_term + " *",
+                         c + " " + sum + " " + z + " * *",
+                         z + " " + sum + " * " + c + " *"});
+      }
+}
+
+TEST(SumContent, IntegerPowerTakesTheContentOfItsBase) {
+  expect_one_form({"4 x y - pow:2 *", "2 x * 2 y * - pow:2"});
+  expect_one_form({"1/2 x sin * x y + /", "x sin 2 x * 2 y * + /"});
+  for (auto const &terms : content_sums())
+    for (auto const &c : content_numbers())
+      for (std::string n : {"2", "-1", "3"}) {
+        auto const s = scaled(c, terms);
+        expect_one_form({s.whole + " pow:" + n, s.by_term + " pow:" + n});
+      }
+}
+
+TEST(SumContent, AbsAndSignTakeTheContentOfTheirArgument) {
+  expect_one_form({"2 x y - abs *", "2 x * 2 y * - abs", "2 y * 2 x * - abs"});
+  expect_one_form({"x y - sign", "2 x * 2 y * - sign", "x 2 / y 2 / - sign"});
+  expect_one_form({"x y - sign neg", "2 y * 2 x * - sign"});
+}
+
+// Where the sum left is 0 the product is 0 and the reciprocal has a pole, in
+// each spelling.
+TEST(SumContent, ValuesAtAZeroOfTheSum) {
+  auto &smp = the_sample();
+  scalar_evaluator<double> ev;
+  ev.set(smp.x, 0.75);
+  ev.set(smp.y, 0.75);
+  for (std::string e : {"2 x * 2 y * - x sin *", "2 x y - * x sin *"})
+    EXPECT_EQ(ev.apply(std::get<S>(content_build(e))), 0.0) << e;
+  for (std::string e : {"x sin 2 x * 2 y * - /", "x sin 2 x y - * /"})
+    EXPECT_FALSE(std::isfinite(ev.apply(std::get<S>(content_build(e))))) << e;
+}
+
+// Content is that of exact numbers: a double coefficient, a number that is
+// not finite and a term that is a scaled sum leave the sum as it is.
+TEST(SumContent, SumsWithoutContentStayWhole) {
+  for (std::string sum :
+       {"2 x * 3 y * +", "0.5 x * 0.5 y * +", "2.0 x * 4 y * +",
+        "2 x y log + * 2 y log * -", "2 x * 2 y log * +"}) {
+    auto const s = content_build(sum);
+    auto const product =
+        postfix("a x sin *", {{"a", s}, {"x", the_sample().x}});
+    auto const &mul = std::get<S>(product).template get<scalar_mul>();
+    EXPECT_FALSE(mul.coeff().is_valid()) << content_text(product);
+    EXPECT_TRUE(mul.symbol_map().contains(std::get<S>(s)))
+        << content_text(product);
+  }
+  // no term is cancelled on the way: log(y) keeps the domain
+  auto &smp = the_sample();
+  scalar_evaluator<double> ev;
+  ev.set(smp.x, 0.75);
+  ev.set(smp.y, -1.0);
+  for (std::string e : {"2 x y log + * 2 y log * - x sin *",
+                        "2 x * 2 y log * + x sin * 2 x y log + * x sin * -"})
+    EXPECT_TRUE(std::isnan(ev.apply(std::get<S>(content_build(e))))) << e;
+}
+
+// A number times one sum is that sum scaled, whatever the grouping of the
+// numbers and of factors that cancel.
+TEST(SumContent, NumberTimesOneSumIsOneFormInEveryGrouping) {
+  for (std::string a : {"2 x * 2 y * +", "2 tr * 2 det * +"}) {
+    auto const s = " " + a + " ";
+    expect_one_form({a, s + "2 * 1/2 *", s + "2 1/2 * *", "2" + s + "* 1/2 *",
+                     s + "2 / 2 *", s + "3 * 3 /", s + "2 * -1/2 * neg"});
+    expect_one_form({"3" + s + "*", s + "3 *", s + "6 * 1/2 *", s + "6 1/2 * *",
+                     "1/2" + s + "6 * *"});
+    expect_one_form({s + "x sin *", s + "2 * 1/2 * x sin *",
+                     s + "2 * x sin 1/2 * *", "x sin 2 *" + s + "1/2 * *"});
+  }
+  expect_one_form({"2 x * 2 y * + abs 2 x * 2 y * + sign * x sin *",
+                   "2 x * 2 y * + abs 2 x * 2 y * + sign x sin * *",
+                   "x sin 2 x * 2 y * + abs * 2 x * 2 y * + sign *"});
+}
+
+// A stored c*S, with the content of S inside, is read as c*g*S' wherever it
+// becomes a factor: in a wrapped scalar of a tensor-to-scalar product and as
+// the coefficient of a tensor.
+TEST(SumContent, StoredNumberTimesSumIsReadAsAFactor) {
+  expect_one_form({"2 x y + * tr *", "2 1/2 x * 1/2 y * + * 2 tr * *",
+                   "1/2 2 x * 2 y * + * 2 tr * *",
+                   "2 tr * 1/2 2 x * 2 y * + * *",
+                   "2 1/2 x * 1/2 y * + * 2 * tr *"});
+  auto &smp = the_sample();
+  auto const &x = smp.x, &y = smp.y;
+  auto const &A = smp.A;
+  auto const n = [](std::int64_t a, std::int64_t b = 1) {
+    return num(scalar_number{a, b});
+  };
+  auto const s = n(2) * x + n(2) * y;
+  for (auto const &c : {n(3), n(1, 2), n(-3), n(-1, 2)}) {
+    auto const first = (c * s) * A;
+    EXPECT_EQ(c * (s * A), first) << first;
+    EXPECT_EQ(s * (c * A), first) << first;
+    EXPECT_EQ((c * (n(2) * (x + y))) * A, first) << first;
+    EXPECT_EQ((-(c * s)) * A, -first) << first;
+  }
+  auto const g = n(2) * trace(A) + n(2) * det(A);
+  auto const t = domain_traits<tensor_to_scalar_expression>::from_scalar(n(3));
+  EXPECT_EQ((t * g) * A, t * (g * A));
+  EXPECT_EQ(A * (t * g), g * (n(3) * A));
+}
+
+// Known gap, to be closed by the distribution of a number over a sum (the
+// other half of #709): a factor that cancels after the content became the
+// number of a stored product leaves g*S' where the sum alone is flat. The
+// count may only go down.
+TEST(SumContent, CancellingFactorsLeaveTheContentOutside) {
+  int two_forms = 0;
+  for (auto const &[a, b] :
+       {std::pair{"2 x * 2 y * + x exp * x neg exp *",
+                  "2 x * 2 y * + x exp x neg exp * *"},
+        std::pair{"2 x * 2 y * + abs 2 x * 2 y * + sign *", "2 x * 2 y * +"},
+        std::pair{"2 tr * 2 det * + norm * norm /", "2 tr * 2 det * +"}})
+    two_forms += !(content_build(a) == content_build(b));
+  int const budget = 3;
+  EXPECT_LE(two_forms, budget);
+  if (two_forms < budget)
+    std::cout << "[ order    ] content left outside by a cancelled factor: "
+              << two_forms << " of 3 pairs, budget " << budget << "\n";
+}
+
+// The content leaves an integer power whatever the size of its power, as it
+// leaves the written product.
+TEST(SumContent, PowerTakesOutAContentOfAnySize) {
+  auto &smp = the_sample();
+  auto const plain = smp.x + smp.y;
+  for (auto const &[base, g, n] :
+       {std::tuple{"1000000 x * 1000000 y * +", 1000000, 52},
+        std::tuple{"2 x * 2 y * +", 2, 1100},
+        std::tuple{"2 x * 2 y * +", 2, 100000000}}) {
+    auto const b = std::get<S>(content_build(base));
+    auto const k = num(scalar_number{n});
+    EXPECT_EQ(pow(b, k), pow(num(scalar_number{g}), k) * pow(plain, k))
+        << pow(b, k);
+  }
+  // the written product has the same form
+  auto const b = std::get<S>(content_build("1000000 x * 1000000 y * +"));
+  auto written = b;
+  for (int k = 1; k < 52; ++k)
+    written = written * b;
+  EXPECT_EQ(pow(b, num(scalar_number{52})), written);
+}
+
+// Like terms of a tensor sum join their coefficients term by term, and a
+// term that may have no value is not cancelled on the way.
+TEST(SumContent, TensorLikeTermsJoinWithoutWidening) {
+  auto &smp = the_sample();
+  auto const &x = smp.x, &y = smp.y;
+  auto const &A = smp.A;
+  auto const two = num(scalar_number{2}), three = num(scalar_number{3});
+  EXPECT_EQ((two * (x + y)) * A + x * A, (three * x + two * y) * A);
+  EXPECT_EQ(x * A + (two * x + two * y) * A, (three * x + two * y) * A);
+  EXPECT_EQ((two * x + two * y) * A - (two * (x + y)) * A,
+            make_expression<tensor_zero>(3, 2));
+  auto const kept = two * (x + log(y)) * A - two * log(y) * A;
+  EXPECT_NE(kept, two * x * A);
+  std::ostringstream printed;
+  printed << kept;
+  EXPECT_NE(printed.str().find("log(y)"), std::string::npos) << kept;
+  auto const whole = (two * x + two * log(y)) * A - two * (x + log(y)) * A;
+  EXPECT_FALSE(is_same<tensor_zero>(whole)) << whole;
+}
+
+// The scalar and the tensor-to-scalar coefficient of a tensor are factors
+// too; the coefficient of joined like terms comes out as the product has it.
+TEST(SumContent, TensorCoefficientTakesTheContentOfASum) {
+  auto &smp = the_sample();
+  auto const &x = smp.x, &y = smp.y;
+  auto const &A = smp.A;
+  auto const two = num(scalar_number{2});
+  EXPECT_EQ((two * x + two * y) * A, two * ((x + y) * A));
+  EXPECT_EQ((two * x + two * y) * A, (two * (x + y)) * A);
+  EXPECT_EQ((two * trace(A) + two * det(A)) * A,
+            two * ((trace(A) + det(A)) * A));
+  EXPECT_EQ(A * (two * trace(A) + two * det(A)),
+            (two * (trace(A) + det(A))) * A);
+  EXPECT_EQ(two * x * A + two * y * A, (two * x + two * y) * A);
+  EXPECT_EQ(A - x / two * A, (num(scalar_number{1}) - x / two) * A);
+}
+
+// Tensors A, B, C with invertible sums, and a tensor D that stands for a sum:
+// f(D) at the value of the sum is the reference for f(sum).
+struct tensor_content_sample {
+  using X = tensor_checker::X;
+  tensor_checker ck;
+  X D = make_expression<tensor>("D", 3, 2);
+  tensor_to_scalar_evaluator<double> t2s;
+
+  tensor_content_sample() {
+    double const entries[3][9] = {
+        {1.64, -0.013, -0.057, -0.07, 1.37, -0.024, -0.145, 0.008, 1.61},
+        {0.31, 0.22, -0.11, 0.05, -0.47, 0.19, 0.27, -0.09, 0.83},
+        {-0.52, 0.14, 0.33, 0.21, 0.92, -0.18, 0.07, 0.26, -0.71}};
+    std::size_t i = 0;
+    for (auto const &t : {ck.A, ck.B, ck.C})
+      bind(t, entries[i++]);
+    t2s.set_scalar(ck.x, 0.7);
+  }
+
+  void bind(X const &t, double const *entries) {
+    auto data = std::make_shared<tensor_data<double, 3, 2>>();
+    std::copy_n(entries, 9, data->raw_data());
+    ck.ev.set(t, data);
+    t2s.set(t, data);
+  }
+
+  // The entries of a tensor, or the one value of a tensor-to-scalar.
+  std::vector<double> value(std::variant<X, T> const &e) {
+    if (auto const *g = std::get_if<T>(&e))
+      return {t2s.apply(*g)};
+    auto const v = ck.eval(std::get<X>(e));
+    return {v.begin(), v.end()};
+  }
+};
+
+using tensor_site =
+    std::pair<std::string, std::function<std::variant<tensor_checker::X, T>(
+                               tensor_checker::X const &)>>;
+
+// The places where a scaled tensor gives its coefficient and a sum its sign.
+inline std::vector<tensor_site> tensor_content_sites(tensor_checker const &ck) {
+  using X = tensor_checker::X;
+  auto const x = ck.x;
+  auto const C = ck.C;
+  return {{"x*", [x](X const &a) { return x * a; }},
+          {"*tr(C)", [C](X const &a) { return a * trace(C); }},
+          {"sym", [](X const &a) { return sym(a); }},
+          {"skew", [](X const &a) { return skew(a); }},
+          {"dev", [](X const &a) { return dev(a); }},
+          {"vol", [](X const &a) { return vol(a); }},
+          {"inv", [](X const &a) { return inv(a); }},
+          {"pow 2", [](X const &a) { return pow(a, 2); }},
+          {"pow 3", [](X const &a) { return pow(a, 3); }},
+          {"pow -1", [](X const &a) { return pow(a, -1); }},
+          {"*C", [C](X const &a) { return a * C; }},
+          {"C*", [C](X const &a) { return C * a; }},
+          {"square", [](X const &a) { return a * a; }},
+          {"det", [](X const &a) { return det(a); }},
+          {"norm", [](X const &a) { return norm(a); }}};
+}
+
+// A tensor sum gives its numeric content where a scaled tensor gives its
+// coefficient: f(S term by term) is f(g*S'), with the value of f at the sum.
+TEST(SumContent, TensorSitesTakeTheContentOfASum) {
+  tensor_content_sample smp;
+  for (auto const &[flat, factored] :
+       {std::pair{"2 A * 2 B * -", "2 A B - *"},
+        std::pair{"2 B * 2 A * -", "-2 A B - *"},
+        std::pair{"1/2 A * 1/2 B * +", "1/2 A B + *"},
+        std::pair{"2/3 A * 4/9 B * -", "2/9 3 A * 2 B * - *"},
+        std::pair{"2 A * 4 B * + 6 C * +", "2 A 2 B * + 3 C * + *"},
+        std::pair{"A B - A B - +", "2 A B - *"}}) {
+    auto const a = smp.ck.parse(flat, {});
+    auto const b = smp.ck.parse(factored, {});
+    EXPECT_NE(a, b) << flat;
+    auto const at = smp.ck.eval(a);
+    smp.bind(smp.D, at.data());
+    for (auto const &[name, f] : tensor_content_sites(smp.ck)) {
+      auto const fa = f(a);
+      EXPECT_TRUE(fa == f(b)) << name << " of " << flat;
+      auto const got = smp.value(fa), ref = smp.value(f(smp.D));
+      for (std::size_t k = 0; k < ref.size(); ++k)
+        EXPECT_NEAR(got[k], ref[k], 1e-9 * std::max(1.0, std::abs(ref[k])))
+            << name << " of " << flat;
+    }
+  }
+}
+
+// A number times one tensor sum keeps the content in the sum, as a scalar
+// sum does, and a coefficient that is no number takes it in every grouping.
+TEST(SumContent, NumberTimesOneTensorSumKeepsTheSum) {
+  tensor_checker ck;
+  auto const flat = ck.parse("2 A * 2 B * -", {});
+  auto const rest = ck.parse("A B -", {});
+  auto const three = num(scalar_number{3});
+  for (auto const &e : {three * flat, flat * three}) {
+    ASSERT_TRUE(is_same<tensor_scalar_mul>(e)) << e;
+    EXPECT_EQ(e.template get<tensor_scalar_mul>().expr_rhs(), flat) << e;
+  }
+  EXPECT_EQ(flat * make_expression<identity_tensor>(3, 2), flat);
+  EXPECT_EQ(make_expression<identity_tensor>(3, 2) * flat, flat);
+  EXPECT_EQ(-flat, ck.parse("2 B * 2 A * -", {}));
+  auto const one_form = num(scalar_number{6}) * (ck.x * rest);
+  EXPECT_EQ(ck.x * (three * flat), one_form);
+  EXPECT_EQ((ck.x * flat) * three, one_form);
+  EXPECT_EQ((three * ck.x) * flat, one_form);
+  EXPECT_EQ(three * (flat * trace(ck.C)),
+            num(scalar_number{6}) * (rest * trace(ck.C)));
+}
+
+// No content: coprime or double coefficients, a number times a sum as a term,
+// and a term that is not defined everywhere, which must not be cancelled
+// between S and g*S'.
+TEST(SumContent, TensorSumsWithoutContentStayWhole) {
+  tensor_checker ck;
+  auto const two = num(scalar_number{2});
+  auto const &A = ck.A, &B = ck.B, &C = ck.C;
+  for (auto const &s :
+       {two * A + num(scalar_number{3}) * B, num(0.5) * A - num(0.5) * B,
+        two * A + two * inv(B), two * A + two * log(ck.x) * B,
+        two * A + two / ck.x * B, two * A + two * (B - C)}) {
+    for (auto const &[name, f] : tensor_content_sites(ck)) {
+      if (name == "det" || name == "norm")
+        continue;
+      auto const e = std::get<tensor_checker::X>(f(s));
+      EXPECT_FALSE(is_same<tensor_scalar_mul>(e) &&
+                   domain_traits<scalar_expression>::try_numeric(
+                       e.template get<tensor_scalar_mul>().expr_lhs()))
+          << name << " of " << s << ": " << e;
+    }
+    EXPECT_TRUE(is_same<tensor_norm>(norm(s))) << norm(s);
+    EXPECT_TRUE(is_same<tensor_det>(det(s))) << det(s);
+  }
+  auto const kept = sym(two * A + two * inv(B)) - two * sym(A + inv(B));
+  EXPECT_FALSE(is_same<tensor_zero>(kept)) << kept;
+}
+
 } // namespace order_independence
 
 using namespace order_independence;
@@ -760,7 +1238,7 @@ TEST(OrderIndependence, ScalarSumsAgainstScaledCopies) {
              "2 x y - *", "-2 x y - *", "1/2 x y - *", "0.5 x y - *",
              "3 x y - *", "x sin x y - *", "x sin x y - * neg",
              "x y - x sin +"}),
-      5, 14, 2);
+      5, 8, 1);
 }
 
 TEST(OrderIndependence, TensorToScalarSumsAgainstScaledCopies) {
@@ -770,7 +1248,7 @@ TEST(OrderIndependence, TensorToScalarSumsAgainstScaledCopies) {
              "tr det - neg", "2 tr det - *", "-2 tr det - *", "1/2 tr det - *",
              "0.5 tr det - *", "3 tr det - *", "x tr det - *",
              "x tr det - * neg", "tr det - norm +", "tr x -", "2 tr x - *"}),
-      5, 14, 2);
+      5, 8, 1);
 }
 
 TEST(OrderIndependence, TensorSumsAgainstScaledCopies) {
@@ -813,13 +1291,114 @@ TEST(OrderIndependence, TensorSumsAgainstScaledCopies) {
       << ck.hard.size() << " hard failures, first: " << ck.hard.front();
   tensor_checker::report("tensor sum and copy, pairs", pairs, pair_sets, 0);
   tensor_checker::report("tensor sum and copy, sums of three", triples,
-                         triple_sets, 26);
+                         triple_sets, 15);
 }
 
 TEST(OrderIndependence, ProductsOfThree) {
   checker ck;
   check_triples(ck, '*', false, atoms({"2 x y + *"}));
-  ck.expect_within("scalar products of three", 0, 39);
+  ck.expect_within("scalar products of three", 0, 0);
+}
+
+TEST(OrderIndependence, ExactTokensKeepTheSign) {
+  auto const zeros = std::string(200, '0');
+  EXPECT_EQ(exact_token("-1e200"), "-1" + zeros);
+  EXPECT_EQ(exact_token("-1e-200"), "-1/1" + zeros);
+  EXPECT_EQ(exact_token("1e200"), "1" + zeros);
+}
+
+// Sums and products with a double out of the double range have no accurate
+// value: every order and bracketing builds without a throw, and == ones hash
+// alike. The sets whose forms depend on the order are counted by cause; the
+// budgets only go down.
+TEST(OrderIndependence, DoublesOutOfTheDoubleRange) {
+  checker ck;
+  auto const pool = atoms({"1e200", "1e-200", "1e300", "1e-300", "2", "-1",
+                           "1/3", "0.5", "x", "tr"});
+  std::size_t const out_of_range = 4;
+  // Whether a fold of the numbers among the operands is inf or 0.
+  auto const leaves_range = [](std::vector<atom const *> const &operands,
+                               char op) {
+    std::vector<double> numbers;
+    for (auto const *a : operands)
+      if (a->name != "(x)" && a->name != "(tr)")
+        numbers.push_back(a->value);
+    auto const fold = [op](double a, double b) {
+      return op == '+' ? a + b : a * b;
+    };
+    auto const lost = [&](double a, double b) {
+      double const r = fold(a, b);
+      return !std::isfinite(r) || (op == '*' && r == 0);
+    };
+    auto const n = numbers.size();
+    for (std::size_t i = 0; i < n; ++i)
+      for (std::size_t j = 0; j < n; ++j) {
+        if (i == j)
+          continue;
+        if (lost(numbers[i], numbers[j]))
+          return true;
+        for (std::size_t k = 0; k < n; ++k)
+          if (k != i && k != j &&
+              lost(fold(numbers[i], numbers[j]), numbers[k]))
+            return true;
+      }
+    return false;
+  };
+  struct budgets {
+    char op;
+    int range, identity, rounding;
+  };
+  for (auto const &budget : {budgets{'+', 0, 0, 2}, budgets{'*', 13, 0, 5}}) {
+    int sets = 0, range = 0, identity = 0, rounding = 0;
+    auto const spellings = orders_of_three(budget.op);
+    for (std::size_t i = 0; i < out_of_range; ++i)
+      for (std::size_t j = i; j < pool.size(); ++j)
+        for (std::size_t k = j; k < pool.size(); ++k) {
+          std::vector<atom const *> const operands{&pool[i], &pool[j],
+                                                   &pool[k]};
+          names const args{
+              {"a", pool[i].expr}, {"b", pool[j].expr}, {"c", pool[k].expr}};
+          std::vector<V> reps;
+          for (auto const &spelling : spellings) {
+            V e;
+            ASSERT_NO_THROW(e = postfix(spelling, args)) << spelling;
+            auto const rep = std::ranges::find(reps, e);
+            if (rep == reps.end())
+              reps.push_back(e);
+            else
+              EXPECT_EQ(hashes(*rep), hashes(e)) << spelling;
+          }
+          ++sets;
+          if (reps.size() == 1)
+            continue;
+          auto const keeps_identity = [](V const &e) {
+            std::ostringstream out;
+            std::visit([&](auto const &x) { out << x; }, e);
+            return sweep::keeps_a_double_identity(out.str());
+          };
+          if (std::ranges::any_of(reps, keeps_identity))
+            ++identity;
+          else if (leaves_range(operands, budget.op))
+            ++range;
+          else if (ck.one_with_exact_numbers(operands, spellings))
+            ++rounding;
+          else
+            ADD_FAILURE() << "order-dependent without a cause: " << pool[i].name
+                          << budget.op << pool[j].name << budget.op
+                          << pool[k].name;
+        }
+    for (auto const &[cause, count, allowed] :
+         {std::tuple{"out of range", range, budget.range},
+          std::tuple{"double identity", identity, budget.identity},
+          std::tuple{"rounding", rounding, budget.rounding}}) {
+      EXPECT_LE(count, allowed)
+          << budget.op << " " << cause << ", of " << sets << " sets";
+      if (count < allowed)
+        std::cout << "[ order    ] " << budget.op << " " << cause << ": "
+                  << count << " of " << sets << " sets, budget " << allowed
+                  << "\n";
+    }
+  }
 }
 
 TEST(OrderIndependence, TensorToScalarSumsOfThree) {
@@ -831,7 +1410,7 @@ TEST(OrderIndependence, TensorToScalarSumsOfThree) {
 TEST(OrderIndependence, TensorToScalarProductsOfThree) {
   checker ck;
   check_triples(ck, '*', true, atoms({"2 x y + *", "2 tr det + *"}));
-  ck.expect_within("tensor-to-scalar products of three", 0, 50);
+  ck.expect_within("tensor-to-scalar products of three", 0, 0);
 }
 
 TEST(OrderIndependence, Subtraction) {
@@ -848,7 +1427,7 @@ TEST(OrderIndependence, Negation) {
                   [](double a, double b) { return -(a + b); });
   check_spellings(ck, {"a b * neg", "a neg b *", "a b neg *", "-1 a b * *"},
                   [](double a, double b) { return -(a * b); });
-  ck.expect_within("negation spellings", 0, 6);
+  ck.expect_within("negation spellings", 0, 0);
 }
 
 // The sign and the numbers of a product, wherever they enter: on either
@@ -872,9 +1451,9 @@ TEST(OrderIndependence, SignAndCoefficientOfProducts) {
       {"-0.5 a * b *", "a b * -0.5 *", "a -0.5 b * *", "a b * 0.5 * neg",
        "a 0.5 * b neg *"},
       [](double a, double b) { return -0.5 * a * b; }, true, sums);
-  // The sets left mix an exact number with a double: where a double fold
-  // lands on 1.0, the kind depends on the order (number kind).
-  ck.expect_within("sign and coefficient of products", 0, 112);
+  // A double fold that lands on 1.0 keeps its kind, so no set depends on
+  // the order, in kind either.
+  ck.expect_within("sign and coefficient of products", 0, 0);
 }
 
 // A negated tensor sum against its terms negated one by one.
@@ -959,7 +1538,9 @@ TEST(OrderIndependence, Powers) {
   check_spellings(
       ck, {"b pow:1/2 b pow:1/2 *", "b pow:1/2 pow:2", "b"},
       [](double, double b) { return b > 0 ? b : std::nan(""); }, false);
-  ck.expect_within("powers", 23);
+  // the root of a double folds and rounds: pow(pow(2.0,1/2),2) is
+  // 2.0000000000000004, b is 2.0 (#772 policy, double fold)
+  ck.expect_within("powers", 23, 2);
 }
 
 } // namespace numsim::cas

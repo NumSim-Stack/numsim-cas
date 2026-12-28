@@ -3,6 +3,7 @@
 #include "actions.h"
 #include "error_messages.h"
 #include "grammar.h"
+#include "stack_limit.h"
 
 #include <numsim_cas/core/expression_depth.h>
 #include <numsim_cas/parser/parse_error.h>
@@ -11,8 +12,11 @@
 #include <tao/pegtl.hpp>
 #include <tao/pegtl/contrib/parse_tree.hpp>
 
+#include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -110,9 +114,41 @@ void check_nesting_depth(std::string_view source) {
   }
 }
 
+// A nesting level costs up to 3 KB of stack in a gcc or clang Debug build. A
+// parse stops when less than this is left as it descends a level: enough for
+// one more level, the innermost operand and throwing the error.
+constexpr std::size_t stack_reserve = std::size_t{64} << 10;
+
+// The tokens after which the grammar descends one nesting level: every
+// recursion of the grammar passes one of them.
+template <typename Rule>
+constexpr bool opens_level =
+    std::is_same_v<Rule, grammar::paren_open> ||
+    std::is_same_v<Rule, grammar::function_call_open> ||
+    std::is_same_v<Rule, grammar::minus_op> ||
+    std::is_same_v<Rule, grammar::caret_op>;
+
+// Stops a parse before it runs out of stack. The input is valid, so this is a
+// depth_limit_error, not a syntax_error; the offset is the token's.
+[[noreturn]] void throw_stack_limit_error(std::size_t byte) {
+  throw depth_limit_error(
+      "expression nesting too deep for the thread's stack at byte " +
+      std::to_string(byte) +
+      " of the input; parse it on a thread with a larger stack");
+}
+
 // Reports a node past the depth limit, built by an action, as a syntax error
-// at the start of the rule whose action built it.
+// at the start of the rule whose action built it, and stops a parse before it
+// runs out of stack.
 template <typename Rule> struct depth_reporting : pegtl::normal<Rule> {
+  template <typename ParseInput>
+  static void success(ParseInput const &in, actions::parser_state &state) {
+    if constexpr (opens_level<Rule>) {
+      if (stack::position() < state.stack_floor)
+        throw_stack_limit_error(in.byte() - 1);
+    }
+  }
+
   template <template <typename...> class Action, typename Iterator,
             typename ParseInput>
   static auto apply(Iterator const &begin, ParseInput const &in,
@@ -147,6 +183,7 @@ parsed_expression parse(std::string_view source, symbol_table &syms) {
   symbol_table::transaction tx(syms);
 
   actions::parser_state state(syms, source);
+  state.stack_floor = stack::floor(stack_reserve);
 
   try {
     pegtl::parse<grammar::grammar, actions::action, control>(input, state);

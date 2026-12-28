@@ -62,7 +62,7 @@ domain.
 | `pow_dispatch` | base | `Expr` (fallback) | `:15` |
 | `pow_pow_dispatch` | pow | `Expr`, `negative_type` | `:67` |
 
-A power of a product has no dispatcher: `pow_of_product` in [`simplifier_product.h`](../include/numsim_cas/core/simplifier/simplifier_product.h) builds it for both domains, through `distribute_pow` (the product of the factor powers for an integer exponent, or for a finite one over positive factors; the power is kept whole where a number would leave the range of a double).
+A power of a product has no dispatcher: `pow_of_product` in [`simplifier_product.h`](../include/numsim_cas/core/simplifier/simplifier_product.h) builds it for both domains, through `distribute_pow` (the product of the factor powers for an integer exponent, or for a finite one over positive factors; the power of the coefficient folds as C computes it).
 
 ## Per-domain wrappers
 

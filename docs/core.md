@@ -137,8 +137,13 @@ the thread's stack. Building a node deeper than the limit therefore throws
 - The parser rejects input nested deeper than the same limit with a
   `syntax_error` carrying the same message and the position of the rule that
   passed it. Its pre-scan counts brackets, unary minus and `^` runs; input
-  whose nodes nest deeper than its brackets is stopped when the node is built. A Debug build of the parser needs
-  about 1 MB of stack near the default limit, more than a Release build.
+  whose nodes nest deeper than its brackets is stopped when the node is built.
+- The parser also stops before it runs out of stack: when less than 64 KB of
+  the thread's stack is left as it descends a level, it throws a
+  `depth_limit_error` ("expression nesting too deep for the thread's stack")
+  instead of overflowing. The input is valid; only the stack is too small. A written level costs up to about 3 KB of stack in a
+  gcc or clang Debug build and 0.3 to 0.7 KB in Release, so a Debug parse at
+  the default limit needs about 0.8 MB and stops earlier on a smaller stack.
 
 ```cpp
 numsim::cas::set_max_expression_depth(1000); // threads with >= 4 MB stacks
@@ -381,7 +386,7 @@ operand once per sort; they must sort as `less` and `less_factor` do.
   without a stream, so no locale or format flag changes the digits. A double,
   and each part of a complex number, takes the shortest spelling that reads
   back to the same value; `number_format{.mark_whole_double = false}` leaves
-  the `.0` of a whole double out, as the LaTeX printers do.
+  the `.0` of a whole double out. The text and LaTeX printers keep it.
 - `write_number(os, value, format)` inserts that text once, and so does
   `operator<<`: of the stream's state only the field width applies, to the
   number as a whole. The expression printers take the width without padding.
@@ -503,7 +508,7 @@ classDiagram
 | `not_implemented_error` | Unimplemented features (e.g., higher-rank inverse) |
 | `invalid_expression_error` | Invalid expression access (null holder) |
 | `internal_error` | Internal library errors (e.g., duplicate n_ary_tree child) |
-| `depth_limit_error` | A node would nest deeper than `max_expression_depth()` |
+| `depth_limit_error` | A node would nest deeper than `max_expression_depth()`, or a parse would run out of thread stack |
 
 ## File Reference
 

@@ -53,7 +53,7 @@ auto const &as_tmech_invdiff(tensor_data_base<double> const &data) {
 // minor-symmetric kernel via tmech::num_diff_central.
 TEST(TensorInvDiffSym, SymmetricRank2InvDiffMatchesNumeric) {
   auto X = make_expression<tensor>("X", std::size_t{3}, std::size_t{2});
-  assume_symmetric(X);
+  X.assumption(Symmetric{});
   auto expr = inv(X);
   auto d = diff(expr, X);
   ASSERT_TRUE(d.is_valid()) << "Expected valid derivative for inv(X)";
@@ -100,7 +100,7 @@ TEST(TensorInvDiffSym, SymmetricRank2InvDiffMatchesNumeric) {
 // MaxDim would let us add the dim=4 case here.
 TEST(TensorInvDiffSym, SkewRank2Dim2InvDiffMatchesNumeric) {
   auto X = make_expression<tensor>("X", std::size_t{2}, std::size_t{2});
-  assume_skew(X);
+  X.assumption(Skew{});
   auto expr = inv(X);
   auto d = diff(expr, X);
   ASSERT_TRUE(d.is_valid()) << "Expected valid derivative for inv(skew X)";
@@ -196,7 +196,7 @@ TEST(TensorInvDiffSym, SkewAndGeneralSymbolsUseDistinctKernels) {
 }
 
 // ── VolumetricDispatchEndToEndDiffersFromUnannotated ──────────────────────
-// `assume_volumetric(X)` sets {perm=Symmetric, trace=VolumetricTag}.
+// `assumption(VolumetricTag)` sets {perm=Symmetric, trace=VolumetricTag}.
 // is_symmetric(X) returns true (Vol is a Sym subspace per classify_space),
 // so the dispatch routes through the sym kernel.
 //
@@ -211,7 +211,7 @@ TEST(TensorInvDiffSym, SkewAndGeneralSymbolsUseDistinctKernels) {
 // version lives in PdAlgebraDispatchIsolatesSymKernel below.
 TEST(TensorInvDiffSym, VolumetricDispatchEndToEndDiffersFromUnannotated) {
   auto X = make_expression<tensor>("X", std::size_t{3}, std::size_t{2});
-  assume_volumetric(X);
+  X.assumption(VolumetricTag{});
   ASSERT_TRUE(is_symmetric(X)) << "Vol implies symmetric";
   auto diff_with_vol = diff(inv(X), X);
   ASSERT_TRUE(diff_with_vol.is_valid());

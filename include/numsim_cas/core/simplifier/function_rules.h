@@ -10,6 +10,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <concepts>
 #include <cstdint>
 #include <iterator>
 #include <limits>
@@ -75,8 +77,8 @@ integer_exponent(typename Traits::expr_holder_t const &n) {
   return v ? pow_integer_exponent(*v) : std::nullopt;
 }
 
-// c and e/c for a product e with a number c other than 1 or -1 as its
-// coefficient; e/c is e without it, a single factor standing for itself.
+// c and e/c for a product e with a number c other than the exact 1 or -1 as
+// its coefficient; e/c is e without it, a single factor standing for itself.
 template <typename Traits>
 std::optional<std::pair<scalar_number, typename Traits::expr_holder_t>>
 split_coefficient(typename Traits::expr_holder_t const &e) {
@@ -85,7 +87,7 @@ split_coefficient(typename Traits::expr_holder_t const &e) {
   if (!mul || !mul->coeff().is_valid())
     return std::nullopt;
   auto const c = Traits::try_numeric(mul->coeff());
-  if (!c || *c == scalar_number{1} || *c == scalar_number{-1})
+  if (!c || is_one(*c) || is_one(-*c))
     return std::nullopt;
   if (mul->symbol_map().size() == 1)
     return std::pair{*c, mul->symbol_map().begin()->second};
@@ -111,8 +113,7 @@ template <int Value> struct value_at_zero {
   };
 };
 
-// f(1) = Value at an exact 1. A double 1 would have to give a double Value, so
-// it is left to the evaluator.
+// f(1) = Value at an exact 1; a double 1 is folded by fold_function_at_double.
 template <int Value> struct value_at_one {
   static constexpr std::string_view name = "f(1)";
   template <typename Traits> struct rule {
@@ -120,12 +121,35 @@ template <int Value> struct value_at_one {
     using holder = typename Traits::expr_holder_t;
     static std::optional<rule_match<holder>> match(holder const &e) {
       auto const v = Traits::try_numeric(e);
-      if (!v || !is_exact(*v) || *v != scalar_number{1})
+      if (!v || !is_one(*v))
         return std::nullopt;
       return folds_to(Traits::make_constant(scalar_number{Value}));
     }
   };
 };
+
+// A function the table gives an IEEE value: f(u) is Fn::value(u).
+template <typename Fn>
+concept numeric_function = requires(double u) {
+  { Fn::value(u) } -> std::same_as<double>;
+};
+
+// f(u) for a double u where the table admits a value and f has no pole: the
+// double the evaluator gives, so no domain is widened. inf gives the C result
+// and NaN gives NaN; a zero of either sign folds as any double (acos(0.0)).
+template <typename Traits, numeric_function Fn>
+std::optional<typename Traits::expr_holder_t>
+fold_function_at_double(typename Traits::expr_holder_t const &e) {
+  using properties = function_properties<Fn>;
+  auto const v = Traits::try_numeric(e);
+  auto const *u = v ? std::get_if<double>(&v->raw()) : nullptr;
+  if (!u)
+    return std::nullopt;
+  if (!std::isnan(*u) &&
+      (properties::poles::at(*u) || !properties::values::admit_value(*u)))
+    return std::nullopt;
+  return Traits::make_constant(scalar_number{Fn::value(*u)});
+}
 
 // f(g(x)) = x for the inverse g of f, where the domain table makes g(x)
 // defined.
@@ -253,7 +277,8 @@ template <typename Fact, int Sign> struct sign_of_signed {
   };
 };
 
-// |c·x| = |c|·|x| and sign(c·x) = sign(c)·sign(x) for a number c.
+// |c·x| = |c|·|x| and sign(c·x) = sign(c)·sign(x) for a number c, also the
+// one a sum gives (sum_operand).
 template <typename Fn> struct scaled_argument {
   static constexpr std::string_view name = "f(c*x) = f(c)*f(x)";
   template <typename Traits> struct rule {
@@ -262,11 +287,18 @@ template <typename Fn> struct scaled_argument {
     static std::optional<rule_match<holder>> match(holder const &e) {
       auto split = split_coefficient<Traits>(e);
       if (!split)
+        split = sum_operand<Traits>(e);
+      if (!split)
         return std::nullopt;
       auto const &[c, x] = *split;
+      // NaN has no sign to take out: sign(nan*x) stays, and is NaN.
+      if (is_nan(c))
+        return std::nullopt;
       bool const negative = numeric_less(c, scalar_number{0});
-      auto const factor = std::is_same_v<Fn, fn_abs>
-                              ? (negative ? -c : c)
+      // sign(0*x) is 0*sign(x), which keeps x where it may not be dropped
+      auto const factor = std::is_same_v<Fn, fn_abs> ? (negative ? -c : c)
+                          : c == scalar_number{0}
+                              ? c
                               : scalar_number{negative ? -1 : 1};
       return folds_to(Traits::make_constant(factor) * Fn::call(x));
     }
@@ -469,8 +501,9 @@ struct sign_abs_product {
   };
 };
 
-// sin(x)^2 + cos(x)^2 = 1 for two terms of a sum, and -1 for the two negated.
-// The one has the kind of the exponents: exact for two exact 2, else a double.
+// sin(x)^2 + cos(x)^2 = 1 for two terms of a sum, and -1 for the two negated,
+// plus the kept zero of x. The one has the kind of the exponents: exact for
+// two exact 2, else a double.
 struct pythagorean_sum {
   static constexpr std::string_view name = "sin(x)^2+cos(x)^2";
   template <typename Traits>
@@ -533,9 +566,14 @@ struct pythagorean_sum {
       if (!x || !y || x->is_sin == y->is_sin || x->negated != y->negated ||
           x->argument != y->argument)
         return std::nullopt;
-      auto one = x->exact && y->exact ? scalar_number{1} : scalar_number{1.0};
+      bool const exact = x->exact && y->exact;
+      auto one = exact ? scalar_number{1} : scalar_number{1.0};
+      // the argument stays beside a zero where it may have no value
+      auto zero =
+          Traits::make_constant(exact ? scalar_number{0} : scalar_number{0.0});
       return folds_to(
-          Traits::make_constant(x->negated ? -one : std::move(one)));
+          Traits::make_constant(x->negated ? -one : std::move(one)) +
+          kept_zero<Traits>(zero, x->argument));
     }
   };
 };
@@ -614,15 +652,13 @@ struct wrapped_scalar_sum {
       return folds_to(Traits::from_scalar(*s + *t));
     }
 
-    // c and w(s) for the wrapped scalar w(c+s) with a finite number c.
+    // c and w(s) for the wrapped scalar w(c+s) with a number c.
     static std::optional<std::pair<scalar_number, holder>>
     number(holder const &t) {
       auto const *s = classify(t);
       if (!s || !sum_number<inner>::holds(*s))
         return std::nullopt;
       auto [c, rest] = sum_number<inner>::split(*s);
-      if (!is_finite(c))
-        return std::nullopt;
       return std::pair{c, Traits::from_scalar(std::move(rest))};
     }
 
@@ -750,85 +786,39 @@ struct wrapped_scalar_product {
       return stored;
     }
 
-    // The product as one wrapped scalar: without another factor the numbers
+    // The product as one wrapped scalar: without another factor the number c
     // and the wrapped scalar t are w of their product. A zero stays a number
     // of the product: w(0*s) would fold to 0 and drop s, which may be
     // undefined.
-    static std::optional<holder>
-    whole(std::vector<scalar_number> const &numbers, holder const &t) {
-      auto const zero = [](auto const &c) { return c == scalar_number{0}; };
-      if (std::ranges::any_of(numbers, zero))
+    static std::optional<holder> whole(scalar_number const &c,
+                                       holder const &t) {
+      if (c == scalar_number{0})
         return std::nullopt;
-      inner_holder s;
-      for (auto const &c : numbers) {
-        if (c == scalar_number{1})
-          continue;
-        auto number = inner::make_constant(c);
-        s = s.is_valid() ? Traits::inner_product(s, number) : number;
-      }
-      if (!s.is_valid())
+      if (is_one(c))
         return t;
-      return Traits::from_scalar(Traits::inner_product(s, *classify(t)));
+      return Traits::from_scalar(
+          Traits::inner_product(inner::make_constant(c), *classify(t)));
     }
 
     // Next to other factors the number and the sign of a joined scalar
-    // belong to the product, and so does a number the scalar product kept
-    // as a factor: inf*(x*f) and (inf*x)*f are one product.
+    // belong to the product: inf*(x*f) and (inf*x)*f are one product.
     static std::vector<holder> parts(holder t) {
       auto [c, s] = product_number<inner>::split(*classify(t));
-      if (auto flipped = flipped_sum<inner>(s)) {
-        c = -c;
-        s = std::move(*flipped);
+      // the content of a sum may meet the number it was stored with: c is 1
+      // then, and the scalar left is still another one
+      bool content{false};
+      if (auto sum = sum_operand<inner>(s)) {
+        c = c * sum->first;
+        s = std::move(sum->second);
+        content = true;
       }
       std::vector<holder> out;
-      if (c != scalar_number{1})
+      if (!is_one(c))
         out.push_back(Traits::make_constant(c));
-      take_kept_numbers(s, out);
-      if (out.empty())
+      if (out.empty() && !content)
         return {std::move(t)};
       out.push_back(Traits::from_scalar(std::move(s)));
       return out;
-    }
-
-  private:
-    // A number factor of a scalar product, or the power c^k it has for a
-    // number kept k >= 2 times, as the factor the outer product has for it.
-    static std::optional<holder> kept_number(inner_holder const &f) {
-      if (inner::try_numeric(f))
-        return Traits::from_scalar(f);
-      auto const *p = as<typename inner::pow_type>(f);
-      if (!p || !inner::try_numeric(p->expr_lhs()))
-        return std::nullopt;
-      auto const k = integer_exponent<inner>(p->expr_rhs());
-      if (!k || *k < 2)
-        return std::nullopt;
-      return make_expression<typename Traits::pow_type>(
-          Traits::from_scalar(p->expr_lhs()),
-          Traits::make_constant(scalar_number{*k}));
-    }
-
-    // Moves the kept numbers of a scalar product s without coefficient to
-    // out; s is left as the rest.
-    static void take_kept_numbers(inner_holder &s, std::vector<holder> &out) {
-      using mul_type = typename inner::mul_type;
-      auto const *mul = as<mul_type>(s);
-      if (!mul || mul->coeff().is_valid())
-        return;
-      std::vector<inner_holder> taken;
-      for (auto const &f : mul->symbol_map() | std::views::values)
-        if (auto number = kept_number(f)) {
-          out.push_back(std::move(*number));
-          taken.push_back(f);
-        }
-      if (taken.empty())
-        return;
-      auto rest = make_expression<mul_type>(*mul);
-      auto &factors = rest.template get<mul_type>();
-      for (auto const &f : taken)
-        factors.erase_term(f);
-      s = factors.size() == 0   ? inner::make_constant(scalar_number{1})
-          : factors.size() == 1 ? factors.symbol_map().begin()->second
-                                : rest;
     }
   };
 };
@@ -964,6 +954,9 @@ template <typename Traits, typename Fn, typename... Args>
 std::optional<typename Traits::expr_holder_t>
 apply_function_rules(Args const &...args) {
   using holder = typename Traits::expr_holder_t;
+  if constexpr (sizeof...(Args) == 1 && numeric_function<Fn>)
+    if (auto r = fold_function_at_double<Traits, Fn>(args...))
+      return r;
   auto const fire = [&]<typename Entry>() -> std::optional<holder> {
     if constexpr (rule_applies<Entry, Traits>)
       return apply_rule<rule_of<Entry, Traits>, Traits>(args...);

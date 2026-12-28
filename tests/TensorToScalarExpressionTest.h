@@ -684,7 +684,7 @@ TYPED_TEST(TensorToScalarExpressionTest,
   EXPECT_FALSE(r::try_exp_of_log(logtr));
   {
     auto P = numsim::cas::make_expression<numsim::cas::tensor>("P", 3, 2);
-    numsim::cas::assume_positive_definite(P);
+    P.assumption(numsim::cas::positive_definite{});
     EXPECT_TRUE(r::try_exp_of_log(numsim::cas::log(numsim::cas::det(P))));
   }
   EXPECT_TRUE(r::try_log_of_exp(numsim::cas::exp(trX)));
@@ -764,7 +764,7 @@ TYPED_TEST(TensorToScalarExpressionTest,
   EXPECT_PRINT(det(inv(inv(X))), "pow(pow(det(X),-1),-1)");
   {
     auto P = numsim::cas::make_expression<numsim::cas::tensor>("P", 3, 2);
-    numsim::cas::assume_positive_definite(P);
+    P.assumption(numsim::cas::positive_definite{});
     EXPECT_PRINT(det(inv(inv(P))), "det(P)");
   }
 
@@ -915,7 +915,7 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_ExpSimplification) {
   EXPECT_PRINT(exp(log(trX)), "exp(log(tr(X)))");
   {
     auto P = numsim::cas::make_expression<numsim::cas::tensor>("P", 3, 2);
-    numsim::cas::assume_positive_definite(P);
+    P.assumption(numsim::cas::positive_definite{});
     EXPECT_PRINT(exp(log(numsim::cas::det(P))), "det(P)");
   }
   EXPECT_PRINT(log(exp(trX)), "tr(X)");
@@ -1189,8 +1189,7 @@ inline std::vector<named_scalar> ones(scalar_h const &x) {
   return {{"1", make_scalar_constant(1)},
           {"singleton", get_scalar_one()},
           {"2/2", make_scalar_constant(2) / make_scalar_constant(2)},
-          {"x/x", x / x},
-          {"raw 1.0", make_expression<scalar_constant>(1.0)}};
+          {"x/x", x / x}};
 }
 } // namespace t2s_fold_detail
 
@@ -1212,7 +1211,9 @@ TEST(T2sScalarFold, ZeroOperandFoldsInBothOrders) {
       };
       EXPECT_TRUE(zero_of_its_kind(q * z.value));
       EXPECT_TRUE(zero_of_its_kind(z.value * q));
-      EXPECT_TRUE(zero_of_its_kind(z.value / q));
+      // z/q keeps the pole of q, which may be zero
+      EXPECT_FALSE(
+          domain_traits<tensor_to_scalar_expression>::try_numeric(z.value / q));
       EXPECT_TRUE(*(q + z.value) == *q);
       EXPECT_TRUE(*(z.value + q) == *q);
       EXPECT_TRUE(*(q - z.value) == *q);
@@ -1226,7 +1227,7 @@ TEST(T2sScalarFold, OneOperandFoldsInBothOrders) {
   auto C = make_expression<tensor>("C", 3, 2);
   auto x = make_expression<scalar>("x");
   // x/x is 1 only for a nonzero x
-  assume(x, nonzero{});
+  x.assumption(nonzero{});
   for (auto const &q :
        {trace(C), det(C), trace(C) + det(C), trace(C) * det(C)}) {
     for (auto const &o : ones(x)) {
@@ -1235,6 +1236,11 @@ TEST(T2sScalarFold, OneOperandFoldsInBothOrders) {
       EXPECT_TRUE(*(o.value * q) == *q);
       EXPECT_TRUE(*(q / o.value) == *q);
     }
+    // a double 1.0 is no identity: it stays the coefficient
+    auto const raw = make_expression<scalar_constant>(1.0);
+    EXPECT_FALSE(*(q * raw) == *q);
+    EXPECT_TRUE(*(q * raw) == *(raw * q));
+    EXPECT_TRUE(*(q / raw) == *(raw * q));
   }
 }
 
@@ -1244,7 +1250,8 @@ TEST(T2sScalarFold, ResultsKeepTheT2sType) {
   using namespace numsim::cas;
   EXPECT_TRUE(is_same<tensor_to_scalar_zero>(q * make_scalar_constant(0)));
   EXPECT_FALSE(is_same<scalar_zero>(q * make_scalar_constant(0)));
-  EXPECT_TRUE(is_same<tensor_to_scalar_zero>(make_scalar_constant(0) / q));
+  // 0/q keeps the pole of q: a tensor-to-scalar product
+  EXPECT_TRUE(is_same<tensor_to_scalar_mul>(make_scalar_constant(0) / q));
 }
 
 TEST(T2sScalarFold, DivisionByZeroStaysUnfolded) {
@@ -1333,7 +1340,7 @@ TEST(T2sNumericConstant, OneRepresentationInAddCoefficients) {
   EXPECT_TRUE(*(one + (tr + dt)) == *A);
   EXPECT_TRUE(*((one - tr) + one + make_scalar_constant(-1)) == *(one - tr));
   EXPECT_TRUE(*(A * B) == *pow(A, 2));
-  EXPECT_TRUE(is_same<tensor_to_scalar_zero>(log(A) - log(B)));
+  EXPECT_EQ(log(A) - log(B), make_scalar_constant(0) * log(A));
   EXPECT_TRUE(*(tr * A + tr * B) == *(tr * A + tr * A));
   EXPECT_TRUE(*((x + one) - (dt + one)) == *(x - dt));
   EXPECT_TRUE(*((x + one) - (one - dt)) == *(x + dt));
@@ -1448,8 +1455,12 @@ TEST(T2sScalarFold, CanonicalConstantsFoldOnEveryPath) {
       -tr, sqrt(dt), tr * dt * tr, make_scalar_constant(2) * tr};
   for (auto const &q : shapes) {
     SCOPED_TRACE(to_string(q));
-    EXPECT_TRUE(is_same<tensor_to_scalar_zero>(q * wz));
-    EXPECT_TRUE(is_same<tensor_to_scalar_zero>(wz * q));
+    // a zero drops q where q is defined: not sqrt(det(C))
+    bool const drops =
+        detail::may_drop<domain_traits<tensor_to_scalar_expression>>(q);
+    EXPECT_EQ(is_same<tensor_to_scalar_zero>(q * wz), drops);
+    EXPECT_EQ(is_same<tensor_to_scalar_zero>(wz * q), drops);
+    EXPECT_EQ(drops, !is_same<tensor_to_scalar_sqrt>(q));
     EXPECT_TRUE(*(q * wo) == *q);
     EXPECT_TRUE(*(wo * q) == *q);
     EXPECT_TRUE(*(q + wz) == *q);
@@ -1547,7 +1558,7 @@ TEST(T2sScalarParts, ConstantsStayCanonicalAcrossPaths) {
   EXPECT_FALSE(is_same<tensor_to_scalar_one>(w(x) * w(pow(x, -1))));
   {
     auto nz = make_expression<scalar>("nz");
-    assume(nz, nonzero{});
+    nz.assumption(nonzero{});
     EXPECT_TRUE(is_same<tensor_to_scalar_one>(w(nz) * w(pow(nz, -1))));
   }
   EXPECT_TRUE(*(w(make_scalar_constant(2)) * w(n3)) ==
@@ -1601,8 +1612,14 @@ TEST(T2sNumericConstant, UnitCoefficientLeavesNoOneChildProduct) {
   auto const sum = make_scalar_constant(1) + tr;
   auto const minus_one = t2s_const(-1);
   EXPECT_TRUE(*(minus_one * (minus_one * sum)) == *sum);
-  EXPECT_TRUE(*(t2s_const(2) * sum * t2s_const(0.5)) == *sum);
-  EXPECT_TRUE(*(sum * t2s_const(2) * t2s_const(0.5)) == *sum);
+  auto const half = t2s_const(rational_t{1, 2});
+  EXPECT_TRUE(*(t2s_const(2) * sum * half) == *sum);
+  EXPECT_TRUE(*(sum * t2s_const(2) * half) == *sum);
+  // a double coefficient that lands on 1.0 stays on the product
+  EXPECT_TRUE(*(t2s_const(2) * sum * t2s_const(0.5)) ==
+              *(t2s_const(1.0) * sum));
+  EXPECT_TRUE(*(sum * t2s_const(2) * t2s_const(0.5)) ==
+              *(t2s_const(1.0) * sum));
   EXPECT_TRUE(*(sum * (minus_one * minus_one)) == *sum);
   auto const pool = term_pool();
   std::size_t checked{0};

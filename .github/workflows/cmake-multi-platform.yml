@@ -1,6 +1,9 @@
 name: CMake on multiple platforms
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref: { type: string, required: false }
 
   # A PR from a branch in this repo would otherwise run this workflow
   # twice per commit: once for the push, once for the pull_request.
@@ -9,11 +12,13 @@ on:
   pull_request:
     branches: [ "**" ]
 
-# Supersede in-progress runs for the same ref. On main the group is per
+# A new push to a pull request supersedes its run. On main the group is per
 # commit: a shared group would cancel the pending run of an earlier merge.
+# The prefix is fixed: in a called workflow github.workflow names the caller.
+# A called run is grouped by the caller's run, so no other run displaces it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: matrix-${{ inputs.ref && github.run_id || (github.ref == 'refs/heads/main' && github.sha) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -24,18 +29,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS: Apple Clang. Its runners are scarce, so pull requests run
+        # macOS: Apple Clang on the pinned macos-15 image (macos-latest, now
+        # macos-26, often gets no runner). Runners are scarce, so pull requests run
         # Release only; main runs both. The other rows are listed below.
-        os: [ macos-latest ]
+        os: [ macos-15 ]
         c_compiler: [ clang ]
         cpp_compiler: [ clang++ ]
         build_type: ${{ fromJSON(github.event_name == 'pull_request' && '["Release"]' || '["Debug", "Release"]') }}
         include:
           # ── macOS: names for the rows above ────────────
           # The first entry names both, the second renames Release.
-          - os: macos-latest
+          - os: macos-15
             name: macos-debug
-          - os: macos-latest
+          - os: macos-15
             build_type: Release
             name: macos-release-parser
             parser: ON
@@ -105,6 +111,8 @@ jobs:
             build_type: Release
     steps:
     - uses: actions/checkout@v4
+      with:
+        ref: ${{ inputs.ref || github.sha }}
     - name: Set reusable strings
       id: strings
       shell: bash

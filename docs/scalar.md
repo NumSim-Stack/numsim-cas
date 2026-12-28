@@ -260,7 +260,11 @@ a negative base with a non-integer exponent, in the scalar, tensor-to-scalar and
 a negative eigenvalue; every entry) evaluators and in `scalar_program`. There
 the value is NaN although no operand is; `propagate_undefined` keeps that NaN,
 `throw_on_undefined` throws `evaluation_error` naming the function. A NaN
-operand propagates through these functions without asking the policy. A
+operand gives NaN through these functions without asking the policy, also
+where C gives a number: `pow(1, NaN)` and `pow(NaN, 0)` are NaN, and so is
+every entry of the tensor `pow(A, n)` at `n = 0` for an `A` with a NaN entry.
+`pow(inf, 0)` stays 1. Generated code keeps C's 1 there
+(`docs/definedness.md`). A
 pole, `log(±0)`, `atanh(±1)` or `pow(±0, b)` with `b < 0`, is not a domain
 error: it goes to `undefined_policy::on_pole(node, value)` with the IEEE value
 (±inf), which the default returns and `throw_on_undefined` turns into an
@@ -390,13 +394,7 @@ The variadic `assumption()` method:
 - Constrained by the `assumption_fact_for<scalar_expression, T>` concept
   so invalid tags produce a clean diagnostic.
 
-The legacy `assume(holder, fact)` free-function form remains:
-
-```cpp
-assume(x, positive{});   // equivalent to x.assumption(positive{})
-```
-
-Both routes take the same write path, `detail::assert_scalar_fact`: it
+`assumption()` has one write path, `detail::assert_scalar_fact`: it
 checks that the target is a symbol, rejects contradictions, and commits the
 fact together with its implication chain (`positive` → `nonnegative` +
 `nonzero` + `real_tag`). The epoch advances once per assertion that adds a
@@ -483,7 +481,7 @@ next call shows the older set.
 - `scalar_constant(std::complex<double>{1, 1})` → empty set (complex values
   are not orderable and not real in general)
 
-User code cannot call `assume()` on a constant — the `require_symbol` guard
+User code cannot call `assumption()` on a constant — the `require_symbol` guard
 throws. Constants are classified by their value, not by user assertion.
 
 ## File Reference

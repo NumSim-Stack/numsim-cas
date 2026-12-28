@@ -56,22 +56,21 @@ template <> struct domain_traits<scalar_expression> {
   static bool nonnegative(expr_holder_t const &base);
   static bool positive(expr_holder_t const &e);
   static bool negative(expr_holder_t const &e);
+  static bool integer(expr_holder_t const &e);
   static bool nonpositive(expr_holder_t const &e);
   static bool nonzero(expr_holder_t const &e);
 
   // Whether an expression has a value at every point of its symbols.
   static bool defined(expr_holder_t const &e);
-  // Whether a fold that drops an operand needs it defined (may_drop); off, a
-  // fold keeps only an operand that holds an inf or NaN number.
-  static constexpr bool drop_needs_defined = false;
   // Besides sums, products, powers and functions: the nodes defined_everywhere
-  // follows. Piecewise nodes and named expressions are not followed.
+  // follows. Named expressions are not followed.
   using defined_nodes = type_list<
       detail::defined_leaf<scalar>, detail::defined_where<scalar_lt>,
       detail::defined_where<scalar_gt>, detail::defined_where<scalar_le>,
       detail::defined_where<scalar_ge>, detail::defined_where<scalar_eq>,
       detail::defined_where<scalar_ne>, detail::defined_where<scalar_max>,
-      detail::defined_where<scalar_min>>;
+      detail::defined_where<scalar_min>,
+      detail::defined_where<scalar_if_then_else>>;
 
   // A comparison, whose value is 0 or 1.
   static bool indicator(expr_holder_t const &e);

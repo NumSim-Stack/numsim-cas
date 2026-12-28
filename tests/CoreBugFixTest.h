@@ -121,8 +121,8 @@ TEST(CoreBugFix, AllocatingPathsAreNotNoexcept) {
   auto [A, B] =
       make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}},
                            std::tuple{"B", std::size_t{3}, std::size_t{2}});
-  assume_symmetric(A);
-  assume_symmetric(B);
+  A.assumption(Symmetric{});
+  B.assumption(Symmetric{});
   auto sum = A + B;
   ASSERT_TRUE(is_same<tensor_add>(sum));
   ASSERT_TRUE(sum.get().space().has_value());
@@ -1263,8 +1263,8 @@ TEST(NAryCoeffEquality, LikeTermMergesPreserved) {
 
 TEST(NAryCoeffEquality, HalfCoefficientsMerge) {
   auto [x] = make_scalar_variable("x");
-  // (c1*T)+(c2*T) with c1+c2 == 1 collapses back to T
-  EXPECT_EQ(to_string(0.5 * x + 0.5 * x), "x");
+  // (c1*T)+(c2*T) with c1+c2 == 1.0 merges to 1.0*T: a double 1 is kept
+  EXPECT_EQ(to_string(0.5 * x + 0.5 * x), "1.0*x");
   // and with c1+c2 == 0 to zero
   EXPECT_EQ(to_string(2.0 * x + (-2.0) * x), "0");
 }
@@ -1552,7 +1552,7 @@ TEST(RoundFiveReview, SymbolMinusScaledAddNoFalseMerge) {
   scalar_evaluator<double> ev;
   ev.set(x, 1.0);
   EXPECT_DOUBLE_EQ(ev.apply(x - 5.0 * (x + 2.0)), -14.0); // was -12
-  EXPECT_EQ(to_string(x - 2.0 * x), "-x");
+  EXPECT_EQ(to_string(x - 2.0 * x), "-1.0*x");
   EXPECT_DOUBLE_EQ(ev.apply(x - 2.5 * x), -1.5); // was +1.5
 }
 
@@ -1622,7 +1622,7 @@ TEST(RoundFiveReview, DuplicateChildMergesInsteadOfThrow) {
   ev.set(z, 2.0);
   expression_holder<scalar_expression> e;
   EXPECT_NO_THROW(e = z - (-1.0) * z);
-  EXPECT_EQ(to_string(e), "2*z");
+  EXPECT_EQ(to_string(e), "2.0*z");
   EXPECT_NO_THROW(e = sin(x) * (-(0.5 * sin(x) * z)));
   EXPECT_DOUBLE_EQ(ev.apply(e), -std::sin(1.0) * std::sin(1.0));
   auto A = sin(z) * sin(x + 1.0);
@@ -1665,8 +1665,10 @@ TEST(RoundSixReview, AddSubConstantCollapseMirrors) {
   auto e4 = (x + 5.0) + neg5;
   EXPECT_TRUE(*e4 == *x);
   EXPECT_EQ(to_string(x - ((x + 5.0) - 5.0)), "0");
-  // one base again: pow(x,-1.0)*x, which stays since x may be zero
-  EXPECT_EQ(to_string(((x + 5.0) - 5.0) * pow(x, -1.0)), "pow(x,-1.0)*x");
+  // one base again: the kept pole pow(x,-1.0) and the double rest
+  // pow(x,1.0), which stay since x may be zero
+  EXPECT_EQ(to_string(((x + 5.0) - 5.0) * pow(x, -1.0)),
+            "pow(x,-1.0)*pow(x,1.0)");
 }
 
 // R6-2: a symbolic t2s add coefficient (wrapper(s)) was silently deleted
@@ -1853,7 +1855,7 @@ TEST(RoundNineReview, AddNegativeStaysFlat) {
   auto e = (x + 5.0 * y) + (-y);
   // flat children: the exact 5*y child stays reachable for cancellation
   auto e2 = e + (-(5.0 * y));
-  EXPECT_TRUE(*e2 == *(x - y)) << to_string(e2);
+  EXPECT_TRUE(*e2 == *(x - 1.0 * y)) << to_string(e2);
   auto [A, B, C] = make_tensor_variable(std::tuple{"A", std::size_t{3}, 2},
                                         std::tuple{"B", std::size_t{3}, 2},
                                         std::tuple{"C", std::size_t{3}, 2});
@@ -1934,7 +1936,7 @@ TEST(PowDivisionConfusion, NegativeExponentIsNotDivision) {
   EXPECT_NEAR(ev.apply(pow(x, -y) * y), 2.0 * std::pow(6.0, -2.0), 1e-15);
   EXPECT_NEAR(ev.apply(pow(x * y, -y)), std::pow(12.0, -2.0), 1e-15);
   // exponent-addition cancellation still works, over a nonzero base
-  EXPECT_EQ(to_string(pow(x, -1.0) * x), "pow(x,-1.0)*x");
+  EXPECT_EQ(to_string(pow(x, -1.0) * x), "pow(x,-1.0)*pow(x,1.0)");
   auto [nz] = make_scalar_variable("nz");
   nz.assumption(nonzero{});
   EXPECT_EQ(to_string(pow(nz, -1.0) * nz), "1");

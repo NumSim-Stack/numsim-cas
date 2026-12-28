@@ -993,6 +993,37 @@ TEST(TensorSolve, ZeroEquationsAgreeWithScalar) {
   EXPECT_TRUE(is_same<tensor_zero>(solutions[0].root));
 }
 
+TEST(TensorSolve, CoefficientThatMayBeUndefinedAgreesWithScalar) {
+  // log(x)*X = 0 holds at X = 0, as y*log(x) = 0 at y = 0; the kept zero
+  // log(x)*zero_tensor of X = 0 is no constant term
+  auto X = make_expression<tensor>("X", 2, 2);
+  auto A = make_expression<tensor>("A", 2, 2);
+  auto [x, y] = numsim::cas::make_scalar_variable("x", "y");
+  for (auto const &c : {log(x), sqrt(x)}) {
+    auto const scalar = numsim::cas::solve(y * c, y).roots();
+    ASSERT_EQ(scalar.size(), 1u);
+    EXPECT_TRUE(scalar[0].conditions.empty());
+    auto const roots = numsim::cas::solve(c * X, X).roots();
+    ASSERT_EQ(roots.size(), 1u) << c;
+    EXPECT_TRUE(roots[0].conditions.empty()) << c;
+    EXPECT_TRUE(is_same<tensor_zero>(roots[0].root)) << roots[0].root;
+
+    auto const shifted = numsim::cas::solve(c * X - A, X).roots();
+    ASSERT_EQ(shifted.size(), 1u) << c;
+    EXPECT_EQ(shifted[0].root, (numsim::cas::get_scalar_one() / c) * A);
+    ASSERT_EQ(shifted[0].conditions.size(), 1u) << c;
+  }
+  // a kept zero beside X: its derivative is plain zero, so X is linear
+  auto B = make_expression<tensor>("B", 2, 2);
+  auto const zero = numsim::cas::make_scalar_constant(0);
+  for (auto const &e : {X + (zero * log(y)) * B, X + log(y) * (B - B)}) {
+    auto const roots = numsim::cas::solve(e, X).roots();
+    ASSERT_EQ(roots.size(), 1u) << e;
+    EXPECT_TRUE(roots[0].conditions.empty()) << e;
+    EXPECT_TRUE(is_same<tensor_zero>(roots[0].root)) << roots[0].root;
+  }
+}
+
 TEST(TensorSolve, RootOutsideDoubleRangeAgreesWithScalar) {
   // 1/1e-310 overflows: A/1e-310 is no tensor of doubles, as y/1e-310 is not
   auto X = make_expression<tensor>("X", 2, 2);

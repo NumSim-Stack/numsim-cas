@@ -51,12 +51,17 @@ mul_base::expr_holder_tensor_t mul_base::dispatch(tensor_negative const &lhs) {
 std::optional<mul_base::expr_holder_tensor_t>
 scalar_factor_out(mul_base::expr_holder_tensor_t const &lhs,
                   mul_base::expr_holder_t2s_t const &rhs) {
-  // T*(-g) is -(T*g), as (-c)*T is -(c*T), also for a sum g whose sign is
-  // taken out
+  // T*(-g) is -(T*g), as (-c)*T is -(c*T), also for a sum g whose sign or
+  // numeric content is taken out
   if (auto const g =
-          detail::unsigned_operand<domain_traits<tensor_to_scalar_expression>>(
-              rhs))
-    return -(lhs * *g);
+          detail::numeric_operand<domain_traits<tensor_to_scalar_expression>>(
+              rhs)) {
+    auto rest = lhs * g->second;
+    if (is_one(-g->first))
+      return -std::move(rest);
+    return domain_traits<scalar_expression>::make_constant(g->first) *
+           std::move(rest);
+  }
   auto [s, rest] = tensor_to_scalar_detail::simplifier::scalar_factor(rhs);
   if (!s.is_valid())
     return std::nullopt;

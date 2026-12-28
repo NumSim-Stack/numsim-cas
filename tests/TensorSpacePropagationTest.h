@@ -26,19 +26,19 @@ protected:
   TensorSpacePropagationTest() {
     // C is symmetric
     C = std::get<0>(make_tensor_variable(std::tuple{"C", dim, 2}));
-    assume_symmetric(C);
+    C.assumption(Symmetric{});
 
     // D is deviatoric
     D = std::get<0>(make_tensor_variable(std::tuple{"D", dim, 2}));
-    assume_deviatoric(D);
+    D.assumption(DeviatoricTag{});
 
     // W is skew
     W = std::get<0>(make_tensor_variable(std::tuple{"W", dim, 2}));
-    assume_skew(W);
+    W.assumption(Skew{});
 
     // V is volumetric
     V = std::get<0>(make_tensor_variable(std::tuple{"V", dim, 2}));
-    assume_volumetric(V);
+    V.assumption(VolumetricTag{});
 
     // X has no assumption
     X = std::get<0>(make_tensor_variable(std::tuple{"X", dim, 2}));
@@ -241,7 +241,7 @@ TEST_F(TensorSpacePropagationTest, InvSkewPreservesSkewInEvenDim) {
   // inv(W) preserves Skew in even dimension: (W^{-1})^T = (W^T)^{-1} = -W^{-1}.
   auto W4 = std::get<0>(
       make_tensor_variable(std::tuple{"W4", std::size_t{4}, std::size_t{2}}));
-  assume_skew(W4);
+  W4.assumption(Skew{});
   auto i = inv(W4);
   EXPECT_TRUE(is_skew(i)) << "inv(W4) should be skew — (W^{-1})^T = -W^{-1}";
 }
@@ -625,7 +625,7 @@ TEST_F(TensorSpacePropagationTest, OrthogonalTransXtimesXStillFoldsToIdentity) {
   // Safety: for orthogonal Q the trans(Q)*Q -> I fold must still win over the
   // Gram annotation branch (I is stronger than "some symmetric PSD tensor").
   auto Q = std::get<0>(make_tensor_variable(std::tuple{"Q", dim, 2}));
-  assume_orthogonal(Q);
+  Q.assumption(orthogonal{});
   EXPECT_TRUE(is_same<identity_tensor>(trans(Q) * Q));
   EXPECT_TRUE(is_same<identity_tensor>(Q * trans(Q)));
 }
@@ -634,7 +634,7 @@ TEST_F(TensorSpacePropagationTest, DistinctSymmetricProductStaysNonSymmetric) {
   // Safety: A*B of two DISTINCT symmetric tensors is symmetric only if they
   // commute — the Gram rule must not over-generalize to any product.
   auto B = std::get<0>(make_tensor_variable(std::tuple{"B", dim, 2}));
-  assume_symmetric(B);
+  B.assumption(Symmetric{});
   EXPECT_FALSE(is_symmetric(C * B));
   EXPECT_FALSE(is_positive_semidefinite(C * B));
 }
@@ -717,7 +717,7 @@ protected:
   tensor_t Q;
   OrthoCongruenceFixture() {
     Q = std::get<0>(make_tensor_variable(std::tuple{"Q", dim, 2}));
-    assume_orthogonal(Q);
+    Q.assumption(orthogonal{});
   }
 };
 
@@ -758,7 +758,7 @@ TEST_F(OrthoCongruenceFixture, GeneralOuterDoesNotPreserveTrace) {
 // tags describe C, not trans(Q)*C*Q.
 TEST_F(OrthoCongruenceFixture, RankFourKernelIsNotAnnotated) {
   auto C4 = std::get<0>(make_tensor_variable(std::tuple{"C4", dim, 4}));
-  assume_minor_major(C4);
+  C4.assumption(MinorMajor{});
   auto ortho = trans(Q) * C4 * Q;
   EXPECT_FALSE(is_minor_major(ortho));
   EXPECT_FALSE(is_symmetric(ortho));
@@ -767,7 +767,7 @@ TEST_F(OrthoCongruenceFixture, RankFourKernelIsNotAnnotated) {
 
 TEST_F(OrthoCongruenceFixture, RankFourKernelInvertsCorrectly) {
   auto C4 = std::get<0>(make_tensor_variable(std::tuple{"C4", dim, 4}));
-  assume_minor_major(C4);
+  C4.assumption(MinorMajor{});
 
   tmech::tensor<double, 3, 2> I2;
   I2.fill(0.0);

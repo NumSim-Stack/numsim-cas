@@ -102,8 +102,8 @@ TEST(SumForm, SumIsRebuiltFromItsTerms) {
   }
 }
 
-// Like terms whose coefficients overflow when added are still one term: the
-// sum of the two is kept as written and is its coefficient.
+// Like terms whose coefficients overflow when added are still one term: its
+// coefficient is the inf the sum of the two folds to.
 TEST(SumForm, LikeTermsJoinWhenTheirCoefficientsOverflow) {
   auto [x, y, z] = make_scalar_variable("so_x", "so_y", "so_z");
   auto const a = make_scalar_constant(1e308);
@@ -116,7 +116,7 @@ TEST(SumForm, LikeTermsJoinWhenTheirCoefficientsOverflow) {
     return term;
   };
   auto const joined = scaled(a + b, x);
-  EXPECT_EQ(to_string(joined), "(1e+308+1.5e+308)*so_x");
+  EXPECT_EQ(to_string(joined), "inf*so_x");
   EXPECT_EQ(a * x + b * x, joined);
   EXPECT_EQ(b * x + a * x, joined);
   EXPECT_EQ(x * a + x * b, joined);
@@ -124,10 +124,10 @@ TEST(SumForm, LikeTermsJoinWhenTheirCoefficientsOverflow) {
   EXPECT_EQ(a * x - (-b) * x, joined);
   EXPECT_EQ(-(a * x) - b * x, -joined);
   EXPECT_EQ(-(b * x) - a * x, -joined);
-  EXPECT_EQ(to_string(-(a * x) - b * x), "-(1e+308+1.5e+308)*so_x");
+  EXPECT_EQ(to_string(-(a * x) - b * x), "-inf*so_x");
 
   auto const twice = scaled(a + a, x);
-  EXPECT_EQ(to_string(twice), "(1e+308+1e+308)*so_x");
+  EXPECT_EQ(to_string(twice), "inf*so_x");
   EXPECT_EQ(a * x + a * x, twice);
   EXPECT_EQ(-(a * x) - a * x, -twice);
 
@@ -139,7 +139,7 @@ TEST(SumForm, LikeTermsJoinWhenTheirCoefficientsOverflow) {
     EXPECT_EQ(sum, joined + y + z) << to_string(sum);
   }
   EXPECT_EQ((a * x + y) + a * x, twice + y);
-  EXPECT_EQ(to_string(a * x * y + b * x * y), "(1e+308+1.5e+308)*so_x*so_y");
+  EXPECT_EQ(to_string(a * x * y + b * x * y), "inf*so_x*so_y");
   EXPECT_EQ(a * x * y + y * x * b, b * y * x + x * y * a);
 
   // coefficients of opposite signs fold
@@ -266,6 +266,13 @@ struct like_terms {
           if (!std::isfinite(size * std::fabs(at)) ||
               (!has_headroom && size > 1e300L))
             return;
+          // A sum of coefficients past the range of a double is the inf it
+          // folds to.
+          if (std::fabs(sum) > std::numeric_limits<double>::max()) {
+            EXPECT_EQ(ev.apply(e), std::copysign(wide::infinity(), sum * at))
+                << name << ": " << to_string(e);
+            return;
+          }
           auto const want =
               sum * at + (has_y ? 0.25L : 0.0L) + (has_z ? 0.125L : 0.0L);
           EXPECT_LE(std::fabs(ev.apply(e) - want),
@@ -311,13 +318,13 @@ TEST(SumForm, CoefficientPastInt64IsNotOverwritten) {
   EXPECT_EQ(to_string(twice - S), "17999999999999999999*(sk_y+sk_z)");
   EXPECT_EQ(twice - B * S, B * S);
 
-  // a coefficient that is no sum of numbers stays as it is: twice the term
+  // a coefficient past the range of a double is inf, and so is twice the term
   auto const huge = make_scalar_constant(scalar_number{1e308});
   auto const square = huge * huge;
-  ASSERT_FALSE(is_same<scalar_constant>(square)) << to_string(square);
+  ASSERT_TRUE(is_same<scalar_constant>(square)) << to_string(square);
   auto const opaque = scaled(square, x);
   auto const twice_opaque = opaque + scaled(square, x);
-  EXPECT_EQ(to_string(twice_opaque), "2*pow(1e+308,2)*sk_x");
+  EXPECT_EQ(to_string(twice_opaque), "inf*sk_x");
   EXPECT_EQ(twice_opaque, 2 * opaque);
   EXPECT_EQ(y + opaque + scaled(square, x), y + twice_opaque);
 }
@@ -375,9 +382,9 @@ TEST(SumForm, LikeTermsWithCoefficientsPastInt64JoinInEveryOrder) {
   expect({r, -q}, -(c(q - r) * x), "-(14/" + d + ")*sj_x");
 }
 
-// Coefficients of one sign whose sum is past the range of a double join the
-// same way, so the form does not depend on which like term the sum finds
-// first.
+// Coefficients of one sign whose sum is past the range of a double join to
+// the coefficient inf, so the form does not depend on which like term the
+// sum finds first.
 TEST(SumForm, LikeTermsWithOverflowingCoefficientsJoinInEveryOrder) {
   using namespace sum_form_test;
   auto [x, y, z] = make_scalar_variable("sd_x", "sd_y", "sd_z");
@@ -389,42 +396,36 @@ TEST(SumForm, LikeTermsWithOverflowingCoefficientsJoinInEveryOrder) {
     EXPECT_EQ(to_string(expected), printed);
     like_terms{x, y, z, std::move(coeffs)}.expect_one_form(expected);
   };
-  expect({a, b}, scaled(c(a) + c(b), x), "(1e+308+1.5e+308)*sd_x");
-  expect({a, a, a}, scaled(c(a) + c(a) + c(a), x),
-         "(1e+308+1e+308+1e+308)*sd_x");
-  expect({a, b, a}, scaled(c(a) + c(a) + c(b), x),
-         "(1e+308+1e+308+1.5e+308)*sd_x");
-  expect({a, b, a, b}, scaled(c(a) + c(a) + c(b) + c(b), x),
-         "(1e+308+1e+308+1.5e+308+1.5e+308)*sd_x");
-  expect({-a, -b, -a, -b}, -scaled(c(a) + c(a) + c(b) + c(b), x),
-         "-(1e+308+1e+308+1.5e+308+1.5e+308)*sd_x");
+  expect({a, b}, scaled(c(a) + c(b), x), "inf*sd_x");
+  expect({a, a, a}, scaled(c(a) + c(a) + c(a), x), "inf*sd_x");
+  expect({a, b, a}, scaled(c(a) + c(a) + c(b), x), "inf*sd_x");
+  expect({a, b, a, b}, scaled(c(a) + c(a) + c(b) + c(b), x), "inf*sd_x");
+  expect({-a, -b, -a, -b}, -scaled(c(a) + c(a) + c(b) + c(b), x), "-inf*sd_x");
   expect({a, b, a, b, a}, scaled(c(a) + c(a) + c(a) + c(b) + c(b), x),
-         "(1e+308+1e+308+1e+308+1.5e+308+1.5e+308)*sd_x");
-  // a sum past the range of a double is no real number: a number of the
-  // other sign stays a term of its own, in the spelling main has it too
-  EXPECT_EQ(to_string((c(a) * x + c(b) * x) - c(a) * x),
-            "-1e+308*sd_x+(1e+308+1.5e+308)*sd_x");
+         "inf*sd_x");
+  // a number of the other sign joins the inf as any number does
+  EXPECT_EQ(to_string((c(a) * x + c(b) * x) - c(a) * x), "inf*sd_x");
   EXPECT_EQ(c(a) * x - c(a) * x + c(b) * x, c(b) * x);
-  expect({a, b, scalar_number{1}}, scaled(c(a) + c(b), x),
-         "(1e+308+1.5e+308)*sd_x");
+  expect({a, b, scalar_number{1}}, scaled(c(a) + c(b), x), "inf*sd_x");
 
-  // a term with an inf keeps its own slot, next to the joined ones
+  // a term with an inf joins them too
   auto const inf = c(scalar_number{std::numeric_limits<double>::infinity()});
   auto const joined = scaled(c(a) + c(b), x);
   auto const ax = c(a) * x;
   auto const bx = c(b) * x;
   for (auto const &sum : {ax + bx + inf * x, inf * x + ax + bx,
                           ax + inf * x + bx, (ax + inf * x) + (bx + y) - y}) {
-    ASSERT_TRUE(is_same<scalar_add>(sum)) << to_string(sum);
-    EXPECT_EQ(sum, joined + inf * x) << to_string(sum);
+    EXPECT_EQ(sum, joined) << to_string(sum);
+    EXPECT_EQ(sum, inf * x) << to_string(sum);
   }
   EXPECT_EQ(inf * x + 2 * x + 3 * x, 2 * x + inf * x + 3 * x);
-  EXPECT_EQ(to_string(3 * x + inf * x + 2 * x), "5*sd_x+inf*sd_x");
+  EXPECT_EQ(to_string(3 * x + inf * x + 2 * x), "inf*sd_x");
 }
 
-// Like terms next to a like term that stays apart (its number is past the
-// range of a double) still join each other, in every order and grouping.
-TEST(SumForm, LikeTermsJoinNextToATermThatStaysApart) {
+// Like terms whose value is past the range of a double, as 1.5e308*sqrt(2),
+// join as any like terms do, in every order and grouping: the coefficient is
+// the double sum.
+TEST(SumForm, LikeTermsJoinWhenTheirValueIsPastTheRange) {
   using namespace sum_form_test;
   auto [x, y, z] = make_scalar_variable("sa_x", "sa_y", "sa_z");
   scalar_number const a{1.5e308};
@@ -439,14 +440,14 @@ TEST(SumForm, LikeTermsJoinNextToATermThatStaysApart) {
     EXPECT_EQ(to_string(expected), printed);
     like_terms{core, y, z, std::move(coeffs), inner}.expect_one_form(expected);
   };
-  expect(root, {a, 2, 3}, 5 * root + c(a) * root, "5*sqrt(2)+1.5e+308*sqrt(2)");
+  expect(root, {a, 2, 3}, 5 * root + c(a) * root, "1.5e+308*sqrt(2)");
   expect(root, {a, 1, -1}, c(a) * root, "1.5e+308*sqrt(2)");
   expect(root, {a, third, 1}, c(scalar_number{4, 3}) * root + c(a) * root,
-         "(4/3)*sqrt(2)+1.5e+308*sqrt(2)");
+         "1.5e+308*sqrt(2)");
   expect(cube_root, {a, 2, 3}, 5 * cube_root + c(a) * cube_root,
-         "5*pow(2,1/3)+1.5e+308*pow(2,1/3)");
+         "1.5e+308*pow(2,1/3)");
   expect(root * x, {a, 2, 3}, 5 * (root * x) + c(a) * (root * x),
-         "5*sa_x*sqrt(2)+1.5e+308*sa_x*sqrt(2)", x);
+         "1.5e+308*sa_x*sqrt(2)", x);
 }
 
 // The wrapped scalars of a tensor-to-scalar sum are one term, wherever they
@@ -479,9 +480,9 @@ TEST(SumForm, WrappedScalarsOfATensorToScalarSumAreOneTerm) {
   EXPECT_EQ((tr + w(x) + 2) - w(x), tr + 2);
 }
 
-// A refused join of like terms that hold a number that is not finite keeps
-// them as terms of the one flat tensor-to-scalar sum, in every grouping.
-TEST(SumForm, RefusedJoinKeepsATensorToScalarSumFlat) {
+// Like terms that hold a number that is not finite join within the one flat
+// tensor-to-scalar sum, in every grouping.
+TEST(SumForm, JoinedLikeTermsKeepATensorToScalarSumFlat) {
   using traits = domain_traits<tensor_to_scalar_expression>;
   using holder = expression_holder<tensor_to_scalar_expression>;
   auto const A = make_expression<tensor>("sr_A", 3, 2);
@@ -507,15 +508,16 @@ TEST(SumForm, RefusedJoinKeepsATensorToScalarSumFlat) {
   EXPECT_EQ(to_string((tr + d) + U), to_string(d - (-U - tr)));
 }
 
-// Numbers kept as written are numbers of a tensor-to-scalar sum and no
-// wrapped scalar, so the sum has one form in every grouping.
+// Numbers past the range of a double fold to the one number of a
+// tensor-to-scalar sum, so the sum has one form in every grouping.
 TEST(SumForm, KeptNumbersOfATensorToScalarSumAreNoWrappedScalar) {
   using traits = domain_traits<tensor_to_scalar_expression>;
   using holder = expression_holder<tensor_to_scalar_expression>;
   auto const n = traits::make_constant(1e308);
   auto const d = det(make_expression<tensor>("sk_A", 3, 2));
   auto const numbers = (n + n) + n;
-  EXPECT_FALSE(is_same<tensor_to_scalar_scalar_wrapper>(numbers))
+  EXPECT_EQ(numbers,
+            traits::make_constant(std::numeric_limits<double>::infinity()))
       << to_string(numbers);
   auto const expected = numbers + d;
   std::vector<holder> const forms{(n + n) + (n + d), n + (n + (n + d)),

@@ -21,8 +21,6 @@
 #include <optional>
 #include <ranges>
 #include <type_traits>
-#include <unordered_set>
-#include <utility>
 #include <variant>
 
 namespace numsim::cas::detail {
@@ -100,73 +98,32 @@ double as_double(scalar_number const &v) {
       v.raw());
 }
 
-// m * 2^e with |m| in [0.5, 1), or 0, inf or NaN with e = 0: the value of a
-// part built of numbers alone, which an exact kept fold takes past the range
-// of a double.
-struct wide {
-  double m;
-  std::int64_t e;
-
-  static wide normal(double m, std::int64_t e) {
-    if (m == 0.0 || !std::isfinite(m))
-      return {m, 0};
-    int k = 0;
-    double const f = std::frexp(m, &k);
-    return {f, e + k};
-  }
-  static wide of(double v) { return normal(v, 0); }
-
-  [[nodiscard]] double to_double() const {
-    if (m == 0.0 || !std::isfinite(m))
-      return m;
-    if (e > 2000)
-      return std::copysign(std::numeric_limits<double>::infinity(), m);
-    if (e < -2000)
-      return std::copysign(0.0, m);
-    return std::ldexp(m, static_cast<int>(e));
-  }
-
-  friend wide operator*(wide const &a, wide const &b) {
-    return normal(a.m * b.m, a.e + b.e);
-  }
-
-  friend wide operator+(wide const &a, wide const &b) {
-    if (!std::isfinite(a.m) || !std::isfinite(b.m))
-      return of(a.m + b.m);
-    if (a.m == 0.0 || b.m == 0.0)
-      return a.m == 0.0 ? b : a;
-    auto const &[hi, lo] = a.e >= b.e ? std::pair{a, b} : std::pair{b, a};
-    auto const d = lo.e - hi.e;
-    return normal(hi.m + (d < -2000 ? 0.0 : std::ldexp(lo.m, int(d))), hi.e);
-  }
-
-  // b^x for a non-zero b; NaN for a negative b and a non-integer x.
-  static wide power(wide const &b, wide const &x) {
-    double const exponent = x.to_double();
-    double const t =
-        exponent * (std::log2(std::abs(b.m)) + static_cast<double>(b.e));
-    if (!std::isfinite(b.m) || !std::isfinite(t) ||
-        (b.m < 0 && exponent != std::trunc(exponent)))
-      return of(std::pow(b.to_double(), exponent));
-    double const sign = b.m < 0 && std::fmod(exponent, 2.0) != 0.0 ? -1.0 : 1.0;
-    // Past 2^(2^40) the value is inf or 0 for any further use here.
-    if (std::abs(t) > 0x1p40)
-      return of(sign * (t > 0 ? std::numeric_limits<double>::infinity() : 0.0));
-    double const whole = std::floor(t);
-    return normal(sign * std::exp2(t - whole),
-                  static_cast<std::int64_t>(whole));
-  }
-};
-
-// It is inexact when a double takes part: only then is a value past the
-// range of a double not finite.
+// The value of a part built of numbers alone that does not fold, such as
+// pow(2.0,0.5). It is inexact when a double takes part: only then is a value
+// that is not finite a NaN or inf of C.
 struct number_value {
-  wide value;
+  double value;
   bool inexact;
+  // A value that is not zero, but whose double underflowed to 0.
+  bool lost = false;
+  // Known to be an integer from its structure, never from its double: a
+  // number, or a sum, product or non-negative power of integers.
+  bool integer = false;
+  // Known for an exact integer number.
+  std::optional<bool> odd{};
+  // A rounded image of a function of a number (log(2)): its double decides
+  // no zero test, so a sum of it has no known value.
+  bool approx = false;
 
   [[nodiscard]] bool nonfinite() const {
-    return inexact && !std::isfinite(value.to_double());
+    return inexact && !std::isfinite(value);
   }
+  // An underflow keeps its sign as -0.0; a NaN of exact parts that overflow
+  // or cancel has no known sign.
+  [[nodiscard]] bool may_be_negative() const {
+    return std::signbit(value) || std::isnan(value);
+  }
+  [[nodiscard]] bool pole() const { return value == 0.0 && !lost; }
 };
 
 // Walks e once and sets found. A node whose walk gave no number and found
@@ -175,35 +132,40 @@ class nonfinite_walk {
 public:
   bool found = false;
 
+  // A part without a value of numbers alone and without inf or NaN is kept
+  // on its node, whose operands are frozen: a later walk skips it.
   template <typename Expr>
   std::optional<number_value> operator()(expression_holder<Expr> const &e) {
-    if (found || !e.is_valid() || m_clean.contains(e.data().get()))
+    if (found || !e.is_valid() || e.get().cached_finite())
       return std::nullopt;
     auto const v = value_of(e);
-    if (!v && !found && ++m_seen > record_threshold)
-      m_clean.insert(e.data().get());
+    if (!v && !found)
+      e.get().cache_finite();
     return v;
   }
 
 private:
-  static constexpr std::size_t record_threshold = 64;
-
   template <typename Expr>
   std::optional<number_value> value_of(expression_holder<Expr> const &e) {
     using traits = domain_traits<Expr>;
     if (auto const v = traits::try_numeric(e)) {
       found = found || !is_finite(*v);
-      if (auto const *big = std::get_if<big_exact>(&v->raw())) {
-        std::int64_t exponent = 0;
-        double const m = big->frexp(exponent);
-        return number_value{wide::normal(m, exponent), false};
-      }
-      return number_value{wide::of(as_double(*v)), !is_exact(*v)};
+      double const d = as_double(*v);
+      // An exact 0 is the int64 0: any other exact number at 0.0 underflowed.
+      bool const lost = d == 0.0 && is_exact(*v) &&
+                        !std::holds_alternative<std::int64_t>(v->raw());
+      if (!is_exact(*v))
+        return number_value{d, true, false,
+                            std::isfinite(d) && d == std::trunc(d)};
+      if (!is_integer(*v))
+        return number_value{d, false, lost};
+      return number_value{d, false, lost, true,
+                          !is_integer(*v / scalar_number(std::int64_t{2}))};
     }
     if (auto const *n = as<typename traits::negative_type>(e)) {
       auto v = (*this)(n->expr());
       if (v)
-        v->value.m = -v->value.m;
+        v->value = -v->value;
       return v;
     }
     using constant_type = typename traits::constant_type;
@@ -215,51 +177,140 @@ private:
     if constexpr (requires { typename traits::sqrt_type; })
       if (auto const *r = as<typename traits::sqrt_type>(e))
         return root(*r);
+    if constexpr (requires { typename traits::function_table; }) {
+      std::optional<number_value> v;
+      if (function_of(e, v, typename traits::function_table{}))
+        return v;
+    }
     if constexpr (!std::is_void_v<typename traits::mul_type>)
       if (auto const *m = as<typename traits::mul_type>(e))
-        return nary(*m, wide::of(1.0), std::multiplies<>{});
-    if (auto const *a = as<typename traits::add_type>(e))
-      return nary(*a, wide::of(0.0), std::plus<>{});
+        return nary(*m, 1.0, std::multiplies<>{});
+    if (auto const *a = as<typename traits::add_type>(e)) {
+      auto v = nary(*a, 0.0, std::plus<>{});
+      // Exact parts, or parts that underflowed, that cancel as doubles leave
+      // the sign of their sum unknown.
+      if (v && v->value == 0.0 && (!v->inexact || v->lost))
+        v->value = std::numeric_limits<double>::quiet_NaN();
+      return v;
+    }
     node_operands<typename traits::visitor_return_expr_t>::of(e, *this);
     return std::nullopt;
   }
 
-  // A power of 0 is a pole, not a kept fold. An exact power is a real number
-  // unless a negative base has a non-integer exponent.
+  // A power of 0 is a pole. A power is a real number unless a base that may
+  // be negative has an exponent that may not be an integer.
   template <typename Pow> std::optional<number_value> power(Pow const &p) {
     auto const b = (*this)(p.expr_lhs());
     auto const x = (*this)(p.expr_rhs());
-    if (!b || !x || b->value.m == 0.0)
+    if (!b || !x || b->pole())
       return std::nullopt;
-    number_value const v{wide::power(b->value, x->value),
-                         b->inexact || x->inexact};
-    double const exponent = x->value.to_double();
-    found = found ||
-            (v.inexact ? v.nonfinite()
-                       : b->value.m < 0 && exponent != std::trunc(exponent));
+    // a base that may be zero has no known power where the exponent may be
+    // negative: a cancelled sum (NaN mark), or a function value near 0, also
+    // for an exponent that is no integer
+    bool const near_zero = b->approx && std::abs(b->value) < 1e-9;
+    if ((std::isnan(b->value) && x->may_be_negative()) ||
+        (near_zero && (x->may_be_negative() || !x->integer)))
+      return std::nullopt;
+    auto v = real_power(*b, *x, std::pow(b->value, x->value));
+    v.integer = b->integer && x->integer && !x->may_be_negative();
     return v;
   }
 
-  // sqrt(b) is the power b^(1/2) (docs/canonical-spellings.md): not real for
-  // a negative b.
+  // sqrt(b) is the power b^(1/2) (docs/canonical-spellings.md).
   template <typename Root> std::optional<number_value> root(Root const &r) {
     auto const b = (*this)(r.expr());
-    if (!b || b->value.m == 0.0)
+    if (!b || b->pole() || (b->approx && std::abs(b->value) < 1e-9))
       return std::nullopt;
-    number_value const v{wide::power(b->value, wide::of(0.5)), b->inexact};
-    found = found || (v.inexact ? v.nonfinite() : b->value.m < 0);
+    return real_power(*b, number_value{0.5, false}, std::sqrt(b->value));
+  }
+
+  // A function node of the table: true, with its value in v if its argument
+  // is a number; a computed argument (tan(2*atan(1))) gives no value, as its
+  // double may sit on a pole the table cannot see.
+  template <typename Expr, typename... Entries>
+  bool function_of(expression_holder<Expr> const &e,
+                   std::optional<number_value> &v, function_table<Entries...>) {
+    return (function_of<Entries>(e, v) || ...);
+  }
+
+  template <typename Entry, typename Expr>
+  bool function_of(expression_holder<Expr> const &e,
+                   std::optional<number_value> &v) {
+    using node = typename Entry::node;
+    using fn = typename Entry::function;
+    if constexpr (requires(node const &n) {
+                    n.expr();
+                    fn::value(1.0);
+                  }) {
+      if (!is_same<node>(e))
+        return false;
+      auto const &x = e.template get<node>().expr();
+      auto const u = (*this)(x);
+      if (u && domain_traits<Expr>::try_numeric(x))
+        v = function_value<fn>(*u);
+      return true;
+    } else {
+      return false;
+    }
+  }
+
+  // f(u) as the evaluator's table gives it: a pole or a value outside the
+  // domain has no value. The double of an exact u is rounded, so it decides
+  // only away from a domain edge; exactly 0 is the exact zero.
+  template <typename Fn>
+  std::optional<number_value> function_value(number_value const &u) {
+    using properties = function_properties<Fn>;
+    double const x = u.value;
+    if (std::isnan(x) || u.lost || (!u.inexact && !std::isfinite(x)))
+      return std::nullopt;
+    auto const inside = [](double y) {
+      return !properties::poles::at(y) && properties::values::admit_value(y);
+    };
+    double const margin = std::abs(x) * 1e-9;
+    if (!u.inexact && x != 0.0 &&
+        (inside(x - margin) != inside(x) || inside(x + margin) != inside(x)))
+      return std::nullopt;
+    if (!inside(x)) {
+      found = true;
+      return std::nullopt;
+    }
+    number_value f{Fn::value(x), u.inexact};
+    f.approx = true;
+    found = found || f.nonfinite();
+    return f;
+  }
+
+  number_value real_power(number_value const &b, number_value const &x,
+                          double value) {
+    number_value v{value, b.inexact || x.inexact, value == 0.0};
+    v.approx = b.approx || x.approx;
+    // The sign of an exact power of a negative base is that of the parity of
+    // the exponent, which the double of an integer past 2^53 does not keep.
+    if (!v.inexact && b.may_be_negative() && x.integer)
+      v.value = !x.odd   ? std::numeric_limits<double>::quiet_NaN()
+                : *x.odd ? -std::abs(v.value)
+                         : std::abs(v.value);
+    found = found || v.nonfinite() || (b.may_be_negative() && !x.integer);
     return v;
   }
 
-  // The parts built of numbers alone combine as the kept fold of the node.
+  // The parts built of numbers alone combine as the node does. A product
+  // 0.0 of parts that are not zero underflowed.
   template <typename Nary, typename Op>
-  std::optional<number_value> nary(Nary const &n, wide unit, Op op) {
-    number_value part{unit, false};
+  std::optional<number_value> nary(Nary const &n, double unit, Op op) {
+    number_value part{unit, false, false, true};
     bool numbers_only = true;
+    bool zero_part = false;
     auto const take = [&](auto const &t) {
-      if (auto const w = (*this)(t))
-        part = {op(part.value, w->value), part.inexact || w->inexact};
-      else
+      if (auto const w = (*this)(t)) {
+        part = {op(part.value, w->value),
+                part.inexact || w->inexact,
+                part.lost || w->lost,
+                part.integer && w->integer,
+                {},
+                part.approx || w->approx};
+        zero_part = zero_part || w->pole();
+      } else
         numbers_only = false;
     };
     if (n.coeff().is_valid())
@@ -267,11 +318,12 @@ private:
     for (auto const &t : n.symbol_map() | std::views::values)
       take(t);
     found = found || part.nonfinite();
-    return numbers_only ? std::optional{part} : std::nullopt;
+    constexpr bool product = std::is_same_v<Op, std::multiplies<>>;
+    part.lost = part.value == 0.0 && (part.lost || (product && !zero_part));
+    // a sum of a computed constant may cancel past its rounding
+    return numbers_only && (product || !part.approx) ? std::optional{part}
+                                                     : std::nullopt;
   }
-
-  std::unordered_set<void const *> m_clean;
-  std::size_t m_seen = 0;
 };
 
 } // namespace
@@ -289,17 +341,50 @@ holds_nonfinite(expression_holder<tensor_to_scalar_expression> const &);
 template bool holds_nonfinite(expression_holder<tensor_expression> const &);
 
 template <typename Expr>
-std::optional<double> numbers_value(expression_holder<Expr> const &e) {
+std::optional<bool> numbers_alone_real(expression_holder<Expr> const &e) {
   nonfinite_walk w;
   auto const v = w(e);
-  return v ? std::optional{v->value.to_double()} : std::nullopt;
+  if (w.found)
+    return false;
+  if (!v)
+    return std::nullopt;
+  return true;
 }
 
-template std::optional<double>
-numbers_value(expression_holder<scalar_expression> const &);
-template std::optional<double>
-numbers_value(expression_holder<tensor_to_scalar_expression> const &);
-template std::optional<double>
-numbers_value(expression_holder<tensor_expression> const &);
+namespace {
+struct symbol_search {
+  bool found = false;
+  template <typename Expr> void operator()(expression_holder<Expr> const &e) {
+    using traits = domain_traits<Expr>;
+    if (found || !e.is_valid())
+      return;
+    if constexpr (requires { typename traits::symbol_type; } &&
+                  !std::is_void_v<typename traits::symbol_type>)
+      if (is_same<typename traits::symbol_type>(e)) {
+        found = true;
+        return;
+      }
+    node_operands<typename traits::visitor_return_expr_t>::of(e, *this);
+  }
+};
+} // namespace
+
+template <typename Expr> bool holds_symbol(expression_holder<Expr> const &e) {
+  symbol_search s;
+  s(e);
+  return s.found;
+}
+
+template bool holds_symbol(expression_holder<scalar_expression> const &);
+template bool
+holds_symbol(expression_holder<tensor_to_scalar_expression> const &);
+template bool holds_symbol(expression_holder<tensor_expression> const &);
+
+template std::optional<bool>
+numbers_alone_real(expression_holder<scalar_expression> const &);
+template std::optional<bool>
+numbers_alone_real(expression_holder<tensor_to_scalar_expression> const &);
+template std::optional<bool>
+numbers_alone_real(expression_holder<tensor_expression> const &);
 
 } // namespace numsim::cas::detail

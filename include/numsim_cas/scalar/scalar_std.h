@@ -68,9 +68,17 @@ template <scalar_expr_holder L, scalar_expr_holder R>
   if (auto folded = fold_scalar_numeric_pow(expr_lhs, expr_rhs))
     return std::move(*folded);
 
-  if (is_constant_one(expr_lhs)) {
-    return get_scalar_one();
+  // pow(1, nan) and pow(1.0, nan) are NaN, as every function of NaN
+  if (auto const b = detail::try_extract_scalar_number(expr_lhs);
+      b && *b == scalar_number{1}) {
+    if (auto const e = detail::try_extract_scalar_number(expr_rhs);
+        e && detail::is_nan(*e))
+      return expression_holder<scalar_expression>{std::forward<R>(expr_rhs)};
   }
+
+  // pow(1, x) is 1 for the exact 1; pow(1.0, x) stays
+  if (is_constant_one(expr_lhs))
+    return get_scalar_one();
 
   if (is_constant_zero(expr_rhs))
     return get_scalar_one();
@@ -135,8 +143,8 @@ template <scalar_expr_holder E> [[nodiscard]] auto abs(E &&e) {
 }
 
 // sqrt(e) is pow(e,1/2): the power is simplified, and a power that stays is
-// the sqrt node (docs/canonical-spellings.md). A double radicand keeps the
-// function rules: a double argument gives no exact result.
+// the sqrt node (docs/canonical-spellings.md). A double radicand takes the
+// function rules, which fold it to the double root inside the domain.
 template <scalar_expr_holder E> [[nodiscard]] auto sqrt(E &&e) {
   require_valid("sqrt", e);
   if (auto const v = detail::try_extract_scalar_number(e); v && !is_exact(*v))
@@ -401,6 +409,7 @@ template <scalar_expr_holder L, scalar_expr_holder R>
 //   max(numeric, numeric) → numeric     (constant folding)
 //   min(x, x) → x
 //   min(numeric, numeric) → numeric
+//   max(NaN, x), min(x, NaN) → NaN      (in either position)
 // The constant-fold path reuses `try_extract_scalar_number` from the pow
 // helper above — same pattern as pow's numeric folding. No deeper folds
 // like max(0, max(x, 0)) → max(x, 0) yet; those go in a future
@@ -415,6 +424,11 @@ template <scalar_expr_holder L, scalar_expr_holder R>
   // Constant folding
   auto lval = detail::try_extract_scalar_number(lhs);
   auto rval = detail::try_extract_scalar_number(rhs);
+  // A NaN operand has no order: the result is NaN wherever it stands.
+  if (lval && detail::is_nan(*lval))
+    return std::forward<L>(lhs);
+  if (rval && detail::is_nan(*rval))
+    return std::forward<R>(rhs);
   if (lval && rval) {
     if (numeric_less(*lval, *rval))
       return std::forward<R>(rhs);
@@ -441,6 +455,11 @@ template <scalar_expr_holder L, scalar_expr_holder R>
   // Constant folding
   auto lval = detail::try_extract_scalar_number(lhs);
   auto rval = detail::try_extract_scalar_number(rhs);
+  // A NaN operand has no order: the result is NaN wherever it stands.
+  if (lval && detail::is_nan(*lval))
+    return std::forward<L>(lhs);
+  if (rval && detail::is_nan(*rval))
+    return std::forward<R>(rhs);
   if (lval && rval) {
     if (numeric_less(*lval, *rval))
       return std::forward<L>(lhs);
@@ -505,6 +524,7 @@ template <scalar_expr_holder E> [[nodiscard]] auto hypot1(E &&e) {
 //   if_then_else(scalar_zero, a, b) → b
 //   if_then_else(scalar_one, a, b)  → a
 //   if_then_else(scalar_constant{c}, a, b) → a if c != 0 else b
+//   if_then_else(NaN, a, b) → NaN
 //   if_then_else(cond, a, a) → a   (then and else identical)
 template <scalar_expr_holder Cond, scalar_expr_holder Then,
           scalar_expr_holder Else>
@@ -516,9 +536,13 @@ template <scalar_expr_holder Cond, scalar_expr_holder Then,
     return std::forward<Else>(else_expr);
   if (is_same<scalar_one>(cond))
     return std::forward<Then>(then_expr);
-  if (auto cval = detail::try_extract_scalar_number(cond))
+  if (auto cval = detail::try_extract_scalar_number(cond)) {
+    // A NaN condition picks no branch: the result is NaN.
+    if (detail::is_nan(*cval))
+      return expression_holder<scalar_expression>{std::forward<Cond>(cond)};
     return (*cval == scalar_number{0}) ? std::forward<Else>(else_expr)
                                        : std::forward<Then>(then_expr);
+  }
   // Identical branches collapse regardless of cond
   if (then_expr == else_expr)
     return std::forward<Then>(then_expr);

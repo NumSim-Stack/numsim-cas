@@ -191,6 +191,32 @@ TEST(Complexity, SumMergeOfRuleTermsIsLinear) {
   EXPECT_LT(ratio, quadrupled_linear_growth);
 }
 
+// Kept zeros 0*log(c) of symbols of their own, none of which covers another:
+// each new zero is looked up by its factor, not compared with every term.
+TEST(Complexity, SumAppendOfKeptZerosIsLinear) {
+  auto const zero = make_expression<scalar_constant>(0);
+  auto const ratio = growth(400, [&zero](std::vector<holder> const &v) {
+    holder s;
+    for (auto const &c : v)
+      s += zero * log(c);
+    ASSERT_EQ(s.get<scalar_add>().size(), v.size());
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
+TEST(Complexity, SubstitutionOfZeroIntoASumIsLinear) {
+  auto const zero = make_expression<scalar_constant>(0);
+  auto const z = make_expression<scalar>("z");
+  auto const ratio = growth(400, [&](std::vector<holder> const &v) {
+    holder s;
+    for (auto const &c : v)
+      s += z * log(c);
+    auto const r = substitute(s, z, zero);
+    ASSERT_EQ(r.get<scalar_add>().size(), v.size());
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
 // Allocations of a tensor-to-scalar sum of n traces, each of a tensor of its
 // own, over those of n / 2; x is a scalar symbol.
 template <typename Run> double trace_sum_growth(std::size_t n, Run run) {
@@ -300,6 +326,20 @@ TEST(Complexity, ProductAppendIsLinear) {
   EXPECT_LT(ratio, linear_growth);
 }
 
+// Numbers past the range of a double fold into the one coefficient of the
+// product as they come, as C computes them: no list of them is kept.
+TEST(Complexity, ProductOfNumbersPastTheRangeIsLinear) {
+  auto const ratio = growth(800, [](std::vector<holder> const &v) {
+    auto p = v[0] * v[1];
+    for (std::size_t i = 0; i < v.size(); ++i)
+      p = p * make_scalar_constant(i % 3 ? 1e300 : -1e-300);
+    auto const &mul =
+        is_same<scalar_negative>(p) ? p.get<scalar_negative>().expr() : p;
+    ASSERT_EQ(mul.get<scalar_mul>().size(), 2u) << p;
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
 // A factor is appended to a tensor-to-scalar product in place, also next to
 // the wrapped scalar of the product: the product is not searched for it.
 TEST(Complexity, TensorToScalarProductAppendIsLinear) {
@@ -318,6 +358,23 @@ TEST(Complexity, TensorToScalarProductAppendWithAScalarFactorIsLinear) {
     for (std::size_t i = 1; i < v.size(); ++i)
       p *= v[i];
     ASSERT_EQ(p.template get<tensor_to_scalar_mul>().size(), v.size() + 1);
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
+// The same for a tensor-to-scalar product, whose numbers also come with its
+// wrapped scalar.
+TEST(Complexity, TensorToScalarProductOfNumbersPastTheRangeIsLinear) {
+  auto const ratio = trace_sum_growth(800, [](auto const &v, holder const &x) {
+    auto p = v[0] * v[1] * x;
+    for (std::size_t i = 0; i < v.size(); ++i)
+      p = (i % 2 ? make_scalar_constant(1e300)
+                 : make_scalar_constant(-1e300) * x) *
+          p;
+    auto const &mul = is_same<tensor_to_scalar_negative>(p)
+                          ? p.template get<tensor_to_scalar_negative>().expr()
+                          : p;
+    ASSERT_EQ(mul.template get<tensor_to_scalar_mul>().size(), 3u) << p;
   });
   EXPECT_LT(ratio, linear_growth);
 }

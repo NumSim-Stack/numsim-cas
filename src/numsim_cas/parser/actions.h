@@ -18,9 +18,11 @@
 // yet (phase 2d wires up the full type-coercion table); for now
 // every value on the stack is scalar.
 
+#include "decimal_literal.h"
 #include "function_registry.h"
 #include "grammar.h"
 
+#include <limits>
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/parser/parse_error.h>
 #include <numsim_cas/parser/parser.h>
@@ -35,6 +37,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -86,6 +89,10 @@ struct parser_state {
 
   symbol_table &syms;
   std::string_view source;
+
+  // The parse stops with a depth_limit_error before its stack reaches below
+  // this address; 0 means no check (see parser.cpp).
+  std::uintptr_t stack_floor = 0;
 
   explicit parser_state(symbol_table &s, std::string_view src) noexcept
       : syms(s), source(src) {}
@@ -261,8 +268,8 @@ template <typename Rule> struct action : pegtl::nothing<Rule> {};
 
 // ─── Operand actions ──────────────────────────────────────────────
 
-// number_literal: parse the matched range locale-independently (std::from_chars
-// for a decimal) and push a scalar_constant.
+// number_literal: parse the matched range locale-independently and push a
+// scalar_constant.
 template <> struct action<grammar::number_literal> {
   template <typename Input>
   static void apply(Input const &in, parser_state &state) {
@@ -271,12 +278,12 @@ template <> struct action<grammar::number_literal> {
     // such rather than as garbage.
     if (sv.find_first_of(".eE") != std::string_view::npos) {
       double value = 0.0;
-      auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), value);
+      auto const ec = decimal::parse_decimal(sv, value);
       if (ec == std::errc::result_out_of_range) {
         throw lexical_error("decimal literal exceeds representable range",
                             in.position().byte, state.source);
       }
-      if (ec != std::errc{} || ptr != sv.data() + sv.size()) {
+      if (ec != std::errc{}) {
         throw lexical_error("malformed decimal literal", in.position().byte,
                             state.source);
       }
@@ -302,6 +309,13 @@ template <> struct action<grammar::identifier> {
   template <typename Input>
   static void apply(Input const &in, parser_state &state) {
     auto name = in.string_view();
+    // inf and nan are the numbers they print, so a print reads back
+    if (name == "inf" || name == "nan") {
+      state.values.emplace_back(make_scalar_constant(
+          name == "inf" ? std::numeric_limits<double>::infinity()
+                        : std::numeric_limits<double>::quiet_NaN()));
+      return;
+    }
     if (auto existing = state.syms.get(name)) {
       std::visit([&](auto const &expr) { state.values.emplace_back(expr); },
                  *existing);

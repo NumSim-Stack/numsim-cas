@@ -11,6 +11,7 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <numeric>
 #include <random>
 #include <string>
 #include <vector>
@@ -83,8 +84,10 @@ TEST(ProductNormalForm, SignStaysOutside) {
 TEST(ProductNormalForm, UnitCoefficientDrops) {
   auto [x] = make_scalar_variable("x");
   EXPECT_EQ((x * exact(2)) * exact(1, 2), x);
+  EXPECT_EQ(exact(-2) * (exact(1, 2) * log(x)), -log(x));
+  // a double coefficient that lands on -1.0 stays: only the exact 1 drops
   EXPECT_EQ(make_scalar_constant(2.0) * (make_scalar_constant(-0.5) * log(x)),
-            -log(x));
+            make_scalar_constant(-1.0) * log(x));
 }
 
 // A cancelled factor leaves the rest, never an empty or one-child product.
@@ -124,8 +127,8 @@ TEST(ProductNormalForm, IntegerPowerOfProductExpands) {
 TEST(ProductNormalForm, RationalPowerOfProductNeedsPositiveFactors) {
   auto [x, y] = make_scalar_variable("x", "y");
   auto [p, q] = make_scalar_variable("p", "q");
-  assume(p, positive{});
-  assume(q, positive{});
+  p.assumption(positive{});
+  q.assumption(positive{});
   auto const half = exact(1, 2);
   EXPECT_TRUE(is_same<scalar_sqrt>(pow(x * y, half)));
   EXPECT_EQ(pow(p * q, half), pow(p, half) * pow(q, half));
@@ -439,7 +442,7 @@ TEST(ProductNormalForm, ExponentOrderSweep) {
   // Ratchet: a double exponent sum may round differently by order. The pool's
   // doubles are dyadic and add exactly; these sets mix them with exact
   // non-dyadic rationals (1/3, 1/6), rounded into the sum at different steps.
-  EXPECT_LE(sweep.with_double, 141) << "of " << sweep.sets << " sets";
+  EXPECT_LE(sweep.with_double, 132) << "of " << sweep.sets << " sets";
 }
 
 // Symbolic exponents such as y-1/2 may be integers, so they never decide the
@@ -455,9 +458,8 @@ TEST(ProductNormalForm, SymbolicExponentOrderSweep) {
   scalar_values const scalar_values{x, y, p, points};
   exponent_sweep sweep;
   sweep.symbolic = {y, -y, y + half, y - half};
-  // Exponents of one sign still merge over a negative base; a zero base
-  // gains no finite value (pow(0,-1) evaluates to inf).
-  sweep.allow_widening = [&points](std::size_t k) { return points[k][0] < 0; };
+  // A negative base gains no value; a zero base gains no finite one
+  // (pow(0,-1) evaluates to inf).
   sweep.allow_infinite = [&points](std::size_t k) { return points[k][0] == 0; };
   sweep.run<product_holder>({x}, scalar_values, 60);
   sweep.run<product_holder>({x, p}, scalar_values, 60);
@@ -467,11 +469,219 @@ TEST(ProductNormalForm, SymbolicExponentOrderSweep) {
   EXPECT_TRUE(sweep.unrounded.empty())
       << sweep.unrounded.size()
       << " sets differ, first: " << sweep.unrounded.front();
-  // Ratchets: an integer exponent joins base^S when no non-integer number is
-  // present yet, so the split between S and the numbers depends on the order;
-  // and the sum y-1/2+y-y is not always folded to y-1/2.
-  EXPECT_LE(sweep.dependent, 2) << "of " << sweep.sets << " sets";
+  EXPECT_EQ(sweep.dependent, 0) << "of " << sweep.sets << " sets";
+  // Ratchet: mixed double and exact exponents may round by order.
   EXPECT_LE(sweep.with_double, 26) << "of " << sweep.sets << " sets";
+}
+
+// x^y*x^z is real only for integers y and z, x^(y+z) also for y = z = 1/2:
+// over a base not known nonnegative two such exponents do not add. An integer
+// one adds to a single other, unless a pole at x = 0 would be lost.
+TEST(ProductNormalForm, TwoExponentsNotKnownIntegerDoNotAdd) {
+  auto [x, y, z, n, u, nz, q] =
+      make_scalar_variable("x", "y", "z", "n", "u", "nz", "q");
+  x.assumption(negative{});
+  nz.assumption(nonzero{});
+  n.assumption(integer{});
+  q.assumption(nonnegative{});
+  for (product_holder const &b : {x, make_scalar_constant(-2), nz}) {
+    auto const by = pow(b, y);
+    EXPECT_EQ(by * by, pow(by, 2)) << to_string(by * by);
+    EXPECT_EQ(by * by * by, pow(by, 3));
+    EXPECT_EQ((by * by) * (by * by), pow(by, 4));
+    EXPECT_EQ(pow(by * by, 2), pow(by, 4));
+    EXPECT_NE(by * pow(b, -y), make_scalar_constant(1));
+    EXPECT_EQ(pow(b, n) * pow(b, n), pow(b, 2 * n));
+    EXPECT_EQ(by * pow(b, n), pow(b, y + n)) << to_string(by * pow(b, n));
+  }
+  EXPECT_EQ(x * pow(x, y), pow(x, y + exact(1)));
+  EXPECT_EQ(pow(x, y) * pow(x, y) * x, pow(pow(x, y), 2) * x);
+  EXPECT_EQ((x * pow(x, y)) * pow(x, z), x * (pow(x, y) * pow(x, z)));
+  EXPECT_EQ((x * pow(x, y)) * pow(x, y), x * (pow(x, y) * pow(x, y)));
+  EXPECT_EQ(pow(x, y + exact(1)) * pow(x, y + exact(1)),
+            pow(pow(x, y + exact(1)), 2));
+  // A base that may be zero keeps a pole apart.
+  EXPECT_EQ(to_string(u * pow(u, y)), "u*pow(u,y)");
+  EXPECT_EQ(pow(u, q) * pow(u, 2), pow(u, q + exact(2)));
+  auto const half = exact(-1, 2);
+  EXPECT_EQ(to_string(pow(half, y) * pow(half, z)), "pow(-1/2,y)*pow(-1/2,z)");
+}
+
+// The join and the read-back are the same in tensor-to-scalar.
+TEST(ProductNormalForm, TensorToScalarExponentsJoinAsScalarOnes) {
+  auto [y, q] = make_scalar_variable("y", "q");
+  q.assumption(nonnegative{});
+  auto const B = make_expression<tensor>("B", 3, 2);
+  auto const d = det(B);
+  auto const power = [&d](product_holder const &e) {
+    return pow(d, domain_traits<tensor_to_scalar_expression>::from_scalar(e));
+  };
+  auto const one = exact(1);
+  EXPECT_EQ(to_string(power(y + one) * pow(d, -1)), "pow(det(B),1+y)/det(B)");
+  EXPECT_EQ(power(q) * power(q) * pow(d, 2), pow(power(q + one), 2));
+  EXPECT_EQ(to_string(power(y) * d), "det(B)*pow(det(B),y)");
+  // next to the kept pole, det(B)^(y+1) is read back as det(B)^y*det(B)
+  EXPECT_EQ((power(y + one) * power(y)) * pow(d, -1),
+            power(y) * (power(y + one) * pow(d, -1)));
+}
+
+// Counts of equal exponents are checked.
+TEST(ProductNormalForm, CountOfAKeptExponentDoesNotOverflow) {
+  auto [u, y] = make_scalar_variable("u", "y");
+  auto const many = pow(pow(u, y), std::int64_t{1} << 62);
+  EXPECT_THROW(std::ignore = many * many, internal_error);
+}
+
+// Every order and bracketing of `size` powers of one base, three or four, from
+// the picked entries of the pool gives one form, with the value of the factors
+// and none where they have none.
+inline void sweep_kept_exponents(std::size_t size,
+                                 std::vector<std::size_t> const &entries) {
+  auto [x, y, z, n, u, nz, q] =
+      make_scalar_variable("x", "y", "z", "n", "u", "nz", "q");
+  auto [m] = make_scalar_variable("m");
+  m.assumption(integer{}, nonnegative{});
+  x.assumption(negative{});
+  nz.assumption(nonzero{});
+  n.assumption(integer{});
+  q.assumption(nonnegative{});
+  struct base_t {
+    product_holder expr;
+    std::vector<double> points;
+  };
+  std::vector<base_t> const bases{{x, {-2.0, -0.5}},
+                                  {make_scalar_constant(-2), {-2.0}},
+                                  {nz, {-2.0, 0.5}},
+                                  {u, {-2.0, 0.0, 0.5}}};
+  int wrong = 0, dependent = 0;
+  std::string first;
+  for (auto const &[b, points] : bases) {
+    std::vector<product_holder> const all{
+        b,
+        pow(b, 2),
+        pow(b, -1),
+        pow(b, y),
+        pow(b, z),
+        pow(b, -y),
+        pow(b, q),
+        pow(b, n),
+        pow(b, -n),
+        pow(b, y + exact(1)),
+        pow(b, y + exact(1, 2)),
+        pow(pow(b, y), 2),
+        sqrt(b),
+        pow(b, exact(-1, 2)),
+        pow(b, n + y),
+        pow(b, q + m),
+    };
+    std::vector<product_holder> pool;
+    for (auto const i : entries)
+      pool.push_back(all.at(i));
+    auto const value = [&](product_holder const &e, double bv, double yv,
+                           double nv) {
+      scalar_evaluator<double> ev;
+      for (auto const &s : {x, u, nz})
+        ev.set(s, bv);
+      ev.set(y, yv);
+      ev.set(z, 1 - yv);
+      ev.set(q, 1.5);
+      ev.set(n, nv);
+      ev.set(m, 2);
+      return ev.apply(e);
+    };
+    std::vector<std::size_t> pick(size, 0);
+    // every multiset of the pool
+    while (true) {
+      std::vector<product_holder> forms;
+      auto order = pick;
+      do {
+        std::vector<product_holder> f;
+        for (auto const i : order)
+          f.push_back(pool[i]);
+        std::vector<product_holder> built;
+        if (size == 3)
+          built = {(f[0] * f[1]) * f[2], f[0] * (f[1] * f[2])};
+        else
+          built = {((f[0] * f[1]) * f[2]) * f[3], (f[0] * f[1]) * (f[2] * f[3]),
+                   f[0] * (f[1] * (f[2] * f[3]))};
+        for (auto const &e : built)
+          if (std::ranges::find(forms, e) == forms.end())
+            forms.push_back(e);
+      } while (std::ranges::next_permutation(order).found);
+      if (forms.size() > 1) {
+        ++dependent;
+        if (first.empty())
+          first = to_string(forms[0]) + " | " + to_string(forms[1]);
+      }
+      for (double bv : points)
+        for (double yv : {-1.0, -0.5, 0.5, 2.0})
+          for (double nv : {-1.0, 2.0}) {
+            double reference = 1;
+            for (auto const i : pick)
+              reference *= value(pool[i], bv, yv, nv);
+            double const got = value(forms[0], bv, yv, nv);
+            bool const ok = std::isfinite(reference)
+                                ? std::abs(got - reference) <=
+                                      1e-9 * std::max(1.0, std::abs(reference))
+                                : !std::isfinite(got);
+            if (!ok && ++wrong == 1)
+              first = to_string(forms[0]) + " at " + std::to_string(bv) + ", " +
+                      std::to_string(yv);
+          }
+      std::size_t i = size;
+      while (i > 0 && pick[i - 1] == pool.size() - 1)
+        --i;
+      if (i == 0)
+        break;
+      auto const next = pick[i - 1] + 1;
+      for (auto j = i - 1; j < size; ++j)
+        pick[j] = next;
+    }
+  }
+  EXPECT_EQ(wrong, 0) << first;
+  EXPECT_EQ(dependent, 0) << first;
+}
+
+TEST(ProductNormalForm, KeptExponentsOrderSweep) {
+  std::vector<std::size_t> entries(16);
+  std::iota(entries.begin(), entries.end(), std::size_t{0});
+  sweep_kept_exponents(3, entries);
+}
+
+// Four factors from fewer entries, as the sets grow with the fourth power of
+// the pool: b, 1/b, b^y, b^n, b^(y+1), (b^y)^2, sqrt(b) and b^(-1/2).
+TEST(ProductNormalForm, KeptExponentsAndRootsOrderSweep) {
+  sweep_kept_exponents(4, {0, 2, 3, 7, 9, 11, 12, 13});
+}
+
+// A base known nonnegative merges all its powers, in both domains.
+TEST(ProductNormalForm, PowersOfANonnegativeBaseMerge) {
+  auto [x, y, p, q] = make_scalar_variable("x", "y", "p", "q");
+  p.assumption(positive{});
+  q.assumption(nonnegative{});
+  for (product_holder const &b : {p, q, make_scalar_constant(2)}) {
+    EXPECT_EQ(pow(b, y) * pow(b, y), pow(b, 2 * y));
+    EXPECT_EQ(pow(b, 2 * y) * pow(b, y), pow(b, 3 * y));
+  }
+
+  auto const X = make_expression<tensor>("X", 3, 2);
+  auto const t = trace(X);
+  auto const positive_power = pow(exp(t), t);
+  EXPECT_EQ(positive_power * positive_power, pow(exp(t), 2 * t));
+  auto const unknown_power = pow(t, t);
+  EXPECT_EQ(unknown_power * unknown_power, pow(unknown_power, 2))
+      << to_string(unknown_power * unknown_power);
+}
+
+// Substituting into the kept form gives what the substituted factors give.
+TEST(ProductNormalForm, KeptPowersAgreeUnderSubstitution) {
+  auto [x, y, p] = make_scalar_variable("x", "y", "p");
+  p.assumption(positive{});
+  auto const kept = pow(x, y) * pow(x, y);
+  auto const half = exact(1, 2);
+  EXPECT_EQ(substitute(kept, y, half), sqrt(x) * sqrt(x));
+  EXPECT_EQ(substitute(kept, x, p), pow(p, y) * pow(p, y))
+      << to_string(substitute(kept, x, p));
 }
 
 // A symbolic exponent keeps its number part: the products below are defined
@@ -502,8 +712,7 @@ TEST(ProductNormalForm, SymbolicExponentsKeepTheirNumberPart) {
     EXPECT_NEAR(ev.apply(product), reference, 1e-12)
         << i << ": " << to_string(product);
   }
-  EXPECT_EQ(pow(x, y - half) * pow(x, y - half),
-            pow(x, (y - half) + (y - half)));
+  EXPECT_EQ(pow(x, y - half) * pow(x, y - half), pow(pow(x, y - half), 2));
 }
 
 } // namespace numsim::cas

@@ -7,17 +7,24 @@
 
 namespace numsim::cas::detail {
 
-// Whether e holds, in an operand of any domain, an inf or NaN number or a
-// kept fold of numbers that is not real (an exact one kept for its size is):
-// a rewrite that drops or cancels e then does not fire.
+// Whether e holds, in an operand of any domain, an inf or NaN number, a
+// power of numbers that is not real, such as sqrt(-2) or pow(1e300,1.5), or
+// a function of a number outside its domain, such as asin(2) or log(-1): a
+// rewrite that drops or cancels e then does not fire.
 template <typename Expr>
 [[nodiscard]] bool holds_nonfinite(expression_holder<Expr> const &e);
 
-// The value of e as a double if e is built of numbers alone, a kept fold of
-// numbers included; a value past the range of a double is 0 or inf.
+// For an e built of numbers alone that does not fold, such as
+// pow(-2,pow(2,100)) or log(2): whether it is a real number. Nothing for an
+// e with a symbol or a pole in it, for a function of a computed argument and
+// for a sum holding a function value, whose double may hide a zero.
 template <typename Expr>
-[[nodiscard]] std::optional<double>
-numbers_value(expression_holder<Expr> const &e);
+[[nodiscard]] std::optional<bool>
+numbers_alone_real(expression_holder<Expr> const &e);
+
+// Whether e holds a symbol of any domain: x in log(x), A in tr(A).
+template <typename Expr>
+[[nodiscard]] bool holds_symbol(expression_holder<Expr> const &e);
 
 } // namespace numsim::cas::detail
 

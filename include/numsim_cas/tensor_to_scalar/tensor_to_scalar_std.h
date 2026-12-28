@@ -42,6 +42,11 @@ namespace tensor_to_scalar_detail::simplifier {
 [[nodiscard]] std::optional<expression_holder<tensor_to_scalar_expression>>
 wrapped_power(expression_holder<tensor_to_scalar_expression> const &lhs,
               expression_holder<tensor_to_scalar_expression> const &rhs);
+// pow(S, n) of a sum S that gives its sign or numeric content (sum_power of
+// the product normal form).
+[[nodiscard]] std::optional<expression_holder<tensor_to_scalar_expression>>
+sum_power(expression_holder<tensor_to_scalar_expression> const &lhs,
+          expression_holder<tensor_to_scalar_expression> const &rhs);
 } // namespace tensor_to_scalar_detail::simplifier
 
 // CONTRACT NOTE: `pow(x, -1)` of an operand that is not a wrapped scalar is
@@ -58,6 +63,16 @@ template <tensor_to_scalar_expr_holder ExprLHS,
           tensor_to_scalar_expr_holder ExprRHS>
 [[nodiscard]] auto pow(ExprLHS &&expr_lhs, ExprRHS &&expr_rhs) {
   require_valid("pow", expr_lhs, expr_rhs);
+  // pow(1, nan) and pow(1.0, nan) --> nan, as every function of NaN
+  {
+    using traits = domain_traits<tensor_to_scalar_expression>;
+    auto const base = traits::try_numeric(expr_lhs);
+    auto const exponent = traits::try_numeric(expr_rhs);
+    if (base && *base == scalar_number{1} && exponent &&
+        detail::is_nan(*exponent))
+      return expression_holder<tensor_to_scalar_expression>{
+          std::forward<ExprRHS>(expr_rhs)};
+  }
   // pow(1, x) --> 1
   if (is_same<tensor_to_scalar_one>(expr_lhs))
     return make_expression<tensor_to_scalar_one>();
@@ -77,23 +92,22 @@ template <tensor_to_scalar_expr_holder ExprLHS,
     if (rhs_val) {
       if (*rhs_val == scalar_number{0})
         return make_expression<tensor_to_scalar_one>();
-      if (*rhs_val == scalar_number{1})
+      if (is_one(*rhs_val))
         return std::forward<ExprLHS>(expr_lhs);
     }
+    // pow(1, x) --> 1 for the exact 1; pow(1.0, x) stays
     auto lhs_val = traits::try_numeric(expr_lhs);
-    if (lhs_val && *lhs_val == scalar_number{1})
+    if (lhs_val && is_one(*lhs_val))
       return make_expression<tensor_to_scalar_one>();
     // a power of wrapped scalars is one wrapped scalar, as their sum and
     // product are
     if (auto wrapped = tensor_to_scalar_detail::simplifier::wrapped_power(
             expr_lhs, expr_rhs))
       return std::move(*wrapped);
-    // an integer power is even or odd in a sum whose sign is taken out
-    if (auto const n = detail::integer_exponent<traits>(expr_rhs))
-      if (auto const s = detail::flipped_sum<traits>(expr_lhs)) {
-        auto p = pow(*s, expr_rhs);
-        return *n % 2 == 0 ? p : -p;
-      }
+    // an integer power of a sum takes its sign and numeric content out
+    if (auto p =
+            tensor_to_scalar_detail::simplifier::sum_power(expr_lhs, expr_rhs))
+      return std::move(*p);
   }
 
   // Full simplification via visitor dispatch
@@ -159,8 +173,8 @@ template <tensor_to_scalar_expr_holder Expr>
 }
 
 // sqrt(e) is pow(e,1/2): the power is simplified, and a power that stays is
-// the sqrt node (docs/canonical-spellings.md). A double radicand keeps the
-// function rules: a double argument gives no exact result.
+// the sqrt node (docs/canonical-spellings.md). A double radicand takes the
+// function rules, which fold it to the double root inside the domain.
 template <tensor_to_scalar_expr_holder Expr>
 [[nodiscard]] auto sqrt(Expr &&expr) {
   require_valid("sqrt", expr);

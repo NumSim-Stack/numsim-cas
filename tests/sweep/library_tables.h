@@ -2,6 +2,7 @@
 #define SWEEP_LIBRARY_TABLES_H
 
 #include "library_builder.h"
+#include "recipe_pools.h"
 
 namespace numsim::cas::sweep {
 
@@ -23,6 +24,17 @@ inline library_leaves make_library_leaves() {
   l.constant("2.0", c(2.0));
   l.constant("-0.5", c(-0.5));
   l.constant("0.0", c(0.0));
+  // Out of the double range in a product or a quotient.
+  for (auto const &[id, v] :
+       {std::pair{"1e200", 1e200}, std::pair{"1e-200", 1e-200},
+        std::pair{"1e300", 1e300}, std::pair{"1e-300", 1e-300}})
+    l.constant(id, c(v));
+  // Their exact counterparts, which only a rebuild uses.
+  for (int k : {200, 300}) {
+    auto const large = pow(c(10), c(k));
+    l.constant("10^" + std::to_string(k), large);
+    l.constant("10^-" + std::to_string(k), c(1) / large);
+  }
   l.constant("1/2", c(1) / c(2));
   l.constant("1/3", c(1) / c(3));
   l.constant("k1/2", c(1) / c(2));
@@ -44,6 +56,14 @@ inline library_operations make_library_operations() {
   auto const div = [](auto const &a, auto const &b) { return a / b; };
   auto const power = [](auto const &a, auto const &b) { return pow(a, b); };
   auto const neg = [](auto const &a) { return -a; };
+  // The public function of every entry of a domain table.
+  auto const functions =
+      [&]<class Holder, class Table>(std::type_identity<Holder>, Table table) {
+        for_each_function(table, [&]<class Function>() {
+          t.define<Holder>(operation_tag<Function>(),
+                           [](Holder const &a) { return Function::call(a); });
+        });
+      };
   // One row per operand pairing of a number-valued operation.
   auto const numeric = [&]<class L, class R>(std::type_identity<L>,
                                              std::type_identity<R>) {
@@ -59,23 +79,8 @@ inline library_operations make_library_operations() {
   t.define<S, S>("pow", power);
   t.define<T, S>("pow", power);
 
-  t.define<S>("neg", neg);
-  t.define<S>("sin", [](S const &a) { return sin(a); });
-  t.define<S>("cos", [](S const &a) { return cos(a); });
-  t.define<S>("tan", [](S const &a) { return tan(a); });
-  t.define<S>("exp", [](S const &a) { return exp(a); });
-  t.define<S>("log", [](S const &a) { return log(a); });
-  t.define<S>("sqrt", [](S const &a) { return sqrt(a); });
-  t.define<S>("abs", [](S const &a) { return abs(a); });
-  t.define<S>("sign", [](S const &a) { return sign(a); });
-  t.define<S>("asin", [](S const &a) { return asin(a); });
-  t.define<S>("acos", [](S const &a) { return acos(a); });
-  t.define<S>("atan", [](S const &a) { return atan(a); });
-
-  t.define<T>("neg", neg);
-  t.define<T>("exp", [](T const &a) { return exp(a); });
-  t.define<T>("log", [](T const &a) { return log(a); });
-  t.define<T>("sqrt", [](T const &a) { return sqrt(a); });
+  functions(std::type_identity<S>{}, scalar_function_table{});
+  functions(std::type_identity<T>{}, tensor_to_scalar_function_table{});
   t.define<X>("trace", [](X const &a) { return trace(a); });
   t.define<X>("det", [](X const &a) { return det(a); });
   t.define<X>("norm", [](X const &a) { return norm(a); });
@@ -94,6 +99,9 @@ inline library_operations make_library_operations() {
   t.define<X>("dev", [](X const &a) { return dev(a); });
   t.define<X>("vol", [](X const &a) { return vol(a); });
   t.define<X>("inv", [](X const &a) { return inv(a); });
+  t.define<X>("log", [](X const &a) { return log(a); });
+  t.define<X>("sqrt", [](X const &a) { return sqrt(a); });
+  t.define<X>("exp", [](X const &a) { return exp(a); });
   t.define<X>("cof", [](X const &a) { return cof(a); });
   return t;
 }

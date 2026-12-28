@@ -127,7 +127,7 @@ TEST_F(ScalarFixture, PRINT_DivisionFormat) {
   EXPECT_PRINT(pow(pow(y, -_1), -_1), "pow(pow(y,-1),-1)");
   EXPECT_PRINT(pow(pow(y, -_2), -_2), "pow(pow(y,-2),-2)");
   auto nz = numsim::cas::make_expression<numsim::cas::scalar>("nz");
-  numsim::cas::assume(nz, numsim::cas::nonzero{});
+  nz.assumption(numsim::cas::nonzero{});
   EXPECT_PRINT(pow(pow(nz, -_1), -_1), "nz");
   EXPECT_PRINT(pow(pow(nz, -_2), -_2), "pow(nz,4)");
   EXPECT_PRINT(pow(pow(y, -_2), _2), "pow(y,-4)");
@@ -144,11 +144,11 @@ TEST_F(ScalarFixture, PRINT_DivisionFormat) {
   // a nonnegative base composes unless both exponents may be negative (the
   // base may be zero); a positive base composes for any exponents
   auto pd = numsim::cas::make_expression<numsim::cas::scalar>("pd");
-  numsim::cas::assume(pd, numsim::cas::nonnegative{});
+  pd.assumption(numsim::cas::nonnegative{});
   EXPECT_PRINT(pow(pow(pd, _2), -y), "pow(pd,-2*y)");
   EXPECT_PRINT(pow(pow(pd, y), -z), "pow(pow(pd,y),-z)");
   auto pp = numsim::cas::make_expression<numsim::cas::scalar>("pp");
-  numsim::cas::assume(pp, numsim::cas::positive{});
+  pp.assumption(numsim::cas::positive{});
   EXPECT_PRINT(pow(pow(pp, y), -z), "pow(pp,-y*z)");
   EXPECT_PRINT(x / 1, "x");
   EXPECT_PRINT(x / (-2), "-(1/2)*x");
@@ -162,9 +162,9 @@ TEST_F(ScalarFixture, PRINT_DivisionFormat) {
   EXPECT_PRINT((a / b) / (c / nz), "a*nz/(b*c)");
   EXPECT_PRINT((a + b) / (c + d), "(a+b)/(c+d)");
 
-  // 0/x → 0
+  // 0/x keeps the pole of x; 0/2 is 0
   auto &zero = this->_zero;
-  EXPECT_PRINT(zero / x, "0");
+  EXPECT_PRINT(zero / x, "0/x");
   EXPECT_PRINT(zero / _2, "0");
 }
 
@@ -316,7 +316,7 @@ TEST_F(ScalarFixture, PRINT_Division_NoCancel) {
   EXPECT_PRINT(pow(x, this->_1) / x, "x/x");
   EXPECT_PRINT(pow(x, this->_3) / x, "pow(x,3)/x");
   auto nz = numsim::cas::make_expression<numsim::cas::scalar>("nz");
-  numsim::cas::assume(nz, numsim::cas::nonzero{});
+  nz.assumption(numsim::cas::nonzero{});
   EXPECT_PRINT(nz / nz, "1");
   EXPECT_PRINT(y * nz / nz, "y");
   EXPECT_PRINT(pow(nz, this->_3) / nz, "pow(nz,2)");
@@ -366,18 +366,18 @@ TEST_F(ScalarFixture, POW_Simplification) {
   // two exponents that may be negative do not compose over a base that may
   // be zero
   auto pb = numsim::cas::make_expression<numsim::cas::scalar>("pb");
-  numsim::cas::assume(pb, numsim::cas::nonnegative{});
+  pb.assumption(numsim::cas::nonnegative{});
   EXPECT_PRINT(pow(pow(pb, y), z), "pow(pow(pb,y),z)");
   auto pq = numsim::cas::make_expression<numsim::cas::scalar>("pq");
-  numsim::cas::assume(pq, numsim::cas::positive{});
+  pq.assumption(numsim::cas::positive{});
   EXPECT_PRINT(pow(pow(pq, y), z), "pow(pq,y*z)");
   auto m = numsim::cas::make_expression<numsim::cas::scalar>("m");
   auto n = numsim::cas::make_expression<numsim::cas::scalar>("n");
-  numsim::cas::assume(m, numsim::cas::integer{});
-  numsim::cas::assume(n, numsim::cas::integer{});
+  m.assumption(numsim::cas::integer{});
+  n.assumption(numsim::cas::integer{});
   EXPECT_PRINT(pow(pow(x, m), n), "pow(pow(x,m),n)");
   auto nzb = numsim::cas::make_expression<numsim::cas::scalar>("nzb");
-  numsim::cas::assume(nzb, numsim::cas::nonzero{});
+  nzb.assumption(numsim::cas::nonzero{});
   EXPECT_PRINT(pow(pow(nzb, m), n), "pow(nzb,m*n)");
 
   // --- pow of pow with negation ---
@@ -402,7 +402,7 @@ TEST_F(ScalarFixture, POW_Simplification) {
   EXPECT_PRINT(pow(x * pow(y, _2), _3), "pow(x,3)*pow(y,6)");
   EXPECT_PRINT(pow(x * pow(y, z), _2), "pow(x,2)*pow(pow(y,z),2)");
   auto pe = numsim::cas::make_expression<numsim::cas::scalar>("pe");
-  numsim::cas::assume(pe, numsim::cas::nonnegative{});
+  pe.assumption(numsim::cas::nonnegative{});
   EXPECT_PRINT(pow(x * pow(pe, z), _2), "pow(pe,2*z)*pow(x,2)");
 }
 
@@ -469,18 +469,18 @@ TEST_F(ScalarFixture, AbsSimplification) {
 
   // abs(positive) → x
   auto px = make_expression<scalar>("px");
-  assume(px, positive{});
+  px.assumption(positive{});
   EXPECT_PRINT(abs(px), "px");
 
   // abs(-positive) → positive
   auto py = make_expression<scalar>("py");
-  assume(py, positive{});
+  py.assumption(positive{});
   auto neg_py = -py;
   EXPECT_PRINT(abs(neg_py), "py");
 
   // abs(positive constant) → constant. scalar_constant now self-annotates
-  // its sign assumptions from the value (SymPy step 4); no user assume()
-  // needed. The previous assume() call would now throw because constants
+  // its sign assumptions from the value (SymPy step 4); no user assumption()
+  // needed. The previous assumption() call would now throw because constants
   // aren't Symbols.
   auto c5 = make_expression<scalar_constant>(5);
   EXPECT_PRINT(abs(c5), "5");
@@ -496,11 +496,11 @@ TEST_F(ScalarFixture, SignSimplification) {
   EXPECT_PRINT(sign(_zero), "0");
 
   auto px = make_expression<scalar>("spx");
-  assume(px, positive{});
+  px.assumption(positive{});
   EXPECT_PRINT(sign(px), "1");
 
   auto ny = make_expression<scalar>("sny");
-  assume(ny, negative{});
+  ny.assumption(negative{});
   EXPECT_PRINT(sign(ny), "-1");
 }
 
@@ -552,7 +552,7 @@ TEST_F(ScalarFixture, ExpLogSimplification) {
   EXPECT_PRINT(exp(log(x)), "exp(log(x))");
   {
     auto pe = numsim::cas::make_expression<numsim::cas::scalar>("pe");
-    numsim::cas::assume(pe, numsim::cas::positive{});
+    pe.assumption(numsim::cas::positive{});
     EXPECT_PRINT(exp(log(pe)), "pe");
   }
   // log(exp(x)) → x
@@ -681,9 +681,9 @@ TEST_F(ScalarFixture, FunctionRulesUnitCoverage) {
   using namespace numsim::cas;
   namespace r = numsim::cas::scalar_rules;
   auto px = make_expression<scalar>("rpx");
-  assume(px, positive{});
+  px.assumption(positive{});
   auto nx = make_expression<scalar>("rnx");
-  assume(nx, negative{});
+  nx.assumption(negative{});
   auto asinx = asin(x), acosx = acos(x), atanx = atan(x);
 
   // sin / cos / tan
@@ -819,7 +819,7 @@ TEST_F(ScalarFixture, Scalar_LogPowSimplification) {
   using namespace numsim::cas;
   // Need positive assumption for log(pow(x,n)) → n*log(x)
   auto px = make_expression<scalar>("px");
-  assume(px, positive{});
+  px.assumption(positive{});
   EXPECT_PRINT(log(pow(px, _2)), "2*log(px)");
   EXPECT_PRINT(log(pow(px, _3)), "3*log(px)");
   // Without positive assumption, should NOT simplify
@@ -839,7 +839,7 @@ TEST_F(ScalarFixture, Scalar_PowSqrtSimplification) {
 
   // pow(sqrt(p), n) → pow(p, n/2) once p >= 0 is known
   auto p = make_expression<scalar>("p");
-  assume(p, nonnegative{});
+  p.assumption(nonnegative{});
   EXPECT_PRINT(pow(sqrt(p), _2), "p");
   EXPECT_PRINT(pow(sqrt(p), _3), "pow(p,3/2)");
 }

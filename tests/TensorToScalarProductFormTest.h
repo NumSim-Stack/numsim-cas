@@ -149,22 +149,22 @@ TEST(TensorToScalarProductForm, WrappedScalarOfAnAdoptedProductJoins) {
     }
 }
 
-// A zero the product computes keeps its factors in this domain: the product
-// is not a number where a factor is not finite. A scalar product drops them.
-TEST(TensorToScalarProductForm, ComputedZeroKeepsItsFactors) {
+// A zero the product computes keeps the factors that may not be dropped, as
+// a scalar product does: the product has no value where they have none.
+TEST(TensorToScalarProductForm, ComputedZeroKeepsTheFactorsThatMayNotDrop) {
   using namespace product_form_test;
   auto [x, y] = make_scalar_variable("x", "y");
   auto A = make_expression<tensor>("A", 3, 2);
   auto const t = trace(A);
   double const inf = std::numeric_limits<double>::infinity();
-  static_assert(traits::keeps_zero_product);
 
   auto const underflow = (c(1e-200) * x * t) * (c(1e-200) * y);
-  EXPECT_FALSE(is_same<tensor_to_scalar_zero>(underflow));
-  ASSERT_TRUE(is_same<tensor_to_scalar_mul>(underflow));
-  EXPECT_EQ(underflow.get<tensor_to_scalar_mul>().size(), 2u);
-  EXPECT_EQ(value(underflow, A, x, 2, y, 3, 1), 0.0);
-  EXPECT_TRUE(std::isnan(value(underflow, A, x, inf, y, 3, 1)));
+  EXPECT_EQ(traits::try_numeric(underflow), scalar_number{0.0});
+  auto const kept = (c(1e-200) * x * log(t)) * (c(1e-200) * y);
+  ASSERT_TRUE(is_same<tensor_to_scalar_mul>(kept));
+  EXPECT_EQ(to_string(kept), "0.0*log(tr(A))");
+  EXPECT_EQ(value(kept, A, x, 2, y, 3, 1), 0.0);
+  EXPECT_TRUE(std::isnan(value(kept, A, x, 2, y, 3, -4)));
   // wrapped scalars alone multiply as scalars, which drop the factors
   EXPECT_EQ(traits::try_numeric(w(c(1e-200) * x) * w(c(1e-200) * y)),
             scalar_number{0.0});
@@ -180,6 +180,8 @@ TEST(TensorToScalarProductForm, ComputedZeroKeepsItsFactors) {
   auto const scalar_underflow = (c(1e-200) * x) * (c(1e-200) * y);
   EXPECT_EQ(domain_traits<scalar_expression>::try_numeric(scalar_underflow),
             scalar_number{0.0});
+  EXPECT_EQ(to_string((c(1e-200) * x * log(x)) * (c(1e-200) * y)),
+            "0.0*log(x)");
 }
 
 // A number that does not fold is kept as a factor; kept twice it is squared,
@@ -226,8 +228,8 @@ TEST(TensorToScalarProductForm, KeptNumberIsAFactorInEveryGrouping) {
             w(c(1e300) * c(1e300) * x) * t);
 }
 
-// A number kept more than once is its power in the product, whether the
-// product or the scalar domain kept it.
+// A number met more than once folds into the one coefficient of the
+// product, whichever domain meets it.
 TEST(TensorToScalarProductForm, PowerOfAKeptNumberIsAFactorInEveryGrouping) {
   using namespace product_form_test;
   auto [x] = make_scalar_variable("x");
@@ -240,7 +242,7 @@ TEST(TensorToScalarProductForm, PowerOfAKeptNumberIsAFactorInEveryGrouping) {
   EXPECT_EQ(twice, number(-inf) * (number(-inf) * (x * t)));
   EXPECT_EQ(to_string(twice), to_string(w(c(-inf) * c(-inf) * x) * t));
   ASSERT_TRUE(is_same<tensor_to_scalar_mul>(twice));
-  EXPECT_EQ(twice.get<tensor_to_scalar_mul>().size(), 3u);
+  EXPECT_EQ(twice.get<tensor_to_scalar_mul>().size(), 2u);
   EXPECT_EQ(wrapped_factors(twice), 1);
   for (double const v : {inf, 1e300}) {
     auto const thrice = number(v) * (number(v) * (number(v) * (x * t)));

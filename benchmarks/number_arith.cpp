@@ -1,8 +1,8 @@
 // Cost of number arithmetic on small values, where exact numbers stay on
 // their int64 fast path: scalar_number +, *, /, == and hashing of small
-// integers and rationals, and building expressions with integer
-// coefficients. Prints the median time, its coefficient of variation and the
-// heap allocations of one run.
+// integers and rationals, the same on doubles, and building expressions with
+// integer and double coefficients. Prints the median time, its coefficient of
+// variation and the heap allocations of one run.
 //
 //   number_arith [repeats] [n]      default: 9 repeats, n = 200000
 #include <numsim_cas/numsim_cas.h>
@@ -89,6 +89,33 @@ std::uint64_t integer_coefficient_sum(std::size_t n) {
   return s.get().hash_value();
 }
 
+// Doubles: each result and each construction passes the NaN test.
+std::uint64_t double_add_mul(std::size_t n) {
+  scalar_number acc{1.5};
+  scalar_number sum{0.0};
+  for (std::size_t i = 0; i < n; ++i) {
+    scalar_number const k{static_cast<double>(i % 1000) + 0.25};
+    auto const t = acc * scalar_number{3.0} + k;
+    acc = t - acc * scalar_number{2.0} - k; // acc again: values stay small
+    sum = sum + k;
+  }
+  hash_t h = 0;
+  hash_combine(h, acc + sum);
+  return h;
+}
+
+// The same sum with double multiples: every append folds doubles.
+std::uint64_t double_coefficient_sum(std::size_t n) {
+  std::vector<holder> x;
+  for (int i = 0; i < 8; ++i)
+    x.push_back(make_expression<scalar>("x" + std::to_string(i)));
+  auto s = make_scalar_constant(1.5) * x[0];
+  for (std::size_t i = 0; i < n / 20; ++i)
+    s += make_scalar_constant(static_cast<double>(i % 7) - 3.5) * x[i % 8] +
+         make_scalar_constant(static_cast<double>(i % 5) + 0.5);
+  return s.get().hash_value();
+}
+
 struct stats {
   double median_ms;
   double cv;
@@ -130,7 +157,9 @@ int main(int argc, char **argv) {
   entry const cases[] = {{"int_add_mul", int_add_mul},
                          {"rational_add_div", rational_add_div},
                          {"compare_and_hash", compare_and_hash},
-                         {"integer_coefficient_sum", integer_coefficient_sum}};
+                         {"integer_coefficient_sum", integer_coefficient_sum},
+                         {"double_add_mul", double_add_mul},
+                         {"double_coefficient_sum", double_coefficient_sum}};
   std::printf("%-26s %10s %8s %12s\n", "case", "median_ms", "cv", "allocs");
   for (auto const &c : cases) {
     auto const s = measure(c.f, n, repeats);

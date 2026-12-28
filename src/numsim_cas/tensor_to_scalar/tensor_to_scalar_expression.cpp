@@ -14,6 +14,9 @@
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_expression.h>
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
 
+#include <ranges>
+#include <vector>
+
 namespace numsim::cas {
 
 std::optional<expression_holder<tensor_to_scalar_expression>>
@@ -55,6 +58,9 @@ tag_invoke(detail::neg_fn, std::type_identity<tensor_to_scalar_expression>,
         -e.get<tensor_to_scalar_scalar_wrapper>().expr());
   }
 
+  if (detail::has_no_sign<domain_traits<tensor_to_scalar_expression>>(e))
+    return e;
+
   // a sum is stored flat: -S flips each term
   auto result = is_same<tensor_to_scalar_add>(e)
                     ? detail::negate_terms(e.get<tensor_to_scalar_add>())
@@ -69,6 +75,49 @@ domain_traits<tensor_to_scalar_expression>::inner_product(
     expression_holder<scalar_expression> const &s,
     expression_holder<scalar_expression> const &t) {
   return s * t;
+}
+
+expression_holder<tensor_to_scalar_expression>
+domain_traits<tensor_to_scalar_expression>::zero_carriers(
+    expression_holder<tensor_to_scalar_expression> const &w) {
+  auto const kept =
+      get_scalar_zero() * w.get<tensor_to_scalar_scalar_wrapper>().expr();
+  auto const *mul = detail::as<scalar_mul>(kept);
+  if (!mul || !domain_traits<scalar_expression>::try_numeric(mul->coeff()))
+    return w;
+  if (mul->size() == 1)
+    return make_expression<tensor_to_scalar_scalar_wrapper>(
+        mul->symbol_map().begin()->second);
+  auto factors = make_expression<scalar_mul>(*mul);
+  factors.get<scalar_mul>().set_coeff({});
+  return make_expression<tensor_to_scalar_scalar_wrapper>(std::move(factors));
+}
+
+expression_holder<tensor_to_scalar_expression>
+domain_traits<tensor_to_scalar_expression>::wrapped_zero(
+    scalar_number const &zero,
+    expression_holder<tensor_to_scalar_expression> const &w) {
+  return from_scalar(make_scalar_constant(zero) *
+                     w.get<tensor_to_scalar_scalar_wrapper>().expr());
+}
+
+bool domain_traits<tensor_to_scalar_expression>::wraps_kept_zero(
+    expression_holder<tensor_to_scalar_expression> const &w) {
+  return detail::is_kept_zero<domain_traits<scalar_expression>>(
+      w.get<tensor_to_scalar_scalar_wrapper>().expr());
+}
+
+std::vector<expression_holder<tensor_to_scalar_expression>>
+domain_traits<tensor_to_scalar_expression>::wrapped_factors(
+    expression_holder<tensor_to_scalar_expression> const &w) {
+  auto const &s = w.get<tensor_to_scalar_scalar_wrapper>().expr();
+  auto const *mul = detail::as<scalar_mul>(s);
+  if (!mul)
+    return {w};
+  std::vector<expression_holder<tensor_to_scalar_expression>> out;
+  for (auto const &f : mul->symbol_map() | std::views::values)
+    out.push_back(make_expression<tensor_to_scalar_scalar_wrapper>(f));
+  return out;
 }
 
 namespace tensor_to_scalar_detail::simplifier {

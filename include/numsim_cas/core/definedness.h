@@ -3,6 +3,7 @@
 
 #include <numsim_cas/basic_functions.h>
 #include <numsim_cas/core/domain_traits.h>
+#include <numsim_cas/core/holds_nonfinite.h>
 #include <numsim_cas/core/simplifier/function_domains.h>
 #include <numsim_cas/core/simplifier/rule_facts.h>
 #include <numsim_cas/core/simplifier/simplifier_pow.h>
@@ -40,8 +41,9 @@ bool operand_defined(Holder const &h) {
   return h.is_valid() && Facts::template hold<traits>(h) && traits::defined(h);
 }
 
-// The terms and the coefficient of an n-ary node, the two operands of a
-// binary one, or the operand of a unary one.
+// The terms and the coefficient of an n-ary node, the condition and both
+// branches of a piecewise one, the two operands of a binary one, or the
+// operand of a unary one.
 template <typename Facts, typename Node> bool operands_defined(Node const &n) {
   auto const coefficient_defined = [](auto const &nary) {
     return !nary.coeff().is_valid() || operand_defined<Facts>(nary.coeff());
@@ -59,6 +61,14 @@ template <typename Facts, typename Node> bool operands_defined(Node const &n) {
       if (!operand_defined<Facts>(term))
         return false;
     return coefficient_defined(n);
+  } else if constexpr (requires {
+                         n.expr_cond();
+                         n.expr_then();
+                         n.expr_else();
+                       }) {
+    return operand_defined<Facts>(n.expr_cond()) &&
+           operand_defined<Facts>(n.expr_then()) &&
+           operand_defined<Facts>(n.expr_else());
   } else if constexpr (requires {
                          n.expr_lhs();
                          n.expr_rhs();
@@ -83,7 +93,7 @@ template <typename Traits, typename Pow> bool power_defined(Pow const &p) {
       return true;
   auto const a =
       holder_traits<decltype(p.expr_rhs())>::try_numeric(p.expr_rhs());
-  if (!a)
+  if (!a || !is_finite(*a))
     return false;
   bool const nonneg = !numeric_less(*a, scalar_number{0});
   if (is_integer_exponent_number(*a)) {
@@ -103,8 +113,13 @@ bool listed_node_defined(Holder const &e) {
   using node = typename Entry::node;
   if (!is_same<node>(e))
     return false;
+  auto const &n = e.template get<node>();
+  // An entry may take only some nodes of its type, by their fields.
+  if constexpr (requires { Entry::admits(n); })
+    if (!Entry::admits(n))
+      return false;
   if constexpr (requires { typename Entry::facts; })
-    return operands_defined<typename Entry::facts>(e.template get<node>());
+    return operands_defined<typename Entry::facts>(n);
   else
     return true;
 }
@@ -131,6 +146,10 @@ bool walk_defined(typename Traits::expr_holder_t const &e) {
       return operands_defined<needs<>>(e.template get<mul>());
   if constexpr (!std::is_void_v<pow>)
     if (is_same<pow>(e)) {
+      // a power of numbers alone that does not fold is defined where it is
+      // real, also for an exponent that is no number: pow(-2,pow(2,100))
+      if (auto const real = numbers_alone_real(e))
+        return *real;
       auto const &p = e.template get<pow>();
       return power_defined<Traits>(p) && operands_defined<needs<>>(p);
     }
@@ -138,7 +157,11 @@ bool walk_defined(typename Traits::expr_holder_t const &e) {
     if (Traits::function_table::template defined<Traits>(
             e, [](auto const &x) { return Traits::defined(x); }))
       return true;
-  return listed_defined<Traits>(e, typename Traits::defined_nodes{});
+  if (listed_defined<Traits>(e, typename Traits::defined_nodes{}))
+    return true;
+  // a function of numbers alone has a value where the evaluator's table
+  // gives one: log(2), tan(3), but not log(-1)
+  return numbers_alone_real(e).value_or(false);
 }
 
 // Whether e has a value at every point of its symbols. The answer is cached

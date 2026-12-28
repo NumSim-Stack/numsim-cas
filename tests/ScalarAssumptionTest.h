@@ -34,7 +34,7 @@ using std::sqrt;
 // ═══════════════════════════════════════════════════════════════════════
 
 TEST_F(AssumptionFixture, AssumePositiveSetsImplied) {
-  numsim::cas::assume(x, numsim::cas::positive{});
+  x.assumption(numsim::cas::positive{});
   EXPECT_TRUE(numsim::cas::is_positive(x));
   EXPECT_TRUE(numsim::cas::is_nonnegative(x));
   EXPECT_TRUE(numsim::cas::is_nonzero(x));
@@ -43,7 +43,7 @@ TEST_F(AssumptionFixture, AssumePositiveSetsImplied) {
 }
 
 TEST_F(AssumptionFixture, AssumeNegativeSetsImplied) {
-  numsim::cas::assume(x, numsim::cas::negative{});
+  x.assumption(numsim::cas::negative{});
   EXPECT_TRUE(numsim::cas::is_negative(x));
   EXPECT_TRUE(numsim::cas::is_nonpositive(x));
   EXPECT_TRUE(numsim::cas::is_nonzero(x));
@@ -61,7 +61,7 @@ TEST_F(AssumptionFixture, RemoveAssumptionCannotWithdrawSymbolFacts) {
 }
 
 TEST_F(AssumptionFixture, QueryHelpers) {
-  numsim::cas::assume(x, numsim::cas::even{});
+  x.assumption(numsim::cas::even{});
   EXPECT_TRUE(numsim::cas::is_even(x));
   EXPECT_TRUE(numsim::cas::is_integer(x));
   EXPECT_TRUE(numsim::cas::is_real(x));
@@ -87,38 +87,38 @@ TEST_F(AssumptionFixture, PropagateAbs) {
 }
 
 TEST_F(AssumptionFixture, PropagateAbsNonzero) {
-  numsim::cas::assume(x, numsim::cas::nonzero{});
+  x.assumption(numsim::cas::nonzero{});
   auto e = abs(x);
   auto a = numsim::cas::propagate_assumptions(e);
   EXPECT_TRUE(a.contains(numsim::cas::positive{}));
 }
 
 TEST_F(AssumptionFixture, PropagateAddBothPositive) {
-  numsim::cas::assume(x, numsim::cas::positive{});
-  numsim::cas::assume(y, numsim::cas::positive{});
+  x.assumption(numsim::cas::positive{});
+  y.assumption(numsim::cas::positive{});
   auto e = x + y;
   auto a = numsim::cas::propagate_assumptions(e);
   EXPECT_TRUE(a.contains(numsim::cas::positive{}));
 }
 
 TEST_F(AssumptionFixture, PropagateMulPosPos) {
-  numsim::cas::assume(x, numsim::cas::positive{});
-  numsim::cas::assume(y, numsim::cas::positive{});
+  x.assumption(numsim::cas::positive{});
+  y.assumption(numsim::cas::positive{});
   auto e = x * y;
   auto a = numsim::cas::propagate_assumptions(e);
   EXPECT_TRUE(a.contains(numsim::cas::positive{}));
 }
 
 TEST_F(AssumptionFixture, PropagateMulPosNeg) {
-  numsim::cas::assume(x, numsim::cas::positive{});
-  numsim::cas::assume(y, numsim::cas::negative{});
+  x.assumption(numsim::cas::positive{});
+  y.assumption(numsim::cas::negative{});
   auto e = x * y;
   auto a = numsim::cas::propagate_assumptions(e);
   EXPECT_TRUE(a.contains(numsim::cas::negative{}));
 }
 
 TEST_F(AssumptionFixture, PropagateNegPositive) {
-  numsim::cas::assume(x, numsim::cas::positive{});
+  x.assumption(numsim::cas::positive{});
   auto e = -x;
   auto a = numsim::cas::propagate_assumptions(e);
   EXPECT_TRUE(a.contains(numsim::cas::negative{}));
@@ -177,7 +177,7 @@ TEST_F(AssumptionFixture, ComplexConstantRejectedAtConstruction) {
 // no-complex-guard pow rules rely on: pow(x, 2) for unassumed x stays
 // nonnegative, and pow(positive, integer) stays positive.
 TEST_F(AssumptionFixture, PowRealByDefaultConventionPreserved) {
-  numsim::cas::assume(y, numsim::cas::positive{});
+  y.assumption(numsim::cas::positive{});
   EXPECT_TRUE(numsim::cas::propagate_assumptions(pow(x, 2)).contains(
       numsim::cas::nonnegative{}))
       << "pow(unassumed, 2) must remain nonnegative (real-by-default)";
@@ -210,8 +210,8 @@ TEST_F(AssumptionFixture, BigExactExponentParity) {
 // sqrt and a fractional power of a provably negative argument are NaN, so
 // they carry no nonnegativity or realness.
 TEST_F(AssumptionFixture, NoDomainClaimsForNegativeRadicand) {
-  numsim::cas::assume(x, numsim::cas::negative{});
-  numsim::cas::assume(y, numsim::cas::positive{});
+  x.assumption(numsim::cas::negative{});
+  y.assumption(numsim::cas::positive{});
   auto sn = sqrt(x);
   auto an = numsim::cas::propagate_assumptions(sn);
   EXPECT_FALSE(an.contains(numsim::cas::nonnegative{}));
@@ -265,7 +265,7 @@ TEST_F(AssumptionFixture, PropagateSqrt) {
 // ═══════════════════════════════════════════════════════════════════════
 
 TEST_F(AssumptionFixture, AbsPositiveReturnsExpr) {
-  numsim::cas::assume(x, numsim::cas::positive{});
+  x.assumption(numsim::cas::positive{});
   auto e = abs(x);
   // Should NOT be a scalar_abs node
   EXPECT_FALSE(numsim::cas::is_same<numsim::cas::scalar_abs>(e));
@@ -273,7 +273,7 @@ TEST_F(AssumptionFixture, AbsPositiveReturnsExpr) {
 }
 
 TEST_F(AssumptionFixture, AbsNegativeReturnsNegExpr) {
-  numsim::cas::assume(x, numsim::cas::negative{});
+  x.assumption(numsim::cas::negative{});
   auto e = abs(x);
   // Should be a scalar_negative node wrapping x
   EXPECT_TRUE(numsim::cas::is_same<numsim::cas::scalar_negative>(e));
@@ -281,26 +281,26 @@ TEST_F(AssumptionFixture, AbsNegativeReturnsNegExpr) {
 }
 
 TEST_F(AssumptionFixture, SignPositiveReturnsOne) {
-  numsim::cas::assume(x, numsim::cas::positive{});
+  x.assumption(numsim::cas::positive{});
   auto e = numsim::cas::sign(x);
   EXPECT_TRUE(numsim::cas::is_same<numsim::cas::scalar_one>(e));
 }
 
 TEST_F(AssumptionFixture, SignNegativeReturnsNegOne) {
-  numsim::cas::assume(x, numsim::cas::negative{});
+  x.assumption(numsim::cas::negative{});
   auto e = numsim::cas::sign(x);
   EXPECT_PRINT(e, "-1");
 }
 
 TEST_F(AssumptionFixture, SqrtPow2NonnegReturnsBase) {
-  numsim::cas::assume(x, numsim::cas::nonnegative{});
+  x.assumption(numsim::cas::nonnegative{});
   auto e = sqrt(pow(x, 2));
   // sqrt(x^2) with x>=0 should give x directly
   EXPECT_PRINT(e, "x");
 }
 
 TEST_F(AssumptionFixture, PowOfPowFoldsForNonnegativeBase) {
-  numsim::cas::assume(x, numsim::cas::nonnegative{});
+  x.assumption(numsim::cas::nonnegative{});
   auto half = numsim::cas::make_expression<numsim::cas::scalar_constant>(
       numsim::cas::scalar_number{1, 2});
   // (x^2)^(1/2) = x once x >= 0 is known
@@ -320,8 +320,8 @@ TEST_F(AssumptionFixture, PowOfPowKeepsFractionalExponentsForUnknownSign) {
 // ═══════════════════════════════════════════════════════════════════════
 
 TEST_F(AssumptionFixture, InferAddPositive) {
-  numsim::cas::assume(x, numsim::cas::positive{});
-  numsim::cas::assume(y, numsim::cas::positive{});
+  x.assumption(numsim::cas::positive{});
+  y.assumption(numsim::cas::positive{});
   auto e = x + y;
   // Assumptions inferred automatically at construction time
   EXPECT_TRUE(numsim::cas::is_positive(e));
@@ -329,22 +329,22 @@ TEST_F(AssumptionFixture, InferAddPositive) {
 }
 
 TEST_F(AssumptionFixture, InferMulNegative) {
-  numsim::cas::assume(x, numsim::cas::positive{});
-  numsim::cas::assume(y, numsim::cas::negative{});
+  x.assumption(numsim::cas::positive{});
+  y.assumption(numsim::cas::negative{});
   auto e = x * y;
   EXPECT_TRUE(numsim::cas::is_negative(e));
 }
 
 TEST_F(AssumptionFixture, InferSubPositive) {
-  numsim::cas::assume(x, numsim::cas::positive{});
-  numsim::cas::assume(y, numsim::cas::negative{});
+  x.assumption(numsim::cas::positive{});
+  y.assumption(numsim::cas::negative{});
   // positive - negative = positive + positive
   auto e = x - y;
   EXPECT_TRUE(numsim::cas::is_positive(e));
 }
 
 TEST_F(AssumptionFixture, InferNegFlipsSign) {
-  numsim::cas::assume(x, numsim::cas::positive{});
+  x.assumption(numsim::cas::positive{});
   auto e = -x;
   EXPECT_TRUE(numsim::cas::is_negative(e));
   EXPECT_TRUE(numsim::cas::is_nonpositive(e));
@@ -367,8 +367,8 @@ TEST_F(AssumptionFixture, InferSqrtNonneg) {
 }
 
 TEST_F(AssumptionFixture, InferChainedOps) {
-  numsim::cas::assume(x, numsim::cas::positive{});
-  numsim::cas::assume(y, numsim::cas::positive{});
+  x.assumption(numsim::cas::positive{});
+  y.assumption(numsim::cas::positive{});
   // exp(x) is positive, x+y is positive, their product should be positive
   auto e = exp(x) * (x + y);
   EXPECT_TRUE(numsim::cas::is_positive(e));
@@ -380,51 +380,51 @@ TEST_F(AssumptionFixture, InferChainedOps) {
 // min(a, b) ≤ both, so any negative upper bound propagates downward.
 // Lock in the inference for each predicate so the Macauley-bracket
 // downstream (#138) can rely on `max(x, 0)` being known nonnegative
-// without the user having to assume() it manually.
+// without the user having to assumption() it manually.
 
 TEST_F(AssumptionFixture, InferMaxNonnegativeWhenEitherOperandNonneg) {
-  numsim::cas::assume(x, numsim::cas::nonnegative{});
+  x.assumption(numsim::cas::nonnegative{});
   auto e = numsim::cas::max(x, y); // y unknown but max ≥ x ≥ 0
   EXPECT_TRUE(numsim::cas::is_nonnegative(e));
 }
 
 TEST_F(AssumptionFixture, InferMaxPositiveWhenEitherOperandPositive) {
-  numsim::cas::assume(x, numsim::cas::positive{});
+  x.assumption(numsim::cas::positive{});
   auto e = numsim::cas::max(x, y);
   EXPECT_TRUE(numsim::cas::is_positive(e));
   EXPECT_TRUE(numsim::cas::is_nonzero(e));
 }
 
 TEST_F(AssumptionFixture, InferMaxNegativeWhenBothNegative) {
-  numsim::cas::assume(x, numsim::cas::negative{});
-  numsim::cas::assume(y, numsim::cas::negative{});
+  x.assumption(numsim::cas::negative{});
+  y.assumption(numsim::cas::negative{});
   auto e = numsim::cas::max(x, y);
   EXPECT_TRUE(numsim::cas::is_negative(e));
 }
 
 TEST_F(AssumptionFixture, InferMinNonpositiveWhenEitherOperandNonpos) {
-  numsim::cas::assume(x, numsim::cas::nonpositive{});
+  x.assumption(numsim::cas::nonpositive{});
   auto e = numsim::cas::min(x, y);
   EXPECT_TRUE(numsim::cas::is_nonpositive(e));
 }
 
 TEST_F(AssumptionFixture, InferMinNegativeWhenEitherOperandNegative) {
-  numsim::cas::assume(x, numsim::cas::negative{});
+  x.assumption(numsim::cas::negative{});
   auto e = numsim::cas::min(x, y);
   EXPECT_TRUE(numsim::cas::is_negative(e));
   EXPECT_TRUE(numsim::cas::is_nonzero(e));
 }
 
 TEST_F(AssumptionFixture, InferMinPositiveWhenBothPositive) {
-  numsim::cas::assume(x, numsim::cas::positive{});
-  numsim::cas::assume(y, numsim::cas::positive{});
+  x.assumption(numsim::cas::positive{});
+  y.assumption(numsim::cas::positive{});
   auto e = numsim::cas::min(x, y);
   EXPECT_TRUE(numsim::cas::is_positive(e));
 }
 
 TEST_F(AssumptionFixture, InferMaxOfXAndZeroIsNonnegative) {
   // The canonical Macauley positive part: <x>+ = max(x, 0).
-  // Must be inferable as nonnegative without user-side `assume`.
+  // Must be inferable as nonnegative without user-side `assumption()`.
   auto zero = numsim::cas::get_scalar_zero();
   auto e = numsim::cas::max(x, zero);
   EXPECT_TRUE(numsim::cas::is_nonnegative(e));
@@ -444,7 +444,7 @@ TEST_F(AssumptionFixture, InferMinOfXAndZeroIsNonpositive) {
 // min(x, 0) is nonpositive, and -nonpositive = nonnegative). These
 // tests cross-validate that the #207 sign-monotonicity fix flows all
 // the way through the constitutive-modelling primitives — the user
-// shouldn't need to assume() these manually.
+// shouldn't need to assumption() these manually.
 
 TEST_F(AssumptionFixture, InferMacauleyPlusIsNonnegative) {
   auto e = numsim::cas::macauley_plus(x);
@@ -465,31 +465,31 @@ TEST_F(AssumptionFixture, InferMacauleyMinusIsNonnegative) {
 // nonnegative ⇒ result nonnegative; both real ⇒ real; etc.
 
 TEST_F(AssumptionFixture, InferIfThenElseBothNonnegResultNonneg) {
-  numsim::cas::assume(x, numsim::cas::nonnegative{});
-  numsim::cas::assume(y, numsim::cas::nonnegative{});
+  x.assumption(numsim::cas::nonnegative{});
+  y.assumption(numsim::cas::nonnegative{});
   auto e = numsim::cas::if_then_else(z, x, y);
   EXPECT_TRUE(numsim::cas::is_nonnegative(e));
 }
 
 TEST_F(AssumptionFixture, InferIfThenElseBothPositiveResultPositive) {
-  numsim::cas::assume(x, numsim::cas::positive{});
-  numsim::cas::assume(y, numsim::cas::positive{});
+  x.assumption(numsim::cas::positive{});
+  y.assumption(numsim::cas::positive{});
   auto e = numsim::cas::if_then_else(z, x, y);
   EXPECT_TRUE(numsim::cas::is_positive(e));
   EXPECT_TRUE(numsim::cas::is_nonzero(e));
 }
 
 TEST_F(AssumptionFixture, InferIfThenElseBothNegativeResultNegative) {
-  numsim::cas::assume(x, numsim::cas::negative{});
-  numsim::cas::assume(y, numsim::cas::negative{});
+  x.assumption(numsim::cas::negative{});
+  y.assumption(numsim::cas::negative{});
   auto e = numsim::cas::if_then_else(z, x, y);
   EXPECT_TRUE(numsim::cas::is_negative(e));
 }
 
 TEST_F(AssumptionFixture, InferIfThenElseMixedBranchesDropsSign) {
   // One positive, one negative — intersection is empty.
-  numsim::cas::assume(x, numsim::cas::positive{});
-  numsim::cas::assume(y, numsim::cas::negative{});
+  x.assumption(numsim::cas::positive{});
+  y.assumption(numsim::cas::negative{});
   auto e = numsim::cas::if_then_else(z, x, y);
   EXPECT_FALSE(numsim::cas::is_positive(e));
   EXPECT_FALSE(numsim::cas::is_negative(e));
@@ -521,7 +521,7 @@ TEST_F(AssumptionFixture, InferMaxDiffResultIsNonnegative) {
 
 TEST_F(AssumptionFixture, ScalarSymbolMovePreservesAssumptions) {
   // Build a scalar leaf node directly, assert on it via the manager
-  // API (assume_* helpers go through the propagator and are tested above;
+  // API (assumption() goes through the propagator and are tested above;
   // here we want the bare m_assumption mechanics), move-construct a new
   // leaf from it, and confirm the assertion survives.
   numsim::cas::scalar src{"x_src"};
@@ -550,37 +550,37 @@ TEST_F(AssumptionFixture, TensorSymbolMovePreservesAssumptions) {
          "found in the step-1 critical review)";
 }
 
-// ─── Step 4: scalar assume() throws on non-Symbols ────────────────────
+// ─── Step 4: scalar assumption() throws on non-Symbols ────────────────────
 // Symmetric to the tensor side. Compounds like x + y can't carry
 // user-asserted facts — the user must assert on the leaves and let the
 // propagator derive facts for the compound.
 
 TEST_F(AssumptionFixture, AssumePositiveOnCompoundThrows) {
-  EXPECT_THROW(numsim::cas::assume(x + y, numsim::cas::positive{}),
+  EXPECT_THROW((x + y).assumption(numsim::cas::positive{}),
                numsim::cas::invalid_assumption_error);
 }
 
 TEST_F(AssumptionFixture, AssumeNegativeOnCompoundThrows) {
-  EXPECT_THROW(numsim::cas::assume(x * y, numsim::cas::negative{}),
+  EXPECT_THROW((x * y).assumption(numsim::cas::negative{}),
                numsim::cas::invalid_assumption_error);
 }
 
 TEST_F(AssumptionFixture, AssumeNonzeroOnCompoundThrows) {
-  EXPECT_THROW(numsim::cas::assume(x - y, numsim::cas::nonzero{}),
+  EXPECT_THROW((x - y).assumption(numsim::cas::nonzero{}),
                numsim::cas::invalid_assumption_error);
 }
 
 TEST_F(AssumptionFixture, AssumePositiveOnSymbolSucceeds) {
   // Positive case: same call on a Symbol works. Guards against
   // over-aggressive guards rejecting valid usage.
-  EXPECT_NO_THROW(numsim::cas::assume(x, numsim::cas::positive{}));
+  EXPECT_NO_THROW(x.assumption(numsim::cas::positive{}));
   EXPECT_TRUE(numsim::cas::is_positive(x));
 }
 
 TEST_F(AssumptionFixture, AssumeEvenOnCompoundThrows) {
-  // QA Q2: assume(even{}) inserts both even AND integer — non-trivial
+  // QA Q2: assumption(even{}) inserts both even AND integer — non-trivial
   // implication chain. Pin the throw separately from sign predicates.
-  EXPECT_THROW(numsim::cas::assume(x + y, numsim::cas::even{}),
+  EXPECT_THROW((x + y).assumption(numsim::cas::even{}),
                numsim::cas::invalid_assumption_error);
 }
 
@@ -719,7 +719,7 @@ TEST(ScalarConstantValueAssumptions, ComplexValueRejectedAtConstruction) {
 // 0-fact, and on-non-Symbol error paths all covered.
 
 TEST_F(AssumptionFixture, AssumptionSingleFactSucceeds) {
-  // Equivalent to assume(x, positive{}) — same implication chain runs.
+  // The full implication chain runs.
   x.assumption(numsim::cas::positive{});
   EXPECT_TRUE(numsim::cas::is_positive(x));
   EXPECT_TRUE(numsim::cas::is_nonnegative(x));
@@ -874,15 +874,16 @@ TEST(AssumptionConceptCrossDomain, RejectsWrongDomainFactTypes) {
 
 TEST(ScalarAssumptionConcept, IrrationalAndComplexAreUnsupported) {
   // cpp-pro F1: irrational and complex_tag are part of numeric_assumption
-  // but have NO assume() overloads. The trait deliberately omits them so
+  // but have NO assumption() overloads. The trait deliberately omits them so
   // the concept rejects them up-front instead of admitting them and
-  // failing inside the template body. If support is later added (assume()
+  // failing inside the template body. If support is later added (assumption()
   // overload + trait specialization), this test should flip.
   using SE = numsim::cas::scalar_expression;
   static_assert(!numsim::cas::assumption_fact_for<SE, numsim::cas::irrational>,
-                "irrational has no assume() overload; concept must reject");
-  static_assert(!numsim::cas::assumption_fact_for<SE, numsim::cas::complex_tag>,
-                "complex_tag has no assume() overload; concept must reject");
+                "irrational has no assumption() overload; concept must reject");
+  static_assert(
+      !numsim::cas::assumption_fact_for<SE, numsim::cas::complex_tag>,
+      "complex_tag has no assumption() overload; concept must reject");
 }
 
 // ─── Step 6: cross-domain consistency sweep ─────────────────────────
@@ -963,7 +964,7 @@ TEST_F(AssumptionFixture, Step6_T2sWrapperQueryRequiresInnerUnwrap) {
       "test asserting is_positive(wrapper) returns true.");
 
   // Workaround demonstration: unwrap and query the inner scalar.
-  numsim::cas::assume(x, numsim::cas::positive{});
+  x.assumption(numsim::cas::positive{});
   auto wrapped = numsim::cas::make_expression<
       numsim::cas::tensor_to_scalar_scalar_wrapper>(x);
   auto inner =
@@ -973,34 +974,34 @@ TEST_F(AssumptionFixture, Step6_T2sWrapperQueryRequiresInnerUnwrap) {
 }
 
 TEST_F(AssumptionFixture, Step6_ScalarAssumeUniformGuardSampling) {
-  // Step-4 made every scalar assume() overload guard on require_symbol.
+  // Step-4 made every scalar assumption() overload guard on require_symbol.
   // This sweep samples the 11 overloads (positive, negative, nonnegative,
   // nonpositive, nonzero, integer, even, odd, prime, rational, real_tag)
   // on the same compound expression and asserts every one throws — pins
   // the uniformity invariant against any future overload that forgets
   // the guard.
   auto compound = x + y;
-  EXPECT_THROW(numsim::cas::assume(compound, numsim::cas::positive{}),
+  EXPECT_THROW(compound.assumption(numsim::cas::positive{}),
                numsim::cas::invalid_assumption_error);
-  EXPECT_THROW(numsim::cas::assume(compound, numsim::cas::negative{}),
+  EXPECT_THROW(compound.assumption(numsim::cas::negative{}),
                numsim::cas::invalid_assumption_error);
-  EXPECT_THROW(numsim::cas::assume(compound, numsim::cas::nonnegative{}),
+  EXPECT_THROW(compound.assumption(numsim::cas::nonnegative{}),
                numsim::cas::invalid_assumption_error);
-  EXPECT_THROW(numsim::cas::assume(compound, numsim::cas::nonpositive{}),
+  EXPECT_THROW(compound.assumption(numsim::cas::nonpositive{}),
                numsim::cas::invalid_assumption_error);
-  EXPECT_THROW(numsim::cas::assume(compound, numsim::cas::nonzero{}),
+  EXPECT_THROW(compound.assumption(numsim::cas::nonzero{}),
                numsim::cas::invalid_assumption_error);
-  EXPECT_THROW(numsim::cas::assume(compound, numsim::cas::integer{}),
+  EXPECT_THROW(compound.assumption(numsim::cas::integer{}),
                numsim::cas::invalid_assumption_error);
-  EXPECT_THROW(numsim::cas::assume(compound, numsim::cas::even{}),
+  EXPECT_THROW(compound.assumption(numsim::cas::even{}),
                numsim::cas::invalid_assumption_error);
-  EXPECT_THROW(numsim::cas::assume(compound, numsim::cas::odd{}),
+  EXPECT_THROW(compound.assumption(numsim::cas::odd{}),
                numsim::cas::invalid_assumption_error);
-  EXPECT_THROW(numsim::cas::assume(compound, numsim::cas::prime{}),
+  EXPECT_THROW(compound.assumption(numsim::cas::prime{}),
                numsim::cas::invalid_assumption_error);
-  EXPECT_THROW(numsim::cas::assume(compound, numsim::cas::rational{}),
+  EXPECT_THROW(compound.assumption(numsim::cas::rational{}),
                numsim::cas::invalid_assumption_error);
-  EXPECT_THROW(numsim::cas::assume(compound, numsim::cas::real_tag{}),
+  EXPECT_THROW(compound.assumption(numsim::cas::real_tag{}),
                numsim::cas::invalid_assumption_error);
 }
 

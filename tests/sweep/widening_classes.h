@@ -6,10 +6,12 @@
 #include "sweep_runner.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <exception>
 #include <functional>
 #include <limits>
+#include <map>
 #include <memory>
 #include <string>
 #include <type_traits>
@@ -28,6 +30,11 @@ public:
   // the negation of the other, 0 otherwise.
   [[nodiscard]] virtual int relation(expression_recipe const &a,
                                      expression_recipe const &b) const = 0;
+
+  // The value at the point of what the recipe is built to; empty when it
+  // does not build or evaluate.
+  [[nodiscard]] virtual components
+  built_value(expression_recipe const &r, sample_point const &point) const = 0;
 };
 
 // Asks the library: builds both and compares the expressions.
@@ -51,6 +58,17 @@ public:
     } catch (std::exception const &) {
       // A recipe that does not build is no operand of the library's.
       return 0;
+    }
+  }
+
+  [[nodiscard]] components
+  built_value(expression_recipe const &r,
+              sample_point const &point) const override {
+    try {
+      library_builder const builder{m_leaves, m_operations};
+      return library_evaluator{m_leaves}.evaluate(builder.interpret(r), point);
+    } catch (std::exception const &) {
+      return {};
     }
   }
 
@@ -80,8 +98,10 @@ public:
   [[nodiscard]] bool is_zero(expression_recipe const &r,
                              std::size_t point) const {
     auto const v = at(r, m_points[point]);
-    return has_value(v) && std::ranges::all_of(v.value, [](double x) {
-             return std::abs(x) < rounding;
+    // Exactly 0, or what a cancellation leaves behind: 1e-200 is no zero.
+    double const tolerance = rounding * magnitude(r, m_points[point]);
+    return has_value(v) && std::ranges::all_of(v.value, [&](double x) {
+             return x == 0 || std::abs(x) < tolerance;
            });
   }
 
@@ -89,6 +109,13 @@ public:
                             std::size_t point) const {
     auto const v = at(r, m_points[point]);
     return is_scalar(v) && v.value.front() == 1;
+  }
+
+  // 1 or -1.
+  [[nodiscard]] bool is_unit(expression_recipe const &r,
+                             std::size_t point) const {
+    auto const v = at(r, m_points[point]);
+    return is_scalar(v) && std::abs(v.value.front()) == 1;
   }
 
   [[nodiscard]] bool is_negative(expression_recipe const &r,
@@ -119,20 +146,54 @@ public:
     return plain_evaluator{m_operations, m_plain, m_points[point]}.interpret(r);
   }
 
-  // Whether the value does not depend on the scalar operands that have
-  // none at the point: with other numbers in their place, of both signs,
-  // it is there and always the same.
-  [[nodiscard]] bool ignores_operands_without_value(expression_recipe const &r,
-                                                    std::size_t point) const {
+  // The same with further leaves, given by their values.
+  [[nodiscard]] components
+  plain_value(expression_recipe const &r, std::size_t point,
+              std::map<std::string, components> const &leaves) const {
+    auto with_leaves = m_points[point];
+    for (auto const &[id, value] : leaves)
+      with_leaves.symbols[id] = value;
+    return plain_evaluator{m_operations, m_plain, with_leaves}.interpret(r);
+  }
+
+  // What plain arithmetic gives when every node without a value that holds
+  // a pole is read as the library builds it, where that is an infinity:
+  // sign(-0.5/0) is built to -pow(0,-1), so atan of it is atan(-inf). A node
+  // with a value stays.
+  [[nodiscard]] components
+  plain_value_as_built(expression_recipe const &r, std::size_t point,
+                       std::function<bool(expression_recipe const &)> const
+                           &holds_a_pole) const {
+    std::map<std::string, components> infinities;
+    auto const read =
+        with_built_infinities(r, m_points[point], holds_a_pole, infinities);
+    return plain_value(read, point, infinities);
+  }
+
+  // Whether the value does not depend on the operands that have none at
+  // the point: with other values in their place, of both signs, it is there,
+  // always the same, and the value that was observed.
+  [[nodiscard]] bool
+  ignores_operands_without_value(expression_recipe const &spelled,
+                                 std::size_t point,
+                                 components const &observed) const {
     auto const &at_point = m_points[point];
     std::vector<expression_recipe> without_value;
-    collect_without_value(r, at_point, without_value);
+    collect_without_value(spelled, at_point, without_value);
     if (without_value.empty())
       return false;
+    // A node the library builds to one of them is that operand again.
+    auto const r = as_built(spelled, at_point, without_value);
+    if (r != spelled) {
+      without_value.clear();
+      collect_without_value(r, at_point, without_value);
+    }
     // The fill leaves are not numbers while the operands are compared.
     auto unfilled = at_point;
     for (std::size_t i = 0; i < without_value.size(); ++i)
-      unfilled.symbols[fill(i)] = {std::numeric_limits<double>::quiet_NaN()};
+      unfilled.symbols[fill(i)] =
+          components(fill_size(without_value[i], at_point),
+                     std::numeric_limits<double>::quiet_NaN());
     auto filled = r;
     std::size_t fills = 0;
     for (auto const &operand : without_value)
@@ -141,11 +202,13 @@ public:
     for (double const value : {-1.3, 0.61, 1.7}) {
       auto trial = at_point;
       for (std::size_t i = 0; i < fills; ++i)
-        trial.symbols[fill(i)] = {value * (1 + 0.37 * static_cast<double>(i))};
+        trial.symbols[fill(i)] =
+            filler(fill_size(without_value[i], at_point),
+                   value * (1 + 0.37 * static_cast<double>(i)));
       if (auto const v = at(filled, trial); has_value(v))
         seen.push_back(v.value);
     }
-    return seen.size() >= 2 &&
+    return seen.size() >= 2 && close(seen[0], observed) &&
            std::ranges::all_of(
                seen, [&](components const &c) { return close(c, seen[0]); });
   }
@@ -160,7 +223,69 @@ public:
 private:
   static constexpr double rounding = 1e-12;
 
+  static double largest_of(components const &c) {
+    double out = 0;
+    for (double const x : c)
+      out = std::max(out, std::abs(x));
+    return out;
+  }
+
+  // The size r would have had without cancellation, which its rounding error
+  // scales with: that of the terms of a sum, carried through products and
+  // quotients. A node that cancels nothing has the size of its value.
+  [[nodiscard]] double magnitude(expression_recipe const &r,
+                                 sample_point const &point) const {
+    double const own = largest_of(at(r, point).value);
+    if (r.is_leaf())
+      return own;
+    auto const of = [&](std::size_t i) { return magnitude(r.args[i], point); };
+    if (r.op == "add" || r.op == "sub")
+      return std::max({own, of(0), of(1)});
+    if (r.op == "neg")
+      return of(0);
+    if (r.op == "div") {
+      double const divisor = largest_of(at(r.args[1], point).value);
+      return divisor == 0 ? own : of(0) / divisor;
+    }
+    // A function of a tensor sums over its components.
+    bool const sums =
+        r.op != "inv" && std::ranges::any_of(r.args, [&](auto const &a) {
+          return at(a, point).value.size() > 1;
+        });
+    if (r.op == "mul" || sums) {
+      double out = 1;
+      for (std::size_t i = 0; i < r.args.size(); ++i)
+        out *= of(i);
+      return out;
+    }
+    // A function of a residue keeps its scale: sin(e), pow(e,2).
+    double const value_of_first = largest_of(at(r.args[0], point).value);
+    return value_of_first < rounding * of(0) || value_of_first == 0
+               ? std::max(own, of(0))
+               : own;
+  }
+
   static std::string fill(std::size_t i) { return "?" + std::to_string(i); }
+
+  // A node without a value has the shape of its first operand: a scalar
+  // function a scalar, a tensor function (log, sqrt) a tensor.
+  [[nodiscard]] std::size_t fill_size(expression_recipe const &r,
+                                      sample_point const &point) const {
+    return at(r.args.front(), point).value.size();
+  }
+
+  // A number, or a symmetric tensor scaled by it: the tensor functions
+  // without a value give symmetric tensors.
+  static components filler(std::size_t size, double value) {
+    if (size == 1)
+      return {value};
+    static constexpr std::array<double, 9> symmetric{1.0, 0.3,  -0.2, 0.3, -0.7,
+                                                     0.5, -0.2, 0.5,  0.9};
+    components c(size);
+    for (std::size_t k = 0; k < size; ++k)
+      c[k] = value * symmetric[k % symmetric.size()];
+    return c;
+  }
 
   static bool has_value(shadow_value const &v) {
     return v.usable() && !v.singular;
@@ -181,17 +306,60 @@ private:
         r.args, [&](auto const &a) { return is_scalar(at(a, point)); });
   }
 
-  // The innermost nodes without a value: their operands are scalars that
-  // all have one.
+  // The innermost nodes without a value: their operands all have one.
   void collect_without_value(expression_recipe const &r,
                              sample_point const &point,
                              std::vector<expression_recipe> &out) const {
     if (r.is_leaf() || at(r, point).defined)
       return;
-    if (is_scalar_function(r, point))
+    if (std::ranges::all_of(
+            r.args, [&](auto const &a) { return has_value(at(a, point)); }))
       out.push_back(r);
     for (auto const &a : r.args)
       collect_without_value(a, point, out);
+  }
+
+  // r with a leaf for each outermost node that has no value, holds a pole
+  // and that the library builds to an infinity; the leaves hold the
+  // infinities.
+  [[nodiscard]] expression_recipe with_built_infinities(
+      expression_recipe const &r, sample_point const &point,
+      std::function<bool(expression_recipe const &)> const &holds_a_pole,
+      std::map<std::string, components> &leaves) const {
+    if (r.is_leaf() || at(r, point).defined || !holds_a_pole(r))
+      return r;
+    if (auto const built = m_identity->built_value(r, point);
+        built.size() == 1 && std::isinf(built.front())) {
+      auto const id = "?b" + std::to_string(leaves.size());
+      leaves[id] = built;
+      return {id, {}};
+    }
+    auto out = r;
+    for (auto &a : out.args)
+      a = with_built_infinities(a, point, holds_a_pole, leaves);
+    return out;
+  }
+
+  // r with every node above the operands that has no value either, and
+  // that the library builds to one of them or to its negation, spelled as
+  // that operand: pow(sqrt(y),-1) as pow(y,-1/2), sign(-0.5/0) as -1/0.
+  [[nodiscard]] expression_recipe
+  as_built(expression_recipe const &r, sample_point const &point,
+           std::vector<expression_recipe> const &operands) const {
+    if (r.is_leaf() || at(r, point).defined ||
+        std::ranges::find(operands, r) != operands.end())
+      return r;
+    for (auto const &operand : operands) {
+      int const relation = m_identity->relation(r, operand);
+      if (relation > 0)
+        return operand;
+      if (relation < 0)
+        return {"neg", {operand}};
+    }
+    auto out = r;
+    for (auto &a : out.args)
+      a = as_built(a, point, operands);
+    return out;
   }
 
   // pow(u,1/2) as the library builds it: sqrt(u) (docs/canonical-spellings.md).
@@ -329,7 +497,8 @@ public:
   [[nodiscard]] failure_pattern dropped_operand() const {
     return [this](failure const &f) {
       return f.point &&
-             (m_facts.ignores_operands_without_value(f.recipe, *f.point) ||
+             (m_facts.ignores_operands_without_value(f.recipe, *f.point,
+                                                     f.observed) ||
               anywhere(f.recipe, *f.point,
                        [this](auto const &r, std::size_t point) {
                          return (r.op == "div" &&
@@ -410,17 +579,26 @@ public:
 
 private:
   // Whether the recipe holds such a pole and plain arithmetic carries it
-  // to the finite value the expression has. A rule that folds the pole to
-  // another value does not match; one that agrees with the IEEE limit, as
-  // an unguarded exp(log(e)) -> e at e = 0, cannot be told from evaluation.
+  // to the finite value the expression has, from the recipe as it is spelled
+  // or from the infinities the library builds its nodes without a value to. A
+  // rule that folds the pole to another value does not match; one that agrees
+  // with the IEEE limit, as an unguarded exp(log(e)) -> e at e = 0, cannot be
+  // told from evaluation.
   [[nodiscard]] bool crosses_a_pole(failure const &f,
                                     node_pattern const &pole) const {
     if (!f.point || !anywhere(f.recipe, *f.point, pole))
       return false;
-    auto const plain = m_facts.plain_value(f.recipe, *f.point);
-    return std::ranges::all_of(plain,
-                               [](double x) { return std::isfinite(x); }) &&
-           recipe_facts::close(plain, f.observed);
+    auto const carried = [&](components const &plain) {
+      return std::ranges::all_of(plain,
+                                 [](double x) { return std::isfinite(x); }) &&
+             recipe_facts::close(plain, f.observed);
+    };
+    auto const holds_the_pole = [&](expression_recipe const &r) {
+      return anywhere(r, *f.point, pole);
+    };
+    return carried(m_facts.plain_value(f.recipe, *f.point)) ||
+           carried(m_facts.plain_value_as_built(f.recipe, *f.point,
+                                                holds_the_pole));
   }
 
   // The bases of the powers among the factors of a product or quotient.
@@ -444,6 +622,7 @@ private:
     return (r.op == "div" && m_facts.is_zero(r.args[1], point) &&
             !m_facts.is_zero(r.args[0], point)) ||
            (r.op == "log" && m_facts.is_zero(r.args[0], point)) ||
+           (r.op == "atanh" && m_facts.is_unit(r.args[0], point)) ||
            is_pole_of_a_power(r, point);
   }
 

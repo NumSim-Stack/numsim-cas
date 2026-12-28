@@ -3,9 +3,11 @@
 #include <cstddef>
 #include <exception>
 #include <functional>
+#include <initializer_list>
 #include <stdexcept>
 #include <string>
 #include <typeinfo>
+#include <vector>
 
 #include <gtest/gtest.h>
 #include <numsim_cas/numsim_cas.h>
@@ -424,6 +426,71 @@ TEST_F(ExpressionDepth, TheParserUsesTheSameLimit) {
             limit + 1);
   EXPECT_THROW((void)parser::parse(nested_sin(limit + 2), syms),
                parser::syntax_error);
+}
+
+// Each recursion of the grammar nested n times: brackets, a call's argument
+// list, unary minus and `^`.
+std::vector<std::string> nested_inputs(std::size_t n) {
+  std::string carets = "x";
+  std::string pows;
+  for (std::size_t i = 0; i < n; ++i) {
+    carets += "^y";
+    pows += "pow(y,";
+  }
+  pows += "x" + std::string(n, ')');
+  return {nested_sin(n), std::string(n, '(') + "x" + std::string(n, ')'),
+          std::string(n, '-') + "x", carets, pows};
+}
+
+// How a parse ended: "ok", "stack" (out of thread stack), "limit" (past
+// max_expression_depth()) or the unexpected error.
+std::string parse_outcome(std::string const &text) {
+  try {
+    parser::symbol_table syms;
+    (void)parser::parse(text, syms);
+    return "ok";
+  } catch (depth_limit_error const &e) {
+    if (std::string(e.what()).find("too deep for the thread's stack") !=
+        std::string::npos)
+      return "stack";
+    return std::string("depth_limit_error: ") + e.what();
+  } catch (parser::syntax_error const &e) {
+    if (std::string(e.what()).find("expression nesting too deep: more than") !=
+        std::string::npos)
+      return "limit";
+    return std::string("syntax_error: ") + e.what();
+  } catch (std::exception const &e) {
+    return e.what();
+  }
+}
+
+// On a 256 KB thread stack, whatever the build, a parse at the limit succeeds
+// or ends in a depth_limit_error, and with the limit raised far, a deep parse
+// ends in a depth_limit_error; it never overflows the stack.
+TEST_F(ExpressionDepth, TheParserStopsBeforeASmallStackRunsOut) {
+  std::size_t const limit = max_expression_depth();
+  std::vector<std::string> failures;
+  auto const expect = [&](std::string const &text,
+                          std::initializer_list<char const *> allowed) {
+    std::string const outcome = parse_outcome(text);
+    for (char const *a : allowed)
+      if (outcome == a)
+        return;
+    failures.push_back(text.substr(0, 8) + ": " + outcome);
+  };
+  bool const started = run_on_stack(std::size_t{256} << 10, [&] {
+    for (auto const &text : nested_inputs(8))
+      expect(text, {"ok"});
+    for (auto const &text : nested_inputs(limit))
+      expect(text, {"ok", "stack"});
+    for (auto const &text : nested_inputs(limit + 1))
+      expect(text, {"limit"});
+    set_max_expression_depth(std::size_t{1} << 20);
+    for (auto const &text : nested_inputs(20000))
+      expect(text, {"stack"});
+  });
+  ASSERT_TRUE(started);
+  EXPECT_TRUE(failures.empty()) << failures.front();
 }
 #endif
 

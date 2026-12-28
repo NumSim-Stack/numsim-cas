@@ -14,14 +14,10 @@ binary_scalar_pow_simplify(expression_holder<scalar_expression> lhs,
   auto result = [&] {
     if (auto r = scalar_rules::fold_power(lhs, rhs))
       return std::move(*r);
-    // an integer power is even or odd in a sum whose sign is taken out; here,
+    // an integer power of a sum takes its sign and numeric content out; here,
     // so that x/S (built as x*pow(S,-1)) gets it too
-    using traits = domain_traits<scalar_expression>;
-    if (auto const n = detail::integer_exponent<traits>(rhs))
-      if (auto const s = detail::flipped_sum<traits>(lhs)) {
-        auto p = binary_scalar_pow_simplify(*s, std::move(rhs));
-        return *n % 2 == 0 ? p : -p;
-      }
+    if (auto p = detail::sum_power<domain_traits<scalar_expression>>(lhs, rhs))
+      return std::move(*p);
     auto &_lhs{lhs.template get<scalar_visitable_t>()};
     simplifier::pow_base visitor(std::move(lhs), std::move(rhs));
     return _lhs.accept(visitor);
@@ -61,5 +57,12 @@ binary_scalar_sub_simplify(expression_holder<scalar_expression> &&lhs,
   return detail::sub_terms<domain_traits<scalar_expression>>(std::move(lhs),
                                                              rhs);
 }
+
+// kept_zero builds through the product form also where its header is not
+// included.
+template domain_traits<scalar_expression>::expr_holder_t
+detail::zero_product<domain_traits<scalar_expression>>(
+    domain_traits<scalar_expression>::expr_holder_t const &,
+    domain_traits<scalar_expression>::expr_holder_t const &);
 
 } // namespace numsim::cas
