@@ -178,26 +178,23 @@ std::optional<t2s_holder> try_norm_scalar_mul(tensor_holder const &e) {
   }
   return {};
 }
-// -A gives its sign up; a sum gives its sign, and its numeric content as the
-// scaled sum it equals
-std::optional<tensor_holder> without_sign(tensor_holder const &e,
-                                          bool &negative) {
-  negative = true;
+// -A as (-1, A), and a sum as c*S for its sign and numeric content c
+std::optional<std::pair<scalar_number, tensor_holder>>
+without_number(tensor_holder const &e) {
   if (auto const *minus = detail::as<tensor_negative>(e))
-    return minus->expr();
-  auto const sum = tensor_detail::simplifier::sum_factor(e);
-  if (!sum)
-    return std::nullopt;
-  if (is_one(-sum->first))
-    return sum->second;
-  negative = false;
-  return tensor_detail::simplifier::scaled_sum(sum->first, sum->second);
+    return std::pair{scalar_number{-1}, minus->expr()};
+  return tensor_detail::simplifier::sum_factor(e);
 }
+// norm(c*S) = |c|*norm(S)
 std::optional<t2s_holder> try_norm_negative(tensor_holder const &e) {
-  bool negative{};
-  if (auto const u = without_sign(e, negative))
-    return norm(*u);
-  return {};
+  auto const u = without_number(e);
+  if (!u)
+    return {};
+  auto const k = u->first.abs();
+  return is_one(k)
+             ? norm(u->second)
+             : domain_traits<tensor_to_scalar_expression>::make_constant(k) *
+                   norm(u->second);
 }
 
 // ── det ──────────────────────────────────────────────────────────────
@@ -271,14 +268,17 @@ std::optional<t2s_holder> try_det_mul(tensor_holder const &e) {
   }
   return {};
 }
+// det(c*S) = pow(c,dim)*det(S)
 std::optional<t2s_holder> try_det_negative(tensor_holder const &e) {
-  bool negative{};
-  if (auto const u = without_sign(e, negative)) {
-    if (!negative || u->get().dim() % 2 == 0)
-      return det(*u);
-    return -det(*u);
-  }
-  return {};
+  auto const u = without_number(e);
+  if (!u)
+    return {};
+  auto const dim = static_cast<int>(u->second.get().dim());
+  if (is_one(-u->first))
+    return dim % 2 == 0 ? det(u->second) : -det(u->second);
+  return pow(domain_traits<scalar_expression>::make_constant(u->first),
+             make_scalar_constant(dim)) *
+         det(u->second);
 }
 
 std::optional<t2s_holder> try_value_at_zero(t2s_holder const &e, int value) {

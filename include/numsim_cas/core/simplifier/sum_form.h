@@ -220,9 +220,9 @@ template <typename Traits> struct normal_form_traits {
   static holder_t scale(split_term const &s) { return scale(s.coeff, s.core); }
 
   // The numeric content of a sum: the largest number of which every
-  // coefficient, the number of the sum included, is an integer multiple.
-  // Nothing if it is 1, the sum is not plain, or a term is not defined
-  // everywhere. It builds no node.
+  // coefficient, the number of the sum included, is an integer multiple; a
+  // kept zero, which a number leaves as it is, has none. Nothing if it is 1
+  // or the sum is not plain. It builds no node.
   static std::optional<coeff_t>
   content_number(typename Traits::add_type const &sum, bool whole = false) {
     coeff_t g{0};
@@ -234,6 +234,8 @@ template <typename Traits> struct normal_form_traits {
     if (sum.coeff().is_valid() && !take(plain_number(sum.coeff())))
       return std::nullopt;
     for (auto const &term : sum.symbol_map() | std::views::values) {
+      if (zero_term(term))
+        continue;
       // At a content of 1 only a fraction can lower it: the terms are then
       // only scanned for one, and the sum is read as a whole if one is there.
       if (!whole && is_one(g)) {
@@ -243,11 +245,9 @@ template <typename Traits> struct normal_form_traits {
         return std::nullopt;
       }
     }
-    // S and g*S' are one product then, and cancel against each other: only
-    // where no term can lack a value, so that no such term is dropped.
-    if (is_one(g) || !std::ranges::all_of(
-                         sum.symbol_map() | std::views::values,
-                         [](holder_t const &t) { return Traits::defined(t); }))
+    // S and g*S' are one product then and may cancel: a term that may lack
+    // a value stays as a kept zero, as any cancelled term does.
+    if (is_one(g) || is_zero(g))
       return std::nullopt;
     return g;
   }
@@ -258,6 +258,8 @@ template <typename Traits> struct normal_form_traits {
     using negative_type = typename Traits::negative_type;
     if (is_same<negative_type>(term))
       return integer_coefficient(term.template get<negative_type>().expr());
+    if (wrapped(term))
+      return false;
     if (!is_same<mul_type>(term) ||
         !term.template get<mul_type>().coeff().is_valid())
       return true;
@@ -266,14 +268,15 @@ template <typename Traits> struct normal_form_traits {
   }
 
   // Whether every coefficient of the sum is an exact number other than 0 on
-  // a core that takes one: no scaled sum, no number or wrapped scalar, and no
-  // product that keeps a coefficient or a number as a factor.
+  // a core that takes one, or a kept zero: no scaled sum, no number or
+  // wrapped scalar, and no product that keeps a coefficient or a number as a
+  // factor.
   static bool plain(typename Traits::add_type const &sum) {
     return (!sum.coeff().is_valid() || plain_number(sum.coeff())) &&
-           std::ranges::all_of(sum.symbol_map() | std::views::values,
-                               [](holder_t const &t) {
-                                 return plain_coefficient(t).has_value();
-                               });
+           std::ranges::all_of(
+               sum.symbol_map() | std::views::values, [](holder_t const &t) {
+                 return zero_term(t) || plain_coefficient(t).has_value();
+               });
   }
 
   // The number e is, if it is exact and not 0.
@@ -288,6 +291,10 @@ template <typename Traits> struct normal_form_traits {
   // core; nothing for a term that makes the sum not plain.
   static std::optional<coeff_t> plain_coefficient(holder_t const &term) {
     using mul_type = typename Traits::mul_type;
+    if constexpr (requires { typename Traits::inner_traits; })
+      if (wrapped(term))
+        return wrapped_coefficient(
+            term.template get<typename Traits::constant_type>().expr());
     auto const single = [](holder_t const &f) {
       return !is_same<typename Traits::add_type>(f) &&
              !is_same<typename Traits::constant_type>(f) &&
@@ -317,6 +324,29 @@ template <typename Traits> struct normal_form_traits {
     return plain_number(mul.coeff());
   }
 
+  // Whether t is a wrapped scalar that is no number.
+  static bool wrapped(holder_t const &t) {
+    if constexpr (requires { typename Traits::inner_traits; })
+      return is_same<typename Traits::constant_type>(t) &&
+             !Traits::try_numeric(t);
+    else
+      return false;
+  }
+
+  // The coefficient of a wrapped scalar s as a term: that of s, and the
+  // content of a plain sum s.
+  template <typename Inner>
+  static std::optional<coeff_t> wrapped_coefficient(Inner const &s) {
+    using inner = normal_form_traits<typename Traits::inner_traits>;
+    using inner_add = typename Traits::inner_traits::add_type;
+    if (!is_same<inner_add>(s))
+      return inner::plain_coefficient(s);
+    auto const &sum = s.template get<inner_add>();
+    if (!inner::plain(sum))
+      return std::nullopt;
+    return inner::content_number(sum).value_or(coeff_t{1});
+  }
+
   // A sum as g*S for its content g: S holds each term with its coefficient
   // divided by g.
   static std::optional<std::pair<coeff_t, holder_t>>
@@ -325,12 +355,6 @@ template <typename Traits> struct normal_form_traits {
     if (!g)
       return std::nullopt;
     return std::pair{*g, rescaled(sum, scalar_number{1} / *g)};
-  }
-
-  // g*S term by term for a plain sum S and an exact number g other than 0.
-  static holder_t with_content(coeff_t const &g,
-                               typename Traits::add_type const &sum) {
-    return rescaled(sum, g);
   }
 
   // The plain sum with each coefficient times the exact number k other than
@@ -344,6 +368,19 @@ template <typename Traits> struct normal_form_traits {
       tree.set_coeff(
           Traits::make_constant(*Traits::try_numeric(sum.coeff()) * k));
     for (auto const &term : sum.symbol_map() | std::views::values) {
+      // k*0*K is 0*K
+      if (zero_term(term)) {
+        tree.push_back(term);
+        continue;
+      }
+      // a number goes into a wrapped scalar: w(k*s)
+      if constexpr (requires { typename Traits::inner_traits; })
+        if (wrapped(term)) {
+          tree.push_back(Traits::from_scalar(Traits::inner_product(
+              Traits::inner_traits::make_constant(k),
+              term.template get<typename Traits::constant_type>().expr())));
+          continue;
+        }
       auto const s = split(term);
       auto const q = s.coeff * k;
       auto const magnitude = is_negative(q) ? -q : q;
@@ -828,27 +865,27 @@ add_terms(typename Traits::expr_holder_t &&lhs,
   return s.rebuild();
 }
 
-// c*S - S for a sum S as (c-1)*S, else nothing: a like term of the whole sum
-// is not split into its terms.
+// c*S for a number c other than 0 and a sum S: the sum of c*t over the
+// terms t of S and c times its number, each built as the product builds it.
+// A plain sum and an exact c are rescaled without a search.
 template <typename Traits>
-std::optional<typename Traits::expr_holder_t>
-scaled_sum_minus_sum(typename Traits::expr_holder_t const &lhs,
-                     typename Traits::expr_holder_t const &rhs) {
-  // Only a domain whose scaled term is its n-ary product has the fold.
-  if constexpr (std::is_void_v<typename Traits::mul_type>) {
-    return std::nullopt;
-  } else {
-    using form = normal_form_traits<Traits>;
-    auto const *mul = as<typename Traits::mul_type>(lhs);
-    if (!mul || mul->size() != 1)
-      return std::nullopt;
-    auto c = form::split(lhs);
-    if (c.core != rhs)
-      return std::nullopt;
-    // c is no 1, so (c-1)*S has a coefficient other than 0
-    form::join(c, {scalar_number{-1}, rhs});
-    return form::scale(c);
-  }
+typename Traits::expr_holder_t
+distributed(scalar_number const &c, typename Traits::add_type const &sum) {
+  using form = normal_form_traits<Traits>;
+  if (is_exact(c) && form::plain(sum))
+    return form::rescaled(sum, c);
+  // through the operators of the domain, whose sum may be built out of line;
+  // the sum collected into is edited in place
+  auto const k = Traits::make_constant(c);
+  typename Traits::expr_holder_t out;
+  auto const take = [&out](typename Traits::expr_holder_t t) {
+    out = out.is_valid() ? std::move(out) + std::move(t) : std::move(t);
+  };
+  if (sum.coeff().is_valid())
+    take(k * sum.coeff());
+  for (auto const &term : sum.symbol_map() | std::views::values)
+    take(k * term);
+  return out;
 }
 
 // lhs - rhs in normal form; see add_terms. A larger sum rhs is flipped term
@@ -858,14 +895,10 @@ typename Traits::expr_holder_t
 sub_terms(typename Traits::expr_holder_t &&lhs,
           typename Traits::expr_holder_t const &rhs) {
   using add_type = typename Traits::add_type;
-  if (is_same<add_type>(rhs)) {
-    if (auto scaled = scaled_sum_minus_sum<Traits>(lhs, rhs))
-      return std::move(*scaled);
-    if (sum_size<Traits>(rhs) > sum_size<Traits>(lhs)) {
-      sum_form<Traits> s{negate_terms(rhs.template get<add_type>())};
-      s.absorb(lhs);
-      return s.rebuild();
-    }
+  if (is_same<add_type>(rhs) && sum_size<Traits>(rhs) > sum_size<Traits>(lhs)) {
+    sum_form<Traits> s{negate_terms(rhs.template get<add_type>())};
+    s.absorb(lhs);
+    return s.rebuild();
   }
   sum_form<Traits> s{std::move(lhs)};
   s.absorb_negated(rhs);

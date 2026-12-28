@@ -518,40 +518,6 @@ bool zero_coefficient(failure const &f) {
   return forms && forms->second == "0" && forms->first.starts_with("0*");
 }
 
-// Whether a recipe is a tensor: A, B or a tensor function or product of one.
-bool tensor_recipe(expression_recipe const &r) {
-  if (r.is_leaf())
-    return r.op == "A" || r.op == "B";
-  if (r.op == "trace" || r.op == "det" || r.op == "norm")
-    return false;
-  return std::ranges::any_of(r.args, tensor_recipe);
-}
-
-// Whether a recipe holds a product of two tensors.
-bool holds_tensor_product(expression_recipe const &r) {
-  if (r.op == "mul" && r.args.size() == 2 &&
-      std::ranges::all_of(r.args, tensor_recipe))
-    return true;
-  return std::ranges::any_of(r.args, holds_tensor_product);
-}
-
-// A zero tensor operand of a tensor product drops the other operand, while
-// a zero that meets the operands first keeps the factors that may not be
-// dropped: the recipe holds a product of two tensors, and a form a kept
-// zero, 0*T or s*zero_tensor, which the other drops or keeps otherwise
-// (zero_tensor against 0*B*sqrt(B), A against A+0*A*sqrt(B)).
-bool zero_tensor_operand(failure const &f) {
-  static const std::regex kept{R"((^|[^\d.])0(\.0)?\*)"};
-  // a zero tensor is a kept zero only next to a factor: s*Z, Z*g or Z/s
-  static const std::regex beside{R"(\*zero_tensor\(|zero_tensor\([^)]*\)[*/])"};
-  auto const forms = two_forms::of(f);
-  auto const kept_zero = [](std::string const &s) {
-    return std::regex_search(s, kept) || std::regex_search(s, beside);
-  };
-  return forms && holds_tensor_product(f.recipe) &&
-         (kept_zero(forms->first) || kept_zero(forms->second));
-}
-
 // Both sides print alike and the recipe holds a double.
 bool same_print_with_a_double(failure const &f) {
   auto const forms = two_forms::of(f);
@@ -710,18 +676,19 @@ bool kept_zero_shown(failure const &f) {
          vanishes_with(f, with_positive_bases);
 }
 
-// Policy of #772: a fold that leaves the double range can leave another form
-// behind, as the 0.0 coefficient of pow(1e-200*det(B), 4). That is the cause
-// where a read-back differs and, with moderate doubles, does not.
-bool out_of_range([[maybe_unused]] failure const &f) {
+// Whether a failing round trip holds once one change is made to every leaf
+// of the recipe; never where the change leaves the recipe as it is.
+bool reads_back_with(
+    [[maybe_unused]] failure const &f,
+    [[maybe_unused]] expression_recipe (*change)(expression_recipe)) {
 #ifdef NUMSIM_CAS_PARSER_ENABLED
-  if (!two_forms::of(f) || with_moderate_leaves(f.recipe) == f.recipe)
+  if (!two_forms::of(f) || change(f.recipe) == f.recipe)
     return false;
   static const library_leaves leaves = make_library_leaves();
   static const library_operations operations = make_library_operations();
   static const library_builder builder{leaves, operations};
   try {
-    auto const built = builder.interpret(with_moderate_leaves(f.recipe));
+    auto const built = builder.interpret(change(f.recipe));
     auto table = recipe_symbols(leaves);
     return read_back(built, print(built), table) == built;
   } catch (std::exception const &) {
@@ -730,6 +697,20 @@ bool out_of_range([[maybe_unused]] failure const &f) {
 #else
   return false;
 #endif
+}
+
+// Policy of #772: a fold that leaves the double range can leave another form
+// behind, as the 0.0 coefficient of pow(1e-200*det(B), 4). That is the cause
+// where a read-back differs and, with moderate doubles, does not.
+bool out_of_range(failure const &f) {
+  return reads_back_with(f, with_moderate_leaves);
+}
+
+// Policy of #772, as for a bracketing: a double has no content, so c*S*f
+// prints as one product and reads back with c*S spread into the terms. That
+// is the cause where the read-back holds once every double leaf is exact.
+bool read_back_double_fold(failure const &f) {
+  return reads_back_with(f, with_exact_leaves);
 }
 
 // The same for a value and a derivative of a scalar recipe: what a fold to
@@ -761,14 +742,13 @@ bool out_of_range_value(failure const &f) {
 // class is not known in the domain; 0: it shows on further seeds only.
 struct grouping_budgets {
   std::optional<long> scaled_power{}, double_fold{}, negated_sum{}, kept_zero{},
-      sum_and_copy{}, sign_factors{}, one_base{}, zero_coefficient{},
-      zero_tensor_operand{};
+      sum_and_copy{}, sign_factors{}, one_base{}, zero_coefficient{};
 };
 
 // Budgets of the round trip, by print or by ==, in the same sense.
 struct round_trip_budgets {
-  std::optional<long> no_tensor_parse{}, zero{}, nested_power{}, zero_base{},
-      negated_sum{}, kept_zero{}, same_print{}, range{}, rest{};
+  std::optional<long> double_fold{}, no_tensor_parse{}, zero{}, nested_power{},
+      zero_base{}, negated_sum{}, kept_zero{}, same_print{}, range{}, rest{};
 };
 
 struct form_budgets {
@@ -780,19 +760,21 @@ struct form_budgets {
 // Measured counts on the fixed seed.
 std::array<form_budgets, 3> form_table() {
   return {{{.domain = sorts::scalar,
-            // one of them: pow(1e300,-1/2) folds, and 1e-200*1e-150 is 0.0
-            // or an exact 0 by grouping
-            .grouping = {.double_fold = 14,
+            .grouping = {.double_fold = 46,
                          .negated_sum = 0,
                          .kept_zero = 0,
                          .sign_factors = 0},
-            .print = {.nested_power = 0,
+            // a double has no content: c*S*f is printed as one product and
+            // read back with c*S flat
+            .print = {.double_fold = 38,
+                      .nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
                       .kept_zero = 0,
                       .range = 0,
                       .rest = 0},
-            .equal = {.nested_power = 0,
+            .equal = {.double_fold = 38,
+                      .nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
                       .kept_zero = 0,
@@ -800,39 +782,38 @@ std::array<form_budgets, 3> form_table() {
                       .range = 0,
                       .rest = 0}},
            {.domain = sorts::t2s,
-            .grouping = {.double_fold = 2,
+            .grouping = {.double_fold = 6,
                          .negated_sum = 0,
                          .kept_zero = 0,
                          .zero_coefficient = 0},
-            .print = {.zero = 0,
+            .print = {.double_fold = 8,
+                      .zero = 0,
                       .nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
-                      .range = 1,
+                      .range = 0,
                       .rest = 0},
-            .equal = {.zero = 0,
+            .equal = {.double_fold = 8,
+                      .zero = 0,
                       .nested_power = 0,
                       .zero_base = 0,
                       .negated_sum = 0,
                       .same_print = 0,
-                      .range = 1,
+                      .range = 0,
                       .rest = 0}},
            {.domain = sorts::tensor,
             .grouping = {.scaled_power = 0,
-                         .double_fold = 1,
+                         .double_fold = 10,
                          .negated_sum = 0,
                          .kept_zero = 0,
                          .sum_and_copy = 0,
-                         .one_base = 0,
-                         // temporary, approved by the owner: it goes when
-                         // a zero tensor operand keeps the other operand
-                         .zero_tensor_operand = 3},
-            .print = {.no_tensor_parse = 1406,
+                         .one_base = 0},
+            .print = {.no_tensor_parse = 1405,
                       .zero = 0,
                       .nested_power = 0,
                       .zero_base = 0,
                       .range = 0},
-            .equal = {.no_tensor_parse = 1406,
+            .equal = {.no_tensor_parse = 1405,
                       .zero = 0,
                       .nested_power = 0,
                       .zero_base = 0,
@@ -881,14 +862,7 @@ std::vector<failure_class<grouping_budgets>> const &grouping_classes() {
       {"#683, sign and abs", symptom(sign_factors), &b::sign_factors},
       {"#554, powers of one base", symptom(powers_of_one_base), &b::one_base},
       {"#554, zero coefficient", symptom(zero_coefficient),
-       &b::zero_coefficient},
-      // read after shrinking: the dropped operand may sit in a larger sum
-      {"#629, zero tensor operand",
-       symptom(zero_tensor_operand),
-       &b::zero_tensor_operand,
-       false,
-       {},
-       true}};
+       &b::zero_coefficient}};
   return classes;
 }
 
@@ -896,23 +870,42 @@ std::vector<failure_class<grouping_budgets>> const &grouping_classes() {
 // and a zero that is not read back, or kept next to a power that is not
 // real, is the cause of a print that reads back to another expression. A
 // round trip has no bracketings to rebuild, so the prints tell the kept
-// zero. A form that only out-of-range doubles leave is the cause of what
-// else differs. The remainder takes a read-back that none of the others
-// explains.
+// zero. Where no print tells the cause, a double fold that exact leaves undo
+// is the cause of what else differs, an out-of-range fold among them; then
+// a form that only out-of-range doubles leave. A zero base or divisor goes
+// before a negated sum, whose sign it may move. The remainder takes a
+// read-back that none of the others explains.
 std::vector<failure_class<round_trip_budgets>> const &round_trip_classes() {
   using b = round_trip_budgets;
   auto const other = [](failure_pattern p) {
     return unless(out_of_range, std::move(p));
   };
+  static const failure_pattern told_by_print = other([](failure const &f) {
+    return zero_is_not_read_back(f) || nested_power(f) || kept_zero(f) ||
+           unless(zero_is_not_read_back, same_print_with_a_double)(f);
+  });
+  static const failure_pattern double_fold =
+      unless(told_by_print, read_back_double_fold);
+  auto const rebuilt = [](failure_pattern p) {
+    return unless(double_fold, unless(out_of_range, std::move(p)));
+  };
   static const std::vector<failure_class<b>> classes{
-      {"#772 policy, out of range", out_of_range, &b::range},
+      // a huge argument of sin, cos or tan folds by the platform's libm
+      {"#772 policy, double fold", double_fold, &b::double_fold, false,
+       platform_fold},
+      {"#772 policy, out of range", unless(double_fold, out_of_range),
+       &b::range},
       {"#649", parser_reads_no_tensor_product, &b::no_tensor_parse},
       {"#662", other(zero_is_not_read_back), &b::zero},
       {"#647", other(nested_power), &b::nested_power},
       {"#661",
-       other(unless(parser_reads_no_tensor_product, zero_base_or_divisor)),
+       rebuilt(unless(parser_reads_no_tensor_product, zero_base_or_divisor)),
        &b::zero_base},
-      {"#701", other(unless(kept_zero, negated_sum)), &b::negated_sum},
+      {"#701",
+       rebuilt(unless(kept_zero,
+                      unless(parser_reads_no_tensor_product,
+                             unless(zero_base_or_divisor, negated_sum)))),
+       &b::negated_sum},
       {"#741", other(kept_zero), &b::kept_zero},
       {"#754",
        other(unless(kept_zero,
@@ -956,7 +949,7 @@ budget_table const &budgets() {
     budget_table t;
     allow_widening(t, sorts::scalar, {11, 191, 45, 0});
     allow_widening(t, sorts::t2s, {0, 2, 0, 0});
-    allow_widening(t, sorts::tensor, {0, 2, 3, 0, 0});
+    allow_widening(t, sorts::tensor, {0, 2, 0, 0, 0});
     for (auto const *property : {"value_agrees", "derivative_agrees"})
       t.allow(sorts::scalar, property,
               {"#772 policy, out of range", out_of_range_value, 0});
@@ -1605,21 +1598,7 @@ TEST(FormSweep, GroupingClassesTellTheCausesApart) {
       {sorts::tensor, "#554, powers of one base", "mul(mul(A, A), A)",
        "A*pow(A,2) against pow(A,2)*A from mul(A, mul(A, A))"},
       {sorts::t2s, "#554, zero coefficient", "mul(mul(0, norm(A)), x)",
-       "0*norm(A) against 0 from mul(0, mul(norm(A), x))"},
-      {sorts::tensor, "#629, zero tensor operand",
-       "mul(mul(B, 0), log(sqrt(A)))",
-       "zero_tensor(3,2) against 0*B*log(sqrt(A)) from mul(B, mul(0, "
-       "log(sqrt(A))))"},
-      {sorts::tensor, "#629, zero tensor operand",
-       "mul(vol(skew(B)), mul(pow(y, x), B))",
-       "zero_tensor(3,2) against pow(y,x)*zero_tensor(3,2) from "
-       "mul(mul(vol(skew(B)), pow(y, x)), B)"},
-      {sorts::tensor, "#629, zero tensor operand",
-       "add(mul(mul(0, A), sqrt(B)), A)",
-       "A against A+0*A*sqrt(B) from add(mul(0, mul(A, sqrt(B))), A)"},
-      // no product of two tensors: not a zero tensor operand
-      {sorts::tensor, "none", "mul(0, mul(log(x), A))",
-       "zero_tensor(3,2) against 0*log(x)*A from mul(mul(0, log(x)), A)"}};
+       "0*norm(A) against 0 from mul(0, mul(norm(A), x))"}};
   for (auto const &e : examples)
     EXPECT_EQ(class_of(e.domain, "grouping_independent", recipe_of(e.recipe),
                        e.detail),
@@ -1691,9 +1670,10 @@ TEST(FormSweep, RoundTripClassesTellTheCausesApart) {
        "mul(asinh(mul(x, 2)), div(pow(x, -2), sign(x)))",
        "asinh(2*x)/(pow(x,2)*sign(x)) is read back as asinh(2*x)/(x*abs(x))"}};
 #ifdef NUMSIM_CAS_PARSER_ENABLED
-  // The coefficient underflows to a 0.0 that stays beside the power.
+  // The coefficient underflows to a 0.0 that stays beside the power: exact
+  // leaves undo the fold, and no print tells another cause.
   for (auto const &property : {by_print, by_equality})
-    examples.push_back({sorts::t2s, property, "#772 policy, out of range",
+    examples.push_back({sorts::t2s, property, "#772 policy, double fold",
                         "pow(mul(1e-200, det(B)), k4)",
                         "0.0*pow(det(B),4) is read back as 0.0"});
 #endif

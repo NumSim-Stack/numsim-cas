@@ -194,8 +194,8 @@ TEST(ScalarProgram, Errors) {
   const scalar_program program({x * y}, {x, y});
   std::vector<double> in(4), out(2), wrong(3);
   EXPECT_NO_THROW(program.evaluate(in, 2, out));
-  EXPECT_THROW(program.evaluate(wrong, 2, out), std::invalid_argument);
-  EXPECT_THROW(program.evaluate(in, 2, wrong), std::invalid_argument);
+  EXPECT_THROW(program.evaluate(wrong, 2, out), evaluation_error);
+  EXPECT_THROW(program.evaluate(in, 2, wrong), evaluation_error);
 }
 
 TEST(ScalarProgram, ParametersHoldForAllPoints) {
@@ -220,7 +220,7 @@ TEST(ScalarProgram, ParametersHoldForAllPoints) {
     }
   }
   std::vector<double> out(6);
-  EXPECT_THROW(program.evaluate(in, 3, out), std::invalid_argument);
+  EXPECT_THROW(program.evaluate(in, 3, out), evaluation_error);
   EXPECT_THROW(scalar_program({e}, {x, a}, {a}), evaluation_error);
 }
 

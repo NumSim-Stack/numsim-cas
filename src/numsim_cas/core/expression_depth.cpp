@@ -4,7 +4,6 @@
 #include <atomic>
 #include <cstdint>
 #include <limits>
-#include <stdexcept>
 
 namespace numsim::cas {
 
@@ -22,7 +21,7 @@ void set_max_expression_depth(std::size_t depth) {
   // A node stores its depth in 32 bits and computes depth + 1.
   constexpr std::size_t largest = std::numeric_limits<std::uint32_t>::max() - 1;
   if (depth == 0 || depth > largest)
-    throw std::invalid_argument(
+    throw invalid_expression_error(
         "set_max_expression_depth: the depth must be in [1, 2^32 - 2]");
   g_max_expression_depth.store(depth, std::memory_order_relaxed);
 }
