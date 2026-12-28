@@ -237,6 +237,9 @@ tensor_form::content_number(tensor_add const &sum) {
   scalar_number g{0};
   bool whole{false};
   for (auto const &term : sum.symbol_map() | std::views::values) {
+    // a kept zero, which a number leaves as it is, has no content
+    if (zero_term(term))
+      continue;
     // At a content of 1 only a fraction can lower it: the terms are then
     // only scanned for one, and the sum is read again as a whole.
     if (!whole && is_one(g)) {
@@ -245,6 +248,8 @@ tensor_form::content_number(tensor_add const &sum) {
       whole = true;
       g = scalar_number{0};
       for (auto const &t : sum.symbol_map() | std::views::values) {
+        if (zero_term(t))
+          continue;
         auto const c = plain_coefficient(t);
         if (!c)
           return std::nullopt;
@@ -259,7 +264,7 @@ tensor_form::content_number(tensor_add const &sum) {
   }
   // S and g*S' become one form and may cancel: a term that may lack a value
   // stays as a kept zero, as any cancelled term does.
-  if (is_one(g))
+  if (is_one(g) || g == scalar_number{0})
     return std::nullopt;
   return g;
 }
@@ -278,7 +283,7 @@ tensor_holder_t tensor_form::with_content(scalar_number const &g,
   auto scaled{detail::make_empty_like(sum)};
   auto &tree{scaled.template get<tensor_add>()};
   for (auto const &term : sum.symbol_map() | std::views::values)
-    tree.push_back(scaled_term(term, g));
+    tree.push_back(zero_term(term) ? term : scaled_term(term, g));
   tree.invalidate_hash();
   return scaled;
 }

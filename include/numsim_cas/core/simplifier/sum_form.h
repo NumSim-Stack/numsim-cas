@@ -220,8 +220,9 @@ template <typename Traits> struct normal_form_traits {
   static holder_t scale(split_term const &s) { return scale(s.coeff, s.core); }
 
   // The numeric content of a sum: the largest number of which every
-  // coefficient, the number of the sum included, is an integer multiple.
-  // Nothing if it is 1 or the sum is not plain. It builds no node.
+  // coefficient, the number of the sum included, is an integer multiple; a
+  // kept zero, which a number leaves as it is, has none. Nothing if it is 1
+  // or the sum is not plain. It builds no node.
   static std::optional<coeff_t>
   content_number(typename Traits::add_type const &sum, bool whole = false) {
     coeff_t g{0};
@@ -233,6 +234,8 @@ template <typename Traits> struct normal_form_traits {
     if (sum.coeff().is_valid() && !take(plain_number(sum.coeff())))
       return std::nullopt;
     for (auto const &term : sum.symbol_map() | std::views::values) {
+      if (zero_term(term))
+        continue;
       // At a content of 1 only a fraction can lower it: the terms are then
       // only scanned for one, and the sum is read as a whole if one is there.
       if (!whole && is_one(g)) {
@@ -244,7 +247,7 @@ template <typename Traits> struct normal_form_traits {
     }
     // S and g*S' are one product then and may cancel: a term that may lack
     // a value stays as a kept zero, as any cancelled term does.
-    if (is_one(g))
+    if (is_one(g) || is_zero(g))
       return std::nullopt;
     return g;
   }
@@ -265,14 +268,15 @@ template <typename Traits> struct normal_form_traits {
   }
 
   // Whether every coefficient of the sum is an exact number other than 0 on
-  // a core that takes one: no scaled sum, no number or wrapped scalar, and no
-  // product that keeps a coefficient or a number as a factor.
+  // a core that takes one, or a kept zero: no scaled sum, no number or
+  // wrapped scalar, and no product that keeps a coefficient or a number as a
+  // factor.
   static bool plain(typename Traits::add_type const &sum) {
     return (!sum.coeff().is_valid() || plain_number(sum.coeff())) &&
-           std::ranges::all_of(sum.symbol_map() | std::views::values,
-                               [](holder_t const &t) {
-                                 return plain_coefficient(t).has_value();
-                               });
+           std::ranges::all_of(
+               sum.symbol_map() | std::views::values, [](holder_t const &t) {
+                 return zero_term(t) || plain_coefficient(t).has_value();
+               });
   }
 
   // The number e is, if it is exact and not 0.
@@ -364,6 +368,11 @@ template <typename Traits> struct normal_form_traits {
       tree.set_coeff(
           Traits::make_constant(*Traits::try_numeric(sum.coeff()) * k));
     for (auto const &term : sum.symbol_map() | std::views::values) {
+      // k*0*K is 0*K
+      if (zero_term(term)) {
+        tree.push_back(term);
+        continue;
+      }
       // a number goes into a wrapped scalar: w(k*s)
       if constexpr (requires { typename Traits::inner_traits; })
         if (wrapped(term)) {

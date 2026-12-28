@@ -725,8 +725,8 @@ TEST(SumContent, ValuesAtAZeroOfTheSum) {
 // Content is that of exact numbers: a double coefficient, a number that is
 // not finite and a term that is a scaled sum leave the sum as it is.
 TEST(SumContent, SumsWithoutContentStayWhole) {
-  for (std::string sum : {"2 x * 3 y * +", "0.5 x * 0.5 y * +",
-                          "2.0 x * 4 y * +", "2 x y log + * 2 y log * -"}) {
+  for (std::string sum :
+       {"2 x * 3 y * +", "0.5 x * 0.5 y * +", "2.0 x * 4 y * +"}) {
     auto const s = content_build(sum);
     auto const product =
         postfix("a x sin *", {{"a", s}, {"x", the_sample().x}});
@@ -976,9 +976,7 @@ TEST(SumContent, NumberTimesOneTensorSumIsTheFlatSum) {
             num(scalar_number{6}) * (rest * trace(ck.C)));
 }
 
-// No content: coprime or double coefficients. A term that is not defined
-// everywhere does not stop the content: where S and g*S' cancel, it stays as
-// a kept zero.
+// No content: coprime or double coefficients.
 TEST(SumContent, TensorSumsWithoutContentStayWhole) {
   tensor_checker ck;
   auto const two = num(scalar_number{2});
@@ -999,6 +997,82 @@ TEST(SumContent, TensorSumsWithoutContentStayWhole) {
   }
   auto const kept = sym(two * A + two * inv(B)) - two * sym(A + inv(B));
   EXPECT_FALSE(is_same<tensor_zero>(kept)) << kept;
+}
+
+// A term that may have no value does not stop the content: the sum gives it
+// to each site, and where S and g*S' cancel the term stays as a kept zero.
+TEST(SumContent, SumsWithAnUndefinedTermTakeTheirContent) {
+  auto &sc = the_sample();
+  auto const two = num(scalar_number{2});
+  auto const product = postfix(
+      "a x sin *", {{"a", content_build("2 x * 2 y log * +")}, {"x", sc.x}});
+  EXPECT_EQ(std::get<S>(product), two * (sin(sc.x) * (sc.x + log(sc.y))))
+      << content_text(product);
+  scalar_evaluator<double> ev;
+  ev.set(sc.x, 0.75);
+  ev.set(sc.y, -1.0);
+  EXPECT_TRUE(std::isnan(ev.apply(std::get<S>(product))));
+  // a kept zero term has no content of its own: 2*x+0*log(y) gives 2
+  auto const with_zero =
+      postfix("a x sin *",
+              {{"a", content_build("2 x y log + * 2 y log * -")}, {"x", sc.x}});
+  EXPECT_EQ(std::get<S>(with_zero),
+            two * (sin(sc.x) * (sc.x + num(scalar_number{0}) * log(sc.y))))
+      << content_text(with_zero);
+  EXPECT_TRUE(std::isnan(ev.apply(std::get<S>(with_zero))));
+  auto const cancelled = std::get<S>(
+      content_build("2 x * 2 y log * + x sin * 2 x y log + * x sin * -"));
+  EXPECT_FALSE(domain_traits<scalar_expression>::try_numeric(cancelled))
+      << cancelled;
+  EXPECT_TRUE(std::isnan(ev.apply(cancelled))) << cancelled;
+
+  using X = tensor_checker::X;
+  tensor_content_sample smp;
+  auto &ck = smp.ck;
+  auto const &A = ck.A, &B = ck.B;
+  // the number a site takes out of g*S': g to the degree of the site
+  std::map<std::string, scalar_number> const of_two{
+      {"inv", scalar_number{1, 2}}, {"pow -1", scalar_number{1, 2}},
+      {"pow 2", scalar_number{4}},  {"square", scalar_number{4}},
+      {"pow 3", scalar_number{8}},  {"det", scalar_number{8}}};
+  auto const scaled = [](scalar_number const &k,
+                         std::variant<X, T> const &v) -> std::variant<X, T> {
+    return std::visit(
+        [&k](auto const &e) -> std::variant<X, T> { return num(k) * e; }, v);
+  };
+  auto const is_zero = [](std::variant<X, T> const &v) {
+    if (auto const *g = std::get_if<T>(&v))
+      return domain_traits<tensor_to_scalar_expression>::try_numeric(*g)
+          .has_value();
+    return is_same<tensor_zero>(std::get<X>(v));
+  };
+  for (auto const &[flat, rest] :
+       {std::pair{two * A + two * inv(B), A + inv(B)},
+        std::pair{two * A + two * log(ck.x) * B, A + log(ck.x) * B},
+        std::pair{two * A + two / ck.x * B, A + B / ck.x}}) {
+    EXPECT_EQ(flat, two * rest) << flat;
+    EXPECT_FALSE(is_same<tensor_zero>(flat - two * rest)) << flat - two * rest;
+    auto const at = ck.eval(flat);
+    smp.bind(smp.D, at.data());
+    for (auto const &[name, f] : tensor_content_sites(ck)) {
+      auto const k = of_two.contains(name) ? of_two.at(name) : scalar_number{2};
+      auto const fa = f(flat);
+      auto const factored = scaled(k, f(rest));
+      EXPECT_TRUE(fa == factored) << name << " of " << flat;
+      std::visit(
+          [&](auto const &a, auto const &b) {
+            if constexpr (std::is_same_v<decltype(a), decltype(b)>) {
+              EXPECT_FALSE(is_zero(std::variant<X, T>{a - b}))
+                  << name << " of " << flat << ": " << (a - b);
+            }
+          },
+          fa, factored);
+      auto const got = smp.value(fa), ref = smp.value(f(smp.D));
+      for (std::size_t i = 0; i < ref.size(); ++i)
+        EXPECT_NEAR(got[i], ref[i], 1e-9 * std::max(1.0, std::abs(ref[i])))
+            << name << " of " << flat;
+    }
+  }
 }
 
 // A number other than 0 times one sum is the flat sum in every domain: a sum
@@ -1047,6 +1121,26 @@ TEST(Distribution, TermsKeepTheirDomain) {
   EXPECT_EQ(n(2) * (x + log(y)) - n(2) * log(y), n(2) * x + n(0) * log(y));
   for (auto const &c : {n(3), n(-3), num(scalar_number{1, 2}), num(0.5)})
     EXPECT_EQ(c * (x + n(0) * log(y)), c * x + n(0) * log(y)) << c;
+}
+
+// A kept zero term, which a number leaves as it is, does not stop the
+// content of the other terms, so a number spread into such a sum and one
+// kept beside it give one form in every domain.
+TEST(Distribution, KeptZeroTermsLeaveTheContent) {
+  for (auto const &[a, b] :
+       {std::pair{"4 2 x * 0 y log * + * x sin *",
+                  "2 x * 0 y log * + 4 x sin * *"},
+        std::pair{"4 2 0 0 / + * 2 0 / *", "2 0 0 / + 4 2 0 / * *"},
+        std::pair{"4 2 tr * 0 y log * + * det *",
+                  "2 tr * 0 y log * + 4 det * *"}})
+    EXPECT_TRUE(content_build(a) == content_build(b))
+        << content_text(content_build(a)) << " against "
+        << content_text(content_build(b));
+  tensor_checker ck;
+  auto const n = [](std::int64_t v) { return num(scalar_number{v}); };
+  auto const S = n(2) * ck.A + n(0) * log(ck.x) * ck.B;
+  EXPECT_EQ((n(4) * S) * ck.x, S * (n(4) * ck.x));
+  EXPECT_EQ(n(4) * S, n(8) * ck.A + n(0) * log(ck.x) * ck.B);
 }
 
 // A double has no content: (0.5*(x+y))*z is z*(0.5*x+0.5*y), and 0.5*((x+y)*z)
