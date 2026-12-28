@@ -31,11 +31,13 @@ public:
 
   static constexpr bool nothrow_move =
       base::nothrow_move && detail::nothrow_take_v<sequence>;
+  // NOLINTBEGIN(performance-noexcept-move-constructor)
   tensor_inner_product_to_scalar(
       tensor_inner_product_to_scalar &&data) noexcept(nothrow_move)
       : base(std::move(static_cast<base &&>(data))),
         m_lhs_indices(detail::take_unless_operand(data, data.m_lhs_indices)),
         m_rhs_indices(detail::take_unless_operand(data, data.m_rhs_indices)) {}
+  // NOLINTEND(performance-noexcept-move-constructor)
 
   [[nodiscard]] const auto &indices_lhs() const noexcept {
     return m_lhs_indices;

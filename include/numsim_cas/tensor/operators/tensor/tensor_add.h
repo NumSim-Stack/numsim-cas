@@ -16,6 +16,7 @@ public:
   tensor_add(std::size_t dim, std::size_t rank) : base(dim, rank) {}
   tensor_add(tensor_add const &add)
       : base(static_cast<const base &>(add), add.dim(), add.rank()) {}
+  // NOLINTNEXTLINE(performance-noexcept-move-constructor)
   tensor_add(tensor_add &&add) noexcept(base::nothrow_move)
       : base(static_cast<base &&>(add), add.dim(), add.rank()) {}
   ~tensor_add() override = default;

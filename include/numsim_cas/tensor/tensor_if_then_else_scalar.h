@@ -86,9 +86,11 @@ public:
 
   tensor_if_then_else_scalar(tensor_if_then_else_scalar const &expr)
       : base(static_cast<base const &>(expr)) {}
+  // NOLINTBEGIN(performance-noexcept-move-constructor)
   tensor_if_then_else_scalar(tensor_if_then_else_scalar &&expr) noexcept(
       base::nothrow_move)
       : base(std::move(static_cast<base &&>(expr))) {}
+  // NOLINTEND(performance-noexcept-move-constructor)
   tensor_if_then_else_scalar() = delete;
   ~tensor_if_then_else_scalar() override = default;
   const tensor_if_then_else_scalar &

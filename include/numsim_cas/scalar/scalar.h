@@ -15,6 +15,7 @@ public:
 
   explicit scalar(scalar const &data) = delete;
 
+  // NOLINTNEXTLINE(performance-noexcept-move-constructor)
   explicit scalar(scalar &&data) noexcept(base_t::nothrow_move)
       : base_t(std::move(static_cast<base_t &&>(data))) {}
 
@@ -29,11 +30,13 @@ public:
     return *this;
   }
 
+  // NOLINTBEGIN(performance-noexcept-move-constructor)
   const scalar &
   operator=(scalar &&data) noexcept(detail::nothrow_take_v<std::string>) {
     this->m_name = detail::take_unless_operand(data, data.m_name);
     return *this;
   }
+  // NOLINTEND(performance-noexcept-move-constructor)
 };
 
 } // namespace numsim::cas

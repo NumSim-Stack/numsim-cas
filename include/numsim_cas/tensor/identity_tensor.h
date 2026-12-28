@@ -125,6 +125,7 @@ public:
   // move ctor's noexcept fragile if a future rank branch used a
   // vector-bearing variant). Locked in by
   // TensorAlgebraIdentityAssumptions.{Move,Copy}PreservesAnnotation.
+  // NOLINTNEXTLINE(performance-noexcept-move-constructor)
   identity_tensor(identity_tensor &&data) noexcept(base::nothrow_move) =
       default;
   identity_tensor(identity_tensor const &data) = default;

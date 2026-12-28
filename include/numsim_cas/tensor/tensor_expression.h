@@ -88,6 +88,7 @@ public:
   static constexpr bool nothrow_move =
       expression::nothrow_move &&
       detail::nothrow_take_v<std::optional<tensor_space>>;
+  // NOLINTNEXTLINE(performance-noexcept-move-constructor)
   tensor_expression(tensor_expression &&data) noexcept(nothrow_move)
       : expression(std::move(static_cast<expression &&>(data))),
         m_dim(data.m_dim), m_rank(data.m_rank),

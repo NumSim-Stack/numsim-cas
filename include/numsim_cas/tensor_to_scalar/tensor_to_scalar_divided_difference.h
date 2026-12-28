@@ -44,10 +44,12 @@ public:
         m_indices(e.m_indices) {}
   static constexpr bool nothrow_move =
       base::nothrow_move && detail::nothrow_take_v<std::vector<std::size_t>>;
+  // NOLINTBEGIN(performance-noexcept-move-constructor)
   tensor_to_scalar_divided_difference(
       tensor_to_scalar_divided_difference &&e) noexcept(nothrow_move)
       : base(std::move(static_cast<base &&>(e))), m_kind(e.m_kind),
         m_indices(detail::take_unless_operand(e, e.m_indices)) {}
+  // NOLINTEND(performance-noexcept-move-constructor)
   tensor_to_scalar_divided_difference() = delete;
   ~tensor_to_scalar_divided_difference() override = default;
   const tensor_to_scalar_divided_difference &

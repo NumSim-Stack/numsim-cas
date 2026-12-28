@@ -44,10 +44,12 @@ public:
    * @brief Move constructor.
    * @param data The permute_indices_wrapper object to move from.
    */
+  // NOLINTBEGIN(performance-noexcept-move-constructor)
   explicit permute_indices_wrapper(permute_indices_wrapper &&data) noexcept(
       nothrow_move)
       : base(static_cast<base &&>(data)),
         m_indices(detail::take_unless_operand(data, data.m_indices)) {}
+  // NOLINTEND(performance-noexcept-move-constructor)
 
   /**
    * @brief Retrieves the permutation indices.

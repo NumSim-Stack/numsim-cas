@@ -32,9 +32,11 @@ public:
 
   tensor_isotropic_function(tensor_isotropic_function const &e)
       : base(static_cast<base const &>(e)), m_kind(e.m_kind) {}
+  // NOLINTBEGIN(performance-noexcept-move-constructor)
   tensor_isotropic_function(tensor_isotropic_function &&e) noexcept(
       base::nothrow_move)
       : base(std::move(static_cast<base &&>(e))), m_kind(e.m_kind) {}
+  // NOLINTEND(performance-noexcept-move-constructor)
   tensor_isotropic_function() = delete;
   ~tensor_isotropic_function() override = default;
   const tensor_isotropic_function &
