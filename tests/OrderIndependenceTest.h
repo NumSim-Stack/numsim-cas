@@ -978,6 +978,41 @@ TEST(SumContent, NumberTimesOneTensorSumIsTheFlatSum) {
             num(scalar_number{6}) * (rest * trace(ck.C)));
 }
 
+// A number joins a scalar sum coefficient term by term, and that sum gives
+// its content as a wrapped one does in a tensor-to-scalar sum: n*(2*S) and
+// 2*(n*S) are one product for S = (1+x)*A+B.
+TEST(SumContent, ScalarSumCoefficientGivesItsContent) {
+  tensor_checker ck;
+  auto const &A = ck.A, &B = ck.B;
+  auto const &x = ck.x;
+  auto const n = make_expression<scalar>("n");
+  auto const k = make_expression<scalar>("k");
+  auto const two = num(scalar_number{2}), half = num(scalar_number{1, 2});
+  for (auto const &s : {(1 + x) * A + B, (1 + x) * A - B, (2 + x) * A + x * B,
+                        (half + x) * A + B}) {
+    EXPECT_EQ(n * (two * s), two * (n * s)) << s;
+    EXPECT_EQ(n * (s * two), (n * two) * s) << s;
+    EXPECT_EQ(n * (two * s), (n * two) * s) << s;
+    EXPECT_EQ((two * s) * n, two * (s * n)) << s;
+    EXPECT_EQ(n * (half * s), half * (n * s)) << s;
+    EXPECT_EQ(n * (k * s), (n * k) * s) << s;
+    EXPECT_EQ(det(B) * (two * s), two * (det(B) * s)) << s;
+    EXPECT_EQ((s * two) * det(B), s * (two * det(B))) << s;
+    EXPECT_EQ(trace(A) * (two * s), (trace(A) * two) * s) << s;
+    EXPECT_EQ(A * (two * s), two * (A * s)) << s;
+    EXPECT_EQ(-(n * (two * s)), n * (-two * s)) << s;
+  }
+  EXPECT_EQ(n * (two * ((1 + x) * A + B)), two * n * ((1 + x) * A + B));
+  // a fraction as the content of a scalar sum coefficient
+  EXPECT_EQ(n * (B + (half + half * x) * A),
+            half * n * ((1 + x) * A + two * B));
+  ck.ev.set_scalar(n, -1.3);
+  auto const lhs = ck.ev.apply(n * (two * ((1 + x) * A - B)));
+  auto const rhs = ck.ev.apply(two * n * ((1 + x) * A - B));
+  for (std::size_t i = 0; i < 9; ++i)
+    EXPECT_NEAR(lhs->raw_data()[i], rhs->raw_data()[i], 1e-12);
+}
+
 // No content: coprime or double coefficients.
 TEST(SumContent, TensorSumsWithoutContentStayWhole) {
   tensor_checker ck;

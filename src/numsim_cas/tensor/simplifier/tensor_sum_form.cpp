@@ -191,18 +191,11 @@ std::optional<scalar_number> plain_coefficient(tensor_holder_t const &term) {
   if (scalar_traits::try_numeric(c))
     return is_same<tensor_add>(body) ? std::nullopt
                                      : scalar_form::plain_number(c);
-  auto const *product = detail::as<scalar_mul>(c);
-  if (!product)
-    return is_same<scalar_negative>(c) ? std::nullopt
-                                       : std::optional{scalar_number{1}};
-  if (std::ranges::any_of(product->symbol_map() | std::views::values,
-                          [](auto const &f) {
-                            return scalar_traits::try_numeric(f).has_value();
-                          }))
+  if (is_same<scalar_negative>(c))
     return std::nullopt;
-  if (!product->coeff().is_valid())
-    return scalar_number{1};
-  return scalar_form::plain_number(product->coeff());
+  // a scalar sum gives its content, as a wrapped one does in a t2s sum:
+  // (2+2*x)*A+2*B has the content 2, as 2*((1+x)*A+B) is that sum
+  return scalar_form::scaling_coefficient(c);
 }
 
 // The term with its coefficient times the exact number k other than 0, as
@@ -221,6 +214,9 @@ bool integer_coefficient(tensor_holder_t const &term) {
   auto const *mul = detail::as<tensor_scalar_mul>(term);
   if (!mul)
     return true;
+  // the content of a scalar sum may be a fraction
+  if (is_same<scalar_add>(mul->expr_lhs()))
+    return false;
   auto const *product = detail::as<scalar_mul>(mul->expr_lhs());
   if (product && !product->coeff().is_valid())
     return true;

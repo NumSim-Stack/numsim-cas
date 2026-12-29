@@ -327,18 +327,23 @@ template <typename Traits> struct normal_form_traits {
       return false;
   }
 
-  // The coefficient of a wrapped scalar s as a term: that of s, and the
-  // content of a plain sum s.
+  // The coefficient of a wrapped scalar s as a term.
   template <typename Inner>
   static std::optional<coeff_t> wrapped_coefficient(Inner const &s) {
-    using inner = normal_form_traits<typename Traits::inner_traits>;
-    using inner_add = typename Traits::inner_traits::add_type;
-    if (!is_same<inner_add>(s))
-      return inner::plain_coefficient(s);
-    auto const &sum = s.template get<inner_add>();
-    if (!inner::plain(sum))
+    return normal_form_traits<
+        typename Traits::inner_traits>::scaling_coefficient(s);
+  }
+
+  // The number a scalar e gives the term it scales, as a wrapped scalar or a
+  // tensor coefficient: its coefficient as a term, the content of a plain sum.
+  static std::optional<coeff_t> scaling_coefficient(holder_t const &e) {
+    using add_type = typename Traits::add_type;
+    if (!is_same<add_type>(e))
+      return plain_coefficient(e);
+    auto const &sum = e.template get<add_type>();
+    if (!plain(sum))
       return std::nullopt;
-    return inner::content_number(sum).value_or(coeff_t{1});
+    return content_number(sum).value_or(coeff_t{1});
   }
 
   // A sum as g*S for its content g: S holds each term with its coefficient
