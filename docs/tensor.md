@@ -318,8 +318,7 @@ sum that no other handle holds in place.
 |-------|------|
 | `c*T` and `d*T`, `T`, `-T` | Like terms join: `(c+d)*T`, with scalar expressions `c`, `d` |
 | `T` and `-T` | Cancel; no term gives the zero tensor |
-| `vol(A)` and `dev(A)` | `sym(A)` (`projector_pair_sum`), wherever they stand in the sum |
-| `sym(A)` and `skew(A)` | `A` |
+| `vol(A)`, `dev(A)`, `skew(A)`, `sym(A)` and `A`, any coefficients | One family (`projector_family_sum`): the coordinates in `vol`, `dev`, `skew` add up and are spelled by the fewest members, the orthogonal parts first on a tie. `vol(A)+dev(A)` is `sym(A)`, `sym(A)+skew(A)` is `A`, `A-vol(A)` is `dev(A)+skew(A)`, `2*vol(A)+2*dev(A)` is `2*sym(A)`; see [canonical spellings](canonical-spellings.md#sums-of-a-linear-family) |
 
 ### Mul Simplifier (`tensor_simplifier_mul.h`)
 

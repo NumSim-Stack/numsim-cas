@@ -34,6 +34,20 @@ template <> struct normal_form_traits<domain_traits<tensor_expression>> {
 
   static bool is_zero(split_term const &s);
 
+  // -x: the sign flipped.
+  static split_term negated(split_term s) {
+    s.negated = !s.negated;
+    return s;
+  }
+
+  // Whether the coefficient is no inf or NaN number.
+  static bool is_finite(split_term const &s);
+
+  // A number c takes the kind of the zero it meets: a double zero makes it a
+  // double, as a like term of a double does. A scalar expression keeps its
+  // kind, as x-1.0*x is an exact 0.
+  static void spread_kind(split_term &c, split_term const &zero);
+
   // coeff * core as the operators build it: the sign is outside.
   static holder_t scale(split_term const &s);
 

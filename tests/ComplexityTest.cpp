@@ -308,8 +308,24 @@ TEST(Complexity, TensorSumAppendOfScaledAndNegatedTermsIsLinear) {
   EXPECT_LT(ratio, linear_growth);
 }
 
-// Projector contractions, the terms the projector rule of a sum looks at:
-// each finds its partner by key, here none.
+// vol, dev and X of each argument in turn: each family joins on its key
+// alone, to 2*sym(X)+skew(X).
+TEST(Complexity, FamilySumIsLinear) {
+  auto const ratio = tensor_sum_growth(400, [](auto const &v, holder const &) {
+    auto s = vol(v[0]);
+    for (std::size_t i = 0; i < v.size(); ++i) {
+      if (i > 0)
+        s += vol(v[i]);
+      s += dev(v[i]);
+      s += v[i];
+    }
+    ASSERT_EQ(s.template get<tensor_add>().size(), 2 * v.size());
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
+// Projector contractions, the terms the projector family of a sum looks at:
+// each looks up the other members of its family by key, here none.
 TEST(Complexity, TensorSumAppendOfRuleTermsIsLinear) {
   auto const ratio = tensor_sum_growth(400, [](auto const &v, holder const &) {
     auto s = dev(v[0]);

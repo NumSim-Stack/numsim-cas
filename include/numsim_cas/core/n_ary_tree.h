@@ -10,6 +10,7 @@
 #include <numsim_cas/core/like_term_index.h>
 #include <numsim_cas/numsim_cas_forward.h>
 #include <numsim_cas/numsim_cas_type_traits.h>
+#include <optional>
 #include <ranges>
 #include <type_traits>
 #include <utility>
@@ -36,6 +37,10 @@ bool nary_coeff_less(Holder const &lhs, Holder const &rhs) {
     return false;
   return lhs < rhs;
 }
+
+// The kind of node a child of a Node stands for besides its own, which
+// may_hold answers for too; a domain names one by a member of(child).
+template <typename Node> struct implied_child_kind {};
 
 } // namespace detail
 
@@ -226,8 +231,9 @@ public:
     return m_symbol_map.size();
   }
 
-  // False only if no child is a Node, so a search for one can be skipped.
-  // Erasing keeps the bit of the child's kind: the answer errs to true.
+  // False only if no child is a Node, or stands for one by
+  // implied_child_kind, so a search for one can be skipped. Erasing keeps the
+  // bit of the child's kind: the answer errs to true.
   template <typename Node> [[nodiscard]] bool may_hold() const noexcept {
     return (m_child_kinds & kind_bit(Node::get_id())) != 0;
   }
@@ -408,6 +414,10 @@ private:
   }
   void note_kind(expression_holder<expr_t> const &child) noexcept {
     m_child_kinds |= kind_bit(child.get().id());
+    using implied = detail::implied_child_kind<typename Base::concrete_node_t>;
+    if constexpr (requires { implied::of(child); })
+      if (auto const kind = implied::of(child))
+        m_child_kinds |= kind_bit(*kind);
   }
 
 private:

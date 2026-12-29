@@ -10,7 +10,7 @@
 namespace numsim::cas {
 
 namespace tensor_rules {
-struct projector_pair;
+struct projector_family;
 }
 
 template <> struct domain_traits<tensor_expression> {
@@ -26,8 +26,8 @@ template <> struct domain_traits<tensor_expression> {
   using symbol_type = tensor;
   using visitable_t = tensor_visitable_t;
   using visitor_return_expr_t = tensor_visitor_return_expr_t;
-  // The rule of a sum on two projector contractions.
-  using projector_pair_rule = tensor_rules::projector_pair;
+  // The family of a sum of projector contractions on one argument.
+  using projector_family_rule = tensor_rules::projector_family;
 
   static expr_holder_t zero(expr_holder_t const &ref) {
     return make_expression<tensor_zero>(ref.get().dim(), ref.get().rank());

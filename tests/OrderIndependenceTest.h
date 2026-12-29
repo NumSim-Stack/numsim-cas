@@ -437,7 +437,8 @@ struct tensor_checker {
   }
 
   // Postfix over A, B, C and named operands; a number scales the tensor after
-  // it, x and trC scale the top by x and tr(C), sym, skew and dev wrap it.
+  // it, x and trC scale the top by x and tr(C), sym, skew, vol and dev wrap
+  // it.
   X parse(std::string const &src, std::map<std::string, X> const &args) const {
     std::vector<X> st;
     std::vector<scalar_number> factors;
@@ -453,9 +454,10 @@ struct tensor_checker {
         st.back() = x * st.back();
       } else if (t == "trC") {
         st.back() = st.back() * trace(C);
-      } else if (t == "sym" || t == "skew" || t == "dev") {
+      } else if (t == "sym" || t == "skew" || t == "dev" || t == "vol") {
         st.back() = t == "sym"    ? sym(st.back())
                     : t == "skew" ? skew(st.back())
+                    : t == "vol"  ? vol(st.back())
                                   : dev(st.back());
       } else if (t == "*") {
         st.back() = num(factors.back()) * st.back();
@@ -1486,6 +1488,48 @@ TEST(OrderIndependence, TensorSumsAgainstScaledCopies) {
   // sym(S)+sym(S)+skew(S): a projector pair is joined in one order (#771)
   tensor_checker::report("tensor sum and copy, sums of three", triples,
                          triple_sets, 2);
+}
+
+// The projections of one argument and the argument itself, each scaled by
+// 1, -1, 2, x and 0.5: a sum of two or three of them has one form.
+TEST(OrderIndependence, ProjectorFamilies) {
+  tensor_checker ck;
+  std::vector<std::pair<std::string, tensor_checker::X>> pool;
+  for (std::string const member : {"A", "A sym", "A skew", "A vol", "A dev"})
+    for (std::string const &e : {member, member + " neg", "2 " + member + " *",
+                                 member + " x", "0.5 " + member + " *"})
+      pool.emplace_back("(" + e + ")", ck.parse(e, {}));
+  std::vector<std::string> const two{"a b +", "b a +", "a b neg -",
+                                     "b a neg -"};
+  auto const three = orders_of_three('+');
+  int pairs = 0, pair_sets = 0, triples = 0, triple_sets = 0;
+  auto const n = pool.size();
+  for (std::size_t i = 0; i < n; ++i)
+    for (std::size_t j = i; j < n; ++j) {
+      auto const &[na, a] = pool[i];
+      auto const &[nb, b] = pool[j];
+      auto ref = ck.eval(a);
+      auto const vb = ck.eval(b);
+      for (std::size_t e = 0; e < 9; ++e)
+        ref[e] += vb[e];
+      ++pair_sets;
+      pairs += ck.depends(na + " " + nb, two, {{"a", a}, {"b", b}}, ref);
+      for (std::size_t k = j; k < n; ++k) {
+        auto const &[nc, c] = pool[k];
+        auto sum = ref;
+        auto const vc = ck.eval(c);
+        for (std::size_t e = 0; e < 9; ++e)
+          sum[e] += vc[e];
+        ++triple_sets;
+        triples += ck.depends(na + " " + nb + " " + nc, three,
+                              {{"a", a}, {"b", b}, {"c", c}}, sum);
+      }
+    }
+  EXPECT_TRUE(ck.hard.empty())
+      << ck.hard.size() << " hard failures, first: " << ck.hard.front();
+  tensor_checker::report("projector families, pairs", pairs, pair_sets, 0);
+  tensor_checker::report("projector families, sums of three", triples,
+                         triple_sets, 0);
 }
 
 TEST(OrderIndependence, ProductsOfThree) {
