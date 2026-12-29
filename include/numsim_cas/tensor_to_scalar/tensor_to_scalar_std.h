@@ -252,6 +252,7 @@ template <tensor_to_scalar_expr_holder Expr>
 // Construction-time simplifications (mirroring scalar_if_then_else):
 //   if_then_else(t2s_zero, a, b) → b
 //   if_then_else(t2s_one, a, b)  → a
+//   if_then_else(NaN, a, b) → NaN
 //   if_then_else(cond, a, a) → a   (then and else identical)
 template <tensor_to_scalar_expr_holder Cond, tensor_to_scalar_expr_holder Then,
           tensor_to_scalar_expr_holder Else>
@@ -262,6 +263,10 @@ template <tensor_to_scalar_expr_holder Cond, tensor_to_scalar_expr_holder Then,
     return std::forward<Else>(else_expr);
   if (is_same<tensor_to_scalar_one>(cond))
     return std::forward<Then>(then_expr);
+  // A NaN condition picks no branch: the result is NaN.
+  if (detail::is_nan_form<domain_traits<tensor_to_scalar_expression>>(cond))
+    return expression_holder<tensor_to_scalar_expression>{
+        std::forward<Cond>(cond)};
   // Identical branches collapse regardless of cond
   if (then_expr == else_expr)
     return std::forward<Then>(then_expr);
