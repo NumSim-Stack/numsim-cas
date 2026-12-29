@@ -11,6 +11,7 @@
 #include <numsim_cas/tensor/tensor_functions.h>
 #include <numsim_cas/tensor/tensor_isotropic_functions.h>
 #include <numsim_cas/tensor/tensor_operators.h>
+#include <numsim_cas/tensor/tensor_std.h>
 #include <ranges>
 
 namespace numsim::cas {
@@ -147,9 +148,19 @@ public:
   }
 
   // Binary tensor x scalar -> tensor (cross-domain!)
+  // An exponent that became zero, or a base that became zero under a positive
+  // one, folds through pow(). Otherwise the node stays, which the evaluator
+  // checks.
   void operator()(tensor_pow const &v) override {
-    m_result = make_expression<tensor_pow>(apply(v.expr_lhs()),
-                                           apply_scalar(v.expr_rhs()));
+    auto base = apply(v.expr_lhs());
+    auto exponent = apply_scalar(v.expr_rhs());
+    auto const n = try_int_constant(exponent);
+    if (is_constant_zero(exponent) ||
+        (is_same<tensor_zero>(base) && n && *n > 0))
+      m_result = pow(std::move(base), std::move(exponent));
+    else
+      m_result =
+          make_expression<tensor_pow>(std::move(base), std::move(exponent));
   }
 
   // Binary scalar x tensor -> tensor (cross-domain!)
