@@ -195,6 +195,16 @@ tensor_holder_t tensor_form::with_content(scalar_number const &g,
 
 namespace tensor_rules {
 
+// The core T of a term T, c*T, -T or -(c*T), read without building a node.
+holder const &unscaled(holder const &t) {
+  auto const *e = &t;
+  if (is_same<tensor_negative>(*e))
+    e = &e->get<tensor_negative>().expr();
+  if (is_same<tensor_scalar_mul>(*e))
+    e = &e->get<tensor_scalar_mul>().expr_rhs();
+  return *e;
+}
+
 namespace {
 // The projector of each member of the family; X has none.
 constexpr auto member_kinds = [] {
@@ -213,12 +223,10 @@ constexpr auto member_kinds = [] {
 
 std::optional<std::pair<std::size_t, holder>>
 projector_family::member(holder const &t) {
-  auto const *e = &t;
-  if (auto const *negative = detail::as<tensor_negative>(*e))
-    e = &negative->expr();
-  if (auto const *mul = detail::as<tensor_scalar_mul>(*e))
-    e = &mul->expr_rhs();
-  auto const info = as_projector_contraction(*e);
+  auto const &core = unscaled(t);
+  if (!is_same<inner_product_wrapper>(core))
+    return std::nullopt;
+  auto const info = as_projector_contraction(core);
   if (!info)
     return std::nullopt;
   auto const kind = classify(*info->proj);
@@ -230,15 +238,11 @@ projector_family::member(holder const &t) {
 }
 
 std::optional<holder> projector_family::key_of(holder const &t) {
-  auto const *e = &t;
-  if (auto const *negative = detail::as<tensor_negative>(*e))
-    e = &negative->expr();
-  if (auto const *mul = detail::as<tensor_scalar_mul>(*e))
-    e = &mul->expr_rhs();
-  if (e->get().rank() != 2 || is_same<tensor_zero>(*e) ||
-      is_same<tensor_add>(*e) || as_projector_contraction(*e))
+  auto const &core = unscaled(t);
+  if (core.get().rank() != 2 || is_same<tensor_zero>(core) ||
+      is_same<tensor_add>(core) || as_projector_contraction(core))
     return std::nullopt;
-  return *e;
+  return core;
 }
 
 holder projector_family::core(std::size_t m, holder const &x) {
@@ -267,12 +271,8 @@ holder projector_family::make(std::size_t m, holder const &x) {
 
 std::optional<type_id> detail::implied_child_kind<tensor_add>::of(
     expression_holder<tensor_expression> const &child) noexcept {
-  auto const *e = &child;
-  if (auto const *negative = detail::as<tensor_negative>(*e))
-    e = &negative->expr();
-  if (auto const *mul = detail::as<tensor_scalar_mul>(*e))
-    e = &mul->expr_rhs();
-  if (as_projector_contraction(*e))
+  auto const &core = tensor_rules::unscaled(child);
+  if (is_same<inner_product_wrapper>(core) && as_projector_contraction(core))
     return tensor_projector::get_id();
   return std::nullopt;
 }

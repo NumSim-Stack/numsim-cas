@@ -64,6 +64,9 @@ struct cancel_negative_power {
   }
 };
 
+// The core T of a term T, c*T, -T or -(c*T), read without building a node.
+holder const &unscaled(holder const &t);
+
 // The projections of one argument X as a linear family: a term P:X for P of
 // vol, dev, skew or sym, and X itself, in the basis vol, dev, skew. The order
 // of the table is the order a tie between two spellings goes by: the

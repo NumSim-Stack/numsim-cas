@@ -868,16 +868,17 @@ private:
 
   // The term of the sum whose core is `core`, with any coefficient and
   // sign; an invalid holder if there is none. The negation is looked up as a
-  // node: the operator distributes over a core that is a sum.
+  // node, the operator distributes over a core that is a sum, and only in a
+  // sum that may hold one.
   expr_holder_t find_term(expr_holder_t const &core) {
     auto &add = node();
     auto const like = [&core](expr_holder_t const &stored) {
       return form::split(stored).core == core;
     };
+    using negative_type = typename Traits::negative_type;
     auto pos = add.find_like(core, like);
-    if (pos == add.symbol_map().end())
-      pos = add.find_like(make_expression<typename Traits::negative_type>(core),
-                          like);
+    if (pos == add.symbol_map().end() && add.template may_hold<negative_type>())
+      pos = add.find_like(make_expression<negative_type>(core), like);
     return pos == add.symbol_map().end() ? expr_holder_t{} : pos->second;
   }
 
