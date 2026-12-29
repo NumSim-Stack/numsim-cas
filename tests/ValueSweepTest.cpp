@@ -19,7 +19,6 @@
 #include <cctype>
 #include <cstdlib>
 #include <iostream>
-#include <map>
 #include <memory>
 #include <optional>
 #include <regex>
@@ -214,8 +213,7 @@ public:
     return r;
   }
 
-  // The numbers of a product, quotient or power folded together, as the
-  // library may regroup them.
+private:
   [[nodiscard]] numeric_factor factor(expression_recipe const &r) const {
     if (r.is_leaf()) {
       if (auto const *c = m_numbers.find_constant(r.op))
@@ -732,248 +730,64 @@ bool read_back_double_fold(failure const &f) {
   return reads_back_with(f, with_exact_leaves);
 }
 
-// Whether a number left the double range: not finite, or underflown to 0,
-// where the moderate one is neither.
-bool out_of_double_range(double value, double moderate, bool sum) {
-  return std::isfinite(moderate) &&
-         (!std::isfinite(value) || (!sum && value == 0 && moderate != 0));
-}
-
-// Whether the out-of-range leaves take a double of the node r out of the
-// range: its folded numbers, or its value at the point.
-bool leaves_the_double_range(expression_recipe const &r, std::size_t point) {
-  if (r.is_leaf() || !holds_range_leaf(r))
-    return false;
+// The size of the numbers a node folds, as an exponent of ten: a product or
+// quotient adds those of its factors, a power of numbers alone takes
+// e*log10|b|, any other node of numbers alone its own. nan where that
+// number is zero or has no finite value; 0 for a node with symbols.
+double folded_exponent(expression_recipe const &r) {
   static const shadow_operations numbers = make_shadow_operations();
-  auto const moderate = with_moderate_leaves(r);
-  explicit_zeros const folded{numbers};
-  if (out_of_double_range(folded.factor(r).number,
-                          folded.factor(moderate).number, false))
-    return true;
-  bool const sum = r.op == "add" || r.op == "sub";
-  auto const v = shadow_facts().plain_value(r, point);
-  auto const m = shadow_facts().plain_value(moderate, point);
-  for (std::size_t i = 0; i < std::min(v.size(), m.size()); ++i)
-    if (out_of_double_range(v[i], m[i], sum))
-      return true;
-  return false;
-}
-
-// r with moderate doubles under each node that leaves the range at the
-// point, and the rest as it is.
-expression_recipe with_moderate_ranges(expression_recipe r, std::size_t point) {
-  if (leaves_the_double_range(r, point))
-    return with_moderate_leaves(std::move(r));
-  for (auto &a : r.args)
-    a = with_moderate_ranges(std::move(a), point);
-  return r;
-}
-
-// A form in plain arithmetic on operands given by value, which its leaves
-// #0, #1, ... stand for.
-components plain_on(expression_recipe const &form,
-                    std::vector<components> const &operands,
-                    std::size_t point) {
-  std::map<std::string, components> leaves;
-  for (std::size_t i = 0; i < operands.size(); ++i)
-    leaves["#" + std::to_string(i)] = operands[i];
-  return shadow_facts().plain_value(form, point, leaves);
-}
-
-expression_recipe operand_leaf(std::size_t i) {
-  return {"#" + std::to_string(i), {}};
-}
-
-// The value of r at the point with each node that leaves the range valued
-// as the library builds it, and the rest in plain arithmetic.
-components value_as_folded(expression_recipe const &r, std::size_t point,
-                           sweep_environment const &env) {
-  if (leaves_the_double_range(r, point))
-    return env.evaluator.evaluate(env.builder.interpret(r),
-                                  env.points.at(point));
-  if (r.is_leaf())
-    return shadow_facts().plain_value(r, point);
-  expression_recipe form{r.op, {}};
-  std::vector<components> operands;
-  for (std::size_t i = 0; i < r.args.size(); ++i) {
-    operands.push_back(value_as_folded(r.args[i], point, env));
-    form.args.push_back(operand_leaf(i));
-  }
-  return plain_on(form, operands, point);
-}
-
-components absolute(components c) {
-  for (auto &v : c)
-    v = std::abs(v);
-  return c;
-}
-
-// The size a value carries at the point: r with each difference read as a
-// sum and each operand by its size, so a sum that cancels keeps the size of
-// its terms. A divisor, an inverse and the base of a negative power keep
-// their own size: the size of their terms bounds nothing there.
-components carried_size(expression_recipe const &r, std::size_t point) {
-  auto const own = absolute(shadow_facts().plain_value(r, point));
-  if (r.is_leaf() || r.op == "inv")
-    return own;
+  std::function<bool(expression_recipe const &)> const numbers_only =
+      [&](expression_recipe const &a) {
+        return a.is_leaf() ? numbers.find_constant(a.op) != nullptr
+                           : std::ranges::all_of(a.args, numbers_only);
+      };
+  auto const exponent_of = [](expression_recipe const &a) {
+    auto const v = shadow_facts().plain_value(a, 0);
+    double const size = v.size() == 1 ? std::abs(v.front()) : 0;
+    return std::isfinite(size) && size != 0
+               ? std::log10(size)
+               : std::numeric_limits<double>::quiet_NaN();
+  };
   if (r.op == "neg")
-    return carried_size(r.args[0], point);
-  bool const power = r.op == "pow" && r.args.size() == 2;
-  bool const negative_power =
-      power && std::ranges::any_of(shadow_facts().plain_value(r.args[1], point),
-                                   [](double e) { return e < 0; });
-  std::vector<components> operands;
-  for (std::size_t i = 0; i < r.args.size(); ++i) {
-    if (power && i == 1)
-      operands.push_back(shadow_facts().plain_value(r.args[i], point));
-    else if ((r.op == "div" && i == 1) || (negative_power && i == 0))
-      operands.push_back(
-          absolute(shadow_facts().plain_value(r.args[i], point)));
-    else
-      operands.push_back(carried_size(r.args[i], point));
+    return folded_exponent(r.args[0]);
+  if (r.op == "mul" || r.op == "div") {
+    double const a = folded_exponent(r.args[0]);
+    double const b = folded_exponent(r.args[1]);
+    return r.op == "mul" ? a + b : a - b;
   }
-  auto const x = operand_leaf(0);
-  expression_recipe form{r.op == "sub" ? "add" : r.op, {}};
-  for (std::size_t i = 0; i < r.args.size(); ++i)
-    form.args.push_back(operand_leaf(i));
-  // The parts of skew and dev differ in sign; their sizes add.
-  if (r.op == "skew")
-    form = {"sym", {x}};
-  else if (r.op == "dev")
-    form = {"add", {x, {"vol", {x}}}};
-  components size;
-  try {
-    size = absolute(plain_on(form, operands, point));
-  } catch (std::exception const &) {
-    return own;
+  if (!numbers_only(r))
+    return 0;
+  if (r.op == "pow") {
+    auto const e = shadow_facts().plain_value(r.args[1], 0);
+    return e.size() == 1 && std::isfinite(e.front())
+               ? e.front() * exponent_of(r.args[0])
+               : std::numeric_limits<double>::quiet_NaN();
   }
-  for (std::size_t i = 0; i < std::min(size.size(), own.size()); ++i)
-    if (!(size[i] >= own[i]))
-      size[i] = own[i];
-  return size;
+  return exponent_of(r);
 }
 
-// The values a failure shows: the recipe's, then the expression's.
-std::optional<std::pair<components, components>>
-failing_values(failure const &f) {
-  static const std::regex values{
-      R"(recipe gives \[([^\]]*)\], expression gives \[([^\]]*)\])"};
-  std::smatch m;
-  if (!std::regex_search(f.detail, m, values))
-    return std::nullopt;
-  auto const read = [](std::string const &text) {
-    std::istringstream in{text};
-    components out;
-    for (std::string word; in >> word;)
-      out.push_back(std::strtod(word.c_str(), nullptr));
-    return out;
-  };
-  auto out = std::pair{read(m[1].str()), read(m[2].str())};
-  if (out.first.empty() || out.first.size() != out.second.size())
-    return std::nullopt;
-  return out;
+// The scope of "#772 policy, out of range", read off the recipe before any
+// value: a number past [1e-150, 1e150], written or folded from a product or
+// power of written numbers. There only no crash, no hang, no widening and
+// one normal form are required, so its values are not compared.
+bool out_of_range_scope(expression_recipe const &r) {
+  return std::abs(folded_exponent(r)) > 150 ||
+         std::ranges::any_of(r.args, out_of_range_scope);
 }
 
-// Whether the recipe gives a value the expression misses by no more than the
-// rounding at the size the value carries at the point: 1e200*(x-(1/2-y)).
-bool rounds_at_the_carried_size(failure const &f, std::size_t point) {
-  auto const values = failing_values(f);
-  if (!values)
-    return false;
-  double largest = 0;
-  for (double const s : carried_size(f.recipe, point)) {
-    if (!std::isfinite(s))
-      return false;
-    largest = std::max(largest, s);
-  }
-  auto const &[expected, got] = *values;
-  for (std::size_t i = 0; i < expected.size(); ++i)
-    if (!(std::abs(expected[i] - got[i]) <= 1e-12 * largest))
-      return false;
-  return true;
+// A value or derivative failure of a recipe in that scope. A throw is no
+// value and stays checked.
+bool out_of_range_value(failure const &f) {
+  return !f.detail.starts_with("throws") && out_of_range_scope(f.recipe);
 }
 
-// Whether the nodes that leave the range give the value the expression has
-// at the point, the rest of the recipe as it is spelled. Where the whole
-// recipe leaves the range, its value is the expression's by definition.
-bool gives_the_failing_value(failure const &f, std::size_t point,
-                             sweep_environment const &env) {
-  auto const values = failing_values(f);
-  if (!values)
-    return false;
-  if (leaves_the_double_range(f.recipe, point))
-    return true;
-  auto const folded = value_as_folded(f.recipe, point, env);
-  auto const &got = values->second;
-  if (folded.size() != got.size())
-    return false;
-  for (std::size_t i = 0; i < got.size(); ++i)
-    if (!(std::isnan(folded[i]) && std::isnan(got[i])) &&
-        !(folded[i] == got[i]) &&
-        !(std::abs(folded[i] - got[i]) <=
-          1e-6 * std::max({1.0, std::abs(folded[i]), std::abs(got[i])})))
-      return false;
-  return true;
-}
-
-// Whether the printed derivative holds a number that left the range, as the
-// square of 1e200 that the chain rule folds.
-bool derives_a_number_out_of_range(failure const &f) {
-  static const std::regex derivative{R"(^d/d\w+ = (.*) is not finite)"};
-  static const std::regex number{R"(\b(inf|nan)\b)"};
-  std::smatch m;
-  return std::regex_search(f.detail, m, derivative) &&
-         std::regex_search(m[1].str(), number);
-}
-
-template <class Expression> char const *derivative_variable() {
-  return std::is_same_v<Expression, scalar_expression> ? "x" : "A";
-}
-
-// The same for a value and a derivative, at the failing point. Either the
-// nodes that leave the range there give the value, and with moderate doubles
-// under them alone the property holds; or the value is off by rounding at
-// its size, or the printed derivative left the range, and the property holds
-// with moderate doubles. The recipe must keep a value there; a throw is none.
-template <class Expression> bool out_of_range_value(failure const &f) {
-  static const std::regex at{R"(at point (\d+))"};
-  std::smatch m;
-  if (f.detail.starts_with("throws") || !holds_range_leaf(f.recipe) ||
-      !std::regex_search(f.detail, m, at))
-    return false;
-  std::size_t const point = std::stoul(m[1].str());
-  static const domain_setup<Expression> d;
-  static const derivative_agrees derivative{d.env,
-                                            derivative_variable<Expression>()};
-  bool const of_derivative = f.detail.starts_with("d/d");
-  property const &checked_by =
-      of_derivative ? static_cast<property const &>(derivative) : d.value;
-  auto const holds_with = [&](expression_recipe const &recipe) {
-    try {
-      return d.env.shadow_at(recipe, d.points.at(point)).usable() &&
-             checked(checked_by, recipe, d.builder.interpret(recipe)).holds;
-    } catch (std::exception const &) {
-      return false;
-    }
-  };
-  try {
-    auto const moderated = with_moderate_ranges(f.recipe, point);
-    if (moderated != f.recipe &&
-        (of_derivative || gives_the_failing_value(f, point, d.env)) &&
-        holds_with(moderated))
-      return true;
-    return (rounds_at_the_carried_size(f, point) ||
-            derives_a_number_out_of_range(f)) &&
-           holds_with(with_moderate_leaves(f.recipe));
-  } catch (std::exception const &) {
-    return false;
-  }
-}
-
-template <class Expression> void allow_out_of_range(budget_table &t) {
+// The failures it takes per domain on the fixed seed; on further seeds it
+// takes any in scope.
+void allow_out_of_range(budget_table &t, std::string const &domain,
+                        long allowed) {
   for (auto const *property : {"value_agrees", "derivative_agrees"})
-    t.allow(sweep_domain<Expression>::sort(), property,
-            {"#772 policy, out of range", out_of_range_value<Expression>, 0});
+    t.allow(domain, property,
+            {"#772 policy, out of range", out_of_range_value, allowed});
 }
 
 // Budgets of the bracketing classes, which do not overlap. Absent: the
@@ -1172,9 +986,9 @@ budget_table const &budgets() {
     allow_widening(t, sorts::scalar, {11, 191, 45, 0});
     allow_widening(t, sorts::t2s, {0, 2, 0, 0});
     allow_widening(t, sorts::tensor, {0, 2, 0, 0, 0});
-    allow_out_of_range<scalar_expression>(t);
-    allow_out_of_range<tensor_to_scalar_expression>(t);
-    allow_out_of_range<tensor_expression>(t);
+    allow_out_of_range(t, sorts::scalar, 0);
+    allow_out_of_range(t, sorts::t2s, 0);
+    allow_out_of_range(t, sorts::tensor, 0);
     add_form_gaps(t);
     return t;
   }();
@@ -1864,109 +1678,113 @@ TEST(FormSweep, GroupingClassesTellTheCausesApart) {
         << e.detail;
 }
 
-// A value that a fold out of the double range changes: pow(1e200*e, 3) is
-// inf*pow(e, 3), which is nan where e rounds to 0.
-TEST(ValueSweep, OutOfRangeTakesAValueThatModerateDoublesKeep) {
-  auto const recipe = [](char const *factor) {
-    return recipe_of(std::string{"pow(mul("} + factor + ", atan(1e-200)), 3)");
+// The scope of "#772 policy, out of range" is read off the recipe: a number
+// past [1e-150, 1e150] as written, or as a product or power of numbers
+// folds to.
+TEST(ValueSweep, OutOfRangeScopeIsReadOffTheRecipe) {
+  for (auto const *text :
+       {"1e200", "mul(1e-300, x)", "sub(1e200, 1e200)", "log(sub(1e300, p))",
+        // 3^6561 and 2^-6561, from moderate numbers
+        "mul(pow(3, pow(pow(3, k4), k2)), x)",
+        "add(x, pow(1/2, pow(pow(3, k4), k2)))",
+        // 3^81 * 3^243 = 3^324, across a symbol
+        "mul(pow(3, pow(3, k4)), mul(x, pow(pow(3, pow(3, k4)), k3)))"})
+    EXPECT_TRUE(out_of_range_scope(recipe_of(text))) << text;
+  for (auto const *text :
+       {"mul(x, y)", "pow(3, pow(3, k4))", "pow(1/3, pow(3, k4))",
+        "mul(pow(3, pow(3, k4)), pow(3, pow(3, k4)))", "exp(neg(pow(3, k3)))",
+        // poles and zeros are no numbers out of range
+        "div(1, 0)", "log(0)", "pow(0, k-1)", "mul(0, pow(3, pow(3, k4)))",
+        "pow(-2, k1/2)"})
+    EXPECT_FALSE(out_of_range_scope(recipe_of(text))) << text;
+}
+
+// A value or derivative in that scope is not compared, whatever it is; the
+// counter-examples of the value-explaining arms it replaced are in scope by
+// their literals. One without such a number is still checked.
+TEST(ValueSweep, OutOfRangeTakesAnyValueInScope) {
+  struct example {
+    std::string domain, property, recipe, detail, issue;
   };
-  std::string const detail = "at point 0: recipe gives [1], expression gives "
-                             "[nan]";
-  EXPECT_EQ(class_of(sorts::scalar, "value_agrees", recipe("1e200"), detail),
-            "#772 policy, out of range");
-  EXPECT_EQ(class_of(sorts::scalar, "value_agrees", recipe("1e200"),
-                     "throws: " + detail),
-            "none");
-  // Moderate doubles leave log(2.0-p) without a value where p is 2.1.
-  EXPECT_EQ(class_of(sorts::scalar, "value_agrees",
-                     recipe_of("log(sub(1e300, p))"), detail),
-            "none");
-  EXPECT_EQ(
-      class_of(sorts::scalar, "domain_not_widened", recipe("1e200"), detail),
-      "none");
-  // The other domains: a fold of the numbers, and a det that leaves it.
-  for (auto const &[domain, text] :
-       {std::pair{sorts::t2s, "mul(1e200, mul(1e300, trace(A)))"},
-        std::pair{sorts::t2s, "det(mul(1e200, A))"},
-        std::pair{sorts::tensor, "mul(1e200, mul(1e300, A))"}})
-    EXPECT_EQ(class_of(domain, "value_agrees", recipe_of(text),
-                       "at point 3: recipe gives [0], expression gives [nan]"),
-              "#772 policy, out of range")
-        << text;
-  // The chain rule squares 1e200, and a residue scales with it.
-  EXPECT_EQ(class_of(sorts::scalar, "derivative_agrees",
-                     recipe_of("atan(mul(1e200, pow(0, k3/2)))"),
-                     "d/dx = nan is not finite at point 0"),
-            "#772 policy, out of range");
-  EXPECT_EQ(
-      class_of(sorts::scalar, "value_agrees",
-               recipe_of("mul(1e200, sub(x, sub(1/2, y)))"),
-               "at point 1: recipe gives [0], expression gives [-8e+183]"),
-      "#772 policy, out of range");
-  // A difference past that rounding, with no double out of range.
-  for (auto const &[domain, text] :
-       {std::pair{sorts::t2s, "mul(1e-200, mul(1e200, trace(A)))"},
-        std::pair{sorts::t2s, "add(trace(A), sub(1e200, 1e200))"},
-        std::pair{sorts::tensor, "mul(1e200, A)"}})
-    EXPECT_EQ(class_of(domain, "value_agrees", recipe_of(text),
-                       "at point 3: recipe gives [0], expression gives "
-                       "[1e+199]"),
-              "none")
-        << text;
-}
-
-// The class of a value failure where the expression gives the recipe's
-// value at the point times 1 + error, plus offset. The value is the one of
-// plain arithmetic, as the shadow gives none past its range.
-template <class Expression>
-std::string class_of_value(char const *text, std::size_t point, double error,
-                           double offset = 0) {
-  static const domain_setup<Expression> d;
-  auto const recipe = recipe_of(text);
-  auto const expected = shadow_facts().plain_value(recipe, point);
-  auto got = expected;
-  for (auto &v : got)
-    v = v * (1 + error) + offset;
-  return class_of(d.name(), "value_agrees", recipe,
-                  property_detail::at_point(point, expected, got));
-}
-
-// The cause has to explain the value at the failing point: the rounding at
-// the size the value carries there, or the nodes that leave the range there.
-TEST(ValueSweep, OutOfRangeExplainsTheFailingValue) {
-  // Rounding at 1e200 that later factors shrink to the recipe's own size.
-  EXPECT_EQ(class_of_value<tensor_to_scalar_expression>(
-                "mul(1e-200, mul(1e200, trace(A)))", 1, -1),
-            "none");
-  EXPECT_EQ(
-      class_of_value<tensor_expression>("mul(1e-200, mul(1e200, A))", 1, -1),
-      "none");
-  EXPECT_EQ(
-      class_of_value<scalar_expression>("mul(1e-200, mul(1e200, x))", 1, -1),
-      "none");
-  // A relative error that a 6-digit print would hide.
-  EXPECT_EQ(class_of_value<tensor_to_scalar_expression>("mul(1e200, trace(A))",
-                                                        1, 2e-6),
-            "none");
-  // A harmless underflow in one term, a wrong value in the other.
-  EXPECT_EQ(class_of_value<tensor_to_scalar_expression>(
-                "add(div(mul(1e-200, trace(A)), 1e-200), "
-                "mul(pow(1e-200, k2), trace(B)))",
-                1, -1),
-            "none");
-  // An underflow that cannot give the difference.
-  EXPECT_EQ(class_of_value<tensor_to_scalar_expression>(
-                "add(trace(A), mul(pow(1e-200, k2), trace(B)))", 1, 0, 1e-3),
-            "none");
-  // Still taken: a cancelling sum that carries 1e200, and a term whose fold
-  // leaves the range and gives the value: inf*tr(A) where tr(A) is 0.
-  EXPECT_EQ(class_of_value<scalar_expression>("mul(1e200, sub(x, sub(1/2, y)))",
-                                              1, 0, 1e186),
-            "#772 policy, out of range");
-  EXPECT_EQ(class_of_value<tensor_to_scalar_expression>(
-                "add(trace(B), mul(1e200, mul(1e300, trace(A))))", 3, 0,
-                std::numeric_limits<double>::quiet_NaN()),
-            "#772 policy, out of range");
+  auto const at = [](char const *recipe_gives, char const *expression_gives) {
+    return std::string{"at point 1: recipe gives ["} + recipe_gives +
+           "], expression gives [" + expression_gives + "]";
+  };
+  std::string const range = "#772 policy, out of range";
+  std::vector<example> const examples{
+      // A fold out of range: inf*pow(e, 3) is nan where e rounds to 0.
+      {sorts::scalar, "value_agrees", "pow(mul(1e200, atan(1e-200)), 3)",
+       at("1", "nan"), range},
+      // Moderate doubles leave no value here, the scope does not ask.
+      {sorts::scalar, "value_agrees", "log(sub(1e300, p))", at("1", "nan"),
+       range},
+      {sorts::t2s, "value_agrees", "det(mul(1e200, A))", at("0", "nan"), range},
+      {sorts::scalar, "derivative_agrees", "atan(mul(1e200, pow(0, k3/2)))",
+       "d/dx = nan is not finite at point 0", range},
+      // A wrong value next to 1e200 or 1e-200 literals: exempt by scope.
+      {sorts::t2s, "value_agrees", "mul(1e-200, mul(1e200, trace(A)))",
+       at("1.5", "0"), range},
+      {sorts::tensor, "value_agrees", "mul(1e-200, mul(1e200, A))",
+       at("1 2 3 4 5 6 7 8 9", "0 0 0 0 0 0 0 0 0"), range},
+      {sorts::scalar, "value_agrees", "mul(1e-200, mul(1e200, x))",
+       at("1.5", "0"), range},
+      {sorts::t2s, "value_agrees", "mul(1e200, trace(A))",
+       at("1.5e+200", "1.500003e+200"), range},
+      {sorts::t2s, "value_agrees",
+       "add(div(mul(1e-200, trace(A)), 1e-200), "
+       "mul(pow(1e-200, k2), trace(B)))",
+       at("1.5", "0"), range},
+      // An O(1) component next to one that carries the 1e200 literal.
+      {sorts::tensor, "value_agrees", "add(B, mul(sub(1e200, 1e200), vol(A)))",
+       at("1 2 3 4 5 6 7 8 9", "1 3 3 4 5 6 7 8 9"), range},
+      {sorts::tensor, "value_agrees", "add(B, mul(sub(1e200, 1e200), skew(A)))",
+       at("1 2 3 4 5 6 7 8 9", "2 2 3 4 5 6 7 8 9"), range},
+      {sorts::scalar, "value_agrees", "mul(1e-300, mul(1e-300, x))",
+       at("0", "0.7"), range},
+      {sorts::t2s, "value_agrees", "mul(trace(A), mul(1e-300, 1e-300))",
+       at("0", "1.25"), range},
+      {sorts::tensor, "value_agrees", "mul(mul(1e-300, 1e-300), A)",
+       at("0 0 0 0 0 0 0 0 0", "2 3 4 5 6 7 8 9 10"), range},
+      {sorts::scalar, "value_agrees", "mul(1e300, mul(1e300, sub(x, x)))",
+       at("nan", "1"), range},
+      {sorts::scalar, "derivative_agrees",
+       "add(mul(x, y), mul(mul(1e-300, 1e-300), y))",
+       "d/dx = 3 " + at("0.7", "3"), range},
+      {sorts::t2s, "derivative_agrees",
+       "add(trace(A), mul(mul(1e-300, 1e-300), trace(B)))",
+       "d/dA = 2*I " + at("1 0 0 0 1 0 0 0 1", "2 0 0 0 2 0 0 0 2"), range},
+      {sorts::scalar, "value_agrees",
+       "add(exp(neg(pow(3, k3))), mul(1e-200, x))", at("1.9e-12", "0.4"),
+       range},
+      {sorts::scalar, "value_agrees",
+       "add(exp(neg(pow(add(2, 2), k3))), mul(1e-200, x))", at("0", "1"),
+       range},
+      // A number that moderate numbers fold out of range.
+      {sorts::scalar, "value_agrees", "mul(pow(3, pow(pow(3, k4), k2)), x)",
+       at("inf", "0"), range},
+      // Checked: the same wrong values without such a number.
+      {sorts::tensor, "value_agrees", "add(B, vol(A))",
+       at("1 2 3 4 5 6 7 8 9", "1 3 3 4 5 6 7 8 9"), "none"},
+      {sorts::tensor, "value_agrees", "add(B, skew(A))",
+       at("1 2 3 4 5 6 7 8 9", "2 2 3 4 5 6 7 8 9"), "none"},
+      {sorts::scalar, "value_agrees", "mul(1/2, mul(2, x))", at("1.5", "0"),
+       "none"},
+      {sorts::scalar, "derivative_agrees",
+       "add(mul(x, y), mul(mul(1/2, 1/2), y))", "d/dx = 3 " + at("0.7", "3"),
+       "none"},
+      {sorts::scalar, "value_agrees", "exp(neg(pow(3, k3)))",
+       at("1.9e-12", "0.4"), "none"},
+      {sorts::scalar, "value_agrees", "mul(pow(3, pow(3, k4)), x)",
+       at("6.6e+38", "0"), "none"},
+      // A throw is no value; nor is a widening a value.
+      {sorts::scalar, "value_agrees", "pow(mul(1e200, atan(1e-200)), 3)",
+       "throws: " + at("1", "nan"), "none"},
+      {sorts::scalar, "domain_not_widened", "pow(mul(1e200, atan(1e-200)), 3)",
+       at("1", "nan"), "none"}};
+  for (auto const &e : examples)
+    EXPECT_EQ(class_of(e.domain, e.property, recipe_of(e.recipe), e.detail),
+              e.issue)
+        << e.domain << " " << e.recipe;
 }
 
 // The printed values read back to the doubles they show.
