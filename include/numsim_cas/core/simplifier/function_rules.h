@@ -151,6 +151,26 @@ fold_function_at_double(typename Traits::expr_holder_t const &e) {
   return Traits::make_constant(scalar_number{Fn::value(*u)});
 }
 
+// |u| and sign(u) of u = ±inf or NaN, as the evaluator's default policy gives
+// them (sign(-inf) = -1, abs(nan) = nan), so 0*sign(nan) is NaN. No fact holds
+// of either, so no other rule folds.
+template <typename Fn> struct value_at_nonfinite {
+  static constexpr std::string_view name = "f(inf), f(nan)";
+  template <typename Traits> struct rule {
+    using facts = needs<>;
+    using holder = typename Traits::expr_holder_t;
+    static std::optional<rule_match<holder>> match(holder const &e) {
+      auto const v = Traits::try_numeric(e);
+      auto const *u = v ? std::get_if<double>(&v->raw()) : nullptr;
+      if (!u || std::isfinite(*u))
+        return std::nullopt;
+      if (std::isnan(*u) || std::is_same_v<Fn, fn_abs>)
+        return folds_to(Traits::make_constant(scalar_number{std::abs(*u)}));
+      return folds_to(*u > 0 ? Traits::one() : -Traits::one());
+    }
+  };
+};
+
 // f(g(x)) = x for the inverse g of f, where the domain table makes g(x)
 // defined.
 template <typename Inner> struct inverse_of {
@@ -264,7 +284,8 @@ template <typename Fact, int Sign> struct abs_of_signed {
   };
 };
 
-// sign(x) = Sign for an x of that sign; x is dropped, so it must be defined.
+// sign(x) = Sign for an x of that sign; x is dropped, defined or not, unless
+// it holds an inf or NaN number, whose facts may be wrong: sign(exp(inf*x)).
 template <typename Fact, int Sign> struct sign_of_signed {
   static constexpr std::string_view name =
       Sign > 0 ? "sign(x) = 1, x > 0" : "sign(x) = -1, x < 0";
@@ -294,11 +315,12 @@ template <typename Fn> struct scaled_argument {
       // NaN has no sign to take out: sign(nan*x) stays, and is NaN.
       if (is_nan(c))
         return std::nullopt;
+      // A zero factor has no sign to take out; construction folds 0*x first.
+      if (c == scalar_number{0})
+        return std::nullopt;
       bool const negative = numeric_less(c, scalar_number{0});
-      // sign(0*x) is 0*sign(x), which keeps x where it may not be dropped
-      auto const factor = std::is_same_v<Fn, fn_abs> ? (negative ? -c : c)
-                          : c == scalar_number{0}
-                              ? c
+      auto const factor = std::is_same_v<Fn, fn_abs>
+                              ? (negative ? -c : c)
                               : scalar_number{negative ? -1 : 1};
       return folds_to(Traits::make_constant(factor) * Fn::call(x));
     }
@@ -502,8 +524,8 @@ struct sign_abs_product {
 };
 
 // sin(x)^2 + cos(x)^2 = 1 for two terms of a sum, and -1 for the two negated,
-// plus the kept zero of x. The one has the kind of the exponents: exact for
-// two exact 2, else a double.
+// plus the zero times x, which is NaN for an inf in x. The one has the kind of
+// the exponents: exact for two exact 2, else a double.
 struct pythagorean_sum {
   static constexpr std::string_view name = "sin(x)^2+cos(x)^2";
   template <typename Traits>
@@ -568,12 +590,11 @@ struct pythagorean_sum {
         return std::nullopt;
       bool const exact = x->exact && y->exact;
       auto one = exact ? scalar_number{1} : scalar_number{1.0};
-      // the argument stays beside a zero where it may have no value
       auto zero =
           Traits::make_constant(exact ? scalar_number{0} : scalar_number{0.0});
       return folds_to(
           Traits::make_constant(x->negated ? -one : std::move(one)) +
-          kept_zero<Traits>(zero, x->argument));
+          zero_product<Traits>(zero, x->argument));
     }
   };
 };
@@ -788,8 +809,7 @@ struct wrapped_scalar_product {
 
     // The product as one wrapped scalar: without another factor the number c
     // and the wrapped scalar t are w of their product. A zero stays a number
-    // of the product: w(0*s) would fold to 0 and drop s, which may be
-    // undefined.
+    // of the product, where it meets the numbers of s.
     static std::optional<holder> whole(scalar_number const &c,
                                        holder const &t) {
       if (c == scalar_number{0})
@@ -903,12 +923,14 @@ template <> struct function_rules<fn_hypot1> {
   using type = rule_list<value_at_zero<1>, parity<fn_hypot1>>;
 };
 template <> struct function_rules<fn_abs> {
-  using type = rule_list<abs_of_signed<fact_nonnegative, 1>,
-                         abs_of_signed<fact_nonpositive, -1>, parity<fn_abs>,
-                         scaled_argument<fn_abs>, of_sign<fn_abs>>;
+  using type =
+      rule_list<value_at_nonfinite<fn_abs>, abs_of_signed<fact_nonnegative, 1>,
+                abs_of_signed<fact_nonpositive, -1>, parity<fn_abs>,
+                scaled_argument<fn_abs>, of_sign<fn_abs>>;
 };
 template <> struct function_rules<fn_sign> {
-  using type = rule_list<value_at_zero<0>, sign_of_signed<fact_positive, 1>,
+  using type = rule_list<value_at_zero<0>, value_at_nonfinite<fn_sign>,
+                         sign_of_signed<fact_positive, 1>,
                          sign_of_signed<fact_negative, -1>, parity<fn_sign>,
                          scaled_argument<fn_sign>, sign_of_power,
                          of_sign<fn_sign>, sign_of_abs>;

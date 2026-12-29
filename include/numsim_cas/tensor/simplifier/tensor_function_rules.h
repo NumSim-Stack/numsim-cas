@@ -48,9 +48,8 @@ struct merge_negative_power {
   }
 };
 
-// pow(A,a)*pow(A,-a) → I drops A, so A must be defined, as in the scalar
-// rule. No base that reaches it is invertible but undefined today
-// (pow(inv(A),-1) is built as inv(pow(A,-1))); it keeps the domains alike.
+// pow(A,a)*pow(A,-a) → I drops A, defined or not, unless A holds an inf or
+// NaN number, as in the scalar rule.
 struct cancel_negative_power {
   using facts = detail::needs<detail::fact_defined>;
 
@@ -77,30 +76,6 @@ struct projector_pair {
   static std::optional<detail::rule_match<holder>> match(holder const &a,
                                                          holder const &b);
 };
-
-// A projection that annihilates its operand's space (skew of a symmetric
-// tensor, vol of a deviatoric one) and det of a provably singular or rank-1
-// tensor give a constant and drop the operand: they ask may_drop.
-using drops_operand = detail::drop_operand_rule<traits>;
-
-// skew(inv(X)) -> 0 for a symmetric, defined X, invertible or not: X is in
-// practice a positive-definite deformation tensor, singular only for wrong
-// input. log(C) of a C not known positive definite stays. The match is X.
-struct skew_of_symmetric_inverse {
-  using facts = detail::needs<detail::fact_defined>;
-
-  static std::optional<detail::rule_guard<holder>> match(holder const &e);
-};
-
-// Whether skew(e) may fold to 0 for an e of symmetric space.
-inline bool skew_may_drop(holder const &e) {
-  if (detail::holds_nonfinite(e))
-    return false;
-  if (detail::may_drop<traits>(e))
-    return true;
-  auto const m = skew_of_symmetric_inverse::match(e);
-  return m && detail::facts_hold<skew_of_symmetric_inverse, traits>(*m);
-}
 
 } // namespace numsim::cas::tensor_rules
 

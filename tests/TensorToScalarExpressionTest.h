@@ -1211,9 +1211,7 @@ TEST(T2sScalarFold, ZeroOperandFoldsInBothOrders) {
       };
       EXPECT_TRUE(zero_of_its_kind(q * z.value));
       EXPECT_TRUE(zero_of_its_kind(z.value * q));
-      // z/q keeps the pole of q, which may be zero
-      EXPECT_FALSE(
-          domain_traits<tensor_to_scalar_expression>::try_numeric(z.value / q));
+      EXPECT_TRUE(zero_of_its_kind(z.value / q));
       EXPECT_TRUE(*(q + z.value) == *q);
       EXPECT_TRUE(*(z.value + q) == *q);
       EXPECT_TRUE(*(q - z.value) == *q);
@@ -1250,8 +1248,7 @@ TEST(T2sScalarFold, ResultsKeepTheT2sType) {
   using namespace numsim::cas;
   EXPECT_TRUE(is_same<tensor_to_scalar_zero>(q * make_scalar_constant(0)));
   EXPECT_FALSE(is_same<scalar_zero>(q * make_scalar_constant(0)));
-  // 0/q keeps the pole of q: a tensor-to-scalar product
-  EXPECT_TRUE(is_same<tensor_to_scalar_mul>(make_scalar_constant(0) / q));
+  EXPECT_TRUE(is_same<tensor_to_scalar_zero>(make_scalar_constant(0) / q));
 }
 
 TEST(T2sScalarFold, DivisionByZeroStaysUnfolded) {
@@ -1455,12 +1452,8 @@ TEST(T2sScalarFold, CanonicalConstantsFoldOnEveryPath) {
       -tr, sqrt(dt), tr * dt * tr, make_scalar_constant(2) * tr};
   for (auto const &q : shapes) {
     SCOPED_TRACE(to_string(q));
-    // a zero drops q where q is defined: not sqrt(det(C))
-    bool const drops =
-        detail::may_drop<domain_traits<tensor_to_scalar_expression>>(q);
-    EXPECT_EQ(is_same<tensor_to_scalar_zero>(q * wz), drops);
-    EXPECT_EQ(is_same<tensor_to_scalar_zero>(wz * q), drops);
-    EXPECT_EQ(drops, !is_same<tensor_to_scalar_sqrt>(q));
+    EXPECT_TRUE(is_same<tensor_to_scalar_zero>(q * wz));
+    EXPECT_TRUE(is_same<tensor_to_scalar_zero>(wz * q));
     EXPECT_TRUE(*(q * wo) == *q);
     EXPECT_TRUE(*(wo * q) == *q);
     EXPECT_TRUE(*(q + wz) == *q);

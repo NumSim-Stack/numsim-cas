@@ -59,8 +59,10 @@ struct skew_projection {
 template <typename Projection, tensor_expr_holder Expr>
 [[nodiscard]] expression_holder<tensor_expression>
 projector_function(Expr &&expr) {
-  auto const zero = [&expr](std::size_t dim) {
-    return make_expression<tensor_zero>(dim, expr.get().rank());
+  // A projection that annihilates its operand is zero times the operand, for
+  // every operand: its numbers join first, so skew(inf*S) is the NaN tensor.
+  auto const annihilated = [&expr] {
+    return domain_traits<scalar_expression>::zero() * expr;
   };
   // Defined for rank-2 tensors only; rejected here so that an invalid
   // expression cannot reach the evaluator.
@@ -70,25 +72,21 @@ projector_function(Expr &&expr) {
         ": only rank-2 tensors are supported (got rank " +
         std::to_string(expr.get().rank()) + ")");
   if (is_same<identity_tensor>(expr))
-    return Projection::keeps_identity ? expr : zero(expr.get().dim());
+    return Projection::keeps_identity ? expr : annihilated();
   if (auto const &sp = tensor_facts(expr).space) {
     if (auto rule = contraction_rule(Projection::kind, classify_space(*sp))) {
       if (*rule == ContractionRule::Idempotent ||
           *rule == ContractionRule::RhsSubspace)
         return expr;
-      if (*rule == ContractionRule::Zero &&
-          (Projection::kind == ProjKind::Skew
-               ? tensor_rules::skew_may_drop(expr)
-               : detail::may_drop<domain_traits<tensor_expression>>(expr)))
-        return zero(expr.get().dim());
+      if (*rule == ContractionRule::Zero)
+        return annihilated();
       // LhsSubspace: the projector is stricter, so it is applied below.
     }
   }
   if (auto simp = try_simplify_projector_contraction(Projection::kind, expr)) {
     if (simp->rule != ContractionRule::Zero)
       return apply_projection(simp->result_kind, simp->argument);
-    if (detail::may_drop<domain_traits<tensor_expression>>(expr))
-      return zero(simp->dim);
+    return annihilated();
   }
   if (is_same<tensor_scalar_mul>(expr)) {
     auto const &sm = expr.template get<tensor_scalar_mul>();
@@ -102,7 +100,7 @@ projector_function(Expr &&expr) {
     return tensor_detail::simplifier::with_factor(
         sum->first, projector_function<Projection>(sum->second));
   if (is_same<tensor_zero>(expr))
-    return zero(expr.get().dim());
+    return expr;
   auto d = expr.get().dim();
   return inner_product(Projection::projector(d), sequence{3, 4},
                        std::forward<Expr>(expr), sequence{1, 2});
@@ -179,43 +177,12 @@ apply_contraction_forms(expression_holder<tensor_expression> const &lhs,
 } // namespace detail_ip
 
 namespace detail {
-// Whether a product with a zero tensor operand is the zero tensor: the other
-// operand must be one that may be dropped. Else the product keeps both.
+// Whether a product has a zero tensor operand, which takes the other operand
+// with it once the factors of both have moved out.
 inline bool
 zero_operand_drops(expression_holder<tensor_expression> const &lhs,
                    expression_holder<tensor_expression> const &rhs) {
-  using traits = domain_traits<tensor_expression>;
-  return (is_same<tensor_zero>(lhs) && may_drop<traits>(rhs)) ||
-         (is_same<tensor_zero>(rhs) && may_drop<traits>(lhs));
-}
-
-// A contraction with a zero operand of the last slot of lhs with the first of
-// rhs, as A*B contracts: built as A*B, so the product has one form.
-inline std::optional<expression_holder<tensor_expression>>
-zero_as_product(expression_holder<tensor_expression> const &lhs,
-                sequence const &lhs_indices,
-                expression_holder<tensor_expression> const &rhs,
-                sequence const &rhs_indices) {
-  if (lhs_indices.size() != 1 || rhs_indices.size() != 1 ||
-      lhs_indices[0] + 1 != lhs.get().rank() || rhs_indices[0] != 0 ||
-      !(is_zero_like(lhs) || is_zero_like(rhs)))
-    return std::nullopt;
-  return lhs * rhs;
-}
-
-// A product with a zero operand built again without the rank-2 factors of the
-// other operand that may be dropped, as A*B does; nullopt where none goes.
-template <typename Make>
-[[nodiscard]] std::optional<expression_holder<tensor_expression>>
-drop_beside_zero(expression_holder<tensor_expression> const &lhs,
-                 expression_holder<tensor_expression> const &rhs, Make &&make) {
-  if (is_zero_like(lhs))
-    if (auto rest = kept_beside_zero(rhs))
-      return make(lhs, *rest);
-  if (is_zero_like(rhs))
-    if (auto rest = kept_beside_zero(lhs))
-      return make(*rest, rhs);
-  return std::nullopt;
+  return is_same<tensor_zero>(lhs) || is_same<tensor_zero>(rhs);
 }
 } // namespace detail
 
@@ -237,14 +204,6 @@ inner_product(ExprLHS &&lhs, sequence &&lhs_indices, ExprRHS &&rhs,
                     rhs_indices.size()};
     return make_expression<tensor_zero>(lhs.get().dim(), rank);
   }
-  if (auto r = detail::zero_as_product(lhs, lhs_indices, rhs, rhs_indices))
-    return std::move(*r);
-  if (auto r =
-          detail::drop_beside_zero(lhs, rhs, [&](auto const &a, auto const &b) {
-            return inner_product(a, sequence{lhs_indices}, b,
-                                 sequence{rhs_indices});
-          }))
-    return std::move(*r);
 
   if (auto r = detail_ip::apply_contraction_forms(lhs, lhs_indices, rhs,
                                                   rhs_indices))
@@ -271,13 +230,6 @@ inner_product(ExprLHS &&lhs, sequence const &lhs_indices, ExprRHS &&rhs,
                     rhs_indices.size()};
     return make_expression<tensor_zero>(lhs.get().dim(), rank);
   }
-  if (auto r = detail::zero_as_product(lhs, lhs_indices, rhs, rhs_indices))
-    return std::move(*r);
-  if (auto r =
-          detail::drop_beside_zero(lhs, rhs, [&](auto const &a, auto const &b) {
-            return inner_product(a, lhs_indices, b, rhs_indices);
-          }))
-    return std::move(*r);
 
   if (auto r = detail_ip::apply_contraction_forms(lhs, lhs_indices, rhs,
                                                   rhs_indices))
@@ -321,9 +273,6 @@ otimes(ExprLHS &&lhs, ExprRHS &&rhs) {
   if (detail::zero_operand_drops(lhs, rhs))
     return make_expression<tensor_zero>(lhs.get().dim(),
                                         lhs.get().rank() + rhs.get().rank());
-  if (auto r = detail::drop_beside_zero(
-          lhs, rhs, [](auto const &a, auto const &b) { return otimes(a, b); }))
-    return std::move(*r);
   sequence lhs_indices(lhs.get().rank()), rhs_indices(rhs.get().rank());
   std::iota(std::begin(lhs_indices), std::end(lhs_indices), std::size_t{0});
   std::iota(std::begin(rhs_indices), std::end(rhs_indices), lhs_indices.size());
@@ -350,11 +299,6 @@ otimes(ExprLHS &&lhs, sequence &&lhs_indices, ExprRHS &&rhs,
   if (detail::zero_operand_drops(lhs, rhs))
     return make_expression<tensor_zero>(lhs.get().dim(),
                                         lhs.get().rank() + rhs.get().rank());
-  if (auto r =
-          detail::drop_beside_zero(lhs, rhs, [&](auto const &a, auto const &b) {
-            return otimes(a, sequence{lhs_indices}, b, sequence{rhs_indices});
-          }))
-    return std::move(*r);
   return detail::outer_with_sign_out(
       std::forward<ExprLHS>(lhs), std::forward<ExprRHS>(rhs),
       [&](auto l, auto r) {
@@ -375,9 +319,6 @@ otimesu(ExprLHS &&lhs, ExprRHS &&rhs) {
   if (detail::zero_operand_drops(lhs, rhs))
     return make_expression<tensor_zero>(lhs.get().dim(),
                                         lhs.get().rank() + rhs.get().rank());
-  if (auto r = detail::drop_beside_zero(
-          lhs, rhs, [](auto const &a, auto const &b) { return otimesu(a, b); }))
-    return std::move(*r);
   return detail::outer_with_sign_out(
       std::forward<ExprLHS>(lhs), std::forward<ExprRHS>(rhs),
       [](auto l, auto r) {
@@ -397,9 +338,6 @@ otimesl(ExprLHS &&lhs, ExprRHS &&rhs) {
   if (detail::zero_operand_drops(lhs, rhs))
     return make_expression<tensor_zero>(lhs.get().dim(),
                                         lhs.get().rank() + rhs.get().rank());
-  if (auto r = detail::drop_beside_zero(
-          lhs, rhs, [](auto const &a, auto const &b) { return otimesl(a, b); }))
-    return std::move(*r);
   return detail::outer_with_sign_out(
       std::forward<ExprLHS>(lhs), std::forward<ExprRHS>(rhs),
       [](auto l, auto r) {

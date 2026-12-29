@@ -9,16 +9,6 @@
 
 namespace numsim::cas {
 
-std::optional<detail::rule_guard<tensor_rules::holder>>
-tensor_rules::skew_of_symmetric_inverse::match(tensor_rules::holder const &e) {
-  if (!is_same<tensor_inv>(e))
-    return std::nullopt;
-  auto const &x = e.get<tensor_inv>().expr();
-  if (!is_symmetric(x))
-    return std::nullopt;
-  return detail::rule_guard<tensor_rules::holder>{{{x}}};
-}
-
 // ─── Public API ─────────────────────────────────────────────────────────────
 
 expression_holder<tensor_expression>
@@ -51,8 +41,7 @@ void tensor_projector_simplifier::operator()(inner_product_wrapper const &v) {
               m_result = apply_projection(k_lhs, inner_info->argument);
               return;
             case ContractionRule::Zero:
-              if (!detail::may_drop<tensor_rules::traits>(rhs))
-                break;
+              // the factors of the argument moved out when rhs was built
               m_result = make_expression<tensor_zero>(dim, v.rank());
               return;
             case ContractionRule::LhsSubspace:

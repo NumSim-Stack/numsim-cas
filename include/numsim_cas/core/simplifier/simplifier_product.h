@@ -93,114 +93,6 @@ public:
     return c && *c == scalar_number{-1};
   }
 
-  // What carries the domain of a factor beside a kept zero: a power of a
-  // symbolic base with a numeric exponent k leaves base^-1 if k < 0 and
-  // base^(k - floor(k)) if k is no integer, so 0*pow(x,4/3) is
-  // 0*pow(x,1/3) and 0*pow(x,-2) is 0/x. Other factors carry themselves.
-  static std::vector<expr_holder_t> domain_carriers(expr_holder_t const &f) {
-    if constexpr (requires { Traits::zero_carriers(f); })
-      if (is_same<typename Traits::constant_type>(f))
-        return {Traits::zero_carriers(f)};
-    // a sum holding inf or NaN stays whole: its terms lose their numbers
-    if (is_same<typename Traits::add_type>(f))
-      return holds_nonfinite(f)
-                 ? std::vector<expr_holder_t>{f}
-                 : sum_carriers(f.template get<typename Traits::add_type>());
-    if (!view::is_power(f))
-      return {f};
-    bool const root = root_power(f);
-    auto const &base = root ? view::base(view::base(f)) : view::base(f);
-    auto const k = view::numeric_exponent(f);
-    if (!k && !Traits::try_numeric(base))
-      if (auto bare = without_integer_addend(view::exponent(f), base))
-        return {view::node(base, std::move(*bare))};
-    // a base of numbers alone keeps its power whole: pow(-2,-1/2)
-    if (Traits::try_numeric(base) || !k || !is_finite(*k) ||
-        numbers_alone_real(base))
-      return {f};
-    auto const a = root ? *view::numeric_exponent(view::base(f)) : *k;
-    auto const exponent = root ? a * *k : *k;
-    bool const exact = is_exact(exponent);
-    std::vector<expr_holder_t> out;
-    auto const pole = pole_base(base);
-    // the reciprocal of a sum or product is no normal form: 1/(-x+y)
-    if ((negative(a) || negative(*k)) &&
-        (is_same<typename Traits::add_type>(pole) ||
-         is_same<typename Traits::mul_type>(pole)))
-      return {f};
-    if (negative(a) || negative(*k))
-      out.push_back(
-          view::node(pole, Traits::make_constant(exact ? scalar_number{-1}
-                                                       : scalar_number{-1.0})));
-    if (root || !integer(exponent)) {
-      auto part =
-          exact ? exponent - *exact_floor(exponent)
-                : exponent - scalar_number{std::floor(*as_double(exponent))};
-      if (part == scalar_number{0})
-        part = exact ? scalar_number{1, 2} : scalar_number{0.5};
-      out.push_back(view::node(base, Traits::make_constant(part)));
-    }
-    if (out.empty() || (out.size() == 1 && out.front() == f))
-      return {f};
-    return out;
-  }
-
-  // A sum has no value where a term has none: its carriers are those of the
-  // factors of its terms that may not be dropped, 0*(x+y*log(z)) is
-  // 0*log(z). Nothing if every term may be dropped.
-  static std::vector<expr_holder_t>
-  sum_carriers(typename Traits::add_type const &sum) {
-    std::vector<expr_holder_t> out;
-    for (auto const &t : sum.symbol_map() | std::views::values)
-      for (auto const &f : term_factors<Traits>(t))
-        if (!may_drop<Traits>(f))
-          std::ranges::move(domain_carriers(f), std::back_inserter(out));
-    return out;
-  }
-
-  // A symbolic exponent without its integer number, for a base that is not
-  // zero or an exponent of constants without a value: pow(n,1+y) has a value
-  // where pow(n,y) has one.
-  static std::optional<expr_holder_t>
-  without_integer_addend(expr_holder_t const &e, expr_holder_t const &base) {
-    using add_type = typename Traits::add_type;
-    auto const *sum = as<add_type>(e);
-    if (!sum || !sum->coeff().is_valid())
-      return std::nullopt;
-    auto const c = Traits::try_numeric(sum->coeff());
-    if (!c || !is_exact(*c) || !integer(*c))
-      return std::nullopt;
-    expr_holder_t bare;
-    if (sum->size() == 1) {
-      bare = sum->symbol_map().begin()->second;
-    } else {
-      bare = make_expression<add_type>(*sum);
-      bare.template get<add_type>().set_coeff({});
-    }
-    bool nonzero = false;
-    if constexpr (requires { Traits::nonzero(base); })
-      nonzero = Traits::nonzero(base);
-    // an exponent of constants without a value: no power has one
-    if (nonzero || (!may_drop<Traits>(bare) && !holds_symbol(bare)))
-      return bare;
-    return std::nullopt;
-  }
-
-  // The base of a pole without its number and sign: -0.5*x has the pole of
-  // x, and pow(-0.5*x,-1) is no normal form.
-  static expr_holder_t pole_base(expr_holder_t const &base) {
-    if (auto const *n = as<typename Traits::negative_type>(base))
-      return pole_base(n->expr());
-    auto const *m = as<typename Traits::mul_type>(base);
-    if (!m || !m->coeff().is_valid() || !Traits::try_numeric(m->coeff()))
-      return base;
-    if (m->size() == 1)
-      return m->symbol_map().begin()->second;
-    auto bare = make_expression<typename Traits::mul_type>(*m);
-    bare.template get<typename Traits::mul_type>().set_coeff({});
-    return bare;
-  }
-
   void add(expr_holder_t const &f) {
     if (counted_power(f)) {
       auto const &p = f.template get<pow_type>();
@@ -751,44 +643,15 @@ public:
     normalize_signs();
     if (!m_set_aside.empty())
       throw internal_error("product_form: a factor set aside was not joined");
-    // a NaN number takes the factors with it: nan*x is nan
-    if (m_factors.empty() || is_nan(m_number))
+    // The numbers have joined. A NaN takes the factors with it, nan*x is
+    // nan, and so does a zero, of its kind: 0*log(x) is 0, 0*(inf*x) is nan.
+    if (m_factors.empty() || is_nan(m_number) || m_number == scalar_number{0})
       return Traits::make_constant(m_number);
-    if (m_number == scalar_number{0})
-      return kept_zero();
     return signed_product<Traits>(m_number, std::move(m_factors));
   }
 
 private:
   using group = power_group<Traits>;
-
-  // A zero product keeps the factors that may not be dropped, each as what
-  // carries its domain, and no sign: 0*x*log(x) and -(0*log(x)) are
-  // 0*log(x). Without such a factor it is the number.
-  expr_holder_t kept_zero() {
-    factor_map kept;
-    for (auto const &f : m_factors | std::views::values) {
-      if (may_drop<Traits>(f))
-        continue;
-      // a carrier that is defined everywhere goes too: sqrt(norm(A))
-      auto carriers = group::domain_carriers(f);
-      std::erase_if(carriers,
-                    [](auto const &c) { return may_drop<Traits>(c); });
-      if (carriers.empty())
-        carriers.push_back(f);
-      for (auto &c : carriers)
-        kept.emplace(c, c);
-    }
-    if (kept.empty())
-      return Traits::make_constant(m_number);
-    if constexpr (requires {
-                    Traits::wrapped_zero(m_number, kept.begin()->second);
-                  })
-      if (kept.size() == 1 &&
-          is_same<typename Traits::constant_type>(kept.begin()->second))
-        return Traits::wrapped_zero(m_number, kept.begin()->second);
-    return signed_product<Traits>(m_number, std::move(kept));
-  }
 
   // Whether the powers of base merge. A domain may keep those of a number
   // and of a constant_type node apart.
@@ -1220,8 +1083,7 @@ sum_power(typename Traits::expr_holder_t const &base,
 
 // pow(product, n) as the product of the factor powers, for an integer n, or
 // for any numeric n when the coefficient and every factor are positive; the
-// coefficient power folds as C computes it. Nothing for a non-finite n or a
-// kept zero coefficient.
+// coefficient power folds as C computes it. Nothing for a non-finite n.
 template <typename Traits>
 std::optional<typename Traits::expr_holder_t>
 distribute_pow(typename Traits::mul_type const &mul,
@@ -1232,7 +1094,7 @@ distribute_pow(typename Traits::mul_type const &mul,
   typename Traits::expr_holder_t coeff_power;
   if (mul.coeff().is_valid()) {
     auto const c = Traits::try_numeric(mul.coeff());
-    if (!c || *c == scalar_number{0})
+    if (!c)
       return std::nullopt;
     coeff_power = pow(mul.coeff(), n);
     if (!is_integer_exponent_number(*v) && !numeric_less(scalar_number{0}, *c))

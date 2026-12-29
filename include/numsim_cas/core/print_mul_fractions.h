@@ -63,17 +63,8 @@ auto partition_mul_fractions(Factors const &factors)
     }
     return e;
   };
-  // A zero base: the number, or the kept zero 0*e, which a product folds too.
   auto const zero_base = [](expr_holder_t const &b) {
-    if (Traits::try_numeric(b) == scalar_number{0})
-      return true;
-    using mul_type = typename Traits::mul_type;
-    if constexpr (!std::is_void_v<mul_type>) {
-      auto const m = is_same_r<mul_type>(b);
-      return m && m->get().coeff().is_valid() &&
-             Traits::try_numeric(m->get().coeff()) == scalar_number{0};
-    }
-    return false;
+    return Traits::try_numeric(b) == scalar_number{0};
   };
   std::vector<split_factor> split;
   std::size_t divisors = 0, zeros = 0;

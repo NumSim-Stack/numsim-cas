@@ -19,6 +19,7 @@
 #include <numsim_cas/term_order.h>
 
 #include <algorithm>
+#include <limits>
 #include <ranges>
 
 namespace numsim::cas::t2s_rules {
@@ -83,13 +84,26 @@ std::optional<tensor_holder> transpose_if_simpler(tensor_holder const &e) {
 } // namespace
 
 // ── dot / dot_product ────────────────────────────────────────────────
+namespace {
+// A NaN tensor (nan*zero_tensor) contracts to NaN, as trace and det of it
+// fold; a zero operand does not hide it.
+t2s_holder nan_value() {
+  return domain_traits<tensor_to_scalar_expression>::make_constant(
+      scalar_number{std::numeric_limits<double>::quiet_NaN()});
+}
+} // namespace
 std::optional<t2s_holder> try_dot_product_zero(tensor_holder const &lhs,
                                                tensor_holder const &rhs) {
+  if (detail::is_nan_form<domain_traits<tensor_expression>>(lhs) ||
+      detail::is_nan_form<domain_traits<tensor_expression>>(rhs))
+    return nan_value();
   if (is_same<tensor_zero>(lhs) || is_same<tensor_zero>(rhs))
     return make_expression<tensor_to_scalar_zero>();
   return {};
 }
 std::optional<t2s_holder> try_dot_zero(tensor_holder const &e) {
+  if (detail::is_nan_form<domain_traits<tensor_expression>>(e))
+    return nan_value();
   if (is_same<tensor_zero>(e))
     return make_expression<tensor_to_scalar_zero>();
   return {};
@@ -162,6 +176,8 @@ std::optional<t2s_holder> try_trace_outer_product(tensor_holder const &e) {
 
 // ── norm ─────────────────────────────────────────────────────────────
 std::optional<t2s_holder> try_norm_zero(tensor_holder const &e) {
+  if (detail::is_nan_form<domain_traits<tensor_expression>>(e))
+    return nan_value();
   if (is_same<tensor_zero>(e))
     return make_expression<tensor_to_scalar_zero>();
   return {};
@@ -208,11 +224,19 @@ std::optional<t2s_holder> try_det_identity(tensor_holder const &e) {
     return make_expression<tensor_to_scalar_one>();
   return {};
 }
+// det of a tensor without an inverse, for every operand: zero times the
+// numbers of the operand, which join first, so det(inf*S) is NaN.
+t2s_holder zero_det(tensor_holder const &e) {
+  using tensor_traits = domain_traits<tensor_expression>;
+  if (tensor_traits::is_nan_form(domain_traits<scalar_expression>::zero() * e))
+    return domain_traits<tensor_to_scalar_expression>::make_constant(
+        scalar_number{std::numeric_limits<double>::quiet_NaN()});
+  return make_expression<tensor_to_scalar_zero>();
+}
 std::optional<t2s_holder> try_det_singular(tensor_holder const &e) {
   // the predicate inv rejects with; reads the facts present when det is built
-  if (is_provably_singular(e) &&
-      detail::may_drop<domain_traits<tensor_expression>>(e))
-    return make_expression<tensor_to_scalar_zero>();
+  if (is_provably_singular(e))
+    return zero_det(e);
   return {};
 }
 std::optional<t2s_holder> try_det_chirality(tensor_holder const &e) {
@@ -238,9 +262,8 @@ std::optional<t2s_holder> try_det_trans(tensor_holder const &e) {
 }
 std::optional<t2s_holder> try_det_outer_product(tensor_holder const &e) {
   // rank-1 matrix; at dim 1 u⊗v is just a scalar. The fold drops u and v.
-  if (is_same<outer_product_wrapper>(e) && e.get().dim() >= 2 &&
-      detail::may_drop<domain_traits<tensor_expression>>(e))
-    return make_expression<tensor_to_scalar_zero>();
+  if (is_same<outer_product_wrapper>(e) && e.get().dim() >= 2)
+    return zero_det(e);
   return {};
 }
 std::optional<t2s_holder> try_det_scalar_mul(tensor_holder const &e) {
@@ -287,6 +310,11 @@ std::optional<t2s_holder> try_value_at_zero(t2s_holder const &e, int value) {
 }
 
 template <typename Fn> std::optional<t2s_holder> fold(t2s_holder const &e) {
+  // A function of a number or a wrapped scalar is the wrapped scalar
+  // function, as pow(w(s), w(t)) is w(pow(s,t)): the form its print reads as.
+  if (auto const s = tensor_to_scalar_detail::simplifier::wrapped_scalar(e);
+      s.is_valid())
+    return traits::from_scalar(scalar_rules::make_function<Fn>(s));
   return detail::apply_function_rules<traits, Fn>(e);
 }
 

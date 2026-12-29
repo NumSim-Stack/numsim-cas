@@ -109,7 +109,7 @@ struct counting_scalar_traits : domain_traits<scalar_expression> {
 } // namespace nonfinite_test
 
 // A fold whose result leaves the range of a double is done and is the IEEE
-// value of the expression; a zero next to a power that is not real is kept.
+// value of the expression; a zero takes a power that is not real with it.
 TEST(NonFiniteNumber, OverflowingFoldsAreTheDoubleResult) {
   using namespace nonfinite_test;
   auto const square = c(1e300) * c(1e300);
@@ -117,19 +117,18 @@ TEST(NonFiniteNumber, OverflowingFoldsAreTheDoubleResult) {
   auto const quotient = c(1e300) / c(1e-300);
   auto const sum = c(1e308) + c(1e308);
   auto const dropped = c(0.0) * asin(pow(c(-1), c(-1) / c(2)));
-  for (auto const &[name, e, want, folds] :
-       std::vector<std::tuple<std::string, scalar_holder, double, bool>>{
-           {"1e300*1e300", square, 1e300 * 1e300, true},
-           {"1e300*1e300-1e300*1e300", cancelled, 1e300 * 1e300 - 1e300 * 1e300,
-            true},
-           {"1e300/1e-300", quotient, 1e300 / 1e-300, true},
-           {"1e308+1e308", sum, 1e308 + 1e308, true},
-           {"0.0*asin(pow(-1,-1/2))", dropped,
-            0.0 * std::asin(std::pow(-1.0, -0.5)), false}}) {
-    EXPECT_EQ(is_number(e), folds) << name << " gave " << str(e);
-    EXPECT_EQ(shows_nonfinite(e), folds) << name;
+  for (auto const &[name, e, want] :
+       std::vector<std::tuple<std::string, scalar_holder, double>>{
+           {"1e300*1e300", square, 1e300 * 1e300},
+           {"1e300*1e300-1e300*1e300", cancelled,
+            1e300 * 1e300 - 1e300 * 1e300},
+           {"1e300/1e-300", quotient, 1e300 / 1e-300},
+           {"1e308+1e308", sum, 1e308 + 1e308}}) {
+    EXPECT_TRUE(is_number(e)) << name << " gave " << str(e);
+    EXPECT_TRUE(shows_nonfinite(e)) << name;
     expect_ieee(eval(e), want, name);
   }
+  EXPECT_EQ(str(dropped), "0.0");
 }
 
 // An exact value that a double cannot hold is not folded to 0 or inf, until
@@ -206,9 +205,10 @@ TEST(NonFiniteNumber, OverflowingCoefficientsAreTheDoubleResult) {
   expect_ieee(T - T, A, [&](double a) { return kv * a - kv * a; }, "k*A-k*A");
 }
 
-// An inf or NaN constant is kept: 0*c, c-c and c/c do not turn it into a
-// finite value, in any domain.
-TEST(NonFiniteNumber, InfAndNaNConstantsAreNotDroppedOrCancelled) {
+// An inf or NaN number of a product or a sum is kept: 0*c, c-c and c/c do
+// not turn it into a finite value, in any domain. One inside an operand,
+// dot(c*A), is no number of the product or the sum that holds the operand.
+TEST(NonFiniteNumber, InfAndNaNNumbersOfAProductOrSumAreKept) {
   using namespace nonfinite_test;
   auto x = make_expression<scalar>("x");
   auto A = make_expression<tensor>("A", 3, 2);
@@ -243,11 +243,16 @@ TEST(NonFiniteNumber, InfAndNaNConstantsAreNotDroppedOrCancelled) {
         {"c*tr(A)-c*tr(A)", k * t - k * t, v * 3.0 - v * 3.0},
         {"(c*tr(A))*0", (k * t) * c(0), (v * 3.0) * 0.0},
         {"(tr(A)+c)-c", (t + k) - k, (3.0 + v) - v},
-        {"(c*tr(A))/c", (k * t) / k, (v * 3.0) / v},
-        {"dot(c*A)-dot(c*A)", dot(k * A) - dot(k * A),
-         3.0 * v * v - 3.0 * v * v}};
+        {"(c*tr(A))/c", (k * t) / k, (v * 3.0) / v}};
     for (auto const &[name, e, want] : t2s)
       expect_ieee(eval(e, A), want, name + at + ": " + str(e));
+    // an inf inside the operand of dot is no number of the difference; nan*A
+    // is the NaN tensor, whose dot is NaN
+    auto const d = dot(k * A) - dot(k * A);
+    if (std::isnan(v))
+      expect_ieee(eval(d, A), v, "dot(c*A)-dot(c*A)" + at + ": " + str(d));
+    else
+      EXPECT_TRUE(is_same<tensor_to_scalar_zero>(d)) << at << ": " << str(d);
 
     expect_ieee(
         k * A - k * A, A, [&](double a) { return v * a - v * a; },
@@ -710,8 +715,8 @@ TEST(NonFiniteNumber, OverflowingNumbersHaveOneFormInEveryGrouping) {
 }
 
 // Like terms join whatever numbers they hold: the coefficients add, and a
-// zero coefficient keeps the zero beside a core that holds inf or NaN, as
-// zero*core does, in every domain.
+// zero coefficient takes a core that holds inf or NaN with it, as zero*core
+// does, in every domain.
 TEST(NonFiniteNumber, LikeTermsHoldingInfOrNaNJoin) {
   using namespace nonfinite_test;
   using t2s_traits = domain_traits<tensor_to_scalar_expression>;
@@ -724,14 +729,14 @@ TEST(NonFiniteNumber, LikeTermsHoldingInfOrNaNJoin) {
            {exp(pow(x, c(nan))), "exp(pow(x,nan))"},
            {sqrt(c(-2)), "sqrt(-2)"}}) {
     EXPECT_EQ(s - s, c(0) * s) << name;
-    EXPECT_EQ(str(s - s), "0*" + name);
+    EXPECT_EQ(str(s - s), "0");
     EXPECT_EQ(s + (-s), c(0) * s) << name;
     EXPECT_EQ((x + s) - s, x + c(0) * s) << name;
-    EXPECT_EQ(c(2.0) * s - c(2.0) * s, c(0.0) * s) << name;
+    EXPECT_EQ(c(2.0) * s - c(2.0) * s, c(0)) << name;
     EXPECT_EQ(str(c(2) * s + c(3) * s), "5*" + name);
     EXPECT_EQ((c(2) * s + x) + c(3) * s, c(5) * s + x) << name;
     EXPECT_EQ(x * s - s * x, c(0) * (x * s)) << name;
-    // a kept zero goes beside a term that has its factors
+    // a cancelled pair leaves the term that has its factors
     EXPECT_EQ((x * s - s * x) + x * s, x * s) << name;
     EXPECT_EQ((x * s + x * s) - s * x, x * s) << name;
     EXPECT_EQ(x * s + (x * s - s * x), x * s) << name;
@@ -749,7 +754,7 @@ TEST(NonFiniteNumber, LikeTermsHoldingInfOrNaNJoin) {
       EXPECT_EQ((x * T + x * T) - T * x, x * T) << name;
     }
     EXPECT_EQ(x * s + s * x, c(2) * (x * s)) << name;
-    expect_ieee(eval(s - s, x, 2.0), 0.0 * eval(s, x, 2.0), name + "-" + name);
+    EXPECT_EQ(eval(s - s, x, 2.0), 0.0) << name;
     // one form in every order and grouping
     groupings::expect_one({s, x, -s}, '+', str(x + c(0) * s), "s+x-s");
     groupings::expect_one({s, -s, s}, '+', name, "s-s+s");
@@ -769,18 +774,18 @@ TEST(NonFiniteNumber, LikeTermsHoldingInfOrNaNJoin) {
   auto const p = pow(t, c(inf));
   auto const t2s_zero = t2s_traits::zero();
   EXPECT_EQ(p - p, t2s_zero * p);
-  EXPECT_EQ(str(p - p), "0*pow(tr(A),inf)");
+  EXPECT_EQ(str(p - p), "0");
   EXPECT_EQ(str(c(2) * p + c(3) * p), "5*pow(tr(A),inf)");
   EXPECT_EQ(str((c(2) + c(inf)) * t), "inf*tr(A)");
   EXPECT_EQ(str(c(inf) * t - c(inf) * t), "nan");
-  expect_ieee(eval(p - p, A), nan, "p-p");
+  EXPECT_EQ(eval(p - p, A), 0.0);
   groupings::expect_one({p, t, -p}, '+', str(t + t2s_zero * p), "p+t-p");
 
   auto const T = p * A;
   EXPECT_EQ(T - T, c(0) * T);
-  EXPECT_EQ(str(T - T), "pow(tr(A),inf)*zero_tensor(3,2)");
+  EXPECT_EQ(str(T - T), "zero_tensor(3,2)");
   EXPECT_EQ(str(c(2) * T + c(3) * T), "5*pow(tr(A),inf)*A");
-  expect_ieee(T - T, A, [](double) { return nan; }, "T-T");
+  expect_ieee(T - T, A, [](double) { return 0.0; }, "T-T");
   groupings::expect_one({T, A, -T}, '+', str(A + (T - T)), "T+A-T");
 }
 
@@ -834,55 +839,6 @@ TEST(NonFiniteNumber, KeptZerosJoinAndHaveNoSign) {
   sets(p * A, B, "p*A");
   sets((x * s) * A, B, "x*s*A");
   sets((trace(B) * p) * A, B, "tr(B)*p*A");
-}
-
-// A base that is not zero has a value at pow(n,1+y) where it has one at
-// pow(n,y), and no base at pow(x,1+k) for a constant k without a value: a
-// zero keeps the power without the integer addend.
-TEST(NonFiniteNumber, ZeroKeepsASymbolicPowerWithoutItsIntegerAddend) {
-  using namespace nonfinite_test;
-  auto n = make_expression<scalar>("n");
-  n.assumption(negative{});
-  auto x = make_expression<scalar>("x");
-  auto y = make_expression<scalar>("y");
-  for (auto const &z : {c(0), c(0.0)}) {
-    EXPECT_EQ((z * n) * pow(n, y), z * (n * pow(n, y))) << str(z);
-    EXPECT_EQ(str(z * pow(n, c(1) + y)), str(z * pow(n, y))) << str(z);
-    // x may be zero: pow(x,1+y) has a value at x = 0 for y = 0
-    EXPECT_EQ(str(z * pow(x, c(1) + y)), str(z) + "*pow(x,1+y)") << str(z);
-    // an exponent of constants without a value: no power of x has one
-    auto const k = atanh(c(3));
-    EXPECT_EQ((pow(x, k) * z) * x, pow(x, k) * (z * x)) << str(z);
-  }
-}
-
-// A zero meets a tensor times a tensor-to-scalar in any grouping alike: a
-// factor that may be dropped goes, the others stay beside the zero tensor.
-TEST(NonFiniteNumber, ZeroTimesATensorProductHasOneForm) {
-  using namespace nonfinite_test;
-  using t2s_traits = domain_traits<tensor_to_scalar_expression>;
-  auto x = make_expression<scalar>("x");
-  auto A = make_expression<tensor>("A", 3, 2);
-  auto B = make_expression<tensor>("B", 3, 2);
-  for (auto const &z : {c(0), c(0.0)}) {
-    for (auto const &g :
-         {log(trace(A)), t2s_traits::from_scalar(x),
-          t2s_traits::from_scalar(log(x)), sqrt(trace(A)), trace(A)}) {
-      auto const want = z * (B * g);
-      EXPECT_EQ((z * B) * g, want) << str(z) << ", " << str(g);
-      EXPECT_EQ(B * (z * g), want) << str(z) << ", " << str(g);
-      EXPECT_EQ(str((z * B) * g), str(want)) << str(z) << ", " << str(g);
-      EXPECT_EQ(str(B * (z * g)), str(want)) << str(z) << ", " << str(g);
-    }
-  }
-  EXPECT_EQ(str(c(0) * (B * log(trace(A)))), "log(tr(A))*zero_tensor(3,2)");
-  // a kept zero has no sign, also beside a sum
-  auto const S = sqrt(A) - B;
-  for (auto const &z : {c(0), c(0.0)})
-    for (auto const &form : {z * (-S), z * (c(2) * S), (z * c(2)) * S}) {
-      EXPECT_EQ(form, z * S) << str(form);
-      EXPECT_EQ(str(form), str(z * S));
-    }
 }
 
 // Factors that meet a zero tensor in any order and grouping give one form:
@@ -1284,40 +1240,9 @@ TEST(NonFiniteNumber, PowerOfAScaledFactorIsTheWrittenProduct) {
   EXPECT_EQ(str(pow(c(1e-200) * A, 2)), "pow(1e-200*A,2)");
 }
 
-// A power of numbers that does not fold and is not real, or is not finite
-// as C computes it, keeps the zero beside it.
-TEST(NonFiniteNumber, ZeroKeepsAPowerOfNumbersThatIsNotReal) {
-  using namespace nonfinite_test;
-  auto const half = c(scalar_number{1, 2});
-  auto const negative = c(-2) * pow(c(3), half);
-  EXPECT_EQ(str(c(0.0) * pow(negative, half)), "0.0*sqrt(-2*sqrt(3))");
-  EXPECT_EQ(str(c(0) * pow(c(-2), half)), "0*sqrt(-2)");
-  EXPECT_EQ(str(c(0.0) * pow(c(1e300), c(1.5))), "nan"); // 0.0*inf
-  EXPECT_EQ(c(0.0) * pow(c(2.0), c(0.5)), c(0.0));
-  // an exact base below the range of a double keeps its sign
-  auto const tiny = pow(c(3), c(-100000));
-  EXPECT_FALSE(is_number(c(0) * pow(-tiny, half)));
-  EXPECT_EQ(c(0) * pow(tiny, half), c(0));
-  // so does a sum of such bases, in every domain and as e - e
-  auto A = make_expression<tensor>("A", 3, 2);
-  auto const t = trace(A);
-  auto const other = pow(c(2), c(-100000));
-  for (auto const &base : {-tiny - other, tiny - other}) {
-    auto const root = pow(base, half);
-    EXPECT_FALSE(is_number(c(0) * root)) << str(root);
-    EXPECT_FALSE(is_number(root - root)) << str(root);
-    using t2s = domain_traits<tensor_to_scalar_expression>;
-    EXPECT_FALSE(t2s::try_numeric(c(0) * (t * root)).has_value()) << str(root);
-    EXPECT_FALSE(t2s::try_numeric(t * root - t * root).has_value())
-        << str(root);
-    EXPECT_FALSE(is_same<tensor_zero>(c(0) * (root * A))) << str(root);
-    EXPECT_FALSE(is_same<tensor_zero>(root * A - root * A)) << str(root);
-  }
-}
-
-// A kept zero product has no sign: unary minus leaves it as the product with
-// a negated operand does, in every domain, and a zero that a power or a
-// product of a negative number computes has one form with the written one.
+// A zero product has no sign: unary minus leaves it as the product with a
+// negated operand does, in every domain, and a zero that a power or a product
+// of a negative number computes has one form with the written one.
 TEST(NonFiniteNumber, NegatedZeroProductsHaveNoSign) {
   using namespace nonfinite_test;
   auto x = make_expression<scalar>("x");
@@ -1327,7 +1252,7 @@ TEST(NonFiniteNumber, NegatedZeroProductsHaveNoSign) {
   EXPECT_EQ(-z, z * c(-1)) << str(-z) << " | " << str(z * c(-1));
   EXPECT_EQ(-(c(0.0) * (r * x)), (c(0.0) * r) * (-x));
   EXPECT_EQ(-(-z), z);
-  expect_ieee(eval(-z), nan, "-(0.0*r): " + str(-z));
+  EXPECT_EQ(str(-z), "0.0");
   EXPECT_EQ(-(c(0) * c(inf)), (c(0) * c(inf)) * c(-1));
   auto const u = trace(A);
   EXPECT_EQ(-(c(0.0) * (r * u)), (c(0.0) * r) * (-u))
@@ -1339,7 +1264,7 @@ TEST(NonFiniteNumber, NegatedZeroProductsHaveNoSign) {
   tensor_holder const S = (c(0.0) * r) * (-A);
   EXPECT_EQ(str(T), str(S));
   EXPECT_EQ(T, S);
-  expect_ieee(T, A, [](double) { return nan; }, "-(0.0*(r*A))");
+  expect_ieee(T, A, [](double) { return 0.0; }, "-(0.0*(r*A))");
 
   // the odd power of a negative scaled factor that underflows
   auto const cube = [](auto const &f) { return f * f * f; };
@@ -1351,7 +1276,7 @@ TEST(NonFiniteNumber, NegatedZeroProductsHaveNoSign) {
   auto const q = pow(c(-1e300) * s, c(-3));
   EXPECT_EQ(q, pow(c(1e300) * s, c(-3))) << str(q);
   EXPECT_EQ(q, c(0.0) / pow(s, c(3))) << str(q);
-  EXPECT_EQ(str(q), "0.0/pow(asin(inf),3)");
+  EXPECT_EQ(str(q), "0.0");
   // sin(inf) is the number nan, which takes the product with it
   EXPECT_EQ(str(pow(c(-1e300) * sin(c(inf)), c(-3))), "nan");
   // a zero meets the number of the product it is kept beside
@@ -1553,6 +1478,15 @@ struct grouping_sweep {
         auto const &n = pool[draw() % pool.size()];
         ops.emplace_back(lift(n), eval(n));
       }
+      // a zero takes an operand that is no number with it, so the value of
+      // one without a value does not reach the product
+      if (op == '*' && std::ranges::any_of(ops, [](valued const &o) {
+            return o.second == 0.0;
+          }))
+        for (auto &[e, v] : ops)
+          if (std::isnan(v) && !domain_traits<scalar_expression>::try_numeric(
+                                   std::get<scalar_holder>(e)))
+            v = 1.0;
       if (std::visit([](auto const &e) { return e.is_valid(); }, symbol))
         ops.emplace_back(symbol, symbol_value);
       check(what, ops, op, wrap);
@@ -1579,7 +1513,7 @@ TEST(NonFiniteNumber, NumbersHaveOneFormInEveryGrouping) {
   std::vector<scalar_holder> const sums{c(inf), c(-inf), c(nan), c(1e308),
                                         c(big), c(-big), c(2),   c(-2),
                                         c(3),   c(-1)};
-  // A zero next to a power that is not real is kept, and so is its product.
+  // A power that is not real has no value; a zero takes it along.
   auto const root = pow(c(-0.5), c(rational_t{1, 2}));
   std::vector<scalar_holder> const zeros{c(0),  c(0.0), root,   c(2),
                                          c(-2), c(inf), c(nan), c(1e308)};
@@ -1636,8 +1570,7 @@ TEST(NonFiniteNumber, NumbersHaveOneFormInEveryGrouping) {
       s += l + "\n";
     return s;
   };
-  // No set has forms that differ though C gives one value: a kept zero keeps
-  // the same factors in every grouping, 0*sqrt(-0.5) for 0*x*sqrt(-0.5).
+  // No set has forms that differ though C gives one value.
   EXPECT_EQ(g.differing, 0) << "of " << g.sets << " sets, first:\n"
                             << report(g.first) << [&g] {
                                  std::string s;
@@ -1649,61 +1582,6 @@ TEST(NonFiniteNumber, NumbersHaveOneFormInEveryGrouping) {
   // policy, out of range); the bound only goes down.
   EXPECT_LE(g.out_of_range, 0) << "out of range";
   EXPECT_EQ(g.wrong_values, 0) << report(g.wrong);
-}
-
-// A base that underflows as a double keeps its sign, and an exponent that
-// underflows or passes 2^53 is not read as an integer: a power of numbers
-// that is not real keeps the zero beside it in every domain.
-TEST(NonFiniteNumber, ZeroKeepsAPowerOfNumbersPastTheRangeOfADouble) {
-  using namespace nonfinite_test;
-  auto A = make_expression<tensor>("A", 3, 2);
-  auto const t = trace(A);
-  auto const tiny = pow(c(3), c(-100000));
-  auto const other = pow(c(2), c(-100000));
-  auto const huge = pow(c(2), c(60));
-  using t2s = domain_traits<tensor_to_scalar_expression>;
-  auto const dropped = [&](scalar_holder const &p) {
-    bool const scalar = is_number(c(0) * p) && is_number(p - p);
-    bool const t2s_ = t2s::try_numeric(c(0) * (t * p)).has_value() &&
-                      t2s::try_numeric(t * p - t * p).has_value();
-    bool const tensor_ = is_same<tensor_zero>(c(0) * (p * A)) &&
-                         is_same<tensor_zero>(p * A - p * A);
-    EXPECT_EQ(scalar, t2s_) << str(p);
-    EXPECT_EQ(scalar, tensor_) << str(p);
-    return scalar || t2s_ || tensor_;
-  };
-  auto const one = c(1);
-  auto const r2 = sqrt(c(2));
-  auto const r3 = sqrt(c(3));
-  auto const p53 = pow(c(2), c(53));
-  auto const p3 = pow(c(3), huge);
-  for (auto const &p :
-       {pow(tiny - other, c(0.5)), sqrt(c(-1e-200) * tiny),
-        pow(c(-2), (huge + one) / c(2)), pow(c(-2), tiny), pow(-tiny, c(0.5)),
-        pow(c(-2), r2 * tiny), pow(c(-2), r2 * huge),
-        // an exponent is an integer by its structure, not by its double
-        pow(c(-2), one + tiny), pow(c(-2), c(2) - tiny),
-        pow(c(-2), -one - tiny), pow(c(-2), c(3) * (one + tiny)),
-        pow(c(-2), one + tiny * tiny), pow(c(-2), p53 - one + tiny),
-        pow(-r3, one + tiny), pow(one - r3, one + tiny),
-        pow(c(-2), one + r2 * tiny), pow(c(-2), one + r2 * pow(c(2), c(-2000))),
-        pow(c(-2), one + r2 / huge), pow(c(-2), one + c(1e-200) * tiny),
-        // the sign of a sum of underflowed parts is not known
-        sqrt(c(1e-200) * tiny + c(1e-200) * other)})
-    EXPECT_FALSE(dropped(p)) << str(p);
-  // the sign of an odd power past 2^53 comes from the exact exponent
-  EXPECT_FALSE(dropped(sqrt(pow(-r3 / c(2), huge + one))));
-  // real powers still drop
-  auto const half = c(scalar_number{1, 2});
-  for (auto const &p :
-       {sqrt(c(2)), pow(c(2), half), tiny, pow(c(2), tiny), pow(c(-2), huge),
-        pow(c(2), (huge + one) / c(2)), sqrt(r2 * tiny),
-        sqrt(pow(-r3 / c(2), huge)), sqrt(pow(one - r3, p53 + c(2))),
-        sqrt(pow(one - r3, huge)),
-        // unfolded powers of integers are integers
-        pow(c(-2), pow(c(2), huge)), pow(c(-2), p3), pow(c(-2), p53 * p3),
-        pow(c(-2), pow(c(2), c(100)) + p3), pow(c(-2), pow(c(-2), p53 + one))})
-    EXPECT_TRUE(dropped(p)) << str(p);
 }
 
 // A function of inf or NaN is a number: the C result where the function has a

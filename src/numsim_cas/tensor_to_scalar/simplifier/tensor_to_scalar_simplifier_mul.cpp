@@ -103,7 +103,7 @@ scalar_factor(holder_t const &e) {
 
 } // namespace simplifier
 } // namespace tensor_to_scalar_detail
-// kept_zero builds through the product form also where its header is not
+// zero_product is used also where the product form's header is not
 // included.
 template domain_traits<tensor_to_scalar_expression>::expr_holder_t
 detail::zero_product<domain_traits<tensor_to_scalar_expression>>(

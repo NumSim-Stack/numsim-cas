@@ -96,48 +96,12 @@ number_product(scalar_number const &a, scalar_number const &b) {
   return joined_product(a, b);
 }
 
-// Whether a fold may drop e; rule_facts.h defines it on top of this header.
-template <typename Traits>
-bool may_drop(typename Traits::expr_holder_t const &e);
-
 // zero*e as the product form builds it, where the numbers fold first:
 // 0.0*(inf*x) is nan. simplifier_product.h defines it.
 template <typename Traits>
 typename Traits::expr_holder_t
 zero_product(typename Traits::expr_holder_t const &zero,
              typename Traits::expr_holder_t const &e);
-
-// zero*e after the fold: the number zero, of its kind, when e may be dropped,
-// else the product, which has no value where e has none. It is flat, so the
-// kept zero is a like term of every c*e.
-template <typename Traits>
-requires(!std::is_void_v<typename Traits::mul_type>)
-[[nodiscard]] typename Traits::expr_holder_t
-kept_zero(typename Traits::expr_holder_t const &zero,
-          typename Traits::expr_holder_t const &e) {
-  if (may_drop<Traits>(e))
-    return Traits::make_constant(*Traits::try_numeric(zero));
-  return zero_product<Traits>(zero, e);
-}
-
-// The one of a fold that drops e, such as pow(e,0): 1 plus the kept zero.
-template <typename Traits>
-[[nodiscard]] typename Traits::expr_holder_t
-one_keeping(typename Traits::expr_holder_t const &e) {
-  return Traits::one() + kept_zero<Traits>(Traits::zero(), e);
-}
-
-// A product whose number is zero: the kept zero 0*e of a scalar or
-// tensor-to-scalar e.
-template <typename Traits>
-requires(!std::is_void_v<typename Traits::mul_type>)
-bool is_kept_zero(typename Traits::expr_holder_t const &e) {
-  using mul_type = typename Traits::mul_type;
-  if (!is_same<mul_type>(e) || !e.template get<mul_type>().coeff().is_valid())
-    return false;
-  auto const v = Traits::try_numeric(e.template get<mul_type>().coeff());
-  return v && *v == scalar_number{0};
-}
 
 // Zero by value, of any kind: a cancelled coefficient or term is dropped.
 template <typename Traits>
@@ -206,9 +170,9 @@ fold_numbers_mul(typename Traits::expr_holder_t const &lhs,
     return Traits::make_constant(*number_product(*a, *b));
   // A zero factor keeps its own kind: 0.0*x is 0.0.
   if (acts_as(a, 0))
-    return kept_zero<Traits>(lhs, rhs);
+    return zero_product<Traits>(lhs, rhs);
   if (acts_as(b, 0))
-    return kept_zero<Traits>(rhs, lhs);
+    return zero_product<Traits>(rhs, lhs);
   if (a && is_one(*a))
     return rhs;
   if (b && is_one(*b))

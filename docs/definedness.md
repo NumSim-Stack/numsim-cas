@@ -124,16 +124,19 @@ its zero folds, so zero times a number that is `inf` or `nan` is `nan` in
 every grouping: `0*inf`, `0*(inf*x)`, `(0*x)*inf` are `nan`, and
 `inf*zero_tensor(3,2)`, `0*(inf*A)`, `zero_tensor(3,2)*(inf*A)` and
 `skew(inf*S)` are the NaN tensor `nan*zero_tensor(3,2)`. An `inf` inside an
-operand is not a number of the product: `0*(x+inf)` and `0*sin(inf*x)` are
-`0`. Division by zero is no number either (`1/0` stays a power), so `0/0` and
+operand is not a number of the product, nor is a NaN: `0*(x+inf)`,
+`0*sin(inf*x)` and `0*pow(x,nan)` are `0`. Division by zero is no number
+either (`1/0` stays a power), so `0/0` and
 `zero_tensor(3,2)/0` are the zero. A sign, a comparison or a quotient `e/e`
 is not folded off the facts of an operand that holds an `inf` or `nan`
 number: `sign(exp(inf*x))` stays, as it is 0 for a negative `x`. A number
 form without a finite real value is an operand like any other:
 `sign(atanh(2.0))` is `1`. `abs`, `sign`, `heaviside` and the comparisons
-of `inf` or `nan` give the value of C (`abs(-inf)` is `inf`, `sign(-inf)` is
-`-1`, `inf > 2` is `1`, and `abs(nan)`, `sign(nan)`, `heaviside(nan)` and
-`nan > x` are `nan`), so `0*norm(inf*A)` and `0*sign(nan)` are `nan`. `norm`,
+of `inf` or `nan` give what the evaluator's default policy gives (`abs(-inf)`
+is `inf`, `sign(-inf)` is `-1`, `inf > 2` is `1`, and `abs(nan)`, `sign(nan)`,
+`heaviside(nan)` and `nan > x` are `nan`), so `0*norm(inf*A)` and
+`0*sign(nan)` are `nan`. A custom `undefined_policy` no longer sees these
+nodes. `norm`,
 `dot` and `dot_product` of the NaN tensor are `nan`, as `trace` and `det` of
 it are: `norm(nan*A)` is `nan`, and so is `norm(x*A)` with `nan` substituted
 for `x`.

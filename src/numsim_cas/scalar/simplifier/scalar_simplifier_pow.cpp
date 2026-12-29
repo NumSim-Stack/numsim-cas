@@ -50,10 +50,6 @@ bool domain_traits<scalar_expression>::indicator(expr_holder_t const &e) {
          is_same<scalar_eq>(e) || is_same<scalar_ne>(e);
 }
 
-bool domain_traits<scalar_expression>::defined(expr_holder_t const &e) {
-  return defined_everywhere(e);
-}
-
 bool domain_traits<scalar_expression>::nonzero(expr_holder_t const &e) {
   return is_nonzero(e) || is_positive(e) || is_negative(e);
 }

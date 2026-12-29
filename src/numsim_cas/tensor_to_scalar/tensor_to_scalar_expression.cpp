@@ -77,49 +77,6 @@ domain_traits<tensor_to_scalar_expression>::inner_product(
   return s * t;
 }
 
-expression_holder<tensor_to_scalar_expression>
-domain_traits<tensor_to_scalar_expression>::zero_carriers(
-    expression_holder<tensor_to_scalar_expression> const &w) {
-  auto const kept =
-      get_scalar_zero() * w.get<tensor_to_scalar_scalar_wrapper>().expr();
-  auto const *mul = detail::as<scalar_mul>(kept);
-  if (!mul || !domain_traits<scalar_expression>::try_numeric(mul->coeff()))
-    return w;
-  if (mul->size() == 1)
-    return make_expression<tensor_to_scalar_scalar_wrapper>(
-        mul->symbol_map().begin()->second);
-  auto factors = make_expression<scalar_mul>(*mul);
-  factors.get<scalar_mul>().set_coeff({});
-  return make_expression<tensor_to_scalar_scalar_wrapper>(std::move(factors));
-}
-
-expression_holder<tensor_to_scalar_expression>
-domain_traits<tensor_to_scalar_expression>::wrapped_zero(
-    scalar_number const &zero,
-    expression_holder<tensor_to_scalar_expression> const &w) {
-  return from_scalar(make_scalar_constant(zero) *
-                     w.get<tensor_to_scalar_scalar_wrapper>().expr());
-}
-
-bool domain_traits<tensor_to_scalar_expression>::wraps_kept_zero(
-    expression_holder<tensor_to_scalar_expression> const &w) {
-  return detail::is_kept_zero<domain_traits<scalar_expression>>(
-      w.get<tensor_to_scalar_scalar_wrapper>().expr());
-}
-
-std::vector<expression_holder<tensor_to_scalar_expression>>
-domain_traits<tensor_to_scalar_expression>::wrapped_factors(
-    expression_holder<tensor_to_scalar_expression> const &w) {
-  auto const &s = w.get<tensor_to_scalar_scalar_wrapper>().expr();
-  auto const *mul = detail::as<scalar_mul>(s);
-  if (!mul)
-    return {w};
-  std::vector<expression_holder<tensor_to_scalar_expression>> out;
-  for (auto const &f : mul->symbol_map() | std::views::values)
-    out.push_back(make_expression<tensor_to_scalar_scalar_wrapper>(f));
-  return out;
-}
-
 namespace tensor_to_scalar_detail::simplifier {
 
 expression_holder<tensor_to_scalar_expression>
@@ -136,20 +93,22 @@ sub_terms(expression_holder<tensor_to_scalar_expression> &&lhs,
       std::move(lhs), rhs);
 }
 
+expression_holder<scalar_expression>
+wrapped_scalar(expression_holder<tensor_to_scalar_expression> const &e) {
+  using traits = domain_traits<tensor_to_scalar_expression>;
+  if (auto const v = traits::try_numeric(e))
+    return traits::inner_traits::make_constant(*v);
+  if (is_same<tensor_to_scalar_scalar_wrapper>(e))
+    return e.template get<tensor_to_scalar_scalar_wrapper>().expr();
+  return {};
+}
+
 std::optional<expression_holder<tensor_to_scalar_expression>>
 wrapped_power(expression_holder<tensor_to_scalar_expression> const &lhs,
               expression_holder<tensor_to_scalar_expression> const &rhs) {
   using traits = domain_traits<tensor_to_scalar_expression>;
-  using inner = traits::inner_traits;
-  auto const scalar_of = [](traits::expr_holder_t const &e) {
-    if (auto const v = traits::try_numeric(e))
-      return inner::make_constant(*v);
-    if (is_same<tensor_to_scalar_scalar_wrapper>(e))
-      return e.template get<tensor_to_scalar_scalar_wrapper>().expr();
-    return inner::expr_holder_t{};
-  };
-  auto const base = scalar_of(lhs);
-  auto const exponent = scalar_of(rhs);
+  auto const base = wrapped_scalar(lhs);
+  auto const exponent = wrapped_scalar(rhs);
   if (!base.is_valid() || !exponent.is_valid())
     return std::nullopt;
   return traits::from_scalar(pow(base, exponent));

@@ -108,10 +108,9 @@ inline expression_holder<scalar_expression> tag_invoke(div_fn, L &&lhs,
   if (rhs_val && is_one(*rhs_val)) {
     return std::forward<L>(lhs);
   }
-  // 0/c is the exact 0 for a finite number c other than 0; 0/e keeps the
-  // pole of e
+  // 0/c is the exact 0 for a finite number c other than 0
   if (is_same<scalar_zero>(lhs) && rhs_val && !(*rhs_val == scalar_number{0}) &&
-      detail::may_drop<traits>(rhs))
+      is_finite(*rhs_val))
     return std::forward<L>(lhs);
   // constant / constant → exact rational constant
   if (lhs_val && rhs_val && !(*rhs_val == scalar_number{0}))

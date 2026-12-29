@@ -92,8 +92,8 @@ public:
       if (expr.is_valid()) {
         m_expr = expr;
         m_rank_result = expr.get().rank() + m_rank_arg;
-        // a kept zero tensor has the derivative 0, that of the real extension
-        if (!detail::is_kept_zero_tensor(expr))
+        // a zero tensor, also the NaN one, has the derivative 0
+        if (!detail::is_scaled_zero(expr))
           expr.get<tensor_visitable_t>().accept(*this);
       }
       if (!m_result.is_valid()) {
