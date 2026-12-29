@@ -11,8 +11,6 @@
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <cmath>
-#include <complex>
 #include <cstdint>
 #include <iterator>
 #include <limits>
@@ -21,6 +19,7 @@
 #include <ranges>
 #include <span>
 #include <type_traits>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -37,15 +36,6 @@ inline void join_content(scalar_number &g, scalar_number const &c) {
     g = scalar_number{std::gcd(*a, *b)};
   else
     g = *exact_gcd(g, c);
-}
-
-// Whether a number is neither an inf nor a NaN.
-inline bool is_finite_number(scalar_number const &v) {
-  if (auto const *d = std::get_if<double>(&v.raw()))
-    return std::isfinite(*d);
-  if (auto const *z = std::get_if<std::complex<double>>(&v.raw()))
-    return std::isfinite(z->real()) && std::isfinite(z->imag());
-  return true;
 }
 
 // The spellings of a linear family of terms (see fn_sum). A spelling is a set
@@ -207,24 +197,6 @@ template <typename Traits> struct normal_form_traits {
   // and NaN included.
   static void join(split_term &x, split_term const &y) {
     x.coeff = x.coeff + y.coeff;
-  }
-
-  // -x: the coefficient negated.
-  static split_term negated(split_term s) {
-    s.coeff = -s.coeff;
-    return s;
-  }
-
-  // Whether the coefficient is neither an inf nor a NaN.
-  static bool is_finite(split_term const &s) {
-    return detail::is_finite_number(s.coeff);
-  }
-
-  // A number c takes the kind of the zero it meets: a double zero makes it a
-  // double, as a like term of a double does.
-  static void spread_kind(split_term &c, split_term const &zero) {
-    if (!is_exact(zero.coeff))
-      c.coeff = c.coeff * scalar_number{1.0};
   }
 
   static bool is_zero(coeff_t const &c) { return c == scalar_number{0}; }
@@ -691,12 +663,15 @@ private:
     return std::nullopt;
   }
 
+  using split_t = typename form::split_term;
+  using key_set = std::unordered_set<expr_holder_t>;
+
   // Each noted term the sum still holds is joined with the first partner of
   // its rule the sum holds too, or with its family. What a pair gives is a
   // term like any other.
   void join_by_key() {
     while (!m_rule_terms.empty()) {
-      std::vector<expr_holder_t> keys;
+      key_set keys;
       for (auto const &term : std::exchange(m_rule_terms, {}))
         [&]<typename... Entries>(rule_list<Entries...>) {
           [[maybe_unused]] bool const joined =
@@ -729,14 +704,12 @@ private:
     return false;
   }
 
-  // The terms of the family of a noted term on its key, once per key in
-  // `keys`: the coefficients of the members the sum holds add up to one
-  // vector of the basis, which is spelled as family_spellings orders them.
-  // The result depends on the vector only, so every grouping gives one form.
-  // A group with an inf or NaN coefficient stays.
+  // The terms of the family of a noted term on its key, once per key: the
+  // coordinates of the members the sum holds add up to one vector, spelled
+  // by the first set of family_spellings whose members are read back. The
+  // result depends on the vector only, so every grouping gives one form.
   template <typename Entry>
-  bool join_family(expr_holder_t const &term,
-                   std::vector<expr_holder_t> &keys) {
+  bool join_family(expr_holder_t const &term, key_set &keys) {
     if constexpr (joins_family<Entry>) {
       using rule = rule_of<Entry, Traits>;
       constexpr auto basis = rule::rows[0].size();
@@ -746,18 +719,22 @@ private:
         return false;
       auto &add = node();
       auto const &key = noted->second;
-      if (!add.symbol_map().contains(term) ||
-          std::ranges::find(keys, key) != keys.end())
+      if (!add.symbol_map().contains(term) || !keys.insert(key).second)
         return true;
-      keys.push_back(key);
       std::array<expr_holder_t, members> held;
       held[noted->first] = term;
+      // a member whose core is not read back is not spelled either
+      unsigned readable = 1u << noted->first;
       std::size_t count = 1;
       for (std::size_t j = 0; j < members; ++j) {
-        if (auto const core = rule::core(j, key);
-            j != noted->first && core.is_valid())
-          held[j] = find_term(core);
-        count += j != noted->first && held[j].is_valid();
+        if (j == noted->first)
+          continue;
+        auto const core = rule::core(j, key);
+        if (!core.is_valid())
+          continue;
+        readable |= 1u << j;
+        held[j] = find_term(core);
+        count += held[j].is_valid();
       }
       if (count < 2)
         return true;
@@ -766,28 +743,59 @@ private:
       for (std::size_t i = 0; i < basis; ++i)
         if (!is_zero_term(rule::make(basis_members<rule>[i], key)))
           live |= 1u << i;
+      auto const &table = family_spelling_table<rule>[live];
+      std::array<std::optional<split_t>, members> parts;
       std::array<std::optional<split_t>, basis> v;
+      unsigned finite = 0, absorbing = 0;
       for (std::size_t j = 0; j < members; ++j) {
         if (!held[j].is_valid())
           continue;
-        auto const s = form::split(held[j]);
-        if (!form::is_finite(s))
-          return true;
+        parts[j] = form::split(held[j]);
+        if (!form::is_finite(*parts[j])) {
+          absorbing |= 1u << j;
+          continue;
+        }
+        finite |= 1u << j;
         for (std::size_t i = 0; i < basis; ++i)
           if ((live >> i) & 1u)
-            add_to(v[i], s, rule::rows[j][i]);
+            add_to(v[i], *parts[j], rule::rows[j][i]);
       }
-      auto spelled = spell<rule>(family_spelling_table<rule>[live], v, key);
-      if (spelled.size() == count &&
-          std::ranges::all_of(spelled, [&add](expr_holder_t const &t) {
-            return add.symbol_map().contains(t);
-          }))
+      // a coordinate that overflows keeps the group as it came
+      if (!finite || !all_finite(v))
         return true;
-      for (auto const &t : held)
-        if (t.is_valid())
-          add.erase_term(t);
-      for (auto const &t : spelled)
-        absorb(t);
+      // a member whose coefficient holds an inf or NaN takes the part of v
+      // along its row, as it takes a like term: the independent ones are in
+      // every spelling, so a like term taken in another grouping gives one
+      // form
+      unsigned taking = 0;
+      for (std::size_t j = 0; j < members; ++j)
+        if ((absorbing >> j) & 1u && has_set(table, taking | 1u << j))
+          taking |= 1u << j;
+      auto spelled = spell(table, readable, taking, v);
+      unsigned spelled_set = 0, taken = 0;
+      if (!spelled)
+        return true;
+      for (auto const &[m, c] : *spelled) {
+        if (!form::is_finite(c))
+          return true;
+        ((taking >> m) & 1u ? taken : spelled_set) |= 1u << m;
+      }
+      // the same members keep their coefficients as they came
+      if (!taken && spelled_set == finite)
+        return true;
+      for (std::size_t j = 0; j < members; ++j)
+        if (((finite | taken) >> j) & 1u)
+          add.erase_term(held[j]);
+      for (auto &[m, c] : *spelled) {
+        if ((taken >> m) & 1u) {
+          form::join(*parts[m], c);
+          absorb(form::scale(*parts[m]));
+          continue;
+        }
+        c.core = rule::make(m, key);
+        if (!is_zero_term(c.core))
+          absorb(form::scale(c));
+      }
       // what the family gave is spelled already
       std::erase_if(m_rule_terms, [&](expr_holder_t const &t) {
         auto const m = family_key(rule{}, t);
@@ -799,7 +807,20 @@ private:
     }
   }
 
-  using split_t = typename form::split_term;
+  template <typename Spelling> static unsigned members_of(Spelling const &s) {
+    unsigned set = 0;
+    for (std::size_t j = 0; j < s.size; ++j)
+      set |= 1u << s.members[j];
+    return set;
+  }
+
+  // Whether the members of `set` are independent.
+  template <typename Table>
+  static bool has_set(Table const &table, unsigned set) {
+    return std::ranges::any_of(
+        std::span{table.entries}.first(table.size),
+        [set](auto const &s) { return members_of(s) == set; });
+  }
 
   // x + w*s for an integer w; an empty x is zero.
   static void add_to(std::optional<split_t> &x, split_t const &s, int w) {
@@ -814,28 +835,41 @@ private:
     }
   }
 
+  // w·v for integer weights w.
+  template <typename Combination, typename Vector>
+  static std::optional<split_t> combine(Combination const &w, Vector const &v) {
+    std::optional<split_t> x;
+    for (std::size_t i = 0; i < w.size(); ++i)
+      if (v[i])
+        add_to(x, *v[i], w[i]);
+    return x;
+  }
+
   static bool is_zero(std::optional<split_t> const &x) {
     return !x || form::is_zero(*x);
   }
 
-  // The terms of the first spelling of v in `table`, built by the members of
-  // the rule on key.
-  template <typename Rule, typename Table, typename Vector>
-  static std::vector<expr_holder_t> spell(Table const &table, Vector const &v,
-                                          expr_holder_t const &key) {
+  template <typename Vector> static bool all_finite(Vector const &v) {
+    return std::ranges::all_of(v, [](std::optional<split_t> const &x) {
+      return !x || form::is_finite(*x);
+    });
+  }
+
+  // The members and coefficients of the first spelling of v in `table`
+  // that holds the members `taking` and else only members in `readable`.
+  // A number meets the kind of a zero its coefficient is spelled across.
+  template <typename Table, typename Vector>
+  static std::optional<std::vector<std::pair<std::size_t, split_t>>>
+  spell(Table const &table, unsigned readable, unsigned taking,
+        Vector const &v) {
     using combination =
         typename decltype(table.entries)::value_type::combination;
     std::vector<std::pair<combination, std::optional<split_t>>> known;
-    auto const value = [&](combination const &w) -> std::optional<split_t> {
+    auto const value = [&](combination const &w) {
       for (auto const &[c, x] : known)
         if (c == w)
           return x;
-      std::optional<split_t> x;
-      for (std::size_t i = 0; i < w.size(); ++i)
-        if (v[i])
-          add_to(x, *v[i], w[i]);
-      known.emplace_back(w, x);
-      return x;
+      return known.emplace_back(w, combine(w, v)).second;
     };
     auto const meet = [](combination const &a, combination const &b) {
       for (std::size_t i = 0; i < a.size(); ++i)
@@ -843,14 +877,16 @@ private:
           return true;
       return false;
     };
-    std::vector<expr_holder_t> terms;
     for (std::size_t e = 0; e < table.size; ++e) {
       auto const &s = table.entries[e];
       auto const conditions = std::span{s.conditions}.first(v.size() - s.size);
-      if (!std::ranges::all_of(conditions, [&](combination const &c) {
+      if ((members_of(s) & taking) != taking ||
+          (members_of(s) & ~readable) != 0 ||
+          !std::ranges::all_of(conditions, [&](combination const &c) {
             return is_zero(value(c));
           }))
         continue;
+      std::vector<std::pair<std::size_t, split_t>> terms;
       for (std::size_t j = 0; j < s.size; ++j) {
         auto c = value(s.coefficients[j]);
         if (is_zero(c))
@@ -859,13 +895,11 @@ private:
           if (auto const zero = value(condition);
               zero && meet(condition, s.coefficients[j]))
             form::spread_kind(*c, *zero);
-        c->core = Rule::make(s.members[j], key);
-        if (!is_zero_term(c->core))
-          terms.push_back(form::scale(*c));
+        terms.emplace_back(s.members[j], *c);
       }
-      break;
+      return terms;
     }
-    return terms;
+    return std::nullopt;
   }
 
   // The term of the sum whose core is `core`, with any coefficient and

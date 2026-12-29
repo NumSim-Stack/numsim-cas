@@ -42,12 +42,12 @@ struct fn_product {
 //   partners(t)   the terms t pairs with; the sum looks them up by key.
 //   member(t)     the member m and the key k of a term of a linear family;
 //                 rows[m] are its integer coordinates in a basis, core(m, k)
-//                 the term as stored (none if it is not read back) and
-//                 make(m, k) as built; key_of(t) is the key of a term that
-//                 is the member by_key, looked for only in a sum that may
-//                 hold the marker kind. The sum adds the coordinates of the
-//                 family on k and spells the vector by the fewest members,
-//                 in the order of rows on a tie.
+//                 the term as stored (none if it is not read back, and then
+//                 not spelled) and make(m, k) as built; key_of(t) is the
+//                 key of a term that is the member by_key, looked for only
+//                 in a sum that may hold the marker kind. The sum adds the
+//                 coordinates of the family on k and spells the vector by
+//                 the fewest members, in the order of rows on a tie.
 //   set_aside(e)  the term kept out of the sum for e. In rebuild these are
 //                 joined with the terms held(add) finds; whole() may give the
 //                 sum as one term instead, and parts(t) are the terms a

@@ -128,8 +128,8 @@ term:
 
 The engine is generic (`join_family` in `core/simplifier/sum_form.h`); a
 family is a table entry of `function_rules<fn_sum>` with the protocol
-`member`, `rows`, `core` and `make` (`projector_family_sum`). The order of the
-table rows is the tie order.
+`member`, `rows`, `core`, `make`, `key_of`, `by_key` and `marker`
+(`projector_family_sum`). The order of the table rows is the tie order.
 
 **Evidence.**
 
@@ -140,8 +140,15 @@ table rows is the tie order.
   `x*vol(A)+x*dev(A)` is `x*sym(A)`, and a double spreads its kind
   (`vol(A)+1.0*dev(A)` is `1.0*sym(A)`, as `A+1.0*A` is `2.0*A`). A coordinate
   that is a zero of either kind drops; a family whose coordinates are all zero
-  gives the zero tensor. A family with an inf or NaN coefficient stays as it
-  came.
+  gives the zero tensor. Members spelled as they came keep their
+  coefficients (`0.1*vol(A)+0.2*A` stays).
+- *Out of range.* A term whose coefficient holds an inf or NaN, as a number or
+  inside a scalar expression, is no coordinate: it takes the part of the
+  vector along its member, as it takes a like term, so
+  `(sym(A)-vol(A))+inf*skew(A)` is `dev(A)+inf*skew(A)` in every grouping and
+  `(inf+x)*a+vol(a)` is not spread over members that are zero in 1D. A
+  coordinate that overflows keeps the group as it came: `1e308*A+1e308*vol(A)`
+  stays, where `inf*vol(A)` would be NaN off the diagonal.
 - *Space of the key.* A member is built by its projector function, so a
   coordinate the space of `A` makes zero is left out: for a symmetric `S`,
   `vol(S)+dev(S)` is `S`, as `sym(S)` is, and `S+vol(S)` is
@@ -149,12 +156,18 @@ table rows is the tie order.
 - *Domain.* Every member is a linear map of `A`, and every spelling that is
   not zero holds `A`, so a re-spelling never widens the domain. A family that
   sums to zero drops `A` under the named exception, as `A-A` does.
-- *Size.* A sum without a family term does no new work. A family term looks
-  up the other members of its key; a group of two or more is solved from a
-  table built at compile time (`Complexity.FamilySumIsLinear`).
+- *Size.* A sum without a projector term does no new lookup. A family term
+  builds the other members of its key to look them up, and once a sum holds a
+  projector term, so does every rank-2 term that comes after it: four
+  projection nodes per term, linear in the size of the sum. A group of two or
+  more is solved from a table built at compile time
+  (`Complexity.FamilySumIsLinear`).
 
 Not in the family yet: `trans(A)` (#771), the rank-4 projector tensors, and
 arguments that are sums (`sym(A+B)` and `sym(A)+sym(B)` stay two forms, #709).
+A key that is a sum is stored flat and one not of rank 2 is not read back, so
+neither is spelled: `sym(A-B)+skew(A-B)` stays, and a derivative term
+`sym(D)+skew(D)` on a rank-4 `D` too.
 
 ## `c*a + c*b` and `c*(a+b)`
 

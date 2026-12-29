@@ -1491,45 +1491,73 @@ TEST(OrderIndependence, TensorSumsAgainstScaledCopies) {
 }
 
 // The projections of one argument and the argument itself, each scaled by
-// 1, -1, 2, x and 0.5: a sum of two or three of them has one form.
+// 1, -1, 2, x, 0.5, 1.0 and 1/2: a sum of two or three of them has one form.
+// A set whose forms differ only in the kind of a number, one form with exact
+// numbers, is counted apart: a double 0 drops, as from like terms (#772
+// policy, double fold).
 TEST(OrderIndependence, ProjectorFamilies) {
   tensor_checker ck;
-  std::vector<std::pair<std::string, tensor_checker::X>> pool;
+  struct operand {
+    std::string name;
+    tensor_checker::X expr, exact;
+  };
+  std::vector<operand> pool;
   for (std::string const member : {"A", "A sym", "A skew", "A vol", "A dev"})
-    for (std::string const &e : {member, member + " neg", "2 " + member + " *",
-                                 member + " x", "0.5 " + member + " *"})
-      pool.emplace_back("(" + e + ")", ck.parse(e, {}));
+    for (std::string const &e :
+         {member, member + " neg", "2 " + member + " *", member + " x",
+          "0.5 " + member + " *", "1.0 " + member + " *",
+          "1/2 " + member + " *"})
+      pool.push_back({"(" + e + ")", ck.parse(e, {}),
+                      ck.parse(with_exact_numbers(e), {})});
   std::vector<std::string> const two{"a b +", "b a +", "a b neg -",
                                      "b a neg -"};
   auto const three = orders_of_three('+');
-  int pairs = 0, pair_sets = 0, triples = 0, triple_sets = 0;
+  // structure and number kind, of pairs and of sums of three
+  std::array<int, 4> counts{};
+  auto const check = [&](std::vector<operand const *> const &operands,
+                         std::vector<std::string> const &family,
+                         std::array<double, 9> const &ref, std::size_t at) {
+    std::string set;
+    std::map<std::string, tensor_checker::X> args, exact;
+    for (std::size_t i = 0; i < operands.size(); ++i) {
+      set += operands[i]->name + " ";
+      args[std::string{char('a' + i)}] = operands[i]->expr;
+      exact[std::string{char('a' + i)}] = operands[i]->exact;
+    }
+    if (ck.depends(set, family, args, ref))
+      ++counts[at + (ck.depends(set, family, exact, ref) ? 0 : 1)];
+  };
+  int pair_sets = 0, triple_sets = 0;
   auto const n = pool.size();
   for (std::size_t i = 0; i < n; ++i)
     for (std::size_t j = i; j < n; ++j) {
-      auto const &[na, a] = pool[i];
-      auto const &[nb, b] = pool[j];
-      auto ref = ck.eval(a);
-      auto const vb = ck.eval(b);
+      auto ref = ck.eval(pool[i].expr);
+      auto const vb = ck.eval(pool[j].expr);
       for (std::size_t e = 0; e < 9; ++e)
         ref[e] += vb[e];
       ++pair_sets;
-      pairs += ck.depends(na + " " + nb, two, {{"a", a}, {"b", b}}, ref);
+      check({&pool[i], &pool[j]}, two, ref, 0);
       for (std::size_t k = j; k < n; ++k) {
-        auto const &[nc, c] = pool[k];
         auto sum = ref;
-        auto const vc = ck.eval(c);
+        auto const vc = ck.eval(pool[k].expr);
         for (std::size_t e = 0; e < 9; ++e)
           sum[e] += vc[e];
         ++triple_sets;
-        triples += ck.depends(na + " " + nb + " " + nc, three,
-                              {{"a", a}, {"b", b}, {"c", c}}, sum);
+        check({&pool[i], &pool[j], &pool[k]}, three, sum, 2);
       }
     }
   EXPECT_TRUE(ck.hard.empty())
       << ck.hard.size() << " hard failures, first: " << ck.hard.front();
-  tensor_checker::report("projector families, pairs", pairs, pair_sets, 0);
-  tensor_checker::report("projector families, sums of three", triples,
+  tensor_checker::report("projector families, pairs", counts[0], pair_sets, 0);
+  tensor_checker::report("projector families, pairs, number kind", counts[1],
+                         pair_sets, 0);
+  tensor_checker::report("projector families, sums of three", counts[2],
                          triple_sets, 0);
+  // number kind: a coordinate of 1.0-1 drops as a like term of a double 0
+  // does, so (A-A)+1.0*dev(A) and (1.0*dev(A)-A)+A are 1.0*dev(A) and dev(A)
+  // (#772 policy, double fold)
+  tensor_checker::report("projector families, sums of three, number kind",
+                         counts[3], triple_sets, 340);
 }
 
 TEST(OrderIndependence, ProductsOfThree) {

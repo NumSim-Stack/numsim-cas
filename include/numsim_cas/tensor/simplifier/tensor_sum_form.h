@@ -40,7 +40,7 @@ template <> struct normal_form_traits<domain_traits<tensor_expression>> {
     return s;
   }
 
-  // Whether the coefficient is no inf or NaN number.
+  // Whether the coefficient holds no inf, NaN or other non-finite part.
   static bool is_finite(split_term const &s);
 
   // A number c takes the kind of the zero it meets: a double zero makes it a

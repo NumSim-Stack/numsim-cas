@@ -1,3 +1,4 @@
+#include <numsim_cas/core/holds_nonfinite.h>
 #include <numsim_cas/core/simplifier/sum_form.h>
 #include <numsim_cas/functions.h>
 #include <numsim_cas/scalar/scalar_operators.h>
@@ -66,8 +67,7 @@ bool tensor_form::is_zero(split_term const &s) {
 }
 
 bool tensor_form::is_finite(split_term const &s) {
-  auto const v = scalar_traits::try_numeric(s.coeff);
-  return !v || detail::is_finite_number(*v);
+  return !detail::holds_nonfinite(s.coeff);
 }
 
 void tensor_form::spread_kind(split_term &c, split_term const &zero) {
@@ -205,22 +205,6 @@ holder const &unscaled(holder const &t) {
   return *e;
 }
 
-namespace {
-// The projector of each member of the family; X has none.
-constexpr auto member_kinds = [] {
-  std::array<ProjKind, projector_family::members.size()> kinds{};
-  for (std::size_t m = 0; m < kinds.size(); ++m) {
-    auto const &name = projector_family::members[m].projection;
-    kinds[m] = name == "vol"    ? ProjKind::Vol
-               : name == "dev"  ? ProjKind::Dev
-               : name == "skew" ? ProjKind::Skew
-               : name == "sym"  ? ProjKind::Sym
-                                : ProjKind::Other;
-  }
-  return kinds;
-}();
-} // namespace
-
 std::optional<std::pair<std::size_t, holder>>
 projector_family::member(holder const &t) {
   auto const &core = unscaled(t);
@@ -229,11 +213,11 @@ projector_family::member(holder const &t) {
   auto const info = as_projector_contraction(core);
   if (!info)
     return std::nullopt;
-  auto const kind = classify(*info->proj);
-  auto const m = std::ranges::find(member_kinds, kind);
-  if (kind == ProjKind::Other || m == member_kinds.end())
+  auto const m = std::ranges::find(members, classify(*info->proj),
+                                   &member_row::projection);
+  if (m == members.end() || m->projection == ProjKind::Other)
     return std::nullopt;
-  return std::pair{static_cast<std::size_t>(m - member_kinds.begin()),
+  return std::pair{static_cast<std::size_t>(m - members.begin()),
                    info->argument};
 }
 
@@ -246,31 +230,19 @@ std::optional<holder> projector_family::key_of(holder const &t) {
 }
 
 holder projector_family::core(std::size_t m, holder const &x) {
-  auto const kind = member_kinds[m];
-  if (kind != ProjKind::Other)
+  if (auto const kind = members[m].projection; kind != ProjKind::Other)
     return apply_projection(kind, x);
   return is_same<tensor_add>(x) || x.get().rank() != 2 ? holder{} : x;
 }
 
+// The projector functions take rank 2; a derivative projects the first index
+// pair of a higher rank.
 holder projector_family::make(std::size_t m, holder const &x) {
-  // The projector functions take rank 2; a derivative projects the first
-  // index pair of a higher rank.
-  if (x.get().rank() != 2)
-    return member_kinds[m] == ProjKind::Other
-               ? x
-               : apply_projection(member_kinds[m], x);
-  switch (member_kinds[m]) {
-  case ProjKind::Vol:
-    return vol(x);
-  case ProjKind::Dev:
-    return dev(x);
-  case ProjKind::Skew:
-    return skew(x);
-  case ProjKind::Sym:
-    return sym(x);
-  default:
+  auto const kind = members[m].projection;
+  if (kind == ProjKind::Other)
     return x;
-  }
+  return x.get().rank() == 2 ? detail::projection(kind, x)
+                             : apply_projection(kind, x);
 }
 
 } // namespace tensor_rules

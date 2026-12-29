@@ -6,12 +6,12 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
-#include <string_view>
 #include <utility>
 #include <vector>
 
 #include <numsim_cas/core/scalar_number.h>
 #include <numsim_cas/core/simplifier/rule_facts.h>
+#include <numsim_cas/tensor/projector_algebra.h>
 #include <numsim_cas/tensor/tensor_domain_traits.h>
 
 // The tensor folds whose result is defined for a singular operand where the
@@ -75,14 +75,15 @@ struct projector_family {
   using facts = detail::needs<>;
 
   struct member_row {
-    std::string_view projection; // empty for X
+    ProjKind projection; // Other for X
     std::array<int, 3> row;
   };
-  static constexpr std::array<member_row, 5> members{{{"vol", {1, 0, 0}},
-                                                      {"dev", {0, 1, 0}},
-                                                      {"skew", {0, 0, 1}},
-                                                      {"sym", {1, 1, 0}},
-                                                      {"", {1, 1, 1}}}};
+  static constexpr std::array<member_row, 5> members{
+      {{ProjKind::Vol, {1, 0, 0}},
+       {ProjKind::Dev, {0, 1, 0}},
+       {ProjKind::Skew, {0, 0, 1}},
+       {ProjKind::Sym, {1, 1, 0}},
+       {ProjKind::Other, {1, 1, 1}}}};
   static constexpr auto rows = [] {
     std::array<std::array<int, 3>, members.size()> r{};
     for (std::size_t m = 0; m < members.size(); ++m)
@@ -93,7 +94,7 @@ struct projector_family {
   // The member that is X itself.
   static constexpr std::size_t by_key = [] {
     std::size_t m = 0;
-    while (!members[m].projection.empty())
+    while (members[m].projection != ProjKind::Other)
       ++m;
     return m;
   }();
@@ -111,7 +112,7 @@ struct projector_family {
 
   // Member m on X as a sum stores it; none for X that is a sum, which a sum
   // stores flat (#709), or not of rank 2, which key_of does not note: X is
-  // then not read back.
+  // then not read back, so it is not spelled either.
   static holder core(std::size_t m, holder const &x);
 
   // Member m on X as the projector functions build it; for X not of rank 2,

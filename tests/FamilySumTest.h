@@ -144,13 +144,60 @@ TEST(FamilySum, MixedKindsJoinAsLikeTerms) {
   expect_one_form({one * A, -skew(A)}, one * sym(A), "1.0*sym(A)");
 }
 
-// A member with an inf coefficient stays, as like terms with one do.
-TEST(FamilySum, AnInfCoefficientStays) {
+// A coefficient that holds an inf or NaN takes the part of the vector along
+// its member, as it takes a like term; a group of such members stays.
+TEST(FamilySum, ANonFiniteCoefficientTakesItsPart) {
+  using namespace family_sum_test;
   auto const A = make_expression<tensor>("A", 3, 2);
+  auto const x = make_expression<scalar>("x");
+  auto const two = make_scalar_constant(2);
   auto const inf =
       make_scalar_constant(std::numeric_limits<double>::infinity());
-  auto const sum = inf * vol(A) + inf * dev(A);
-  EXPECT_EQ(to_string(sum), "inf*vol(A)+inf*dev(A)");
+  EXPECT_EQ(to_string(inf * vol(A) + inf * dev(A)), "inf*vol(A)+inf*dev(A)");
+  EXPECT_EQ(to_string((inf * x) * A + (inf * x) * vol(A)),
+            "inf*x*A+inf*x*vol(A)");
+  expect_one_form({sym(A), -vol(A), inf * skew(A)}, dev(A) + inf * skew(A),
+                  "dev(A)+inf*skew(A)");
+  expect_one_form({inf * vol(A), two * vol(A), two * dev(A)},
+                  inf * vol(A) + two * dev(A), "inf*vol(A)+2*dev(A)");
+  expect_one_form({inf * skew(A), skew(A), vol(A), dev(A)},
+                  sym(A) + inf * skew(A), "sym(A)+inf*skew(A)");
+  // a scalar coefficient that holds inf is not spread over the members:
+  // dev(a) is zero in 1D, and inf*0 is NaN
+  auto const a = make_expression<tensor>("a", 1, 2);
+  EXPECT_EQ(to_string((inf + x) * a + vol(a)), "(inf+x)*a+vol(a)");
+}
+
+// A coordinate that overflows keeps the group as it came: inf*vol(A) would
+// make the entries off the diagonal NaN.
+TEST(FamilySum, AnOverflowKeepsTheGroup) {
+  auto const A = make_expression<tensor>("A", 3, 2);
+  auto const big = make_scalar_constant(1e308);
+  EXPECT_EQ(to_string(big * A + big * vol(A)), "1e+308*A+1e+308*vol(A)");
+}
+
+// The same members keep their coefficients: no double is spelled again.
+TEST(FamilySum, TheSameMembersKeepTheirCoefficients) {
+  auto const A = make_expression<tensor>("A", 3, 2);
+  auto const c = [](double v) { return make_scalar_constant(v); };
+  EXPECT_EQ(to_string(c(0.1) * vol(A) + c(0.2) * A), "0.2*A+0.1*vol(A)");
+}
+
+// A key that is a sum is stored flat and not read back, so it is not spelled
+// either: the members of A-B join among themselves.
+TEST(FamilySum, ASumKeyIsNotSpelled) {
+  using namespace family_sum_test;
+  auto const A = make_expression<tensor>("A", 3, 2);
+  auto const B = make_expression<tensor>("B", 3, 2);
+  auto const x = make_expression<scalar>("x");
+  auto const h = make_scalar_constant(1) / make_scalar_constant(2);
+  auto const S = A - B;
+  EXPECT_EQ(to_string(sym(S) + skew(S)), "sym(A-B)+skew(A-B)");
+  expect_one_form({h * sym(S), h * skew(S), -sym(S)}, -h * sym(S) + h * skew(S),
+                  "-(1/2)*sym(A-B)+(1/2)*skew(A-B)");
+  expect_one_form({x * sym(S), x * skew(S), -(x * skew(S))}, x * sym(S),
+                  "x*sym(A-B)");
+  expect_one_form({vol(S), dev(S)}, sym(S), "sym(A-B)");
 }
 
 // Every member is a linear map of its argument, and every spelling that is
@@ -179,10 +226,12 @@ TEST(FamilySum, TwoArgumentsJoinApart) {
 }
 
 // A derivative projects the first index pair of a rank-4 tensor: its members
-// join, and the tensor itself is not read back, as for a sum argument.
+// join, and the tensor itself is not read back, so it is not spelled either.
 TEST(FamilySum, ARankFourArgumentJoinsItsProjections) {
+  using namespace family_sum_test;
   auto [A] =
       make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}});
+  auto const x = make_expression<scalar>("x");
   auto const dv = diff(vol(inv(A)), A);
   auto const dd = diff(dev(inv(A)), A);
   auto const di = diff(inv(A), A);
@@ -190,6 +239,18 @@ TEST(FamilySum, ARankFourArgumentJoinsItsProjections) {
   EXPECT_EQ((dv + dd) - di, dv + (dd - di));
   EXPECT_EQ(dv + dd, dd + dv);
   EXPECT_NE(dv + dd, dv);
+  auto const dy = diff(sym(inv(A)), A);
+  auto const dk = diff(skew(inv(A)), A);
+  expect_one_form({x * dy, x * dk, -(x * dy)}, x * dk, to_string(x * dk));
+  auto const D = make_expression<tensor>("D", 3, 4);
+  auto const h = make_scalar_constant(1) / make_scalar_constant(2);
+  auto const p = [&D](auto const &projector) {
+    return inner_product(projector, sequence{3, 4}, D, sequence{1, 2});
+  };
+  EXPECT_EQ(to_string(p(P_sym(3)) + p(P_skew(3))), "sym(D)+skew(D)");
+  expect_one_form({h * p(P_sym(3)), h * p(P_skew(3)), -p(P_sym(3))},
+                  -h * p(P_sym(3)) + h * p(P_skew(3)),
+                  "-(1/2)*sym(D)+(1/2)*skew(D)");
 }
 
 } // namespace numsim::cas
