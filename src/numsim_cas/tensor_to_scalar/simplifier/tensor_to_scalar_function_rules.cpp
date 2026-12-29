@@ -1,4 +1,3 @@
-#include <limits>
 #include <numsim_cas/tensor_to_scalar/simplifier/tensor_to_scalar_function_rules.h>
 
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_definitions.h>
@@ -20,6 +19,7 @@
 #include <numsim_cas/term_order.h>
 
 #include <algorithm>
+#include <limits>
 #include <ranges>
 
 namespace numsim::cas::t2s_rules {
@@ -295,6 +295,11 @@ std::optional<t2s_holder> try_value_at_zero(t2s_holder const &e, int value) {
 }
 
 template <typename Fn> std::optional<t2s_holder> fold(t2s_holder const &e) {
+  // A function of a number or a wrapped scalar is the wrapped scalar
+  // function, as pow(w(s), w(t)) is w(pow(s,t)): the form its print reads as.
+  if (auto const s = tensor_to_scalar_detail::simplifier::wrapped_scalar(e);
+      s.is_valid())
+    return traits::from_scalar(scalar_rules::make_function<Fn>(s));
   return detail::apply_function_rules<traits, Fn>(e);
 }
 

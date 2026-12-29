@@ -189,7 +189,8 @@ public:
                                         std::size_t point,
                                         components const &observed) const {
     for (unsigned negative = 0; negative < (1u << max_signed_fills); ++negative)
-      if (same_for_fills(spelled, point, observed, {0.61, 1.3, 1.7}, negative))
+      if (same_for_fills(spelled, point, observed, {0.61, 1.3, 1.7}, negative,
+                         true))
         return true;
     return false;
   }
@@ -221,7 +222,8 @@ public:
       return out.args[0];
     if (out.op == "pow" &&
         (zero(out.args[1]) || always(out.args[0], &recipe_facts::is_one)))
-      return {"1", {}};
+      // the pools hold no leaf 1
+      return {"neg", {expression_recipe{"-1", {}}}};
     return out;
   }
 
@@ -230,7 +232,12 @@ public:
                                    std::size_t point,
                                    components const &observed) const {
     auto const v = at(r, m_points[point]);
-    return has_value(v) && close(v.value, observed);
+    auto const zero = [](components const &c) {
+      return std::ranges::all_of(c, [](double x) { return x == 0; });
+    };
+    // a zero number stands for the zero of every shape
+    return has_value(v) &&
+           (close(v.value, observed) || (zero(v.value) && zero(observed)));
   }
 
 private:
@@ -242,7 +249,8 @@ private:
                                     std::size_t point,
                                     components const &observed,
                                     std::array<double, 3> const &values,
-                                    unsigned negative) const {
+                                    unsigned negative,
+                                    bool exact_signs = false) const {
     auto const &at_point = m_points[point];
     std::vector<expression_recipe> without_value;
     collect_without_value(spelled, at_point, without_value);
@@ -274,8 +282,17 @@ private:
             filler(fill_size(without_value[i], at_point),
                    (negative >> i & 1u ? -value : value) *
                        (1 + 0.37 * static_cast<double>(i)));
-      if (auto const v = at(filled, trial); has_value(v))
+      // a sign is exact, so plain arithmetic gives the value on the edge of
+      // a domain: acos(sign(e)) at -1
+      if (auto const v = at(filled, trial); has_value(v)) {
         seen.push_back(v.value);
+      } else if (exact_signs && v.defined && !v.singular) {
+        auto plain =
+            plain_evaluator{m_operations, m_plain, trial}.interpret(filled);
+        if (std::ranges::all_of(plain,
+                                [](double x) { return std::isfinite(x); }))
+          seen.push_back(std::move(plain));
+      }
     }
     return seen.size() >= 2 && close(seen[0], observed) &&
            std::ranges::all_of(

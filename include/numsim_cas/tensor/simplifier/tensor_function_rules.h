@@ -80,7 +80,7 @@ struct projector_pair {
 
 // A projection that annihilates its operand's space (skew of a symmetric
 // tensor, vol of a deviatoric one) and det of a provably singular or rank-1
-// tensor give a constant and drop the operand: they ask may_drop.
+// tensor give a constant and drop the operand, defined or not.
 using drops_operand = detail::drop_operand_rule<traits>;
 
 // skew(inv(X)) -> 0 for a symmetric, defined X, invertible or not: X is in

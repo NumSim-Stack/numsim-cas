@@ -816,12 +816,12 @@ std::array<form_budgets, 3> form_table() {
                          .kept_zero = 0,
                          .sum_and_copy = 0,
                          .one_base = 0},
-            .print = {.no_tensor_parse = 1405,
+            .print = {.no_tensor_parse = 1386,
                       .zero = 0,
                       .nested_power = 0,
                       .zero_base = 0,
                       .range = 0},
-            .equal = {.no_tensor_parse = 1405,
+            .equal = {.no_tensor_parse = 1386,
                       .zero = 0,
                       .nested_power = 0,
                       .zero_base = 0,
@@ -955,7 +955,7 @@ void add_form_gaps(budget_table &t) {
 budget_table const &budgets() {
   static const budget_table table = [] {
     budget_table t;
-    allow_widening(t, sorts::scalar, {11, 191, 324, 0});
+    allow_widening(t, sorts::scalar, {11, 191, 303, 0});
     allow_widening(t, sorts::t2s, {0, 2, 6, 0});
     allow_widening(t, sorts::tensor, {0, 1, 77, 0, 0});
     for (auto const *property : {"value_agrees", "derivative_agrees"})
@@ -1343,8 +1343,8 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
   for (auto const &dropped :
        {r{"pow", {no_value, r{"sub", {y, y}}}},
         r{"pow", {r{"sign", {r{"p", {}}}}, no_value}},
-        r{"sign", {r{"atanh", {two}}}},
-        r{"sign", {r{"neg", {r{"atanh", {r{"p", {}}}}}}}}})
+        r{"sign", {r{"neg", {r{"atanh", {r{"p", {}}}}}}}},
+        r{"acos", {r{"sign", {r{"neg", {r{"atanh", {r{"p", {}}}}}}}}}}})
     EXPECT_EQ(widening_gap_of(dropped), dropped_operand_class)
         << dropped.to_string();
 
@@ -1576,8 +1576,8 @@ TEST(ValueSweep, AZeroProductShowsInThePrint) {
         "A+nan*zero_tensor(3,2)*x", "x*nan*zero_tensor(3,2)*y"})
     EXPECT_TRUE(shows_zero_product(text)) << text;
   for (auto const *text :
-       {"0", "0.0", "10*x", "2.0*x", "1e-200*y", "pow(x,0)*y", "x/0",
-        "pow(0,-1)*x", "x0*y", "0.5*x", "zero_tensor(3,2)",
+       {"0", "0.0", "10*x", "2.0*x", "1e-200*y", "pow(x,0)*y", "x/0", "x/0/y",
+        "2/0.0*A", "pow(0,-1)*x", "x0*y", "0.5*x", "zero_tensor(3,2)",
         "nan*zero_tensor(3,2)", "exp(zero_tensor(3,2))",
         "A+nan*zero_tensor(3,2)", "tr(exp(zero_tensor(3,2)))*A"})
     EXPECT_FALSE(shows_zero_product(text)) << text;

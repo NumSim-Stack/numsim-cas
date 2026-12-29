@@ -98,7 +98,11 @@ every grouping: `0*inf`, `0*(inf*x)`, `(0*x)*inf` are `nan`, and
 `skew(inf*S)` are the NaN tensor `nan*zero_tensor(3,2)`. An `inf` inside an
 operand is not a number of the product: `0*(x+inf)` and `0*sin(inf*x)` are
 `0`. Division by zero is no number either (`1/0` stays a power), so `0/0` and
-`zero_tensor(3,2)/0` are the zero.
+`zero_tensor(3,2)/0` are the zero. A sign, a comparison or a quotient `e/e`
+is not folded off the facts of an operand that holds an `inf` or `nan`
+number, or a number form without a finite real value (`atanh(2.0)`,
+`sqrt(-2)`, `pow(3,100000)`): `sign(exp(inf*x))` stays, as it is 0 for a
+negative `x`.
 
 Not folded: `exp(Z)`, `log(Z)` and `sqrt(Z)` of the zero tensor stay as
 written, and `inv` of an expression that folds to the zero tensor throws, as
@@ -211,7 +215,7 @@ refused by the facts above.
 `core/simplifier/rule_facts.h` holds the pieces:
 
 - A **fact** is a type (`fact_positive`, `fact_negative`, `fact_nonnegative`,
-  `fact_nonzero`, `fact_unit_interval`, `fact_invertible`).
+  `fact_nonzero`, `fact_unit_interval`, `fact_defined`, `fact_invertible`).
   `admits(v)` is its meaning for a number; `known<Traits>(e)` asks the domain
   traits (`Traits::positive`, `Traits::nonzero`, `Traits::invertible`, ...).
 - `needs<Facts...>` is the list of facts a rule requires of each operand it
@@ -242,7 +246,9 @@ value (its range) and its parity. `scalar/scalar_function_domains.h` and
 of each domain against it, so a tensor-to-scalar function has the properties
 of its scalar counterpart. The inverse pairs take their facts from the table,
 the parity folds their sign and the scalar fact inference its range facts.
-The folds of the named exception ask no fact: the product form
+The folds of the named exception ask no fact of the dropped operand, except
+that the sign, comparison and `e/e` folds need it to hold no `inf` or `nan`
+number (`fact_defined`): the product form
 (`product_form::rebuild` in `core/simplifier/simplifier_product.h`) gives the
 zero once the numbers of the product have joined, and the tensor products ask
 for a zero operand after the scalar factors of their operands have moved out.

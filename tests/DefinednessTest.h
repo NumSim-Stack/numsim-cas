@@ -938,32 +938,15 @@ TEST(Definedness, NonFiniteNumbersAreNotDefined) {
     EXPECT_FALSE(tt::defined(K * A)) << at;
     EXPECT_FALSE(tt::defined(A + tr * (K * A))) << at;
 
-    // nan*x is the number nan, which no comparison folds; inf*x compares
-    // with itself and is positive under exp
-    if (std::isnan(k)) {
-      EXPECT_TRUE(is_same<scalar_ge>(ge(kx, kx))) << at;
-      EXPECT_TRUE(is_same<scalar_le>(le(kx, kx))) << at;
-      EXPECT_TRUE(is_same<scalar_eq>(eq(kx, kx))) << at;
-      EXPECT_TRUE(is_same<scalar_gt>(gt(kx, kx))) << at;
-      EXPECT_TRUE(is_same<scalar_lt>(lt(kx, kx))) << at;
-      EXPECT_TRUE(is_same<scalar_ne>(ne(kx, kx))) << at;
-      EXPECT_TRUE(is_same<scalar_ge>(heaviside(exp(kx)))) << at;
-      EXPECT_TRUE(is_same<scalar_sign>(sign(exp(kx)))) << at;
-    } else {
-      EXPECT_EQ(ge(kx, kx), get_scalar_one()) << at;
-      EXPECT_EQ(le(kx, kx), get_scalar_one()) << at;
-      EXPECT_EQ(eq(kx, kx), get_scalar_one()) << at;
-      EXPECT_EQ(gt(kx, kx), get_scalar_zero()) << at;
-      EXPECT_EQ(lt(kx, kx), get_scalar_zero()) << at;
-      EXPECT_EQ(ne(kx, kx), get_scalar_zero()) << at;
-      EXPECT_EQ(heaviside(exp(kx)), get_scalar_one()) << at;
-      EXPECT_EQ(sign(exp(kx)), get_scalar_one()) << at;
-    }
-    // p + inf is positive by its facts
-    if (k == inf)
-      EXPECT_EQ(sign(p + K), get_scalar_one()) << at;
-    else
-      EXPECT_FALSE(st::try_numeric(sign(p + K))) << at;
+    EXPECT_TRUE(is_same<scalar_ge>(ge(kx, kx))) << at;
+    EXPECT_TRUE(is_same<scalar_le>(le(kx, kx))) << at;
+    EXPECT_TRUE(is_same<scalar_eq>(eq(kx, kx))) << at;
+    EXPECT_TRUE(is_same<scalar_gt>(gt(kx, kx))) << at;
+    EXPECT_TRUE(is_same<scalar_lt>(lt(kx, kx))) << at;
+    EXPECT_TRUE(is_same<scalar_ne>(ne(kx, kx))) << at;
+    EXPECT_TRUE(is_same<scalar_ge>(heaviside(exp(kx)))) << at;
+    EXPECT_TRUE(is_same<scalar_sign>(sign(exp(kx)))) << at;
+    EXPECT_FALSE(st::try_numeric(sign(p + K))) << at;
   }
 
   // A NaN number compared with another number is not folded either.
@@ -979,7 +962,7 @@ TEST(Definedness, NonFiniteNumbersAreNotDefined) {
   EXPECT_EQ(ge(big * x, big * x), get_scalar_one());
   EXPECT_EQ(sign(exp(big * x)), get_scalar_one());
 
-  // The built forms have the values of the comparison where it has one.
+  // The kept forms have the values of the comparison at each point.
   auto const ix = make_scalar_constant(inf) * x;
   auto const nx = make_scalar_constant(nan) * x;
   scalar_evaluator<double> ev;
@@ -987,12 +970,13 @@ TEST(Definedness, NonFiniteNumbersAreNotDefined) {
     ev.set(x, v);
     double const ge_inf = ev.apply(ge(ix, ix));
     double const sign_inf = ev.apply(sign(exp(ix)));
-    EXPECT_EQ(ge_inf, 1.0) << "at " << v;
-    // exp(inf*x) is 0 for x < 0 and has no value at 0
-    if (v == 0.0)
-      EXPECT_EQ(sign_inf, 1.0);
-    else
+    if (v == 0.0) {
+      EXPECT_TRUE(std::isnan(ge_inf));
+      EXPECT_TRUE(std::isnan(sign_inf));
+    } else {
+      EXPECT_EQ(ge_inf, 1.0) << "at " << v;
       EXPECT_EQ(sign_inf, v < 0.0 ? 0.0 : 1.0) << "at " << v;
+    }
     EXPECT_TRUE(std::isnan(ev.apply(ge(nx, nx)))) << "at " << v;
     EXPECT_TRUE(std::isnan(ev.apply(sign(exp(nx))))) << "at " << v;
   }

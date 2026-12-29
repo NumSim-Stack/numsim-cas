@@ -97,14 +97,16 @@ struct fact_unit_interval {
   }
 };
 
-// Held by every expression: a fold whose value does not depend on an operand
-// drops it, defined or not (docs/definedness.md). An inf or NaN number has no
-// fact (fact_holds asks admits only of finite numbers).
+// Held by every expression that holds no inf or NaN number: a fold whose
+// value does not depend on an operand drops it, defined or not
+// (docs/definedness.md), but numbers are no operands: sign(exp(inf*x)) is
+// 0 for a negative x. An inf or NaN number has no fact either (fact_holds
+// asks admits only of finite numbers).
 struct fact_defined {
   static bool admits(scalar_number const &) { return true; }
   template <typename Traits>
-  static bool known(typename Traits::expr_holder_t const &) {
-    return true;
+  static bool known(typename Traits::expr_holder_t const &e) {
+    return !holds_nonfinite(e);
   }
 };
 

@@ -17,8 +17,10 @@ namespace numsim::cas::sweep {
   auto const starts_token = [&](std::size_t at) {
     if (at == 0)
       return true;
+    // after a slash it is a divisor, a pole and no zero factor: x/0/y
     auto const before = static_cast<unsigned char>(print[at - 1]);
-    return !(std::isalnum(before) || before == '.' || before == '_');
+    return !(std::isalnum(before) || before == '.' || before == '_' ||
+             before == '/');
   };
   for (std::size_t i = 0; i < print.size(); ++i) {
     if (print[i] != '0' || !starts_token(i))

@@ -42,6 +42,10 @@ namespace tensor_to_scalar_detail::simplifier {
 [[nodiscard]] std::optional<expression_holder<tensor_to_scalar_expression>>
 wrapped_power(expression_holder<tensor_to_scalar_expression> const &lhs,
               expression_holder<tensor_to_scalar_expression> const &rhs);
+// The scalar a number or a wrapped scalar stands for; invalid for another
+// expression.
+[[nodiscard]] expression_holder<scalar_expression>
+wrapped_scalar(expression_holder<tensor_to_scalar_expression> const &e);
 // pow(S, n) of a sum S that gives its sign or numeric content (sum_power of
 // the product normal form).
 [[nodiscard]] std::optional<expression_holder<tensor_to_scalar_expression>>

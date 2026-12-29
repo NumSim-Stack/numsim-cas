@@ -8,8 +8,10 @@
 #include "sweep/zero_product.h"
 #include "gtest/gtest.h"
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
+#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <string>
@@ -39,12 +41,18 @@ inline scalar_holder nan() {
   return number(std::numeric_limits<double>::quiet_NaN());
 }
 
+// A braced list of operands of mixed spelling as one holder type.
+template <typename Holder>
+std::vector<Holder> list_of(std::initializer_list<Holder> items) {
+  return items;
+}
+
 // Whether e is the number v of the same kind.
 template <typename Traits>
 bool is_number(typename Traits::expr_holder_t const &e,
                scalar_number const &v) {
   auto const n = Traits::try_numeric(e);
-  return n && *n == v && detail::is_exact(*n) == detail::is_exact(v);
+  return n && *n == v && is_exact(*n) == is_exact(v);
 }
 
 template <typename Traits>
@@ -199,29 +207,31 @@ TEST(ZeroFold, TheNamedException) {
   auto const A = make_expression<tensor>("A", 3, 2);
   tensor_holder const Z = make_expression<tensor_zero>(3, 2);
   t2s_holder const t = trace(A);
-  auto const g = log(t);
-  for (auto const &built :
-       {t2st::zero() * g, g * t2st::zero(), zero * g, g - g, t2st::zero() / t,
-        zero * trace(inv(A)), log(x) * (t - t), t * (zero * log(x)),
-        trace(zero * inv(A)), norm(Z * inv(A)), det(zero * inv(A)),
-        dot(log(x) * Z)})
+  auto const lt = log(t);
+  for (auto const &built : list_of<t2s_holder>(
+           {t2st::zero() * lt, lt * t2st::zero(), zero * lt, lt - lt,
+            t2st::zero() / t, zero * trace(inv(A)), log(x) * (t - t),
+            t * (zero * log(x)), trace(zero * inv(A)), norm(Z * inv(A)),
+            det(zero * inv(A)), dot(log(x) * Z)}))
     EXPECT_TRUE(is_same<tensor_to_scalar_zero>(built)) << to_string(built);
-  EXPECT_TRUE(is_number<t2st>(dzero * g, 0.0));
+  EXPECT_TRUE(is_number<t2st>(t2s_holder{dzero * lt}, 0.0));
   auto const w = [](scalar_holder const &v) { return t2st::from_scalar(v); };
   auto const c2 = w(log(number(2)));
   auto const tiny = number(1e-200);
-  for (auto const &built : {t2st::zero() * (log(t) * det(A)), t2st::zero() * t,
-                            c2 * t2st::zero(), t * c2 - c2 * t, zero * sqrt(t),
-                            zero * (w(sqrt(number(-2))) * t), zero * (x * t)})
-    EXPECT_TRUE(is_same<tensor_to_scalar_zero>(built)) << to_string(built);
   for (auto const &built :
-       {dzero * pow(t, 3), pow(number(1e-160) * t, 3),
-        (tiny * x * t) * (tiny * y), (tiny * x * g) * (tiny * y),
-        w(tiny * x) * w(tiny * y)})
+       list_of<t2s_holder>({t2st::zero() * (log(t) * det(A)), t2st::zero() * t,
+                            c2 * t2st::zero(), t * c2 - c2 * t, zero * sqrt(t),
+                            zero * (w(sqrt(number(-2))) * t), zero * (x * t)}))
+    EXPECT_TRUE(is_same<tensor_to_scalar_zero>(built)) << to_string(built);
+  for (auto const &built : list_of<t2s_holder>(
+           {dzero * pow(t, 3), pow(number(1e-160) * t, 3),
+            (tiny * x * t) * (tiny * y), (tiny * x * lt) * (tiny * y),
+            w(tiny * x) * w(tiny * y)}))
     EXPECT_TRUE(is_number<t2st>(built, 0.0)) << to_string(built);
-  for (auto const &built : {pow(g, 0), pow(t2st::one(), g)})
+  for (auto const &built :
+       list_of<t2s_holder>({pow(lt, 0), pow(t2st::one(), lt)}))
     EXPECT_TRUE(is_same<tensor_to_scalar_one>(built)) << to_string(built);
-  EXPECT_TRUE(is_same<tensor_zero>(diff(zero * g, A)));
+  EXPECT_TRUE(is_same<tensor_zero>(diff(t2s_holder{zero * lt}, A)));
 }
 
 // The guarded folds that read a fact of their operand no longer ask whether
@@ -235,10 +245,14 @@ TEST(ZeroFold, FactFoldsDropTheirOperand) {
   EXPECT_TRUE(is_number<st>(sign(exp(e)), 1));
   EXPECT_TRUE(is_number<st>(sign(-exp(e)), -1));
   EXPECT_TRUE(is_number<st>(sign(p * exp(e)), 1));
-  EXPECT_TRUE(is_number<st>(sign(atanh(number(2.0))), 1));
   EXPECT_TRUE(is_number<st>(gt(e, e), 0));
   EXPECT_TRUE(is_number<st>(ge(sqrt(x), zero), 1));
   EXPECT_TRUE(is_number<st>(gt(exp(e), zero), 1));
+  // numbers are no operands: a sign or a comparison over an inf or NaN
+  // number, or a function of a number outside its domain, stays
+  EXPECT_EQ(to_string(sign(atanh(number(2.0)))), "sign(atanh(2.0))");
+  EXPECT_EQ(to_string(sign(exp(inf() * x))), "sign(exp(inf*x))");
+  EXPECT_EQ(to_string(ge(inf() * x, inf() * x)), "(inf*x >= inf*x)");
   // a sign that the facts do not give stays
   EXPECT_EQ(to_string(sign(sqrt(x))), "sign(sqrt(x))");
   EXPECT_EQ(to_string(sign(e)), "sign(log(x))");
@@ -265,51 +279,54 @@ TEST(ZeroFold, NumbersAreUnchanged) {
   tensor_holder const Z = make_expression<tensor_zero>(3, 2);
   t2s_holder const t = trace(A);
 
-  for (auto const &built : {zero * inf(),
-                            inf() * zero,
-                            dzero * inf(),
-                            zero * nan(),
-                            nan() * zero,
-                            zero * (inf() * x),
-                            (zero * x) * inf(),
-                            (inf() * x) * zero,
-                            x * (zero * inf()),
-                            zero * (x * (inf() * y)),
-                            (zero * x) * (inf() * y),
-                            (x - x) * inf(),
-                            inf() * (x - x),
-                            (y - y) * (inf() * x),
-                            x * (y - y) * inf(),
-                            inf() * x - inf() * x,
-                            zero * sin(inf()),
-                            zero / nan(),
-                            nan() * x,
-                            zero * (nan() * log(x)),
-                            zero * (number(1e300) * number(1e300)),
-                            number(0.0) * pow(number(1e300), number(1.5))})
-    EXPECT_TRUE(is_nan_number<st>(built)) << to_string(built);
   for (auto const &built :
-       {zero * (inf() * log(t)), (zero * t) * inf(), inf() * (t - t),
-        (t - t) * inf(), t * (zero * inf()), det(inf() * skew(A)),
-        inf() * det(skew(A)), zero * (inf() * t),
-        (t2st::from_scalar(inf() * x) * t2st::from_scalar(y)) * zero})
+       list_of<scalar_holder>({zero * inf(),
+                               inf() * zero,
+                               dzero * inf(),
+                               zero * nan(),
+                               nan() * zero,
+                               zero * (inf() * x),
+                               (zero * x) * inf(),
+                               (inf() * x) * zero,
+                               x * (zero * inf()),
+                               zero * (x * (inf() * y)),
+                               (zero * x) * (inf() * y),
+                               (x - x) * inf(),
+                               inf() * (x - x),
+                               (y - y) * (inf() * x),
+                               x * (y - y) * inf(),
+                               inf() * x - inf() * x,
+                               zero * sin(inf()),
+                               zero / nan(),
+                               nan() * x,
+                               zero * (nan() * log(x)),
+                               zero * (number(1e300) * number(1e300)),
+                               number(0.0) * pow(number(1e300), number(1.5))}))
+    EXPECT_TRUE(is_nan_number<st>(built)) << to_string(built);
+  for (auto const &built : list_of<t2s_holder>(
+           {zero * (inf() * log(t)), (zero * t) * inf(), inf() * (t - t),
+            (t - t) * inf(), t * (zero * inf()), det(inf() * skew(A)),
+            inf() * det(skew(A)), zero * (inf() * t),
+            (t2st::from_scalar(inf() * x) * t2st::from_scalar(y)) * zero}))
     EXPECT_TRUE(is_nan_number<t2st>(built)) << to_string(built);
-  for (auto const &built : {inf() * Z,           nan() * Z,
-                            Z * inf(),           zero * (inf() * A),
-                            (zero * A) * inf(),  (inf() * A) * zero,
-                            Z * (inf() * A),     (inf() * A) * Z,
-                            inf() * (Z * A),     Z * (inf() * t),
-                            (inf() * t) * Z,     (zero * A) * (inf() * t),
-                            inf() * (A - A),     inf() * A - inf() * A,
-                            skew(inf() * S),     inf() * skew(S),
-                            vol(inf() * dev(A)), inf() * vol(dev(A)),
-                            x * (nan() * Z),     (nan() * Z) * B,
-                            B * (nan() * Z)}) {
+  for (auto const &built :
+       list_of<tensor_holder>({inf() * Z,           nan() * Z,
+                               Z * inf(),           zero * (inf() * A),
+                               (zero * A) * inf(),  (inf() * A) * zero,
+                               Z * (inf() * A),     (inf() * A) * Z,
+                               inf() * (Z * A),     Z * (inf() * t),
+                               (inf() * t) * Z,     (zero * A) * (inf() * t),
+                               inf() * (A - A),     inf() * A - inf() * A,
+                               skew(inf() * S),     inf() * skew(S),
+                               vol(inf() * dev(A)), inf() * vol(dev(A)),
+                               x * (nan() * Z),     (nan() * Z) * B,
+                               B * (nan() * Z)})) {
     EXPECT_TRUE(tt::is_nan_form(built)) << to_string(built);
     EXPECT_EQ(to_string(built), "nan*zero_tensor(3,2)");
   }
-  for (auto const &built : {otimes(Z, inf() * A), otimes(inf() * A, Z),
-                            otimesu(Z, inf() * A), otimesl(inf() * A, Z)})
+  for (auto const &built :
+       list_of<tensor_holder>({otimes(Z, inf() * A), otimes(inf() * A, Z),
+                               otimesu(Z, inf() * A), otimesl(inf() * A, Z)}))
     EXPECT_EQ(to_string(built), "nan*zero_tensor(3,4)");
   // an inf inside an operand is not a number of the product
   EXPECT_TRUE(is_same<tensor_zero>(Z * (A + inf() * B)));
@@ -342,32 +359,33 @@ TEST(ZeroFold, PowersOfNumbersGoWithTheZero) {
   auto const r2 = sqrt(c(2));
   auto const r3 = sqrt(c(3));
   auto const p53 = pow(c(2), c(53));
-  for (auto const &p : {pow(c(-2) * pow(c(3), half), half),
-                        pow(c(-2), half),
-                        pow(-tiny, half),
-                        pow(tiny, half),
-                        pow(-tiny - other, half),
-                        pow(tiny - other, half),
-                        sqrt(c(-1e-200) * tiny),
-                        pow(c(-2), (huge + one) / c(2)),
-                        pow(c(-2), tiny),
-                        pow(c(-2), r2 * tiny),
-                        pow(c(-2), r2 * huge),
-                        pow(c(-2), one + tiny),
-                        pow(c(-2), c(2) - tiny),
-                        pow(c(-2), -one - tiny),
-                        pow(c(-2), c(3) * (one + tiny)),
-                        pow(c(-2), one + tiny * tiny),
-                        pow(c(-2), p53 - one + tiny),
-                        pow(-r3, one + tiny),
-                        pow(one - r3, one + tiny),
-                        pow(c(-2), one + r2 * tiny),
-                        pow(c(-2), one + r2 * pow(c(2), c(-2000))),
-                        pow(c(-2), one + r2 / huge),
-                        pow(c(-2), one + c(1e-200) * tiny),
-                        sqrt(c(1e-200) * tiny + c(1e-200) * other),
-                        sqrt(pow(-r3 / c(2), huge + one)),
-                        sqrt(pow(one - r3, huge))}) {
+  for (auto const &p :
+       list_of<scalar_holder>({pow(c(-2) * pow(c(3), half), half),
+                               pow(c(-2), half),
+                               pow(-tiny, half),
+                               pow(tiny, half),
+                               pow(-tiny - other, half),
+                               pow(tiny - other, half),
+                               sqrt(c(-1e-200) * tiny),
+                               pow(c(-2), (huge + one) / c(2)),
+                               pow(c(-2), tiny),
+                               pow(c(-2), r2 * tiny),
+                               pow(c(-2), r2 * huge),
+                               pow(c(-2), one + tiny),
+                               pow(c(-2), c(2) - tiny),
+                               pow(c(-2), -one - tiny),
+                               pow(c(-2), c(3) * (one + tiny)),
+                               pow(c(-2), one + tiny * tiny),
+                               pow(c(-2), p53 - one + tiny),
+                               pow(-r3, one + tiny),
+                               pow(one - r3, one + tiny),
+                               pow(c(-2), one + r2 * tiny),
+                               pow(c(-2), one + r2 * pow(c(2), c(-2000))),
+                               pow(c(-2), one + r2 / huge),
+                               pow(c(-2), one + c(1e-200) * tiny),
+                               sqrt(c(1e-200) * tiny + c(1e-200) * other),
+                               sqrt(pow(-r3 / c(2), huge + one)),
+                               sqrt(pow(one - r3, huge))})) {
     EXPECT_TRUE(is_number<st>(zero * p, 0)) << to_string(p);
     EXPECT_TRUE(is_number<st>(p - p, 0)) << to_string(p);
     EXPECT_TRUE(is_same<tensor_to_scalar_zero>(zero * (t * p))) << to_string(p);
@@ -378,9 +396,10 @@ TEST(ZeroFold, PowersOfNumbersGoWithTheZero) {
   EXPECT_TRUE(is_number<st>(dzero * pow(c(2.0), c(0.5)), 0.0));
   // nor does the zero keep a symbolic power
   auto const k = atanh(c(3));
-  for (auto const &z : {zero, dzero}) {
-    for (auto const &built : {(z * n) * pow(n, y), z * pow(n, one + y),
-                              z * pow(x, one + y), (pow(x, k) * z) * x})
+  for (auto const &z : list_of<scalar_holder>({zero, dzero})) {
+    for (auto const &built :
+         list_of<scalar_holder>({(z * n) * pow(n, y), z * pow(n, one + y),
+                                 z * pow(x, one + y), (pow(x, k) * z) * x}))
       EXPECT_TRUE(st::try_numeric(built) &&
                   *st::try_numeric(built) == scalar_number{0})
           << to_string(built);
@@ -587,8 +606,9 @@ TEST(ZeroFold, TensorsFoldToTheZeroOfTheResultShape) {
   ev.set(A, data);
   ev.set(B, data);
   for (auto const &built :
-       {zero * iA, Z * iA, iA - iA, (B - B) * iA, B * (Z * iA), (Z * B) * iA,
-        zero * (iA * B), Z * (iA * iB), Z4 * iA, otimes(Z, iA)}) {
+       list_of<tensor_holder>({zero * iA, Z * iA, iA - iA, (B - B) * iA,
+                               B * (Z * iA), (Z * B) * iA, zero * (iA * B),
+                               Z * (iA * iB), Z4 * iA, otimes(Z, iA)})) {
     auto const value = ev.apply(built);
     for (std::size_t i = 0; i < 9; ++i)
       EXPECT_EQ(value->raw_data()[i], 0.0) << to_string(built);
@@ -718,15 +738,18 @@ TEST(ZeroFold, SumsAndSolvesHoldNoZero) {
   auto const X = make_expression<tensor>("X", 3, 2);
   tensor_holder const Z = make_expression<tensor_zero>(3, 2);
   auto const e = log(x);
-  for (auto const &sum : {(e + y) - e, y + zero * e, (y + 1 / x) - 1 / x,
-                          y + (x * e - e * x), y + number(0.0) * e})
-    EXPECT_EQ(sum, y) << to_string(sum);
   for (auto const &sum :
-       {(B + inv(A)) - inv(A), B + zero * inv(A), B + Z * inv(A),
-        B + log(x) * Z, B + (x * inv(A) - x * inv(A))})
+       list_of<scalar_holder>({(e + y) - e, y + zero * e, (y + 1 / x) - 1 / x,
+                               y + (x * e - e * x), y + number(0.0) * e}))
+    EXPECT_EQ(sum, y) << to_string(sum);
+  for (auto const &sum : list_of<tensor_holder>(
+           {(B + inv(A)) - inv(A), B + zero * inv(A), B + Z * inv(A),
+            B + log(x) * Z, B + (x * inv(A) - x * inv(A))}))
     EXPECT_EQ(sum, B) << to_string(sum);
   EXPECT_FALSE(holds_zero_product(x * (y + zero * e) + pow(e, 2)));
-  EXPECT_FALSE(holds_zero_product(B * (A + zero * inv(A)) + otimes(Z, A) * B));
+  EXPECT_FALSE(holds_zero_product(
+      B * (A + zero * inv(A)) +
+      inner_product(otimes(Z, A), sequence{3, 4}, B, sequence{1, 2})));
 
   // the probe X = 0 and the equation hold no zero term to read
   auto const scalar_roots = solve(y + zero * e, y).roots();
@@ -744,11 +767,11 @@ TEST(ZeroFold, SumsAndSolvesHoldNoZero) {
     EXPECT_EQ(roots.size(), 1u) << to_string(equation);
     return roots.empty() ? tensor_holder{} : roots.front().root;
   };
-  for (auto const &equation :
-       {e * X, X + e * Z, X + zero * inv(A), X + Z * inv(A),
-        X + (e * Z) * inv(A), X + inv(A) - inv(A), X + zero * inv(A + X),
-        X + Z * inv(X), X + log(trace(X)) * Z, X + at(inv(X)),
-        X + at(X * inv(A)), X + at(inv(A))})
+  for (auto const &equation : list_of<tensor_holder>(
+           {e * X, X + e * Z, X + zero * inv(A), X + Z * inv(A),
+            X + (e * Z) * inv(A), X + inv(A) - inv(A), X + zero * inv(A + X),
+            X + Z * inv(X), X + log(trace(X)) * Z, X + at(inv(X)),
+            X + at(X * inv(A)), X + at(inv(A))}))
     EXPECT_TRUE(is_same<tensor_zero>(root(equation))) << to_string(equation);
   EXPECT_EQ(root(X - A + zero * inv(A)), A);
   EXPECT_EQ(root(X - A + zero * inv(A + X)), A);

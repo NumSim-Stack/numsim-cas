@@ -177,8 +177,8 @@ apply_contraction_forms(expression_holder<tensor_expression> const &lhs,
 } // namespace detail_ip
 
 namespace detail {
-// Whether a product with a zero tensor operand is the zero tensor: the other
-// operand must be one that may be dropped. Else the product keeps both.
+// Whether a product has a zero tensor operand, which takes the other operand
+// with it once the factors of both have moved out.
 inline bool
 zero_operand_drops(expression_holder<tensor_expression> const &lhs,
                    expression_holder<tensor_expression> const &rhs) {
