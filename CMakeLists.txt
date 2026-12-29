@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.25)
 project(NumSim_CAS
   VERSION 1.0.0
   LANGUAGES CXX
-  DESCRIPTION "NumSim_CAS description"
+  DESCRIPTION "Computer algebra system for symbolic scalar and tensor calculus"
 )
 
 # Shared NumSim CMake modules: ../numsim-cmake when present, else the pinned tag.

@@ -19,13 +19,25 @@ same in the scalar, the tensor-to-scalar and the tensor domain.
 |---|---|---|
 | `exp(log(x)) -> x` | `x > 0` | `exp(log(x))` |
 | `sin(asin(x)) -> x`, `cos(acos(x)) -> x` | `-1 <= x <= 1` | kept |
-| `pow(pow(x,a),n) -> pow(x,a*n)` with `a < 0` and `n <= 0` (a symbolic `n` counts unless it is known positive) | `x != 0` | kept |
+| `pow(pow(x,a),n) -> pow(x,a*n)` with `a < 0` and `n < 0` (a symbolic `n` counts unless it is known positive) | `x != 0` | kept |
 | `x^a * x^b -> x^(a+b)` with a number `a < 0` and `a+b >= 0` or symbolic (so `x/x -> 1`) | `x != 0` | `x^(a+b+1) / x` |
-| `x^a * x^b -> x^(a+b)` with a symbolic `a` that may be negative and no number below zero (so `x^y * x^-y -> 1`) | `x != 0` | the product (`x^y * x^-y`) |
+| `x^a * x^b -> x^(a+b)` with two exponents that are not known integers (so `x^y * x^y -> pow(x,2*y)`) | `x >= 0` | kept apart (`pow(pow(x,y),2)`) |
+| `x^a * x^b -> x^(a+b)` with a symbolic `a` that may be negative and no number below zero (so `x^y * x^-y -> 1`) | `x != 0`, and `x >= 0` unless the exponents are known integers | the product (`x^y * x^-y`) |
 | `inv(inv(A)) -> A` | `A` invertible | `inv(inv(A))` |
 | `pow(pow(A,a),n) -> pow(A,a*n)` with `a < 0` and `n < 0` | `A` invertible | kept |
 | `pow(A,a) * pow(A,b) -> pow(A,a+b)` with a negative exponent and `a+b >= 0` (so `A * pow(A,-1) -> I`) | `A` invertible | the product |
 | `log(exp(x)) -> x`, `tan(atan(x)) -> x` | none | |
+
+## What assumptions change
+
+The folds of the named exception need no assumption to drop an operand. The
+others do, and a declared fact gives the simpler form:
+`x.assumption(positive{})` makes `x/x` and `x^y * x^-y` equal to `1` and
+`exp(log(x))` equal to `x`; `nonzero{}` is enough for `x/x`; an invertible
+tensor makes `A * pow(A,-1)` the identity (`A * inv(A)` stays written). A sign, known from such a fact or from
+the form of an expression, decides `sign(e)` and the comparisons.
+
+## Facts
 
 Facts come from the assumptions of a symbol (`positive`, `nonzero`, ...), from
 the sign tags of a tensor-to-scalar expression (`det` of a positive definite
@@ -45,13 +57,29 @@ A product keeps the pole of a base that may be zero as one factor `base^-1`:
 value needs no extra factor (`x * x^-3` is `pow(x,-2)`). Every order of the
 same factors gives this one form.
 
-A symbolic exponent that may be negative stays apart from the other powers of
-a base that may be zero, unless a number below zero already keeps the pole:
-`x^y * x^z`, `x^y * x^-y` and `x^y * x^2` keep their factors, and `x^y * x^y`
-is `pow(x,2*y)`, since exponents of one sign are negative at the same points.
-Exponents known to be nonnegative merge (`x^q * x^2` is `pow(x,2+q)` for
-`q >= 0`), and a nonzero base merges all of them (`x^y * x^-y` is `1` for a
-`nonzero` or `positive` `x`).
+Equal powers of one base merge only where that is an identity over the reals:
+the base is known nonnegative (a nonnegative number, or a symbol assumed
+`positive` or `nonnegative`), or at most one of the exponents is not a known
+integer. Otherwise they stay apart: `x^y * x^y` is `pow(pow(x,y),2)` and
+`x^y * x^z` keeps both factors, since for `x < 0` the merged power would have
+a value where the product has none. Integer exponents may merge
+(`x^n * x^n` is `pow(x,2*n)` for an `integer` `n`), and so may one exponent
+that is not a known integer with integer ones (`nz^y * nz^2` is
+`pow(nz,2+y)` for a `nonzero` `nz`); the pole rule below still applies.
+
+A symbolic exponent that may be negative also stays apart from the other
+powers of a base that may be zero, unless a number below zero already keeps
+the pole: `x^y * x^-y`, `x^y * x^2` and `x^n * x^m` keep their factors.
+For the pole, equal exponents are negative at the same points
+(`x^n * x^n` merges), and exponents known to be nonnegative merge
+(`x^q * x^2` is `pow(x,2+q)` for `q >= 0`). A nonzero base whose sign is
+unknown merges no two exponents that are not known integers (`nz^y * nz^-y`
+stays), and a positive base merges all of them (`p^y * p^-y` is `1` and
+`p^y * p^y` is `pow(p,2*y)` for a `positive` `p`).
+
+The usual simplified forms need these facts. Declare quantities that are
+positive, such as lengths, stretches, moduli or temperatures, with
+`x.assumption(positive{})` (or `nonnegative{}`), and their powers merge.
 
 ## The named exception: a fold that does not read an operand drops it
 
@@ -177,9 +205,8 @@ makes an expression less defined than its real value, not more. `e/inf` is
 `pow(inf,-1)*e` and the fold `pow(inf,-1)` is `0.0`, so `x/inf`, `log(x)/inf`
 and `A/inf` are the zero (`0.0`, or the zero tensor).
 A fold that orders numbers gives `nan` for a NaN operand in either position:
-`max(1,nan)`, `min(nan,1)` and `if_then_else(nan,a,b)` are `nan`, and
-`sign(nan*x)` keeps its argument. `pow(1,nan)` is `nan` too; `pow(1,x)` for
-any other exponent is 1.
+`max(1,nan)`, `min(nan,1)` and `if_then_else(nan,a,b)` are `nan`.
+`pow(1,nan)` is `nan` too; `pow(1,x)` for a symbol `x` is 1.
 Like terms join whatever numbers they hold
 (`2*asin(inf)+3*asin(inf)` is `5*asin(inf)`); where their coefficients cancel,
 the term goes: `asin(inf)-asin(inf)` is `0`.
@@ -188,12 +215,13 @@ the term goes: `asin(inf)-asin(inf)` is `0`.
 
 A non-integer exact power is one power node with an exponent between 0 and 1,
 and its whole powers are a number in the coefficient. The powers of its base
-merge into it whatever builds them, so `pow(10,81/2)`, `pow(10,1/2)*pow(10,40)`,
-`pow(pow(10,81),1/2)` and `pow(pow(10,1/2),81)` are one form, and an integer
-power is the number it stands for, so `pow(2,62)*2` and `pow(2,63)`, and
-`pow(1/10,41)` and `pow(10,-41)`, are one number each (#737). Bases written as
-different numbers still give two forms when the power is not a number
-(`pow(4,81/2)` and `pow(2,81)`); one canonical base for these is #737.
+merge into it whatever builds them, so `pow(10,81/2)`, `pow(10,1/2)*pow(10,40)`
+and `pow(pow(10,1/2),81)` are one form, and an integer power is the number it
+stands for, so `pow(2,62)*2` and `pow(2,63)`, and `pow(1/10,41)` and
+`pow(10,-41)`, are one number each (#737). Bases written as different numbers
+still give two forms when the power is not a number (`pow(4,81/2)` and
+`pow(2,81)`, or `pow(pow(10,81),1/2)`, the root of the number `10^81`, and
+`pow(10,81/2)`); one canonical base for these is #737.
 
 ## The statements behind it
 
@@ -218,7 +246,7 @@ So each rewrite in the table is an equality on the domain of its left side: it
 cannot give a wrong finite value, it can only add points. The negative-`x` cases
 of statements 1 and 2 are refused by the power rules (a root of a base of
 unknown sign stays a root); the cases at `x = 0` and the function pairs are
-refused by the facts above.
+refused by the facts above, except in the folds of the named exception.
 
 ## In code
 
@@ -245,8 +273,10 @@ Every guarded rewrite is one of these rule types:
 | Rule | Where |
 |---|---|
 | `inverse_pair_rule<Traits, Inner, Needs>`: `sin_of_asin`, `cos_of_acos`, `tan_of_atan`, `exp_of_log`, `log_of_exp` | `scalar_function_rules.h`, `tensor_to_scalar_function_rules.h` |
-| `compose_negative_powers<Traits>`, `merge_negative_power<Traits>`, `merge_signed_power<Traits>` | `core/simplifier/simplifier_pow.h` |
-| `inv_of_inv`, `compose_negative_powers`, `merge_negative_power` of `tensor_rules` | `tensor/simplifier/tensor_function_rules.h` |
+| `sign_of_positive`, `sign_of_negative` | `scalar_function_rules.h` |
+| `comparison_fold<Op>` (guards both operands) | `scalar_std.h` |
+| `compose_negative_powers<Traits>`, `merge_negative_power<Traits>`, `merge_signed_power<Traits>`, `cancel_negative_power<Traits>` | `core/simplifier/simplifier_pow.h` |
+| `inv_of_inv`, `compose_negative_powers`, `merge_negative_power`, `cancel_negative_power` of `tensor_rules` | `tensor/simplifier/tensor_function_rules.h` |
 
 What each unary function is, is stated once, in
 `core/simplifier/function_domains.h`: for every function, the facts its
@@ -263,12 +293,10 @@ number (`fact_defined`): the product form
 zero once the numbers of the product have joined, and the tensor products ask
 for a zero operand after the scalar factors of their operands have moved out.
 
-Powers of one base merge when the base is known nonnegative or all but one of
-the exponents are known integers (`keeps_power_apart`): `x^y * x^y` stays
-`pow(pow(x,y),2)` and `x^y * x^z` two factors. A pole at `x = 0` stays apart,
-and over a base that may be zero no number below zero is read back out of an
-exponent. Declare physical quantities positive to get the merged form
-`x^(2*y)`.
+`keeps_power_apart` in `core/simplifier/simplifier_pow.h` marks a power whose
+exponent does not add to another such exponent of the same base (the rule
+above). Over a base that may be zero no
+number below zero is read back out of an exponent.
 
 A new widening rewrite adds a rule with its facts; a new kind of precondition
 adds a fact type and one traits query.
@@ -279,7 +307,7 @@ A derivative is the derivative of the function's real extension, so its domain c
 
 The chain rule's product with a zero derivative is 0, as every product with
 a zero is: `diff(log(y), x)` and `diff(pow(y,-1), x)` are 0, and
-`diff(pow(-0.5, 0.0*tan(x)), x)` is the derivative of a number.
+`diff(pow(-0.5, 0.0*tan(x)), x)` is 0.
 
 ## Evaluation
 

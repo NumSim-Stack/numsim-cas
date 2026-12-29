@@ -108,7 +108,10 @@ parsing uses `std::from_chars` and is locale-independent — `1.5` is
 always one-and-a-half, regardless of `LC_NUMERIC`. An exponent may follow
 an integer or decimal mantissa (`1e5`, `2.5E3`, `3.e-2`); its digits are
 required, so `2e` and `2e+` are rejected. Literals containing a decimal
-point or exponent are parsed as doubles.
+point or exponent are parsed as doubles. `inf` and `nan` are numbers, not
+identifiers: `inf`, `-inf` and `nan` read as the double constants, so the print
+of a non-finite number reads back (`2*inf*x` is `inf*x`, `x+nan` is `nan`), and
+the text `inf` or `nan` never declares a scalar symbol.
 
 ## Type System
 

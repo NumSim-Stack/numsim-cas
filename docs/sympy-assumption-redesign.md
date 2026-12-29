@@ -1,5 +1,10 @@
 # SymPy-style assumption-system redesign
 
+> **Historical design note.** This page records how the assumption system was
+> planned and migrated; its release names and steps are not current. The
+> current behaviour is in [scalar.md](scalar.md) and
+> [definedness.md](definedness.md).
+
 **Status**: in progress on branch `sympy-assumption-redesign`.
 **Decided model**: SymPy's. Only **Symbols** (named leaves) carry user-asserted
 facts; **compounds** derive facts from structure + leaf facts. **Constants** get

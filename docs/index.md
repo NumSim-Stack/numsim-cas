@@ -1,9 +1,11 @@
 # numsim-cas Documentation
 
-**numsim-cas** is a C++23 header-only computer algebra system (CAS) for symbolic
+**numsim-cas** is a C++23 computer algebra system (CAS) for symbolic
 computation in continuum mechanics. It provides three expression domains for
 building, simplifying, differentiating, and evaluating symbolic expressions
-involving scalars and tensors.
+involving scalars and tensors. It is a compiled library, `NumSim_CAS` (static by
+default), with an optional parser library, `NumSim_CAS_Parser`; see
+[Library layout](core.md#library-layout).
 
 ## Architecture Overview
 
@@ -93,6 +95,7 @@ auto dd = diff(d, X);    // det(X) * inv(trans(X))
 | [Tensor-to-Scalar Domain](tensor-to-scalar.md) | 13 node types, trace/det/norm functions, simplifiers |
 | [Definedness of rewrites](definedness.md) | Which facts a rewrite needs so that it does not add points to the domain |
 | [Canonical spellings](canonical-spellings.md) | Which node is the one spelling of a value that several nodes can build |
+| [Compatibility](compatibility.md) | What a release may change (semantic versioning), and what is promised for the parser, threads, definedness and numbers |
 | [Public API](public-api.md) | Generated list of nodes, facts, parser functions, entry points and errors; machine-readable in `public_api.json` |
 | [Cross-Domain Interactions](cross-domain.md) | Cross-domain nodes, expression lifecycle, build system |
 | [Differentiation](differentiation.md) | Symbolic differentiation rules with mathematical notation |

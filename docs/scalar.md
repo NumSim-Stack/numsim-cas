@@ -440,10 +440,34 @@ is_integer(x);    is_even(x);
 is_rational(x);   is_real(x);
 ```
 
-Each helper calls `infer_assumptions(expr)` before reading the fact set.
-Compound queries populate the cache on first use and re-run inference when a
-symbol assertion advances the epoch. Previously proved facts remain valid;
-inference can add newly provable facts.
+Each helper calls `infer_assumptions(expr)` before reading the fact set, so no
+explicit call is needed before a query:
+
+```cpp
+bool positive_result = is_positive(expr);   // infers, then reads
+```
+
+A direct read of the stored set does not infer. Call `infer_assumptions(expr)`
+first if you need the facts of a compound expression:
+
+```cpp
+infer_assumptions(expr);
+auto const &facts = expr.data()->assumptions();
+```
+
+`infer_assumptions(expr)` returns `void`. It takes a `const &` but writes to the
+node's stored facts. It derives them from the expression and its operands,
+without evaluating or simplifying anything. A symbol has nothing to infer: its
+facts are the ones asserted on it.
+
+A missing fact, and a helper that returns `false`, mean that the property is not
+known, not that it is disproved.
+
+The result is cached on the node. A later call does nothing until a fact is
+newly asserted on some symbol, anywhere in the program; then the next call
+infers again. Facts already proved stay, because a symbol used in an expression
+takes no new facts and loses none. A direct read between the assertion and the
+next call shows the older set.
 
 ### Closed-form constants
 

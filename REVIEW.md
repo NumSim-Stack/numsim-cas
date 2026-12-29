@@ -1,7 +1,6 @@
 # numsim-cas: Comprehensive Critical Review
 
 > **Date**: 2026-02-23
-> **Branch**: `move_to_virtual`
 > **Codebase Stats**: 199 headers, 43 source files, 22 test files, ~23,000 LOC (library), ~6,100 LOC (tests), 569 test cases (34 test suites), 3 expression domains
 
 ---

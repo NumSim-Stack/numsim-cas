@@ -1,8 +1,11 @@
 # numsim-cas: Deep Fundamental Documentation
 
 > **Version**: 1.0.0
-> **Branch**: `move_to_virtual`
 > **Language**: C++23
+
+> **Architecture notes.** This file explains the design and may lag behind the
+> code. The behaviour of the library is specified in [docs/](docs/index.md);
+> where the two differ, docs/ holds.
 
 ---
 

@@ -15,7 +15,9 @@
 
 namespace numsim::cas {
 
-// Lazy assumption inference (defined in scalar_assumption_propagator.cpp)
+// Derives a compound's facts from its operands and caches them on the node,
+// despite the const&. The is_* queries call it; call it yourself only before
+// reading expr.data()->assumptions() directly (docs/scalar.md).
 void infer_assumptions(expression_holder<scalar_expression> const &expr);
 
 namespace detail {
