@@ -1,8 +1,8 @@
 # Compatibility
 
-What a release of numsim-cas may change, from 2.0.0 on, and what the library
+What a release of numsim-cas may change, from 1.0.0 on, and what the library
 promises about the parser, threads, definedness and numbers. The last section
-lists the known limits of 2.0.0.
+lists the known limits of 1.0.0.
 
 ## Versions
 
@@ -48,9 +48,9 @@ with each new version.
 
 ## Parser
 
-Since 2.0.0 the parser reads `inf` and `nan` as numbers (#864), so the print
-of a non-finite number reads back as that number. The text `inf` or `nan` no
-longer reads as a scalar symbol of that name.
+The parser reads `inf` and `nan` as numbers (#864), so the print
+of a non-finite number reads back as that number. The text `inf` or `nan` does
+not read as a scalar symbol of that name.
 
 ## Threads
 
@@ -121,12 +121,12 @@ A derivative is that of the function's real extension, so it may be defined
 where the function is not; this is intended.
 
 Evaluation is not covered by this rule: it follows IEEE arithmetic (see
-[Known limits](#known-limits-of-200)).
+[Known limits](#known-limits-of-100)).
 
-## Forms in 2.0.0
+## Forms in 1.0.0
 
 Forms are not promised across minor versions (see [Versions](#versions)).
-These are the main rules of 2.0.0.
+These are the main rules of 1.0.0.
 
 - **Powers of one base** merge only where that is an identity over the
   reals: the base is known nonnegative, or all exponents but one are known
@@ -175,9 +175,9 @@ These are the main rules of 2.0.0.
   in number kind, so two bracketings of one sum or product need not compare
   equal. Exact numbers have one result.
 
-## Known limits of 2.0.0
+## Known limits of 1.0.0
 
-What you may run into with 2.0.0, with a workaround where there is one. The
+What you may run into with 1.0.0, with a workaround where there is one. The
 numbers with each limit are the issues and pull requests that track it or give
 its background.
 
