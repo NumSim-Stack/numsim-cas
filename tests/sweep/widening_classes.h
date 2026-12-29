@@ -459,11 +459,12 @@ private:
   }
 
   // A number, or a symmetric tensor scaled by it: the tensor functions
-  // without a value give symmetric tensors.
+  // without a value give symmetric tensors. The tensor is positive definite,
+  // so a positive fill is in the domain of log and sqrt, as a number is.
   static components filler(std::size_t size, double value) {
     if (size == 1)
       return {value};
-    static constexpr std::array<double, 9> symmetric{1.0, 0.3,  -0.2, 0.3, -0.7,
+    static constexpr std::array<double, 9> symmetric{1.0, 0.3,  -0.2, 0.3, 0.7,
                                                      0.5, -0.2, 0.5,  0.9};
     components c(size);
     for (std::size_t k = 0; k < size; ++k)
@@ -555,8 +556,8 @@ private:
     return r;
   }
 
-  // Whether a and b apply the same function to scalar operands whose
-  // values at the point are equal up to the given sign.
+  // Whether a and b apply the same function to operands whose values at
+  // the point are equal up to the given sign: log(-A) and log(-1*A) too.
   [[nodiscard]] bool same_function_of(expression_recipe const &a_spelled,
                                       expression_recipe const &b_spelled,
                                       sample_point const &point,
@@ -567,9 +568,12 @@ private:
       return false;
     for (std::size_t i = 0; i < a.args.size(); ++i) {
       auto const u = at(a.args[i], point);
-      auto const v = at(b.args[i], point);
-      if (!is_scalar(u) || !is_scalar(v) ||
-          !close(u.value, {sign * v.value.front()}))
+      auto v = at(b.args[i], point);
+      if (!has_value(u) || !has_value(v))
+        return false;
+      for (double &x : v.value)
+        x *= sign;
+      if (!close(u.value, v.value))
         return false;
     }
     return true;
