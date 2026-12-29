@@ -134,10 +134,9 @@ TEST(TensorToScalarProductSign, RewritesKeepValueAndDomain) {
 }
 
 // The rules that leave the tensor factors, checked as above: the collapse to
-// one wrapped scalar, a coefficient that underflows to 0 (it stays beside
-// the factors that may not be dropped, so the product is still NaN at
-// x = inf), and a wrapped scalar that holds a number again after two
-// combine, w(sqrt(2)*x)^2 = 2*w(x^2).
+// one wrapped scalar, a coefficient that underflows to 0 (the product is 0.0),
+// and a wrapped scalar that holds a number again after two combine,
+// w(sqrt(2)*x)^2 = 2*w(x^2).
 TEST(TensorToScalarProductSign, CollapseAndCoefficientKeepValueAndDomain) {
   using product_sign_test::c;
   using product_sign_test::T;
@@ -148,8 +147,9 @@ TEST(TensorToScalarProductSign, CollapseAndCoefficientKeepValueAndDomain) {
   auto const root2x = pow(c(2), make_scalar_constant(scalar_number{1, 2})) * x;
   auto const underflow =
       (c(1e-200) * log(x) * d) * (c(1e-200) * sqrt(y) * pow(d, -1));
-  EXPECT_FALSE(is_same<tensor_to_scalar_zero>(underflow));
-  // factors that may be dropped go, as in a scalar product
+  // an underflowed coefficient takes its factors, as in a scalar product
+  EXPECT_EQ(domain_traits<tensor_to_scalar_expression>::try_numeric(underflow),
+            scalar_number{0.0});
   EXPECT_EQ(domain_traits<tensor_to_scalar_expression>::try_numeric(
                 (c(1e-200) * x * d) * (c(1e-200) * y * pow(d, -1))),
             scalar_number{0.0});
@@ -162,10 +162,7 @@ TEST(TensorToScalarProductSign, CollapseAndCoefficientKeepValueAndDomain) {
   std::vector<value_case> const cases{
       {"(2x*det)/det", (c(2) * x * d) * pow(d, -1),
        [](double xv, double, double dv) { return 2 * xv * (dv / dv); }},
-      {"underflow", underflow,
-       [](double xv, double yv, double dv) {
-         return (1e-200 * 1e-200) * std::log(xv) * std::sqrt(yv) * (dv / dv);
-       }},
+      {"underflow", underflow, [](double, double, double) { return 0.0; }},
       {"w(sqrt(2)x)^2*det", (root2x * d) * root2x,
        [](double xv, double, double dv) {
          return std::sqrt(2.0) * xv * dv * std::sqrt(2.0) * xv;

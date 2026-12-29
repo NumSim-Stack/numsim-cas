@@ -196,8 +196,7 @@ TEST(TensorToScalarPowerOfProduct, NumberOutOfRangeFoldsAsC) {
         std::tuple{pow(c(1e200) * tr, 2), (c(1e200) * tr) * (c(1e200) * tr),
                    "inf*pow(tr(A),2)"},
         std::tuple{pow(c(1e200) * tr, -2),
-                   pow(c(1e200) * tr, -1) * pow(c(1e200) * tr, -1),
-                   "0.0/tr(A)"},
+                   pow(c(1e200) * tr, -1) * pow(c(1e200) * tr, -1), "0.0"},
         std::tuple{pow(c(1e-160) * tr, 2), (c(1e-160) * tr) * (c(1e-160) * tr),
                    "1e-320*pow(tr(A),2)"}}) {
     EXPECT_EQ(e, written) << to_string(e);

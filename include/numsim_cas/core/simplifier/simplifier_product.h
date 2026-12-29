@@ -751,44 +751,15 @@ public:
     normalize_signs();
     if (!m_set_aside.empty())
       throw internal_error("product_form: a factor set aside was not joined");
-    // a NaN number takes the factors with it: nan*x is nan
-    if (m_factors.empty() || is_nan(m_number))
+    // The numbers have joined. A NaN takes the factors with it, nan*x is
+    // nan, and so does a zero, of its kind: 0*log(x) is 0, 0*(inf*x) is nan.
+    if (m_factors.empty() || is_nan(m_number) || m_number == scalar_number{0})
       return Traits::make_constant(m_number);
-    if (m_number == scalar_number{0})
-      return kept_zero();
     return signed_product<Traits>(m_number, std::move(m_factors));
   }
 
 private:
   using group = power_group<Traits>;
-
-  // A zero product keeps the factors that may not be dropped, each as what
-  // carries its domain, and no sign: 0*x*log(x) and -(0*log(x)) are
-  // 0*log(x). Without such a factor it is the number.
-  expr_holder_t kept_zero() {
-    factor_map kept;
-    for (auto const &f : m_factors | std::views::values) {
-      if (may_drop<Traits>(f))
-        continue;
-      // a carrier that is defined everywhere goes too: sqrt(norm(A))
-      auto carriers = group::domain_carriers(f);
-      std::erase_if(carriers,
-                    [](auto const &c) { return may_drop<Traits>(c); });
-      if (carriers.empty())
-        carriers.push_back(f);
-      for (auto &c : carriers)
-        kept.emplace(c, c);
-    }
-    if (kept.empty())
-      return Traits::make_constant(m_number);
-    if constexpr (requires {
-                    Traits::wrapped_zero(m_number, kept.begin()->second);
-                  })
-      if (kept.size() == 1 &&
-          is_same<typename Traits::constant_type>(kept.begin()->second))
-        return Traits::wrapped_zero(m_number, kept.begin()->second);
-    return signed_product<Traits>(m_number, std::move(kept));
-  }
 
   // Whether the powers of base merge. A domain may keep those of a number
   // and of a constant_type node apart.

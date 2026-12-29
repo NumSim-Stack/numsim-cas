@@ -1,3 +1,4 @@
+#include <limits>
 #include <numsim_cas/tensor_to_scalar/simplifier/tensor_to_scalar_function_rules.h>
 
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_definitions.h>
@@ -208,11 +209,19 @@ std::optional<t2s_holder> try_det_identity(tensor_holder const &e) {
     return make_expression<tensor_to_scalar_one>();
   return {};
 }
+// det of a tensor without an inverse, for every operand: zero times the
+// numbers of the operand, which join first, so det(inf*S) is NaN.
+t2s_holder zero_det(tensor_holder const &e) {
+  using tensor_traits = domain_traits<tensor_expression>;
+  if (tensor_traits::is_nan_form(domain_traits<scalar_expression>::zero() * e))
+    return domain_traits<tensor_to_scalar_expression>::make_constant(
+        scalar_number{std::numeric_limits<double>::quiet_NaN()});
+  return make_expression<tensor_to_scalar_zero>();
+}
 std::optional<t2s_holder> try_det_singular(tensor_holder const &e) {
   // the predicate inv rejects with; reads the facts present when det is built
-  if (is_provably_singular(e) &&
-      detail::may_drop<domain_traits<tensor_expression>>(e))
-    return make_expression<tensor_to_scalar_zero>();
+  if (is_provably_singular(e))
+    return zero_det(e);
   return {};
 }
 std::optional<t2s_holder> try_det_chirality(tensor_holder const &e) {
@@ -238,9 +247,8 @@ std::optional<t2s_holder> try_det_trans(tensor_holder const &e) {
 }
 std::optional<t2s_holder> try_det_outer_product(tensor_holder const &e) {
   // rank-1 matrix; at dim 1 u⊗v is just a scalar. The fold drops u and v.
-  if (is_same<outer_product_wrapper>(e) && e.get().dim() >= 2 &&
-      detail::may_drop<domain_traits<tensor_expression>>(e))
-    return make_expression<tensor_to_scalar_zero>();
+  if (is_same<outer_product_wrapper>(e) && e.get().dim() >= 2)
+    return zero_det(e);
   return {};
 }
 std::optional<t2s_holder> try_det_scalar_mul(tensor_holder const &e) {

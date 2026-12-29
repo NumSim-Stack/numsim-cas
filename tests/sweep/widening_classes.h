@@ -177,6 +177,72 @@ public:
   ignores_operands_without_value(expression_recipe const &spelled,
                                  std::size_t point,
                                  components const &observed) const {
+    return same_for_fills(spelled, point, observed, {-1.3, 0.61, 1.7}, 0);
+  }
+
+  // Whether the value depends on those operands by their signs alone: for
+  // one choice of a sign for each, it is there with every size in their
+  // place, always the same, and the value that was observed. So is a sign
+  // or a comparison that is read off the facts of an operand.
+  [[nodiscard]] bool
+  reads_signs_of_operands_without_value(expression_recipe const &spelled,
+                                        std::size_t point,
+                                        components const &observed) const {
+    for (unsigned negative = 0; negative < (1u << max_signed_fills); ++negative)
+      if (same_for_fills(spelled, point, observed, {0.61, 1.3, 1.7}, negative))
+        return true;
+    return false;
+  }
+
+  // The recipe as the folds that drop an operand build it at the point: a
+  // product with a factor that is zero at every point, a quotient of such a
+  // zero, a power with such an exponent or with a base that is 1 at every
+  // point. The dropped operand may have no value.
+  [[nodiscard]] expression_recipe folded(expression_recipe const &r) const {
+    if (r.is_leaf())
+      return r;
+    auto out = r;
+    for (auto &a : out.args)
+      a = folded(a);
+    auto const always = [this](expression_recipe const &e, auto const &is) {
+      for (std::size_t i = 0; i < m_points.size(); ++i)
+        if (!(this->*is)(e, i))
+          return false;
+      return true;
+    };
+    auto const zero = [&](expression_recipe const &e) {
+      return always(e, &recipe_facts::is_zero);
+    };
+    if (out.args.size() != 2)
+      return out;
+    if (out.op == "mul" && (zero(out.args[0]) || zero(out.args[1])))
+      return zero(out.args[0]) ? out.args[0] : out.args[1];
+    if (out.op == "div" && zero(out.args[0]))
+      return out.args[0];
+    if (out.op == "pow" &&
+        (zero(out.args[1]) || always(out.args[0], &recipe_facts::is_one)))
+      return {"1", {}};
+    return out;
+  }
+
+  // Whether the recipe has the observed value at the point.
+  [[nodiscard]] bool has_the_value(expression_recipe const &r,
+                                   std::size_t point,
+                                   components const &observed) const {
+    auto const v = at(r, m_points[point]);
+    return has_value(v) && close(v.value, observed);
+  }
+
+private:
+  static constexpr std::size_t max_signed_fills = 3;
+
+  // The fills take the values given, each times -1 where its bit of
+  // negative is set; operands past max_signed_fills keep the sign given.
+  [[nodiscard]] bool same_for_fills(expression_recipe const &spelled,
+                                    std::size_t point,
+                                    components const &observed,
+                                    std::array<double, 3> const &values,
+                                    unsigned negative) const {
     auto const &at_point = m_points[point];
     std::vector<expression_recipe> without_value;
     collect_without_value(spelled, at_point, without_value);
@@ -198,13 +264,16 @@ public:
     std::size_t fills = 0;
     for (auto const &operand : without_value)
       filled = replaced(filled, operand, unfilled, fills);
+    if (negative >> std::min(fills, max_signed_fills))
+      return false;
     std::vector<components> seen;
-    for (double const value : {-1.3, 0.61, 1.7}) {
+    for (double const value : values) {
       auto trial = at_point;
       for (std::size_t i = 0; i < fills; ++i)
         trial.symbols[fill(i)] =
             filler(fill_size(without_value[i], at_point),
-                   value * (1 + 0.37 * static_cast<double>(i)));
+                   (negative >> i & 1u ? -value : value) *
+                       (1 + 0.37 * static_cast<double>(i)));
       if (auto const v = at(filled, trial); has_value(v))
         seen.push_back(v.value);
     }
@@ -213,6 +282,7 @@ public:
                seen, [&](components const &c) { return close(c, seen[0]); });
   }
 
+public:
   static bool close(components const &a, components const &b) {
     return a.size() == b.size() &&
            std::ranges::equal(a, b, [](double x, double y) {
@@ -490,30 +560,34 @@ public:
     };
   }
 
-  // An operand that is dropped together with the points where it has no
-  // value: 0*e, e-e, e/e, sym(e*skew(A)), by the value not depending on
-  // it; and 0/e, pow(e,0), pow(1,e) by their shape, where the missing
-  // value may be the node's own (0/0) or the result sits on an edge.
+  // The named exception of docs/definedness.md, by its cause: an operand
+  // is dropped together with the points where it has no value because the
+  // value does not depend on it (0*e, e-e, sym(e*skew(A))), depends on it by
+  // its sign alone (sign(e), a comparison), or because the recipe with its
+  // zero products, zero quotients, zero powers and powers of 1 folded has
+  // the observed value there or drops the rest that way (0/0, pow(e,0)).
   [[nodiscard]] failure_pattern dropped_operand() const {
     return [this](failure const &f) {
-      return f.point &&
-             (m_facts.ignores_operands_without_value(f.recipe, *f.point,
-                                                     f.observed) ||
-              anywhere(f.recipe, *f.point,
-                       [this](auto const &r, std::size_t point) {
-                         return (r.op == "div" &&
-                                 m_facts.is_zero(r.args[0], point)) ||
-                                (r.op == "pow" &&
-                                 (m_facts.is_zero(r.args[1], point) ||
-                                  m_facts.is_one(r.args[0], point)));
-                       }));
+      if (!f.point)
+        return false;
+      auto const drops = [&](expression_recipe const &r) {
+        return m_facts.ignores_operands_without_value(r, *f.point,
+                                                      f.observed) ||
+               m_facts.reads_signs_of_operands_without_value(r, *f.point,
+                                                             f.observed);
+      };
+      if (drops(f.recipe))
+        return true;
+      auto const folded = m_facts.folded(f.recipe);
+      return folded != f.recipe &&
+             (m_facts.has_the_value(folded, *f.point, f.observed) ||
+              drops(folded));
     };
   }
 
-  // A function folded with its inverse, or a sign read off an operand,
-  // where the inner operand has no value and is no infinity either:
-  // exp(log(e)) and sign(sqrt(e)) for a negative e.
-  [[nodiscard]] failure_pattern inverse_pair_or_sign() const {
+  // A function folded with its inverse where the inner operand has no
+  // value and is no infinity either: exp(log(e)) for a negative e.
+  [[nodiscard]] failure_pattern inverse_pair() const {
     return [this](failure const &f) {
       return f.point &&
              anywhere(f.recipe, *f.point, [this](auto const &r, auto point) {
@@ -523,9 +597,8 @@ public:
                  return false;
                auto const &inner = r.args[0];
                bool const shape =
-                   r.op == "sign" ||
                    std::ranges::find(pairs, std::pair{r.op, inner.op}) !=
-                       pairs.end();
+                   pairs.end();
                return shape && m_facts.lacks_value(inner, point) &&
                       std::ranges::none_of(
                           m_facts.plain_value(inner, point),

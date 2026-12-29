@@ -97,13 +97,14 @@ struct fact_unit_interval {
   }
 };
 
-// Defined at every point: a rewrite that drops the operand needs it. A
-// finite number has a value (fact_holds asks admits only of finite numbers).
+// Held by every expression: a fold whose value does not depend on an operand
+// drops it, defined or not (docs/definedness.md). An inf or NaN number has no
+// fact (fact_holds asks admits only of finite numbers).
 struct fact_defined {
   static bool admits(scalar_number const &) { return true; }
   template <typename Traits>
-  static bool known(typename Traits::expr_holder_t const &e) {
-    return Traits::defined(e);
+  static bool known(typename Traits::expr_holder_t const &) {
+    return true;
   }
 };
 
@@ -192,8 +193,8 @@ bool rule_permits(Args const &...args) {
   return !m || facts_hold<Rule, Traits>(*m);
 }
 
-// A fold to a value that does not depend on an operand drops it, so the
-// operand must be defined: 0*log(x) -> 0 has a value where log(x) has none.
+// A fold to a value that does not depend on an operand drops it:
+// 0*log(x) -> 0 has a value where log(x) has none.
 template <typename Traits> struct drop_operand_rule {
   using facts = needs<fact_defined>;
   using holder = typename Traits::expr_holder_t;
@@ -203,13 +204,11 @@ template <typename Traits> struct drop_operand_rule {
   }
 };
 
-// A fold may drop e only if e holds no inf or NaN number and is defined
-// everywhere, in every domain. A power of numbers that stays, such as
-// pow(3,100000), is defined to the facts, so both are asked.
+// A fold may drop every operand. The numbers of a product join before its
+// zero folds, so 0*inf stays NaN: that is the product form's part.
 template <typename Traits>
-bool may_drop(typename Traits::expr_holder_t const &e) {
-  return !holds_nonfinite(e) &&
-         rule_permits<drop_operand_rule<Traits>, Traits>(e);
+bool may_drop(typename Traits::expr_holder_t const &) {
+  return true;
 }
 
 // f(g(x)) -> x for a node g of type Inner; Needs makes g(x) defined.

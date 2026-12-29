@@ -735,14 +735,16 @@ TEST(SumContent, SumsWithoutContentStayWhole) {
     EXPECT_TRUE(mul.symbol_map().contains(std::get<S>(s)))
         << content_text(product);
   }
-  // no term is cancelled on the way: log(y) keeps the domain
+  // log(y) cancels on the way, so y = -1 gives the value of the rest
   auto &smp = the_sample();
   scalar_evaluator<double> ev;
   ev.set(smp.x, 0.75);
   ev.set(smp.y, -1.0);
-  for (std::string e : {"2 x y log + * 2 y log * - x sin *",
-                        "2 x * 2 y log * + x sin * 2 x y log + * x sin * -"})
-    EXPECT_TRUE(std::isnan(ev.apply(std::get<S>(content_build(e))))) << e;
+  for (auto const &[e, want] :
+       {std::pair{"2 x y log + * 2 y log * - x sin *",
+                  2 * 0.75 * std::sin(0.75)},
+        std::pair{"2 x * 2 y log * + x sin * 2 x y log + * x sin * -", 0.0}})
+    EXPECT_NEAR(ev.apply(std::get<S>(content_build(e))), want, 1e-14) << e;
 }
 
 // A number times one sum is that sum scaled, whatever the grouping of the
@@ -831,7 +833,7 @@ TEST(SumContent, PowerTakesOutAContentOfAnySize) {
 }
 
 // Like terms of a tensor sum join their coefficients term by term, and a
-// term that may have no value is not cancelled on the way.
+// cancelled term goes, defined or not.
 TEST(SumContent, TensorLikeTermsJoinWithoutWidening) {
   auto &smp = the_sample();
   auto const &x = smp.x, &y = smp.y;
@@ -842,12 +844,12 @@ TEST(SumContent, TensorLikeTermsJoinWithoutWidening) {
   EXPECT_EQ((two * x + two * y) * A - (two * (x + y)) * A,
             make_expression<tensor_zero>(3, 2));
   auto const kept = two * (x + log(y)) * A - two * log(y) * A;
-  EXPECT_NE(kept, two * x * A);
+  EXPECT_EQ(kept, two * x * A);
   std::ostringstream printed;
   printed << kept;
-  EXPECT_NE(printed.str().find("log(y)"), std::string::npos) << kept;
+  EXPECT_EQ(printed.str().find("log(y)"), std::string::npos) << kept;
   auto const whole = (two * x + two * log(y)) * A - two * (x + log(y)) * A;
-  EXPECT_FALSE(is_same<tensor_zero>(whole)) << whole;
+  EXPECT_TRUE(is_same<tensor_zero>(whole)) << whole;
 }
 
 // The scalar and the tensor-to-scalar coefficient of a tensor are factors
@@ -996,11 +998,11 @@ TEST(SumContent, TensorSumsWithoutContentStayWhole) {
     EXPECT_TRUE(is_same<tensor_det>(det(s))) << det(s);
   }
   auto const kept = sym(two * A + two * inv(B)) - two * sym(A + inv(B));
-  EXPECT_FALSE(is_same<tensor_zero>(kept)) << kept;
+  EXPECT_TRUE(is_same<tensor_zero>(kept)) << kept;
 }
 
 // A term that may have no value does not stop the content: the sum gives it
-// to each site, and where S and g*S' cancel the term stays as a kept zero.
+// to each site, and S and g*S' cancel.
 TEST(SumContent, SumsWithAnUndefinedTermTakeTheirContent) {
   auto &sc = the_sample();
   auto const two = num(scalar_number{2});
@@ -1012,18 +1014,18 @@ TEST(SumContent, SumsWithAnUndefinedTermTakeTheirContent) {
   ev.set(sc.x, 0.75);
   ev.set(sc.y, -1.0);
   EXPECT_TRUE(std::isnan(ev.apply(std::get<S>(product))));
-  // a kept zero term has no content of its own: 2*x+0*log(y) gives 2
+  // a cancelled term leaves no content of its own: 2*x+0*log(y) gives 2
   auto const with_zero =
       postfix("a x sin *",
               {{"a", content_build("2 x y log + * 2 y log * -")}, {"x", sc.x}});
   EXPECT_EQ(std::get<S>(with_zero),
             two * (sin(sc.x) * (sc.x + num(scalar_number{0}) * log(sc.y))))
       << content_text(with_zero);
-  EXPECT_TRUE(std::isnan(ev.apply(std::get<S>(with_zero))));
+  EXPECT_NEAR(ev.apply(std::get<S>(with_zero)), 2 * 0.75 * std::sin(0.75),
+              1e-14);
   auto const cancelled = std::get<S>(
       content_build("2 x * 2 y log * + x sin * 2 x y log + * x sin * -"));
-  EXPECT_EQ(cancelled, num(scalar_number{0}) * log(sc.y)) << cancelled;
-  EXPECT_TRUE(std::isnan(ev.apply(cancelled))) << cancelled;
+  EXPECT_TRUE(is_same<scalar_zero>(cancelled)) << cancelled;
 
   using X = tensor_checker::X;
   tensor_content_sample smp;
@@ -1050,7 +1052,7 @@ TEST(SumContent, SumsWithAnUndefinedTermTakeTheirContent) {
         std::pair{two * A + two * log(ck.x) * B, A + log(ck.x) * B},
         std::pair{two * A + two / ck.x * B, A + B / ck.x}}) {
     EXPECT_EQ(flat, two * rest) << flat;
-    EXPECT_FALSE(is_same<tensor_zero>(flat - two * rest)) << flat - two * rest;
+    EXPECT_TRUE(is_same<tensor_zero>(flat - two * rest)) << flat - two * rest;
     auto const at = ck.eval(flat);
     smp.bind(smp.D, at.data());
     for (auto const &[name, f] : tensor_content_sites(ck)) {
@@ -1061,7 +1063,7 @@ TEST(SumContent, SumsWithAnUndefinedTermTakeTheirContent) {
       std::visit(
           [&](auto const &a, auto const &b) {
             if constexpr (std::is_same_v<decltype(a), decltype(b)>) {
-              EXPECT_FALSE(is_zero(std::variant<X, T>{a - b}))
+              EXPECT_TRUE(is_zero(std::variant<X, T>{a - b}))
                   << name << " of " << flat << ": " << (a - b);
             }
           },

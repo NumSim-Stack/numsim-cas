@@ -59,8 +59,10 @@ struct skew_projection {
 template <typename Projection, tensor_expr_holder Expr>
 [[nodiscard]] expression_holder<tensor_expression>
 projector_function(Expr &&expr) {
-  auto const zero = [&expr](std::size_t dim) {
-    return make_expression<tensor_zero>(dim, expr.get().rank());
+  // A projection that annihilates its operand is zero times the operand, for
+  // every operand: its numbers join first, so skew(inf*S) is the NaN tensor.
+  auto const annihilated = [&expr] {
+    return domain_traits<scalar_expression>::zero() * expr;
   };
   // Defined for rank-2 tensors only; rejected here so that an invalid
   // expression cannot reach the evaluator.
@@ -70,25 +72,21 @@ projector_function(Expr &&expr) {
         ": only rank-2 tensors are supported (got rank " +
         std::to_string(expr.get().rank()) + ")");
   if (is_same<identity_tensor>(expr))
-    return Projection::keeps_identity ? expr : zero(expr.get().dim());
+    return Projection::keeps_identity ? expr : annihilated();
   if (auto const &sp = tensor_facts(expr).space) {
     if (auto rule = contraction_rule(Projection::kind, classify_space(*sp))) {
       if (*rule == ContractionRule::Idempotent ||
           *rule == ContractionRule::RhsSubspace)
         return expr;
-      if (*rule == ContractionRule::Zero &&
-          (Projection::kind == ProjKind::Skew
-               ? tensor_rules::skew_may_drop(expr)
-               : detail::may_drop<domain_traits<tensor_expression>>(expr)))
-        return zero(expr.get().dim());
+      if (*rule == ContractionRule::Zero)
+        return annihilated();
       // LhsSubspace: the projector is stricter, so it is applied below.
     }
   }
   if (auto simp = try_simplify_projector_contraction(Projection::kind, expr)) {
     if (simp->rule != ContractionRule::Zero)
       return apply_projection(simp->result_kind, simp->argument);
-    if (detail::may_drop<domain_traits<tensor_expression>>(expr))
-      return zero(simp->dim);
+    return annihilated();
   }
   if (is_same<tensor_scalar_mul>(expr)) {
     auto const &sm = expr.template get<tensor_scalar_mul>();
@@ -102,7 +100,7 @@ projector_function(Expr &&expr) {
     return tensor_detail::simplifier::with_factor(
         sum->first, projector_function<Projection>(sum->second));
   if (is_same<tensor_zero>(expr))
-    return zero(expr.get().dim());
+    return expr;
   auto d = expr.get().dim();
   return inner_product(Projection::projector(d), sequence{3, 4},
                        std::forward<Expr>(expr), sequence{1, 2});

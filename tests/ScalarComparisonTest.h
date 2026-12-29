@@ -238,9 +238,9 @@ TEST(ScalarComparison, AssumptionFold_SqrtAgainstNegative) {
   EXPECT_TRUE(is_same<scalar_one>(ge(sqrt(q), neg_one)));
   // -1 != sqrt(q) is true because their sign cones don't overlap.
   EXPECT_TRUE(is_same<scalar_one>(ne(neg_one, sqrt(q))));
-  // sqrt(x) is undefined for x < 0, so its comparisons stay.
-  EXPECT_TRUE(is_same<scalar_ge>(ge(sqrt(x), neg_one)));
-  EXPECT_TRUE(is_same<scalar_ne>(ne(neg_one, sqrt(x))));
+  // sqrt(x) is undefined for x < 0; its comparisons fold as well.
+  EXPECT_TRUE(is_same<scalar_one>(ge(sqrt(x), neg_one)));
+  EXPECT_TRUE(is_same<scalar_one>(ne(neg_one, sqrt(x))));
 }
 
 TEST(ScalarComparison, AssumptionFold_ExpIsStrictlyPositive) {

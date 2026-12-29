@@ -856,17 +856,17 @@ TEST(ProductScalarFactor, BilinearProductForms) {
             otimes(A, B) * trace(A));
   // a substitution rebuilds the product with the factors outside
   EXPECT_EQ(substitute(otimes(A, B), A, x * A), x * otimes(A, B));
-  // a zero det drops log(x), undefined for x <= 0, so det stays whole
+  // a zero det drops log(x), defined or not
   auto const u = make_expression<tensor>("u", 3, 1);
   auto const v = make_expression<tensor>("v", 3, 1);
-  EXPECT_FALSE(is_same<tensor_to_scalar_zero>(det(log(x) * otimes(u, v))));
+  EXPECT_TRUE(is_same<tensor_to_scalar_zero>(det(log(x) * otimes(u, v))));
   EXPECT_EQ(det(otimes(log(x) * u, v)), det(log(x) * otimes(u, v)));
   auto skew_det =
       det(inner_product(log(x) * A, sequence{1}, skew(B), sequence{1}));
-  EXPECT_NE(to_string(skew_det).find("log(x)"), std::string::npos)
-      << to_string(skew_det);
-  // a projection that is zero keeps log(x) beside the zero tensor
+  EXPECT_TRUE(is_same<tensor_to_scalar_zero>(skew_det)) << to_string(skew_det);
+  // a projection that is zero takes log(x) with it
   auto const kept = log(x) * make_expression<tensor_zero>(3, 2);
+  EXPECT_TRUE(is_same<tensor_zero>(kept));
   auto const at = [&](tensor_t const &P, tensor_t const &X) {
     return inner_product(P, sequence{3, 4}, X, sequence{1, 2});
   };
