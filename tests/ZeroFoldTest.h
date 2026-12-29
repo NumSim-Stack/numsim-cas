@@ -10,7 +10,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <functional>
 #include <initializer_list>
 #include <limits>
 #include <memory>
@@ -64,6 +63,41 @@ bool is_nan_number(typename Traits::expr_holder_t const &e) {
 // The invariant the sweep checks on every seed, read off the print.
 template <typename Holder> bool holds_zero_product(Holder const &e) {
   return sweep::shows_zero_product(to_string(e));
+}
+
+// Every product of seq in every bracketing.
+template <typename Holder>
+std::vector<Holder> bracketings(std::vector<Holder> const &seq) {
+  if (seq.size() == 1)
+    return seq;
+  std::vector<Holder> built;
+  for (std::size_t cut = 1; cut < seq.size(); ++cut) {
+    std::vector<Holder> const left(seq.begin(),
+                                   seq.begin() + static_cast<long>(cut));
+    std::vector<Holder> const right(seq.begin() + static_cast<long>(cut),
+                                    seq.end());
+    for (auto const &l : bracketings(left))
+      for (auto const &r : bracketings(right))
+        built.push_back(l * r);
+  }
+  return built;
+}
+
+// Every product of the operands in every order and bracketing.
+template <typename Holder>
+std::vector<Holder> groupings(std::vector<Holder> const &operands) {
+  std::vector<Holder> out;
+  std::vector<std::size_t> order(operands.size());
+  for (std::size_t i = 0; i < order.size(); ++i)
+    order[i] = i;
+  do {
+    std::vector<Holder> seq;
+    for (auto const i : order)
+      seq.push_back(operands[i]);
+    for (auto &e : bracketings(seq))
+      out.push_back(std::move(e));
+  } while (std::ranges::next_permutation(order).found);
+  return out;
 }
 
 } // namespace zero_fold_test
@@ -669,40 +703,6 @@ TEST(ZeroFold, OneFormAcrossGroupings) {
   using namespace zero_fold_test;
   auto [x, y] = make_scalar_variable("x", "y");
   auto const zero = number(0);
-  // every product of the operands in every order and bracketing
-  auto const groupings = []<typename Holder>(
-                             std::vector<Holder> const &operands,
-                             auto const &times) {
-    std::vector<Holder> out;
-    std::function<std::vector<Holder>(std::vector<Holder> const &)> const all =
-        [&](std::vector<Holder> const &seq) -> std::vector<Holder> {
-      if (seq.size() == 1)
-        return seq;
-      std::vector<Holder> built;
-      for (std::size_t cut = 1; cut < seq.size(); ++cut) {
-        std::vector<Holder> const left(seq.begin(),
-                                       seq.begin() + static_cast<long>(cut));
-        std::vector<Holder> const right(seq.begin() + static_cast<long>(cut),
-                                        seq.end());
-        for (auto const &l : all(left))
-          for (auto const &r : all(right))
-            built.push_back(times(l, r));
-      }
-      return built;
-    };
-    std::vector<std::size_t> order(operands.size());
-    for (std::size_t i = 0; i < order.size(); ++i)
-      order[i] = i;
-    do {
-      std::vector<Holder> seq;
-      for (auto const i : order)
-        seq.push_back(operands[i]);
-      for (auto &e : all(seq))
-        out.push_back(std::move(e));
-    } while (std::ranges::next_permutation(order).found);
-    return out;
-  };
-  auto const product = [](auto const &l, auto const &r) { return l * r; };
 
   std::vector<std::vector<scalar_holder>> const finite{
       {zero, x, log(x)},
@@ -712,7 +712,7 @@ TEST(ZeroFold, OneFormAcrossGroupings) {
       {x - x, log(y), tan(x)},
   };
   for (auto const &operands : finite) {
-    for (auto const &e : groupings(operands, product)) {
+    for (auto const &e : groupings(operands)) {
       EXPECT_TRUE(st::try_numeric(e) && *st::try_numeric(e) == scalar_number{0})
           << to_string(e);
       EXPECT_FALSE(holds_zero_product(e)) << to_string(e);
@@ -720,12 +720,12 @@ TEST(ZeroFold, OneFormAcrossGroupings) {
   }
   // the kind of the zero does not depend on the grouping
   for (auto const &e :
-       groupings(std::vector<scalar_holder>{number(0.0), x, log(x)}, product))
+       groupings(std::vector<scalar_holder>{number(0.0), x, log(x)}))
     EXPECT_TRUE(is_number<st>(e, 0.0)) << to_string(e);
   // with inf among the numbers every grouping is NaN
   for (auto const &operands : std::vector<std::vector<scalar_holder>>{
            {zero, inf(), x}, {zero, x, log(x), inf()}, {x - x, inf(), log(y)}})
-    for (auto const &e : groupings(operands, product))
+    for (auto const &e : groupings(operands))
       EXPECT_TRUE(is_nan_number<st>(e)) << to_string(e);
 
   // tensors: scalar factors, a tensor-to-scalar factor and one tensor
@@ -765,14 +765,13 @@ TEST(ZeroFold, OneFormAcrossGroupings) {
     EXPECT_TRUE(tt::is_nan_form(e)) << to_string(e);
   // tensor products with a zero operand
   auto const B = make_expression<tensor>("B", 3, 2);
-  for (auto const &e :
-       groupings(std::vector<tensor_holder>{Z, inv(A), B}, product))
-    EXPECT_TRUE(is_same<tensor_zero>(e)) << to_string(e);
-  for (auto const &e : groupings(
-           std::vector<tensor_holder>{Z, inv(A), log(x) * B, inv(B)}, product))
+  for (auto const &e : groupings(std::vector<tensor_holder>{Z, inv(A), B}))
     EXPECT_TRUE(is_same<tensor_zero>(e)) << to_string(e);
   for (auto const &e :
-       groupings(std::vector<tensor_holder>{Z, inv(A), inf() * B}, product))
+       groupings(std::vector<tensor_holder>{Z, inv(A), log(x) * B, inv(B)}))
+    EXPECT_TRUE(is_same<tensor_zero>(e)) << to_string(e);
+  for (auto const &e :
+       groupings(std::vector<tensor_holder>{Z, inv(A), inf() * B}))
     EXPECT_TRUE(tt::is_nan_form(e)) << to_string(e);
 }
 
