@@ -955,7 +955,7 @@ void add_form_gaps(budget_table &t) {
 budget_table const &budgets() {
   static const budget_table table = [] {
     budget_table t;
-    allow_widening(t, sorts::scalar, {11, 191, 303, 0});
+    allow_widening(t, sorts::scalar, {11, 191, 324, 0});
     allow_widening(t, sorts::t2s, {0, 2, 6, 0});
     allow_widening(t, sorts::tensor, {0, 1, 77, 0, 0});
     for (auto const *property : {"value_agrees", "derivative_agrees"})
@@ -1405,7 +1405,11 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
         at_first_point({"sin", {r{"asin", {r{"2", {}}}}}}, 2),
         at_first_point({"pow", {reciprocal, r{"k-1", {}}}}, 0),
         at_first_point({"exp", {no_value}}, 1),
-        at_first_point({"mul", {no_value, no_value}}, 1)})
+        at_first_point({"mul", {no_value, no_value}}, 1),
+        // an inverse pair under a sign or under a tiny factor
+        at_first_point({"sign", {r{"sin", {r{"asin", {r{"2", {}}}}}}}}, 1),
+        failure{
+            r{"mul", {tiny, r{"cos", {r{"acos", {x}}}}}}, "", 2, {-1.7e-200}}})
     EXPECT_FALSE(w.dropped_operand()(other)) << other.recipe.to_string();
   // The folded recipe must have the value that was observed.
   EXPECT_TRUE(w.dropped_operand()(at_first_point({"div", {zero, zero}}, 0)));

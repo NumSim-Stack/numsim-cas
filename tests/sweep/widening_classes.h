@@ -190,7 +190,9 @@ public:
                                         std::size_t point,
                                         components const &observed) const {
     for (unsigned negative = 0; negative < (1u << max_signed_fills); ++negative)
-      if (same_for_fills(spelled, point, observed, {0.61, 1.3, 1.7}, negative,
+      // the sizes cross the sign changes of sin and cos: sign(sin(e)) is no
+      // sign read off e
+      if (same_for_fills(spelled, point, observed, {0.61, 3.7, 25.3}, negative,
                          true))
         return true;
     return false;
@@ -293,6 +295,7 @@ private:
     if (negative >> std::min(fills, max_signed_fills))
       return false;
     std::vector<components> seen;
+    double scale = 0;
     for (double const value : values) {
       auto trial = at_point;
       for (std::size_t i = 0; i < fills; ++i)
@@ -302,6 +305,8 @@ private:
                        (1 + 0.37 * static_cast<double>(i)));
       // a sign is exact, so plain arithmetic gives the value on the edge of
       // a domain: acos(sign(e)) at -1
+      if (double const m = magnitude(filled, trial); std::isfinite(m))
+        scale = std::max(scale, m);
       if (auto const v = at(filled, trial); has_value(v)) {
         seen.push_back(v.value);
       } else if (exact_signs && v.defined && !v.singular) {
@@ -312,9 +317,11 @@ private:
           seen.push_back(std::move(plain));
       }
     }
-    return seen.size() >= 2 && close(seen[0], observed) &&
-           std::ranges::all_of(
-               seen, [&](components const &c) { return close(c, seen[0]); });
+    // values of the size of 1e-200 differ, though by less than 1e-9
+    return seen.size() >= 2 && close(seen[0], observed, scale) &&
+           std::ranges::all_of(seen, [&](components const &c) {
+             return close(c, seen[0], scale);
+           });
   }
 
 public:
@@ -322,6 +329,15 @@ public:
     return a.size() == b.size() &&
            std::ranges::equal(a, b, [](double x, double y) {
              return std::abs(x - y) <= 1e-9 * (1 + std::abs(x));
+           });
+  }
+  // The same relative to the values and to scale, the size of the recipe
+  // without cancellation (magnitude), not to 1.
+  static bool close(components const &a, components const &b, double scale) {
+    return a.size() == b.size() &&
+           std::ranges::equal(a, b, [scale](double x, double y) {
+             return std::abs(x - y) <=
+                    1e-9 * (std::max(std::abs(x), std::abs(y)) + scale);
            });
   }
 
