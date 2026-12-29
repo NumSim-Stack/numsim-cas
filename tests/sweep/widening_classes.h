@@ -13,6 +13,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -198,7 +199,8 @@ public:
   // The recipe as the folds that drop an operand build it at the point: a
   // product with a factor that is zero at every point, a quotient of such a
   // zero, a power with such an exponent or with a base that is 1 at every
-  // point. The dropped operand may have no value.
+  // point. The dropped operand may have no value. A product of another
+  // shape than its zero factor stays, as the recipes have no zero tensor.
   [[nodiscard]] expression_recipe folded(expression_recipe const &r) const {
     if (r.is_leaf())
       return r;
@@ -214,13 +216,25 @@ public:
     auto const zero = [&](expression_recipe const &e) {
       return always(e, &recipe_facts::is_zero);
     };
+    // The number of components where e has a value at some point, else 0.
+    auto const size = [this](expression_recipe const &e) {
+      for (auto const &point : m_points)
+        if (auto const v = at(e, point); has_value(v))
+          return v.value.size();
+      return std::size_t{0};
+    };
     if (out.args.size() != 2)
       return out;
-    if (out.op == "mul" && (zero(out.args[0]) || zero(out.args[1])))
-      return zero(out.args[0]) ? out.args[0] : out.args[1];
+    if (out.op == "mul" && (zero(out.args[0]) || zero(out.args[1]))) {
+      auto const &kept = zero(out.args[0]) ? out.args[0] : out.args[1];
+      auto const &dropped = zero(out.args[0]) ? out.args[1] : out.args[0];
+      return size(dropped) == 0 || size(dropped) == size(kept) || size(kept) > 1
+                 ? kept
+                 : out;
+    }
     if (out.op == "div" && zero(out.args[0]))
       return out.args[0];
-    if (out.op == "pow" &&
+    if (out.op == "pow" && size(out.args[0]) <= 1 &&
         (zero(out.args[1]) || always(out.args[0], &recipe_facts::is_one)))
       // the pools hold no leaf 1
       return {"neg", {expression_recipe{"-1", {}}}};
@@ -599,10 +613,16 @@ public:
       };
       if (drops(f.recipe))
         return true;
-      auto const folded = m_facts.folded(f.recipe);
-      return folded != f.recipe &&
-             (m_facts.has_the_value(folded, *f.point, f.observed) ||
-              drops(folded));
+      // a fold of an operand without a value at any point may give a recipe
+      // of mixed shapes, which has no value
+      try {
+        auto const folded = m_facts.folded(f.recipe);
+        return folded != f.recipe &&
+               (m_facts.has_the_value(folded, *f.point, f.observed) ||
+                drops(folded));
+      } catch (std::invalid_argument const &) {
+        return false;
+      }
     };
   }
 
