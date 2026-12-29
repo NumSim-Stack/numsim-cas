@@ -9,16 +9,6 @@
 
 namespace numsim::cas {
 
-std::optional<detail::rule_guard<tensor_rules::holder>>
-tensor_rules::skew_of_symmetric_inverse::match(tensor_rules::holder const &e) {
-  if (!is_same<tensor_inv>(e))
-    return std::nullopt;
-  auto const &x = e.get<tensor_inv>().expr();
-  if (!is_symmetric(x))
-    return std::nullopt;
-  return detail::rule_guard<tensor_rules::holder>{{{x}}};
-}
-
 // ─── Public API ─────────────────────────────────────────────────────────────
 
 expression_holder<tensor_expression>

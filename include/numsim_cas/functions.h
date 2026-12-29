@@ -55,9 +55,9 @@ negated_core(typename Traits::expr_holder_t const &t) {
   }
 }
 
-/// Whether t is its own negation: NaN and zero have no sign, so a product
-/// with the coefficient NaN or zero (a kept zero) has none. A domain whose
-/// products are no n-ary nodes names them in `traits::has_no_sign`.
+/// Whether t is its own negation: NaN has no sign, so a product with the
+/// coefficient NaN has none. A domain whose products are no n-ary nodes names
+/// them in `traits::has_no_sign`.
 template <typename Traits>
 [[nodiscard]] bool has_no_sign(typename Traits::expr_holder_t const &t) {
   if constexpr (requires { Traits::has_no_sign(t); }) {
@@ -68,7 +68,7 @@ template <typename Traits>
       return false;
     auto const &coeff = t.template get<mul_t>().coeff();
     auto const v = coeff.is_valid() ? Traits::try_numeric(coeff) : std::nullopt;
-    return v && (is_nan(*v) || *v == scalar_number{0});
+    return v && is_nan(*v);
   }
 }
 

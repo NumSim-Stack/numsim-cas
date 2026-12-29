@@ -150,8 +150,7 @@ inline void remove_assumption(expression_holder<tensor_expression> const &expr,
 // --- Query assumptions ---
 
 inline bool is_symmetric(expression_holder<tensor_expression> const &expr) {
-  // Zero short-circuit: 0 = 0^T trivially, so zero is symmetric at any rank,
-  // also as the operand a kept zero holds (s*zero_tensor, otimes(zero, T)).
+  // Zero short-circuit: 0 = 0^T trivially, so zero is symmetric at any rank.
   if (is_same<tensor_zero>(expr))
     return true;
   // PD / PSD imply symmetric independently of the projector-space tag, so
