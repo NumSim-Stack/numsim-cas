@@ -190,14 +190,20 @@ TEST(Definedness, DeclaredFactsMatchTheNumbers) {
                "x^y*x^-y", [](double v) { return v * reciprocal(v); }, one,
                at_y(pow(x, y) * pow(x, -y))),
            {"sign(exp(sqrt x))", false, root_defined, one_over_root, one,
-            at(sign(exp(sqrt(x)))), true},
+            at(sign(exp(sqrt(x)))), false},
            {"sign(-exp(sqrt x))", false, root_defined,
             [](double v) { return v < 0.0 ? std::nan("") : -1.0; },
-            [](double) { return -1.0; }, at(sign(-exp(sqrt(x)))), true},
+            [](double) { return -1.0; }, at(sign(-exp(sqrt(x)))), false},
            {"heaviside(sqrt x)", false, root_defined, one_over_root, one,
-            at(heaviside(sqrt(x))), true},
+            at(heaviside(sqrt(x))), false},
        })
     expect_facts_match(c);
+  // the folds give their number also where sqrt(x) has no value
+  for (double const v : definedness_grid) {
+    EXPECT_EQ(at(sign(exp(sqrt(x))))(v), 1.0) << "at " << v;
+    EXPECT_EQ(at(sign(-exp(sqrt(x))))(v), -1.0) << "at " << v;
+    EXPECT_EQ(at(heaviside(sqrt(x)))(v), 1.0) << "at " << v;
+  }
 }
 
 // Without the fact the inverse pairs keep their form; with it they fold.
@@ -491,19 +497,17 @@ TEST(Definedness, TensorToScalarSymbolicExponentsMergeOverANonzeroBase) {
             1u);
 }
 
-// A merge that drops its base needs the base defined. exp(log(x)) is positive
-// wherever it has a value, but it has none at x <= 0, where x/x-style merges
-// would give 1.
-TEST(Definedness, DroppingMergesNeedADefinedBase) {
+// A merge that drops its base needs the base nonzero, not defined:
+// exp(log(x)) is positive wherever it has a value, so e/e is 1.
+TEST(Definedness, DroppingMergesNeedANonzeroBase) {
   auto [x, p] = make_scalar_variable("x", "p");
   p.assumption(positive{});
   auto const e = exp(log(x));
-  EXPECT_NE(e / e, get_scalar_one());
-  EXPECT_EQ(to_string(e / e), "exp(0*log(x))");
-  EXPECT_NE(cosh(log(x)) / cosh(log(x)), get_scalar_one());
-  EXPECT_NE(exp(sqrt(x)) / exp(sqrt(x)), get_scalar_one());
-  // A merge that keeps the base keeps its domain: only a cancelling one
-  // needs the base defined.
+  EXPECT_EQ(e / e, get_scalar_one());
+  EXPECT_EQ(cosh(log(x)) / cosh(log(x)), get_scalar_one());
+  EXPECT_EQ(exp(sqrt(x)) / exp(sqrt(x)), get_scalar_one());
+  EXPECT_EQ(cosh(sqrt(x)) / cosh(sqrt(x)), get_scalar_one());
+  // A merge that keeps the base keeps its domain.
   auto const c = cosh(sqrt(x));
   EXPECT_EQ(pow(c, 2) / c, c);
   EXPECT_EQ(c / pow(c, 3), pow(c, -2));
@@ -516,19 +520,18 @@ TEST(Definedness, DroppingMergesNeedADefinedBase) {
   EXPECT_EQ(hypot1(x) / hypot1(x), get_scalar_one());
   EXPECT_EQ(pow(cosh(x), 2) / cosh(x), cosh(x));
   EXPECT_EQ(exp(x) * exp(p), exp(x + p));
-  // Exponentials always merge: the sum keeps a cancelled term that may have
-  // no value.
+  // Exponentials always merge, and a cancelled term goes.
   auto [y] = make_scalar_variable("y");
   auto const r = sqrt(x);
   EXPECT_EQ(exp(r) * exp(y), exp(y + r));
   EXPECT_EQ(exp(r + y) * exp(-y), exp(r));
   EXPECT_EQ(exp(r) * exp(log(x)), exp(r + log(x)));
-  EXPECT_EQ(to_string(exp(r) * exp(-r)), "exp(0*sqrt(x))");
-  EXPECT_EQ(to_string(exp(r + y) * exp(-r)), "exp(y+0*sqrt(x))");
+  EXPECT_EQ(exp(r) * exp(-r), get_scalar_one());
+  EXPECT_EQ(exp(r + y) * exp(-r), exp(y));
   // Like terms that combine without cancelling keep every term.
   EXPECT_EQ(exp(2 * r) * exp(-r), exp(r));
   EXPECT_EQ(exp(r) * exp(r + y), exp(2 * r + y));
-  // A defined term may cancel.
+  // So does a cancelled term in a longer sum.
   EXPECT_EQ(exp(r + y) * exp(r - y), exp(2 * r));
   // Every order of the factors gives one form.
   for (auto const &[f, g, h, expected] :
@@ -557,12 +560,12 @@ TEST(Definedness, DroppingMergesNeedADefinedBase) {
   for (auto const &c : std::vector<rewrite_case>{
            {"exp(sqrt x)/exp(sqrt x)", false, root_defined,
             [](double v) { return std::exp(std::sqrt(v) - std::sqrt(v)); }, one,
-            at(exp(sqrt(x)) / exp(sqrt(x))), true},
+            at(exp(sqrt(x)) / exp(sqrt(x))), false},
            {"cosh(sqrt x)/cosh(sqrt x)", false, root_defined,
             [](double v) {
               return std::cosh(std::sqrt(v)) / std::cosh(std::sqrt(v));
             },
-            one, at(cosh(sqrt(x)) / cosh(sqrt(x))), true},
+            one, at(cosh(sqrt(x)) / cosh(sqrt(x))), false},
        })
     expect_facts_match(c);
   static_assert(std::same_as<detail::cancel_negative_power<
@@ -571,8 +574,8 @@ TEST(Definedness, DroppingMergesNeedADefinedBase) {
 }
 
 // f(g)/f(g) cancels for a tensor-to-scalar g where f(g) is nonzero by the
-// range of f and defined; exponentials merge as scalar ones do.
-TEST(Definedness, TensorToScalarRangesCancelOverADefinedArgument) {
+// range of f; exponentials merge as scalar ones do.
+TEST(Definedness, TensorToScalarRangesCancel) {
   auto const X = make_expression<tensor>("X", 3, 2);
   auto C = make_expression<tensor>("C", 3, 2);
   C.assumption(positive_definite{});
@@ -589,8 +592,7 @@ TEST(Definedness, TensorToScalarRangesCancelOverADefinedArgument) {
   EXPECT_EQ(exp(tr) * exp(d), exp(tr + d));
   EXPECT_EQ(exp(d) * exp(tr), exp(tr + d));
   EXPECT_EQ(exp(tr) * (exp(d) * exp(-tr)), exp(d));
-  // As for scalars: a merge that keeps the base, or exponentials of which
-  // one argument is defined, merge over an undefined argument too.
+  // As for scalars: these merge over an undefined argument too.
   auto const c = cosh(sqrt(tr));
   EXPECT_EQ(pow(c, 2) / c, c);
   EXPECT_EQ(pow(pow(c, -1), -1), c);
@@ -598,7 +600,7 @@ TEST(Definedness, TensorToScalarRangesCancelOverADefinedArgument) {
   EXPECT_EQ(exp(sqrt(tr) + d) * exp(-d), exp(sqrt(tr)));
   EXPECT_EQ((exp(d) * exp(sqrt(tr))) * exp(-d), exp(sqrt(tr)));
   EXPECT_EQ((exp(-d) * exp(d)) * exp(sqrt(tr)), exp(sqrt(tr)));
-  EXPECT_NE(to_string(exp(sqrt(tr)) * exp(-sqrt(tr))), "1");
+  EXPECT_EQ(to_string(exp(sqrt(tr)) * exp(-sqrt(tr))), "1");
   auto const q = sqrt(tr);
   EXPECT_EQ(exp(q + q) * exp(-q), exp(q));
   EXPECT_EQ(exp(q) * exp(q + d), exp(q + q + d));
@@ -613,12 +615,12 @@ TEST(Definedness, TensorToScalarRangesCancelOverADefinedArgument) {
     EXPECT_EQ((h * f) * g, expected);
     EXPECT_EQ(f * (h * g), expected);
   }
-  // An argument that may be undefined, or a value that may be zero, keeps
-  // the quotient.
+  // An argument that may be undefined cancels; a value that may be zero
+  // keeps the quotient.
   auto const g = exp(log(tr));
-  EXPECT_NE(to_string(g / g), "1");
-  EXPECT_NE(to_string(cosh(log(tr)) / cosh(log(tr))), "1");
-  EXPECT_NE(to_string(exp(sqrt(tr)) / exp(sqrt(tr))), "1");
+  EXPECT_EQ(to_string(g / g), "1");
+  EXPECT_EQ(to_string(cosh(log(tr)) / cosh(log(tr))), "1");
+  EXPECT_EQ(to_string(exp(sqrt(tr)) / exp(sqrt(tr))), "1");
   EXPECT_NE(to_string(sqrt(tr) / sqrt(tr)), "1");
 
   // tr(X) = v on X = diag(v, 0, 0).
@@ -631,34 +633,28 @@ TEST(Definedness, TensorToScalarRangesCancelOverADefinedArgument) {
     return ev.apply(f);
   };
   for (double const v : definedness_grid) {
-    for (auto const &kept : {g / g, cosh(log(tr)) / cosh(log(tr))}) {
-      double const got = at_trace(kept, v);
-      if (v <= 0.0)
-        EXPECT_FALSE(std::isfinite(got)) << to_string(kept) << " at " << v;
-      else
-        EXPECT_NEAR(got, 1.0, 1e-12) << to_string(kept) << " at " << v;
-    }
+    for (auto const &one : {g / g, cosh(log(tr)) / cosh(log(tr))})
+      EXPECT_EQ(at_trace(one, v), 1.0) << to_string(one) << " at " << v;
   }
 }
 
-// A tensor product that would cancel a base needs the base defined.
+// A tensor product that would cancel a base declares the same fact.
 static_assert(std::same_as<tensor_rules::cancel_negative_power::facts,
                            detail::needs<detail::fact_defined>>);
 
-// A fold that drops its operand needs the operand defined everywhere:
-// sqrt(x) is undefined for x < 0, so its sign decides nothing.
-TEST(Definedness, SignFoldsNeedADefinedOperand) {
+// A sign or comparison fold reads the facts of its operand, not whether it is
+// defined: sqrt(x) is nonnegative wherever it has a value.
+TEST(Definedness, SignFoldsDropTheirOperand) {
   auto [x, q] = make_scalar_variable("x", "q");
   q.assumption(nonnegative{});
-  EXPECT_TRUE(is_same<scalar_ge>(heaviside(sqrt(x))));
-  EXPECT_EQ(to_string(heaviside(sqrt(x))),
-            to_string(ge(sqrt(x), get_scalar_zero())));
+  EXPECT_EQ(heaviside(sqrt(x)), get_scalar_one());
+  EXPECT_EQ(ge(sqrt(x), get_scalar_zero()), get_scalar_one());
   EXPECT_EQ(heaviside(sqrt(q)), get_scalar_one());
   EXPECT_EQ(heaviside(exp(x)), get_scalar_one());
-  EXPECT_TRUE(is_same<scalar_sign>(sign(exp(sqrt(x)))));
+  EXPECT_EQ(sign(exp(sqrt(x))), get_scalar_one());
   EXPECT_EQ(sign(exp(sqrt(q))), get_scalar_one());
   EXPECT_EQ(sign(exp(x)), get_scalar_one());
-  EXPECT_TRUE(is_same<scalar_ge>(ge(log(x), log(x))));
+  EXPECT_EQ(ge(log(x), log(x)), get_scalar_one());
   EXPECT_EQ(ge(x, x), get_scalar_one());
 
   // abs(sqrt(x)) → sqrt(x) keeps the operand, and with it the domain.
@@ -733,8 +729,8 @@ TEST(Definedness, TensorPowersNeedAnInvertibleBase) {
 }
 
 // A projection that annihilates its operand's space, and det of a provably
-// singular tensor, drop the operand: they fold only an operand that is defined.
-TEST(Definedness, AnnihilatingFoldsNeedADefinedOperand) {
+// singular tensor, drop the operand, defined or not.
+TEST(Definedness, AnnihilatingFoldsDropEveryOperand) {
   using tt = domain_traits<tensor_expression>;
   auto const A = make_expression<tensor>("A", 3, 2);
   auto S = make_expression<tensor>("S", 3, 2);
@@ -748,14 +744,14 @@ TEST(Definedness, AnnihilatingFoldsNeedADefinedOperand) {
   EXPECT_TRUE(is_same<tensor_zero>(skew(S)));
   EXPECT_TRUE(is_same<tensor_zero>(skew(exp(S))));
   EXPECT_TRUE(is_same<tensor_zero>(vol(dev(A))));
-  EXPECT_FALSE(is_same<tensor_zero>(skew(log(S))));
-  EXPECT_FALSE(is_same<tensor_zero>(skew(sqrt(S))));
-  EXPECT_FALSE(is_same<tensor_zero>(vol(dev(log(S)))));
-  EXPECT_FALSE(is_same<tensor_zero>(dev(vol(sqrt(S)))));
+  EXPECT_TRUE(is_same<tensor_zero>(skew(log(S))));
+  EXPECT_TRUE(is_same<tensor_zero>(skew(sqrt(S))));
+  EXPECT_TRUE(is_same<tensor_zero>(vol(dev(log(S)))));
+  EXPECT_TRUE(is_same<tensor_zero>(dev(vol(sqrt(S)))));
   EXPECT_TRUE(is_same<tensor_to_scalar_zero>(det(skew(A))));
-  EXPECT_FALSE(is_same<tensor_to_scalar_zero>(det(skew(log(S)))));
+  EXPECT_TRUE(is_same<tensor_to_scalar_zero>(det(skew(log(S)))));
 
-  // At S = diag(-1, 2, 3) log(S) has no value, and neither has the kept form.
+  // At S = diag(-1, 2, 3) log(S) has no value; the folded zero has one.
   auto const data = std::make_shared<tensor_data<double, 3, 2>>();
   for (std::size_t i = 0; i < 9; ++i)
     data->raw_data()[i] = 0.0;
@@ -766,12 +762,11 @@ TEST(Definedness, AnnihilatingFoldsNeedADefinedOperand) {
   ev.set(S, data);
   auto const value = ev.apply(skew(log(S)));
   for (std::size_t i = 0; i < 9; ++i)
-    EXPECT_TRUE(std::isnan(value->raw_data()[i])) << "entry " << i;
+    EXPECT_EQ(value->raw_data()[i], 0.0) << "entry " << i;
 }
 
-// skew(inv(X)) folds to 0 for a symmetric, defined X, invertible or not; a
-// non-symmetric or undefined X keeps the form. The other annihilating folds
-// still need a defined operand.
+// skew(inv(X)) folds to 0 for a symmetric X, invertible or not; a
+// non-symmetric X keeps the form.
 TEST(Definedness, SkewOfTheInverseOfASymmetricTensorIsZero) {
   auto const A = make_expression<tensor>("A", 3, 2);
   auto C = make_expression<tensor>("C", 3, 2);
@@ -796,63 +791,28 @@ TEST(Definedness, SkewOfTheInverseOfASymmetricTensorIsZero) {
   EXPECT_FALSE(is_same<tensor_zero>(skew(inv(C) + inv(A))));
   EXPECT_FALSE(is_same<tensor_zero>(skew(inv(C) * A)));
 
-  // X symmetric but not known defined: log(C), sqrt(C) of a C not known
-  // positive definite, or inv(C) of a C not known invertible.
+  // also where X is not known defined: log(C), sqrt(C), inv(C)
   ASSERT_TRUE(is_symmetric(log(C)));
-  EXPECT_FALSE(is_same<tensor_zero>(skew(inv(log(C)))));
-  EXPECT_FALSE(is_same<tensor_zero>(skew(inv(sqrt(C)))));
-  EXPECT_FALSE(is_same<tensor_zero>(skew(-inv(log(C)))));
-  EXPECT_FALSE(is_same<tensor_zero>(skew(2 * inv(log(C)))));
-  EXPECT_FALSE(is_same<tensor_zero>(skew(inv(log(C) + D))));
-  EXPECT_FALSE(is_same<tensor_zero>(skew(inv(inv(C)))));
+  EXPECT_TRUE(is_same<tensor_zero>(skew(inv(log(C)))));
+  EXPECT_TRUE(is_same<tensor_zero>(skew(inv(sqrt(C)))));
+  EXPECT_TRUE(is_same<tensor_zero>(skew(-inv(log(C)))));
+  EXPECT_TRUE(is_same<tensor_zero>(skew(2 * inv(log(C)))));
+  EXPECT_TRUE(is_same<tensor_zero>(skew(inv(log(C) + D))));
+  EXPECT_TRUE(is_same<tensor_zero>(skew(inv(inv(C)))));
 
-  // An X holding a kept inf, such as 1e300*1e300, keeps the form.
+  // An inf inside X, such as 1e300*1e300, is no number of the zero.
   auto const big = make_scalar_constant(1e300) * make_scalar_constant(1e300);
   ASSERT_TRUE(detail::holds_nonfinite(inv(C + big * D)));
-  EXPECT_FALSE(is_same<tensor_zero>(skew(inv(C + big * D))));
+  EXPECT_TRUE(is_same<tensor_zero>(skew(inv(C + big * D))));
 
-  // Only skew of an inverse: the rule asks nothing of the other folds.
-  EXPECT_FALSE(is_same<tensor_zero>(skew(log(C))));
-  EXPECT_FALSE(is_same<tensor_zero>(skew(inv(C) + log(C))));
-  EXPECT_FALSE(is_same<tensor_zero>(dev(inv(V))));
+  // The other annihilating folds ask no more of their operand.
+  EXPECT_TRUE(is_same<tensor_zero>(skew(log(C))));
+  EXPECT_TRUE(is_same<tensor_zero>(skew(inv(C) + log(C))));
+  EXPECT_TRUE(is_same<tensor_zero>(dev(inv(V))));
 }
 
-// A diagonal tensor with the given entries.
-inline std::shared_ptr<tensor_data<double, 3, 2>>
-diagonal_data(double a, double b, double c) {
-  auto data = std::make_shared<tensor_data<double, 3, 2>>();
-  for (std::size_t i = 0; i < 9; ++i)
-    data->raw_data()[i] = 0.0;
-  data->raw_data()[0] = a;
-  data->raw_data()[4] = b;
-  data->raw_data()[8] = c;
-  return data;
-}
-
-// The kept forms have no value where log(S), sqrt(S) have none: at
-// S = diag(-1, 2, 3) the diagonal is NaN (vol keeps a zero off-diagonal).
-TEST(Definedness, KeptAnnihilatingFoldsHaveNoValueOutsideTheDomain) {
-  auto S = make_expression<tensor>("S", 3, 2);
-  S.assumption(Symmetric{});
-  tensor_evaluator<double> ev;
-  ev.set(S, diagonal_data(-1.0, 2.0, 3.0));
-  for (auto e : std::vector{skew(sqrt(S)), vol(dev(log(S))), skew(inv(log(S))),
-                            skew(log(S))}) {
-    ASSERT_FALSE(is_same<tensor_zero>(e)) << to_string(e);
-    auto const value = ev.apply(e);
-    for (std::size_t i : {0, 4, 8})
-      EXPECT_TRUE(std::isnan(value->raw_data()[i]))
-          << to_string(e) << " entry " << i;
-  }
-  auto const d = det(skew(log(S)));
-  ASSERT_FALSE(is_same<tensor_to_scalar_zero>(d));
-  tensor_to_scalar_evaluator<double> tev;
-  tev.set(S, diagonal_data(-1.0, 2.0, 3.0));
-  EXPECT_TRUE(std::isnan(tev.apply(d)));
-}
-
-// log(C) and sqrt(C) of a positive definite C are defined, so the folds that
-// drop them apply again (the Hencky strain log(C) is symmetric).
+// log(C) and sqrt(C) of a positive definite C are defined (the Hencky strain
+// log(C) is symmetric).
 TEST(Definedness, LogAndSqrtOfAPositiveDefiniteTensorAreDefined) {
   using tt = domain_traits<tensor_expression>;
   auto C = make_expression<tensor>("C", 3, 2);
@@ -871,8 +831,9 @@ TEST(Definedness, LogAndSqrtOfAPositiveDefiniteTensorAreDefined) {
   EXPECT_TRUE(is_same<tensor_zero>(skew(inv(log(C)))));
   EXPECT_TRUE(is_same<tensor_zero>(vol(dev(log(C)))));
   EXPECT_TRUE(is_same<tensor_to_scalar_zero>(det(skew(log(C)))));
-  EXPECT_FALSE(is_same<tensor_zero>(skew(log(S))));
-  EXPECT_FALSE(is_same<tensor_zero>(skew(inv(log(S)))));
+  // the folds do not ask: log(S) of a symmetric S drops too
+  EXPECT_TRUE(is_same<tensor_zero>(skew(log(S))));
+  EXPECT_TRUE(is_same<tensor_zero>(skew(inv(log(S)))));
 }
 
 // A piecewise node is defined where its condition and both branches are, in
@@ -899,13 +860,13 @@ TEST(Definedness, PiecewiseNodesFollowTheirOperands) {
   EXPECT_FALSE(tt::defined(if_then_else(log(x), S, C)));
 
   EXPECT_TRUE(is_same<tensor_zero>(skew(if_then_else(x, S, C))));
-  EXPECT_FALSE(is_same<tensor_zero>(skew(if_then_else(x, log(S), C))));
+  EXPECT_TRUE(is_same<tensor_zero>(skew(if_then_else(x, log(S), C))));
   // E_i(S) has no unique value where eigenvalues of S coincide: not followed.
   EXPECT_FALSE(tt::defined(make_expression<tensor_eigenprojection>(S, 0)));
 }
 
-// det(u⊗v) -> 0 drops u and v, so they must be defined.
-TEST(Definedness, DetOfAnOuterProductNeedsDefinedFactors) {
+// det(u⊗v) -> 0 drops u and v, defined or not.
+TEST(Definedness, DetOfAnOuterProductIsZeroForEveryFactor) {
   auto const [x] = make_scalar_variable("x");
   auto const u = make_expression<tensor>("u", 3, 1);
   auto const v = make_expression<tensor>("v", 3, 1);
@@ -913,8 +874,8 @@ TEST(Definedness, DetOfAnOuterProductNeedsDefinedFactors) {
   S.assumption(Symmetric{});
   using seq = sequence;
   EXPECT_TRUE(is_same<tensor_to_scalar_zero>(det(otimes(u, v))));
-  EXPECT_FALSE(is_same<tensor_to_scalar_zero>(det(otimes(log(x) * u, v))));
-  EXPECT_FALSE(is_same<tensor_to_scalar_zero>(
+  EXPECT_TRUE(is_same<tensor_to_scalar_zero>(det(otimes(log(x) * u, v))));
+  EXPECT_TRUE(is_same<tensor_to_scalar_zero>(
       det(otimes(inner_product(log(S), seq{2}, u, seq{1}), v))));
 }
 
@@ -953,7 +914,7 @@ TEST(Definedness, EveryDomainAnswersWhetherAnExpressionIsDefined) {
 }
 
 // An inf or NaN number has no value, so neither has an expression holding
-// one, in any domain: inf*x is NaN at x = 0, and a fold that drops it is kept.
+// one, in any domain: inf*x is NaN at x = 0.
 TEST(Definedness, NonFiniteNumbersAreNotDefined) {
   using st = domain_traits<scalar_expression>;
   using t2st = domain_traits<tensor_to_scalar_expression>;
@@ -977,6 +938,8 @@ TEST(Definedness, NonFiniteNumbersAreNotDefined) {
     EXPECT_FALSE(tt::defined(K * A)) << at;
     EXPECT_FALSE(tt::defined(A + tr * (K * A))) << at;
 
+    if (std::isnan(k))
+      continue;
     EXPECT_TRUE(is_same<scalar_ge>(ge(kx, kx))) << at;
     EXPECT_TRUE(is_same<scalar_le>(le(kx, kx))) << at;
     EXPECT_TRUE(is_same<scalar_eq>(eq(kx, kx))) << at;
@@ -988,10 +951,20 @@ TEST(Definedness, NonFiniteNumbersAreNotDefined) {
     EXPECT_FALSE(st::try_numeric(sign(p + K))) << at;
   }
 
-  // A NaN number compared with another number is not folded either.
+  // nan*x is the number NaN, and a comparison, heaviside or sign of a NaN
+  // number is NaN, as the evaluator gives it.
   auto const bare_nan = make_scalar_constant(nan);
-  EXPECT_TRUE(is_same<scalar_ge>(ge(bare_nan, get_scalar_one())));
-  EXPECT_TRUE(is_same<scalar_ge>(ge(get_scalar_one(), bare_nan)));
+  auto const is_nan = [](expression_holder<scalar_expression> const &e) {
+    auto const n = st::try_numeric(e);
+    return n && detail::is_nan(*n);
+  };
+  auto const nan_x = bare_nan * x;
+  for (auto const &e : std::vector<expression_holder<scalar_expression>>{
+           ge(nan_x, nan_x), le(nan_x, nan_x), eq(nan_x, nan_x),
+           gt(nan_x, nan_x), lt(nan_x, nan_x), ne(nan_x, nan_x),
+           heaviside(exp(nan_x)), sign(exp(nan_x)), sign(p + bare_nan),
+           ge(bare_nan, get_scalar_one()), ge(get_scalar_one(), bare_nan)})
+    EXPECT_TRUE(is_nan(e)) << to_string(e);
 
   // Finite numbers still are defined, and the same folds still happen.
   auto const big = make_scalar_constant(1e308);
@@ -1043,528 +1016,6 @@ TEST(Definedness, NonFiniteNumbersAreNotDefined) {
       EXPECT_EQ(entry, v * inf) << "at " << v;
     }
   }
-}
-
-// A fold that drops an operand asks one rule in every domain, and the rule
-// needs the operand defined.
-TEST(Definedness, ADropNeedsADefinedOperand) {
-  using st = domain_traits<scalar_expression>;
-  using t2st = domain_traits<tensor_to_scalar_expression>;
-  using tt = domain_traits<tensor_expression>;
-  auto [x, p] = make_scalar_variable("x", "p");
-  p.assumption(positive{});
-  auto const A = make_expression<tensor>("A", 3, 2);
-  auto C = make_expression<tensor>("C", 3, 2);
-  C.assumption(positive_definite{});
-  t2s_definedness_holder const tr = trace(A);
-  constexpr double inf = std::numeric_limits<double>::infinity();
-
-  EXPECT_FALSE(detail::drop_operand_rule<st>::facts::none);
-  auto const permits = []<typename Traits>(
-                           typename Traits::expr_holder_t const &e) {
-    return detail::rule_permits<detail::drop_operand_rule<Traits>, Traits>(e);
-  };
-  EXPECT_TRUE(permits.operator()<st>(x * exp(x)));
-  EXPECT_TRUE(permits.operator()<st>(log(p)));
-  EXPECT_TRUE(permits.operator()<st>(make_scalar_constant(2)));
-  EXPECT_FALSE(permits.operator()<st>(log(x)));
-  EXPECT_FALSE(permits.operator()<st>(pow(x, -1)));
-  EXPECT_FALSE(permits.operator()<st>(make_scalar_constant(inf)));
-  EXPECT_TRUE(permits.operator()<t2st>(tr));
-  EXPECT_FALSE(permits.operator()<t2st>(sqrt(tr)));
-  EXPECT_TRUE(permits.operator()<tt>(A));
-  EXPECT_TRUE(permits.operator()<tt>(inv(C)));
-  EXPECT_FALSE(permits.operator()<tt>(inv(A)));
-}
-
-// may_drop refuses an operand that holds an inf or NaN number or is not
-// defined everywhere, in every domain.
-TEST(Definedness, MayDropNeedsADefinedOperandInEveryDomain) {
-  using st = domain_traits<scalar_expression>;
-  using t2st = domain_traits<tensor_to_scalar_expression>;
-  using tt = domain_traits<tensor_expression>;
-  auto [x, p] = make_scalar_variable("x", "p");
-  p.assumption(positive{});
-  auto const A = make_expression<tensor>("A", 3, 2);
-  auto C = make_expression<tensor>("C", 3, 2);
-  C.assumption(positive_definite{});
-  t2s_definedness_holder const tr = trace(A);
-  constexpr double inf = std::numeric_limits<double>::infinity();
-  auto const n = sqrt(make_scalar_constant(-2));
-  auto const big = make_scalar_constant(1e300) * make_scalar_constant(1e300);
-
-  for (auto const &e : {x, log(p), x * exp(x)})
-    EXPECT_TRUE(detail::may_drop<st>(e)) << to_string(e);
-  for (auto const &e : {log(x), pow(x, -1), tan(x), x + log(x), n, n * x, big,
-                        make_scalar_constant(inf) * x})
-    EXPECT_FALSE(detail::may_drop<st>(e)) << to_string(e);
-
-  EXPECT_TRUE(detail::may_drop<t2st>(tr));
-  EXPECT_FALSE(detail::may_drop<t2st>(sqrt(tr)));
-  EXPECT_FALSE(detail::may_drop<t2st>(n * tr));
-
-  EXPECT_TRUE(detail::may_drop<tt>(inv(C)));
-  EXPECT_FALSE(detail::may_drop<tt>(inv(A)));
-  EXPECT_FALSE(detail::may_drop<tt>(n * A));
-}
-
-// The zero of a dropping fold is the number, of its kind, when the operand
-// may be dropped, and the product 0*e as the operators keep it when not.
-TEST(Definedness, AKeptZeroKeepsTheOperandThatMayNotBeDropped) {
-  using st = domain_traits<scalar_expression>;
-  using t2st = domain_traits<tensor_to_scalar_expression>;
-  auto [x, p] = make_scalar_variable("x", "p");
-  p.assumption(positive{});
-  auto const A = make_expression<tensor>("A", 3, 2);
-  t2s_definedness_holder const tr = trace(A);
-  auto const zero = st::zero();
-  auto const zero_double = make_scalar_constant(0.0);
-  auto const n = sqrt(make_scalar_constant(-2));
-
-  EXPECT_TRUE(is_same<scalar_zero>(detail::kept_zero<st>(zero, x)));
-  auto const dropped_double = detail::kept_zero<st>(zero_double, x);
-  ASSERT_TRUE(st::try_numeric(dropped_double));
-  EXPECT_FALSE(is_exact(*st::try_numeric(dropped_double)));
-  EXPECT_EQ(*st::try_numeric(dropped_double), scalar_number{0});
-
-  auto const kept = detail::kept_zero<st>(zero, n);
-  EXPECT_TRUE(is_same<scalar_mul>(kept));
-  EXPECT_EQ(kept, zero * n);
-  EXPECT_EQ(kept, n * zero);
-  EXPECT_EQ(to_string(kept), "0*sqrt(-2)");
-  EXPECT_EQ(detail::kept_zero<st>(zero_double, n), zero_double * n);
-  EXPECT_NE(detail::kept_zero<st>(zero_double, n), kept);
-
-  EXPECT_TRUE(is_same<scalar_zero>(detail::kept_zero<st>(zero, log(p))));
-  auto const kept_log = detail::kept_zero<st>(zero, log(x));
-  EXPECT_TRUE(is_same<scalar_mul>(kept_log));
-  EXPECT_EQ(to_string(kept_log), "0*log(x)");
-  EXPECT_EQ(to_string(detail::kept_zero<st>(zero, pow(x, -1))), "0/x");
-
-  auto const t2s_zero = t2st::zero();
-  auto const tn = t2st::from_scalar(n) * tr;
-  EXPECT_TRUE(
-      is_same<tensor_to_scalar_zero>(detail::kept_zero<t2st>(t2s_zero, tr)));
-  // tr(A) goes; the zero of a wrapped scalar is the wrapped scalar 0*n
-  EXPECT_TRUE(is_same<tensor_to_scalar_scalar_wrapper>(
-      detail::kept_zero<t2st>(t2s_zero, tn)));
-  EXPECT_EQ(detail::kept_zero<t2st>(t2s_zero, tn), t2s_zero * tn);
-}
-
-// The one of a dropping fold is 1, and 1 + 0*e when e may not be dropped.
-TEST(Definedness, AOneKeepsTheOperandThatMayNotBeDropped) {
-  using st = domain_traits<scalar_expression>;
-  using t2st = domain_traits<tensor_to_scalar_expression>;
-  auto const x = make_expression<scalar>("x");
-  auto const A = make_expression<tensor>("A", 3, 2);
-  auto const n = sqrt(make_scalar_constant(-2));
-
-  EXPECT_TRUE(is_same<scalar_one>(detail::one_keeping<st>(x)));
-  EXPECT_EQ(to_string(detail::one_keeping<st>(log(x))), "1+0*log(x)");
-  auto const kept = detail::one_keeping<st>(n);
-  EXPECT_EQ(kept, st::one() + st::zero() * n);
-  EXPECT_EQ(to_string(kept), "1+0*sqrt(-2)");
-  scalar_evaluator<double> ev;
-  EXPECT_TRUE(std::isnan(ev.apply(kept)));
-
-  EXPECT_TRUE(is_same<tensor_to_scalar_one>(
-      detail::one_keeping<t2st>(t2s_definedness_holder{trace(A)})));
-}
-
-// A product whose number is zero keeps the factors that are not defined
-// everywhere, each as what carries its domain, and no sign; every spelling
-// gives one form, which has no value where a kept factor has none.
-TEST(Definedness, AZeroProductKeepsTheFactorsThatMayNotBeDropped) {
-  auto [x, y, p, g] = make_scalar_variable("x", "y", "p", "g");
-  p.assumption(positive{});
-  g.assumption(nonzero{});
-  auto const zero = make_scalar_constant(0);
-  auto const e = log(x);
-  auto const third = make_scalar_constant(rational_t{1, 3});
-  // each form, and a point where it has no value
-  struct row {
-    definedness_holder built;
-    std::string print;
-    double undefined_at;
-  };
-  double const nan = std::nan("");
-  std::vector<row> const kept{
-      {zero * e, "0*log(x)", -1},
-      {e * zero, "0*log(x)", -1},
-      {zero * (e * y), "0*log(x)", -1},
-      {(zero * y) * e, "0*log(x)", -1},
-      {(zero * x) * e, "0*log(x)", -1},
-      {-(zero * e), "0*log(x)", -1},
-      {make_scalar_constant(2) * (zero * e), "0*log(x)", -1},
-      {(-e) * zero, "0*log(x)", -1},
-      {make_scalar_constant(0.0) * e, "0.0*log(x)", -1},
-      {zero * pow(e, 2), "0*pow(log(x),2)", -1},
-      {zero * tan(x), "0*tan(x)", nan},
-      {zero / e, "0/log(x)", 1},
-      {zero / x, "0/x", 0},
-      {zero / zero, "0/0", nan},
-      {zero * pow(x, make_scalar_constant(rational_t{4, 3})), "0*pow(x,1/3)",
-       -1},
-      {(zero * x) * pow(x, third), "0*pow(x,1/3)", -1},
-      {zero * (x * pow(x, third)), "0*pow(x,1/3)", -1},
-      {zero * sqrt(x) * sqrt(x), "0*sqrt(x)", -1},
-      {zero * pow(x, 3) / x, "0/x", 0},
-      {zero * pow(x, -2), "0/x", 0},
-      {(zero * x) * pow(x, -2), "0/x", 0},
-      {(zero * pow(x, -2)) * x, "0/x", 0},
-  };
-  scalar_evaluator<double> ev;
-  ev.set(y, 3.0);
-  for (auto const &[built, print, undefined_at] : kept) {
-    EXPECT_EQ(to_string(built), print);
-    EXPECT_FALSE(is_same<scalar_zero>(built)) << print;
-    if (!std::isnan(undefined_at)) {
-      ev.set(x, undefined_at);
-      EXPECT_FALSE(std::isfinite(ev.apply(built))) << print;
-      ev.set(x, 2.0);
-      EXPECT_EQ(ev.apply(built), 0.0) << print;
-    }
-  }
-  EXPECT_EQ(zero * e, e * zero);
-  EXPECT_EQ(zero / x, zero * pow(x, -1));
-  EXPECT_NE(zero * e, zero);
-  EXPECT_FALSE(is_nonzero(zero * e));
-  EXPECT_FALSE(is_positive(zero * e));
-  EXPECT_FALSE(is_negative(zero * e));
-  // defined operands still drop
-  for (auto const &e2 :
-       {zero * x, zero * log(p), zero / g, zero / p, zero * exp(x) * sin(y),
-        zero / make_scalar_constant(2)})
-    EXPECT_TRUE(is_same<scalar_zero>(e2)) << to_string(e2);
-}
-
-// A sum keeps a cancelled term that may have no value as the kept zero of
-// the product, and drops it where the term is defined.
-TEST(Definedness, ACancelledTermKeepsItsDomain) {
-  auto [x, y, z, p] = make_scalar_variable("x", "y", "z", "p");
-  p.assumption(positive{});
-  auto const e = log(x);
-  EXPECT_EQ(to_string(e - e), "0*log(x)");
-  EXPECT_EQ(e - e, make_scalar_constant(0) * e);
-  EXPECT_EQ(to_string((e + y) - e), "y+0*log(x)");
-  EXPECT_EQ(to_string(1 / x - 1 / x), "0/x");
-  EXPECT_EQ(to_string(x * e - e * x), "0*log(x)");
-  EXPECT_TRUE(is_same<scalar_zero>(log(p) - log(p)));
-  EXPECT_TRUE(is_same<scalar_zero>(x * y - y * x));
-  // a sum factor beside a zero keeps the carriers of its terms
-  EXPECT_EQ(to_string(make_scalar_constant(0) * (x + y * log(z))), "0*log(z)");
-  EXPECT_EQ(make_scalar_constant(0) * (x + y * log(z)),
-            make_scalar_constant(0) * (y + x * log(z)));
-  // a sum factor holding inf or NaN stays whole
-  auto const inf =
-      make_scalar_constant(std::numeric_limits<double>::infinity());
-  for (auto const &e : {make_scalar_constant(0) * (log(z) + inf),
-                        make_scalar_constant(0) * (x + inf * log(z)),
-                        make_scalar_constant(0) * x * (log(z) + inf)}) {
-    EXPECT_NE(e, make_scalar_constant(0) * log(z)) << to_string(e);
-    scalar_evaluator<double> ev_inf;
-    ev_inf.set(x, 1.0);
-    ev_inf.set(z, 1.0);
-    EXPECT_TRUE(std::isnan(ev_inf.apply(e))) << to_string(e);
-  }
-  // sin(e)^2 + cos(e)^2 keeps e beside the zero
-  auto const two = make_scalar_constant(2);
-  EXPECT_EQ(to_string(pow(sin(e), two) + pow(cos(e), two)), "1+0*log(x)");
-  EXPECT_TRUE(is_same<scalar_one>(pow(sin(x), two) + pow(cos(x), two)));
-  scalar_evaluator<double> ev;
-  ev.set(x, -1.0);
-  EXPECT_TRUE(std::isnan(ev.apply(e - e)));
-  EXPECT_TRUE(std::isnan(ev.apply(pow(sin(e), two) + pow(cos(e), two))));
-  ev.set(x, 2.0);
-  EXPECT_EQ(ev.apply(e - e), 0.0);
-}
-
-// A kept zero is zero where it has a value: nonnegative and nonpositive,
-// never positive, negative or nonzero, and defined only where its factors
-// are.
-TEST(Definedness, AKeptZeroHasTheFactsOfZero) {
-  auto [x, p] = make_scalar_variable("x", "p");
-  p.assumption(positive{});
-  for (auto const &z :
-       {log(x) - log(x), make_scalar_constant(0) * log(x),
-        make_scalar_constant(0) * exp(log(x)), make_scalar_constant(0) / x}) {
-    EXPECT_TRUE(detail::is_kept_zero<domain_traits<scalar_expression>>(z))
-        << to_string(z);
-    EXPECT_TRUE(is_nonnegative(z)) << to_string(z);
-    EXPECT_TRUE(is_nonpositive(z)) << to_string(z);
-    EXPECT_FALSE(is_positive(z)) << to_string(z);
-    EXPECT_FALSE(is_negative(z)) << to_string(z);
-    EXPECT_FALSE(is_nonzero(z)) << to_string(z);
-    EXPECT_FALSE(defined_everywhere(z)) << to_string(z);
-  }
-  // an edit that makes the factors defined folds it: x -> p
-  EXPECT_TRUE(
-      is_same<scalar_zero>(substitute(make_scalar_constant(0) * log(x), x, p)));
-}
-
-// A zero beside constants is decided by their value: it drops a constant
-// that has one, in every domain, and keeps one without a value.
-TEST(Definedness, AZeroDropsAConstantThatHasAValue) {
-  using st = domain_traits<scalar_expression>;
-  auto const c = [](auto v) { return make_scalar_constant(v); };
-  auto const zero = c(0);
-  for (auto const &e : {zero * log(c(2)), zero * tan(c(3)), c(0.0) / cos(c(1)),
-                        zero * asin(c(rational_t{1, 2})),
-                        zero * atanh(c(rational_t{1, 2})) * log(c(3))}) {
-    auto const v = st::try_numeric(e);
-    ASSERT_TRUE(v) << to_string(e);
-    EXPECT_EQ(*v, scalar_number{0}) << to_string(e);
-  }
-  // no value, or at the edge of a domain where the double may be rounded
-  EXPECT_EQ(to_string(zero * asin(c(2))), "0*asin(2)");
-  EXPECT_EQ(to_string(zero * log(c(-1))), "0*log(-1)");
-  EXPECT_EQ(to_string(zero * acosh(c(rational_t{1, 2}))), "0*acosh(1/2)");
-  EXPECT_EQ(to_string(zero * atanh(c(1))), "0*atanh(1)");
-  // a function of a computed constant, or a sum of function values, has no
-  // known value: its double may sit on a pole or hide a zero
-  auto const one = c(1);
-  for (auto const &e :
-       {zero * tan(acos(zero)), zero * tan(c(2) * atan(one)),
-        zero / cos(c(2) * atan(one)), zero / sin(c(4) * atan(one)),
-        zero / (log(c(6)) - log(c(2)) - log(c(3))),
-        zero / (log(c(4)) - c(2) * log(c(2)))}) {
-    EXPECT_FALSE(st::try_numeric(e)) << to_string(e);
-    EXPECT_TRUE(detail::is_kept_zero<st>(e)) << to_string(e);
-  }
-
-  auto const A = make_expression<tensor>("A", 3, 2);
-  using t2st = domain_traits<tensor_to_scalar_expression>;
-  EXPECT_TRUE(is_same<tensor_to_scalar_zero>(t2st::from_scalar(log(c(2))) *
-                                             t2st::zero()));
-  EXPECT_TRUE(is_same<tensor_to_scalar_zero>(
-      t2s_definedness_holder{trace(A)} * t2st::from_scalar(log(c(2))) -
-      t2st::from_scalar(log(c(2))) * trace(A)));
-  EXPECT_TRUE(
-      is_same<tensor_zero>(log(c(2)) * make_expression<tensor_zero>(3, 2)));
-}
-
-// The tensor-to-scalar product keeps the same factors; a zero tensor keeps a
-// scalar or tensor-to-scalar factor that may not be dropped, and 0*T keeps a
-// tensor that may not be dropped.
-TEST(Definedness, ZeroTensorsAndTensorToScalarZerosKeepTheirOperands) {
-  using t2st = domain_traits<tensor_to_scalar_expression>;
-  auto const x = make_expression<scalar>("x");
-  auto const A = make_expression<tensor>("A", 3, 2);
-  auto const B = make_expression<tensor>("B", 3, 2);
-  auto const zero = make_scalar_constant(0);
-  auto const t = trace(A);
-  auto const t2s_zero = t2st::zero();
-  EXPECT_EQ(to_string(t2s_zero * log(t)), "0*log(tr(A))");
-  EXPECT_EQ(to_string(t2s_zero / t), "0/tr(A)");
-  EXPECT_EQ(to_string(t2s_zero * (log(t) * det(A))), "0*log(tr(A))");
-  EXPECT_TRUE(is_same<tensor_to_scalar_zero>(t2s_zero * t));
-  // the two zero rules of the tensor-to-scalar product are one
-  EXPECT_EQ(t2st::try_numeric(make_scalar_constant(0.0) * pow(t, 3)),
-            scalar_number{0.0});
-  EXPECT_EQ(t2st::try_numeric(pow(make_scalar_constant(1e-160) * t, 3)),
-            scalar_number{0.0});
-
-  auto const zero_tensor = B - B;
-  ASSERT_TRUE(is_same<tensor_zero>(zero_tensor));
-  for (auto kept : {zero * inv(A), log(x) * zero_tensor, zero_tensor * log(t),
-                    inv(A) * t2s_zero, zero_tensor / x, zero_tensor / t})
-    EXPECT_FALSE(is_same<tensor_zero>(kept)) << to_string(kept);
-  for (auto dropped : {zero * A, x * zero_tensor, zero_tensor * t, A * t2s_zero,
-                       zero_tensor / make_scalar_constant(2)})
-    EXPECT_TRUE(is_same<tensor_zero>(dropped)) << to_string(dropped);
-  // a number that is not finite makes the product NaN (#865)
-  auto const inf =
-      make_scalar_constant(std::numeric_limits<double>::infinity());
-  for (auto nan_form : {zero_tensor * (inf * t), (inf * t) * zero_tensor})
-    EXPECT_TRUE(domain_traits<tensor_expression>::is_nan_form(nan_form))
-        << to_string(nan_form);
-  for (auto const &s : {asin(inf), pow(make_scalar_constant(-2),
-                                       make_scalar_constant(rational_t{1, 2}))})
-    for (auto kept : {zero_tensor * (s * t), (s * t) * zero_tensor})
-      EXPECT_FALSE(is_same<tensor_zero>(kept)) << to_string(kept);
-}
-
-// A tensor product with a zero has one form in every grouping: the factors
-// and the operands it keeps, beside the zero tensor or times the number zero.
-TEST(Definedness, ATensorProductWithAZeroHasOneKeptForm) {
-  auto x = make_expression<scalar>("x");
-  auto A = make_expression<tensor>("A", 3, 2);
-  auto B = make_expression<tensor>("B", 3, 2);
-  auto zero = make_scalar_constant(0);
-  auto Z = make_expression<tensor_zero>(3, 2);
-  auto iA = inv(A), iB = inv(B);
-  auto lx = log(x);
-  auto g = log(trace(A));
-  auto kept = zero * iA;
-  for (auto e : {Z * iA, iA * Z, (B - B) * iA, B * (zero * iA), zero * (B * iA),
-                 (zero * iA) * B, x * (Z * iA), -(Z * iA),
-                 make_scalar_constant(2) * (Z * iA), (Z * iA) * trace(B)})
-    EXPECT_EQ(e, kept) << to_string(e);
-  EXPECT_EQ(to_string(kept), "0*inv(A)");
-  auto kept_log = (zero * lx) * iA;
-  for (auto e : {(lx * Z) * iA, iA * (lx * Z), lx * (zero * iA), Z * (lx * iA),
-                 (B * (lx * Z)) * iA})
-    EXPECT_EQ(e, kept_log) << to_string(e);
-  EXPECT_EQ(to_string(kept_log), "0*log(x)*inv(A)");
-  // a tensor-to-scalar factor stays inside, a scalar outside: one tree
-  auto kept_g = (zero * iA) * g;
-  for (auto e : {(Z * g) * iA, iA * (Z * g), Z * (iA * g)})
-    EXPECT_EQ(e, kept_g) << to_string(e);
-  EXPECT_EQ(to_string(kept_g), "0*log(tr(A))*inv(A)");
-  auto p = pow(trace(B), make_scalar_constant(rational_t{1, 3}));
-  EXPECT_EQ((lx * Z) * p, lx * (Z * p));
-  EXPECT_EQ((Z * p) * lx, (lx * Z) * p);
-  EXPECT_EQ((zero * lx) * (iA * p), lx * ((Z * iA) * p));
-  // a zero keeps the operands of a product that may not be dropped, in order
-  EXPECT_EQ(zero * ((iA * B) * iB), zero * (iA * iB));
-  EXPECT_EQ(to_string(Z * (iA * iB)), "0*inv(A)*inv(B)");
-  EXPECT_EQ(zero * (sqrt(B) - A), zero * (A - sqrt(B)));
-  EXPECT_EQ((zero * (sqrt(B) - A)) * iA, zero * ((A - sqrt(B)) * iA));
-  // like the zero tensor, the kept zero has no number kind
-  auto const z0 = make_scalar_constant(0.0);
-  EXPECT_EQ((z0 * A) * sqrt(A), z0 * (A * sqrt(A)));
-  EXPECT_EQ((make_scalar_constant(2.0) * Z) * (lx * iA),
-            make_scalar_constant(2.0) * (Z * (lx * iA)));
-  EXPECT_EQ(z0 * iA, kept);
-  for (auto e : {Z * B, B * Z, Z * (x * B), (zero * B) * A})
-    EXPECT_TRUE(is_same<tensor_zero>(e)) << to_string(e);
-  // an inner product of matrices is their product
-  EXPECT_EQ(inner_product(Z, sequence{2}, iA, sequence{1}), kept);
-  // a zero of another shape than the product stays an operand
-  auto Z4 = make_expression<tensor_zero>(3, 4);
-  for (auto e :
-       {otimes(Z, iA), otimes(iA, Z), otimesu(Z, iA), otimesl(iA, Z), Z4 * iA,
-        inner_product(Z4, sequence{3, 4}, iA, sequence{1, 2})})
-    EXPECT_FALSE(is_same<tensor_zero>(e)) << to_string(e);
-  for (auto e : {otimes(Z, A), otimesu(A, Z), Z4 * A,
-                 inner_product(Z4, sequence{3, 4}, A, sequence{1, 2})})
-    EXPECT_TRUE(is_same<tensor_zero>(e)) << to_string(e);
-  EXPECT_EQ(otimes(lx * Z, iA), lx * otimes(Z, iA));
-  EXPECT_EQ(otimes(Z, lx * iA), lx * otimes(Z, iA));
-  EXPECT_EQ(to_string(otimes(lx * Z, A)), "log(x)*zero_tensor(3,4)");
-}
-
-// A product that keeps the zero tensor as an operand, because the shape does
-// not fit, is the zero of its shape: a factor, a sign or a number that may be
-// dropped goes in every grouping, one that may not stays outside.
-TEST(Definedness, AProductHoldingTheZeroTensorIsAKeptZero) {
-  auto x = make_expression<scalar>("x");
-  auto A = make_expression<tensor>("A", 3, 2);
-  auto B = make_expression<tensor>("B", 3, 2);
-  auto C = make_expression<tensor>("C", 3, 4);
-  auto Z = make_expression<tensor_zero>(3, 2);
-  auto Z4 = make_expression<tensor_zero>(3, 4);
-  auto zero = make_scalar_constant(0);
-  auto two = make_scalar_constant(2);
-  auto iA = inv(A), iC = inv(C);
-  auto lx = log(x);
-  auto const outer = otimes(Z, iA);
-  for (auto e :
-       {otimes(x * Z, iA), otimes(Z, x * iA), x * outer, otimes(Z, -iA),
-        otimes(-Z, iA), otimes(two * Z, iA), otimes(Z, two * iA), zero * outer,
-        outer - outer, outer + outer})
-    EXPECT_EQ(e, outer) << to_string(e);
-  EXPECT_EQ(otimesu(x * Z, iA), otimesu(Z, iA));
-  EXPECT_EQ(otimesl(Z, -iA), otimesl(Z, iA));
-  auto mul = Z4 * iA;
-  for (auto e : {(x * Z4) * iA, Z4 * (x * iA), (-Z4) * iA, Z4 * (-iA),
-                 (Z4 * B) * iA, Z4 * (B * iA), (Z4 * iA) * B, Z4 * (iA * B)})
-    EXPECT_EQ(e, mul) << to_string(e);
-  EXPECT_EQ(to_string(mul), "zero_tensor(3,4)*inv(A)");
-  auto const inner = inner_product(Z4, sequence{3, 4}, iA, sequence{1, 2});
-  EXPECT_EQ(inner_product(x * Z4, sequence{3, 4}, iA, sequence{1, 2}), inner);
-  EXPECT_EQ(inner_product(Z4, sequence{3, 4}, x * iA, sequence{1, 2}), inner);
-  // a factor that may not be dropped stays outside, without a sign
-  auto const kept_log = lx * outer;
-  for (auto e : {otimes(lx * Z, -iA), -(lx * outer), otimes(Z, lx * (x * iA))})
-    EXPECT_EQ(e, kept_log) << to_string(e);
-  EXPECT_EQ(lx * (Z4 * iA), Z4 * (lx * iA));
-  auto const g = log(trace(A));
-  EXPECT_EQ((Z4 * iA) * g, Z4 * (iA * g));
-  EXPECT_EQ(lx * ((Z4 * iA) * g), (lx * (Z4 * iA)) * g);
-  // a rank-2 zero beside a rank-4 operand drops a rank-2 factor that may be
-  // dropped, as a zero of rank 2 does
-  for (auto e : {(iC * Z) * B, iC * (Z * B), (iC * B) * Z, zero * (iC * B),
-                 (iC * Z) * (x * B)})
-    EXPECT_EQ(e, zero * iC) << to_string(e);
-  EXPECT_EQ((iC * Z) * inv(B), iC * (Z * inv(B)));
-}
-
-// A kept zero tensor has no value where an operand it keeps has none, as the
-// product it comes from; one that keeps nothing is the zero.
-TEST(Definedness, AKeptZeroTensorHasNoValueAtASingularOperand) {
-  auto A = make_expression<tensor>("A", 3, 2);
-  auto B = make_expression<tensor>("B", 3, 2);
-  auto Z = make_expression<tensor_zero>(3, 2);
-  auto zero = make_scalar_constant(0);
-  tensor_evaluator<double> ev;
-  ev.set(A, diagonal_data(0.0, 1.0, 2.0));
-  ev.set(B, diagonal_data(1.0, 1.0, 2.0));
-  for (auto e : {(B - B) * inv(A), B * (Z * inv(A)), (Z * B) * inv(A),
-                 zero * (inv(A) * B), Z * (inv(A) * inv(B))}) {
-    ASSERT_FALSE(is_same<tensor_zero>(e)) << to_string(e);
-    auto value = ev.apply(e);
-    EXPECT_TRUE(std::isnan(value->raw_data()[0])) << to_string(e);
-  }
-  EXPECT_EQ(ev.apply(Z * B)->raw_data()[0], 0.0);
-  // a product that holds the zero tensor has no value there either
-  auto Z4 = make_expression<tensor_zero>(3, 4);
-  for (auto e : {Z4 * inv(A), otimes(Z, inv(A))}) {
-    auto value = ev.apply(e);
-    EXPECT_TRUE(std::isnan(value->raw_data()[0])) << to_string(e);
-  }
-}
-
-// A tensor solve reads a kept zero that X = 0 makes as no constant term; a
-// kept zero 0*T the equation holds stays in the root, as in the scalar solve.
-TEST(Definedness, ATensorSolveKeepsOnlyTheKeptZerosOfTheEquation) {
-  auto x = make_expression<scalar>("x");
-  auto y = make_expression<scalar>("y");
-  auto A = make_expression<tensor>("A", 3, 2);
-  auto X = make_expression<tensor>("X", 3, 2);
-  auto Z = make_expression<tensor_zero>(3, 2);
-  auto zero = make_scalar_constant(0);
-  auto const root = [&X](auto e) {
-    auto roots = solve(e, X).roots();
-    EXPECT_EQ(roots.size(), 1u) << to_string(e);
-    return roots.empty() ? expression_holder<tensor_expression>{}
-                         : roots.front().root;
-  };
-  for (auto e : {log(x) * X, X + log(x) * Z})
-    EXPECT_TRUE(is_same<tensor_zero>(root(e))) << to_string(e);
-  auto const scalar_roots = solve(y + zero * log(x), y).roots();
-  ASSERT_EQ(scalar_roots.size(), 1u);
-  EXPECT_EQ(scalar_roots.front().root, zero * log(x));
-  for (auto e : {X + zero * inv(A), X + Z * inv(A)})
-    EXPECT_EQ(root(e), zero * inv(A)) << to_string(e);
-  EXPECT_EQ(root(X + (log(x) * Z) * inv(A)), (zero * log(x)) * inv(A));
-  EXPECT_EQ(root(X - A + zero * inv(A)), A + zero * inv(A));
-}
-
-// A kept zero with X as written has no value where its operand has none, so
-// the tensor solve refuses it as not linear, as the scalar solve refuses
-// y + 0*log(x + y); a kept zero whose operand beside the zero drops X is one
-// without X.
-TEST(Definedness, ATensorSolveRefusesAKeptZeroWithTheUnknown) {
-  auto x = make_expression<scalar>("x");
-  auto y = make_expression<scalar>("y");
-  auto A = make_expression<tensor>("A", 3, 2);
-  auto X = make_expression<tensor>("X", 3, 2);
-  auto Z = make_expression<tensor_zero>(3, 2);
-  auto Z4 = make_expression<tensor_zero>(3, 4);
-  auto zero = make_scalar_constant(0);
-  EXPECT_TRUE(solve(y + zero * log(x + y), y).is<solve_unsupported>());
-  for (auto e : {X + zero * inv(A + X), X - A + zero * inv(A + X),
-                 X + Z * inv(X), X + log(trace(X)) * Z,
-                 X + inner_product(Z4, sequence{3, 4}, inv(X), sequence{1, 2})})
-    EXPECT_TRUE(solve(e, X).is<solve_unsupported>()) << to_string(e);
-  auto const e =
-      X + inner_product(Z4, sequence{3, 4}, X * inv(A), sequence{1, 2});
-  EXPECT_EQ(e, X + inner_product(Z4, sequence{3, 4}, inv(A), sequence{1, 2}));
-  auto const roots = solve(e, X).roots();
-  ASSERT_EQ(roots.size(), 1u);
-  EXPECT_EQ(roots.front().root,
-            inner_product(Z4, sequence{3, 4}, inv(A), sequence{1, 2}));
 }
 
 // The chain rule's product with a zero derivative is 0: a derivative is that

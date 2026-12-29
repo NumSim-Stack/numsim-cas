@@ -131,16 +131,26 @@ struct number_value {
 class nonfinite_walk {
 public:
   bool found = false;
+  // Only an inf or NaN number counts: the facts of such an operand may be
+  // wrong, sign(exp(inf*x)). A constant without a value does not count.
+  bool inf_nan_only = false;
 
   // A part without a value of numbers alone and without inf or NaN is kept
   // on its node, whose operands are frozen: a later walk skips it.
   template <typename Expr>
   std::optional<number_value> operator()(expression_holder<Expr> const &e) {
-    if (found || !e.is_valid() || e.get().cached_finite())
+    if (found || !e.is_valid())
+      return std::nullopt;
+    auto const &node = e.get();
+    if (inf_nan_only ? node.cached_finite_numbers() : node.cached_finite())
       return std::nullopt;
     auto const v = value_of(e);
-    if (!v && !found)
-      e.get().cache_finite();
+    if (!v && !found) {
+      if (inf_nan_only)
+        node.cache_finite_numbers();
+      else
+        node.cache_finite();
+    }
     return v;
   }
 
@@ -271,12 +281,12 @@ private:
         (inside(x - margin) != inside(x) || inside(x + margin) != inside(x)))
       return std::nullopt;
     if (!inside(x)) {
-      found = true;
+      found = found || !inf_nan_only;
       return std::nullopt;
     }
     number_value f{Fn::value(x), u.inexact};
     f.approx = true;
-    found = found || f.nonfinite();
+    found = found || (!inf_nan_only && f.nonfinite());
     return f;
   }
 
@@ -290,7 +300,8 @@ private:
       v.value = !x.odd   ? std::numeric_limits<double>::quiet_NaN()
                 : *x.odd ? -std::abs(v.value)
                          : std::abs(v.value);
-    found = found || v.nonfinite() || (b.may_be_negative() && !x.integer);
+    found = found || (!inf_nan_only &&
+                      (v.nonfinite() || (b.may_be_negative() && !x.integer)));
     return v;
   }
 
@@ -317,7 +328,7 @@ private:
       take(n.coeff());
     for (auto const &t : n.symbol_map() | std::views::values)
       take(t);
-    found = found || part.nonfinite();
+    found = found || (!inf_nan_only && part.nonfinite());
     constexpr bool product = std::is_same_v<Op, std::multiplies<>>;
     part.lost = part.value == 0.0 && (part.lost || (product && !zero_part));
     // a sum of a computed constant may cancel past its rounding
@@ -339,6 +350,20 @@ template bool holds_nonfinite(expression_holder<scalar_expression> const &);
 template bool
 holds_nonfinite(expression_holder<tensor_to_scalar_expression> const &);
 template bool holds_nonfinite(expression_holder<tensor_expression> const &);
+
+template <typename Expr>
+bool holds_nonfinite_number(expression_holder<Expr> const &e) {
+  nonfinite_walk w;
+  w.inf_nan_only = true;
+  w(e);
+  return w.found;
+}
+template bool
+holds_nonfinite_number(expression_holder<scalar_expression> const &);
+template bool
+holds_nonfinite_number(expression_holder<tensor_to_scalar_expression> const &);
+template bool
+holds_nonfinite_number(expression_holder<tensor_expression> const &);
 
 template <typename Expr>
 std::optional<bool> numbers_alone_real(expression_holder<Expr> const &e) {

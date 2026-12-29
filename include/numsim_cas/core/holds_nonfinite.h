@@ -14,6 +14,11 @@ namespace numsim::cas::detail {
 template <typename Expr>
 [[nodiscard]] bool holds_nonfinite(expression_holder<Expr> const &e);
 
+// Whether e holds an inf or NaN number, in an operand of any domain. A part
+// without a value, such as sqrt(-2) or asin(2), does not count.
+template <typename Expr>
+[[nodiscard]] bool holds_nonfinite_number(expression_holder<Expr> const &e);
+
 // For an e built of numbers alone that does not fold, such as
 // pow(-2,pow(2,100)) or log(2): whether it is a real number. Nothing for an
 // e with a symbol or a pole in it, for a function of a computed argument and

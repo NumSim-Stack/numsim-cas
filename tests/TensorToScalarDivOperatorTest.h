@@ -88,12 +88,13 @@ TYPED_TEST(TensorToScalarDivOperatorTest, ResultShapeIsMulPow) {
 // --- 3. Zero fold: tensor_zero / q → tensor_zero for a q known nonzero;
 // else the pole of q stays beside the zero tensor.
 
+// --- 3. Zero fold: tensor_zero / q → tensor_zero for every q.
 TYPED_TEST(TensorToScalarDivOperatorTest, TensorZeroFold) {
   constexpr std::size_t Dim = TestFixture::Dim;
   auto &X = this->X;
   auto Z = make_expression<tensor_zero>(Dim, 2);
-  EXPECT_FALSE(is_same<tensor_zero>(Z / trace(X)));
-  EXPECT_FALSE(is_same<tensor_zero>(Z / det(X)));
+  EXPECT_TRUE(is_same<tensor_zero>(Z / trace(X)));
+  EXPECT_TRUE(is_same<tensor_zero>(Z / det(X)));
   auto P = make_expression<tensor>("P", Dim, 2);
   P.assumption(positive_definite{});
   EXPECT_TRUE(is_same<tensor_zero>(Z / det(P)));
@@ -104,11 +105,14 @@ TYPED_TEST(TensorToScalarDivOperatorTest, TensorZeroFold) {
 // `0/0` has no value, and this CAS keeps it as the scalar domain does
 // (`0/0` stays): the pole of the divisor stays beside the zero tensor.
 
+// --- 3b. Zero-precedence: tensor_zero / t2s_zero.
+//
+// A zero numerator takes the divisor with it, also a zero one.
 TYPED_TEST(TensorToScalarDivOperatorTest, ZeroPrecedence_ZeroOverZero) {
   constexpr std::size_t Dim = TestFixture::Dim;
   auto Z = make_expression<tensor_zero>(Dim, 2);
   auto t2s_zero = make_expression<tensor_to_scalar_zero>();
-  EXPECT_FALSE(is_same<tensor_zero>(Z / t2s_zero));
+  EXPECT_TRUE(is_same<tensor_zero>(Z / t2s_zero));
 }
 
 // --- 4. One fold: tensor / tensor_to_scalar_one → tensor.

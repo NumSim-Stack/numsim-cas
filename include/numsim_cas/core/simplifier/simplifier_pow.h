@@ -232,8 +232,8 @@ template <typename Traits> struct merge_signed_power {
   }
 };
 
-// x^a * x^b -> 1 with a+b = 0 and an exponent < 0 drops x, so x must be
-// defined: exp(log(x))/exp(log(x)) has no value at x <= 0.
+// x^a * x^b -> 1 with a+b = 0 and an exponent < 0 drops x, defined or not
+// (exp(log(x))/exp(log(x)) is 1), unless x holds an inf or NaN number.
 template <typename Traits> struct cancel_negative_power {
   using facts = needs<fact_defined>;
   using holder = typename Traits::expr_holder_t;

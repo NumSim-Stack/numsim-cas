@@ -149,41 +149,6 @@ TEST(TensorToScalarProductForm, WrappedScalarOfAnAdoptedProductJoins) {
     }
 }
 
-// A zero the product computes keeps the factors that may not be dropped, as
-// a scalar product does: the product has no value where they have none.
-TEST(TensorToScalarProductForm, ComputedZeroKeepsTheFactorsThatMayNotDrop) {
-  using namespace product_form_test;
-  auto [x, y] = make_scalar_variable("x", "y");
-  auto A = make_expression<tensor>("A", 3, 2);
-  auto const t = trace(A);
-  double const inf = std::numeric_limits<double>::infinity();
-
-  auto const underflow = (c(1e-200) * x * t) * (c(1e-200) * y);
-  EXPECT_EQ(traits::try_numeric(underflow), scalar_number{0.0});
-  auto const kept = (c(1e-200) * x * log(t)) * (c(1e-200) * y);
-  ASSERT_TRUE(is_same<tensor_to_scalar_mul>(kept));
-  EXPECT_EQ(to_string(kept), "0.0*log(tr(A))");
-  EXPECT_EQ(value(kept, A, x, 2, y, 3, 1), 0.0);
-  EXPECT_TRUE(std::isnan(value(kept, A, x, 2, y, 3, -4)));
-  // wrapped scalars alone multiply as scalars, which drop the factors
-  EXPECT_EQ(traits::try_numeric(w(c(1e-200) * x) * w(c(1e-200) * y)),
-            scalar_number{0.0});
-
-  // an operand 0 next to a number that is not finite
-  auto const zero = traits::make_constant(scalar_number{0});
-  EXPECT_TRUE(std::isnan(value(zero * (c(inf) * t), A, x, 1, y, 1, 1)));
-  EXPECT_TRUE(
-      std::isnan(value((w(c(inf) * x) * w(y)) * zero, A, x, 1, y, 1, 1)));
-  // an operand 0 next to finite factors is 0
-  EXPECT_TRUE(is_same<tensor_to_scalar_zero>(zero * (x * t)));
-
-  auto const scalar_underflow = (c(1e-200) * x) * (c(1e-200) * y);
-  EXPECT_EQ(domain_traits<scalar_expression>::try_numeric(scalar_underflow),
-            scalar_number{0.0});
-  EXPECT_EQ(to_string((c(1e-200) * x * log(x)) * (c(1e-200) * y)),
-            "0.0*log(x)");
-}
-
 // A number that does not fold is kept as a factor; kept twice it is squared,
 // which is a wrapped scalar. No factor is lost on the way.
 TEST(TensorToScalarProductForm, NumbersKeptTwiceLoseNoFactor) {

@@ -51,8 +51,7 @@ void tensor_projector_simplifier::operator()(inner_product_wrapper const &v) {
               m_result = apply_projection(k_lhs, inner_info->argument);
               return;
             case ContractionRule::Zero:
-              if (!detail::may_drop<tensor_rules::traits>(rhs))
-                break;
+              // the factors of the argument moved out when rhs was built
               m_result = make_expression<tensor_zero>(dim, v.rank());
               return;
             case ContractionRule::LhsSubspace:

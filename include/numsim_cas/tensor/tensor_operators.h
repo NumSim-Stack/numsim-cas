@@ -368,29 +368,15 @@ inline expression_holder<tensor_expression>
 tag_invoke(mul_fn, L &&lhs, [[maybe_unused]] R &&rhs) {
   validate_same_dim("tensor operator*", lhs.get(), rhs.get());
   validate_single_contraction("tensor operator*", lhs.get(), rhs.get());
-  if (detail::is_zero_like(lhs) || detail::is_zero_like(rhs)) {
-    const auto rank{rhs.get().rank() + lhs.get().rank() - 2};
-    bool const zero_lhs = detail::is_zero_like(lhs);
-    auto const &zero = zero_lhs ? lhs : rhs;
-    auto const &other = zero_lhs ? rhs : lhs;
-    if (detail::may_drop<domain_traits<tensor_expression>>(other)) {
-      if (is_same<tensor_zero>(zero))
-        return make_expression<tensor_zero>(lhs.get().dim(), rank);
-      if (zero.get().rank() == rank)
-        return zero;
-    }
-    // a zero tensor of rank 2 keeps the other operand as the number zero
-    // does, 0*T; of another rank it stays an operand of the product, without
-    // the rank-2 factors of the other operand that may be dropped
-    if (is_same<tensor_zero>(zero) && other.get().rank() == rank)
-      return detail::kept_zero_tensor(detail::read_zero_parts(other));
-    if (auto rest = detail::kept_beside_zero(other))
-      return zero_lhs ? zero * *rest : *rest * zero;
-  }
   // A*B moves an overflowed coefficient out too, as pow(1e200*A,2) does
   if (auto product = tensor_detail::simplifier::factor_out_scalars(
           lhs, rhs, [](auto const &l, auto const &r) { return l * r; }, true))
     return std::move(*product);
+  // The factors are out, so the numbers have joined: a zero operand now
+  // takes the other one with it, defined or not.
+  if (is_same<tensor_zero>(lhs) || is_same<tensor_zero>(rhs))
+    return make_expression<tensor_zero>(
+        lhs.get().dim(), rhs.get().rank() + lhs.get().rank() - 2);
   // A*(B*C) = (A*B)*C: the factors of a product after its nested leading
   // part join one at a time, where they re-associate.
   if (is_same<tensor_mul>(rhs)) {

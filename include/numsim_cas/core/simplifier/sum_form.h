@@ -126,15 +126,9 @@ template <typename Traits> struct normal_form_traits {
   // Whether the coefficient of a joined term is zero.
   static bool is_zero(split_term const &s) { return is_zero(s.coeff); }
 
-  // A joined term whose coefficient is zero: dropped where the core may be
-  // dropped, else zero*core as the product builds it.
-  static holder_t cancelled(split_term const &s) {
-    if (detail::may_drop<Traits>(s.core))
-      return {};
-    auto zero =
-        detail::zero_product<Traits>(Traits::make_constant(s.coeff), s.core);
-    return Traits::try_numeric(zero) ? holder_t{} : zero;
-  }
+  // A joined term whose coefficient is zero is dropped: the core holds no
+  // number of its own, so zero*core is the zero.
+  static holder_t cancelled(split_term const &) { return {}; }
 
   // A kept zero 0*K, also a wrapped one w(0*K).
   static bool zero_term(holder_t const &t) {

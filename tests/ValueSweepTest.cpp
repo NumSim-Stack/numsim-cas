@@ -121,6 +121,7 @@ template <class Expression> struct domain_setup {
   value_agrees value{env};
   domain_not_widened domain{env, strict};
   hash_follows_equality hash{env};
+  no_zero_product no_zero;
   order_independent order{env};
   grouping_independent grouping{env};
 
@@ -183,9 +184,14 @@ widening_classes const &widening() {
 
 bool widened_by_a_double_fold(failure const &f);
 
+// The class of the named exception: a fold whose value does not depend on
+// an operand drops it.
+constexpr char const *dropped_operand_class =
+    "policy, operand dropped by a fold";
+
 struct widening_counts {
   long zero_to_a_symbolic_power, infinite_intermediate, dropped_operand,
-      inverse_pair_or_sign, inverse_of_an_infinite_multiple = 0;
+      inverse_pair, inverse_of_an_infinite_multiple = 0;
 };
 
 // A product, quotient or numeric power as its number, in C arithmetic, times
@@ -273,10 +279,10 @@ bool lacked_values_before(sweep_environment const &env,
   return true;
 }
 
-// A zero drops an operand that has no value (#629), where out-of-range
-// numbers hide it from the shadow: with the zero a fold underflowed to
-// written out and the remaining such numbers moderate, the recipe still
-// widens at the same point, and dropped_operand() takes that.
+// A zero drops an operand that has no value, where out-of-range numbers
+// hide it from the shadow: with the zero a fold underflowed to written out
+// and the remaining such numbers moderate, the recipe still widens at the
+// same point, and dropped_operand() takes that.
 bool dropped_behind_range(failure const &f) {
   if (!f.point || f.detail.starts_with("throws") || !holds_range_leaf(f.recipe))
     return false;
@@ -299,9 +305,11 @@ bool dropped_behind_range(failure const &f) {
 
 // One known gap per class of widening, in a ranked list: the first that
 // matches takes the failure. The #684 classes refine one another, so the
-// ones that say most come first; #629, #607, #563, #813 and the double fold
-// simply take what the classes before them leave. A widening of no class is
-// not allowed.
+// ones that say most come first; the dropped operand, #607, #563, #813 and
+// the double fold simply take what the classes before them leave. A
+// widening of no class is not allowed. The dropped operand is the named
+// exception of docs/definedness.md: its count is that policy on the fixed
+// seed, not a gap to close.
 void allow_widening(budget_table &t, std::string const &domain,
                     widening_counts const &n) {
   auto const &w = widening();
@@ -317,12 +325,12 @@ void allow_widening(budget_table &t, std::string const &domain,
   allow("#684, inv(inf * A)", w.inverse_of_an_infinite_multiple(),
         n.inverse_of_an_infinite_multiple);
   allow(
-      "#629",
+      dropped_operand_class,
       [dropped = w.dropped_operand()](failure const &f) {
         return dropped(f) || dropped_behind_range(f);
       },
       n.dropped_operand);
-  allow("#607", w.inverse_pair_or_sign(), n.inverse_pair_or_sign);
+  allow("#607", w.inverse_pair(), n.inverse_pair);
   // Seen on further seeds only.
   allow("#563", w.overflowing_power(), 0);
   allow("#813, powers of a negative base", w.merged_powers(), 0);
@@ -872,11 +880,11 @@ std::array<form_budgets, 3> form_table() {
                          .kept_zero = 0,
                          .sum_and_copy = 0,
                          .one_base = 0},
-            .print = {.no_tensor_parse = 1405,
+            .print = {.no_tensor_parse = 1386,
                       .zero = 0,
                       .nested_power = 0,
                       .range = 0},
-            .equal = {.no_tensor_parse = 1405,
+            .equal = {.no_tensor_parse = 1386,
                       .zero = 0,
                       .nested_power = 0,
                       .range = 0}}}};
@@ -1001,9 +1009,9 @@ void add_form_gaps(budget_table &t) {
 budget_table const &budgets() {
   static const budget_table table = [] {
     budget_table t;
-    allow_widening(t, sorts::scalar, {11, 191, 45, 0});
-    allow_widening(t, sorts::t2s, {0, 2, 0, 0});
-    allow_widening(t, sorts::tensor, {0, 2, 0, 0, 0});
+    allow_widening(t, sorts::scalar, {11, 191, 324, 0});
+    allow_widening(t, sorts::t2s, {0, 2, 6, 0});
+    allow_widening(t, sorts::tensor, {0, 1, 77, 0, 0});
     allow_out_of_range(t, sorts::scalar, 0);
     allow_out_of_range(t, sorts::t2s, 0);
     allow_out_of_range(t, sorts::tensor, 0);
@@ -1125,19 +1133,19 @@ void run_sweep(domain_setup<Expression> const &d,
 TEST(ValueSweep, Scalar) {
   domain_setup<scalar_expression> d;
   derivative_agrees const derivative{d.env, "x"};
-  run_sweep(d, {&d.value, &d.domain, &derivative, &d.hash}, 50000);
+  run_sweep(d, {&d.value, &d.domain, &derivative, &d.hash, &d.no_zero}, 50000);
 }
 
 TEST(ValueSweep, TensorToScalar) {
   domain_setup<tensor_to_scalar_expression> d;
   derivative_agrees const derivative{d.env, "A"};
-  run_sweep(d, {&d.value, &d.domain, &derivative, &d.hash}, 5000);
+  run_sweep(d, {&d.value, &d.domain, &derivative, &d.hash, &d.no_zero}, 5000);
 }
 
 TEST(ValueSweep, Tensor) {
   domain_setup<tensor_expression> d;
   derivative_agrees const derivative{d.env, "A"};
-  run_sweep(d, {&d.value, &d.domain, &derivative, &d.hash}, 5000);
+  run_sweep(d, {&d.value, &d.domain, &derivative, &d.hash, &d.no_zero}, 5000);
 }
 
 // The canonical form: operand order and bracketing on every seed, reading
@@ -1324,6 +1332,24 @@ std::string widening_gap_of(expression_recipe const &recipe) {
   return v.holds ? "" : widening_gap_of(failure::of(recipe, v));
 }
 
+// A library that builds every recipe to the exact 0.
+class builds_zeros final : public operand_identity {
+public:
+  [[nodiscard]] int relation(expression_recipe const &,
+                             expression_recipe const &b) const override {
+    return b.op == "0" ? 1 : 0;
+  }
+
+  [[nodiscard]] components built_value(expression_recipe const &,
+                                       sample_point const &) const override {
+    return {0.0};
+  }
+
+  [[nodiscard]] bool admits_zero(expression_recipe const &) const override {
+    return false;
+  }
+};
+
 // A library that builds every recipe to an infinity.
 class builds_infinities final : public operand_identity {
 public:
@@ -1335,6 +1361,10 @@ public:
   [[nodiscard]] components built_value(expression_recipe const &,
                                        sample_point const &) const override {
     return {std::numeric_limits<double>::infinity()};
+  }
+
+  [[nodiscard]] bool admits_zero(expression_recipe const &) const override {
+    return false;
   }
 };
 
@@ -1402,8 +1432,8 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
     EXPECT_EQ(widening_gap_of(crossing), "#684, pow(0, symbol)")
         << crossing.to_string();
 
-  // A zero, or a sum that cancels, keeps the operand it would drop: no
-  // widening.
+  // A zero, or a sum that cancels, drops the other operand: the named
+  // exception.
   for (auto const &kept :
        {r{"mul", {no_value, zero}}, r{"div", {zero, zero}},
         r{"add", {log_x, r{"sub", {r{"-2", {}}, log_x}}}},
@@ -1417,11 +1447,16 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
           {r{"div", {r{"-1", {}}, zero}},
            r{"sign", {r{"div", {r{"-0.5", {}}, zero}}}}}},
         r{"add", {no_value, r{"asin", {r{"2", {}}}}}}})
-    EXPECT_EQ(widening_gap_of(kept), "") << kept.to_string();
-  // An operand that the value does not depend on.
-  for (auto const &dropped : {r{"pow", {no_value, r{"sub", {y, y}}}},
-                              r{"pow", {r{"sign", {r{"p", {}}}}, no_value}}})
-    EXPECT_EQ(widening_gap_of(dropped), "#629") << dropped.to_string();
+    EXPECT_EQ(widening_gap_of(kept), dropped_operand_class) << kept.to_string();
+  // An operand that the value does not depend on, or only by its sign.
+  for (auto const &dropped :
+       {r{"pow", {no_value, r{"sub", {y, y}}}},
+        r{"pow", {r{"sign", {r{"p", {}}}}, no_value}},
+        r{"sign", {r{"neg", {r{"atanh", {r{"p", {}}}}}}}},
+        r{"acos", {r{"sign", {r{"neg", {r{"atanh", {r{"p", {}}}}}}}}}},
+        r{"acosh", {r{"cos", {r{"div", {r{"0.0", {}}, r{"0.0", {}}}}}}}}})
+    EXPECT_EQ(widening_gap_of(dropped), dropped_operand_class)
+        << dropped.to_string();
 
   // A number out of the double range is no zero: 1e-200/0 is a pole.
   r const tiny{"1e-200", {}};
@@ -1464,25 +1499,69 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
   EXPECT_FALSE(w.zero_to_a_symbolic_power()(
       at_first_point({"atan", {r{"pow", {zero, y}}}}, 0)));
   EXPECT_FALSE(w.dropped_operand()(at_first_point({"div", {x, zero}}, 0)));
-  // The fill has both signs, so a sign is not taken for independence.
+  // A sign read off an operand without a value drops it, with the sign the
+  // operand would have: of one sign the fills give one value. exp(e) is
+  // positive; e itself may be 0, where the sign is 0.
+  r const positive{"exp", {no_value}};
+  EXPECT_TRUE(w.dropped_operand()(at_first_point({"sign", {positive}}, 1)));
+  EXPECT_TRUE(w.dropped_operand()(
+      at_first_point({"sign", {r{"neg", {positive}}}}, -1)));
   EXPECT_FALSE(w.dropped_operand()(at_first_point({"sign", {no_value}}, 1)));
+  EXPECT_FALSE(w.dropped_operand()(at_first_point({"sign", {no_value}}, 0.5)));
   EXPECT_FALSE(w.dropped_operand()(at_first_point({"add", {no_value, x}}, 1)));
+  // No other widening is the named exception: an inverse pair, a pole that
+  // two reciprocals cross and powers of a negative base that merge give a
+  // value that follows the operand, and a quotient e/e drops a pole.
+  r const reciprocal{"pow", {zero, r{"k-1", {}}}};
+  for (auto const &other :
+       {failure{r{"exp", {log_x}}, "", 1, {-0.4}},
+        at_first_point({"sin", {r{"asin", {r{"2", {}}}}}}, 2),
+        at_first_point({"pow", {reciprocal, r{"k-1", {}}}}, 0),
+        at_first_point({"exp", {no_value}}, 1),
+        at_first_point({"mul", {no_value, no_value}}, 1),
+        // an inverse pair under a sign or under a tiny factor
+        at_first_point({"sign", {r{"sin", {r{"asin", {r{"2", {}}}}}}}}, 1),
+        failure{
+            r{"mul", {tiny, r{"cos", {r{"acos", {x}}}}}}, "", 2, {-1.7e-200}}})
+    EXPECT_FALSE(w.dropped_operand()(other)) << other.recipe.to_string();
+  // An operand whose facts admit 0 is also filled with 0: sign(acosh(y))
+  // is 0 at y = 1, so a sign of 1 read off acosh(y) >= 0 is no such fold.
+  // exp(log(x)) is positive, so it gets no zero fill.
+  EXPECT_FALSE(
+      w.dropped_operand()(at_first_point({"sign", {r{"acosh", {y}}}}, 1)));
+  EXPECT_FALSE(
+      w.dropped_operand()(failure{r{"sign", {r{"sqrt", {x}}}}, "", 1, {1}}));
+  EXPECT_TRUE(
+      w.dropped_operand()(failure{r{"sign", {r{"exp", {log_x}}}}, "", 1, {1}}));
+  // A factor built to the exact 0 is a zero, though not in plain arithmetic.
+  r const built_zero{"cos", {r{"acos", {zero}}}};
+  EXPECT_TRUE(w.dropped_operand()(
+      at_first_point({"mul", {built_zero, r{"asin", {two}}}}, 0)));
+  EXPECT_TRUE(w.dropped_operand()(
+      failure{r{"div", {built_zero, r{"atanh", {x}}}}, "", 2, {0}}));
+  // A tiny double is no such zero, even were the library to build it to 0.
+  recipe_facts const all_zeros{
+      make_shadow_operations(), make_plain_operations(), make_sample_points(),
+      odd_functions(), std::make_unique<builds_zeros>()};
+  widening_classes const flushed{all_zeros};
+  r const tiny_factor{"atan", {r{"div", {x, r{"1e200", {}}}}}};
+  r const one_factor{"cos", {r{"pow", {zero, r{"k-2", {}}}}}};
+  EXPECT_FALSE(flushed.dropped_operand()(
+      at_first_point({"mul", {tiny_factor, one_factor}}, 0)));
+  // The folded recipe must have the value that was observed.
+  EXPECT_TRUE(w.dropped_operand()(at_first_point({"div", {zero, zero}}, 0)));
+  EXPECT_FALSE(w.dropped_operand()(at_first_point({"div", {zero, zero}}, 3)));
 
   // x is positive at the first point and negative at the second.
-  EXPECT_TRUE(
-      w.inverse_pair_or_sign()(failure{r{"exp", {log_x}}, "", 1, {-0.4}}));
-  EXPECT_TRUE(
-      w.inverse_pair_or_sign()(at_first_point({"sign", {no_value}}, 1)));
-  EXPECT_FALSE(w.inverse_pair_or_sign()(
-      at_first_point({"sign", {r{"div", {two, zero}}}}, 1)));
+  EXPECT_TRUE(w.inverse_pair()(failure{r{"exp", {log_x}}, "", 1, {-0.4}}));
+  EXPECT_FALSE(w.inverse_pair()(at_first_point({"sign", {no_value}}, 1)));
   EXPECT_FALSE(
-      w.inverse_pair_or_sign()(at_first_point({"exp", {r{"log", {zero}}}}, 0)));
+      w.inverse_pair()(at_first_point({"exp", {r{"log", {zero}}}}, 0)));
   // sign(-1/log(0)) is 0 as written and 1 = -1/sign(-inf) as built, which
   // crosses the pole; no other value does.
   r const plus_zero{"div", {r{"-1", {}}, r{"log", {zero}}}};
   EXPECT_EQ(widening_gap_of(at_first_point({"sign", {plus_zero}}, 1)), "#684");
-  EXPECT_EQ(widening_gap_of(at_first_point({"sign", {plus_zero}}, 0.5)),
-            "#607");
+  EXPECT_EQ(widening_gap_of(at_first_point({"sign", {plus_zero}}, 0.5)), "");
   // 1/0 and pow(0,-1) are one term to the library, so their difference
   // drops both.
   r const one_over_zero{"neg", {r{"div", {r{"-1", {}}, real_zero}}}};
@@ -1605,15 +1684,15 @@ std::string class_of(std::string const &domain, std::string const &property,
   return issues_of(list, classify(list, f, f));
 }
 
-// A zero keeps an operand without a value also where out-of-range numbers
+// A zero drops an operand without a value also where out-of-range numbers
 // hide it: a coefficient underflows to the zero, or the numbers are too
-// large to compare. No widening is left to file.
-TEST(ValueSweep, AZeroKeepsAnOperandBehindOutOfRangeNumbers) {
+// large to compare. That is the named exception too.
+TEST(ValueSweep, AZeroDropsAnOperandBehindOutOfRangeNumbers) {
   for (auto const *text :
        {"pow(mul(1e-200, asin(x)), k3)", "pow(1e-300, mul(0.0, log(x)))",
         "sub(1e200, mul(acosh(x), 0.0))", "pow(mul(1e200, acosh(y)), k-2)",
         "pow(div(1e-200, 0.0), k2)"})
-    EXPECT_EQ(widening_gap_of(recipe_of(text)), "") << text;
+    EXPECT_EQ(widening_gap_of(recipe_of(text)), dropped_operand_class) << text;
   // Not an operand that only the moderate doubles leave without a value.
   EXPECT_FALSE(dropped_behind_range(
       failure{recipe_of("mul(0.0, log(sub(1e300, p)))"), "", 0, {0}}));
@@ -1624,6 +1703,25 @@ TEST(ValueSweep, AZeroKeepsAnOperandBehindOutOfRangeNumbers) {
       failure{recipe_of("pow(mul(1e-200, x), k3)"), "", 0, {0}}));
   EXPECT_FALSE(dropped_behind_range(
       failure{kept, "throws: parse error", std::nullopt, {}}));
+}
+
+// The print check behind no_zero_product: a zero number times or over
+// something and a zero tensor beside a factor or as an operand, but not a
+// number that only ends in 0, the NaN tensor or the zero tensor alone.
+TEST(ValueSweep, AZeroProductShowsInThePrint) {
+  for (auto const *text :
+       {"0*log(x)", "0.0*log(x)", "0/x", "y+0*log(x)", "sin(0*tan(x))",
+        "-0*sqrt(-2)", "log(x)*zero_tensor(3,2)", "zero_tensor(3,2)/x",
+        "zero_tensor(3,2)*log(tr(A))", "0*inv(A)",
+        "outer(zero_tensor(3,2), {1, 2}, inv(A), {3, 4})",
+        "A+nan*zero_tensor(3,2)*x", "x*nan*zero_tensor(3,2)*y"})
+    EXPECT_TRUE(shows_zero_product(text)) << text;
+  for (auto const *text :
+       {"0", "0.0", "10*x", "2.0*x", "1e-200*y", "pow(x,0)*y", "x/0", "x/0/y",
+        "2/0.0*A", "pow(0,-1)*x", "x0*y", "0.5*x", "zero_tensor(3,2)",
+        "nan*zero_tensor(3,2)", "exp(zero_tensor(3,2))",
+        "A+nan*zero_tensor(3,2)", "tr(exp(zero_tensor(3,2)))*A"})
+    EXPECT_FALSE(shows_zero_product(text)) << text;
 }
 
 // Each bracketing class takes its known example and no other class does.

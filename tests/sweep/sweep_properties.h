@@ -4,6 +4,7 @@
 #include "library_builder.h"
 #include "recipe_generator.h"
 #include "shadow_evaluator.h"
+#include "zero_product.h"
 
 #include <algorithm>
 #include <cmath>
@@ -285,6 +286,21 @@ private:
   }
 
   sweep_environment const &m_env;
+};
+
+// No built expression holds a zero beside a factor or as an operand: a zero
+// takes the product with it (docs/definedness.md), so none is ever stored.
+class no_zero_product final : public property {
+public:
+  no_zero_product() : property("no_zero_product") {}
+
+  [[nodiscard]] verdict check(expression_recipe const &,
+                              library_value const &built) const override {
+    auto const text = print(built);
+    if (!shows_zero_product(text))
+      return verdict::pass();
+    return verdict::fail(text + " holds a zero product");
+  }
 };
 
 } // namespace numsim::cas::sweep

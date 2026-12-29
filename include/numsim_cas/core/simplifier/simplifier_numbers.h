@@ -107,16 +107,13 @@ typename Traits::expr_holder_t
 zero_product(typename Traits::expr_holder_t const &zero,
              typename Traits::expr_holder_t const &e);
 
-// zero*e after the fold: the number zero, of its kind, when e may be dropped,
-// else the product, which has no value where e has none. It is flat, so the
-// kept zero is a like term of every c*e.
+// zero*e after the fold: the product form joins the numbers of e first, so
+// it is NaN for 0*(inf*x) and else the number zero, of its kind.
 template <typename Traits>
 requires(!std::is_void_v<typename Traits::mul_type>)
 [[nodiscard]] typename Traits::expr_holder_t
 kept_zero(typename Traits::expr_holder_t const &zero,
           typename Traits::expr_holder_t const &e) {
-  if (may_drop<Traits>(e))
-    return Traits::make_constant(*Traits::try_numeric(zero));
   return zero_product<Traits>(zero, e);
 }
 
