@@ -367,17 +367,27 @@ TEST(ZeroFold, NumbersAreUnchanged) {
   EXPECT_TRUE(is_same<scalar_sign>(sign(nan())));
   EXPECT_TRUE(is_same<scalar_ge>(heaviside(nan())));
   EXPECT_TRUE(is_same<scalar_lt>(lt(number(2), nan())));
-  auto const nan_A = nan() * A;
-  for (auto const &built : list_of<t2s_holder>(
-           {norm(nan_A), norm(inf() * Z), norm(nan() * Z),
-            zero * norm(inf() * A), norm(inf() * A) * zero,
-            (zero * norm(A)) * inf(), inf() * (zero * norm(A)),
-            zero * (inf() * norm(A)), norm(inf() * A) * (zero * t),
-            dot(nan() * Z), dot(inf() * Z),
-            dot_product(nan() * Z, sequence{1, 2}, B, sequence{1, 2}),
-            dot_product(B, sequence{1, 2}, nan() * Z, sequence{1, 2}),
-            dot_product(Z, sequence{1, 2}, nan() * Z, sequence{1, 2}),
-            trace(nan() * Z), det(nan() * Z)}))
+  // one push per row: MSVC stops with an internal error on these calls in
+  // one braced list
+  tensor_holder const nan_Z = nan() * Z;
+  std::vector<t2s_holder> nan_t2s;
+  nan_t2s.push_back(norm(nan() * A));
+  nan_t2s.push_back(norm(inf() * Z));
+  nan_t2s.push_back(norm(nan_Z));
+  nan_t2s.push_back(zero * norm(inf() * A));
+  nan_t2s.push_back(norm(inf() * A) * zero);
+  nan_t2s.push_back((zero * norm(A)) * inf());
+  nan_t2s.push_back(inf() * (zero * norm(A)));
+  nan_t2s.push_back(zero * (inf() * norm(A)));
+  nan_t2s.push_back(norm(inf() * A) * (zero * t));
+  nan_t2s.push_back(dot(nan_Z));
+  nan_t2s.push_back(dot(inf() * Z));
+  nan_t2s.push_back(dot_product(nan_Z, sequence{1, 2}, B, sequence{1, 2}));
+  nan_t2s.push_back(dot_product(B, sequence{1, 2}, nan_Z, sequence{1, 2}));
+  nan_t2s.push_back(dot_product(Z, sequence{1, 2}, nan_Z, sequence{1, 2}));
+  nan_t2s.push_back(trace(nan_Z));
+  nan_t2s.push_back(det(nan_Z));
+  for (auto const &built : nan_t2s)
     EXPECT_TRUE(is_nan_number<t2st>(built)) << to_string(built);
 }
 
