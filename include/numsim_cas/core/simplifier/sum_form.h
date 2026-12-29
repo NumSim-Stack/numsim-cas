@@ -97,7 +97,8 @@ spell_family(std::array<std::array<int, Basis>, Members> const &rows,
         std::size_t p = j;
         while (p < Basis && a[p][j] == 0)
           ++p;
-        if (!(independent = p < Basis))
+        independent = p < Basis;
+        if (!independent)
           break;
         std::swap(a[p], a[j]);
         std::swap(t[p], t[j]);
@@ -752,11 +753,12 @@ private:
       std::array<expr_holder_t, members> held;
       held[noted->first] = term;
       std::size_t count = 1;
-      for (std::size_t j = 0; j < members; ++j)
+      for (std::size_t j = 0; j < members; ++j) {
         if (auto const core = rule::core(j, key);
-            j != noted->first && core.is_valid() &&
-            (held[j] = find_term(core)).is_valid())
-          ++count;
+            j != noted->first && core.is_valid())
+          held[j] = find_term(core);
+        count += j != noted->first && held[j].is_valid();
+      }
       if (count < 2)
         return true;
       // a coordinate the key has no part in is left out
