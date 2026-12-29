@@ -161,7 +161,8 @@ These are the main rules of 2.0.0.
   `pow(inf,0)` and `pow(nan,0)` are the exact 1, `pow(inf,0.0)` is `1.0`.
 - **`sign`** of a nonzero double, `inf` included, is the exact `1` or `-1`.
   `abs`, `sign`, `heaviside` and the comparisons of `inf` or `nan` numbers give
-  the value of C, so `sign(nan)` and `nan > x` are `nan`.
+  what the evaluator's default policy gives, past a custom `undefined_policy`
+  too, so `sign(nan)` and `nan > x` are `nan`.
 - **Out of range.** Outside the range of a double there is no promise of an
   accurate value, only of no crash, no hang, no widened domain (other than
   the [named exception](#definedness)) and one form for one construction.

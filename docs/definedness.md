@@ -19,7 +19,7 @@ same in the scalar, the tensor-to-scalar and the tensor domain.
 |---|---|---|
 | `exp(log(x)) -> x` | `x > 0` | `exp(log(x))` |
 | `sin(asin(x)) -> x`, `cos(acos(x)) -> x` | `-1 <= x <= 1` | kept |
-| `pow(pow(x,a),n) -> pow(x,a*n)` with `a < 0` and `n <= 0` (a symbolic `n` counts unless it is known positive) | `x != 0` | kept |
+| `pow(pow(x,a),n) -> pow(x,a*n)` with `a < 0` and `n < 0` (a symbolic `n` counts unless it is known positive) | `x != 0` | kept |
 | `x^a * x^b -> x^(a+b)` with a number `a < 0` and `a+b >= 0` or symbolic (so `x/x -> 1`) | `x != 0` | `x^(a+b+1) / x` |
 | `x^a * x^b -> x^(a+b)` with two exponents that are not known integers (so `x^y * x^y -> pow(x,2*y)`) | `x >= 0` | kept apart (`pow(pow(x,y),2)`) |
 | `x^a * x^b -> x^(a+b)` with a symbolic `a` that may be negative and no number below zero (so `x^y * x^-y -> 1`) | `x != 0`, and `x >= 0` unless the exponents are known integers | the product (`x^y * x^-y`) |
@@ -215,12 +215,13 @@ the term goes: `asin(inf)-asin(inf)` is `0`.
 
 A non-integer exact power is one power node with an exponent between 0 and 1,
 and its whole powers are a number in the coefficient. The powers of its base
-merge into it whatever builds them, so `pow(10,81/2)`, `pow(10,1/2)*pow(10,40)`,
-`pow(pow(10,81),1/2)` and `pow(pow(10,1/2),81)` are one form, and an integer
-power is the number it stands for, so `pow(2,62)*2` and `pow(2,63)`, and
-`pow(1/10,41)` and `pow(10,-41)`, are one number each (#737). Bases written as
-different numbers still give two forms when the power is not a number
-(`pow(4,81/2)` and `pow(2,81)`); one canonical base for these is #737.
+merge into it whatever builds them, so `pow(10,81/2)`, `pow(10,1/2)*pow(10,40)`
+and `pow(pow(10,1/2),81)` are one form, and an integer power is the number it
+stands for, so `pow(2,62)*2` and `pow(2,63)`, and `pow(1/10,41)` and
+`pow(10,-41)`, are one number each (#737). Bases written as different numbers
+still give two forms when the power is not a number (`pow(4,81/2)` and
+`pow(2,81)`, or `pow(pow(10,81),1/2)`, the root of the number `10^81`, and
+`pow(10,81/2)`); one canonical base for these is #737.
 
 ## The statements behind it
 
