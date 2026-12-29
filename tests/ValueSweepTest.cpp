@@ -1447,6 +1447,12 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
       w.dropped_operand()(failure{r{"sign", {r{"sqrt", {x}}}}, "", 1, {1}}));
   EXPECT_TRUE(
       w.dropped_operand()(failure{r{"sign", {r{"exp", {log_x}}}}, "", 1, {1}}));
+  // A factor built to the exact 0 is a zero, though not in plain arithmetic.
+  r const built_zero{"cos", {r{"acos", {zero}}}};
+  EXPECT_TRUE(w.dropped_operand()(
+      at_first_point({"mul", {built_zero, r{"asin", {two}}}}, 0)));
+  EXPECT_TRUE(w.dropped_operand()(
+      failure{r{"div", {built_zero, r{"atanh", {x}}}}, "", 2, {0}}));
   // The folded recipe must have the value that was observed.
   EXPECT_TRUE(w.dropped_operand()(at_first_point({"div", {zero, zero}}, 0)));
   EXPECT_FALSE(w.dropped_operand()(at_first_point({"div", {zero, zero}}, 3)));
