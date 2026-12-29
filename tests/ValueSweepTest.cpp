@@ -730,16 +730,30 @@ bool read_back_double_fold(failure const &f) {
   return reads_back_with(f, with_exact_leaves);
 }
 
-// The size of the numbers a node folds, as an exponent of ten: a product or
-// quotient adds those of its factors, a power of numbers alone takes
-// e*log10|b|, any other node of numbers alone its own. nan where that
-// number is zero or has no finite value; 0 for a node with symbols.
-double folded_exponent(expression_recipe const &r) {
+// What a node folds: the size of its numbers as an exponent of ten, and
+// whether a double takes part.
+struct folded_number {
+  double exponent = 0;
+  bool has_double = false;
+};
+
+// A product or quotient adds the sizes of its factors, a power of numbers
+// alone takes e*log10|b|, any other node of numbers alone its own. The size
+// is nan where that number is zero or has no finite value, and 0 for a node
+// with symbols.
+folded_number folded(expression_recipe const &r) {
   static const shadow_operations numbers = make_shadow_operations();
   std::function<bool(expression_recipe const &)> const numbers_only =
       [&](expression_recipe const &a) {
         return a.is_leaf() ? numbers.find_constant(a.op) != nullptr
                            : std::ranges::all_of(a.args, numbers_only);
+      };
+  // A double is written with a point or an exponent: 2.0, -0.5, 1e200.
+  std::function<bool(expression_recipe const &)> const has_double =
+      [&](expression_recipe const &a) {
+        return a.is_leaf() ? numbers.find_constant(a.op) != nullptr &&
+                                 a.op.find_first_of(".e") != std::string::npos
+                           : std::ranges::any_of(a.args, has_double);
       };
   auto const exponent_of = [](expression_recipe const &a) {
     auto const v = shadow_facts().plain_value(a, 0);
@@ -749,29 +763,33 @@ double folded_exponent(expression_recipe const &r) {
                : std::numeric_limits<double>::quiet_NaN();
   };
   if (r.op == "neg")
-    return folded_exponent(r.args[0]);
+    return folded(r.args[0]);
   if (r.op == "mul" || r.op == "div") {
-    double const a = folded_exponent(r.args[0]);
-    double const b = folded_exponent(r.args[1]);
-    return r.op == "mul" ? a + b : a - b;
+    auto const a = folded(r.args[0]);
+    auto const b = folded(r.args[1]);
+    return {r.op == "mul" ? a.exponent + b.exponent : a.exponent - b.exponent,
+            a.has_double || b.has_double};
   }
   if (!numbers_only(r))
-    return 0;
+    return {};
   if (r.op == "pow") {
     auto const e = shadow_facts().plain_value(r.args[1], 0);
-    return e.size() == 1 && std::isfinite(e.front())
-               ? e.front() * exponent_of(r.args[0])
-               : std::numeric_limits<double>::quiet_NaN();
+    return {e.size() == 1 && std::isfinite(e.front())
+                ? e.front() * exponent_of(r.args[0])
+                : std::numeric_limits<double>::quiet_NaN(),
+            has_double(r)};
   }
-  return exponent_of(r);
+  return {exponent_of(r), has_double(r)};
 }
 
 // The scope of "#772 policy, out of range", read off the recipe before any
-// value: a number past [1e-150, 1e150], written or folded from a product or
-// power of written numbers. There only no crash, no hang, no widening and
-// one normal form are required, so its values are not compared.
+// value: a double past [1e-150, 1e150], written or folded from a product or
+// power that a double takes part in; exact numbers are unbounded. There only
+// no crash, no hang, no widening and one normal form are required, so its
+// values are not compared.
 bool out_of_range_scope(expression_recipe const &r) {
-  return std::abs(folded_exponent(r)) > 150 ||
+  auto const n = folded(r);
+  return (n.has_double && std::abs(n.exponent) > 150) ||
          std::ranges::any_of(r.args, out_of_range_scope);
 }
 
@@ -1678,24 +1696,30 @@ TEST(FormSweep, GroupingClassesTellTheCausesApart) {
         << e.detail;
 }
 
-// The scope of "#772 policy, out of range" is read off the recipe: a number
-// past [1e-150, 1e150] as written, or as a product or power of numbers
+// The scope of "#772 policy, out of range" is read off the recipe: a double
+// past [1e-150, 1e150] as written, or as a product or power with a double
 // folds to.
 TEST(ValueSweep, OutOfRangeScopeIsReadOffTheRecipe) {
   for (auto const *text :
        {"1e200", "mul(1e-300, x)", "sub(1e200, 1e200)", "log(sub(1e300, p))",
-        // 3^6561 and 2^-6561, from moderate numbers
-        "mul(pow(3, pow(pow(3, k4), k2)), x)",
-        "add(x, pow(1/2, pow(pow(3, k4), k2)))",
-        // 3^81 * 3^243 = 3^324, across a symbol
-        "mul(pow(3, pow(3, k4)), mul(x, pow(pow(3, pow(3, k4)), k3)))"})
+        // 2^6561 and 0.5^6561 as doubles, from moderate numbers
+        "mul(pow(2.0, pow(pow(3, k4), k2)), x)",
+        "add(x, pow(-0.5, pow(pow(3, k4), k2)))",
+        // 2.0 * 3^324, across a symbol
+        "mul(2.0, mul(x, pow(pow(3, pow(3, k4)), k4)))"})
     EXPECT_TRUE(out_of_range_scope(recipe_of(text))) << text;
   for (auto const *text :
        {"mul(x, y)", "pow(3, pow(3, k4))", "pow(1/3, pow(3, k4))",
         "mul(pow(3, pow(3, k4)), pow(3, pow(3, k4)))", "exp(neg(pow(3, k3)))",
         // poles and zeros are no numbers out of range
-        "div(1, 0)", "log(0)", "pow(0, k-1)", "mul(0, pow(3, pow(3, k4)))",
-        "pow(-2, k1/2)"})
+        "log(0)", "pow(0, k-1)", "mul(0, pow(3, pow(3, k4)))", "pow(-2, k1/2)",
+        "div(2, 0)", "div(2, 0.0)",
+        // exact numbers are unbounded: 3^6561, 3^324, (2/3)^1458, 2^729
+        "mul(pow(3, pow(pow(3, k4), k2)), x)",
+        "add(x, pow(1/2, pow(pow(3, k4), k2)))",
+        "mul(pow(3, pow(3, k4)), mul(x, pow(pow(3, pow(3, k4)), k3)))",
+        "pow(pow(mul(2, 1/3), pow(3, k3)), mul(2, pow(3, k3)))",
+        "exp(pow(2, pow(3, k2)))"})
     EXPECT_FALSE(out_of_range_scope(recipe_of(text))) << text;
 }
 
@@ -1760,7 +1784,7 @@ TEST(ValueSweep, OutOfRangeTakesAnyValueInScope) {
        "add(exp(neg(pow(add(2, 2), k3))), mul(1e-200, x))", at("0", "1"),
        range},
       // A number that moderate numbers fold out of range.
-      {sorts::scalar, "value_agrees", "mul(pow(3, pow(pow(3, k4), k2)), x)",
+      {sorts::scalar, "value_agrees", "mul(pow(2.0, pow(pow(3, k4), k2)), x)",
        at("inf", "0"), range},
       // Checked: the same wrong values without such a number.
       {sorts::tensor, "value_agrees", "add(B, vol(A))",
@@ -1776,6 +1800,11 @@ TEST(ValueSweep, OutOfRangeTakesAnyValueInScope) {
        at("1.9e-12", "0.4"), "none"},
       {sorts::scalar, "value_agrees", "mul(pow(3, pow(3, k4)), x)",
        at("6.6e+38", "0"), "none"},
+      {sorts::scalar, "value_agrees", "mul(pow(3, pow(pow(3, k4), k2)), x)",
+       at("inf", "0"), "none"},
+      {sorts::scalar, "value_agrees",
+       "pow(pow(mul(2, 1/3), pow(3, k3)), mul(2, pow(3, k3)))",
+       at("1.8e-257", "nan"), "none"},
       // A throw is no value; nor is a widening a value.
       {sorts::scalar, "value_agrees", "pow(mul(1e200, atan(1e-200)), 3)",
        "throws: " + at("1", "nan"), "none"},
