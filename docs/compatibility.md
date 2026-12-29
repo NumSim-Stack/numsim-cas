@@ -36,7 +36,9 @@ exception the library throws derives from `cas_error` (parser errors from
 `parse_error`, which is a `cas_error`); only an allocation failure
 (`std::bad_alloc`) is passed on as it is. An error that a
 library function raises while the parser builds an expression reaches the
-caller as that error, not as a `parse_error`, and without a position (#282).
+caller as that error, not as a `parse_error`, and without a position (#282). The
+exception is `depth_limit_error` (see [Printing and parsing](#printing-and-parsing)),
+which the parser reports as a `syntax_error` with a position.
 
 **Hash values**, and the order of terms that follows from them, are stable only
 within one release.
@@ -176,7 +178,8 @@ These are the main rules of 2.0.0.
 ## Known limits of 2.0.0
 
 What you may run into with 2.0.0, with a workaround where there is one. The
-issue named with each limit tracks it.
+numbers with each limit are the issues and pull requests that track it or give
+its background.
 
 ### Values
 
@@ -237,8 +240,8 @@ evaluation, or write one spelling.
 ### Printing and parsing
 
 - A print is not promised to read back (see [Versions](#versions)). The
-  parser reads no tensor product, tensor power, `pow` with a tensor-to-scalar
-  exponent, `I`, `I{4}`, `eps{3}`, `eig_k(A)`, indexed `dot`, spectral
+  parser reads no tensor product, tensor power, `pow` of a scalar base with a
+  tensor-to-scalar exponent, `I`, `I{4}`, `eps{3}`, `eig_k(A)`, indexed `dot`, spectral
   tangents or `zero_tensor(d,0)` (#649, #775, #540). Workaround: build these
   expressions in C++.
 - No symbol may be named `inf` or `nan` (#864, #881).

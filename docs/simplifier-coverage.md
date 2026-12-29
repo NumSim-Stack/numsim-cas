@@ -96,7 +96,7 @@ Additional domain-specific simplifiers (not in the dispatcher hierarchy):
 | Family | Wrapper classes | Notes |
 |---|---|---|
 | Add, Sub | none | Sums are built by `sum_form` ([`sum_form.h`](../include/numsim_cas/core/simplifier/sum_form.h)). **Domain-specific**: the rule `wrapped_scalar_sum` of `function_rules<fn_sum>` joins the wrapped scalars of a sum in the scalar domain and rewraps them. |
-| Mul | none | Products are built by `product_form`. **Domain-specific**: the rule `wrapped_scalar_product` of `function_rules<fn_product>` joins the wrapped scalars of a product in the scalar domain and rewraps them, and a product whose number is zero keeps its factors (`keeps_zero_product`). |
+| Mul | none | Products are built by `product_form`. **Domain-specific**: the rule `wrapped_scalar_product` of `function_rules<fn_product>` joins the wrapped scalars of a product in the scalar domain and rewraps them, and a product whose number is zero is that zero ([definedness](definedness.md)). |
 | Pow | `pow_default_visitor`, `pow_pow_visitor` | Virtual overrides in `.cpp` for `pow()` ADL resolution. A power of a product is `pow_of_product`, as in the scalar domain. |
 
 ## Asymmetry findings
