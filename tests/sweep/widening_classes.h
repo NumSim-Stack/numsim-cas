@@ -227,17 +227,21 @@ public:
     return out;
   }
 
-  // Whether the recipe has the observed value at the point.
+  // Whether the recipe has the observed value at the point. On the edge of
+  // a domain plain arithmetic gives the value: acosh(cos(0.0)) is 0.
   [[nodiscard]] bool has_the_value(expression_recipe const &r,
                                    std::size_t point,
                                    components const &observed) const {
     auto const v = at(r, m_points[point]);
+    if (!v.defined || v.singular)
+      return false;
+    auto const value = has_value(v) ? v.value : plain_value(r, point);
     auto const zero = [](components const &c) {
-      return std::ranges::all_of(c, [](double x) { return x == 0; });
+      return !c.empty() &&
+             std::ranges::all_of(c, [](double x) { return x == 0; });
     };
     // a zero number stands for the zero of every shape
-    return has_value(v) &&
-           (close(v.value, observed) || (zero(v.value) && zero(observed)));
+    return close(value, observed) || (zero(value) && zero(observed));
   }
 
 private:

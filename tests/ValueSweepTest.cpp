@@ -1344,7 +1344,8 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
        {r{"pow", {no_value, r{"sub", {y, y}}}},
         r{"pow", {r{"sign", {r{"p", {}}}}, no_value}},
         r{"sign", {r{"neg", {r{"atanh", {r{"p", {}}}}}}}},
-        r{"acos", {r{"sign", {r{"neg", {r{"atanh", {r{"p", {}}}}}}}}}}})
+        r{"acos", {r{"sign", {r{"neg", {r{"atanh", {r{"p", {}}}}}}}}}},
+        r{"acosh", {r{"cos", {r{"div", {r{"0.0", {}}, r{"0.0", {}}}}}}}}})
     EXPECT_EQ(widening_gap_of(dropped), dropped_operand_class)
         << dropped.to_string();
 
