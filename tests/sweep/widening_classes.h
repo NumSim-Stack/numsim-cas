@@ -125,6 +125,13 @@ public:
     return is_scalar(v) && v.value.front() < 0;
   }
 
+  [[nodiscard]] bool is_negative_integer(expression_recipe const &r,
+                                         std::size_t point) const {
+    auto const v = at(r, m_points[point]);
+    return is_negative(r, point) &&
+           v.value.front() == std::round(v.value.front());
+  }
+
   // Beyond what a power takes as exponent without leaving the doubles.
   [[nodiscard]] bool is_huge(expression_recipe const &r,
                              std::size_t point) const {
@@ -709,8 +716,9 @@ public:
 
 private:
   // Whether the recipe holds such a pole and plain arithmetic carries it
-  // to the finite value the expression has, from the recipe as it is spelled
-  // or from the infinities the library builds its nodes without a value to. A
+  // to the finite value the expression has: from the recipe as it is spelled,
+  // from the infinities the library builds its nodes without a value to, or
+  // with the sign of a quotient read off its operands as it is built. A
   // rule that folds the pole to another value does not match; one that agrees
   // with the IEEE limit, as an unguarded exp(log(e)) -> e at e = 0, cannot be
   // told from evaluation.
@@ -727,8 +735,28 @@ private:
       return anywhere(r, *f.point, pole);
     };
     return carried(m_facts.plain_value(f.recipe, *f.point)) ||
+           carried(m_facts.plain_value(
+               with_distributed_signs(f.recipe, *f.point), *f.point)) ||
            carried(m_facts.plain_value_as_built(f.recipe, *f.point,
                                                 holds_the_pole));
+  }
+
+  // r with sign(a/b) as sign(a)/sign(b) and sign(pow(b,-n)) as
+  // pow(sign(b),-n), as the library builds them (#893): an infinite b then
+  // gives 1 or -1 where a/b gives 0.
+  [[nodiscard]] expression_recipe
+  with_distributed_signs(expression_recipe r, std::size_t point) const {
+    if (r.op == "sign" && r.args.size() == 1) {
+      auto const inner = r.args[0];
+      if (inner.op == "div")
+        r = {"div", {{"sign", {inner.args[0]}}, {"sign", {inner.args[1]}}}};
+      else if (inner.op == "pow" &&
+               m_facts.is_negative_integer(inner.args[1], point))
+        r = {"pow", {{"sign", {inner.args[0]}}, inner.args[1]}};
+    }
+    for (auto &a : r.args)
+      a = with_distributed_signs(std::move(a), point);
+    return r;
   }
 
   // The bases of the powers among the factors of a product or quotient.
