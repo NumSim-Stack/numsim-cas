@@ -14,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -343,14 +344,16 @@ private:
     std::vector<components> seen;
     double scale = 0;
     // zero_at: the fill that is 0, or fills for none
-    auto const value_with = [&](double value, std::size_t zero_at) {
+    auto const value_with = [&](double value, std::size_t zero_at,
+                                bool indefinite = false) {
       auto trial = at_point;
       for (std::size_t i = 0; i < fills; ++i)
         trial.symbols[fill(i)] =
             filler(fill_size(without_value[i], at_point),
                    i == zero_at ? 0.0
                                 : (negative >> i & 1u ? -value : value) *
-                                      (1 + 0.37 * static_cast<double>(i)));
+                                      (1 + 0.37 * static_cast<double>(i)),
+                   indefinite);
       // a sign is exact, so plain arithmetic gives the value on the edge of
       // a domain: acos(sign(e)) at -1
       if (double const m = magnitude(filled, trial); std::isfinite(m))
@@ -369,6 +372,15 @@ private:
     };
     for (double const value : values)
       if (auto v = value_with(value, fills))
+        seen.push_back(std::move(*v));
+    // A fourth fill makes the tensor fills indefinite; one without a value
+    // is skipped, as for log and sqrt, which keep two definite fills.
+    bool const has_tensor_fill = std::ranges::any_of(
+        std::views::iota(std::size_t{0}, fills), [&](std::size_t i) {
+          return fill_size(without_value[i], at_point) > 1;
+        });
+    if (has_tensor_fill)
+      if (auto v = value_with(values[1], fills, true))
         seen.push_back(std::move(*v));
     // An operand whose facts admit 0 is also 0: a fold of sign(e) to 1 for
     // e >= 0 differs from plain arithmetic only there.
@@ -460,12 +472,17 @@ private:
 
   // A number, or a symmetric tensor scaled by it: the tensor functions
   // without a value give symmetric tensors. The tensor is positive definite,
-  // so a positive fill is in the domain of log and sqrt, as a number is.
-  static components filler(std::size_t size, double value) {
+  // so a positive fill is in the domain of log and sqrt, as a number is, or
+  // indefinite, so that indefinite operands are checked too.
+  static components filler(std::size_t size, double value,
+                           bool indefinite = false) {
     if (size == 1)
       return {value};
-    static constexpr std::array<double, 9> symmetric{1.0, 0.3,  -0.2, 0.3, 0.7,
-                                                     0.5, -0.2, 0.5,  0.9};
+    static constexpr std::array<double, 9> definite{1.0, 0.3,  -0.2, 0.3, 0.7,
+                                                    0.5, -0.2, 0.5,  0.9};
+    static constexpr std::array<double, 9> mixed{1.0, 0.3,  -0.2, 0.3, -0.7,
+                                                 0.5, -0.2, 0.5,  0.9};
+    auto const &symmetric = indefinite ? mixed : definite;
     components c(size);
     for (std::size_t k = 0; k < size; ++k)
       c[k] = value * symmetric[k % symmetric.size()];
@@ -556,8 +573,9 @@ private:
     return r;
   }
 
-  // Whether a and b apply the same function to operands whose values at
-  // the point are equal up to the given sign: log(-A) and log(-1*A) too.
+  // Whether a and b apply the same function to operands that have a value
+  // at the point and are one up to the given sign: the library builds them
+  // alike, as -1*A and -A, or they agree at every point, unlike abs(x) and x.
   [[nodiscard]] bool same_function_of(expression_recipe const &a_spelled,
                                       expression_recipe const &b_spelled,
                                       sample_point const &point,
@@ -567,16 +585,29 @@ private:
     if (a.op != b.op || a.args.size() != b.args.size())
       return false;
     for (std::size_t i = 0; i < a.args.size(); ++i) {
-      auto const u = at(a.args[i], point);
-      auto v = at(b.args[i], point);
-      if (!has_value(u) || !has_value(v))
-        return false;
-      for (double &x : v.value)
-        x *= sign;
-      if (!close(u.value, v.value))
+      auto const &u = a.args[i];
+      auto const &v = b.args[i];
+      auto const agree = [&](sample_point const &p) {
+        return agree_at(u, v, p, sign);
+      };
+      if (!agree(point) || (!std::ranges::all_of(m_points, agree) &&
+                            m_identity->relation(u, v) != (sign > 0 ? 1 : -1)))
         return false;
     }
     return true;
+  }
+
+  // Whether u and sign times v have a value at the point, and the same.
+  [[nodiscard]] bool agree_at(expression_recipe const &u,
+                              expression_recipe const &v,
+                              sample_point const &point, double sign) const {
+    auto const a = at(u, point);
+    auto b = at(v, point);
+    if (!has_value(a) || !has_value(b))
+      return false;
+    for (double &x : b.value)
+      x *= sign;
+    return close(a.value, b.value);
   }
 
   // 1 or -1 when both are infinite in plain arithmetic and the library

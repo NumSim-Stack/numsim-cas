@@ -1414,6 +1414,20 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
   for (auto const *text :
        {"sub(log(mul(-1, A)), log(neg(A)))", "sub(log(log(B)), log(log(B)))"})
     EXPECT_EQ(widening_gap_of(recipe_of(text)), dropped_operand_class) << text;
+  // Not operands that agree at the point only: abs(x) is x where x > 0.
+  for (auto const *text : {"sub(log(mul(abs(x), A)), log(mul(x, A)))",
+                           "sub(sqrt(mul(abs(x), B)), sqrt(mul(x, B)))",
+                           "sub(log(mul(sign(x), A)), log(A))"})
+    EXPECT_EQ(
+        widening_gap_of(failure{recipe_of(text), "", 0, components(9, 0.0)}),
+        "")
+        << text;
+  EXPECT_EQ(widening_gap_of(failure{
+                recipe_of("sub(acosh(mul(1/3, abs(x))), acosh(mul(1/3, x)))"),
+                "",
+                0,
+                {0.0}}),
+            "");
   // An operand that the value does not depend on, or only by its sign.
   for (auto const &dropped :
        {r{"pow", {no_value, r{"sub", {y, y}}}},
