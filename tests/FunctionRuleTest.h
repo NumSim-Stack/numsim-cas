@@ -233,6 +233,24 @@ TEST(FunctionRules, SignRulesKeepValueAndDomain) {
   }
 }
 
+// sign(u^-n) stays unless u is nonzero and finite: at u = inf it is
+// sign(0) = 0, where sign(u)^-n is 1.
+TEST(FunctionRules, SignOfReciprocalNeedsFiniteNonzeroBase) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  auto const inverse = sign(pow(log(x), -1));
+  EXPECT_TRUE(is_same<scalar_sign>(inverse));
+  EXPECT_TRUE(is_same<scalar_sign>(sign(pow(x, -2))));
+  scalar_evaluator<double> ev;
+  ev.set(x, 0.0);
+  EXPECT_EQ(ev.apply(inverse), 0.0);
+  EXPECT_EQ(ev.apply(sign(-make_scalar_constant(1) / log(x))), 0.0);
+
+  auto const zero = make_scalar_constant(0);
+  EXPECT_EQ(sign(pow(zero, -1)), pow(zero, -1));
+  y.assumption(numsim::cas::nonzero{});
+  EXPECT_EQ(sign(pow(y, -1)), pow(sign(y), -1));
+}
+
 // f(1) has the kind of its argument: an exact 1 gives an exact value, a
 // double 1 a double.
 TEST(FunctionRules, ValueAtOneHasTheKindOfTheArgument) {

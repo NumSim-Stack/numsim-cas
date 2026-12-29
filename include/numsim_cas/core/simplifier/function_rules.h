@@ -305,7 +305,6 @@ template <typename Fn> struct scaled_argument {
   };
 };
 
-// sign(b^n) = sign(b)^n for an integer n.
 // sign(|b|) = sign(b)^2: |b| is 0 exactly where b is.
 struct sign_of_abs {
   static constexpr std::string_view name = "sign(|b|) = sign(b)^2";
@@ -345,16 +344,25 @@ template <typename Fn> struct of_sign {
   };
 };
 
+// sign(b^n) = sign(b)^n for an integer n. For n < 0, b must be nonzero and
+// finite, or the number 0: sign(1/inf) is 0 and 1/sign(inf) is 1.
 struct sign_of_power {
   static constexpr std::string_view name = "sign(b^n) = sign(b)^n";
   template <typename Traits> struct rule {
-    using facts = needs<>;
+    using facts = needs<fact_nonzero, fact_defined>;
     using holder = typename Traits::expr_holder_t;
     static std::optional<rule_match<holder>> match(holder const &e) {
       auto const *p = as<typename Traits::pow_type>(e);
-      if (!p || !integer_exponent<Traits>(p->expr_rhs()))
+      if (!p)
         return std::nullopt;
-      return folds_to(pow(fn_sign::call(p->expr_lhs()), p->expr_rhs()));
+      auto const n = integer_exponent<Traits>(p->expr_rhs());
+      if (!n)
+        return std::nullopt;
+      auto r = pow(fn_sign::call(p->expr_lhs()), p->expr_rhs());
+      // 0^n is a pole either way, so it needs no fact
+      if (*n >= 0 || Traits::try_numeric(p->expr_lhs()) == scalar_number{0})
+        return folds_to(std::move(r));
+      return folds_to(p->expr_lhs(), std::move(r));
     }
   };
 };
