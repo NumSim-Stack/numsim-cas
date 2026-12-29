@@ -938,6 +938,8 @@ TEST(Definedness, NonFiniteNumbersAreNotDefined) {
     EXPECT_FALSE(tt::defined(K * A)) << at;
     EXPECT_FALSE(tt::defined(A + tr * (K * A))) << at;
 
+    if (std::isnan(k))
+      continue;
     EXPECT_TRUE(is_same<scalar_ge>(ge(kx, kx))) << at;
     EXPECT_TRUE(is_same<scalar_le>(le(kx, kx))) << at;
     EXPECT_TRUE(is_same<scalar_eq>(eq(kx, kx))) << at;
@@ -949,10 +951,20 @@ TEST(Definedness, NonFiniteNumbersAreNotDefined) {
     EXPECT_FALSE(st::try_numeric(sign(p + K))) << at;
   }
 
-  // A NaN number compared with another number is not folded either.
+  // nan*x is the number NaN, and a comparison, heaviside or sign of a NaN
+  // number is NaN, as the evaluator gives it.
   auto const bare_nan = make_scalar_constant(nan);
-  EXPECT_TRUE(is_same<scalar_ge>(ge(bare_nan, get_scalar_one())));
-  EXPECT_TRUE(is_same<scalar_ge>(ge(get_scalar_one(), bare_nan)));
+  auto const is_nan = [](expression_holder<scalar_expression> const &e) {
+    auto const n = st::try_numeric(e);
+    return n && detail::is_nan(*n);
+  };
+  auto const nan_x = bare_nan * x;
+  for (auto const &e : std::vector<expression_holder<scalar_expression>>{
+           ge(nan_x, nan_x), le(nan_x, nan_x), eq(nan_x, nan_x),
+           gt(nan_x, nan_x), lt(nan_x, nan_x), ne(nan_x, nan_x),
+           heaviside(exp(nan_x)), sign(exp(nan_x)), sign(p + bare_nan),
+           ge(bare_nan, get_scalar_one()), ge(get_scalar_one(), bare_nan)})
+    EXPECT_TRUE(is_nan(e)) << to_string(e);
 
   // Finite numbers still are defined, and the same folds still happen.
   auto const big = make_scalar_constant(1e308);

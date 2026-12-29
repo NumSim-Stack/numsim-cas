@@ -14,6 +14,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 // The named exception of docs/definedness.md: a fold whose value does not
@@ -378,9 +379,8 @@ TEST(ZeroFold, NumbersAreUnchanged) {
   EXPECT_TRUE(is_number<st>(pow(one, inf()), 1.0));
   EXPECT_TRUE(is_nan_number<st>(pow(one, nan())));
 
-  // abs, sign and the comparisons of inf are the values of the evaluator,
-  // so a zero beside them gives NaN in every grouping; of a NaN they are
-  // left to the evaluator's policy
+  // abs, sign and the comparisons of inf or NaN are the values of C, so a
+  // zero beside them gives NaN in every grouping
   EXPECT_TRUE(
       is_number<st>(abs(inf()), std::numeric_limits<double>::infinity()));
   EXPECT_TRUE(
@@ -397,10 +397,19 @@ TEST(ZeroFold, NumbersAreUnchanged) {
             zero * abs(-inf()), zero * (abs(inf()) * x),
             (zero * x) * abs(inf())}))
     EXPECT_TRUE(is_nan_number<st>(built)) << to_string(built);
-  EXPECT_TRUE(is_same<scalar_abs>(abs(nan())));
-  EXPECT_TRUE(is_same<scalar_sign>(sign(nan())));
-  EXPECT_TRUE(is_same<scalar_ge>(heaviside(nan())));
-  EXPECT_TRUE(is_same<scalar_lt>(lt(number(2), nan())));
+  std::vector<scalar_holder> of_nan;
+  of_nan.push_back(abs(nan()));
+  of_nan.push_back(sign(nan()));
+  of_nan.push_back(heaviside(nan()));
+  of_nan.push_back(lt(number(2), nan()));
+  of_nan.push_back(gt(nan(), number(2)));
+  of_nan.push_back(eq(nan(), nan()));
+  of_nan.push_back(ne(nan(), nan()));
+  of_nan.push_back(le(nan(), nan()));
+  of_nan.push_back(ge(x, nan()));
+  of_nan.push_back(lt(nan(), log(x)));
+  for (auto const &built : of_nan)
+    EXPECT_TRUE(is_nan_number<st>(built)) << to_string(built);
   tensor_holder const nan_Z = nan() * Z;
   std::vector<t2s_holder> nan_t2s;
   nan_t2s.push_back(norm(nan() * A));
@@ -421,6 +430,28 @@ TEST(ZeroFold, NumbersAreUnchanged) {
   nan_t2s.push_back(det(nan_Z));
   for (auto const &built : nan_t2s)
     EXPECT_TRUE(is_nan_number<t2st>(built)) << to_string(built);
+
+  // NaN substituted gives what is built with it: abs(x)*norm(A) becomes
+  // abs(nan)*norm(A), which is NaN as norm(nan*A) is
+  t2s_holder const norm_xA = substitute(norm(x * A), x, nan());
+  EXPECT_EQ(norm_xA, norm(nan() * A)) << to_string(norm_xA);
+  EXPECT_TRUE(is_nan_number<t2st>(norm_xA)) << to_string(norm_xA);
+  EXPECT_TRUE(is_nan_number<t2st>(zero * norm_xA));
+  EXPECT_TRUE(is_nan_number<t2st>(norm_xA * zero));
+  scalar_holder const abs_xy = substitute(abs(x * y), y, nan());
+  EXPECT_EQ(abs_xy, abs(x * nan())) << to_string(abs_xy);
+  EXPECT_TRUE(is_nan_number<st>(abs_xy)) << to_string(abs_xy);
+  EXPECT_TRUE(is_nan_number<st>(zero * abs_xy));
+  EXPECT_TRUE(is_nan_number<st>(abs_xy * zero));
+  std::vector<std::pair<scalar_holder, scalar_holder>> substituted;
+  substituted.emplace_back(substitute(sign(x * y), y, nan()), sign(x * nan()));
+  substituted.emplace_back(substitute(heaviside(x * y), y, nan()),
+                           heaviside(x * nan()));
+  substituted.emplace_back(substitute(gt(x, y), y, nan()), gt(x, nan()));
+  for (auto const &[e, with_nan] : substituted) {
+    EXPECT_EQ(e, with_nan) << to_string(e);
+    EXPECT_TRUE(is_nan_number<st>(e)) << to_string(e);
+  }
 }
 
 // A power of numbers that is not real, or whose exponent or base leaves the
@@ -722,9 +753,17 @@ TEST(ZeroFold, OneFormAcrossGroupings) {
   for (auto const &e :
        groupings(std::vector<scalar_holder>{number(0.0), x, log(x)}))
     EXPECT_TRUE(is_number<st>(e, 0.0)) << to_string(e);
-  // with inf among the numbers every grouping is NaN
-  for (auto const &operands : std::vector<std::vector<scalar_holder>>{
-           {zero, inf(), x}, {zero, x, log(x), inf()}, {x - x, inf(), log(y)}})
+  // with inf among the numbers every grouping is NaN, and so with abs, sign
+  // or heaviside of a NaN
+  std::vector<std::vector<scalar_holder>> non_finite;
+  non_finite.push_back({zero, inf(), x});
+  non_finite.push_back({zero, x, log(x), inf()});
+  non_finite.push_back({x - x, inf(), log(y)});
+  non_finite.push_back({zero, sign(nan()), x});
+  non_finite.push_back({zero, abs(nan()), x, log(x)});
+  non_finite.push_back({zero, heaviside(nan()), log(y)});
+  non_finite.push_back({x - x, sign(nan()), abs(nan())});
+  for (auto const &operands : non_finite)
     for (auto const &e : groupings(operands))
       EXPECT_TRUE(is_nan_number<st>(e)) << to_string(e);
 

@@ -102,11 +102,13 @@ operand is not a number of the product: `0*(x+inf)` and `0*sin(inf*x)` are
 is not folded off the facts of an operand that holds an `inf` or `nan`
 number: `sign(exp(inf*x))` stays, as it is 0 for a negative `x`. A number
 form without a finite real value is an operand like any other:
-`sign(atanh(2.0))` is `1`. `abs`, `sign` and the comparisons of `inf` give
-the evaluator's value (`abs(-inf)` is `inf`, `sign(-inf)` is `-1`, `inf > 2`
-is `1`), so `0*norm(inf*A)` is `nan`; of `nan` they stay, for the
-evaluator's policy. `norm`, `dot` and `dot_product` of the NaN tensor are
-`nan`, as `trace` and `det` of it are: `norm(nan*A)` is `nan`.
+`sign(atanh(2.0))` is `1`. `abs`, `sign`, `heaviside` and the comparisons
+of `inf` or `nan` give the value of C (`abs(-inf)` is `inf`, `sign(-inf)` is
+`-1`, `inf > 2` is `1`, and `abs(nan)`, `sign(nan)`, `heaviside(nan)` and
+`nan > x` are `nan`), so `0*norm(inf*A)` and `0*sign(nan)` are `nan`. `norm`,
+`dot` and `dot_product` of the NaN tensor are `nan`, as `trace` and `det` of
+it are: `norm(nan*A)` is `nan`, and so is `norm(x*A)` with `nan` substituted
+for `x`.
 
 Not folded: `exp(Z)`, `log(Z)` and `sqrt(Z)` of the zero tensor stay as
 written, and `inv` of an expression that folds to the zero tensor throws, as
@@ -147,7 +149,7 @@ is `0.0`, `sqrt(4.0)` is `2.0`, and `asin(1.0)` and `acos(0.0)` are
 `inf` is the C result (`sin(inf)` is `nan`, `exp(-inf)` is `0.0`, `atan(inf)`
 is `1.5707963267948966`), and a function of `nan` is `nan`. `sign` of a
 nonzero double, `inf` included, is the exact `1` or `-1`, and `abs(-inf)` is
-`inf`; `sign(nan)` and `abs(nan)` stay.
+`inf`; `sign(nan)` and `abs(nan)` are `nan`.
 
 A power of two numbers with a double among them is the double the evaluator
 gives it where it has a real value and no pole (`function_properties<fn_pow>`

@@ -151,20 +151,20 @@ fold_function_at_double(typename Traits::expr_holder_t const &e) {
   return Traits::make_constant(scalar_number{Fn::value(*u)});
 }
 
-// |u| and sign(u) of u = ±inf: the value of the evaluator (sign(-inf) = -1).
-// No fact holds of inf, so no other rule folds; a NaN is left to the
-// evaluator's policy, as in the comparisons.
-template <typename Fn> struct value_at_infinity {
-  static constexpr std::string_view name = "f(inf)";
+// |u| and sign(u) of u = ±inf or NaN: the value of C (sign(-inf) = -1,
+// abs(nan) = nan), so 0*sign(nan) is NaN. No fact holds of either, so no
+// other rule folds.
+template <typename Fn> struct value_at_nonfinite {
+  static constexpr std::string_view name = "f(inf), f(nan)";
   template <typename Traits> struct rule {
     using facts = needs<>;
     using holder = typename Traits::expr_holder_t;
     static std::optional<rule_match<holder>> match(holder const &e) {
       auto const v = Traits::try_numeric(e);
       auto const *u = v ? std::get_if<double>(&v->raw()) : nullptr;
-      if (!u || !std::isinf(*u))
+      if (!u || std::isfinite(*u))
         return std::nullopt;
-      if (std::is_same_v<Fn, fn_abs>)
+      if (std::isnan(*u) || std::is_same_v<Fn, fn_abs>)
         return folds_to(Traits::make_constant(scalar_number{std::abs(*u)}));
       return folds_to(*u > 0 ? Traits::one() : -Traits::one());
     }
@@ -925,12 +925,12 @@ template <> struct function_rules<fn_hypot1> {
 };
 template <> struct function_rules<fn_abs> {
   using type =
-      rule_list<value_at_infinity<fn_abs>, abs_of_signed<fact_nonnegative, 1>,
+      rule_list<value_at_nonfinite<fn_abs>, abs_of_signed<fact_nonnegative, 1>,
                 abs_of_signed<fact_nonpositive, -1>, parity<fn_abs>,
                 scaled_argument<fn_abs>, of_sign<fn_abs>>;
 };
 template <> struct function_rules<fn_sign> {
-  using type = rule_list<value_at_zero<0>, value_at_infinity<fn_sign>,
+  using type = rule_list<value_at_zero<0>, value_at_nonfinite<fn_sign>,
                          sign_of_signed<fact_positive, 1>,
                          sign_of_signed<fact_negative, -1>, parity<fn_sign>,
                          scaled_argument<fn_sign>, sign_of_power,
