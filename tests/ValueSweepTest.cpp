@@ -18,6 +18,7 @@
 #include <array>
 #include <cctype>
 #include <cstdlib>
+#include <functional>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -202,13 +203,27 @@ struct numeric_factor {
 };
 
 // The recipe with every product whose out-of-range number folds to zero
-// written as 0.0 times the rest, as pow(1e-200*e, 3) is 0.0*pow(e, 3).
+// written as 0.0 times the rest, as pow(1e-200*e, 3) is 0.0*pow(e, 3). A
+// power of a power that the library merges is one power whose exponent is
+// such a product: pow(pow(e, 1e-300), 1e-200) is pow(e, 0.0).
 class explicit_zeros {
 public:
-  explicit explicit_zeros(shadow_operations const &numbers)
-      : m_numbers(numbers) {}
+  using merge_test = std::function<bool(expression_recipe const &nested,
+                                        expression_recipe const &merged)>;
+
+  explicit_zeros(shadow_operations const &numbers, merge_test merges)
+      : m_numbers(numbers), m_merges(std::move(merges)) {}
 
   [[nodiscard]] expression_recipe operator()(expression_recipe r) const {
+    if (r.op == "pow" && r.args[0].op == "pow") {
+      auto const &inner = r.args[0];
+      expression_recipe const exponent{"mul", {inner.args[1], r.args[1]}};
+      expression_recipe const merged{"pow", {inner.args[0], exponent}};
+      // the base stays as it is: its own merge would drop what it lacks
+      if (factor(exponent).number == 0 && holds_range_leaf(exponent) &&
+          m_merges(r, merged))
+        return {"pow", {(*this)(inner.args[0]), (*this)(exponent)}};
+    }
     auto const f = factor(r);
     if (f.number == 0 && holds_range_leaf(r)) {
       expression_recipe const zero{"0.0", {}};
@@ -258,7 +273,21 @@ private:
   }
 
   shadow_operations const &m_numbers;
+  merge_test m_merges;
 };
+
+// The zeros written out as the library folds them: a power of a power is
+// merged where the library builds the two alike.
+explicit_zeros const &library_zeros() {
+  static const domain_setup<tensor_expression> d;
+  static const built_identity identity{d.leaves, d.operations};
+  static const explicit_zeros zeros{
+      d.shadow,
+      [](expression_recipe const &nested, expression_recipe const &merged) {
+        return identity.relation(nested, merged) == 1;
+      }};
+  return zeros;
+}
 
 // Whether every innermost node without a value in rebuilt had none in the
 // recipe it was made from, which has the same shape.
@@ -287,7 +316,7 @@ bool dropped_behind_range(failure const &f) {
   if (!f.point || f.detail.starts_with("throws") || !holds_range_leaf(f.recipe))
     return false;
   static const domain_setup<tensor_expression> d;
-  auto const zeroed = explicit_zeros{d.shadow}(f.recipe);
+  auto const zeroed = library_zeros()(f.recipe);
   auto const recipe = with_moderate_leaves(zeroed);
   try {
     auto const &point = d.points.at(*f.point);
@@ -1380,6 +1409,25 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
            r{"sign", {r{"div", {r{"-0.5", {}}, zero}}}}}},
         r{"add", {no_value, r{"asin", {r{"2", {}}}}}}})
     EXPECT_EQ(widening_gap_of(kept), dropped_operand_class) << kept.to_string();
+  // So does a tensor term that cancels, spelled alike or not: log(-1*A) is
+  // log(-A), and log(log(B)) has a value where log(B) is positive definite.
+  for (auto const *text :
+       {"sub(log(mul(-1, A)), log(neg(A)))", "sub(log(log(B)), log(log(B)))"})
+    EXPECT_EQ(widening_gap_of(recipe_of(text)), dropped_operand_class) << text;
+  // Not operands that agree at the point only: abs(x) is x where x > 0.
+  for (auto const *text : {"sub(log(mul(abs(x), A)), log(mul(x, A)))",
+                           "sub(sqrt(mul(abs(x), B)), sqrt(mul(x, B)))",
+                           "sub(log(mul(sign(x), A)), log(A))"})
+    EXPECT_EQ(
+        widening_gap_of(failure{recipe_of(text), "", 0, components(9, 0.0)}),
+        "")
+        << text;
+  EXPECT_EQ(widening_gap_of(failure{
+                recipe_of("sub(acosh(mul(1/3, abs(x))), acosh(mul(1/3, x)))"),
+                "",
+                0,
+                {0.0}}),
+            "");
   // An operand that the value does not depend on, or only by its sign.
   for (auto const &dropped :
        {r{"pow", {no_value, r{"sub", {y, y}}}},
@@ -1603,13 +1651,15 @@ std::string class_of(std::string const &domain, std::string const &property,
 }
 
 // A zero drops an operand without a value also where out-of-range numbers
-// hide it: a coefficient underflows to the zero, or the numbers are too
-// large to compare. That is the named exception too.
+// hide it: a coefficient or the exponents of a merged power underflow to the
+// zero, or the numbers are too large to compare. That is the named exception
+// too.
 TEST(ValueSweep, AZeroDropsAnOperandBehindOutOfRangeNumbers) {
   for (auto const *text :
        {"pow(mul(1e-200, asin(x)), k3)", "pow(1e-300, mul(0.0, log(x)))",
         "sub(1e200, mul(acosh(x), 0.0))", "pow(mul(1e200, acosh(y)), k-2)",
-        "pow(div(1e-200, 0.0), k2)"})
+        "pow(div(1e-200, 0.0), k2)",
+        "pow(pow(pow(0, y), 1e-300), mul(-1, neg(1e-200)))"})
     EXPECT_EQ(widening_gap_of(recipe_of(text)), dropped_operand_class) << text;
   // Not an operand that only the moderate doubles leave without a value.
   EXPECT_FALSE(dropped_behind_range(
@@ -1621,6 +1671,12 @@ TEST(ValueSweep, AZeroDropsAnOperandBehindOutOfRangeNumbers) {
       failure{recipe_of("pow(mul(1e-200, x), k3)"), "", 0, {0}}));
   EXPECT_FALSE(dropped_behind_range(
       failure{kept, "throws: parse error", std::nullopt, {}}));
+  // A power of a power is one power only where the library merges them.
+  auto const &zeros = library_zeros();
+  EXPECT_EQ(zeros(recipe_of("pow(pow(pow(0, y), 1e-300), 1e-200)")),
+            recipe_of("pow(pow(0, y), 0.0)"));
+  auto const apart = recipe_of("pow(pow(log(x), 1e-300), 1e-200)");
+  EXPECT_EQ(zeros(apart), apart);
 }
 
 // The print check behind no_zero_product: a zero number times or over
