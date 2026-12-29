@@ -17,10 +17,12 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstdlib>
 #include <iostream>
 #include <memory>
 #include <optional>
 #include <regex>
+#include <sstream>
 
 // Debug builds sweep a prefix of the recipe stream; a prefix fails at most
 // as often as the whole, so the budgets stay upper bounds.
@@ -69,8 +71,19 @@ private:
   [[nodiscard]] bool inverts_a_singular(expression_recipe const &r,
                                         sample_point const &point) const {
     if (r.op == "inv") {
-      auto const operand =
-          plain_evaluator{m_env.shadow, m_plain, point}.interpret(r.args[0]);
+      auto const value = [&](expression_recipe const &a) {
+        return plain_evaluator{m_env.shadow, m_plain, point}.interpret(a);
+      };
+      auto operand = value(r.args[0]);
+      // Out of range leaves no number (0*inf); moderate doubles tell.
+      if (!std::ranges::all_of(operand,
+                               [](double x) { return std::isfinite(x); })) {
+        operand = value(with_moderate_leaves(r.args[0]));
+        // Still no number: no real value, so a throw hides none.
+        if (std::ranges::any_of(operand,
+                                [](double x) { return std::isnan(x); }))
+          return true;
+      }
       if (shadow_detail::inverse(operand).singular)
         return true;
     }
@@ -196,7 +209,8 @@ public:
     return r;
   }
 
-private:
+  // The numbers of a product, quotient or power folded together, as the
+  // library may regroup them.
   [[nodiscard]] numeric_factor factor(expression_recipe const &r) const {
     if (r.is_leaf()) {
       if (auto const *c = m_numbers.find_constant(r.op))
@@ -713,18 +727,95 @@ bool read_back_double_fold(failure const &f) {
   return reads_back_with(f, with_exact_leaves);
 }
 
-// The same for a value and a derivative of a scalar recipe: what a fold to
-// inf, nan or 0.0 changes, the property holds for with moderate doubles,
-// where the recipe still has a value at the failing point. A throw is no
-// value.
-bool out_of_range_value(failure const &f) {
+// Whether a number left the double range: not finite, or underflown to 0,
+// where the moderate one is neither.
+bool out_of_double_range(double value, double moderate, bool sum) {
+  return std::isfinite(moderate) &&
+         (!std::isfinite(value) || (!sum && value == 0 && moderate != 0));
+}
+
+// Whether the out-of-range leaves take a double of r out of the range: the
+// folded numbers of a node, or its value at a sample point.
+bool leaves_the_double_range(expression_recipe const &r) {
+  if (r.is_leaf() || !holds_range_leaf(r))
+    return false;
+  static const shadow_operations numbers = make_shadow_operations();
+  static const std::size_t points = make_sample_points().size();
+  auto const moderate = with_moderate_leaves(r);
+  explicit_zeros const folded{numbers};
+  if (out_of_double_range(folded.factor(r).number,
+                          folded.factor(moderate).number, false))
+    return true;
+  bool const sum = r.op == "add" || r.op == "sub";
+  for (std::size_t p = 0; p < points; ++p) {
+    auto const v = shadow_facts().plain_value(r, p);
+    auto const m = shadow_facts().plain_value(moderate, p);
+    for (std::size_t i = 0; i < v.size(); ++i)
+      if (out_of_double_range(v[i], m[i], sum))
+        return true;
+  }
+  return std::ranges::any_of(r.args, leaves_the_double_range);
+}
+
+// Whether the recipe gives a value the expression misses by no more than the
+// rounding of a number folded from the out-of-range leaves: 1e200*(x-x).
+bool rounds_at_a_folded_number(failure const &f) {
+  static const shadow_operations numbers = make_shadow_operations();
+  static const std::regex values{
+      R"(recipe gives \[([^\]]*)\], expression gives \[([^\]]*)\])"};
+  std::smatch m;
+  if (!std::regex_search(f.detail, m, values))
+    return false;
+  explicit_zeros const folded{numbers};
+  std::function<double(expression_recipe const &)> const largest =
+      [&](expression_recipe const &r) {
+        if (r.is_leaf())
+          return 0.0;
+        double out = std::abs(folded.factor(r).number);
+        out = std::isfinite(out) ? out : 0.0;
+        for (auto const &a : r.args)
+          out = std::max(out, largest(a));
+        return out;
+      };
+  double const bound = 1e-12 * largest(f.recipe);
+  std::istringstream expected{m[1].str()}, got{m[2].str()};
+  std::string a, b;
+  while (expected >> a && got >> b)
+    if (!(std::abs(std::strtod(a.c_str(), nullptr) -
+                   std::strtod(b.c_str(), nullptr)) <= bound))
+      return false;
+  return true;
+}
+
+// Whether the printed derivative holds a number that left the range, as the
+// square of 1e200 that the chain rule folds.
+bool derives_a_number_out_of_range(failure const &f) {
+  static const std::regex derivative{R"(^d/d\w+ = (.*) is not finite)"};
+  static const std::regex number{R"(\b(inf|nan)\b)"};
+  std::smatch m;
+  return std::regex_search(f.detail, m, derivative) &&
+         std::regex_search(m[1].str(), number);
+}
+
+template <class Expression> char const *derivative_variable() {
+  return std::is_same_v<Expression, scalar_expression> ? "x" : "A";
+}
+
+// The same for a value and a derivative. The cause is a double out of the
+// range, or rounding at its size; then the property holds with moderate
+// doubles, where the recipe still has a value at the failing point. A throw
+// is no value.
+template <class Expression> bool out_of_range_value(failure const &f) {
   static const std::regex at{R"(at point (\d+))"};
   std::smatch point;
   if (f.detail.starts_with("throws") || !holds_range_leaf(f.recipe) ||
+      !(leaves_the_double_range(f.recipe) || rounds_at_a_folded_number(f) ||
+        derives_a_number_out_of_range(f)) ||
       !std::regex_search(f.detail, point, at))
     return false;
-  static const domain_setup<scalar_expression> d;
-  static const derivative_agrees derivative{d.env, "x"};
+  static const domain_setup<Expression> d;
+  static const derivative_agrees derivative{d.env,
+                                            derivative_variable<Expression>()};
   property const &checked_by = f.detail.starts_with("d/d")
                                    ? static_cast<property const &>(derivative)
                                    : d.value;
@@ -738,6 +829,12 @@ bool out_of_range_value(failure const &f) {
   }
 }
 
+template <class Expression> void allow_out_of_range(budget_table &t) {
+  for (auto const *property : {"value_agrees", "derivative_agrees"})
+    t.allow(sweep_domain<Expression>::sort(), property,
+            {"#772 policy, out of range", out_of_range_value<Expression>, 0});
+}
+
 // Budgets of the bracketing classes, which do not overlap. Absent: the
 // class is not known in the domain; 0: it shows on further seeds only.
 struct grouping_budgets {
@@ -748,7 +845,7 @@ struct grouping_budgets {
 // Budgets of the round trip, by print or by ==, in the same sense.
 struct round_trip_budgets {
   std::optional<long> double_fold{}, no_tensor_parse{}, zero{}, nested_power{},
-      zero_base{}, negated_sum{}, kept_zero{}, same_print{}, range{}, rest{};
+      negated_sum{}, kept_zero{}, range{}, rest{};
 };
 
 struct form_budgets {
@@ -768,17 +865,14 @@ std::array<form_budgets, 3> form_table() {
             // read back with c*S flat
             .print = {.double_fold = 38,
                       .nested_power = 0,
-                      .zero_base = 0,
                       .negated_sum = 0,
                       .kept_zero = 0,
                       .range = 0,
                       .rest = 0},
             .equal = {.double_fold = 38,
                       .nested_power = 0,
-                      .zero_base = 0,
                       .negated_sum = 0,
                       .kept_zero = 0,
-                      .same_print = 0,
                       .range = 0,
                       .rest = 0}},
            {.domain = sorts::t2s,
@@ -789,16 +883,13 @@ std::array<form_budgets, 3> form_table() {
             .print = {.double_fold = 8,
                       .zero = 0,
                       .nested_power = 0,
-                      .zero_base = 0,
                       .negated_sum = 0,
                       .range = 0,
                       .rest = 0},
             .equal = {.double_fold = 8,
                       .zero = 0,
                       .nested_power = 0,
-                      .zero_base = 0,
                       .negated_sum = 0,
-                      .same_print = 0,
                       .range = 0,
                       .rest = 0}},
            {.domain = sorts::tensor,
@@ -811,13 +902,10 @@ std::array<form_budgets, 3> form_table() {
             .print = {.no_tensor_parse = 1405,
                       .zero = 0,
                       .nested_power = 0,
-                      .zero_base = 0,
                       .range = 0},
             .equal = {.no_tensor_parse = 1405,
                       .zero = 0,
                       .nested_power = 0,
-                      .zero_base = 0,
-                      .same_print = 0,
                       .range = 0}}}};
 }
 
@@ -872,9 +960,9 @@ std::vector<failure_class<grouping_budgets>> const &grouping_classes() {
 // round trip has no bracketings to rebuild, so the prints tell the kept
 // zero. Where no print tells the cause, a double fold that exact leaves undo
 // is the cause of what else differs, an out-of-range fold among them; then
-// a form that only out-of-range doubles leave. A zero base or divisor goes
-// before a negated sum, whose sign it may move. The remainder takes a
-// read-back that none of the others explains.
+// a form that only out-of-range doubles leave. A zero base or divisor is no
+// negated sum, whose sign it may move. The remainder takes a read-back that
+// none of the others explains.
 std::vector<failure_class<round_trip_budgets>> const &round_trip_classes() {
   using b = round_trip_budgets;
   auto const other = [](failure_pattern p) {
@@ -898,19 +986,12 @@ std::vector<failure_class<round_trip_budgets>> const &round_trip_classes() {
       {"#649", parser_reads_no_tensor_product, &b::no_tensor_parse},
       {"#662", other(zero_is_not_read_back), &b::zero},
       {"#647", other(nested_power), &b::nested_power},
-      {"#661",
-       rebuilt(unless(parser_reads_no_tensor_product, zero_base_or_divisor)),
-       &b::zero_base},
       {"#701",
        rebuilt(unless(kept_zero,
                       unless(parser_reads_no_tensor_product,
                              unless(zero_base_or_divisor, negated_sum)))),
        &b::negated_sum},
       {"#741", other(kept_zero), &b::kept_zero},
-      {"#754",
-       other(unless(kept_zero,
-                    unless(zero_is_not_read_back, same_print_with_a_double))),
-       &b::same_print},
       {"#554, remainder",
        [](failure const &f) { return two_forms::of(f).has_value(); }, &b::rest,
        true}};
@@ -950,9 +1031,9 @@ budget_table const &budgets() {
     allow_widening(t, sorts::scalar, {11, 191, 45, 0});
     allow_widening(t, sorts::t2s, {0, 2, 0, 0});
     allow_widening(t, sorts::tensor, {0, 2, 0, 0, 0});
-    for (auto const *property : {"value_agrees", "derivative_agrees"})
-      t.allow(sorts::scalar, property,
-              {"#772 policy, out of range", out_of_range_value, 0});
+    allow_out_of_range<scalar_expression>(t);
+    allow_out_of_range<tensor_to_scalar_expression>(t);
+    allow_out_of_range<tensor_expression>(t);
     add_form_gaps(t);
     return t;
   }();
@@ -1231,6 +1312,21 @@ TEST(ValueSweep, ConstructionMayThrowOnlyWhereUndefinedOrSingular) {
   EXPECT_TRUE(d.construction.may_throw({"inv", {r{"mul", {b, tiny}}}}));
   EXPECT_FALSE(d.construction.may_throw(
       {"inv", {r{"mul", {b, r{"pow", {r{"2.0", {}}, k4}}}}}}));
+  // Past the double range the determinant still tells singular from not.
+  r const huge_a{"mul", {r{"1e200", {}}, a}};
+  EXPECT_TRUE(d.construction.may_throw({"inv", {r{"skew", {huge_a}}}}));
+  EXPECT_FALSE(d.construction.may_throw({"inv", {huge_a}}));
+  EXPECT_FALSE(
+      d.construction.may_throw({"inv", {r{"mul", {r{"1e300", {}}, huge_a}}}}));
+  r const zero_b{"sub", {b, b}};
+  // A factor without a real value: the throw hides none.
+  r const no_value{"pow", {r{"-0.5", {}}, r{"1e-300", {}}}};
+  EXPECT_TRUE(
+      d.construction.may_throw({"inv", {r{"mul", {no_value, zero_b}}}}));
+  // 0*inf leaves no number; with moderate doubles it is the zero matrix.
+  r const inf{"pow", {r{"p", {}}, r{"1e300", {}}}};
+  r const zero{"sub", {a, a}};
+  EXPECT_TRUE(d.construction.may_throw({"inv", {r{"mul", {zero, inf}}}}));
   // vol(dev(A)) is the zero matrix, although it is computed as 1e-17.
   EXPECT_TRUE(d.construction.may_throw({"inv", {r{"vol", {r{"dev", {a}}}}}}));
 }
@@ -1292,6 +1388,19 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
   for (auto const &crossing :
        {atan_sign_of(r{"-0.5", {}}, zero), atan_sign_of(r{"-1", {}}, zero),
         atan_sign_of(r{"2", {}}, real_zero)})
+    EXPECT_EQ(widening_gap_of(crossing), "#684") << crossing.to_string();
+  // The sign of a quotient is read off its operands: sign(-1/log(0)) is
+  // -1/sign(-inf) = 1 as built, sign(0) as written.
+  auto const sign_of = [](r const &numerator, r const &divisor) {
+    return r{"sign", {r{"div", {numerator, divisor}}}};
+  };
+  r const negative_one{"-1", {}};
+  for (auto const &crossing :
+       {sign_of(negative_one, r{"log", {zero}}),
+        sign_of(r{"-0.5", {}}, r{"pow", {zero, r{"k-1/2", {}}}}),
+        sign_of(r{"-2", {}}, r{"atanh", {negative_one}}),
+        sign_of(r{"div", {r{"-2", {}}, r{"1e300", {}}}},
+                r{"atanh", {negative_one}})})
     EXPECT_EQ(widening_gap_of(crossing), "#684") << crossing.to_string();
   // Only a node without a value is read as built: were everything built
   // to an infinity, atan(x) would still be its own value.
@@ -1390,9 +1499,12 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
       at_first_point({"sign", {r{"div", {two, zero}}}}, 1)));
   EXPECT_FALSE(
       w.inverse_pair_or_sign()(at_first_point({"exp", {r{"log", {zero}}}}, 0)));
-  // The sign of -1/log(0) = +0 is 0 in plain arithmetic: a 1 is a rule's.
+  // sign(-1/log(0)) is 0 as written and 1 = -1/sign(-inf) as built, which
+  // crosses the pole; no other value does.
   r const plus_zero{"div", {r{"-1", {}}, r{"log", {zero}}}};
-  EXPECT_EQ(widening_gap_of(at_first_point({"sign", {plus_zero}}, 1)), "#607");
+  EXPECT_EQ(widening_gap_of(at_first_point({"sign", {plus_zero}}, 1)), "#684");
+  EXPECT_EQ(widening_gap_of(at_first_point({"sign", {plus_zero}}, 0.5)),
+            "#607");
   // 1/0 and pow(0,-1) are one term to the library, so their difference
   // drops both.
   r const one_over_zero{"neg", {r{"div", {r{"-1", {}}, real_zero}}}};
@@ -1626,6 +1738,35 @@ TEST(ValueSweep, OutOfRangeTakesAValueThatModerateDoublesKeep) {
   EXPECT_EQ(
       class_of(sorts::scalar, "domain_not_widened", recipe("1e200"), detail),
       "none");
+  // The other domains: a fold of the numbers, and a det that leaves it.
+  for (auto const &[domain, text] :
+       {std::pair{sorts::t2s, "mul(1e200, mul(1e300, trace(A)))"},
+        std::pair{sorts::t2s, "det(mul(1e200, A))"},
+        std::pair{sorts::tensor, "mul(1e200, mul(1e300, A))"}})
+    EXPECT_EQ(class_of(domain, "value_agrees", recipe_of(text),
+                       "at point 3: recipe gives [0], expression gives [nan]"),
+              "#772 policy, out of range")
+        << text;
+  // The chain rule squares 1e200, and a residue scales with it.
+  EXPECT_EQ(class_of(sorts::scalar, "derivative_agrees",
+                     recipe_of("atan(mul(1e200, pow(0, k3/2)))"),
+                     "d/dx = nan is not finite at point 0"),
+            "#772 policy, out of range");
+  EXPECT_EQ(
+      class_of(sorts::scalar, "value_agrees",
+               recipe_of("mul(1e200, sub(x, sub(1/2, y)))"),
+               "at point 1: recipe gives [0], expression gives [-8e+183]"),
+      "#772 policy, out of range");
+  // A difference past that rounding, with no double out of range.
+  for (auto const &[domain, text] :
+       {std::pair{sorts::t2s, "mul(1e-200, mul(1e200, trace(A)))"},
+        std::pair{sorts::t2s, "add(trace(A), sub(1e200, 1e200))"},
+        std::pair{sorts::tensor, "mul(1e200, A)"}})
+    EXPECT_EQ(class_of(domain, "value_agrees", recipe_of(text),
+                       "at point 3: recipe gives [0], expression gives "
+                       "[1e+199]"),
+              "none")
+        << text;
 }
 
 // Each round-trip class takes its known example and no other class does;
@@ -1652,12 +1793,8 @@ TEST(FormSweep, RoundTripClassesTellTheCausesApart) {
       // Written by hand.
       {sorts::scalar, by_print, "#647", "div(mul(2, 2), pow(pow(y, k-1), k2))",
        "4/pow(pow(y,-1),2) is read back as 4*pow(y,2)"},
-      {sorts::scalar, by_print, "#661", "div(x, mul(0, y))",
-       "x/(0*y) is read back as 0*x/y"},
       {sorts::scalar, by_print, "#701", "neg(sub(mul(2, x), y))",
        "-(2*x-y) is read back as y-2*x"},
-      {sorts::scalar, by_equality, "#754", "mul(2.0, x)",
-       "2.0*x is read back as 2.0*x"},
       {sorts::scalar, by_print, "none", "neg(mul(sqrt(-2), 0))",
        "-0*sqrt(-2) throws: parse error at 1:2: unexpected input"},
       // A kept zero, though it prints alike with a double.
