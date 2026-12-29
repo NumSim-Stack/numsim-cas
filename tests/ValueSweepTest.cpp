@@ -1344,6 +1344,10 @@ public:
                                        sample_point const &) const override {
     return {std::numeric_limits<double>::infinity()};
   }
+
+  [[nodiscard]] bool admits_zero(expression_recipe const &) const override {
+    return false;
+  }
 };
 
 expression_recipe recipe_of(std::string const &text) {
@@ -1478,9 +1482,13 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
       at_first_point({"atan", {r{"pow", {zero, y}}}}, 0)));
   EXPECT_FALSE(w.dropped_operand()(at_first_point({"div", {x, zero}}, 0)));
   // A sign read off an operand without a value drops it, with the sign the
-  // operand would have: of one sign the fills give one value.
-  EXPECT_TRUE(w.dropped_operand()(at_first_point({"sign", {no_value}}, 1)));
-  EXPECT_TRUE(w.dropped_operand()(at_first_point({"sign", {no_value}}, -1)));
+  // operand would have: of one sign the fills give one value. exp(e) is
+  // positive; e itself may be 0, where the sign is 0.
+  r const positive{"exp", {no_value}};
+  EXPECT_TRUE(w.dropped_operand()(at_first_point({"sign", {positive}}, 1)));
+  EXPECT_TRUE(w.dropped_operand()(
+      at_first_point({"sign", {r{"neg", {positive}}}}, -1)));
+  EXPECT_FALSE(w.dropped_operand()(at_first_point({"sign", {no_value}}, 1)));
   EXPECT_FALSE(w.dropped_operand()(at_first_point({"sign", {no_value}}, 0.5)));
   EXPECT_FALSE(w.dropped_operand()(at_first_point({"add", {no_value, x}}, 1)));
   // No other widening is the named exception: an inverse pair, a pole that
@@ -1498,6 +1506,15 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
         failure{
             r{"mul", {tiny, r{"cos", {r{"acos", {x}}}}}}, "", 2, {-1.7e-200}}})
     EXPECT_FALSE(w.dropped_operand()(other)) << other.recipe.to_string();
+  // An operand whose facts admit 0 is also filled with 0: sign(acosh(y))
+  // is 0 at y = 1, so a sign of 1 read off acosh(y) >= 0 is no such fold.
+  // exp(log(x)) is positive, so it gets no zero fill.
+  EXPECT_FALSE(
+      w.dropped_operand()(at_first_point({"sign", {r{"acosh", {y}}}}, 1)));
+  EXPECT_FALSE(
+      w.dropped_operand()(failure{r{"sign", {r{"sqrt", {x}}}}, "", 1, {1}}));
+  EXPECT_TRUE(
+      w.dropped_operand()(failure{r{"sign", {r{"exp", {log_x}}}}, "", 1, {1}}));
   // The folded recipe must have the value that was observed.
   EXPECT_TRUE(w.dropped_operand()(at_first_point({"div", {zero, zero}}, 0)));
   EXPECT_FALSE(w.dropped_operand()(at_first_point({"div", {zero, zero}}, 3)));

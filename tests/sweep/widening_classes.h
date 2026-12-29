@@ -13,6 +13,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -36,6 +37,10 @@ public:
   // does not build or evaluate.
   [[nodiscard]] virtual components
   built_value(expression_recipe const &r, sample_point const &point) const = 0;
+
+  // Whether the facts of the scalar the recipe is built to admit 0: it is
+  // not known positive, negative or nonzero.
+  [[nodiscard]] virtual bool admits_zero(expression_recipe const &r) const = 0;
 };
 
 // Asks the library: builds both and compares the expressions.
@@ -70,6 +75,22 @@ public:
       return library_evaluator{m_leaves}.evaluate(builder.interpret(r), point);
     } catch (std::exception const &) {
       return {};
+    }
+  }
+
+  [[nodiscard]] bool admits_zero(expression_recipe const &r) const override {
+    try {
+      library_builder const builder{m_leaves, m_operations};
+      auto const built = builder.interpret(r);
+      if (auto const *s = std::get_if<scalar_holder>(&built))
+        return !is_positive(*s) && !is_negative(*s) && !is_nonzero(*s);
+      if (auto const *g = std::get_if<t2s_holder>(&built)) {
+        using traits = domain_traits<tensor_to_scalar_expression>;
+        return !traits::positive(*g) && !traits::nonzero(*g);
+      }
+      return false;
+    } catch (std::exception const &) {
+      return false;
     }
   }
 
@@ -303,27 +324,44 @@ private:
       return false;
     std::vector<components> seen;
     double scale = 0;
-    for (double const value : values) {
+    // zero_at: the fill that is 0, or fills for none
+    auto const value_with = [&](double value, std::size_t zero_at) {
       auto trial = at_point;
       for (std::size_t i = 0; i < fills; ++i)
         trial.symbols[fill(i)] =
             filler(fill_size(without_value[i], at_point),
-                   (negative >> i & 1u ? -value : value) *
-                       (1 + 0.37 * static_cast<double>(i)));
+                   i == zero_at ? 0.0
+                                : (negative >> i & 1u ? -value : value) *
+                                      (1 + 0.37 * static_cast<double>(i)));
       // a sign is exact, so plain arithmetic gives the value on the edge of
       // a domain: acos(sign(e)) at -1
       if (double const m = magnitude(filled, trial); std::isfinite(m))
         scale = std::max(scale, m);
-      if (auto const v = at(filled, trial); has_value(v)) {
-        seen.push_back(v.value);
-      } else if (exact_signs && v.defined && !v.singular) {
+      auto const v = at(filled, trial);
+      if (has_value(v))
+        return std::optional<components>{v.value};
+      if (exact_signs && v.defined && !v.singular) {
         auto plain =
             plain_evaluator{m_operations, m_plain, trial}.interpret(filled);
         if (std::ranges::all_of(plain,
                                 [](double x) { return std::isfinite(x); }))
-          seen.push_back(std::move(plain));
+          return std::optional<components>{std::move(plain)};
       }
-    }
+      return std::optional<components>{};
+    };
+    for (double const value : values)
+      if (auto v = value_with(value, fills))
+        seen.push_back(std::move(*v));
+    // An operand whose facts admit 0 is also 0: a fold of sign(e) to 1 for
+    // e >= 0 differs from plain arithmetic only there.
+    if (!seen.empty())
+      for (std::size_t i = 0; i < fills; ++i)
+        if (m_identity->admits_zero(without_value[i])) {
+          auto v = value_with(values[0], i);
+          if (!v)
+            return false;
+          seen.push_back(std::move(*v));
+        }
     // values of the size of 1e-200 differ, though by less than 1e-9
     return seen.size() >= 2 && close(seen[0], observed, scale) &&
            std::ranges::all_of(seen, [&](components const &c) {
