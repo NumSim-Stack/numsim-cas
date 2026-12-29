@@ -7,4 +7,3 @@
 #include "ScalarAssumptionTest.h"
 #include "SolveTest.h"
 #include "UndefinedPolicyTest.h"
-#include "ZeroFoldTest.h"

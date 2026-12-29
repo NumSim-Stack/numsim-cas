@@ -367,8 +367,6 @@ TEST(ZeroFold, NumbersAreUnchanged) {
   EXPECT_TRUE(is_same<scalar_sign>(sign(nan())));
   EXPECT_TRUE(is_same<scalar_ge>(heaviside(nan())));
   EXPECT_TRUE(is_same<scalar_lt>(lt(number(2), nan())));
-  // one push per row: MSVC stops with an internal error on these calls in
-  // one braced list
   tensor_holder const nan_Z = nan() * Z;
   std::vector<t2s_holder> nan_t2s;
   nan_t2s.push_back(norm(nan() * A));
