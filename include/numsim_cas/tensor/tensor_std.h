@@ -192,6 +192,7 @@ requires(detail::cas_number<ExprRHS> &&
 // Construction-time simplifications:
 //   if_then_else(scalar_zero, a, b) → b
 //   if_then_else(scalar_one, a, b)  → a
+//   if_then_else(NaN, a, b) → nan*zero_tensor
 //   if_then_else(cond, a, a) → a   (then and else identical)
 template <scalar_expr_holder Cond, tensor_expr_holder Then,
           tensor_expr_holder Else>
@@ -204,6 +205,9 @@ template <scalar_expr_holder Cond, tensor_expr_holder Then,
     return std::forward<Else>(else_expr);
   if (is_same<scalar_one>(cond))
     return std::forward<Then>(then_expr);
+  // A NaN condition picks no branch: the result is NaN.
+  if (detail::is_nan_form<domain_traits<scalar_expression>>(cond))
+    return domain_traits<tensor_expression>::nan_form(then_expr);
   if (then_expr == else_expr)
     return std::forward<Then>(then_expr);
   return make_expression<tensor_if_then_else_scalar>(
@@ -229,6 +233,9 @@ template <tensor_to_scalar_expr_holder Cond, tensor_expr_holder Then,
     return std::forward<Else>(else_expr);
   if (is_same<tensor_to_scalar_one>(cond))
     return std::forward<Then>(then_expr);
+  // A NaN condition picks no branch: the result is NaN.
+  if (detail::is_nan_form<domain_traits<tensor_to_scalar_expression>>(cond))
+    return domain_traits<tensor_expression>::nan_form(then_expr);
   if (then_expr == else_expr)
     return std::forward<Then>(then_expr);
   return make_expression<tensor_if_then_else_t2s>(

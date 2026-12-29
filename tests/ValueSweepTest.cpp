@@ -1332,6 +1332,24 @@ std::string widening_gap_of(expression_recipe const &recipe) {
   return v.holds ? "" : widening_gap_of(failure::of(recipe, v));
 }
 
+// A library that builds every recipe to the exact 0.
+class builds_zeros final : public operand_identity {
+public:
+  [[nodiscard]] int relation(expression_recipe const &,
+                             expression_recipe const &b) const override {
+    return b.op == "0" ? 1 : 0;
+  }
+
+  [[nodiscard]] components built_value(expression_recipe const &,
+                                       sample_point const &) const override {
+    return {0.0};
+  }
+
+  [[nodiscard]] bool admits_zero(expression_recipe const &) const override {
+    return false;
+  }
+};
+
 // A library that builds every recipe to an infinity.
 class builds_infinities final : public operand_identity {
 public:
@@ -1521,6 +1539,15 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
       at_first_point({"mul", {built_zero, r{"asin", {two}}}}, 0)));
   EXPECT_TRUE(w.dropped_operand()(
       failure{r{"div", {built_zero, r{"atanh", {x}}}}, "", 2, {0}}));
+  // A tiny double is no such zero, even were the library to build it to 0.
+  recipe_facts const all_zeros{
+      make_shadow_operations(), make_plain_operations(), make_sample_points(),
+      odd_functions(), std::make_unique<builds_zeros>()};
+  widening_classes const flushed{all_zeros};
+  r const tiny_factor{"atan", {r{"div", {x, r{"1e200", {}}}}}};
+  r const one_factor{"cos", {r{"pow", {zero, r{"k-2", {}}}}}};
+  EXPECT_FALSE(flushed.dropped_operand()(
+      at_first_point({"mul", {tiny_factor, one_factor}}, 0)));
   // The folded recipe must have the value that was observed.
   EXPECT_TRUE(w.dropped_operand()(at_first_point({"div", {zero, zero}}, 0)));
   EXPECT_FALSE(w.dropped_operand()(at_first_point({"div", {zero, zero}}, 3)));

@@ -127,6 +127,20 @@ public:
            });
   }
 
+  // What rounding leaves of the exact 0 of a function: small against its
+  // argument. atan(x*1e-200) is as small as its argument, so no residue.
+  [[nodiscard]] bool is_residue(expression_recipe const &r,
+                                std::size_t point) const {
+    if (r.op == "neg")
+      return is_residue(r.args.front(), point);
+    auto const v = at(r, m_points[point]);
+    if (r.args.size() != 1 || !has_value(v))
+      return false;
+    double const tolerance =
+        rounding * magnitude(r.args.front(), m_points[point]);
+    return largest_of(v.value) <= tolerance;
+  }
+
   [[nodiscard]] bool is_one(expression_recipe const &r,
                             std::size_t point) const {
     auto const v = at(r, m_points[point]);
@@ -247,7 +261,8 @@ public:
     // cos(acos(0)) is 6e-17 in plain arithmetic and the exact 0 as built
     auto const zero = [&](expression_recipe const &e) {
       return always(e, &recipe_facts::is_zero) ||
-             m_identity->relation(e, expression_recipe{"0", {}}) == 1;
+             (always(e, &recipe_facts::is_residue) &&
+              m_identity->relation(e, expression_recipe{"0", {}}) == 1);
     };
     // The number of components where e has a value at some point, else 0.
     auto const size = [this](expression_recipe const &e) {

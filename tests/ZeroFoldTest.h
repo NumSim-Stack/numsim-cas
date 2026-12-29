@@ -408,8 +408,26 @@ TEST(ZeroFold, NumbersAreUnchanged) {
   of_nan.push_back(le(nan(), nan()));
   of_nan.push_back(ge(x, nan()));
   of_nan.push_back(lt(nan(), log(x)));
+  // a NaN condition picks no branch, equal ones neither
+  of_nan.push_back(if_then_else(gt(nan(), number(0)), x, x));
+  of_nan.push_back(if_then_else(nan(), x, x));
   for (auto const &built : of_nan)
     EXPECT_TRUE(is_nan_number<st>(built)) << to_string(built);
+  t2s_holder const tr_A = trace(A);
+  t2s_holder const w_nan =
+      make_expression<tensor_to_scalar_scalar_wrapper>(nan());
+  t2s_holder const w_gt_nan =
+      make_expression<tensor_to_scalar_scalar_wrapper>(gt(nan(), number(0)));
+  for (auto const &cond : {w_nan, w_gt_nan}) {
+    t2s_holder const of_t2s = if_then_else(cond, tr_A, tr_A);
+    EXPECT_TRUE(is_nan_number<t2st>(of_t2s)) << to_string(of_t2s);
+    tensor_holder const of_tensor = if_then_else(cond, A, A);
+    EXPECT_EQ(of_tensor, nan() * Z) << to_string(of_tensor);
+  }
+  for (auto const &cond : {gt(nan(), number(0)), nan()}) {
+    tensor_holder const of_tensor = if_then_else(cond, A, A);
+    EXPECT_EQ(of_tensor, nan() * Z) << to_string(of_tensor);
+  }
   tensor_holder const nan_Z = nan() * Z;
   std::vector<t2s_holder> nan_t2s;
   nan_t2s.push_back(norm(nan() * A));

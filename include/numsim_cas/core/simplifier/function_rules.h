@@ -151,9 +151,9 @@ fold_function_at_double(typename Traits::expr_holder_t const &e) {
   return Traits::make_constant(scalar_number{Fn::value(*u)});
 }
 
-// |u| and sign(u) of u = ±inf or NaN: the value of C (sign(-inf) = -1,
-// abs(nan) = nan), so 0*sign(nan) is NaN. No fact holds of either, so no
-// other rule folds.
+// |u| and sign(u) of u = ±inf or NaN, as the evaluator's default policy gives
+// them (sign(-inf) = -1, abs(nan) = nan), so 0*sign(nan) is NaN. No fact holds
+// of either, so no other rule folds.
 template <typename Fn> struct value_at_nonfinite {
   static constexpr std::string_view name = "f(inf), f(nan)";
   template <typename Traits> struct rule {
