@@ -612,7 +612,8 @@ private:
   }
 
   // r with sign(a/b) as sign(a)/sign(b) and sign(pow(b,-n)) as
-  // pow(sign(b),-n): an infinite b then gives 1 or -1 where a/b gives 0.
+  // pow(sign(b),-n), as the library builds them (#893): an infinite b then
+  // gives 1 or -1 where a/b gives 0.
   [[nodiscard]] expression_recipe
   with_distributed_signs(expression_recipe r, std::size_t point) const {
     if (r.op == "sign" && r.args.size() == 1) {
