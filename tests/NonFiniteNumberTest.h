@@ -205,9 +205,10 @@ TEST(NonFiniteNumber, OverflowingCoefficientsAreTheDoubleResult) {
   expect_ieee(T - T, A, [&](double a) { return kv * a - kv * a; }, "k*A-k*A");
 }
 
-// An inf or NaN constant is kept: 0*c, c-c and c/c do not turn it into a
-// finite value, in any domain.
-TEST(NonFiniteNumber, InfAndNaNConstantsAreNotDroppedOrCancelled) {
+// An inf or NaN number of a product or a sum is kept: 0*c, c-c and c/c do
+// not turn it into a finite value, in any domain. One inside an operand,
+// dot(c*A), is no number of the product or the sum that holds the operand.
+TEST(NonFiniteNumber, InfAndNaNNumbersOfAProductOrSumAreKept) {
   using namespace nonfinite_test;
   auto x = make_expression<scalar>("x");
   auto A = make_expression<tensor>("A", 3, 2);
@@ -245,9 +246,13 @@ TEST(NonFiniteNumber, InfAndNaNConstantsAreNotDroppedOrCancelled) {
         {"(c*tr(A))/c", (k * t) / k, (v * 3.0) / v}};
     for (auto const &[name, e, want] : t2s)
       expect_ieee(eval(e, A), want, name + at + ": " + str(e));
-    // an inf or NaN inside the operand of dot is no number of the difference
+    // an inf inside the operand of dot is no number of the difference; nan*A
+    // is the NaN tensor, whose dot is NaN
     auto const d = dot(k * A) - dot(k * A);
-    EXPECT_TRUE(is_same<tensor_to_scalar_zero>(d)) << at << ": " << str(d);
+    if (std::isnan(v))
+      expect_ieee(eval(d, A), v, "dot(c*A)-dot(c*A)" + at + ": " + str(d));
+    else
+      EXPECT_TRUE(is_same<tensor_to_scalar_zero>(d)) << at << ": " << str(d);
 
     expect_ieee(
         k * A - k * A, A, [&](double a) { return v * a - v * a; },

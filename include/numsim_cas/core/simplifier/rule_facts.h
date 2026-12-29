@@ -106,7 +106,7 @@ struct fact_defined {
   static bool admits(scalar_number const &) { return true; }
   template <typename Traits>
   static bool known(typename Traits::expr_holder_t const &e) {
-    return !holds_nonfinite(e);
+    return !holds_nonfinite_number(e);
   }
 };
 

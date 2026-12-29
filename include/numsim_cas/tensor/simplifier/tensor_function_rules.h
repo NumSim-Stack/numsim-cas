@@ -48,9 +48,8 @@ struct merge_negative_power {
   }
 };
 
-// pow(A,a)*pow(A,-a) → I drops A, so A must be defined, as in the scalar
-// rule. No base that reaches it is invertible but undefined today
-// (pow(inv(A),-1) is built as inv(pow(A,-1))); it keeps the domains alike.
+// pow(A,a)*pow(A,-a) → I drops A, defined or not, unless A holds an inf or
+// NaN number, as in the scalar rule.
 struct cancel_negative_power {
   using facts = detail::needs<detail::fact_defined>;
 

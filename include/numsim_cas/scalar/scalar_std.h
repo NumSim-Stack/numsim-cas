@@ -238,9 +238,10 @@ inline comp_reduce flip_fold(comp_reduce r) {
   return comp_reduce::no_fold;
 }
 
-// cmp(a, b) → 0 or 1, decided by identity, by the numbers or by the signs.
-// Both operands are dropped, so both must have a value everywhere:
-// heaviside(sqrt(x)) is undefined for x < 0, 1 is not.
+// cmp(a, b) → 0 or 1, decided by the numbers, by identity or by the signs.
+// Two numbers fold, ±inf too (inf > 2 is 1); a NaN number leaves the result
+// to the evaluator's policy. The operands are guarded otherwise: an inf or
+// NaN in them may break the facts, (exp(inf*x) > 0) is 0 for a negative x.
 template <typename Op> struct comparison_fold {
   using holder = expression_holder<scalar_expression>;
   using facts = detail::needs<detail::fact_defined>;
@@ -251,12 +252,16 @@ template <typename Op> struct comparison_fold {
       return detail::rule_match<holder>{
           {{{lhs, rhs}}}, holds ? get_scalar_one() : get_scalar_zero()};
     };
-    if (lhs == rhs)
-      return fold(op.identity_holds);
     auto na = try_extract_scalar_number(lhs);
     auto nb = try_extract_scalar_number(rhs);
-    if (na && nb)
-      return fold(op.from_numeric(*na, *nb));
+    if (na && nb) {
+      if (detail::is_nan(*na) || detail::is_nan(*nb))
+        return std::nullopt;
+      return detail::rule_match<holder>{
+          {}, op.from_numeric(*na, *nb) ? get_scalar_one() : get_scalar_zero()};
+    }
+    if (lhs == rhs)
+      return fold(op.identity_holds);
     switch (op.from_signs(make_sign_cone(lhs), make_sign_cone(rhs))) {
     case comp_reduce::fold_one:
       return fold(true);

@@ -84,13 +84,26 @@ std::optional<tensor_holder> transpose_if_simpler(tensor_holder const &e) {
 } // namespace
 
 // ── dot / dot_product ────────────────────────────────────────────────
+namespace {
+// A NaN tensor (nan*zero_tensor) contracts to NaN, as trace and det of it
+// fold; a zero operand does not hide it.
+t2s_holder nan_value() {
+  return domain_traits<tensor_to_scalar_expression>::make_constant(
+      scalar_number{std::numeric_limits<double>::quiet_NaN()});
+}
+} // namespace
 std::optional<t2s_holder> try_dot_product_zero(tensor_holder const &lhs,
                                                tensor_holder const &rhs) {
+  if (detail::is_nan_form<domain_traits<tensor_expression>>(lhs) ||
+      detail::is_nan_form<domain_traits<tensor_expression>>(rhs))
+    return nan_value();
   if (is_same<tensor_zero>(lhs) || is_same<tensor_zero>(rhs))
     return make_expression<tensor_to_scalar_zero>();
   return {};
 }
 std::optional<t2s_holder> try_dot_zero(tensor_holder const &e) {
+  if (detail::is_nan_form<domain_traits<tensor_expression>>(e))
+    return nan_value();
   if (is_same<tensor_zero>(e))
     return make_expression<tensor_to_scalar_zero>();
   return {};
@@ -163,6 +176,8 @@ std::optional<t2s_holder> try_trace_outer_product(tensor_holder const &e) {
 
 // ── norm ─────────────────────────────────────────────────────────────
 std::optional<t2s_holder> try_norm_zero(tensor_holder const &e) {
+  if (detail::is_nan_form<domain_traits<tensor_expression>>(e))
+    return nan_value();
   if (is_same<tensor_zero>(e))
     return make_expression<tensor_to_scalar_zero>();
   return {};

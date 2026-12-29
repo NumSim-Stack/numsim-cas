@@ -207,6 +207,20 @@ TEST(Complexity, SumMergeOfRuleTermsIsLinear) {
   EXPECT_LT(ratio, quadrupled_linear_growth);
 }
 
+// z = 0 folds every term of the sum: the substitution stays linear.
+TEST(Complexity, SubstitutionOfZeroIntoASumIsLinear) {
+  auto const zero = make_expression<scalar_constant>(0);
+  auto const z = make_expression<scalar>("z");
+  auto const ratio = growth(400, [&](std::vector<holder> const &v) {
+    holder s;
+    for (auto const &c : v)
+      s += z * log(c);
+    auto const r = substitute(s, z, zero);
+    ASSERT_TRUE(is_same<scalar_zero>(r));
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
 // Allocations of a tensor-to-scalar sum of n traces, each of a tensor of its
 // own, over those of n / 2; x is a scalar symbol.
 template <typename Run> double trace_sum_growth(std::size_t n, Run run) {

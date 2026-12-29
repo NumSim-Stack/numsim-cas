@@ -248,9 +248,13 @@ TEST(ZeroFold, FactFoldsDropTheirOperand) {
   EXPECT_TRUE(is_number<st>(gt(e, e), 0));
   EXPECT_TRUE(is_number<st>(ge(sqrt(x), zero), 1));
   EXPECT_TRUE(is_number<st>(gt(exp(e), zero), 1));
+  // a function of a number outside its domain is an operand like any other
+  EXPECT_TRUE(is_number<st>(sign(atanh(number(2.0))), 1));
+  EXPECT_TRUE(is_number<st>(sign(exp(sqrt(number(-2)))), 1));
+  EXPECT_TRUE(is_number<st>(gt(log(number(-1)), log(number(-1))), 0));
+  EXPECT_TRUE(is_number<st>(cosh(asin(number(2))) / cosh(asin(number(2))), 1));
   // numbers are no operands: a sign or a comparison over an inf or NaN
-  // number, or a function of a number outside its domain, stays
-  EXPECT_EQ(to_string(sign(atanh(number(2.0)))), "sign(atanh(2.0))");
+  // number stays
   EXPECT_EQ(to_string(sign(exp(inf() * x))), "sign(exp(inf*x))");
   EXPECT_EQ(to_string(ge(inf() * x, inf() * x)), "(inf*x >= inf*x)");
   // a sign that the facts do not give stays
@@ -339,6 +343,42 @@ TEST(ZeroFold, NumbersAreUnchanged) {
   EXPECT_TRUE(is_number<st>(pow(inf(), dzero), 1.0));
   EXPECT_TRUE(is_number<st>(pow(one, inf()), 1.0));
   EXPECT_TRUE(is_nan_number<st>(pow(one, nan())));
+
+  // abs, sign and the comparisons of inf are the values of the evaluator,
+  // so a zero beside them gives NaN in every grouping; of a NaN they are
+  // left to the evaluator's policy
+  EXPECT_TRUE(
+      is_number<st>(abs(inf()), std::numeric_limits<double>::infinity()));
+  EXPECT_TRUE(
+      is_number<st>(abs(-inf()), std::numeric_limits<double>::infinity()));
+  EXPECT_TRUE(is_number<st>(sign(inf()), 1));
+  EXPECT_TRUE(is_number<st>(sign(-inf()), -1));
+  EXPECT_TRUE(is_number<st>(heaviside(inf()), 1));
+  EXPECT_TRUE(is_number<st>(heaviside(-inf()), 0));
+  EXPECT_TRUE(is_number<st>(gt(inf(), inf()), 0));
+  EXPECT_TRUE(is_number<st>(ge(inf(), inf()), 1));
+  EXPECT_TRUE(is_number<st>(lt(-inf(), number(2)), 1));
+  for (auto const &built : list_of<scalar_holder>(
+           {zero * abs(inf()), abs(inf()) * zero, zero * sign(-inf()) * inf(),
+            zero * abs(-inf()), zero * (abs(inf()) * x),
+            (zero * x) * abs(inf())}))
+    EXPECT_TRUE(is_nan_number<st>(built)) << to_string(built);
+  EXPECT_TRUE(is_same<scalar_abs>(abs(nan())));
+  EXPECT_TRUE(is_same<scalar_sign>(sign(nan())));
+  EXPECT_TRUE(is_same<scalar_ge>(heaviside(nan())));
+  EXPECT_TRUE(is_same<scalar_lt>(lt(number(2), nan())));
+  auto const nan_A = nan() * A;
+  for (auto const &built : list_of<t2s_holder>(
+           {norm(nan_A), norm(inf() * Z), norm(nan() * Z),
+            zero * norm(inf() * A), norm(inf() * A) * zero,
+            (zero * norm(A)) * inf(), inf() * (zero * norm(A)),
+            zero * (inf() * norm(A)), norm(inf() * A) * (zero * t),
+            dot(nan() * Z), dot(inf() * Z),
+            dot_product(nan() * Z, sequence{1, 2}, B, sequence{1, 2}),
+            dot_product(B, sequence{1, 2}, nan() * Z, sequence{1, 2}),
+            dot_product(Z, sequence{1, 2}, nan() * Z, sequence{1, 2}),
+            trace(nan() * Z), det(nan() * Z)}))
+    EXPECT_TRUE(is_nan_number<t2st>(built)) << to_string(built);
 }
 
 // A power of numbers that is not real, or whose exponent or base leaves the
