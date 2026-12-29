@@ -7,42 +7,13 @@ expression is defined, and how a rule says so in code.
 ## Policy
 
 **No rewrite makes an expression defined on more points than it was, with one
-named exception: a fold whose result does not depend on an operand drops that
-operand.**
+named exception: a fold whose value does not depend on an operand drops that
+operand** (next section).
 
-The rule is the same in the scalar, the tensor-to-scalar and the tensor domain.
-
-## The named exception: dropped operands
-
-These folds fire for every symbolic operand, whether or not it has a value
-everywhere. No assumption is asked for the operand to be defined, and nothing
-of it stays behind.
-<!-- needs zero-fold PR --> <!-- verify after zero-fold -->
-
-| Fold | Example |
-|---|---|
-| `0*e -> 0`, `0/e -> 0`, a product whose number is a zero | `0*log(x)`, `0*x*log(x)`, `0*sqrt(-2)`, `0*(1/x)` are `0` |
-| `0/0 -> 0`, `zero_tensor/0 -> zero_tensor` | |
-| the zero tensor in a product, contraction or outer product, and `0*T` | `0*inv(A)`, `(A-A)*inv(A)` and `log(x)*zero_tensor(3,2)` are `zero_tensor(3,2)`; `otimes(zero_tensor(3,2), inv(A))` is `zero_tensor(3,4)` |
-| a cancelled term | `log(x)-log(x)` is `0`, `inv(A)-inv(A)` is `zero_tensor(3,2)`, `sin(e)^2+cos(e)^2` is `1` |
-| `exp(a)*exp(-a) -> 1` | `exp(log(x))*exp(-log(x))` is `1` |
-| equal bases known nonzero that cancel | `cosh(log(x))/cosh(log(x))` is `1` |
-| `pow(e,0) -> 1`, `pow(1,e) -> 1`, the tensor `pow(A,0) -> I` | `pow(log(x),0)` is `1`, `pow(inv(A),0)` and `pow(zero_tensor(3,2),0)` are `I` <!-- needs #892 --> |
-| `if_then_else(c,a,a) -> a` | the condition `c` is dropped |
-| `sign(e) -> 1` or `-1` where the facts give `e` a sign | `sign(exp(log(x)))` is `1` |
-| a comparison decided by identity, numbers or signs | `gt(log(x),log(x))` is `0`, `ge(sqrt(x),0)` is `1` |
-| projections that annihilate their operand's space | `skew(sym(log(A)))` is `zero_tensor(3,2)`, as is `skew(inv(X))` for a symmetric `X` |
-| `det(A) -> 0` for a provably singular `A`, `det(u⊗v) -> 0` | |
-
-So the result can have a value where the input has none. `0*(1/x)` is `0`, and
-evaluating it at `x = 0` gives 0. A dropped operand is not evaluated. Where its
-domain matters, evaluate the operand itself.
-
-## Rewrites that need a fact
-
-Every other rewrite whose result is defined on more points than its input
-fires only when the facts known about its operand show that the input is
-defined there too. Without those facts the expression keeps its form.
+Every other rewrite whose result is defined on more points than its input fires
+only when the facts known about its operand show that the input is defined
+there too. Without those facts the expression keeps its form. The rule is the
+same in the scalar, the tensor-to-scalar and the tensor domain.
 
 | Rewrite | Fact needed | Without the fact |
 |---|---|---|
@@ -57,17 +28,13 @@ defined there too. Without those facts the expression keeps its form.
 | `pow(A,a) * pow(A,b) -> pow(A,a+b)` with a negative exponent and `a+b >= 0` (so `A * pow(A,-1) -> I`) | `A` invertible | the product |
 | `log(exp(x)) -> x`, `tan(atan(x)) -> x` | none | |
 
-**Quotients stay.** `x/x`, `log(x)/log(x)` and `x^y * x^-y` do not fold to 1
-without the facts above. They would lose a pole, not a zero, so the exception
-does not cover them.
-
 ## What assumptions change
 
 The folds of the named exception need no assumption to drop an operand. The
 others do, and a declared fact gives the simpler form:
 `x.assumption(positive{})` makes `x/x` and `x^y * x^-y` equal to `1` and
 `exp(log(x))` equal to `x`; `nonzero{}` is enough for `x/x`; an invertible
-tensor makes `A * inv(A)` the identity. A sign, known from such a fact or from
+tensor makes `A * pow(A,-1)` the identity (`A * inv(A)` stays written). A sign, known from such a fact or from
 the form of an expression, decides `sign(e)` and the comparisons.
 
 ## Facts
@@ -79,6 +46,10 @@ tensors are invertible, and so is an inverse), and from numbers themselves:
 `sin(asin(1/2))` folds, `sin(asin(2))` does not. No domain stores a bound
 `|x| <= 1` for a symbol yet, so `sin(asin(x))` and `cos(acos(x))` fold for
 numbers only.
+
+`x/x`, `log(x)/log(x)` and `x^y * x^-y` are not part of the exception: they
+drop a pole, not an operand beside a zero, and keep their form unless a fact
+allows the merge (the rows above).
 
 A product keeps the pole of a base that may be zero as one factor `base^-1`:
 `x^3 * x^-2` is stored as `pow(x,2)/x`, `x/x` stays `x/x`, and
@@ -109,6 +80,67 @@ stays), and a positive base merges all of them (`p^y * p^-y` is `1` and
 The usual simplified forms need these facts. Declare quantities that are
 positive, such as lengths, stretches, moduli or temperatures, with
 `x.assumption(positive{})` (or `nonnegative{}`), and their powers merge.
+
+## The named exception: a fold that does not read an operand drops it
+
+A fold whose value is the same for every value of an operand gives that value
+and drops the operand, whether the operand is defined everywhere or not. The
+result then has a value at points where the input had none: `0*log(x)` is `0`,
+also for `x <= 0`. This is the one way a rewrite may add points, and it is the
+same in the three domains. `tests/ZeroFoldTest.h` pins it.
+
+| Fold | Result |
+|---|---|
+| `0*e`, `e*0`, `0*x*log(x)*y`, `(0*y)*log(x)`, `-(0*log(x))` | `0` |
+| `0.0*e` | `0.0` |
+| `0/e`, `0/x`, `0/0`, `0/0.0`, `0*pow(0,-1)` | `0` |
+| `0*sqrt(-2)`, `0*asin(2)`, `0*log(0)`, `0*pow(3,100000)` | `0` |
+| `e - e`, `2*e - e - e`, `1/x - 1/x` | `0` |
+| `x + 0*e` | `x` |
+| `sin(e)^2 + cos(e)^2` | `1` |
+| `exp(e)*exp(-e)`, `cosh(e)/cosh(e)` (the base is never zero) | `1` |
+| `pow(e,0)`, `pow(e,0.0)` | `1`, `1.0` |
+| `pow(1,e)` | `1` |
+| `if_then_else(c,a,a)` | `a` |
+| `sign(e)` for an `e` whose facts give its sign | `1` or `-1` |
+| a comparison decided by identity or by the signs of its operands: `gt(e,e)`, `ge(sqrt(x),0)` | `0` or `1` |
+| `0*T`, `0.0*T`, `s*Z`, `Z*g`, `Z/s` for the zero tensor `Z`, a scalar `s` and a tensor-to-scalar `g` | `Z` |
+| `Z*T`, `T*Z`, `(A-A)*inv(A)`, `inner_product`, `otimes`, `otimesu`, `otimesl` with a zero operand | `Z` of the result's shape |
+| `T - T`, `inv(A) - inv(A)` | `Z` |
+| `B + 0*inv(A)` | `B` |
+| `tr(0*inv(A))`, `norm(Z*inv(A))`, `det(0*inv(A))` | `0` |
+| `pow(T,0)` | `I` |
+| `skew(S)` for a symmetric `S`, `vol(D)` for a deviatoric `D` and the other projections that annihilate their operand's space, so `skew(log(S))` and `skew(inv(S))` | `Z` |
+| `det(A)` for a provably singular `A`, `det(u⊗v)` | `0` |
+
+The zero keeps its kind in the scalar and the tensor-to-scalar domain (`0*e`
+is the exact `0`, `0.0*e` is `0.0`); the zero tensor has no number kind.
+A zero is never a term of a sum or a factor of a product: no built expression
+holds a product whose number is zero or a zero tensor beside a factor, except
+the NaN tensor below.
+
+Numbers are not operands in this sense. The numbers of a product join before
+its zero folds, so zero times a number that is `inf` or `nan` is `nan` in
+every grouping: `0*inf`, `0*(inf*x)`, `(0*x)*inf` are `nan`, and
+`inf*zero_tensor(3,2)`, `0*(inf*A)`, `zero_tensor(3,2)*(inf*A)` and
+`skew(inf*S)` are the NaN tensor `nan*zero_tensor(3,2)`. An `inf` inside an
+operand is not a number of the product: `0*(x+inf)` and `0*sin(inf*x)` are
+`0`. Division by zero is no number either (`1/0` stays a power), so `0/0` and
+`zero_tensor(3,2)/0` are the zero. A sign, a comparison or a quotient `e/e`
+is not folded off the facts of an operand that holds an `inf` or `nan`
+number: `sign(exp(inf*x))` stays, as it is 0 for a negative `x`. A number
+form without a finite real value is an operand like any other:
+`sign(atanh(2.0))` is `1`. `abs`, `sign`, `heaviside` and the comparisons
+of `inf` or `nan` give the value of C (`abs(-inf)` is `inf`, `sign(-inf)` is
+`-1`, `inf > 2` is `1`, and `abs(nan)`, `sign(nan)`, `heaviside(nan)` and
+`nan > x` are `nan`), so `0*norm(inf*A)` and `0*sign(nan)` are `nan`. `norm`,
+`dot` and `dot_product` of the NaN tensor are `nan`, as `trace` and `det` of
+it are: `norm(nan*A)` is `nan`, and so is `norm(x*A)` with `nan` substituted
+for `x`.
+
+Not folded: `exp(Z)`, `log(Z)` and `sqrt(Z)` of the zero tensor stay as
+written, and `inv` of an expression that folds to the zero tensor throws, as
+`inv(A-A)` does.
 
 ## Numbers that are not finite
 
@@ -144,7 +176,8 @@ is `0.0`, `sqrt(4.0)` is `2.0`, and `asin(1.0)` and `acos(0.0)` are
 `atanh(1.0)`), as the evaluator gives no value there. A numeric function at
 `inf` is the C result (`sin(inf)` is `nan`, `exp(-inf)` is `0.0`, `atan(inf)`
 is `1.5707963267948966`), and a function of `nan` is `nan`. `sign` of a
-nonzero double is the exact `1` or `-1`.
+nonzero double, `inf` included, is the exact `1` or `-1`, and `abs(-inf)` is
+`inf`; `sign(nan)` and `abs(nan)` are `nan`.
 
 A power of two numbers with a double among them is the double the evaluator
 gives it where it has a real value and no pole (`function_properties<fn_pow>`
@@ -164,33 +197,18 @@ integer it stands for, and `0*pow(10,400)` and `pow(10,400)-pow(10,400)` are
 65536 bits stays a power node, such as `pow(3,100000)`.
 
 A constant that is `inf` or `nan` and an exact power that is not real, such as
-`pow(-1,-1/2)`, have no fact. `e/inf` is `pow(inf,-1)*e` and the fold
-`pow(inf,-1)` is `0.0`, so `x/inf`, `A/inf` and `log(x)/inf` are zeros,
-`0.0` for the scalars. <!-- needs zero-fold PR --> <!-- verify after zero-fold -->
+`pow(-1,-1/2)`, have no fact, so a fold to `inf` or `nan`
+makes an expression less defined than its real value, not more. `e/inf` is
+`pow(inf,-1)*e` and the fold `pow(inf,-1)` is `0.0`, so `x/inf`, `log(x)/inf`
+and `A/inf` are the zero (`0.0`, or the zero tensor).
 A fold that orders numbers gives `nan` for a NaN operand in either position:
-`max(1,nan)`, `min(nan,1)` and `if_then_else(nan,a,b)` are `nan`, and
-`sign(nan*x)` keeps its argument. `pow(1,nan)` is `nan` too; `pow(1,x)` for
-any other exponent is 1.
-
-**A zero and a number that is not finite.** The numbers of a product join
-before a zero drops anything, so a NaN result takes the product: `0*inf`,
-`0*nan`, `0*(inf*x)` and `(0*x)*inf` are `nan`, `0*sin(inf)` is `nan` because
-`sin(inf)` folds to `nan`, and `inf*zero_tensor(3,2)` and `0*(inf*A)` are
-`nan*zero_tensor(3,2)`. An `inf` inside an operand is not a number of the
-product: `0*(x+inf)` and `0*log(inf*x)` are `0`. A zero power is still the
-exact 1: `pow(inf,0)` and `pow(nan,0)`.
-<!-- needs zero-fold PR --> <!-- verify after zero-fold -->
-
+`max(1,nan)`, `min(nan,1)` and `if_then_else(nan,a,b)` are `nan`.
+`pow(1,nan)` is `nan` too; `pow(1,x)` for a symbol `x` is 1.
 Like terms join whatever numbers they hold
-(`2*asin(inf)+3*asin(inf)` is `5*asin(inf)`), and where their coefficients
-cancel the term is the zero product.
+(`2*asin(inf)+3*asin(inf)` is `5*asin(inf)`); where their coefficients cancel,
+the term goes: `asin(inf)-asin(inf)` is `0`.
 `core/simplifier/simplifier_numbers.h` states the folds and
 `core/holds_nonfinite.h` the check.
-
-A zero over a pole is 0 as well: `0/0` and `0*pow(0,-1)` are `0`, although
-`1.0/0.0` and `pow(0,-1)` alone stay as written. `inv` of an expression that
-folds to the zero tensor, such as `inv(0*inv(A))`, throws, as `inv(A-A)` does.
-<!-- needs zero-fold PR --> <!-- verify after zero-fold -->
 
 A non-integer exact power is one power node with an exponent between 0 and 1,
 and its whole powers are a number in the coefficient. The powers of its base
@@ -231,11 +249,11 @@ refused by the facts above, except in the folds of the named exception.
 `core/simplifier/rule_facts.h` holds the pieces:
 
 - A **fact** is a type (`fact_positive`, `fact_negative`, `fact_nonnegative`,
-  `fact_nonzero`, `fact_unit_interval`, `fact_invertible`). <!-- needs zero-fold PR -->
+  `fact_nonzero`, `fact_unit_interval`, `fact_defined`, `fact_invertible`).
   `admits(v)` is its meaning for a number; `known<Traits>(e)` asks the domain
   traits (`Traits::positive`, `Traits::nonzero`, `Traits::invertible`, ...).
 - `needs<Facts...>` is the list of facts a rule requires of each operand it
-  guards. `needs<>` marks a rewrite without a precondition.
+  guards. `needs<>` marks a rewrite that keeps the domain.
 - A **rule** is a type with a member type `facts` and a static `match(...)`
   that decides whether the rewrite is one that may add points (the power
   rules look at the signs of the exponents for this). `match` returns the
@@ -246,14 +264,15 @@ refused by the facts above, except in the folds of the named exception.
   is the same question for a rule whose caller builds the result. These two
   are the only ways a rule is applied, so none runs without its facts.
 
-Every guarded rewrite is one of these rule types: <!-- needs zero-fold PR -->
+Every guarded rewrite is one of these rule types:
 
 | Rule | Where |
 |---|---|
 | `inverse_pair_rule<Traits, Inner, Needs>`: `sin_of_asin`, `cos_of_acos`, `tan_of_atan`, `exp_of_log`, `log_of_exp` | `scalar_function_rules.h`, `tensor_to_scalar_function_rules.h` |
 | `sign_of_positive`, `sign_of_negative` | `scalar_function_rules.h` |
-| `compose_negative_powers<Traits>`, `merge_negative_power<Traits>`, `merge_signed_power<Traits>` | `core/simplifier/simplifier_pow.h` |
-| `inv_of_inv`, `compose_negative_powers`, `merge_negative_power` of `tensor_rules` | `tensor/simplifier/tensor_function_rules.h` |
+| `comparison_fold<Op>` (guards both operands) | `scalar_std.h` |
+| `compose_negative_powers<Traits>`, `merge_negative_power<Traits>`, `merge_signed_power<Traits>`, `cancel_negative_power<Traits>` | `core/simplifier/simplifier_pow.h` |
+| `inv_of_inv`, `compose_negative_powers`, `merge_negative_power`, `cancel_negative_power` of `tensor_rules` | `tensor/simplifier/tensor_function_rules.h` |
 
 What each unary function is, is stated once, in
 `core/simplifier/function_domains.h`: for every function, the facts its
@@ -263,7 +282,12 @@ value (its range) and its parity. `scalar/scalar_function_domains.h` and
 of each domain against it, so a tensor-to-scalar function has the properties
 of its scalar counterpart. The inverse pairs take their facts from the table,
 the parity folds their sign and the scalar fact inference its range facts.
-<!-- needs zero-fold PR -->
+The folds of the named exception ask no fact of the dropped operand, except
+that the sign, comparison and `e/e` folds need it to hold no `inf` or `nan`
+number (`fact_defined`): the product form
+(`product_form::rebuild` in `core/simplifier/simplifier_product.h`) gives the
+zero once the numbers of the product have joined, and the tensor products ask
+for a zero operand after the scalar factors of their operands have moved out.
 
 `keeps_power_apart` in `core/simplifier/simplifier_pow.h` marks a power whose
 exponent does not add to another such exponent of the same base (the rule
@@ -277,8 +301,9 @@ adds a fact type and one traits query.
 
 A derivative is the derivative of the function's real extension, so its domain can be wider than the function's: `log'(x) = 1/x` is the derivative of `log|x|` and is finite for `x < 0`, and `atanh'(x) = -1/(x^2-1)` is the derivative of `(1/2)*log|(1+x)/(1-x)|` and is finite for `|x| > 1`. Where the extension is not real, as for `acosh` below `-1`, the derivative evaluates a function outside its domain, and the evaluator's `undefined_policy` decides (NaN by default). Evaluate the function itself to see whether a point is in its domain.
 
-For the same reason the chain rule's product with a zero derivative is 0 and
-keeps no operand: `diff(log(y), x)` and `diff(pow(y,-1), x)` are 0.
+The chain rule's product with a zero derivative is 0, as every product with
+a zero is: `diff(log(y), x)` and `diff(pow(y,-1), x)` are 0, and
+`diff(pow(-0.5, 0.0*tan(x)), x)` is 0.
 
 ## Evaluation
 

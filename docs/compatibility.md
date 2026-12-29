@@ -87,7 +87,6 @@ the known facts show that the input is defined there.
 **The named exception.** These folds fire for every symbolic operand, also one
 without a value at some or all points, so the result can have a value where the
 input has none: `0*(1/x)` is `0` and gives 0 at `x = 0`.
-<!-- needs zero-fold PR --> <!-- verify after zero-fold -->
 
 - `0*e`, `0/e`, `0/0`, and the zero tensor times or divided by anything are
   zero: `0*log(x)` and `0*sqrt(-2)` are `0`, `(A-A)*inv(A)` is
@@ -137,7 +136,6 @@ These are the main rules of 2.0.0.
   in every domain: `2*(x+y)` is `2*x+2*y`, and `3*(2*A-2*B)` is `6*A-6*B`. A
   symbol times a sum stays a product. A term that cancels is gone:
   `(2*x+2*log(y))*z - 2*(x+log(y))*z` is `0`.
-  <!-- needs zero-fold PR --> <!-- verify after zero-fold -->
 
 ## Numbers
 
@@ -148,21 +146,22 @@ These are the main rules of 2.0.0.
   overflow is `inf`, an underflow `0.0`, and `inf-inf` and `0*inf` are
   `nan`. A fold with a double among its numbers gives a double:
   `0.5*2.0*3` is `3.0`. Division by zero is not folded: `1.0/0.0` stays. A
-  zero numerator is the exception: `0/0` is `0`. <!-- needs zero-fold PR -->
+  zero numerator is the exception: `0/0` is `0`.
 - **One and zero.** The exact 1 is the identity of a product and of an
   exponent. A double `1.0` is a number like any other: `1.0*x` stays,
   `x+1.0*x` is `2.0*x` and `1.0*3` is `3.0`. A sum drops a zero of any
   kind, so a double zero does not change the kind of the rest: `x+0.0` is
   `x` and `1+0.0` is the exact `1`. The zero tensor has no number kind:
   `0.0*inv(A)` is `zero_tensor(3,2)`, while the scalar `0.0*log(x)` is `0.0`.
-  <!-- needs zero-fold PR -->
 - **`inf` and `nan`** are numbers, and there is one NaN, equal to itself. A
   NaN takes a sum or a product with it: `nan*x` and `nan+x` are `nan`, and a
   tensor keeps only its shape (`nan*A` is `nan*zero_tensor(3,2)`). A
   function of `nan` is `nan`, and so is `pow(1,nan)`.
 - **Zero powers.** A zero power of a number is 1 of the exponent's kind:
   `pow(inf,0)` and `pow(nan,0)` are the exact 1, `pow(inf,0.0)` is `1.0`.
-- **`sign`** of a nonzero double is the exact `1` or `-1`.
+- **`sign`** of a nonzero double, `inf` included, is the exact `1` or `-1`.
+  `abs`, `sign`, `heaviside` and the comparisons of `inf` or `nan` numbers give
+  the value of C, so `sign(nan)` and `nan > x` are `nan`.
 - **Out of range.** Outside the range of a double there is no promise of an
   accurate value, only of no crash, no hang, no widened domain (other than
   the [named exception](#definedness)) and one form for one construction.
@@ -241,7 +240,6 @@ evaluation, or write one spelling.
   exponent, `I`, `I{4}`, `eps{3}`, `eig_k(A)`, indexed `dot`, spectral
   tangents or `zero_tensor(d,0)` (#649, #775, #540). Workaround: build these
   expressions in C++.
-<!-- verify after zero-fold: whether a tensor-to-scalar log(0) reads back as the same expression (#662) -->
 - No symbol may be named `inf` or `nan` (#864, #881).
 - Nesting is limited to 256 levels; `set_max_expression_depth` raises the
   limit. The parser counts a bracketed binary minus as two levels, so

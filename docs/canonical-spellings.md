@@ -11,9 +11,9 @@ spelling reaches it. There are two ways:
   as `power_group` reads `sqrt(b)` as the power `(b, 1/2)`.
 
 All spellings of one value then compare `==`, hash alike and print alike. A
-rewrite may not widen the domain; the one named exception is a fold whose result
-does not depend on an operand, such as `0*e -> 0` (see
-[definedness](definedness.md)). <!-- needs zero-fold PR --> A new
+rewrite may not widen the domain (see [definedness](definedness.md)); the one
+named exception is a fold whose value does not depend on an operand, such as
+`0*e -> 0`. A new
 node that overlaps with existing ones adds its entry here, and its entry in the
 sweep pools, before it is merged.
 
@@ -59,9 +59,8 @@ The power rules read `sqrt(b)` as the power `(b, 1/2)` through
   node. The pole `pow(0,-1/2)` stays in the numerator: `sqrt(0)` is `0`, so
   `/sqrt(0)` would read back as `/0`.
 - *Numbers that are not real.* `sqrt(c)` of a negative number is not real, as
-  `pow(c,1/2)` is, and both stay as written. A zero factor drops either:
+  `pow(c,1/2)` is, and stays a node; a zero drops it like any operand:
   `0*sqrt(-2)` and `0*pow(-2,1/2)` are `0` ([definedness](definedness.md)).
-  <!-- needs zero-fold PR -->
 - *Merges and the product normal form.* `power_group` reads `sqrt(b)` as
   `b^(1/2)`, so `sqrt(x)*pow(x,1/2)` and `sqrt(2)*pow(2,1/2)` merge. Where a
   merged power of a base that may be negative is an integer, the normal form
@@ -131,9 +130,8 @@ tensor-to-scalar domain the number goes into a wrapped scalar term:
 
 - *Values.* `c*(a+b)` and `c*a+c*b` are equal for exact numbers. With a double
   each term is one more rounding, which the number policy accepts; a term whose
-  coefficient underflows to `0.0` is a zero product and leaves the sum
+  coefficient underflows to `0.0` is dropped
   (`1e-200*(1e-200*log(x)+y)` is `1e-200*y`), as C computes it.
-  <!-- needs zero-fold PR --> <!-- verify after zero-fold -->
 - *Doubles have no content.* `(0.5*(x+y))*z` is `z*(0.5*x+0.5*y)` and
   `0.5*((x+y)*z)` is `0.5*z*(x+y)`, as in SymPy and SymEngine; with exact
   numbers the two are one form (class "#772 policy, double fold").
