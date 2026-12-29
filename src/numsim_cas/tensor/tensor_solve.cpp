@@ -16,7 +16,6 @@
 #include <numsim_cas/tensor_to_scalar/tensor_to_scalar_domain_traits.h>
 #include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_substitution.h>
 
-#include <algorithm>
 #include <ranges>
 
 namespace numsim::cas {
@@ -26,64 +25,34 @@ namespace {
 using tensor_holder_t = expression_holder<tensor_expression>;
 
 // The constant term of expr: the terms without x as written, and the terms
-// with x at x = 0 without the kept zeros this probe makes (0*T,
-// s*zero_tensor), which are 0 where they have a value. Of the terms as
-// written, s*zero_tensor goes too, so the root keeps only the domain of the
-// coefficient; a kept zero 0*T stays, as 0*log(x) does in the scalar solve.
+// with x at x = 0.
 tensor_holder_t constant_term(tensor_holder_t const &expr,
                               tensor_holder_t const &x) {
   auto const zero = make_expression<tensor_zero>(x.get().dim(), x.get().rank());
   // X = 0 reads off the constant term; it is a probe, not a claim that zero
   // satisfies X's assumptions, so it uses the unchecked typed call.
-  auto const at_zero = [&](tensor_holder_t const &t) -> tensor_holder_t {
-    auto b = substitute(std::type_identity<tensor_expression>{},
-                        std::type_identity<tensor_expression>{}, t, x, zero);
-    if (detail::is_kept_zero_tensor(b))
-      return {};
-    auto const *sum = detail::as<tensor_add>(b);
-    if (!sum || std::ranges::none_of(sum->symbol_map() | std::views::values,
-                                     detail::is_kept_zero_tensor))
-      return b;
-    tensor_holder_t rest;
-    for (auto const &term : sum->symbol_map() | std::views::values)
-      if (!detail::is_kept_zero_tensor(term))
-        rest += term;
-    return rest;
+  auto const at_zero = [&](tensor_holder_t const &t) {
+    return substitute(std::type_identity<tensor_expression>{},
+                      std::type_identity<tensor_expression>{}, t, x, zero);
   };
   tensor_holder_t b;
   auto const add = [&](tensor_holder_t const &term) {
-    if (!contains_expression(term, x)) {
-      if (!detail::is_zero_tensor_term(term))
-        b += term;
-    } else if (auto t = at_zero(term); t.is_valid()) {
+    if (!contains_expression(term, x))
+      b += term;
+    else if (auto t = at_zero(term); !detail::is_scaled_zero(t))
       b += t;
-    }
   };
   if (auto const *sum = detail::as<tensor_add>(expr)) {
     if (sum->coeff().is_valid())
       add(sum->coeff());
     for (auto const &term : sum->symbol_map() | std::views::values)
       add(term);
-  } else {
-    b = at_zero(expr);
+  } else if (auto t = at_zero(expr); !detail::is_scaled_zero(t)) {
+    b = std::move(t);
   }
   return b.is_valid() ? b
                       : make_expression<tensor_zero>(expr.get().dim(),
                                                      expr.get().rank());
-}
-
-// Whether a term of expr with x is a kept zero as written, 0*inv(A+X): it has
-// no value where its operand has none, so it is no linear term, as the scalar
-// solve refuses y + 0*log(y).
-bool holds_kept_zero_with(tensor_holder_t const &expr,
-                          tensor_holder_t const &x) {
-  auto const kept = [&x](tensor_holder_t const &t) {
-    return detail::is_kept_zero_tensor(t) && contains_expression(t, x);
-  };
-  if (auto const *sum = detail::as<tensor_add>(expr))
-    return (sum->coeff().is_valid() && kept(sum->coeff())) ||
-           std::ranges::any_of(sum->symbol_map() | std::views::values, kept);
-  return kept(expr);
 }
 
 using scalar_holder_t = expression_holder<scalar_expression>;
@@ -137,7 +106,7 @@ solve_result<tensor_expression> tensor_solver::solve() const {
   auto D = diff(m_expr, m_x);
 
   // 3. Check linearity: derivative must not depend on X
-  if (contains_expression(D, m_x) || holds_kept_zero_with(m_expr, m_x))
+  if (contains_expression(D, m_x))
     return solve_unsupported{"the equation is not linear in the unknown"};
 
   // 4. Check D is not zero (degenerate)

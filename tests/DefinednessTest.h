@@ -12,14 +12,12 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cmath>
 #include <concepts>
 #include <functional>
 #include <limits>
 #include <memory>
 #include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -731,15 +729,9 @@ TEST(Definedness, TensorPowersNeedAnInvertibleBase) {
 // A projection that annihilates its operand's space, and det of a provably
 // singular tensor, drop the operand, defined or not.
 TEST(Definedness, AnnihilatingFoldsDropEveryOperand) {
-  using tt = domain_traits<tensor_expression>;
   auto const A = make_expression<tensor>("A", 3, 2);
   auto S = make_expression<tensor>("S", 3, 2);
   S.assumption(Symmetric{});
-  static_assert(std::same_as<tensor_rules::drops_operand::facts,
-                             detail::needs<detail::fact_defined>>);
-  EXPECT_TRUE(tt::defined(exp(S)));
-  EXPECT_FALSE(tt::defined(log(S)));
-  EXPECT_FALSE(tt::defined(sqrt(S)));
 
   EXPECT_TRUE(is_same<tensor_zero>(skew(S)));
   EXPECT_TRUE(is_same<tensor_zero>(skew(exp(S))));
@@ -777,7 +769,6 @@ TEST(Definedness, SkewOfTheInverseOfASymmetricTensorIsZero) {
   V.assumption(VolumetricTag{});
   using tt = domain_traits<tensor_expression>;
   ASSERT_FALSE(tt::invertible(C));
-  ASSERT_FALSE(tt::defined(inv(C)));
 
   EXPECT_TRUE(is_same<tensor_zero>(skew(inv(C))));
   EXPECT_TRUE(is_same<tensor_zero>(skew(inv(D))));
@@ -811,20 +802,13 @@ TEST(Definedness, SkewOfTheInverseOfASymmetricTensorIsZero) {
   EXPECT_TRUE(is_same<tensor_zero>(dev(inv(V))));
 }
 
-// log(C) and sqrt(C) of a positive definite C are defined (the Hencky strain
-// log(C) is symmetric).
+// log(C) and sqrt(C) of a positive definite C are symmetric (the Hencky strain
+// log(C)), so skew of them is 0.
 TEST(Definedness, LogAndSqrtOfAPositiveDefiniteTensorAreDefined) {
-  using tt = domain_traits<tensor_expression>;
   auto C = make_expression<tensor>("C", 3, 2);
   auto S = make_expression<tensor>("S", 3, 2);
   C.assumption(positive_definite{});
   S.assumption(Symmetric{});
-  EXPECT_TRUE(tt::defined(log(C)));
-  EXPECT_TRUE(tt::defined(sqrt(C)));
-  EXPECT_TRUE(tt::defined(exp(S)));
-  EXPECT_FALSE(tt::defined(log(S)));
-  EXPECT_FALSE(tt::defined(sqrt(S)));
-  EXPECT_FALSE(tt::defined(log(log(C))));
 
   EXPECT_TRUE(is_same<tensor_zero>(skew(log(C))));
   EXPECT_TRUE(is_same<tensor_zero>(skew(sqrt(C))));
@@ -836,12 +820,8 @@ TEST(Definedness, LogAndSqrtOfAPositiveDefiniteTensorAreDefined) {
   EXPECT_TRUE(is_same<tensor_zero>(skew(inv(log(S)))));
 }
 
-// A piecewise node is defined where its condition and both branches are, in
-// every domain.
+// skew of a piecewise symmetric tensor drops the node.
 TEST(Definedness, PiecewiseNodesFollowTheirOperands) {
-  using st = domain_traits<scalar_expression>;
-  using t2st = domain_traits<tensor_to_scalar_expression>;
-  using tt = domain_traits<tensor_expression>;
   auto const [x, y] = make_scalar_variable("x", "y");
   auto S = make_expression<tensor>("S", 3, 2);
   auto C = make_expression<tensor>("C", 3, 2);
@@ -849,20 +829,8 @@ TEST(Definedness, PiecewiseNodesFollowTheirOperands) {
   C.assumption(Symmetric{});
   auto const tr = trace(S);
 
-  EXPECT_TRUE(st::defined(if_then_else(gt(x, y), x, y)));
-  EXPECT_FALSE(st::defined(if_then_else(gt(x, y), log(x), y)));
-  EXPECT_FALSE(st::defined(if_then_else(log(x), x, y)));
-  EXPECT_TRUE(t2st::defined(if_then_else(tr, tr, det(S))));
-  EXPECT_FALSE(t2st::defined(if_then_else(tr, log(tr), det(S))));
-  EXPECT_TRUE(tt::defined(if_then_else(x, S, C)));
-  EXPECT_TRUE(tt::defined(if_then_else(tr, S, C)));
-  EXPECT_FALSE(tt::defined(if_then_else(x, log(S), C)));
-  EXPECT_FALSE(tt::defined(if_then_else(log(x), S, C)));
-
   EXPECT_TRUE(is_same<tensor_zero>(skew(if_then_else(x, S, C))));
   EXPECT_TRUE(is_same<tensor_zero>(skew(if_then_else(x, log(S), C))));
-  // E_i(S) has no unique value where eigenvalues of S coincide: not followed.
-  EXPECT_FALSE(tt::defined(make_expression<tensor_eigenprojection>(S, 0)));
 }
 
 // det(u⊗v) -> 0 drops u and v, defined or not.
@@ -879,46 +847,10 @@ TEST(Definedness, DetOfAnOuterProductIsZeroForEveryFactor) {
       det(otimes(inner_product(log(S), seq{2}, u, seq{1}), v))));
 }
 
-// Every domain asks one walk; a node it does not follow is not defined.
-TEST(Definedness, EveryDomainAnswersWhetherAnExpressionIsDefined) {
-  using st = domain_traits<scalar_expression>;
-  using t2st = domain_traits<tensor_to_scalar_expression>;
-  using tt = domain_traits<tensor_expression>;
-  auto [x, p] = make_scalar_variable("x", "p");
-  p.assumption(positive{});
-  auto const A = make_expression<tensor>("A", 3, 2);
-  auto const B = make_expression<tensor>("B", 3, 2);
-  auto C = make_expression<tensor>("C", 3, 2);
-  C.assumption(positive_definite{});
-
-  EXPECT_TRUE(st::defined(x * exp(x) + sin(x)));
-  EXPECT_TRUE(st::defined(log(p) + pow(p, 0.5)));
-  EXPECT_FALSE(st::defined(x + log(x)));
-  EXPECT_FALSE(st::defined(pow(x, -1)));
-
-  t2s_definedness_holder const tr = trace(A);
-  EXPECT_TRUE(t2st::defined(tr + det(A) * norm(B) + dot(A)));
-  EXPECT_TRUE(t2st::defined(
-      exp(tr) + make_expression<tensor_to_scalar_scalar_wrapper>(x)));
-  EXPECT_FALSE(t2st::defined(sqrt(tr)));
-  EXPECT_FALSE(t2st::defined(
-      tr + make_expression<tensor_to_scalar_scalar_wrapper>(log(x))));
-  EXPECT_FALSE(t2st::defined(trace(inv(A))));
-
-  EXPECT_TRUE(tt::defined(A + A * B + x * B + tr * A));
-  EXPECT_TRUE(tt::defined(pow(A, 2)));
-  EXPECT_TRUE(tt::defined(inv(C) + pow(C, -1)));
-  EXPECT_FALSE(tt::defined(inv(A)));
-  EXPECT_FALSE(tt::defined(pow(A, -1)));
-  EXPECT_FALSE(tt::defined(B + sqrt(x) * A));
-}
-
 // An inf or NaN number has no value, so neither has an expression holding
 // one, in any domain: inf*x is NaN at x = 0.
 TEST(Definedness, NonFiniteNumbersAreNotDefined) {
   using st = domain_traits<scalar_expression>;
-  using t2st = domain_traits<tensor_to_scalar_expression>;
-  using tt = domain_traits<tensor_expression>;
   auto [x, p] = make_scalar_variable("x", "p");
   p.assumption(positive{});
   auto const A = make_expression<tensor>("A", 3, 2);
@@ -930,13 +862,6 @@ TEST(Definedness, NonFiniteNumbersAreNotDefined) {
     auto const K = make_scalar_constant(k);
     auto const kx = K * x;
     std::string const at = "k = " + std::to_string(k);
-    EXPECT_FALSE(st::defined(K)) << at;
-    EXPECT_FALSE(st::defined(kx)) << at;
-    EXPECT_FALSE(st::defined(exp(kx) + p)) << at;
-    EXPECT_FALSE(t2st::defined(K * tr)) << at;
-    EXPECT_FALSE(t2st::defined(trace(K * A))) << at;
-    EXPECT_FALSE(tt::defined(K * A)) << at;
-    EXPECT_FALSE(tt::defined(A + tr * (K * A))) << at;
 
     if (std::isnan(k))
       continue;
@@ -966,11 +891,8 @@ TEST(Definedness, NonFiniteNumbersAreNotDefined) {
            ge(bare_nan, get_scalar_one()), ge(get_scalar_one(), bare_nan)})
     EXPECT_TRUE(is_nan(e)) << to_string(e);
 
-  // Finite numbers still are defined, and the same folds still happen.
+  // With finite numbers the folds happen.
   auto const big = make_scalar_constant(1e308);
-  EXPECT_TRUE(st::defined(big * x));
-  EXPECT_TRUE(t2st::defined(big * tr));
-  EXPECT_TRUE(tt::defined(big * A));
   EXPECT_EQ(ge(big * x, big * x), get_scalar_one());
   EXPECT_EQ(sign(exp(big * x)), get_scalar_one());
 
@@ -1054,26 +976,6 @@ TEST(Definedness, DerivativesOfConstantsStayZero) {
   }
 }
 
-// The answer is kept on the node, dropped by an edit and not copied.
-TEST(Definedness, NodesKeepTheirAnswerUntilAnEdit) {
-  using st = domain_traits<scalar_expression>;
-  auto [x, y] = make_scalar_variable("x", "y");
-  auto sum = make_expression<scalar_add>();
-  sum.get<scalar_add>().push_back(x);
-  EXPECT_FALSE(sum.get().cached_definedness());
-  EXPECT_TRUE(st::defined(sum));
-  EXPECT_EQ(sum.get().cached_definedness(), std::optional<bool>{true});
-  auto const copy =
-      make_expression<scalar_add>(std::as_const(sum).get<scalar_add>());
-  EXPECT_EQ(copy, sum);
-  EXPECT_FALSE(copy.get().cached_definedness());
-
-  sum.get<scalar_add>().push_back(sqrt(y));
-  EXPECT_FALSE(sum.get().cached_definedness());
-  EXPECT_FALSE(st::defined(sum));
-  EXPECT_EQ(sum.get().cached_definedness(), std::optional<bool>{false});
-}
-
 // A walk that finds no inf or NaN is kept on the node until an edit.
 TEST(Definedness, NodesKeepAFiniteWalkUntilAnEdit) {
   auto [x, y] = make_scalar_variable("x", "y");
@@ -1092,43 +994,6 @@ TEST(Definedness, NodesKeepAFiniteWalkUntilAnEdit) {
   EXPECT_FALSE(sum.get().cached_finite());
   EXPECT_TRUE(detail::holds_nonfinite(sum));
   EXPECT_FALSE(sum.get().cached_finite());
-}
-
-// Threads that share operands, each with its own copy of the root, fill the
-// cache at once and all read one answer.
-TEST(Definedness, ConcurrentQueriesShareOneAnswer) {
-  using st = domain_traits<scalar_expression>;
-  using tt = domain_traits<tensor_expression>;
-  auto [x, p] = make_scalar_variable("x", "p");
-  p.assumption(positive{});
-  auto const A = make_expression<tensor>("A", 3, 2);
-  definedness_holder defined_sum = exp(x) + log(p) * sin(x) + pow(p, -1);
-  definedness_holder partial_sum = exp(x) + sqrt(x) * sin(x);
-  for (int i = 0; i < 6; ++i) {
-    defined_sum = exp(defined_sum) * p + sin(defined_sum);
-    partial_sum = exp(partial_sum) * p + sin(partial_sum);
-  }
-  auto const tensor_sum = A + trace(A) * pow(A, 2) + x * A;
-  // Hashes are cached lazily and not for threads: fill them first.
-  [[maybe_unused]] auto const hashes = defined_sum.get().hash_value() +
-                                       partial_sum.get().hash_value() +
-                                       tensor_sum.get().hash_value();
-  std::atomic<unsigned> failures{0};
-  std::vector<std::thread> readers;
-  for (int i = 0; i < 4; ++i)
-    readers.emplace_back([&] {
-      auto const own = make_expression<scalar_add>(
-          std::as_const(defined_sum).get<scalar_add>());
-      for (int j = 0; j < 200; ++j)
-        if (!st::defined(own) || !st::defined(defined_sum) ||
-            st::defined(partial_sum) || !tt::defined(tensor_sum))
-          failures.fetch_add(1, std::memory_order_relaxed);
-      if (own != defined_sum)
-        failures.fetch_add(1, std::memory_order_relaxed);
-    });
-  for (auto &reader : readers)
-    reader.join();
-  EXPECT_EQ(failures.load(), 0u);
 }
 
 } // namespace numsim::cas

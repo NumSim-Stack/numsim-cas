@@ -61,9 +61,6 @@ tensor_form::split_term tensor_form::split(holder_t const &term) {
     s.negated = !s.negated;
     return s;
   }
-  // a kept zero s*zero_tensor is a term of its own: it joins only itself
-  if (detail::is_zero_tensor_term(term))
-    return {get_scalar_one(), term};
   if (auto const *mul = detail::as<tensor_scalar_mul>(term)) {
     auto s = split(mul->expr_rhs());
     s.coeff = mul->expr_lhs() * s.coeff;
@@ -90,81 +87,6 @@ tensor_holder_t tensor_form::scale(split_term const &s) {
   auto const *negative = detail::as<scalar_negative>(s.coeff);
   auto body = negative ? -(negative->expr() * s.core) : s.coeff * s.core;
   return s.negated ? -body : body;
-}
-
-tensor_holder_t tensor_form::cancelled(split_term const &s) {
-  // a kept zero minus itself is itself, as 0*e - 0*e is 0*e
-  if (detail::is_zero_tensor_term(s.core))
-    return s.core;
-  if (detail::may_drop<domain_traits<tensor_expression>>(s.core))
-    return {};
-  return scale(s);
-}
-
-namespace {
-// Calls on_scalar and on_t2s on the scalar and tensor-to-scalar factors of a
-// tensor term, read through its sign and scalings: x*s*A gives x and s,
-// log(tr(A))*zero_tensor log(tr(A)).
-template <typename OnScalar, typename OnT2s>
-void read_factors(tensor_holder_t e, OnScalar const &on_scalar,
-                  OnT2s const &on_t2s) {
-  using t2s_traits = domain_traits<tensor_to_scalar_expression>;
-  for (;;) {
-    if (auto const *n = detail::as<tensor_negative>(e)) {
-      e = n->expr();
-    } else if (auto const *m = detail::as<tensor_scalar_mul>(e)) {
-      detail::for_each_factor<scalar_traits>(m->expr_lhs(), on_scalar);
-      e = m->expr_rhs();
-    } else if (auto const *g =
-                   detail::as<tensor_to_scalar_with_tensor_mul>(e)) {
-      detail::for_each_factor<t2s_traits>(g->expr_rhs(), on_t2s);
-      e = g->expr_lhs();
-    } else {
-      return;
-    }
-  }
-}
-
-void read_factors(
-    tensor_holder_t const &e,
-    std::vector<expression_holder<scalar_expression>> &scalars,
-    std::vector<expression_holder<tensor_to_scalar_expression>> &t2s) {
-  read_factors(
-      e, [&scalars](auto const &f) { scalars.push_back(f); },
-      [&t2s](auto const &f) { t2s.push_back(f); });
-}
-} // namespace
-
-bool tensor_form::zero_term(holder_t const &t) {
-  return detail::is_zero_tensor_term(t);
-}
-
-bool tensor_form::may_hold_covered(tensor_add const &sum, holder_t const &t) {
-  // s*zero_tensor is found under its core, the zero tensor
-  return sum.may_hold<tensor_to_scalar_with_tensor_mul>() ||
-         sum.find_like(detail::zero_tensor_like(t), zero_term) !=
-             sum.symbol_map().end();
-}
-
-void tensor_form::factor_hashes(holder_t const &t,
-                                std::vector<std::size_t> &out) {
-  auto const take = [&out](auto const &f) {
-    out.push_back(f.get().hash_value());
-  };
-  read_factors(t, take, take);
-}
-
-bool tensor_form::covers(holder_t const &zero, holder_t const &t) {
-  std::vector<expression_holder<scalar_expression>> zs, ts;
-  std::vector<expression_holder<tensor_to_scalar_expression>> zg, tg;
-  read_factors(zero, zs, zg);
-  read_factors(t, ts, tg);
-  auto const within = [](auto const &part, auto const &whole) {
-    return std::ranges::all_of(part, [&](auto const &f) {
-      return std::ranges::find(whole, f) != whole.end();
-    });
-  };
-  return within(zs, ts) && within(zg, tg);
 }
 
 namespace {
@@ -233,9 +155,6 @@ tensor_form::content_number(tensor_add const &sum) {
   scalar_number g{0};
   bool whole{false};
   for (auto const &term : sum.symbol_map() | std::views::values) {
-    // a kept zero, which a number leaves as it is, has no content
-    if (detail::is_kept_zero_tensor(term))
-      continue;
     // At a content of 1 only a fraction can lower it: the terms are then
     // only scanned for one, and the sum is read again as a whole.
     if (!whole && is_one(g)) {
@@ -244,8 +163,6 @@ tensor_form::content_number(tensor_add const &sum) {
       whole = true;
       g = scalar_number{0};
       for (auto const &t : sum.symbol_map() | std::views::values) {
-        if (detail::is_kept_zero_tensor(t))
-          continue;
         auto const c = plain_coefficient(t);
         if (!c)
           return std::nullopt;
@@ -258,8 +175,6 @@ tensor_form::content_number(tensor_add const &sum) {
       return std::nullopt;
     detail::join_content(g, *c);
   }
-  // S and g*S' become one form and may cancel: a term that may lack a value
-  // stays as a kept zero, as any cancelled term does.
   if (is_one(g) || g == scalar_number{0})
     return std::nullopt;
   return g;
@@ -279,8 +194,7 @@ tensor_holder_t tensor_form::with_content(scalar_number const &g,
   auto scaled{detail::make_empty_like(sum)};
   auto &tree{scaled.template get<tensor_add>()};
   for (auto const &term : sum.symbol_map() | std::views::values)
-    tree.push_back(detail::is_kept_zero_tensor(term) ? term
-                                                     : scaled_term(term, g));
+    tree.push_back(scaled_term(term, g));
   tree.invalidate_hash();
   return scaled;
 }

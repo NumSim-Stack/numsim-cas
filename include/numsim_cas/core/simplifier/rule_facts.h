@@ -195,24 +195,6 @@ bool rule_permits(Args const &...args) {
   return !m || facts_hold<Rule, Traits>(*m);
 }
 
-// A fold to a value that does not depend on an operand drops it:
-// 0*log(x) -> 0 has a value where log(x) has none.
-template <typename Traits> struct drop_operand_rule {
-  using facts = needs<fact_defined>;
-  using holder = typename Traits::expr_holder_t;
-
-  static std::optional<rule_guard<holder>> match(holder const &dropped) {
-    return rule_guard<holder>{{{dropped}}};
-  }
-};
-
-// A fold may drop every operand. The numbers of a product join before its
-// zero folds, so 0*inf stays NaN: that is the product form's part.
-template <typename Traits>
-bool may_drop(typename Traits::expr_holder_t const &) {
-  return true;
-}
-
 // f(g(x)) -> x for a node g of type Inner; Needs makes g(x) defined.
 template <typename Traits, typename Inner, typename Needs = needs<>>
 struct inverse_pair_rule {

@@ -32,10 +32,6 @@ template <typename Node>
 using scalar_argument_facts =
     detail::argument_facts<scalar_function_table, Node>;
 
-// Whether e has a value at every point: a fold that drops e needs it, as
-// sign(e) → 1 or a comparison decided by the signs of its operands.
-bool defined_everywhere(expression_holder<scalar_expression> const &e);
-
 } // namespace numsim::cas
 
 #endif // SCALAR_FUNCTION_DOMAINS_H

@@ -13,7 +13,7 @@
 
 // What each unary function is, stated once for every domain: where it has a
 // value, where it has a pole, what its value is known to be, and its parity.
-// The rules, the definedness walk and the fact inference read it from here.
+// The rules and the fact inference read it from here.
 
 namespace numsim::cas::detail {
 
@@ -358,30 +358,9 @@ struct function_entry : function_properties<Fn> {
 
   static constexpr bool domain_stated =
       !std::is_same_v<domain, domain_unstated>;
-
-  // Whether e is this node and has a value where its argument has one.
-  template <typename Traits, typename Defined>
-  static bool defined(typename Traits::expr_holder_t const &e,
-                      Defined const &argument_defined) {
-    if constexpr (!domain_stated) {
-      return false;
-    } else {
-      if (!is_same<Node>(e))
-        return false;
-      auto const &x = e.template get<Node>().expr();
-      return domain::template hold<Traits>(x) && argument_defined(x);
-    }
-  }
 };
 
-template <typename... Entries> struct function_table {
-  // Whether e is a node of the table that has a value at every point.
-  template <typename Traits, typename Defined>
-  static bool defined(typename Traits::expr_holder_t const &e,
-                      Defined const &argument_defined) {
-    return (Entries::template defined<Traits>(e, argument_defined) || ...);
-  }
-};
+template <typename... Entries> struct function_table {};
 
 template <typename Node, typename... Entries> struct find_entry {};
 template <typename Node, typename Entry, typename... Rest>

@@ -37,17 +37,6 @@ template <> struct normal_form_traits<domain_traits<tensor_expression>> {
   // coeff * core as the operators build it: the sign is outside.
   static holder_t scale(split_term const &s);
 
-  // A joined term whose coefficient is zero: dropped unless the core holds
-  // an inf or NaN number, else 0*core as the product builds it.
-  static holder_t cancelled(split_term const &s);
-  // A kept zero s*zero_tensor, and whether its factors are all factors of
-  // the term t, which then covers it (see sum_form).
-  static bool zero_term(holder_t const &t);
-  static bool covers(holder_t const &zero, holder_t const &t);
-  // Appends the hashes of the factors that covers compares.
-  static void factor_hashes(holder_t const &t, std::vector<std::size_t> &out);
-  static bool may_hold_covered(tensor_add const &sum, holder_t const &t);
-
   static holder_t empty_sum(holder_t const &like) {
     return make_expression<tensor_add>(like.get().dim(), like.get().rank());
   }

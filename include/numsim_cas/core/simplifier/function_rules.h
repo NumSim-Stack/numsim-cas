@@ -315,11 +315,12 @@ template <typename Fn> struct scaled_argument {
       // NaN has no sign to take out: sign(nan*x) stays, and is NaN.
       if (is_nan(c))
         return std::nullopt;
+      // A zero factor has no sign to take out; construction folds 0*x first.
+      if (c == scalar_number{0})
+        return std::nullopt;
       bool const negative = numeric_less(c, scalar_number{0});
-      // sign(0*x) is 0*sign(x), which keeps x where it may not be dropped
-      auto const factor = std::is_same_v<Fn, fn_abs> ? (negative ? -c : c)
-                          : c == scalar_number{0}
-                              ? c
+      auto const factor = std::is_same_v<Fn, fn_abs>
+                              ? (negative ? -c : c)
                               : scalar_number{negative ? -1 : 1};
       return folds_to(Traits::make_constant(factor) * Fn::call(x));
     }
@@ -523,8 +524,8 @@ struct sign_abs_product {
 };
 
 // sin(x)^2 + cos(x)^2 = 1 for two terms of a sum, and -1 for the two negated,
-// plus the kept zero of x. The one has the kind of the exponents: exact for
-// two exact 2, else a double.
+// plus the zero times x, which is NaN for an inf in x. The one has the kind of
+// the exponents: exact for two exact 2, else a double.
 struct pythagorean_sum {
   static constexpr std::string_view name = "sin(x)^2+cos(x)^2";
   template <typename Traits>
@@ -589,12 +590,11 @@ struct pythagorean_sum {
         return std::nullopt;
       bool const exact = x->exact && y->exact;
       auto one = exact ? scalar_number{1} : scalar_number{1.0};
-      // the argument stays beside a zero where it may have no value
       auto zero =
           Traits::make_constant(exact ? scalar_number{0} : scalar_number{0.0});
       return folds_to(
           Traits::make_constant(x->negated ? -one : std::move(one)) +
-          kept_zero<Traits>(zero, x->argument));
+          zero_product<Traits>(zero, x->argument));
     }
   };
 };
@@ -809,8 +809,7 @@ struct wrapped_scalar_product {
 
     // The product as one wrapped scalar: without another factor the number c
     // and the wrapped scalar t are w of their product. A zero stays a number
-    // of the product: w(0*s) would fold to 0 and drop s, which may be
-    // undefined.
+    // of the product, where it meets the numbers of s.
     static std::optional<holder> whole(scalar_number const &c,
                                        holder const &t) {
       if (c == scalar_number{0})

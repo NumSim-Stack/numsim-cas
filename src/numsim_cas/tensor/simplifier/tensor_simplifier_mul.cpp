@@ -362,7 +362,7 @@ factor_out_of_power(tensor_holder_t const &base,
   auto power = pow(b.bare, exponent);
   if (is_nan_factor(s))
     return domain_traits<tensor_expression>::nan_form(power);
-  // As in a product, a zero power would drop factors undefined somewhere.
+  // a zero power keeps its factors inside
   if (is_same<tensor_zero>(power))
     return std::nullopt;
   if (g.is_valid())

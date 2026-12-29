@@ -117,19 +117,6 @@ public:
   // Closed when this node is stored as an operand of another node.
   [[nodiscard]] symbol_seal const &seal() const noexcept { return m_seal; }
 
-  // What defined_everywhere (core/definedness.h) found for this node, if it
-  // ran. Facts of operands are frozen, so the answer never goes stale.
-  [[nodiscard]] std::optional<bool> cached_definedness() const noexcept {
-    auto const state = m_definedness.load(std::memory_order_relaxed);
-    if (state == definedness_unknown)
-      return std::nullopt;
-    return state == definedness_everywhere;
-  }
-  void cache_definedness(bool defined) const noexcept {
-    m_definedness.store(defined ? definedness_everywhere : definedness_partial,
-                        std::memory_order_relaxed);
-  }
-
   // Whether holds_nonfinite (core/holds_nonfinite.h) found this node free of
   // inf and NaN and not a value of numbers alone, so a walk skips it.
   [[nodiscard]] bool cached_finite() const noexcept {
@@ -196,7 +183,6 @@ protected:
   // Facts inferred from the previous form; a domain adds its own.
   virtual void drop_derived_facts() noexcept {
     m_assumption.reset_derived();
-    m_definedness.store(definedness_unknown, std::memory_order_relaxed);
     m_finite.store(finite_unknown, std::memory_order_relaxed);
   }
 
@@ -239,16 +225,12 @@ protected:
   numeric_assumption_manager m_assumption{};
   // Not copied: a copy is a new node that nothing uses yet.
   symbol_seal m_seal{};
-  static constexpr std::uint8_t definedness_unknown = 0;
-  static constexpr std::uint8_t definedness_partial = 1;
-  static constexpr std::uint8_t definedness_everywhere = 2;
-  // Atomic: threads that share a node may fill it at once, with one answer,
-  // and publish nothing else through it. Not hashed, compared or copied.
-  mutable std::atomic<std::uint8_t> m_definedness{definedness_unknown};
-  // The same for cached_finite; finite_all implies finite_numbers.
+  // The states of cached_finite; finite_all implies finite_numbers.
   static constexpr std::uint8_t finite_unknown = 0;
   static constexpr std::uint8_t finite_numbers = 1;
   static constexpr std::uint8_t finite_all = 2;
+  // Atomic: threads that share a node may fill it at once, with one answer,
+  // and publish nothing else through it. Not hashed, compared or copied.
   mutable std::atomic<std::uint8_t> m_finite{finite_unknown};
   // Copied: a copy has the same operands.
   std::uint32_t m_depth{0};
