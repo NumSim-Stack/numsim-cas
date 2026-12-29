@@ -227,10 +227,11 @@ public:
   }
 
   // The recipe as the folds that drop an operand build it at the point: a
-  // product with a factor that is zero at every point, a quotient of such a
-  // zero, a power with such an exponent or with a base that is 1 at every
-  // point. The dropped operand may have no value. A product of another
-  // shape than its zero factor stays, as the recipes have no zero tensor.
+  // product with a factor that is zero at every point or built to 0, a
+  // quotient of such a zero, a power with such an exponent or with a base
+  // that is 1 at every point. The dropped operand may have no value. A
+  // product of another shape than its zero factor stays, as the recipes have
+  // no zero tensor.
   [[nodiscard]] expression_recipe folded(expression_recipe const &r) const {
     if (r.is_leaf())
       return r;
@@ -243,8 +244,10 @@ public:
           return false;
       return true;
     };
+    // cos(acos(0)) is 6e-17 in plain arithmetic and the exact 0 as built
     auto const zero = [&](expression_recipe const &e) {
-      return always(e, &recipe_facts::is_zero);
+      return always(e, &recipe_facts::is_zero) ||
+             m_identity->relation(e, expression_recipe{"0", {}}) == 1;
     };
     // The number of components where e has a value at some point, else 0.
     auto const size = [this](expression_recipe const &e) {
