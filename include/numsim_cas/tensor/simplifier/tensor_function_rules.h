@@ -110,10 +110,12 @@ struct projector_family {
   static std::optional<holder> key_of(holder const &t);
 
   // Member m on X as a sum stores it; none for X that is a sum, which a sum
-  // stores flat, so it is not read back (#709).
+  // stores flat (#709), or not of rank 2, which key_of does not note: X is
+  // then not read back.
   static holder core(std::size_t m, holder const &x);
 
-  // Member m on X as the projector functions build it.
+  // Member m on X as the projector functions build it; for X not of rank 2,
+  // the projection of its first index pair.
   static holder make(std::size_t m, holder const &x);
 };
 

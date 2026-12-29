@@ -249,10 +249,16 @@ holder projector_family::core(std::size_t m, holder const &x) {
   auto const kind = member_kinds[m];
   if (kind != ProjKind::Other)
     return apply_projection(kind, x);
-  return is_same<tensor_add>(x) ? holder{} : x;
+  return is_same<tensor_add>(x) || x.get().rank() != 2 ? holder{} : x;
 }
 
 holder projector_family::make(std::size_t m, holder const &x) {
+  // The projector functions take rank 2; a derivative projects the first
+  // index pair of a higher rank.
+  if (x.get().rank() != 2)
+    return member_kinds[m] == ProjKind::Other
+               ? x
+               : apply_projection(member_kinds[m], x);
   switch (member_kinds[m]) {
   case ProjKind::Vol:
     return vol(x);

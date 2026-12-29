@@ -178,6 +178,20 @@ TEST(FamilySum, TwoArgumentsJoinApart) {
                   "sym(A)+sym(B)");
 }
 
+// A derivative projects the first index pair of a rank-4 tensor: its members
+// join, and the tensor itself is not read back, as for a sum argument.
+TEST(FamilySum, ARankFourArgumentJoinsItsProjections) {
+  auto [A] =
+      make_tensor_variable(std::tuple{"A", std::size_t{3}, std::size_t{2}});
+  auto const dv = diff(vol(inv(A)), A);
+  auto const dd = diff(dev(inv(A)), A);
+  auto const di = diff(inv(A), A);
+  EXPECT_EQ(dv - di, -di + dv);
+  EXPECT_EQ((dv + dd) - di, dv + (dd - di));
+  EXPECT_EQ(dv + dd, dd + dv);
+  EXPECT_NE(dv + dd, dv);
+}
+
 } // namespace numsim::cas
 
 #endif // FAMILYSUMTEST_H
