@@ -500,22 +500,13 @@ std::vector<std::string> projectors(std::string const &text) {
   return matches(text, projector);
 }
 
-// Whether a print holds both projectors of a pair that sums to the whole.
-std::pair<bool, bool> projector_pairs(std::string const &text) {
-  auto const found = projectors(text);
-  auto const holds = [&](char const *name) {
-    return std::ranges::find(found, name) != found.end();
-  };
-  return {holds("sym(") && holds("skew("), holds("vol(") && holds("dev(")};
-}
-
 // A sum collects with a scaled or projected copy of itself in one order only
 // (#709).
 bool sum_and_copy_apart(failure const &f) {
   static const std::regex sum{R"(\*\([AB][+-][AB]\))"};
   auto const forms = two_forms::of(f);
   return forms && !reordered_only(f) &&
-         (differ_in(f, projector_pairs) ||
+         (differ_in(f, projectors) ||
           (!matches(forms->first, sum).empty() &&
            matches(forms->first, sum) == matches(forms->second, sum)));
 }
@@ -1736,6 +1727,9 @@ TEST(FormSweep, GroupingClassesTellTheCausesApart) {
       {sorts::tensor, "#709", "add(vol(mul(x, B)), add(vol(B), dev(B)))",
        "sym(B)+x*vol(B) against (1+x)*vol(B)+dev(B) from "
        "add(add(vol(mul(x, B)), vol(B)), dev(B))"},
+      {sorts::tensor, "#709", "add(add(vol(A), dev(A)), sub(A, vol(A)))",
+       "A+sym(A)-vol(A) against A+dev(A) from "
+       "add(vol(A), add(dev(A), sub(A, vol(A))))"},
       {sorts::scalar, "#683, sign and abs",
        "mul(neg(x), mul(sign(x), pow(x, k-2)))",
        "-sign(x)/x against -abs(x)/pow(x,2) from mul(mul(neg(x), sign(x)), "
