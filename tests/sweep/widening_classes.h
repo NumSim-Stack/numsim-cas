@@ -13,6 +13,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -36,6 +37,10 @@ public:
   // does not build or evaluate.
   [[nodiscard]] virtual components
   built_value(expression_recipe const &r, sample_point const &point) const = 0;
+
+  // Whether the facts of the scalar the recipe is built to admit 0: it is
+  // not known positive, negative or nonzero.
+  [[nodiscard]] virtual bool admits_zero(expression_recipe const &r) const = 0;
 };
 
 // Asks the library: builds both and compares the expressions.
@@ -70,6 +75,22 @@ public:
       return library_evaluator{m_leaves}.evaluate(builder.interpret(r), point);
     } catch (std::exception const &) {
       return {};
+    }
+  }
+
+  [[nodiscard]] bool admits_zero(expression_recipe const &r) const override {
+    try {
+      library_builder const builder{m_leaves, m_operations};
+      auto const built = builder.interpret(r);
+      if (auto const *s = std::get_if<scalar_holder>(&built))
+        return !is_positive(*s) && !is_negative(*s) && !is_nonzero(*s);
+      if (auto const *g = std::get_if<t2s_holder>(&built)) {
+        using traits = domain_traits<tensor_to_scalar_expression>;
+        return !traits::positive(*g) && !traits::nonzero(*g);
+      }
+      return false;
+    } catch (std::exception const &) {
+      return false;
     }
   }
 
@@ -123,6 +144,13 @@ public:
                                  std::size_t point) const {
     auto const v = at(r, m_points[point]);
     return is_scalar(v) && v.value.front() < 0;
+  }
+
+  [[nodiscard]] bool is_negative_integer(expression_recipe const &r,
+                                         std::size_t point) const {
+    auto const v = at(r, m_points[point]);
+    return is_negative(r, point) &&
+           v.value.front() == std::round(v.value.front());
   }
 
   // Beyond what a power takes as exponent without leaving the doubles.
@@ -296,27 +324,44 @@ private:
       return false;
     std::vector<components> seen;
     double scale = 0;
-    for (double const value : values) {
+    // zero_at: the fill that is 0, or fills for none
+    auto const value_with = [&](double value, std::size_t zero_at) {
       auto trial = at_point;
       for (std::size_t i = 0; i < fills; ++i)
         trial.symbols[fill(i)] =
             filler(fill_size(without_value[i], at_point),
-                   (negative >> i & 1u ? -value : value) *
-                       (1 + 0.37 * static_cast<double>(i)));
+                   i == zero_at ? 0.0
+                                : (negative >> i & 1u ? -value : value) *
+                                      (1 + 0.37 * static_cast<double>(i)));
       // a sign is exact, so plain arithmetic gives the value on the edge of
       // a domain: acos(sign(e)) at -1
       if (double const m = magnitude(filled, trial); std::isfinite(m))
         scale = std::max(scale, m);
-      if (auto const v = at(filled, trial); has_value(v)) {
-        seen.push_back(v.value);
-      } else if (exact_signs && v.defined && !v.singular) {
+      auto const v = at(filled, trial);
+      if (has_value(v))
+        return std::optional<components>{v.value};
+      if (exact_signs && v.defined && !v.singular) {
         auto plain =
             plain_evaluator{m_operations, m_plain, trial}.interpret(filled);
         if (std::ranges::all_of(plain,
                                 [](double x) { return std::isfinite(x); }))
-          seen.push_back(std::move(plain));
+          return std::optional<components>{std::move(plain)};
       }
-    }
+      return std::optional<components>{};
+    };
+    for (double const value : values)
+      if (auto v = value_with(value, fills))
+        seen.push_back(std::move(*v));
+    // An operand whose facts admit 0 is also 0: a fold of sign(e) to 1 for
+    // e >= 0 differs from plain arithmetic only there.
+    if (!seen.empty())
+      for (std::size_t i = 0; i < fills; ++i)
+        if (m_identity->admits_zero(without_value[i])) {
+          auto v = value_with(values[0], i);
+          if (!v)
+            return false;
+          seen.push_back(std::move(*v));
+        }
     // values of the size of 1e-200 differ, though by less than 1e-9
     return seen.size() >= 2 && close(seen[0], observed, scale) &&
            std::ranges::all_of(seen, [&](components const &c) {
@@ -709,8 +754,9 @@ public:
 
 private:
   // Whether the recipe holds such a pole and plain arithmetic carries it
-  // to the finite value the expression has, from the recipe as it is spelled
-  // or from the infinities the library builds its nodes without a value to. A
+  // to the finite value the expression has: from the recipe as it is spelled,
+  // from the infinities the library builds its nodes without a value to, or
+  // with the sign of a quotient read off its operands as it is built. A
   // rule that folds the pole to another value does not match; one that agrees
   // with the IEEE limit, as an unguarded exp(log(e)) -> e at e = 0, cannot be
   // told from evaluation.
@@ -727,8 +773,28 @@ private:
       return anywhere(r, *f.point, pole);
     };
     return carried(m_facts.plain_value(f.recipe, *f.point)) ||
+           carried(m_facts.plain_value(
+               with_distributed_signs(f.recipe, *f.point), *f.point)) ||
            carried(m_facts.plain_value_as_built(f.recipe, *f.point,
                                                 holds_the_pole));
+  }
+
+  // r with sign(a/b) as sign(a)/sign(b) and sign(pow(b,-n)) as
+  // pow(sign(b),-n), as the library builds them (#893): an infinite b then
+  // gives 1 or -1 where a/b gives 0.
+  [[nodiscard]] expression_recipe
+  with_distributed_signs(expression_recipe r, std::size_t point) const {
+    if (r.op == "sign" && r.args.size() == 1) {
+      auto const inner = r.args[0];
+      if (inner.op == "div")
+        r = {"div", {{"sign", {inner.args[0]}}, {"sign", {inner.args[1]}}}};
+      else if (inner.op == "pow" &&
+               m_facts.is_negative_integer(inner.args[1], point))
+        r = {"pow", {{"sign", {inner.args[0]}}, inner.args[1]}};
+    }
+    for (auto &a : r.args)
+      a = with_distributed_signs(std::move(a), point);
+    return r;
   }
 
   // The bases of the powers among the factors of a product or quotient.

@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <limits>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -77,8 +78,10 @@ inline bool close(components const &a, components const &b, double tolerance) {
   return true;
 }
 
+// In full precision, so a value read back from the text is the one shown.
 inline std::string show(components const &c) {
   std::ostringstream o;
+  o.precision(std::numeric_limits<double>::max_digits10);
   for (std::size_t i = 0; i < c.size(); ++i)
     o << (i ? " " : "") << c[i];
   return o.str();

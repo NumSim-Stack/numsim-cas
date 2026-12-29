@@ -93,15 +93,27 @@ inline components cofactor(components const &a) {
 }
 
 inline shadow_value inverse(components const &a) {
-  double const d = det(a);
-  // Singular up to rounding: skew(A) has determinant 0, computed as 1e-17.
-  // The zero matrix has scale 0 and is singular by the same test.
   double scale = 0;
-  for (double c : a)
+  for (double c : a) {
+    // Past the double range: nothing says whether it is singular.
+    if (!std::isfinite(c))
+      return shadow_value::unreliable();
     scale = std::max(scale, std::abs(c));
-  if (std::abs(d) <= 1e-12 * scale * scale * scale)
+  }
+  if (scale == 0)
     return shadow_value::at_singular_matrix();
-  return shadow_value::of(scaled(1 / d, transposed(cofactor(a))));
+  // Scaled to its largest entry, so the determinant stays in range.
+  auto unit = a;
+  for (auto &c : unit)
+    c /= scale;
+  double const d = det(unit);
+  // Singular up to rounding: skew(A) has determinant 0, computed as 1e-17.
+  if (std::abs(d) <= 1e-12)
+    return shadow_value::at_singular_matrix();
+  auto out = scaled(1 / d, transposed(cofactor(unit)));
+  for (auto &c : out)
+    c /= scale;
+  return shadow_value::of(std::move(out));
 }
 
 // f(sym(a)) = sum of f(l) n n^T over the eigenpairs (l, n) of sym(a), found

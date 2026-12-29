@@ -109,17 +109,21 @@ TEST(ScalarComparison, ConstantFolding_Rationals) {
   EXPECT_TRUE(is_same<scalar_one>(gt(half, make_scalar_constant(0))));
 }
 
-// NaN handling (#143, #792): a NaN constant is not defined, so no comparison of
-// it folds, not even against itself: NaN == NaN is false in IEEE-754.
+// NaN handling (#143, #792): a comparison of a NaN constant is NaN, as the
+// evaluator gives it, even against itself: no identity fold to 1 or 0.
 TEST(ScalarComparison, EdgeCase_NaN_StructuralIdentity) {
   auto nan_const =
       make_scalar_constant(std::numeric_limits<double>::quiet_NaN());
-  EXPECT_TRUE(is_same<scalar_eq>(eq(nan_const, nan_const)));
-  EXPECT_TRUE(is_same<scalar_le>(le(nan_const, nan_const)));
-  EXPECT_TRUE(is_same<scalar_ge>(ge(nan_const, nan_const)));
-  EXPECT_TRUE(is_same<scalar_lt>(lt(nan_const, nan_const)));
-  EXPECT_TRUE(is_same<scalar_gt>(gt(nan_const, nan_const)));
-  EXPECT_TRUE(is_same<scalar_ne>(ne(nan_const, nan_const)));
+  auto const is_nan = [](expression_holder<scalar_expression> const &e) {
+    auto const n = detail::try_extract_scalar_number(e);
+    return n && detail::is_nan(*n);
+  };
+  EXPECT_TRUE(is_nan(eq(nan_const, nan_const)));
+  EXPECT_TRUE(is_nan(le(nan_const, nan_const)));
+  EXPECT_TRUE(is_nan(ge(nan_const, nan_const)));
+  EXPECT_TRUE(is_nan(lt(nan_const, nan_const)));
+  EXPECT_TRUE(is_nan(gt(nan_const, nan_const)));
+  EXPECT_TRUE(is_nan(ne(nan_const, nan_const)));
 }
 
 // Real-valued CAS: building a complex scalar_constant throws, so complex

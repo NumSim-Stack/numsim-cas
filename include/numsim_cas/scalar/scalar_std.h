@@ -1,6 +1,7 @@
 #ifndef SCALAR_STD_H
 #define SCALAR_STD_H
 
+#include <limits>
 #include <sstream>
 #include <string>
 #include <type_traits>
@@ -239,9 +240,9 @@ inline comp_reduce flip_fold(comp_reduce r) {
 }
 
 // cmp(a, b) → 0 or 1, decided by the numbers, by identity or by the signs.
-// Two numbers fold, ±inf too (inf > 2 is 1); a NaN number leaves the result
-// to the evaluator's policy. The operands are guarded otherwise: an inf or
-// NaN in them may break the facts, (exp(inf*x) > 0) is 0 for a negative x.
+// Two numbers fold, ±inf too (inf > 2 is 1); a NaN number on either side
+// gives NaN, as the evaluator does. The operands are guarded otherwise: an inf
+// or NaN in them may break the facts, (exp(inf*x) > 0) is 0 for a negative x.
 template <typename Op> struct comparison_fold {
   using holder = expression_holder<scalar_expression>;
   using facts = detail::needs<detail::fact_defined>;
@@ -254,9 +255,10 @@ template <typename Op> struct comparison_fold {
     };
     auto na = try_extract_scalar_number(lhs);
     auto nb = try_extract_scalar_number(rhs);
+    if ((na && detail::is_nan(*na)) || (nb && detail::is_nan(*nb)))
+      return detail::rule_match<holder>{
+          {}, make_scalar_constant(std::numeric_limits<double>::quiet_NaN())};
     if (na && nb) {
-      if (detail::is_nan(*na) || detail::is_nan(*nb))
-        return std::nullopt;
       return detail::rule_match<holder>{
           {}, op.from_numeric(*na, *nb) ? get_scalar_one() : get_scalar_zero()};
     }
