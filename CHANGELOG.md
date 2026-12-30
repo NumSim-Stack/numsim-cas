@@ -315,7 +315,7 @@ This is the first release. Earlier builds from `main` already reported version 1
 - With doubles, different groupings of a sum or product can differ by rounding, and outside the range of a double one construction has one form but no accurate value (#842).
 - A double has no numeric content, so `(0.5*(x+y))*z` and `0.5*((x+y)*z)` stay two forms.
 - `diff` and the evaluators share work across equal subtrees; the printers do not, so printing a heavily shared expression can be slow (#820).
-- Projector terms of a tensor sum can collect differently in different groupings: `(vol(A)+dev(A))+(A-vol(A))` is `A+sym(A)-vol(A)` and `vol(A)+(dev(A)+(A-vol(A)))` is `A+dev(A)`; the values agree (#709). Fixed in 1.1.0, unless #901 lands before 1.0.0.
+- Projector terms of a tensor sum can collect differently in different groupings: `(vol(A)+dev(A))+(A-vol(A))` is `A+sym(A)-vol(A)` and `vol(A)+(dev(A)+(A-vol(A)))` is `A+dev(A)`; the values agree (#709). Fixed in 1.1.0.
 
 [docs/compatibility.md](https://github.com/NumSim-Stack/numsim-cas/blob/v1.0.0/docs/compatibility.md#known-limits-of-100) lists the known limits with workarounds.
 
