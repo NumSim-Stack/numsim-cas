@@ -216,8 +216,9 @@ index validation is deferred to the underlying library at evaluation
 time.
 
 `zero_tensor`, `identity_tensor`, and `levi_civita` require positive
-integer literals as their `dim` / `rank` arguments. A non-integer
-literal, non-constant expression, or non-positive value raises
+integer literals as their `dim` / `rank` arguments, except that the rank
+of `zero_tensor` may be 0 (a full contraction of a zero tensor). A
+non-integer literal, non-constant expression, or value out of range raises
 `type_mismatch_error` from the dispatch.
 
 The printer writes the zero tensor as `zero_tensor(dim,rank)`, so it reads

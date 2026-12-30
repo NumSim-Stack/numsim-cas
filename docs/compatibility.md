@@ -241,8 +241,8 @@ evaluation, or write one spelling.
 
 - A print is not promised to read back (see [Versions](#versions)). The
   parser reads no tensor product, tensor power, `pow` of a scalar base with a
-  tensor-to-scalar exponent, `I`, `I{4}`, `eps{3}`, `eig_k(A)`, indexed `dot`, spectral
-  tangents or `zero_tensor(d,0)` (#649, #775, #540). Workaround: build these
+  tensor-to-scalar exponent, `I`, `I{4}`, `eps{3}`, `eig_k(A)`, indexed `dot` or
+  spectral tangents (#649, #775, #540). Workaround: build these
   expressions in C++.
 - No symbol may be named `inf` or `nan` (#864, #881).
 - Nesting is limited to 256 levels; `set_max_expression_depth` raises the
