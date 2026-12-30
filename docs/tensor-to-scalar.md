@@ -304,7 +304,7 @@ Template visitor `tensor_to_scalar_substitution<TargetBase>` supports replacing:
 ### Basic T2S Expressions
 
 ```cpp
-using namespace numsim::cas;
+using namespace numsim::tenscas;
 
 auto X = make_expression<tensor>("X", 3, 2);
 auto Y = make_expression<tensor>("Y", 3, 2);
@@ -336,7 +336,7 @@ auto dc = inner_product_to_scalar(A, sequence{1, 2}, B, sequence{1, 2});
 ### Differentiation
 
 ```cpp
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_diff.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_diff.h>
 
 auto tr = trace(X);
 auto d = diff(tr, X);        // identity_tensor (rank-2)

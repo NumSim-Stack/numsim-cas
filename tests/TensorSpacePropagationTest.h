@@ -6,14 +6,14 @@
 
 #include <random>
 
-#include <numsim_cas/core/diff.h>
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/tensor/tensor_diff.h>
-#include <numsim_cas/tensor/tensor_std.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_diff.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_std.h>
+#include <numsim_tenscas/core/diff.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/tensor/tensor_diff.h>
+#include <numsim_tenscas/tensor/tensor_std.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_diff.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_std.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 class TensorSpacePropagationTest : public ::testing::Test {
 protected:
@@ -803,6 +803,6 @@ TEST_F(OrthoCongruenceFixture, RankFourKernelInvertsCorrectly) {
       tmech::almost_equal(got, tmech::eval(tmech::otimesu(I2, I2)), 1e-9));
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // TENSORSPACEPROPAGATIONTEST_H

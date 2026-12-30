@@ -71,14 +71,14 @@ classDiagram
 
 ## Library layout
 
-The library is compiled, not header-only. Headers are in `include/numsim_cas/`
-and sources in `src/numsim_cas/`; a consumer includes the headers and links the
+The library is compiled, not header-only. Headers are in `include/numsim_tenscas/`
+and sources in `src/numsim_tenscas/`; a consumer includes the headers and links the
 library.
 
 | Target | Sources | Built |
 |--------|---------|-------|
-| `NumSim_CAS` | `core/`, `scalar/`, `tensor/`, `tensor_to_scalar/` and the files next to them | always |
-| `NumSim_CAS_Parser` | `parser/` | with `NUMSIM_CAS_BUILD_PARSER=ON` |
+| `NumSim_TensCAS` | `core/`, `scalar/`, `tensor/`, `tensor_to_scalar/` and the files next to them | always |
+| `NumSim_TensCAS_Parser` | `parser/` | with `NUMSIM_TENSCAS_BUILD_PARSER=ON` |
 
 How much of a domain is in headers differs:
 
@@ -146,7 +146,7 @@ the thread's stack. Building a node deeper than the limit therefore throws
   the default limit needs about 0.8 MB and stops earlier on a smaller stack.
 
 ```cpp
-numsim::cas::set_max_expression_depth(1000); // threads with >= 4 MB stacks
+numsim::tenscas::set_max_expression_depth(1000); // threads with >= 4 MB stacks
 ```
 
 ### `expression_holder<ExprBase>` (`core/expression_holder.h`)
@@ -231,7 +231,7 @@ generate visitor typedefs and dispatch tables:
 
 ```cpp
 // Example: scalar domain; each entry is a node type and its fixed id
-#define NUMSIM_CAS_SCALAR_NODES(APPLY, FIRST, NEXT) \
+#define NUMSIM_TENSCAS_SCALAR_NODES(APPLY, FIRST, NEXT) \
   APPLY(FIRST, scalar, 0)                           \
   APPLY(NEXT, scalar_zero, 1)                       \
   APPLY(NEXT, scalar_one, 2)                        \
@@ -239,8 +239,8 @@ generate visitor typedefs and dispatch tables:
   APPLY(NEXT, scalar_hypot1, 35)
 
 // The type-only form used by the visitor typedefs: FIRST(T), NEXT(T)
-#define NUMSIM_CAS_SCALAR_NODE_LIST(FIRST, NEXT) \
-  NUMSIM_CAS_SCALAR_NODES(NUMSIM_CAS_NODE_TYPE, FIRST, NEXT)
+#define NUMSIM_TENSCAS_SCALAR_NODE_LIST(FIRST, NEXT) \
+  NUMSIM_TENSCAS_SCALAR_NODES(NUMSIM_TENSCAS_NODE_TYPE, FIRST, NEXT)
 ```
 
 Generated typedefs:
@@ -256,7 +256,7 @@ Generated typedefs:
 ### Node ids and hashes
 
 Every node type has a fixed id, given with the type in its domain's node list
-(`NUMSIM_CAS_*_NODES`) and declared as `node_id<T>` (`type_list.h`). The id
+(`NUMSIM_TENSCAS_*_NODES`) and declared as `node_id<T>` (`type_list.h`). The id
 enters the node's hash, so it is not the position of the type in the list:
 inserting a node type changes no other id and no hash. A new node type takes the
 next free id of its domain; existing ids are never renumbered or reused. A

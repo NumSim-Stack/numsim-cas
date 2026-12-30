@@ -10,15 +10,15 @@
 #include <vector>
 
 #include <gtest/gtest.h>
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/scalar/visitors/scalar_evaluator.h>
-#include <numsim_cas/tensor/data/tensor_data.h>
-#include <numsim_cas/tensor/visitors/tensor_evaluator.h>
-#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
-#ifdef NUMSIM_CAS_PARSER_ENABLED
-#include <numsim_cas/parser/parse_error.h>
-#include <numsim_cas/parser/parser.h>
-#include <numsim_cas/parser/symbol_table.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/scalar/visitors/scalar_evaluator.h>
+#include <numsim_tenscas/tensor/data/tensor_data.h>
+#include <numsim_tenscas/tensor/visitors/tensor_evaluator.h>
+#include <numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
+#ifdef NUMSIM_TENSCAS_PARSER_ENABLED
+#include <numsim_tenscas/parser/parse_error.h>
+#include <numsim_tenscas/parser/parser.h>
+#include <numsim_tenscas/parser/symbol_table.h>
 #endif
 
 #ifdef _WIN32
@@ -31,7 +31,7 @@
 #include <pthread.h>
 #endif
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 namespace {
 
 using S = expression_holder<scalar_expression>;
@@ -383,7 +383,7 @@ TEST_F(ExpressionDepth, TreesAtTheLimitFitOnASmallThreadStack) {
   EXPECT_EQ(failure, "");
 }
 
-#ifdef NUMSIM_CAS_PARSER_ENABLED
+#ifdef NUMSIM_TENSCAS_PARSER_ENABLED
 std::string nested_sin(std::size_t n) {
   std::string text;
   for (std::size_t i = 0; i < n; ++i)
@@ -495,7 +495,7 @@ TEST_F(ExpressionDepth, TheParserStopsBeforeASmallStackRunsOut) {
 #endif
 
 } // namespace
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 int main(int argc, char **argv) {
   ::testing::InitGoogleTest(&argc, argv);

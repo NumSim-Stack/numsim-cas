@@ -2,10 +2,10 @@
 #define TENSORLATEXPRINTERTEST_H
 
 #include "cas_test_helpers.h"
-#include "numsim_cas/numsim_cas.h"
+#include "numsim_tenscas/numsim_tenscas.h"
 #include "gtest/gtest.h"
 
-#include <numsim_cas/tensor/visitors/tensor_latex_printer.h>
+#include <numsim_tenscas/tensor/visitors/tensor_latex_printer.h>
 
 #include <cmath>
 #include <cstddef>
@@ -26,31 +26,32 @@ protected:
   static constexpr std::size_t Dim = DimTag::value;
 
   using tensor_t =
-      numsim::cas::expression_holder<numsim::cas::tensor_expression>;
+      numsim::tenscas::expression_holder<numsim::tenscas::tensor_expression>;
   using scalar_t =
-      numsim::cas::expression_holder<numsim::cas::scalar_expression>;
+      numsim::tenscas::expression_holder<numsim::tenscas::scalar_expression>;
 
   TensorLatexPrinterTest() {
-    std::tie(X, Y, Z) = numsim::cas::make_tensor_variable(
+    std::tie(X, Y, Z) = numsim::tenscas::make_tensor_variable(
         std::tuple{"X", Dim, 2}, std::tuple{"Y", Dim, 2},
         std::tuple{"Z", Dim, 2});
 
-    std::tie(A, B, C) = numsim::cas::make_tensor_variable(
+    std::tie(A, B, C) = numsim::tenscas::make_tensor_variable(
         std::tuple{"A", Dim, 4}, std::tuple{"B", Dim, 4},
         std::tuple{"C", Dim, 4});
 
-    std::tie(x, y, z) = numsim::cas::make_scalar_variable("x", "y", "z");
-    std::tie(a, b, c) = numsim::cas::make_scalar_variable("a", "b", "c");
+    std::tie(x, y, z) = numsim::tenscas::make_scalar_variable("x", "y", "z");
+    std::tie(a, b, c) = numsim::tenscas::make_scalar_variable("a", "b", "c");
 
-    std::tie(_1, _2, _3) = numsim::cas::make_scalar_constant(1, 2, 3);
+    std::tie(_1, _2, _3) = numsim::tenscas::make_scalar_constant(1, 2, 3);
 
-    _zero = scalar_t{numsim::cas::get_scalar_zero()};
-    _one = scalar_t{numsim::cas::get_scalar_one()};
+    _zero = scalar_t{numsim::tenscas::get_scalar_zero()};
+    _one = scalar_t{numsim::tenscas::get_scalar_one()};
 
     _Zero = tensor_t{
-        numsim::cas::make_expression<numsim::cas::tensor_zero>(Dim, 2)};
-    _One = tensor_t{numsim::cas::make_expression<numsim::cas::identity_tensor>(
-        Dim, std::size_t{2})};
+        numsim::tenscas::make_expression<numsim::tenscas::tensor_zero>(Dim, 2)};
+    _One = tensor_t{
+        numsim::tenscas::make_expression<numsim::tenscas::identity_tensor>(
+            Dim, std::size_t{2})};
   }
 
   tensor_t X, Y, Z;
@@ -70,10 +71,10 @@ protected:
 TYPED_TEST_SUITE(TensorLatexPrinterTest, TensorLatexTestDims);
 
 #define EXPECT_TENSOR_LATEX(expr, expected)                                    \
-  EXPECT_EQ(numsim::cas::to_latex((expr)), std::string(expected))
+  EXPECT_EQ(numsim::tenscas::to_latex((expr)), std::string(expected))
 
 #define EXPECT_TENSOR_LATEX_CFG(expr, cfg, expected)                           \
-  EXPECT_EQ(numsim::cas::to_latex((expr), (cfg)), std::string(expected))
+  EXPECT_EQ(numsim::tenscas::to_latex((expr), (cfg)), std::string(expected))
 
 // --- Basic tensor names ---
 TYPED_TEST(TensorLatexPrinterTest, LATEX_TensorNames) {
@@ -134,42 +135,44 @@ TYPED_TEST(TensorLatexPrinterTest, LATEX_ScalarDiv) {
 // --- Inverse ---
 TYPED_TEST(TensorLatexPrinterTest, LATEX_Inverse) {
   auto &X = this->X;
-  EXPECT_TENSOR_LATEX(numsim::cas::inv(X), "{\\boldsymbol{X}}^{-1}");
+  EXPECT_TENSOR_LATEX(numsim::tenscas::inv(X), "{\\boldsymbol{X}}^{-1}");
 }
 
 // --- Transpose ---
 TYPED_TEST(TensorLatexPrinterTest, LATEX_Transpose) {
   auto &X = this->X;
-  EXPECT_TENSOR_LATEX(numsim::cas::trans(X), "{\\boldsymbol{X}}^{\\mathrm{T}}");
+  EXPECT_TENSOR_LATEX(numsim::tenscas::trans(X),
+                      "{\\boldsymbol{X}}^{\\mathrm{T}}");
 }
 
 // --- Double contraction ---
 TYPED_TEST(TensorLatexPrinterTest, LATEX_DoubleContraction) {
   auto &X = this->X;
   auto &Y = this->Y;
-  EXPECT_TENSOR_LATEX(numsim::cas::inner_product(X, numsim::cas::sequence{1, 2},
-                                                 Y,
-                                                 numsim::cas::sequence{1, 2}),
-                      "\\boldsymbol{X} : \\boldsymbol{Y}");
+  EXPECT_TENSOR_LATEX(
+      numsim::tenscas::inner_product(X, numsim::tenscas::sequence{1, 2}, Y,
+                                     numsim::tenscas::sequence{1, 2}),
+      "\\boldsymbol{X} : \\boldsymbol{Y}");
 }
 
 // --- Projector functions ---
 TYPED_TEST(TensorLatexPrinterTest, LATEX_ProjectorFunctions) {
   auto &X = this->X;
-  EXPECT_TENSOR_LATEX(numsim::cas::dev(X),
+  EXPECT_TENSOR_LATEX(numsim::tenscas::dev(X),
                       "\\operatorname{dev}\\left(\\boldsymbol{X}\\right)");
-  EXPECT_TENSOR_LATEX(numsim::cas::sym(X),
+  EXPECT_TENSOR_LATEX(numsim::tenscas::sym(X),
                       "\\operatorname{sym}\\left(\\boldsymbol{X}\\right)");
-  EXPECT_TENSOR_LATEX(numsim::cas::vol(X),
+  EXPECT_TENSOR_LATEX(numsim::tenscas::vol(X),
                       "\\operatorname{vol}\\left(\\boldsymbol{X}\\right)");
-  EXPECT_TENSOR_LATEX(numsim::cas::skew(X),
+  EXPECT_TENSOR_LATEX(numsim::tenscas::skew(X),
                       "\\operatorname{skew}\\left(\\boldsymbol{X}\\right)");
 }
 
 // --- Custom config ---
 TYPED_TEST(TensorLatexPrinterTest, LATEX_CustomConfig) {
   auto &X = this->X;
-  numsim::cas::latex_config cfg = numsim::cas::latex_config::default_config();
+  numsim::tenscas::latex_config cfg =
+      numsim::tenscas::latex_config::default_config();
   cfg.tensor_fonts[2] = "\\mathbf";
   EXPECT_TENSOR_LATEX_CFG(X, cfg, "\\mathbf{X}");
 }
@@ -177,13 +180,15 @@ TYPED_TEST(TensorLatexPrinterTest, LATEX_CustomConfig) {
 // A whole double prints with ".0"; an exact number does not.
 TYPED_TEST(TensorLatexPrinterTest, LATEX_WholeDouble) {
   auto &A = this->X;
-  auto const c = [](double v) { return numsim::cas::make_scalar_constant(v); };
+  auto const c = [](double v) {
+    return numsim::tenscas::make_scalar_constant(v);
+  };
   std::string const a = "\\boldsymbol{X}";
   EXPECT_TENSOR_LATEX(c(1.0) * A, "1.0 \\cdot " + a);
   EXPECT_TENSOR_LATEX(c(-1.0) * A, "-1.0 \\cdot " + a);
   EXPECT_TENSOR_LATEX(c(2.0) * A, "2.0 \\cdot " + a);
   EXPECT_TENSOR_LATEX(this->_2 * A, "2 \\cdot " + a);
-  EXPECT_TENSOR_LATEX(c(1.0) * numsim::cas::trace(A) * A,
+  EXPECT_TENSOR_LATEX(c(1.0) * numsim::tenscas::trace(A) * A,
                       "1.0 \\cdot \\operatorname{tr}\\left(" + a +
                           "\\right) \\cdot " + a);
   EXPECT_TENSOR_LATEX(A * pow(this->x, -c(1.0)),
@@ -194,7 +199,7 @@ TYPED_TEST(TensorLatexPrinterTest, LATEX_WholeDouble) {
 #undef EXPECT_TENSOR_LATEX_CFG
 
 TEST(TensorLatexPrinter, TensorToScalarSumFactorIsBracketed) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   auto C = make_expression<tensor>("C", 3, 2);
   auto A = make_expression<tensor>("A", 3, 2);
   auto B = make_expression<tensor>("B", 3, 2);
@@ -220,7 +225,7 @@ TEST(TensorLatexPrinter, TensorToScalarSumFactorIsBracketed) {
 }
 
 TEST(TensorLatexPrinter, DefaultConfigPrinterAndPublicFunction) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   auto A = make_expression<tensor>("A", 3, 4);
   std::stringstream ss;
   tensor_latex_printer<std::stringstream> printer(ss);

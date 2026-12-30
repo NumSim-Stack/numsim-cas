@@ -4,16 +4,16 @@
 #include <gtest/gtest.h>
 #include <sstream>
 
-#include <numsim_cas/scalar/scalar_all.h>
-#include <numsim_cas/scalar/scalar_operators.h>
-#include <numsim_cas/scalar/scalar_std.h>
-#include <numsim_cas/scalar/visitors/scalar_printer.h>
+#include <numsim_tenscas/scalar/scalar_all.h>
+#include <numsim_tenscas/scalar/scalar_operators.h>
+#include <numsim_tenscas/scalar/scalar_std.h>
+#include <numsim_tenscas/scalar/visitors/scalar_printer.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 // ---------------------------------------------------------------------------
 // Audit #45 (2026-05-17): scalar_printer overload coverage verified.
-// All 20 node types in NUMSIM_CAS_SCALAR_NODE_LIST have explicit operator()
+// All 20 node types in NUMSIM_TENSCAS_SCALAR_NODE_LIST have explicit operator()
 // overrides in scalar_printer. Fallback uses static_assert(sizeof(T) == 0,
 // ...) so adding a new node type without an override is a compile error.
 // These tests pin the print output for each node type. They check that
@@ -207,6 +207,6 @@ TEST(ScalarPrinterAudit, ScalarMin) {
   EXPECT_NE(s.find("min"), std::string::npos) << "got: " << s;
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // SCALARPRINTERTEST_H

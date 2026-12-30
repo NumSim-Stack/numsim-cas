@@ -1,14 +1,14 @@
 // The product form of the tensor-to-scalar domain where no scalar operator is
 // declared, as in the core headers and the units that only differentiate.
-#include <numsim_cas/core/product_rule.h>
-#include <numsim_cas/scalar/scalar.h>
-#include <numsim_cas/scalar/scalar_mul.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_std.h>
+#include <numsim_tenscas/core/product_rule.h>
+#include <numsim_tenscas/scalar/scalar.h>
+#include <numsim_tenscas/scalar/scalar_mul.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_operators.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_std.h>
 
 #include "gtest/gtest.h"
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 // The product of two wrapped scalars is built by the domain, out of line.
 TEST(TensorToScalarProductForm, BuildsWithoutTheScalarOperators) {
@@ -26,4 +26,4 @@ TEST(TensorToScalarProductForm, BuildsWithoutTheScalarOperators) {
   EXPECT_EQ(s.get<scalar_mul>().size(), 2u);
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas

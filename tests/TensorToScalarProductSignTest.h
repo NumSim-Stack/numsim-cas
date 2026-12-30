@@ -1,9 +1,9 @@
 #ifndef TENSORTOSCALARPRODUCTSIGNTEST_H
 #define TENSORTOSCALARPRODUCTSIGNTEST_H
 
-#include "numsim_cas/numsim_cas.h"
-#include "numsim_cas/tensor/data/tensor_data.h"
-#include "numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
+#include "numsim_tenscas/numsim_tenscas.h"
+#include "numsim_tenscas/tensor/data/tensor_data.h"
+#include "numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
 #include "gtest/gtest.h"
 
 #include <algorithm>
@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace product_sign_test {
 using T = expression_holder<tensor_to_scalar_expression>;
@@ -210,6 +210,6 @@ TEST(TensorToScalarProductSign, PowerOfConstantOverNegatedTraceHasNoSign) {
   EXPECT_FALSE(a.contains(positive{}) && a.contains(negative{}));
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // TENSORTOSCALARPRODUCTSIGNTEST_H

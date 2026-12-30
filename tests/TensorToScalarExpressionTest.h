@@ -2,11 +2,11 @@
 #define TENSORTOSCALAREXPRESSIONTEST_H
 
 #include "cas_test_helpers.h"
-#include "numsim_cas/numsim_cas.h"
-#include "numsim_cas/tensor_to_scalar/simplifier/tensor_to_scalar_function_rules.h"
+#include "numsim_tenscas/numsim_tenscas.h"
+#include "numsim_tenscas/tensor_to_scalar/simplifier/tensor_to_scalar_function_rules.h"
 #include "gtest/gtest.h"
-#include <numsim_cas/tensor/data/tensor_data.h>
-#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
+#include <numsim_tenscas/tensor/data/tensor_data.h>
+#include <numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
 
 namespace {
 
@@ -22,33 +22,34 @@ protected:
   static constexpr std::size_t Dim = DimTag::value;
 
   using tensor_t =
-      numsim::cas::expression_holder<numsim::cas::tensor_expression>;
+      numsim::tenscas::expression_holder<numsim::tenscas::tensor_expression>;
   using scalar_t =
-      numsim::cas::expression_holder<numsim::cas::scalar_expression>;
+      numsim::tenscas::expression_holder<numsim::tenscas::scalar_expression>;
 
   TensorToScalarExpressionTest() {
-    std::tie(X, Y, Z) = numsim::cas::make_tensor_variable(
+    std::tie(X, Y, Z) = numsim::tenscas::make_tensor_variable(
         std::tuple{"X", Dim, 2}, std::tuple{"Y", Dim, 2},
         std::tuple{"Z", Dim, 2});
 
-    std::tie(A, B, C) = numsim::cas::make_tensor_variable(
+    std::tie(A, B, C) = numsim::tenscas::make_tensor_variable(
         std::tuple{"A", Dim, 4}, std::tuple{"B", Dim, 4},
         std::tuple{"C", Dim, 4});
 
-    std::tie(x, y, z) = numsim::cas::make_scalar_variable("x", "y", "z");
-    std::tie(a, b, c) = numsim::cas::make_scalar_variable("a", "b", "c");
+    std::tie(x, y, z) = numsim::tenscas::make_scalar_variable("x", "y", "z");
+    std::tie(a, b, c) = numsim::tenscas::make_scalar_variable("a", "b", "c");
 
     // IMPORTANT: do NOT "using std::pow;" in these tests.
     // Keep constants built through CAS so operator overloads stay in CAS-land.
-    std::tie(_1, _2, _3) = numsim::cas::make_scalar_constant(1, 2, 3);
+    std::tie(_1, _2, _3) = numsim::tenscas::make_scalar_constant(1, 2, 3);
 
-    _zero = scalar_t{numsim::cas::get_scalar_zero()};
-    _one = scalar_t{numsim::cas::get_scalar_one()};
+    _zero = scalar_t{numsim::tenscas::get_scalar_zero()};
+    _one = scalar_t{numsim::tenscas::get_scalar_one()};
 
     _Zero = tensor_t{
-        numsim::cas::make_expression<numsim::cas::tensor_zero>(Dim, 2)};
-    _One = tensor_t{numsim::cas::make_expression<numsim::cas::identity_tensor>(
-        Dim, std::size_t{2})};
+        numsim::tenscas::make_expression<numsim::tenscas::tensor_zero>(Dim, 2)};
+    _One = tensor_t{
+        numsim::tenscas::make_expression<numsim::tenscas::identity_tensor>(
+            Dim, std::size_t{2})};
   }
 
   // tensors
@@ -74,9 +75,9 @@ TYPED_TEST(TensorToScalarExpressionTest,
            TensorToScalar_Basics_PrintAndAlgebra) {
   auto &X = this->X;
 
-  auto X_tr = numsim::cas::trace(X);
-  auto X_norm = numsim::cas::norm(X);
-  auto X_det = numsim::cas::det(X);
+  auto X_tr = numsim::tenscas::trace(X);
+  auto X_norm = numsim::tenscas::norm(X);
+  auto X_det = numsim::tenscas::det(X);
 
   EXPECT_PRINT(X_tr, "tr(X)");
   EXPECT_PRINT(X_norm, "norm(X)");
@@ -95,7 +96,7 @@ TYPED_TEST(TensorToScalarExpressionTest,
   auto &X = this->X;
   auto &x = this->x;
 
-  auto X_tr = numsim::cas::trace(X);
+  auto X_tr = numsim::tenscas::trace(X);
 
   EXPECT_SAME_PRINT(x + X_tr, X_tr + x);
   EXPECT_SAME_PRINT((x + X_tr) + x, 2 * x + X_tr);
@@ -116,8 +117,8 @@ TYPED_TEST(TensorToScalarExpressionTest,
   auto &_2 = this->_2;
   auto &_3 = this->_3;
 
-  using numsim::cas::norm;
-  using numsim::cas::trace;
+  using numsim::tenscas::norm;
+  using numsim::tenscas::trace;
 
   auto trY = trace(Y);
   auto nY = norm(Y);
@@ -125,9 +126,9 @@ TYPED_TEST(TensorToScalarExpressionTest,
   auto scalar_norm = (_2 / nY);
   auto norm_scalar = nY / _2;
 
-  // EXPECT_PRINT(numsim::cas::diff(trace(Y), Y), "I");
-  // EXPECT_PRINT(numsim::cas::diff(trace(Y * Y), Y), "2*I");
-  // EXPECT_PRINT(numsim::cas::diff(numsim::cas::dot(Y), Y), "2*Y");
+  // EXPECT_PRINT(numsim::tenscas::diff(trace(Y), Y), "I");
+  // EXPECT_PRINT(numsim::tenscas::diff(trace(Y * Y), Y), "2*I");
+  // EXPECT_PRINT(numsim::tenscas::diff(numsim::tenscas::dot(Y), Y), "2*Y");
 
   EXPECT_PRINT((_3 / trY), "3/tr(Y)");
   // 1/(2/norm(Y)) and 1/(3/tr(Y)) stay: they are undefined where norm(Y) or
@@ -144,7 +145,7 @@ TYPED_TEST(TensorToScalarExpressionTest,
   auto &X = this->X;
   auto &x = this->x;
 
-  auto t = numsim::cas::trace(X);
+  auto t = numsim::tenscas::trace(X);
   EXPECT_PRINT(x * t * t, "x*pow(tr(X),2)");
 }
 
@@ -154,15 +155,15 @@ TYPED_TEST(TensorToScalarExpressionTest,
   auto &X = this->X;
   auto &Y = this->Y;
 
-  auto X_tr = numsim::cas::trace(X);
-  auto Y_tr = numsim::cas::trace(Y);
+  auto X_tr = numsim::tenscas::trace(X);
+  auto Y_tr = numsim::tenscas::trace(Y);
 
   // tr(X) - tr(X) --> 0
   EXPECT_PRINT(X_tr - X_tr, "0");
 
   // tr(X) - 0 --> tr(X)
-  auto t2s_zero =
-      numsim::cas::make_expression<numsim::cas::tensor_to_scalar_zero>();
+  auto t2s_zero = numsim::tenscas::make_expression<
+      numsim::tenscas::tensor_to_scalar_zero>();
   EXPECT_PRINT(X_tr - t2s_zero, "tr(X)");
 
   // 0 - tr(X) --> -tr(X)
@@ -182,13 +183,13 @@ TYPED_TEST(TensorToScalarExpressionTest,
   auto &_2 = this->_2;
   auto &_3 = this->_3;
 
-  using numsim::cas::trace;
+  using numsim::tenscas::trace;
 
   auto trX = trace(X);
   auto t2s_one =
-      numsim::cas::make_expression<numsim::cas::tensor_to_scalar_one>();
-  auto t2s_zero =
-      numsim::cas::make_expression<numsim::cas::tensor_to_scalar_zero>();
+      numsim::tenscas::make_expression<numsim::tenscas::tensor_to_scalar_one>();
+  auto t2s_zero = numsim::tenscas::make_expression<
+      numsim::tenscas::tensor_to_scalar_zero>();
 
   // --- Addition: numeric scalar goes to coeff slot ---
   // scalar_constant(3) + tr(X) --> coeff=3, child=tr(X)
@@ -224,9 +225,9 @@ TYPED_TEST(TensorToScalarExpressionTest,
 
   // --- Subtraction with numerics ---
   // wrap(3) - t2s_one --> 2
-  auto t2s_3 = numsim::cas::make_expression<
-      numsim::cas::tensor_to_scalar_scalar_wrapper>(
-      numsim::cas::make_expression<numsim::cas::scalar_constant>(3));
+  auto t2s_3 = numsim::tenscas::make_expression<
+      numsim::tenscas::tensor_to_scalar_scalar_wrapper>(
+      numsim::tenscas::make_expression<numsim::tenscas::scalar_constant>(3));
   EXPECT_PRINT(t2s_3 - t2s_one, "2");
   // t2s_one - t2s_one --> 0
   EXPECT_PRINT(t2s_one - t2s_one, "0");
@@ -240,60 +241,65 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_PowSimplification) {
   auto &_2 = this->_2;
   auto &_3 = this->_3;
 
-  using numsim::cas::norm;
-  using numsim::cas::trace;
+  using numsim::tenscas::norm;
+  using numsim::tenscas::trace;
 
   auto trX = trace(X);
   auto trY = trace(Y);
   auto nX = norm(X);
 
-  auto t2s_zero =
-      numsim::cas::make_expression<numsim::cas::tensor_to_scalar_zero>();
+  auto t2s_zero = numsim::tenscas::make_expression<
+      numsim::tenscas::tensor_to_scalar_zero>();
   auto t2s_one =
-      numsim::cas::make_expression<numsim::cas::tensor_to_scalar_one>();
+      numsim::tenscas::make_expression<numsim::tenscas::tensor_to_scalar_one>();
 
   // --- Identity / zero exponent ---
-  EXPECT_PRINT(numsim::cas::pow(trX, 0), "1");
-  EXPECT_PRINT(numsim::cas::pow(trX, 1), "tr(X)");
-  EXPECT_PRINT(numsim::cas::pow(trX, t2s_zero), "1");
-  EXPECT_PRINT(numsim::cas::pow(trX, t2s_one), "tr(X)");
-  EXPECT_PRINT(numsim::cas::pow(t2s_one, trX), "1");
-  EXPECT_PRINT(numsim::cas::pow(t2s_one, 5), "1");
+  EXPECT_PRINT(numsim::tenscas::pow(trX, 0), "1");
+  EXPECT_PRINT(numsim::tenscas::pow(trX, 1), "tr(X)");
+  EXPECT_PRINT(numsim::tenscas::pow(trX, t2s_zero), "1");
+  EXPECT_PRINT(numsim::tenscas::pow(trX, t2s_one), "tr(X)");
+  EXPECT_PRINT(numsim::tenscas::pow(t2s_one, trX), "1");
+  EXPECT_PRINT(numsim::tenscas::pow(t2s_one, 5), "1");
 
   // numeric 0/1 via scalar_wrapper
-  EXPECT_PRINT(numsim::cas::pow(trX, this->_zero), "1");
-  EXPECT_PRINT(numsim::cas::pow(trX, this->_one), "tr(X)");
+  EXPECT_PRINT(numsim::tenscas::pow(trX, this->_zero), "1");
+  EXPECT_PRINT(numsim::tenscas::pow(trX, this->_one), "tr(X)");
 
   // --- pow of pow: pow(pow(tr(X),a),b) → pow(tr(X),a*b) ---
-  EXPECT_PRINT(numsim::cas::pow(numsim::cas::pow(trX, 2), 3), "pow(tr(X),6)");
-  EXPECT_PRINT(numsim::cas::pow(numsim::cas::pow(trX, 3), 2), "pow(tr(X),6)");
-  EXPECT_PRINT(numsim::cas::pow(numsim::cas::pow(trX, _2), _3), "pow(tr(X),6)");
+  EXPECT_PRINT(numsim::tenscas::pow(numsim::tenscas::pow(trX, 2), 3),
+               "pow(tr(X),6)");
+  EXPECT_PRINT(numsim::tenscas::pow(numsim::tenscas::pow(trX, 3), 2),
+               "pow(tr(X),6)");
+  EXPECT_PRINT(numsim::tenscas::pow(numsim::tenscas::pow(trX, _2), _3),
+               "pow(tr(X),6)");
   // a symbolic exponent may be fractional, and (t^2)^(1/2) is |t|, so the
   // nesting stays (the t2s path has no positivity or integer query to lift it)
-  EXPECT_PRINT(numsim::cas::pow(numsim::cas::pow(trX, x), _2),
+  EXPECT_PRINT(numsim::tenscas::pow(numsim::tenscas::pow(trX, x), _2),
                "pow(pow(tr(X),x),2)");
 
   // pow of pow with different base expressions
-  EXPECT_PRINT(numsim::cas::pow(numsim::cas::pow(nX, 2), 3), "pow(norm(X),6)");
+  EXPECT_PRINT(numsim::tenscas::pow(numsim::tenscas::pow(nX, 2), 3),
+               "pow(norm(X),6)");
 
   // --- Negative base: sign pull-out only for integer exponents (#344).
   // pow(-tr(X), 2) is +tr(X)^2.
-  EXPECT_PRINT(numsim::cas::pow(-trX, 2), "pow(tr(X),2)");
-  EXPECT_PRINT(numsim::cas::pow(-trX, _3), "-pow(tr(X),3)");
+  EXPECT_PRINT(numsim::tenscas::pow(-trX, 2), "pow(tr(X),2)");
+  EXPECT_PRINT(numsim::tenscas::pow(-trX, _3), "-pow(tr(X),3)");
 
   // --- No division folds: pow(e, -e) is e^(-e), not e/e (#344) ---
-  EXPECT_PRINT(numsim::cas::pow(trX, -trX), "pow(tr(X),-tr(X))");
-  EXPECT_PRINT(numsim::cas::pow(trX * nX, -nX), "pow(tr(X)*norm(X),-norm(X))");
+  EXPECT_PRINT(numsim::tenscas::pow(trX, -trX), "pow(tr(X),-tr(X))");
+  EXPECT_PRINT(numsim::tenscas::pow(trX * nX, -nX),
+               "pow(tr(X)*norm(X),-norm(X))");
 
   // --- Mul-pow extraction: pow(a*pow(b,c), d) → pow(a,d)*pow(b,c*d) ---
-  EXPECT_PRINT(numsim::cas::pow(trX * numsim::cas::pow(nX, 2), 3),
+  EXPECT_PRINT(numsim::tenscas::pow(trX * numsim::tenscas::pow(nX, 2), 3),
                "pow(tr(X),3)*pow(norm(X),6)");
 
   // --- Interplay with existing mul simplifier ---
   // tr(X)*tr(X) creates pow(tr(X),2), then pow(pow(tr(X),2),3) simplifies
   auto t_sq = trX * trX;
   EXPECT_PRINT(t_sq, "pow(tr(X),2)");
-  EXPECT_PRINT(numsim::cas::pow(t_sq, 3), "pow(tr(X),6)");
+  EXPECT_PRINT(numsim::tenscas::pow(t_sq, 3), "pow(tr(X),6)");
 }
 
 // ---------- ADD: constant_add (LHS = scalar_wrapper) ----------
@@ -302,16 +308,16 @@ TYPED_TEST(TensorToScalarExpressionTest,
   auto &X = this->X;
   auto &_2 = this->_2;
 
-  using numsim::cas::trace;
+  using numsim::tenscas::trace;
   auto trX = trace(X);
 
   auto t2s_one =
-      numsim::cas::make_expression<numsim::cas::tensor_to_scalar_one>();
+      numsim::tenscas::make_expression<numsim::tenscas::tensor_to_scalar_one>();
 
   auto wrap = [](int v) {
-    return numsim::cas::make_expression<
-        numsim::cas::tensor_to_scalar_scalar_wrapper>(
-        numsim::cas::make_expression<numsim::cas::scalar_constant>(v));
+    return numsim::tenscas::make_expression<
+        numsim::tenscas::tensor_to_scalar_scalar_wrapper>(
+        numsim::tenscas::make_expression<numsim::tenscas::scalar_constant>(v));
   };
 
   // scalar_wrapper + scalar_wrapper → constant fold
@@ -338,16 +344,16 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_OneAdd_Simplification) {
   auto &X = this->X;
   auto &_2 = this->_2;
 
-  using numsim::cas::trace;
+  using numsim::tenscas::trace;
   auto trX = trace(X);
 
   auto t2s_one =
-      numsim::cas::make_expression<numsim::cas::tensor_to_scalar_one>();
+      numsim::tenscas::make_expression<numsim::tenscas::tensor_to_scalar_one>();
 
   auto wrap = [](int v) {
-    return numsim::cas::make_expression<
-        numsim::cas::tensor_to_scalar_scalar_wrapper>(
-        numsim::cas::make_expression<numsim::cas::scalar_constant>(v));
+    return numsim::tenscas::make_expression<
+        numsim::tenscas::tensor_to_scalar_scalar_wrapper>(
+        numsim::tenscas::make_expression<numsim::tenscas::scalar_constant>(v));
   };
 
   // one + scalar_wrapper → constant fold
@@ -373,7 +379,7 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_MulCoeffCombination) {
   auto &_2 = this->_2;
   auto &_3 = this->_3;
 
-  using numsim::cas::trace;
+  using numsim::tenscas::trace;
   auto trX = trace(X);
   auto trY = trace(Y);
 
@@ -401,16 +407,16 @@ TYPED_TEST(TensorToScalarExpressionTest,
   auto &X = this->X;
   auto &_2 = this->_2;
 
-  using numsim::cas::trace;
+  using numsim::tenscas::trace;
   auto trX = trace(X);
 
   auto t2s_one =
-      numsim::cas::make_expression<numsim::cas::tensor_to_scalar_one>();
+      numsim::tenscas::make_expression<numsim::tenscas::tensor_to_scalar_one>();
 
   auto wrap = [](int v) {
-    return numsim::cas::make_expression<
-        numsim::cas::tensor_to_scalar_scalar_wrapper>(
-        numsim::cas::make_expression<numsim::cas::scalar_constant>(v));
+    return numsim::tenscas::make_expression<
+        numsim::tenscas::tensor_to_scalar_scalar_wrapper>(
+        numsim::tenscas::make_expression<numsim::tenscas::scalar_constant>(v));
   };
 
   // constant_sub: scalar_wrapper - scalar_wrapper → constant fold
@@ -437,19 +443,19 @@ TYPED_TEST(TensorToScalarExpressionTest,
   auto &Y = this->Y;
   auto &_2 = this->_2;
 
-  using numsim::cas::trace;
+  using numsim::tenscas::trace;
   auto trX = trace(X);
   auto trY = trace(Y);
 
-  auto t2s_zero =
-      numsim::cas::make_expression<numsim::cas::tensor_to_scalar_zero>();
+  auto t2s_zero = numsim::tenscas::make_expression<
+      numsim::tenscas::tensor_to_scalar_zero>();
   auto t2s_one =
-      numsim::cas::make_expression<numsim::cas::tensor_to_scalar_one>();
+      numsim::tenscas::make_expression<numsim::tenscas::tensor_to_scalar_one>();
 
   auto wrap = [](int v) {
-    return numsim::cas::make_expression<
-        numsim::cas::tensor_to_scalar_scalar_wrapper>(
-        numsim::cas::make_expression<numsim::cas::scalar_constant>(v));
+    return numsim::tenscas::make_expression<
+        numsim::tenscas::tensor_to_scalar_scalar_wrapper>(
+        numsim::tenscas::make_expression<numsim::tenscas::scalar_constant>(v));
   };
 
   // zero * expr → zero
@@ -482,7 +488,7 @@ TYPED_TEST(TensorToScalarExpressionTest,
   auto &_2 = this->_2;
   auto &_3 = this->_3;
 
-  using numsim::cas::trace;
+  using numsim::tenscas::trace;
 
   auto trX = trace(X);
 
@@ -506,7 +512,7 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_ScalarWrapperMerging) {
   auto &y = this->y;
   auto &_2 = this->_2;
 
-  using numsim::cas::trace;
+  using numsim::tenscas::trace;
 
   auto trX = trace(X);
 
@@ -527,7 +533,8 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_ScalarWrapperMerging) {
   EXPECT_PRINT(trX + x - x, "tr(X)");
 
   // --- constant_mul: wrapper(a) * wrapper(b) → wrapper(a*b) ---
-  EXPECT_SAME_PRINT((x * trX) * (y * trX), numsim::cas::pow(trX, _2) * x * y);
+  EXPECT_SAME_PRINT((x * trX) * (y * trX),
+                    numsim::tenscas::pow(trX, _2) * x * y);
 }
 
 // ---------- trace() simplification ----------
@@ -538,7 +545,7 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_TraceSimplification) {
   auto &Zero = this->_Zero;
   auto &One = this->_One;
 
-  using numsim::cas::trace;
+  using numsim::tenscas::trace;
 
   // trace(0) → 0
   EXPECT_PRINT(trace(Zero), "0");
@@ -550,8 +557,9 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_TraceSimplification) {
   // node from kronecker_delta (kronecker_delta is rank-2-only; the
   // general identity_tensor carries a rank parameter and arises from
   // differentiation results).
-  auto Ident = numsim::cas::make_expression<numsim::cas::identity_tensor>(
-      TestFixture::Dim, 2);
+  auto Ident =
+      numsim::tenscas::make_expression<numsim::tenscas::identity_tensor>(
+          TestFixture::Dim, 2);
   EXPECT_PRINT(trace(Ident), std::to_string(TestFixture::Dim));
 
   // trace(s*A) → s*trace(A)
@@ -567,9 +575,9 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_TraceSimplification) {
 //
 TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_TraceNormTransGaps) {
   auto &X = this->X;
-  using numsim::cas::norm;
-  using numsim::cas::trace;
-  using numsim::cas::trans;
+  using numsim::tenscas::norm;
+  using numsim::tenscas::trace;
+  using numsim::tenscas::trans;
   EXPECT_PRINT(trace(trans(X)), "tr(X)");
   EXPECT_PRINT(norm(trans(X)), "norm(X)");
 }
@@ -580,21 +588,21 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_TraceNormTransGaps) {
 TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_NegationAndOuterFolds) {
   auto &X = this->X;
   auto Dim = TestFixture::Dim;
-  using numsim::cas::det;
-  using numsim::cas::dot;
-  using numsim::cas::norm;
-  using numsim::cas::otimes;
-  using numsim::cas::trace;
+  using numsim::tenscas::det;
+  using numsim::tenscas::dot;
+  using numsim::tenscas::norm;
+  using numsim::tenscas::otimes;
+  using numsim::tenscas::trace;
   EXPECT_SAME_PRINT(trace(-X), -trace(X));
   EXPECT_SAME_PRINT(norm(-X), norm(X));
   EXPECT_SAME_PRINT(dot(-X), dot(X));
   EXPECT_SAME_PRINT(det(-X), Dim % 2 == 0 ? det(X) : -det(X));
 
-  auto [u, v] = numsim::cas::make_tensor_variable(std::tuple{"u", Dim, 1},
-                                                  std::tuple{"v", Dim, 1});
-  EXPECT_SAME_PRINT(trace(otimes(u, v)),
-                    numsim::cas::dot_product(u, numsim::cas::sequence{1}, v,
-                                             numsim::cas::sequence{1}));
+  auto [u, v] = numsim::tenscas::make_tensor_variable(std::tuple{"u", Dim, 1},
+                                                      std::tuple{"v", Dim, 1});
+  EXPECT_SAME_PRINT(trace(otimes(u, v)), numsim::tenscas::dot_product(
+                                             u, numsim::tenscas::sequence{1}, v,
+                                             numsim::tenscas::sequence{1}));
 }
 
 //
@@ -603,9 +611,9 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_NegationAndOuterFolds) {
 //
 TYPED_TEST(TensorToScalarExpressionTest,
            TensorToScalar_FunctionRulesUnitCoverage) {
-  namespace r = numsim::cas::t2s_rules;
-  using numsim::cas::inv;
-  using numsim::cas::trans;
+  namespace r = numsim::tenscas::t2s_rules;
+  using numsim::tenscas::inv;
+  using numsim::tenscas::trans;
   auto &X = this->X;
   auto &Y = this->Y;
   auto &Zero = this->_Zero;
@@ -631,10 +639,10 @@ TYPED_TEST(TensorToScalarExpressionTest,
   EXPECT_FALSE(r::try_trace_add(X));
   EXPECT_TRUE(r::try_trace_negative(-X));
   EXPECT_FALSE(r::try_trace_negative(X));
-  auto [u, v] =
-      numsim::cas::make_tensor_variable(std::tuple{"u", TestFixture::Dim, 1},
-                                        std::tuple{"v", TestFixture::Dim, 1});
-  EXPECT_TRUE(r::try_trace_outer_product(numsim::cas::otimes(u, v)));
+  auto [u, v] = numsim::tenscas::make_tensor_variable(
+      std::tuple{"u", TestFixture::Dim, 1},
+      std::tuple{"v", TestFixture::Dim, 1});
+  EXPECT_TRUE(r::try_trace_outer_product(numsim::tenscas::otimes(u, v)));
   EXPECT_FALSE(r::try_trace_outer_product(X));
 
   // norm
@@ -670,24 +678,26 @@ TYPED_TEST(TensorToScalarExpressionTest,
   }
 
   // exp / sqrt take t2s scalars
-  auto t2s_zero =
-      numsim::cas::make_expression<numsim::cas::tensor_to_scalar_zero>();
+  auto t2s_zero = numsim::tenscas::make_expression<
+      numsim::tenscas::tensor_to_scalar_zero>();
   auto t2s_one =
-      numsim::cas::make_expression<numsim::cas::tensor_to_scalar_one>();
-  auto trX = numsim::cas::trace(X); // a t2s expr, not zero/one/log/wrapper
-  auto logtr = numsim::cas::log(trX);
-  auto wrap1 = numsim::cas::make_expression<
-      numsim::cas::tensor_to_scalar_scalar_wrapper>(
-      numsim::cas::get_scalar_one());
+      numsim::tenscas::make_expression<numsim::tenscas::tensor_to_scalar_one>();
+  auto trX = numsim::tenscas::trace(X); // a t2s expr, not zero/one/log/wrapper
+  auto logtr = numsim::tenscas::log(trX);
+  auto wrap1 = numsim::tenscas::make_expression<
+      numsim::tenscas::tensor_to_scalar_scalar_wrapper>(
+      numsim::tenscas::get_scalar_one());
   EXPECT_TRUE(r::try_exp_zero(t2s_zero));
   EXPECT_FALSE(r::try_exp_zero(trX));
   EXPECT_FALSE(r::try_exp_of_log(logtr));
   {
-    auto P = numsim::cas::make_expression<numsim::cas::tensor>("P", 3, 2);
-    P.assumption(numsim::cas::positive_definite{});
-    EXPECT_TRUE(r::try_exp_of_log(numsim::cas::log(numsim::cas::det(P))));
+    auto P =
+        numsim::tenscas::make_expression<numsim::tenscas::tensor>("P", 3, 2);
+    P.assumption(numsim::tenscas::positive_definite{});
+    EXPECT_TRUE(
+        r::try_exp_of_log(numsim::tenscas::log(numsim::tenscas::det(P))));
   }
-  EXPECT_TRUE(r::try_log_of_exp(numsim::cas::exp(trX)));
+  EXPECT_TRUE(r::try_log_of_exp(numsim::tenscas::exp(trX)));
   EXPECT_FALSE(r::try_log_of_exp(trX));
   EXPECT_FALSE(r::try_exp_of_log(trX));
   EXPECT_TRUE(r::try_sqrt_zero(t2s_zero));
@@ -704,7 +714,7 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_DetSimplification) {
   auto &Zero = this->_Zero;
   auto &One = this->_One;
 
-  using numsim::cas::det;
+  using numsim::tenscas::det;
 
   // det(0) → 0
   EXPECT_PRINT(det(Zero), "0");
@@ -721,15 +731,16 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_DetExtendedRules) {
   auto &X = this->X;
   constexpr auto Dim = TestFixture::Dim;
 
-  using numsim::cas::det;
-  using numsim::cas::inv;
-  using numsim::cas::otimes;
-  using numsim::cas::trans;
+  using numsim::tenscas::det;
+  using numsim::tenscas::inv;
+  using numsim::tenscas::otimes;
+  using numsim::tenscas::trans;
 
   // #70: det(identity_tensor) → 1 (general identity, distinct node from
   // kronecker_delta which is already covered above).
   auto Ident =
-      numsim::cas::make_expression<numsim::cas::identity_tensor>(Dim, 2);
+      numsim::tenscas::make_expression<numsim::tenscas::identity_tensor>(Dim,
+                                                                         2);
   EXPECT_PRINT(det(Ident), "1");
 
   // #70: det(inv(A)) → 1/det(A)
@@ -740,9 +751,9 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_DetExtendedRules) {
 
   // #70: det(u ⊗ v) → 0 for dim ≥ 2. For dim = 1 the outer product is
   // a 1×1 scalar whose determinant is the scalar itself — don't fold.
-  auto u = numsim::cas::make_expression<numsim::cas::tensor>(
+  auto u = numsim::tenscas::make_expression<numsim::tenscas::tensor>(
       "u", static_cast<std::size_t>(Dim), std::size_t{1});
-  auto v = numsim::cas::make_expression<numsim::cas::tensor>(
+  auto v = numsim::tenscas::make_expression<numsim::tenscas::tensor>(
       "v", static_cast<std::size_t>(Dim), std::size_t{1});
   if constexpr (Dim >= 2) {
     EXPECT_PRINT(det(otimes(u, v)), "0");
@@ -756,15 +767,16 @@ TYPED_TEST(TensorToScalarExpressionTest,
   auto &x = this->x;
   constexpr auto Dim = TestFixture::Dim;
 
-  using numsim::cas::det;
-  using numsim::cas::inv;
+  using numsim::tenscas::det;
+  using numsim::tenscas::inv;
 
   // det(inv(inv(A))) keeps both inverses for an A that may be singular;
   // for an invertible A the inner inv(inv) collapses before det() sees it.
   EXPECT_PRINT(det(inv(inv(X))), "pow(pow(det(X),-1),-1)");
   {
-    auto P = numsim::cas::make_expression<numsim::cas::tensor>("P", 3, 2);
-    P.assumption(numsim::cas::positive_definite{});
+    auto P =
+        numsim::tenscas::make_expression<numsim::tenscas::tensor>("P", 3, 2);
+    P.assumption(numsim::tenscas::positive_definite{});
     EXPECT_PRINT(det(inv(inv(P))), "det(P)");
   }
 
@@ -785,7 +797,7 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_NormSimplification) {
   auto &X = this->X;
   auto &Zero = this->_Zero;
 
-  using numsim::cas::norm;
+  using numsim::tenscas::norm;
 
   // norm(0) → 0
   EXPECT_PRINT(norm(Zero), "0");
@@ -799,8 +811,8 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_Eigenvalue) {
   auto &X = this->X;
   constexpr auto Dim = TestFixture::Dim;
 
-  using numsim::cas::eigen_decomposition;
-  using numsim::cas::invalid_expression_error;
+  using numsim::tenscas::eigen_decomposition;
+  using numsim::tenscas::invalid_expression_error;
 
   // eigendecomposition is only defined for dim 2/3 (tmech support);
   // dim-1 is rejected at construction.
@@ -830,7 +842,7 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_TraceLinearity) {
   auto &Z = this->Z;
   auto &_2 = this->_2;
 
-  using numsim::cas::trace;
+  using numsim::tenscas::trace;
 
   // trace(A+B) → trace(A) + trace(B)
   EXPECT_SAME_PRINT(trace(X + Y), trace(X) + trace(Y));
@@ -848,7 +860,7 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_DetScaling) {
   auto &x = this->x;
   auto &_2 = this->_2;
 
-  using numsim::cas::det;
+  using numsim::tenscas::det;
 
   constexpr auto Dim = TestFixture::Dim;
 
@@ -874,7 +886,7 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_DetMultiplicativity) {
   auto &X = this->X;
   auto &Y = this->Y;
 
-  using numsim::cas::det;
+  using numsim::tenscas::det;
 
   // det(A*B) → det(A)*det(B)
   EXPECT_SAME_PRINT(det(X * Y), det(X) * det(Y));
@@ -886,7 +898,7 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_NormScaling) {
   auto &x = this->x;
   auto &_2 = this->_2;
 
-  using numsim::cas::norm;
+  using numsim::tenscas::norm;
 
   // norm(2*A) → 2*norm(A)  (abs(2)=2 since 2 is positive)
   EXPECT_PRINT(norm(_2 * X), "2*norm(X)");
@@ -899,13 +911,13 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_NormScaling) {
 TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_ExpSimplification) {
   auto &X = this->X;
 
-  using numsim::cas::exp;
-  using numsim::cas::log;
-  using numsim::cas::trace;
+  using numsim::tenscas::exp;
+  using numsim::tenscas::log;
+  using numsim::tenscas::trace;
 
   auto trX = trace(X);
-  auto t2s_zero =
-      numsim::cas::make_expression<numsim::cas::tensor_to_scalar_zero>();
+  auto t2s_zero = numsim::tenscas::make_expression<
+      numsim::tenscas::tensor_to_scalar_zero>();
 
   // exp(0) → 1
   EXPECT_PRINT(exp(t2s_zero), "1");
@@ -914,9 +926,10 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_ExpSimplification) {
   // determinant of a positive definite tensor is not
   EXPECT_PRINT(exp(log(trX)), "exp(log(tr(X)))");
   {
-    auto P = numsim::cas::make_expression<numsim::cas::tensor>("P", 3, 2);
-    P.assumption(numsim::cas::positive_definite{});
-    EXPECT_PRINT(exp(log(numsim::cas::det(P))), "det(P)");
+    auto P =
+        numsim::tenscas::make_expression<numsim::tenscas::tensor>("P", 3, 2);
+    P.assumption(numsim::tenscas::positive_definite{});
+    EXPECT_PRINT(exp(log(numsim::tenscas::det(P))), "det(P)");
   }
   EXPECT_PRINT(log(exp(trX)), "tr(X)");
 
@@ -931,14 +944,14 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_ExpSimplification) {
 TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_SqrtSimplification) {
   auto &X = this->X;
 
-  using numsim::cas::sqrt;
-  using numsim::cas::trace;
+  using numsim::tenscas::sqrt;
+  using numsim::tenscas::trace;
 
   auto trX = trace(X);
-  auto t2s_zero =
-      numsim::cas::make_expression<numsim::cas::tensor_to_scalar_zero>();
+  auto t2s_zero = numsim::tenscas::make_expression<
+      numsim::tenscas::tensor_to_scalar_zero>();
   auto t2s_one =
-      numsim::cas::make_expression<numsim::cas::tensor_to_scalar_one>();
+      numsim::tenscas::make_expression<numsim::tenscas::tensor_to_scalar_one>();
 
   // sqrt(0) → 0
   EXPECT_PRINT(sqrt(t2s_zero), "0");
@@ -955,12 +968,12 @@ TYPED_TEST(TensorToScalarExpressionTest, TensorToScalar_ExpPowSimplification) {
   auto &X = this->X;
   auto &_2 = this->_2;
 
-  using numsim::cas::exp;
-  using numsim::cas::trace;
+  using numsim::tenscas::exp;
+  using numsim::tenscas::trace;
 
   auto trX = trace(X);
 
-  EXPECT_PRINT(numsim::cas::pow(exp(trX), _2), "exp(2*tr(X))");
+  EXPECT_PRINT(numsim::tenscas::pow(exp(trX), _2), "exp(2*tr(X))");
 }
 
 // ---------- Operator early-exit coverage: zero/one for +,-,*,/,neg ----------
@@ -968,13 +981,13 @@ TYPED_TEST(TensorToScalarExpressionTest,
            TensorToScalar_OperatorEarlyExit_MulRhsZeroAndOne) {
   auto &X = this->X;
 
-  using numsim::cas::trace;
+  using numsim::tenscas::trace;
   auto trX = trace(X);
 
-  auto t2s_zero =
-      numsim::cas::make_expression<numsim::cas::tensor_to_scalar_zero>();
+  auto t2s_zero = numsim::tenscas::make_expression<
+      numsim::tenscas::tensor_to_scalar_zero>();
   auto t2s_one =
-      numsim::cas::make_expression<numsim::cas::tensor_to_scalar_one>();
+      numsim::tenscas::make_expression<numsim::tenscas::tensor_to_scalar_one>();
 
   // expr * 0 → 0
   EXPECT_PRINT(trX * t2s_zero, "0");
@@ -984,12 +997,13 @@ TYPED_TEST(TensorToScalarExpressionTest,
 
 TYPED_TEST(TensorToScalarExpressionTest,
            TensorToScalar_OperatorEarlyExit_NegZero) {
-  auto t2s_zero =
-      numsim::cas::make_expression<numsim::cas::tensor_to_scalar_zero>();
+  auto t2s_zero = numsim::tenscas::make_expression<
+      numsim::tenscas::tensor_to_scalar_zero>();
 
   // -0 → 0
   auto result = -t2s_zero;
-  EXPECT_TRUE(numsim::cas::is_same<numsim::cas::tensor_to_scalar_zero>(result));
+  EXPECT_TRUE(
+      numsim::tenscas::is_same<numsim::tenscas::tensor_to_scalar_zero>(result));
   EXPECT_PRINT(result, "0");
 }
 
@@ -997,7 +1011,7 @@ TYPED_TEST(TensorToScalarExpressionTest,
            TensorToScalar_OperatorEarlyExit_NegNeg) {
   auto &X = this->X;
 
-  using numsim::cas::trace;
+  using numsim::tenscas::trace;
   auto trX = trace(X);
 
   // -(-tr(X)) → tr(X)
@@ -1011,31 +1025,31 @@ TYPED_TEST(TensorToScalarExpressionTest,
 TYPED_TEST(TensorToScalarExpressionTest,
            TensorToScalar_IfThenElseConstFoldsZeroCondToElse) {
   auto &X = this->X;
-  using numsim::cas::if_then_else;
-  auto t2s_zero =
-      numsim::cas::make_expression<numsim::cas::tensor_to_scalar_zero>();
-  auto trX = numsim::cas::trace(X);
-  auto detX = numsim::cas::det(X);
+  using numsim::tenscas::if_then_else;
+  auto t2s_zero = numsim::tenscas::make_expression<
+      numsim::tenscas::tensor_to_scalar_zero>();
+  auto trX = numsim::tenscas::trace(X);
+  auto detX = numsim::tenscas::det(X);
   EXPECT_EQ(if_then_else(t2s_zero, trX, detX), detX);
 }
 
 TYPED_TEST(TensorToScalarExpressionTest,
            TensorToScalar_IfThenElseConstFoldsOneCondToThen) {
   auto &X = this->X;
-  using numsim::cas::if_then_else;
+  using numsim::tenscas::if_then_else;
   auto t2s_one =
-      numsim::cas::make_expression<numsim::cas::tensor_to_scalar_one>();
-  auto trX = numsim::cas::trace(X);
-  auto detX = numsim::cas::det(X);
+      numsim::tenscas::make_expression<numsim::tenscas::tensor_to_scalar_one>();
+  auto trX = numsim::tenscas::trace(X);
+  auto detX = numsim::tenscas::det(X);
   EXPECT_EQ(if_then_else(t2s_one, trX, detX), trX);
 }
 
 TYPED_TEST(TensorToScalarExpressionTest,
            TensorToScalar_IfThenElseEqualBranchesCollapse) {
   auto &X = this->X;
-  using numsim::cas::if_then_else;
-  auto trX = numsim::cas::trace(X);
-  auto detX = numsim::cas::det(X);
+  using numsim::tenscas::if_then_else;
+  auto trX = numsim::tenscas::trace(X);
+  auto detX = numsim::tenscas::det(X);
   // if_then_else(cond, a, a) → a regardless of cond
   EXPECT_EQ(if_then_else(detX, trX, trX), trX);
 }
@@ -1043,9 +1057,9 @@ TYPED_TEST(TensorToScalarExpressionTest,
 TYPED_TEST(TensorToScalarExpressionTest,
            TensorToScalar_IfThenElsePrintHasFunctionForm) {
   auto &X = this->X;
-  using numsim::cas::if_then_else;
-  auto trX = numsim::cas::trace(X);
-  auto detX = numsim::cas::det(X);
+  using numsim::tenscas::if_then_else;
+  auto trX = numsim::tenscas::trace(X);
+  auto detX = numsim::tenscas::det(X);
   EXPECT_PRINT(if_then_else(detX, trX, detX),
                "if_then_else(det(X),tr(X),det(X))");
 }
@@ -1058,19 +1072,21 @@ TYPED_TEST(TensorToScalarExpressionTest,
   // not_implemented_error (an immediate mitigation against the
   // silent-wrong behavior described in the issue body).
   auto &X = this->X;
-  using numsim::cas::if_then_else;
-  auto trX = numsim::cas::trace(X);
-  auto detX = numsim::cas::det(X);
+  using numsim::tenscas::if_then_else;
+  auto trX = numsim::tenscas::trace(X);
+  auto detX = numsim::tenscas::det(X);
   // Use a non-constant cond so the factory's const-cond folds don't
   // collapse the if_then_else before diff sees it.
   auto expr = if_then_else(trX, trX, detX);
-  numsim::cas::expression_holder<numsim::cas::tensor_expression> d;
-  ASSERT_NO_THROW(d = numsim::cas::diff(expr, X));
+  numsim::tenscas::expression_holder<numsim::tenscas::tensor_expression> d;
+  ASSERT_NO_THROW(d = numsim::tenscas::diff(expr, X));
   ASSERT_TRUE(d.is_valid());
   // The result is a tensor_if_then_else_t2s with the original cond
   // and branches replaced by their derivatives.
-  EXPECT_TRUE(numsim::cas::is_same<numsim::cas::tensor_if_then_else_t2s>(d))
-      << "Expected tensor_if_then_else_t2s; got: " << numsim::cas::to_string(d);
+  EXPECT_TRUE(
+      numsim::tenscas::is_same<numsim::tenscas::tensor_if_then_else_t2s>(d))
+      << "Expected tensor_if_then_else_t2s; got: "
+      << numsim::tenscas::to_string(d);
   EXPECT_EQ(d.get().rank(), X.get().rank());
   EXPECT_EQ(d.get().dim(), X.get().dim());
 }
@@ -1081,13 +1097,13 @@ TYPED_TEST(TensorToScalarExpressionTest,
            SymbolicWrapperFactorSurvivesMulMerge) {
   auto &X = this->X;
   auto &x = this->x;
-  using numsim::cas::det;
-  using numsim::cas::trace;
+  using numsim::tenscas::det;
+  using numsim::tenscas::trace;
   auto f = trace(X) * det(X); // tensor_to_scalar_mul
-  auto w = numsim::cas::make_expression<
-      numsim::cas::tensor_to_scalar_scalar_wrapper>(x);
+  auto w = numsim::tenscas::make_expression<
+      numsim::tenscas::tensor_to_scalar_scalar_wrapper>(x);
   auto e = w * f; // wrapper-first: hits constant_mul::dispatch(mul)
-  auto const s = numsim::cas::to_string(e);
+  auto const s = numsim::tenscas::to_string(e);
   EXPECT_NE(s.find("x"), std::string::npos) << s;
 }
 
@@ -1095,24 +1111,26 @@ TYPED_TEST(TensorToScalarExpressionTest,
 TYPED_TEST(TensorToScalarExpressionTest, ChainedWrapperCollisionFolds) {
   auto &X = this->X;
   auto &x = this->x;
-  using numsim::cas::trace;
+  using numsim::tenscas::trace;
   auto w = [](auto e) {
-    return numsim::cas::make_expression<
-        numsim::cas::tensor_to_scalar_scalar_wrapper>(e);
+    return numsim::tenscas::make_expression<
+        numsim::tenscas::tensor_to_scalar_scalar_wrapper>(e);
   };
   // build a mul already holding w(x) and w(x*x); multiplying by w(x) makes
   // w(x)*w(x) -> w(x^2) collide with the stored w(x*x)
   auto m = (trace(X) * w(x)) * w(x * x);
-  numsim::cas::expression_holder<numsim::cas::tensor_to_scalar_expression> e;
+  numsim::tenscas::expression_holder<
+      numsim::tenscas::tensor_to_scalar_expression>
+      e;
   EXPECT_NO_THROW(e = w(x) * m);
-  auto const s = numsim::cas::to_string(e);
+  auto const s = numsim::tenscas::to_string(e);
   EXPECT_NE(s.find("pow("), std::string::npos) << s;
 }
 
 // The invariants are defined for rank-2 operands only; a malformed node must
 // not reach the evaluator in Release either.
 TEST(T2sShapeValidation, InvariantsRejectNonRank2) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   auto X = make_expression<tensor>("X", 3, 2);
   auto C = make_expression<tensor>("C", 3, 4);
   auto u = make_expression<tensor>("u", 3, 1);
@@ -1136,7 +1154,7 @@ TEST(T2sShapeValidation, InvariantsRejectNonRank2) {
 // A numeric exponent is canonicalised like the scalar domain's: a negative
 // number is the negation of a positive constant.
 TEST(T2sPowNumericExponent, NegativeExponentIsCanonical) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   auto C = make_expression<tensor>("C", 3, 2);
   auto t = trace(C);
   using sc = expression_holder<scalar_expression>;
@@ -1150,7 +1168,7 @@ TEST(T2sPowNumericExponent, NegativeExponentIsCanonical) {
 }
 
 TEST(T2sPowNumericExponent, DerivativePrintsCanonically) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   auto C = make_expression<tensor>("C", 3, 2);
   auto t = trace(C);
   using sc = expression_holder<scalar_expression>;
@@ -1159,7 +1177,7 @@ TEST(T2sPowNumericExponent, DerivativePrintsCanonically) {
 }
 
 TEST(TensorPowNumericExponent, NegativeExponentIsCanonical) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   auto A = make_expression<tensor>("A", 3, 2);
   using sc = expression_holder<scalar_expression>;
   auto const canon = -sc{make_expression<scalar_constant>(2)};
@@ -1167,7 +1185,7 @@ TEST(TensorPowNumericExponent, NegativeExponentIsCanonical) {
 }
 
 namespace t2s_fold_detail {
-using namespace numsim::cas;
+using namespace numsim::tenscas;
 using scalar_h = expression_holder<scalar_expression>;
 using t2s_h = expression_holder<tensor_to_scalar_expression>;
 
@@ -1243,16 +1261,16 @@ TEST(T2sScalarFold, OneOperandFoldsInBothOrders) {
 }
 
 TEST(T2sScalarFold, ResultsKeepTheT2sType) {
-  auto C = numsim::cas::make_expression<numsim::cas::tensor>("C", 3, 2);
-  auto q = numsim::cas::trace(C);
-  using namespace numsim::cas;
+  auto C = numsim::tenscas::make_expression<numsim::tenscas::tensor>("C", 3, 2);
+  auto q = numsim::tenscas::trace(C);
+  using namespace numsim::tenscas;
   EXPECT_TRUE(is_same<tensor_to_scalar_zero>(q * make_scalar_constant(0)));
   EXPECT_FALSE(is_same<scalar_zero>(q * make_scalar_constant(0)));
   EXPECT_TRUE(is_same<tensor_to_scalar_zero>(make_scalar_constant(0) / q));
 }
 
 TEST(T2sScalarFold, DivisionByZeroStaysUnfolded) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   auto C = make_expression<tensor>("C", 3, 2);
   auto q = trace(C);
   EXPECT_EQ(to_string(q / make_scalar_constant(0)), "tr(C)/0");
@@ -1260,7 +1278,7 @@ TEST(T2sScalarFold, DivisionByZeroStaysUnfolded) {
 }
 
 TEST(T2sScalarFold, FoldedTermsCollectLikeTerms) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   auto C = make_expression<tensor>("C", 3, 2);
   auto q = trace(C);
   auto zero = make_scalar_constant(0);
@@ -1270,7 +1288,7 @@ TEST(T2sScalarFold, FoldedTermsCollectLikeTerms) {
 }
 
 TEST(T2sScalarFold, OneMinusSumKeepsConstantFolding) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   auto C = make_expression<tensor>("C", 3, 2);
   auto q = trace(C);
   auto one = make_scalar_constant(1);
@@ -1281,7 +1299,7 @@ TEST(T2sScalarFold, OneMinusSumKeepsConstantFolding) {
 }
 
 TEST(T2sScalarFold, DifferentiationOfFoldedExpressions) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   auto C = make_expression<tensor>("C", 3, 2);
   auto q = trace(C);
   auto zero = make_scalar_constant(0);
@@ -1292,7 +1310,7 @@ TEST(T2sScalarFold, DifferentiationOfFoldedExpressions) {
 }
 
 TEST(T2sScalarFold, EvaluatorAgreesWithTheFoldedForms) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   tensor_to_scalar_evaluator<double> ev;
   auto C = make_expression<tensor>("C", 2, 2);
   auto data = std::make_shared<tensor_data<double, 2, 2>>();
@@ -1313,7 +1331,7 @@ TEST(T2sScalarFold, EvaluatorAgreesWithTheFoldedForms) {
 }
 
 TEST(T2sScalarFold, TensorTimesScalarZeroAndOne) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   auto C = make_expression<tensor>("C", 3, 2);
   auto zero = make_scalar_constant(0);
   auto one = make_scalar_constant(1);
@@ -1325,7 +1343,7 @@ TEST(T2sScalarFold, TensorTimesScalarZeroAndOne) {
 }
 
 TEST(T2sNumericConstant, OneRepresentationInAddCoefficients) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   auto C = make_expression<tensor>("C", 3, 2);
   auto x = make_expression<scalar>("x");
   auto tr = trace(C);
@@ -1427,7 +1445,7 @@ TEST(T2sNumericConstant, ListedProductsAreOrderIndependent) {
 }
 
 TEST(T2sNumericConstant, NumberJoinsTheProductCoefficient) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   auto C = make_expression<tensor>("C", 3, 2);
   auto x = make_expression<scalar>("x");
   auto tr = trace(C);
@@ -1466,7 +1484,7 @@ TEST(T2sScalarFold, CanonicalConstantsFoldOnEveryPath) {
 }
 
 TEST(T2sScalarFold, SubstitutionEqualsDirectConstruction) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   auto C = make_expression<tensor>("C", 3, 2);
   auto x = make_expression<scalar>("x");
   auto tr = trace(C);
@@ -1487,7 +1505,7 @@ TEST(T2sScalarFold, SubstitutionEqualsDirectConstruction) {
 }
 
 TEST(ScalarFold, OneMinusSumUsesTheConstantRule) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   auto x = make_expression<scalar>("x");
   auto y = make_expression<scalar>("y");
   auto one = make_scalar_constant(1);
@@ -1501,7 +1519,7 @@ TEST(ScalarFold, OneMinusSumUsesTheConstantRule) {
 }
 
 TEST(T2sScalarParts, ZeroDivisorStaysTheSameEverywhere) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   auto C = make_expression<tensor>("C", 3, 2);
   auto x = make_expression<scalar>("x");
   auto tr = trace(C);
@@ -1514,7 +1532,7 @@ TEST(T2sScalarParts, ZeroDivisorStaysTheSameEverywhere) {
 }
 
 TEST(T2sScalarParts, ScalarDerivativeOfWrappedScalarsIsCanonical) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   using t2s = domain_traits<tensor_to_scalar_expression>;
   auto x = make_expression<scalar>("x");
   auto const wx = make_expression<tensor_to_scalar_scalar_wrapper>(x);
@@ -1525,7 +1543,7 @@ TEST(T2sScalarParts, ScalarDerivativeOfWrappedScalarsIsCanonical) {
 }
 
 TEST(T2sScalarParts, ConstantsStayCanonicalAcrossPaths) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   using t2s = domain_traits<tensor_to_scalar_expression>;
   auto C = make_expression<tensor>("C", 3, 2);
   auto x = make_expression<scalar>("x");
@@ -1628,7 +1646,7 @@ TEST(T2sNumericConstant, UnitCoefficientLeavesNoOneChildProduct) {
 }
 
 TEST(T2sScalarFold, SumDerivativeUsesTheScalarPartOfTheSum) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   auto C = make_expression<tensor>("C", 3, 2);
   auto x = make_expression<scalar>("x");
   auto dt = det(C);

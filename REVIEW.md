@@ -1,4 +1,4 @@
-# numsim-cas: Comprehensive Critical Review
+# TensCAS: Comprehensive Critical Review
 
 > **Date**: 2026-02-23
 > **Codebase Stats**: 199 headers, 43 source files, 22 test files, ~23,000 LOC (library), ~6,100 LOC (tests), 569 test cases (34 test suites), 3 expression domains
@@ -24,7 +24,7 @@
 
 ## 1. Executive Summary
 
-numsim-cas is a well-engineered C++23 computer algebra system targeting continuum mechanics. The library demonstrates strong design fundamentals -- the virtual visitor pattern, tag_invoke CPO operators, domain traits abstraction, and construction-time simplification form a coherent architecture. The projection tensor algebra (sym/dev/vol/skew) is a standout feature with sophisticated algebraic rules.
+TensCAS is a well-engineered C++23 computer algebra system targeting continuum mechanics. The library demonstrates strong design fundamentals -- the virtual visitor pattern, tag_invoke CPO operators, domain traits abstraction, and construction-time simplification form a coherent architecture. The projection tensor algebra (sym/dev/vol/skew) is a standout feature with sophisticated algebraic rules.
 
 **Overall assessment**: Production-quality core with clear room for growth in simplification coverage, documentation, thread safety, and API ergonomics.
 
@@ -75,7 +75,7 @@ Expressions form a Directed Acyclic Graph via `shared_ptr`. This is correct for 
 
 ### 2.3 Node Registration
 
-The X-macro pattern (`NUMSIM_CAS_SCALAR_NODE_LIST`, etc.) registers all nodes for visitor generation. This is a proven C++ pattern, but:
+The X-macro pattern (`NUMSIM_TENSCAS_SCALAR_NODE_LIST`, etc.) registers all nodes for visitor generation. This is a proven C++ pattern, but:
 
 **Issue**: Adding a new node requires editing the macro AND creating the node header AND adding visitor overloads. There's no compile-time check that all visitors handle all nodes (a missing overload silently falls through to the visitor base class's default, which may not be obvious).
 
@@ -228,7 +228,7 @@ All node types are well-defined with consistent patterns:
 - Other: `scalar_named_expression`
 
 **Issues**:
-- ~~**`scalar_div` is commented out** in the node list but `scalar_div.h` exists and is included in `numsim_cas.h`. Division is implemented as `x * pow(y, -1)`. The header file should either be removed or the div node re-enabled.~~ [RESOLVED — removed]
+- ~~**`scalar_div` is commented out** in the node list but `scalar_div.h` exists and is included in `numsim_tenscas.h`. Division is implemented as `x * pow(y, -1)`. The header file should either be removed or the div node re-enabled.~~ [RESOLVED — removed]
 - ~~**`scalar_rational`** exists but is rarely used. Its relationship to `scalar_pow` with negative exponents is unclear.~~ [RESOLVED — removed; exact rational arithmetic now handled by `rational_t` in `scalar_number`, constant division folded in `div_fn`]
 - **No `scalar_min`/`scalar_max`**: Common operations in optimization contexts are missing.
 
@@ -434,7 +434,7 @@ Differentiating T2S with respect to tensors produces tensor expressions:
 
 **Issues**:
 - **`GLOB_RECURSE`**: CMake officially discourages GLOB for sources because new files require re-running cmake. `CONFIGURE_DEPENDS` mitigates but isn't supported by all generators.
-- ~~**README option names wrong**: README says `BUILD_TESTS` but code uses `NUMSIM_CAS_BUILD_TESTS`~~ [RESOLVED]
+- ~~**README option names wrong**: README says `BUILD_TESTS` but code uses `NUMSIM_TENSCAS_BUILD_TESTS`~~ [RESOLVED]
 - ~~**No `CMAKE_EXPORT_COMPILE_COMMANDS`**: Would help IDE integration (clangd, etc.)~~ [RESOLVED]
 - **No `POSITION_INDEPENDENT_CODE`**: Required if library is linked into a shared library downstream
 - **Static library only**: `add_library` without `SHARED`/`STATIC` defaults to the global `BUILD_SHARED_LIBS` which is usually static. No option to build shared.
@@ -578,7 +578,7 @@ double result = ev.apply(f);
 
 ### 9.7 Public API Surface
 
-**Issue**: No public API header beyond `numsim_cas.h`. The umbrella header includes 55+ individual headers. Users must know internal structure to include specific features.
+**Issue**: No public API header beyond `numsim_tenscas.h`. The umbrella header includes 55+ individual headers. Users must know internal structure to include specific features.
 
 ---
 
@@ -723,7 +723,7 @@ Before evaluating, walk the expression tree and identify shared subexpressions. 
 Each domain traits specialization has a `static_assert` that verifies its concept at definition time, so errors are caught immediately rather than when a simplifier is first instantiated.
 
 #### ~~E10: Static Analysis in CI~~ [RESOLVED]
-~~Add clang-tidy with a `.clang-tidy` configuration.~~ Added `.clang-tidy` config (bugprone-*, performance-*, select modernize checks, with noisy checks excluded) and `.github/workflows/clang-tidy-check.yml` CI workflow (Ubuntu 24.04, clang-tidy-18, advisory warnings only). `HeaderFilterRegex` scoped to `include/numsim_cas/.*` to avoid third-party noise.
+~~Add clang-tidy with a `.clang-tidy` configuration.~~ Added `.clang-tidy` config (bugprone-*, performance-*, select modernize checks, with noisy checks excluded) and `.github/workflows/clang-tidy-check.yml` CI workflow (Ubuntu 24.04, clang-tidy-18, advisory warnings only). `HeaderFilterRegex` scoped to `include/numsim_tenscas/.*` to avoid third-party noise.
 
 ### 12.3 Classic CAS Operations
 
@@ -862,4 +862,4 @@ Add a test that generates many random expressions and measures hash collision ra
 
 ## Summary
 
-numsim-cas is a well-architected CAS library with a solid foundation. The three-domain design, projection tensor algebra, and domain traits pattern are notable strengths. Since the initial review, significant progress has been made: all test files are now wired into the build (C2, E2), dead code has been removed (M1-M3, E3), README corrected (C3), `expression_holder` API improved (m1, m2, m4), n_ary_tree stack buffer and naming issues fixed (m8, M7), build system improved (m5, M5), and many simplification rules added (exp·exp, sin²+cos², trace linearity, det scaling/multiplicativity, norm scaling, sin(-x)→-sin(x), cos(-x)→cos(x), exp(a)^n→exp(n*a)). The T2S domain was expanded with `tensor_to_scalar_exp` and `tensor_to_scalar_sqrt` nodes. Exact rational arithmetic was added to `scalar_number` (E4) with GCD normalization and constant-folding in division, and the redundant `scalar_rational` node was removed (m3). Concept-checked domain traits (E9) and clang-tidy CI (E10) were added. A full LaTeX printer (E5) was implemented for all three domains with configurable tensor font formatting, adding 16 new files and 45 new tests (569 total). The remaining areas for improvement are: expanded simplification rules (E6), classic CAS operations (E11-E18: simplify, expand, factor, collect, cancel, trigsimp, complexity, series, solve), and developer-facing documentation (E29). The enhancement proposals range from medium-term improvements (E6-E8, E11-E18) that would significantly improve usability, to longer-term features (E19-E30) that would make the library competitive with established CAS systems for continuum mechanics applications.
+TensCAS is a well-architected CAS library with a solid foundation. The three-domain design, projection tensor algebra, and domain traits pattern are notable strengths. Since the initial review, significant progress has been made: all test files are now wired into the build (C2, E2), dead code has been removed (M1-M3, E3), README corrected (C3), `expression_holder` API improved (m1, m2, m4), n_ary_tree stack buffer and naming issues fixed (m8, M7), build system improved (m5, M5), and many simplification rules added (exp·exp, sin²+cos², trace linearity, det scaling/multiplicativity, norm scaling, sin(-x)→-sin(x), cos(-x)→cos(x), exp(a)^n→exp(n*a)). The T2S domain was expanded with `tensor_to_scalar_exp` and `tensor_to_scalar_sqrt` nodes. Exact rational arithmetic was added to `scalar_number` (E4) with GCD normalization and constant-folding in division, and the redundant `scalar_rational` node was removed (m3). Concept-checked domain traits (E9) and clang-tidy CI (E10) were added. A full LaTeX printer (E5) was implemented for all three domains with configurable tensor font formatting, adding 16 new files and 45 new tests (569 total). The remaining areas for improvement are: expanded simplification rules (E6), classic CAS operations (E11-E18: simplify, expand, factor, collect, cancel, trigsimp, complexity, series, solve), and developer-facing documentation (E29). The enhancement proposals range from medium-term improvements (E6-E8, E11-E18) that would significantly improve usability, to longer-term features (E19-E30) that would make the library competitive with established CAS systems for continuum mechanics applications.

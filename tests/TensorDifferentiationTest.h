@@ -6,16 +6,16 @@
 #include <memory>
 #include <tmech/tmech.h>
 
-#include <numsim_cas/core/diff.h>
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/tensor/tensor_definitions.h>
-#include <numsim_cas/tensor/tensor_diff.h>
-#include <numsim_cas/tensor/tensor_functions.h>
-#include <numsim_cas/tensor/tensor_operators.h>
-#include <numsim_cas/tensor/tensor_std.h>
-#include <numsim_cas/tensor/visitors/tensor_evaluator.h>
+#include <numsim_tenscas/core/diff.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/tensor/tensor_definitions.h>
+#include <numsim_tenscas/tensor/tensor_diff.h>
+#include <numsim_tenscas/tensor/tensor_functions.h>
+#include <numsim_tenscas/tensor/tensor_operators.h>
+#include <numsim_tenscas/tensor/tensor_std.h>
+#include <numsim_tenscas/tensor/visitors/tensor_evaluator.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace {
 
@@ -615,7 +615,7 @@ TEST_F(TensorDifferentiationTest, ProductRuleNoZeroArtifacts) {
 
 // ---------------------------------------------------------------------------
 // Audit #42: lock-in coverage tests for tensor_differentiation.
-// All 16 node types in NUMSIM_CAS_TENSOR_NODE_LIST have explicit operator()
+// All 16 node types in NUMSIM_TENSCAS_TENSOR_NODE_LIST have explicit operator()
 // overrides via the virtual visitor base (missing override = compile error,
 // not silent fallback). Existing TEST_F entries above cover 13/16 nodes;
 // these add lock-ins for the remaining 3: identity_tensor, tensor_projector,
@@ -1165,7 +1165,7 @@ TEST_F(TensorDiffWrtScalarTest, CrossCPOTensorTimesT2s) {
 // levi_civita_tensor leaf: constant w.r.t. any scalar → derivative is
 // the canonical tensor_zero of matching rank/dim.
 TEST_F(TensorDiffWrtScalarTest, LeviCivitaTensorRuleIsConstant) {
-  auto eps3 = numsim::cas::levi_civita(std::size_t{3});
+  auto eps3 = numsim::tenscas::levi_civita(std::size_t{3});
   auto d = diff(eps3, s);
   EXPECT_TRUE(is_same<tensor_zero>(d))
       << "Expected tensor_zero; got: " << to_string(d);
@@ -1254,6 +1254,6 @@ TEST(TensorDiffPow, LiteralOneExponentSingletonHandled) {
   });
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // TENSORDIFFERENTIATIONTEST_H

@@ -1,10 +1,10 @@
-# numsim-cas Documentation
+# TensCAS Documentation
 
-**numsim-cas** is a C++23 computer algebra system (CAS) for symbolic
+**TensCAS** is a C++23 computer algebra system (CAS) for symbolic
 computation in continuum mechanics. It provides three expression domains for
 building, simplifying, differentiating, and evaluating symbolic expressions
-involving scalars and tensors. It is a compiled library, `NumSim_CAS` (static by
-default), with an optional parser library, `NumSim_CAS_Parser`; see
+involving scalars and tensors. It is a compiled library, `NumSim_TensCAS` (static by
+default), with an optional parser library, `NumSim_TensCAS_Parser`; see
 [Library layout](core.md#library-layout).
 
 ## Architecture Overview
@@ -53,13 +53,13 @@ graph TB
 ## Quick Start
 
 ```cpp
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/tensor/tensor_diff.h>
-#include <numsim_cas/tensor/tensor_std.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_diff.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_std.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/tensor/tensor_diff.h>
+#include <numsim_tenscas/tensor/tensor_std.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_diff.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_std.h>
 
-using namespace numsim::cas;
+using namespace numsim::tenscas;
 
 // Create scalar variables
 auto x = make_expression<scalar>("x");

@@ -5,10 +5,10 @@
 #include "sweep/recipe_pools.h"
 
 #include <gtest/gtest.h>
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/tensor/data/tensor_data.h>
-#include <numsim_cas/tensor/tensor_fact_inference.h>
-#include <numsim_cas/tensor/visitors/tensor_evaluator.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/tensor/data/tensor_data.h>
+#include <numsim_tenscas/tensor/tensor_fact_inference.h>
+#include <numsim_tenscas/tensor/visitors/tensor_evaluator.h>
 
 #include <algorithm>
 #include <array>
@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 namespace {
 
 using fact_holder = expression_holder<tensor_expression>;
@@ -853,6 +853,6 @@ TEST(TensorFactInference, SumsPairTermsWithTheirTransposes) {
 }
 
 } // namespace
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // TENSOR_FACT_INFERENCE_TEST_H

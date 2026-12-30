@@ -8,30 +8,30 @@
 #include <memory>
 #include <vector>
 
-#include <numsim_cas/basic_functions.h>
-#include <numsim_cas/core/diff.h>
-#include <numsim_cas/eigen_decomposition.h>
-#include <numsim_cas/scalar/scalar_all.h>
-#include <numsim_cas/scalar/scalar_operators.h>
-#include <numsim_cas/scalar/scalar_std.h>
-#include <numsim_cas/tensor/tensor_definitions.h>
-#include <numsim_cas/tensor/tensor_diff.h>
-#include <numsim_cas/tensor/tensor_functions.h>
-#include <numsim_cas/tensor/tensor_io.h>
-#include <numsim_cas/tensor/tensor_operators.h>
-#include <numsim_cas/tensor/tensor_std.h>
-#include <numsim_cas/tensor/visitors/tensor_evaluator.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_diff.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_functions.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_std.h>
-#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
+#include <numsim_tenscas/basic_functions.h>
+#include <numsim_tenscas/core/diff.h>
+#include <numsim_tenscas/eigen_decomposition.h>
+#include <numsim_tenscas/scalar/scalar_all.h>
+#include <numsim_tenscas/scalar/scalar_operators.h>
+#include <numsim_tenscas/scalar/scalar_std.h>
+#include <numsim_tenscas/tensor/tensor_definitions.h>
+#include <numsim_tenscas/tensor/tensor_diff.h>
+#include <numsim_tenscas/tensor/tensor_functions.h>
+#include <numsim_tenscas/tensor/tensor_io.h>
+#include <numsim_tenscas/tensor/tensor_operators.h>
+#include <numsim_tenscas/tensor/tensor_std.h>
+#include <numsim_tenscas/tensor/visitors/tensor_evaluator.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_diff.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_functions.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_operators.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_std.h>
+#include <numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 // ---------------------------------------------------------------------------
 // Audit #43 (2026-05-17): tensor_evaluator overload coverage verified.
-// All 16 node types in NUMSIM_CAS_TENSOR_NODE_LIST have explicit operator()
+// All 16 node types in NUMSIM_TENSCAS_TENSOR_NODE_LIST have explicit operator()
 // overrides in tensor_evaluator (header-only, see tensor/visitors/
 // tensor_evaluator.h). Fallback uses static_assert(sizeof(T) == 0, ...) so
 // a new node type without an override is a compile error.
@@ -566,10 +566,10 @@ TEST(TensorEval, Rank4InvDispatchUsesInvUnlessMinorMajor) {
 // --- Compound expression tests ---
 //
 // tmech binary operators (+, -, scalar*) are not found via ADL inside
-// namespace numsim::cas, so we compute expected values through a helper
+// namespace numsim::tenscas, so we compute expected values through a helper
 // that closes the CAS namespace and reopens tmech's.
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 namespace tmech_test_helpers {
 
@@ -594,7 +594,7 @@ template <typename A, typename B> auto matmul(A const &a, B const &b) {
 
 } // namespace tmech_test_helpers
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 TEST(TensorEval, CompoundDevOfSum) {
   // dev(A + B)
@@ -1794,6 +1794,6 @@ TEST(TensorEval, NeoHookeDerivativeTermsKeepValue) {
       tmech::tensor<double, 3, 2>(tmech::trans(tmech::inv(x))), tol));
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // TENSOREVALUATORTEST_H

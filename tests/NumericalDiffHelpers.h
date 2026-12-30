@@ -1,5 +1,5 @@
-#ifndef NUMSIM_CAS_TESTS_NUMERICAL_DIFF_HELPERS_H
-#define NUMSIM_CAS_TESTS_NUMERICAL_DIFF_HELPERS_H
+#ifndef NUMSIM_TENSCAS_TESTS_NUMERICAL_DIFF_HELPERS_H
+#define NUMSIM_TENSCAS_TESTS_NUMERICAL_DIFF_HELPERS_H
 
 // Curated numerical-diff verification helpers (#85).
 //
@@ -37,12 +37,12 @@
 
 #include "cas_test_helpers.h"
 
-#include <numsim_cas/core/diff.h>
-#include <numsim_cas/scalar/scalar_all.h>
-#include <numsim_cas/scalar/scalar_diff.h>
-#include <numsim_cas/scalar/scalar_operators.h>
-#include <numsim_cas/scalar/scalar_std.h>
-#include <numsim_cas/scalar/visitors/scalar_evaluator.h>
+#include <numsim_tenscas/core/diff.h>
+#include <numsim_tenscas/scalar/scalar_all.h>
+#include <numsim_tenscas/scalar/scalar_diff.h>
+#include <numsim_tenscas/scalar/scalar_operators.h>
+#include <numsim_tenscas/scalar/scalar_std.h>
+#include <numsim_tenscas/scalar/visitors/scalar_evaluator.h>
 
 #include <gtest/gtest.h>
 
@@ -52,7 +52,7 @@
 #include <sstream>
 #include <utility>
 
-namespace numsim::cas::numerical_diff_test {
+namespace numsim::tenscas::numerical_diff_test {
 
 using scalar_expr = expression_holder<scalar_expression>;
 
@@ -222,14 +222,15 @@ check_symbolic_diff_matches_5pt(scalar_expr const &expr, scalar_expr const &var,
   return ::testing::AssertionFailure() << oss.str();
 }
 
-} // namespace numsim::cas::numerical_diff_test
+} // namespace numsim::tenscas::numerical_diff_test
 
 // EXPECT_DIFF_MATCHES(expr, var, x0)
 //   Symbolic d(expr)/d(var) evaluated at x0 must match the central-
 //   difference numerical estimate within (abs 1e-6, rel 1e-4).
 #define EXPECT_DIFF_MATCHES(expr, var, x0)                                     \
-  EXPECT_TRUE(::numsim::cas::numerical_diff_test::check_symbolic_diff_matches( \
-      (expr), (var), (x0)))
+  EXPECT_TRUE(                                                                 \
+      ::numsim::tenscas::numerical_diff_test::check_symbolic_diff_matches(     \
+          (expr), (var), (x0)))
 
 // EXPECT_DIFF_MATCHES_WITH_ENV(expr, env, var, x0)
 //   Multi-variable form: `env` is `{ {other_var, value}, ... }`.
@@ -237,7 +238,7 @@ check_symbolic_diff_matches_5pt(scalar_expr const &expr, scalar_expr const &var,
 //   bind the others first, then differentiate w.r.t. `var` at x0.
 #define EXPECT_DIFF_MATCHES_WITH_ENV(expr, env, var, x0)                       \
   EXPECT_TRUE(                                                                 \
-      ::numsim::cas::numerical_diff_test::                                     \
+      ::numsim::tenscas::numerical_diff_test::                                 \
           check_symbolic_diff_matches_with_env((expr), (env), (var), (x0)))
 
 // EXPECT_DIFF_MATCHES_5PT(expr, var, x0)
@@ -246,7 +247,7 @@ check_symbolic_diff_matches_5pt(scalar_expr const &expr, scalar_expr const &var,
 //   tolerance budget (e.g. inverse trig near domain edges).
 #define EXPECT_DIFF_MATCHES_5PT(expr, var, x0)                                 \
   EXPECT_TRUE(                                                                 \
-      ::numsim::cas::numerical_diff_test::check_symbolic_diff_matches_5pt(     \
+      ::numsim::tenscas::numerical_diff_test::check_symbolic_diff_matches_5pt( \
           (expr), (var), (x0)))
 
-#endif // NUMSIM_CAS_TESTS_NUMERICAL_DIFF_HELPERS_H
+#endif // NUMSIM_TENSCAS_TESTS_NUMERICAL_DIFF_HELPERS_H

@@ -127,9 +127,9 @@ jobs:
             -DCMAKE_CXX_COMPILER=${{ matrix.cpp_compiler }} \
             -DCMAKE_C_COMPILER=${{ matrix.c_compiler }} \
             -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
-            -DNUMSIM_CAS_BUILD_EXAMPLES=ON \
-            -DNUMSIM_CAS_SANITIZERS=${{ matrix.sanitizers || 'OFF' }} \
-            -DNUMSIM_CAS_BUILD_PARSER=${{ matrix.parser || 'OFF' }} \
+            -DNUMSIM_TENSCAS_BUILD_EXAMPLES=ON \
+            -DNUMSIM_TENSCAS_SANITIZERS=${{ matrix.sanitizers || 'OFF' }} \
+            -DNUMSIM_TENSCAS_BUILD_PARSER=${{ matrix.parser || 'OFF' }} \
             -S "${{ github.workspace }}" && exit 0
           echo "::warning::configure failed (attempt $attempt)"
           if [ "$attempt" -lt 3 ]; then sleep $(( attempt * 30 )); fi

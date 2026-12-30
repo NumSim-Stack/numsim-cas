@@ -13,7 +13,7 @@
 
 #include <map>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 namespace {
 
 struct OpOutcome {
@@ -136,7 +136,7 @@ TEST(FuzzyOpHealth, ForcedRunNamesTheTestThatReplaysIt) {
   machine.force_root_op("sin");
   (void)machine.run_one_test();
   EXPECT_EQ(machine.forced_reproduction_command().value_or(""),
-            "To reproduce: ./numsim_cas_fuzz_test "
+            "To reproduce: ./numsim_tenscas_fuzz_test "
             "--gtest_filter='FuzzyOpHealth.ForcedRunNamesTheTestThatReplaysIt' "
             "(forced root op 'sin', seed 900003)");
 }
@@ -194,6 +194,6 @@ TEST(FuzzyOpHealth, MismatchesAreReportedAsFailed) {
 }
 
 } // namespace
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // FUZZYOPHEALTHTEST_H

@@ -4,11 +4,11 @@
 #include "expression_recipe.h"
 #include "shadow_evaluator.h"
 
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/scalar/visitors/scalar_evaluator.h>
-#include <numsim_cas/tensor/data/tensor_data.h>
-#include <numsim_cas/tensor/visitors/tensor_evaluator.h>
-#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/scalar/visitors/scalar_evaluator.h>
+#include <numsim_tenscas/tensor/data/tensor_data.h>
+#include <numsim_tenscas/tensor/visitors/tensor_evaluator.h>
+#include <numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
 
 #include <functional>
 #include <map>
@@ -20,7 +20,7 @@
 #include <variant>
 #include <vector>
 
-namespace numsim::cas::sweep {
+namespace numsim::tenscas::sweep {
 
 using scalar_holder = expression_holder<scalar_expression>;
 using t2s_holder = expression_holder<tensor_to_scalar_expression>;
@@ -195,6 +195,6 @@ private:
   library_leaves const &m_leaves;
 };
 
-} // namespace numsim::cas::sweep
+} // namespace numsim::tenscas::sweep
 
 #endif // SWEEP_LIBRARY_BUILDER_H

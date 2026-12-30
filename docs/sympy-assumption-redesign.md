@@ -216,7 +216,7 @@ express Sym ∧ Skew simultaneously.
 #### What step 3 actually delivers
 
 **Single extraction**: a `structural_propagation` namespace in
-`include/numsim_cas/tensor/structural_propagation.h` with
+`include/numsim_tenscas/tensor/structural_propagation.h` with
 `preserve_unary(out, child)` — the pass-through pattern. Two wrappers
 migrate to use it:
 
@@ -260,7 +260,7 @@ constants, and wrappers throw `invalid_assumption_error`.
 
 **Delivered**:
 
-1. New shared guard `include/numsim_cas/core/require_symbol.h` —
+1. New shared guard `include/numsim_tenscas/core/require_symbol.h` —
    `detail::require_symbol(expr, fn_name)` throws if `expr.is_symbol() == false`.
 2. Tensor `assume_*` helpers (10 total: symmetric, skew, volumetric,
    deviatoric, minor, major, minor_major, orthogonal, positive_definite,
@@ -436,7 +436,7 @@ constant query consistency — were all delivered piecewise in steps
 Audit results:
 
 - **`set_inferred()` is NOT dead code.** The scalar propagator at
-  `src/numsim_cas/scalar/visitors/scalar_assumption_propagator.cpp:837`
+  `src/numsim_tenscas/scalar/visitors/scalar_assumption_propagator.cpp:837`
   reads `.inferred()` as a cache flag — if set, the propagator
   short-circuits. Callers are the 11 scalar `assume()` overloads,
   `scalar_constant`'s ctor, `tensor_to_scalar_zero/one` ctors, and the

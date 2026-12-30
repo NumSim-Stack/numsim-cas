@@ -4,12 +4,12 @@
 #pragma once
 
 #include "cas_test_helpers.h"
-#include "numsim_cas/numsim_cas.h"
+#include "numsim_tenscas/numsim_tenscas.h"
 #include "gtest/gtest.h"
 
-#include <numsim_cas/core/substitute.h>
-#include <numsim_cas/tensor/visitors/tensor_substitution.h>
-#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_substitution.h>
+#include <numsim_tenscas/core/substitute.h>
+#include <numsim_tenscas/tensor/visitors/tensor_substitution.h>
+#include <numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_substitution.h>
 
 namespace {
 
@@ -26,18 +26,18 @@ protected:
   static constexpr std::size_t Dim = DimTag::value;
 
   using tensor_t =
-      numsim::cas::expression_holder<numsim::cas::tensor_expression>;
+      numsim::tenscas::expression_holder<numsim::tenscas::tensor_expression>;
   using scalar_t =
-      numsim::cas::expression_holder<numsim::cas::scalar_expression>;
-  using t2s_t =
-      numsim::cas::expression_holder<numsim::cas::tensor_to_scalar_expression>;
+      numsim::tenscas::expression_holder<numsim::tenscas::scalar_expression>;
+  using t2s_t = numsim::tenscas::expression_holder<
+      numsim::tenscas::tensor_to_scalar_expression>;
 
   TensorSubstitutionTest() {
-    std::tie(X, Y, Z) = numsim::cas::make_tensor_variable(
+    std::tie(X, Y, Z) = numsim::tenscas::make_tensor_variable(
         std::tuple{"X", Dim, 2}, std::tuple{"Y", Dim, 2},
         std::tuple{"Z", Dim, 2});
 
-    std::tie(x, y, z) = numsim::cas::make_scalar_variable("x", "y", "z");
+    std::tie(x, y, z) = numsim::tenscas::make_scalar_variable("x", "y", "z");
   }
 
   tensor_t X, Y, Z;
@@ -53,7 +53,7 @@ TYPED_TEST(TensorSubstitutionTest, TensorForTensor) {
   auto &Z = this->Z;
 
   auto expr = X + Y;
-  auto result = numsim::cas::substitute(expr, X, Z);
+  auto result = numsim::tenscas::substitute(expr, X, Z);
   auto expected = Z + Y;
   EXPECT_TRUE(result == expected)
       << "Expected " << testcas::S(expected) << ", got: " << testcas::S(result);
@@ -66,7 +66,7 @@ TYPED_TEST(TensorSubstitutionTest, ScalarInTensor) {
   auto &y = this->y;
 
   auto expr = x * X;
-  auto result = numsim::cas::substitute(expr, x, y);
+  auto result = numsim::tenscas::substitute(expr, x, y);
   auto expected = y * X;
   EXPECT_TRUE(result == expected)
       << "Expected " << testcas::S(expected) << ", got: " << testcas::S(result);
@@ -77,14 +77,14 @@ TYPED_TEST(TensorSubstitutionTest, T2sInTensor) {
   auto &X = this->X;
   auto &Y = this->Y;
 
-  auto trX = numsim::cas::trace(X);
-  auto detX = numsim::cas::det(X);
+  auto trX = numsim::tenscas::trace(X);
+  auto detX = numsim::tenscas::det(X);
 
-  auto expr = numsim::cas::make_expression<
-      numsim::cas::tensor_to_scalar_with_tensor_mul>(Y, trX);
-  auto result = numsim::cas::substitute(expr, trX, detX);
-  auto expected = numsim::cas::make_expression<
-      numsim::cas::tensor_to_scalar_with_tensor_mul>(Y, detX);
+  auto expr = numsim::tenscas::make_expression<
+      numsim::tenscas::tensor_to_scalar_with_tensor_mul>(Y, trX);
+  auto result = numsim::tenscas::substitute(expr, trX, detX);
+  auto expected = numsim::tenscas::make_expression<
+      numsim::tenscas::tensor_to_scalar_with_tensor_mul>(Y, detX);
   EXPECT_TRUE(result == expected)
       << "Expected " << testcas::S(expected) << ", got: " << testcas::S(result);
 }
@@ -98,16 +98,16 @@ TYPED_TEST(TensorSubstitutionTest, CrossDomainDepth) {
   auto &z = this->z;
 
   auto inner = x * X;
-  auto trInner = numsim::cas::trace(inner);
-  auto expr = numsim::cas::make_expression<
-      numsim::cas::tensor_to_scalar_with_tensor_mul>(Y, trInner);
+  auto trInner = numsim::tenscas::trace(inner);
+  auto expr = numsim::tenscas::make_expression<
+      numsim::tenscas::tensor_to_scalar_with_tensor_mul>(Y, trInner);
 
-  auto result = numsim::cas::substitute(expr, x, z);
+  auto result = numsim::tenscas::substitute(expr, x, z);
 
   auto expectedInner = z * X;
-  auto expectedTr = numsim::cas::trace(expectedInner);
-  auto expected = numsim::cas::make_expression<
-      numsim::cas::tensor_to_scalar_with_tensor_mul>(Y, expectedTr);
+  auto expectedTr = numsim::tenscas::trace(expectedInner);
+  auto expected = numsim::tenscas::make_expression<
+      numsim::tenscas::tensor_to_scalar_with_tensor_mul>(Y, expectedTr);
   EXPECT_TRUE(result == expected)
       << "Expected " << testcas::S(expected) << ", got: " << testcas::S(result);
 }

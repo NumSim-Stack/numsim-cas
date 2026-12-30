@@ -2,8 +2,8 @@
 #define SUMFORMTEST_H
 
 #include <gtest/gtest.h>
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/scalar/visitors/scalar_evaluator.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/scalar/visitors/scalar_evaluator.h>
 
 #include <algorithm>
 #include <cmath>
@@ -18,7 +18,7 @@
 #include <variant>
 #include <vector>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 // sin(x)^2 + cos(x)^2 is a rule on the terms of a sum, so the two meet
 // wherever they stand in the operands.
@@ -531,6 +531,6 @@ TEST(SumForm, KeptNumbersOfATensorToScalarSumAreNoWrappedScalar) {
   }
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // SUMFORMTEST_H

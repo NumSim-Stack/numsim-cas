@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Installable-package smoke test (#84/#293). Installs the pinned tmech
-# (and pegtl when the parser is on), installs NumSim_CAS, then builds and
+# (and pegtl when the parser is on), installs NumSim_TensCAS, then builds and
 # runs a throwaway downstream project that consumes it via
-# find_package(NumSim_CAS). Exits non-zero on any failure.
+# find_package(NumSim_TensCAS). Exits non-zero on any failure.
 #
 # Usage: cmake/package_smoke_test.sh [ON|OFF]   # parser (default OFF)
 set -euo pipefail
@@ -20,7 +20,7 @@ echo "== smoke test (parser=$PARSER) : root=$ROOT =="
 #    Retried with back-off: the clones can fail transiently.
 for attempt in 1 2 3; do
   cmake -S "$ROOT" -B "$WORK/seed" \
-    -DNUMSIM_CAS_BUILD_TESTS=OFF -DNUMSIM_CAS_BUILD_PARSER="$PARSER" >/dev/null && break
+    -DNUMSIM_TENSCAS_BUILD_TESTS=OFF -DNUMSIM_TENSCAS_BUILD_PARSER="$PARSER" >/dev/null && break
   echo "configure failed (attempt $attempt)" >&2
   if [ "$attempt" -eq 3 ]; then exit 1; fi
   sleep $(( attempt * 30 ))
@@ -42,26 +42,26 @@ if [ "$PARSER" = "ON" ]; then
   cmake --install "$WORK/pegtl" >/dev/null
 fi
 
-# 4. Configure + build + install NumSim_CAS with the export rules on.
-cmake -S "$ROOT" -B "$WORK/ncas" \
+# 4. Configure + build + install NumSim_TensCAS with the export rules on.
+cmake -S "$ROOT" -B "$WORK/tcas" \
   -DCMAKE_INSTALL_PREFIX="$PREFIX" -DCMAKE_PREFIX_PATH="$PREFIX" \
-  -DNUMSIM_CAS_INSTALL_LIBRARY=ON -DNUMSIM_CAS_ENABLE_PACKAGE_SMOKE_TEST=ON \
-  -DNUMSIM_CAS_BUILD_PARSER="$PARSER" -DNUMSIM_CAS_BUILD_TESTS=OFF >/dev/null
-cmake --build "$WORK/ncas" --parallel "$JOBS" >/dev/null
-cmake --install "$WORK/ncas" >/dev/null
+  -DNUMSIM_TENSCAS_INSTALL_LIBRARY=ON -DNUMSIM_TENSCAS_ENABLE_PACKAGE_SMOKE_TEST=ON \
+  -DNUMSIM_TENSCAS_BUILD_PARSER="$PARSER" -DNUMSIM_TENSCAS_BUILD_TESTS=OFF >/dev/null
+cmake --build "$WORK/tcas" --parallel "$JOBS" >/dev/null
+cmake --install "$WORK/tcas" >/dev/null
 
 # 5. Downstream consumer: only knows the install prefix.
 CONS="$WORK/consumer"
 mkdir -p "$CONS"
 if [ "$PARSER" = "ON" ]; then
-  LINK_TGT="NumSim_CAS::NumSim_CAS_Parser"
+  LINK_TGT="NumSim_TensCAS::Parser"
   cat > "$CONS/main.cpp" <<'EOF'
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/parser/parser.h>
-#include <numsim_cas/version.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/parser/parser.h>
+#include <numsim_tenscas/version.h>
 #include <cstdio>
 int main() {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   parser::symbol_table syms;
   auto e = parser::parse_scalar("sin(x)^2 + cos(x)^2", syms);
   std::printf("consumer OK (parser): %s\n", to_string(e).c_str());
@@ -69,14 +69,14 @@ int main() {
 }
 EOF
 else
-  LINK_TGT="NumSim_CAS::NumSim_CAS"
+  LINK_TGT="NumSim_TensCAS::NumSim_TensCAS"
   cat > "$CONS/main.cpp" <<'EOF'
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/version.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/version.h>
 #include <cstdio>
 int main() {
-  using namespace numsim::cas;
-  std::printf("version %s\n", NUMSIM_CAS_VERSION_STRING);
+  using namespace numsim::tenscas;
+  std::printf("version %s\n", NUMSIM_TENSCAS_VERSION_STRING);
   auto x = make_expression<scalar>("x");
   auto d = diff(pow(x, 3), x);
   std::printf("consumer OK: %s\n", to_string(d).c_str());
@@ -86,9 +86,9 @@ EOF
 fi
 cat > "$CONS/CMakeLists.txt" <<EOF
 cmake_minimum_required(VERSION 3.22)
-project(ncas_smoke_consumer CXX)
+project(tcas_smoke_consumer CXX)
 set(CMAKE_CXX_STANDARD 23)
-find_package(NumSim_CAS REQUIRED)
+find_package(NumSim_TensCAS REQUIRED)
 add_executable(consumer main.cpp)
 target_link_libraries(consumer PRIVATE $LINK_TGT)
 EOF

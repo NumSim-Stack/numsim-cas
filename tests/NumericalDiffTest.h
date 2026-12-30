@@ -17,7 +17,7 @@
 #include "NumericalDiffHelpers.h"
 #include "ScalarFixture.h"
 
-#include <numsim_cas/scalar/scalar_program.h>
+#include <numsim_tenscas/scalar/scalar_program.h>
 
 #include <gtest/gtest.h>
 
@@ -27,7 +27,7 @@
 #include <utility>
 #include <vector>
 
-namespace numsim::cas::numerical_diff_test {
+namespace numsim::tenscas::numerical_diff_test {
 
 // Inherit the well-stocked fixture from ScalarFixture.h:
 // gives us x, y, z, a, b, c, d, _1, _2, _3 etc.
@@ -382,7 +382,7 @@ TEST_F(NumericalDiffFixture, IfThenElseConstantCondFoldsAtConstruction) {
   auto e = if_then_else(cond, sin(x), cos(x)); // folds to sin(x)
   // Sanity: the construction-time fold should have collapsed the
   // outer node. The result must NOT still be an if_then_else.
-  EXPECT_FALSE(::numsim::cas::is_same<scalar_if_then_else>(e))
+  EXPECT_FALSE(::numsim::tenscas::is_same<scalar_if_then_else>(e))
       << "construction-time fold for constant cond did not fire";
   EXPECT_DIFF_MATCHES(e, x, 0.0);
   EXPECT_DIFF_MATCHES(e, x, 0.7);
@@ -396,7 +396,7 @@ TEST_F(NumericalDiffFixture, IfThenElseConstantCondFoldsAtConstruction) {
 TEST_F(NumericalDiffFixture, IfThenElseSymbolicCondPreservesNode) {
   auto cond = gt(y, _zero); // y is symbolic — does not fold
   auto e = if_then_else(cond, sin(x), cos(x));
-  EXPECT_TRUE(::numsim::cas::is_same<scalar_if_then_else>(e))
+  EXPECT_TRUE(::numsim::tenscas::is_same<scalar_if_then_else>(e))
       << "non-constant cond should keep if_then_else node alive";
 
   // Bind y to a strictly positive value and check that d/dx
@@ -450,6 +450,6 @@ TEST_F(NumericalDiffFixture, MultiVariableSeparability) {
                                1.3);
 }
 
-} // namespace numsim::cas::numerical_diff_test
+} // namespace numsim::tenscas::numerical_diff_test
 
 #endif // NUMERICALDIFFTEST_H

@@ -2,10 +2,10 @@
 #define SCALARLATEXPRINTERTEST_H
 
 #include "cas_test_helpers.h"
-#include "numsim_cas/numsim_cas.h"
+#include "numsim_tenscas/numsim_tenscas.h"
 #include "gtest/gtest.h"
 
-#include <numsim_cas/scalar/visitors/scalar_latex_printer.h>
+#include <numsim_tenscas/scalar/visitors/scalar_latex_printer.h>
 
 #include <cmath>
 #include <sstream>
@@ -13,23 +13,23 @@
 #include <tuple>
 
 #define EXPECT_LATEX(expr, expected)                                           \
-  EXPECT_EQ(numsim::cas::to_latex((expr)), std::string(expected))
+  EXPECT_EQ(numsim::tenscas::to_latex((expr)), std::string(expected))
 
 struct ScalarLatexFixture : ::testing::Test {
   using scalar_expr =
-      numsim::cas::expression_holder<numsim::cas::scalar_expression>;
+      numsim::tenscas::expression_holder<numsim::tenscas::scalar_expression>;
 
   scalar_expr x, y, z;
   scalar_expr a, b, c;
   scalar_expr _1, _2, _3;
 
-  scalar_expr _zero{numsim::cas::get_scalar_zero()};
-  scalar_expr _one{numsim::cas::get_scalar_one()};
+  scalar_expr _zero{numsim::tenscas::get_scalar_zero()};
+  scalar_expr _one{numsim::tenscas::get_scalar_one()};
 
   ScalarLatexFixture() {
-    std::tie(x, y, z) = numsim::cas::make_scalar_variable("x", "y", "z");
-    std::tie(a, b, c) = numsim::cas::make_scalar_variable("a", "b", "c");
-    std::tie(_1, _2, _3) = numsim::cas::make_scalar_constant(1, 2, 3);
+    std::tie(x, y, z) = numsim::tenscas::make_scalar_variable("x", "y", "z");
+    std::tie(a, b, c) = numsim::tenscas::make_scalar_variable("a", "b", "c");
+    std::tie(_1, _2, _3) = numsim::tenscas::make_scalar_constant(1, 2, 3);
   }
 };
 
@@ -87,7 +87,9 @@ TEST_F(ScalarLatexFixture, LATEX_Power) {
 
 // #518 — a negative power base is parenthesised with its sign.
 TEST_F(ScalarLatexFixture, LATEX_NegativePowerBase) {
-  auto const c = [](double v) { return numsim::cas::make_scalar_constant(v); };
+  auto const c = [](double v) {
+    return numsim::tenscas::make_scalar_constant(v);
+  };
   EXPECT_LATEX(pow(c(-3.5), x), "{\\left(-3.5\\right)}^{x}");
   EXPECT_LATEX(pow(-x, c(2.5)), "{\\left(-x\\right)}^{2.5}");
   EXPECT_LATEX(pow(-(x + y), c(2.5)), "{\\left(-x-y\\right)}^{2.5}");
@@ -110,33 +112,34 @@ TEST_F(ScalarLatexFixture, LATEX_MathFunctions) {
   EXPECT_LATEX(exp(x), "\\exp\\left(x\\right)");
   EXPECT_LATEX(sqrt(x), "\\sqrt{x}");
   EXPECT_LATEX(abs(x), "\\left|x\\right|");
-  EXPECT_LATEX(numsim::cas::sign(x), "\\operatorname{sgn}\\left(x\\right)");
+  EXPECT_LATEX(numsim::tenscas::sign(x), "\\operatorname{sgn}\\left(x\\right)");
 }
 
 // --- Rational constants ---
 TEST_F(ScalarLatexFixture, LATEX_RationalConstants) {
-  auto r = numsim::cas::make_scalar_constant(numsim::cas::rational_t{3, 4});
+  auto r =
+      numsim::tenscas::make_scalar_constant(numsim::tenscas::rational_t{3, 4});
   EXPECT_LATEX(r, "\\frac{3}{4}");
 }
 
 TEST_F(ScalarLatexFixture, LATEX_DoubleConstantsKeepAllDigits) {
-  EXPECT_LATEX(numsim::cas::make_scalar_constant(1.0 / 3.0),
+  EXPECT_LATEX(numsim::tenscas::make_scalar_constant(1.0 / 3.0),
                "0.3333333333333333");
-  EXPECT_LATEX(numsim::cas::make_scalar_constant(1.23456789012345678e-7),
+  EXPECT_LATEX(numsim::tenscas::make_scalar_constant(1.23456789012345678e-7),
                "1.2345678901234568e-07");
-  EXPECT_LATEX(numsim::cas::make_scalar_constant(2.0), "2.0");
-  EXPECT_LATEX(numsim::cas::make_scalar_constant(2.0) * x, "2.0 \\cdot x");
-  EXPECT_LATEX(pow(x, numsim::cas::make_scalar_constant(2.0)), "{x}^{2.0}");
+  EXPECT_LATEX(numsim::tenscas::make_scalar_constant(2.0), "2.0");
+  EXPECT_LATEX(numsim::tenscas::make_scalar_constant(2.0) * x, "2.0 \\cdot x");
+  EXPECT_LATEX(pow(x, numsim::tenscas::make_scalar_constant(2.0)), "{x}^{2.0}");
 }
 
 // --- Comparison nodes (#136) ---
 TEST_F(ScalarLatexFixture, LATEX_Comparisons) {
-  using numsim::cas::eq;
-  using numsim::cas::ge;
-  using numsim::cas::gt;
-  using numsim::cas::le;
-  using numsim::cas::lt;
-  using numsim::cas::ne;
+  using numsim::tenscas::eq;
+  using numsim::tenscas::ge;
+  using numsim::tenscas::gt;
+  using numsim::tenscas::le;
+  using numsim::tenscas::lt;
+  using numsim::tenscas::ne;
   EXPECT_LATEX(lt(x, y), "\\left(x < y\\right)");
   EXPECT_LATEX(gt(x, y), "\\left(x > y\\right)");
   EXPECT_LATEX(le(x, y), "\\left(x \\le y\\right)");
@@ -147,7 +150,9 @@ TEST_F(ScalarLatexFixture, LATEX_Comparisons) {
 
 // A whole double prints with ".0"; an exact number does not.
 TEST_F(ScalarLatexFixture, LATEX_WholeDouble) {
-  auto const c = [](double v) { return numsim::cas::make_scalar_constant(v); };
+  auto const c = [](double v) {
+    return numsim::tenscas::make_scalar_constant(v);
+  };
   EXPECT_LATEX(c(1.0) * x, "1.0 \\cdot x");
   EXPECT_LATEX(pow(x, c(1.0)), "{x}^{1.0}");
   EXPECT_LATEX(c(2.0) * x, "2.0 \\cdot x");
@@ -158,7 +163,7 @@ TEST_F(ScalarLatexFixture, LATEX_WholeDouble) {
 #undef EXPECT_LATEX
 
 TEST(ScalarLatexPrinter, DefaultConfigPrinterAndPublicFunction) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   auto x = make_expression<scalar>("x");
   std::stringstream ss;
   scalar_latex_printer<std::stringstream> printer(ss);

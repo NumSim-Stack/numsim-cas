@@ -7,12 +7,12 @@
 // tensor × t2s mul (#145) and the existing t2s pow simplifier.
 
 #include "cas_test_helpers.h"
-#include "numsim_cas/numsim_cas.h"
+#include "numsim_tenscas/numsim_tenscas.h"
 #include "gtest/gtest.h"
 
-#include <numsim_cas/tensor/visitors/tensor_evaluator.h>
+#include <numsim_tenscas/tensor/visitors/tensor_evaluator.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace {
 
@@ -243,6 +243,6 @@ TEST(TensorToScalarDivOperatorEval, DivEquivalentToMulReciprocal) {
   EXPECT_TRUE(tmech::almost_equal(got_div, got_mul, tol));
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // TENSORTOSCALARDIVOPERATORTEST_H

@@ -9,11 +9,11 @@
 //
 // The expected closed-form result is σ = λ·tr(ε)·I + 2μ·ε.
 
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/tensor/data/tensor_data.h>
-#include <numsim_cas/tensor/tensor_diff.h>
-#include <numsim_cas/tensor/visitors/tensor_evaluator.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_diff.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/tensor/data/tensor_data.h>
+#include <numsim_tenscas/tensor/tensor_diff.h>
+#include <numsim_tenscas/tensor/visitors/tensor_evaluator.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_diff.h>
 
 #include <algorithm>
 #include <cmath>
@@ -22,7 +22,7 @@
 #include <memory>
 #include <tuple>
 
-using namespace numsim::cas;
+using namespace numsim::tenscas;
 
 template <std::size_t Dim, std::size_t Rank>
 auto make_test_data(std::initializer_list<double> values) {

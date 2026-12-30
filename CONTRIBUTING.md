@@ -1,6 +1,6 @@
-# Contributing to NumSim-CAS
+# Contributing to TensCAS
 
-Thanks for considering a contribution. NumSim-CAS is a foundational library for symbolic tensor calculus — small, focused changes with strong test coverage are preferred over sweeping refactors.
+Thanks for considering a contribution. TensCAS is a foundational library for symbolic tensor calculus — small, focused changes with strong test coverage are preferred over sweeping refactors.
 
 ## Building & testing
 
@@ -30,7 +30,7 @@ See [README.md](README.md) for the full set of CMake options.
 
 ## Test discipline
 
-- **Adding a test header**. Add one `#include "MyTest.h"` line to the matching file in `tests/units/`; each file is one translation unit for an area of the library. Configuring fails unless every test header is included exactly once. A header with no tests of its own goes into `NUMSIM_CAS_TEST_HELPERS` in `tests/CMakeLists.txt` instead, and test headers do not include each other.
+- **Adding a test header**. Add one `#include "MyTest.h"` line to the matching file in `tests/units/`; each file is one translation unit for an area of the library. Configuring fails unless every test header is included exactly once. A header with no tests of its own goes into `NUMSIM_TENSCAS_TEST_HELPERS` in `tests/CMakeLists.txt` instead, and test headers do not include each other.
 - **Lock-in tests before refactoring**. Pin the current contract first, then change the implementation. A passing test suite after a refactor that started with lock-ins is a meaningful signal.
 - **Structural assertions over numeric ones**. `EXPECT_TRUE(is_same<scalar_one>(eq(x, x)))` is cheaper to diagnose than `EXPECT_NEAR(...)`. Use both when both apply.
 - **Typed tests for tensor work**. Cover dims 1, 2, 3 via `TYPED_TEST` to catch dim-dependent bugs (e.g. eye<T,D,4> identity ordering).
@@ -50,7 +50,7 @@ Don't edit `CHANGELOG.md` in a PR. Add a fragment file `changelog.d/<issue-or-PR
 
 ## License & contributor rights
 
-NumSim-CAS is offered under a dual-license model (see [LICENSE](LICENSE) and [COMMERCIAL.md](COMMERCIAL.md)):
+TensCAS is offered under a dual-license model (see [LICENSE](LICENSE) and [COMMERCIAL.md](COMMERCIAL.md)):
 
 - GPL-3.0 for open-source use.
 - Commercial license for proprietary embedding (FEM solvers, etc.).

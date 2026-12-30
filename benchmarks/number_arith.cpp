@@ -5,7 +5,7 @@
 // variation and the heap allocations of one run.
 //
 //   number_arith [repeats] [n]      default: 9 repeats, n = 200000
-#include <numsim_cas/numsim_cas.h>
+#include <numsim_tenscas/numsim_tenscas.h>
 
 #include <algorithm>
 #include <atomic>
@@ -33,7 +33,7 @@ void operator delete(void *p) noexcept { std::free(p); }
 void operator delete(void *p, std::size_t) noexcept { std::free(p); }
 
 namespace {
-using namespace numsim::cas;
+using namespace numsim::tenscas;
 using holder = expression_holder<scalar_expression>;
 
 std::uint64_t int_add_mul(std::size_t n) {

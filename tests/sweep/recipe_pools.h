@@ -3,12 +3,12 @@
 
 #include "recipe_generator.h"
 
-#include <numsim_cas/numsim_cas.h>
+#include <numsim_tenscas/numsim_tenscas.h>
 
 #include <string>
 #include <type_traits>
 
-namespace numsim::cas::sweep {
+namespace numsim::tenscas::sweep {
 
 struct recipe_pool {
   leaf_pool leaves;
@@ -127,6 +127,6 @@ template <> struct sweep_domain<tensor_expression> {
   }
 };
 
-} // namespace numsim::cas::sweep
+} // namespace numsim::tenscas::sweep
 
 #endif // SWEEP_RECIPE_POOLS_H

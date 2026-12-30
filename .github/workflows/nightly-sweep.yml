@@ -13,7 +13,7 @@ permissions:
 jobs:
   sweep:
     # Not on forks, where nobody reads the result.
-    if: github.repository == 'NumSim-Stack/numsim-cas'
+    if: github.repository_owner == 'NumSim-Stack'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
@@ -27,10 +27,10 @@ jobs:
         -DCMAKE_CXX_COMPILER=g++-14
         -DCMAKE_C_COMPILER=gcc-14
         -DCMAKE_BUILD_TYPE=Release
-        -DNUMSIM_CAS_BUILD_PARSER=ON
+        -DNUMSIM_TENSCAS_BUILD_PARSER=ON
         -S .
     - name: Build
-      run: cmake --build build --target numsim_cas_sweep_test --parallel 4
+      run: cmake --build build --target numsim_tenscas_sweep_test --parallel 4
     - name: Sweep
       id: sweep
       shell: bash
@@ -41,9 +41,9 @@ jobs:
         echo "seed base $base: reproduce with $args"
         # Written before the run, so a timed-out sweep still shows it.
         printf '%s\n' "### Nightly sweep" "Seed base $base" \
-          "Reproduce: \`numsim_cas_sweep_test $args\`" >> "$GITHUB_STEP_SUMMARY"
+          "Reproduce: \`numsim_tenscas_sweep_test $args\`" >> "$GITHUB_STEP_SUMMARY"
         set +e
-        ./build/tests/numsim_cas_sweep_test $args 2>&1 | tee sweep.log
+        ./build/tests/numsim_tenscas_sweep_test $args 2>&1 | tee sweep.log
         rc=${PIPESTATUS[0]}
         seed=$(grep -m1 -oE 'seed [0-9]+$' sweep.log | cut -d' ' -f2)
         echo "seed=$seed" >> "$GITHUB_OUTPUT"
@@ -62,7 +62,7 @@ jobs:
   # Both macOS rows on main: many pushes there never get a macOS runner.
   # Step timeouts make a hang a failure; a job that never starts is cancelled.
   macos:
-    if: github.repository == 'NumSim-Stack/numsim-cas'
+    if: github.repository_owner == 'NumSim-Stack'
     runs-on: macos-15
     timeout-minutes: 60
     strategy:
@@ -80,7 +80,7 @@ jobs:
             -DCMAKE_CXX_COMPILER=clang++ \
             -DCMAKE_C_COMPILER=clang \
             -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
-            -DNUMSIM_CAS_BUILD_EXAMPLES=ON \
+            -DNUMSIM_TENSCAS_BUILD_EXAMPLES=ON \
             -S . && exit 0
           echo "::warning::configure failed (attempt $attempt)"
           if [ "$attempt" -lt 3 ]; then sleep $(( attempt * 30 )); fi
@@ -116,7 +116,7 @@ jobs:
       run: |
         printf '%s\n' "Run: $RUN_URL" "Commit: $GITHUB_SHA" "Sweep: $SWEEP, macOS: $MACOS." > body.md
         if [ "$SWEEP" != success ]; then
-          repro="numsim_cas_sweep_test --sweep-extra-seeds=20 --sweep-seed-base=$BASE --sweep-strict-budgets"
+          repro="numsim_tenscas_sweep_test --sweep-extra-seeds=20 --sweep-seed-base=$BASE --sweep-strict-budgets"
           printf '%s\n' "" "Seed base ${BASE:-not reached}, first failing seed ${SEED:-see log}." "" \
             "Reproduce: \`$repro\`" "" \
             "The seeds change every night: a later green run does not clear this." >> body.md

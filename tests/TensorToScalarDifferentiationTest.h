@@ -4,15 +4,15 @@
 #include "cas_test_helpers.h"
 #include <gtest/gtest.h>
 
-#include <numsim_cas/core/contains_expression.h>
-#include <numsim_cas/core/diff.h>
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/tensor/tensor_diff.h>
-#include <numsim_cas/tensor/tensor_std.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_diff.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_std.h>
+#include <numsim_tenscas/core/contains_expression.h>
+#include <numsim_tenscas/core/diff.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/tensor/tensor_diff.h>
+#include <numsim_tenscas/tensor/tensor_std.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_diff.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_std.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 class TensorToScalarDifferentiationTest : public ::testing::Test {
 protected:
@@ -154,7 +154,7 @@ TEST_F(TensorToScalarDifferentiationTest, SymmetricDotDetDiff) {
 
 // ---------------------------------------------------------------------------
 // Audit #38: lock-in coverage tests for tensor_to_scalar_differentiation.
-// All 15 node types in NUMSIM_CAS_TENSOR_TO_SCALAR_NODE_LIST have explicit
+// All 15 node types in NUMSIM_TENSCAS_TENSOR_TO_SCALAR_NODE_LIST have explicit
 // operator() overrides via the pure-virtual visitor base (missing override
 // = compile error, not silent fallback). Existing TEST_F entries above
 // cover trace, det, dot, norm, log, add, negative, one, zero. These add
@@ -493,7 +493,7 @@ TEST_F(T2SDiffWrtScalarTest, T2SInnerProductToScalarRule) {
 // piecewise rule's t2s output rather than throwing not_implemented_error.
 // The pre-#241 throw was a defensive mitigation against the silent-wrong
 // behavior described in the issue body — see the visitor at
-// src/numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_differentiation_wrt_scalar.cpp:309
+// src/numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_differentiation_wrt_scalar.cpp:309
 // for the new contract.
 TEST_F(T2SDiffWrtScalarTest, T2SIfThenElsePiecewiseDerivative) {
   auto cond = make_expression<tensor_to_scalar_scalar_wrapper>(sv);
@@ -938,6 +938,6 @@ TEST_F(T2SDiffWrtScalarTest, PowSymbolBaseDerivativeIsNaNAtZero) {
   EXPECT_FALSE(std::isfinite(value(d, nan, 0.7, positive))) << d;
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // TENSORTOSCALARDIFFERENTIATIONTEST_H

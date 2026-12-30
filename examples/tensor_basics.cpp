@@ -1,13 +1,13 @@
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/tensor/data/tensor_data.h>
-#include <numsim_cas/tensor/visitors/tensor_evaluator.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/tensor/data/tensor_data.h>
+#include <numsim_tenscas/tensor/visitors/tensor_evaluator.h>
 
 #include <cstddef>
 #include <iostream>
 #include <memory>
 #include <tuple>
 
-using namespace numsim::cas;
+using namespace numsim::tenscas;
 
 // Helper: create tensor data from an initializer list of raw values
 template <std::size_t Dim, std::size_t Rank>

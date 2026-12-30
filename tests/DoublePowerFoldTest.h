@@ -1,9 +1,9 @@
 #ifndef DOUBLEPOWERFOLDTEST_H
 #define DOUBLEPOWERFOLDTEST_H
 
-#include "numsim_cas/numsim_cas.h"
-#include "numsim_cas/scalar/visitors/scalar_evaluator.h"
-#include "numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
+#include "numsim_tenscas/numsim_tenscas.h"
+#include "numsim_tenscas/scalar/visitors/scalar_evaluator.h"
+#include "numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
 #include "gtest/gtest.h"
 #include <bit>
 #include <cmath>
@@ -16,7 +16,7 @@
 // A power of two numbers with a double among them folds to the double the
 // evaluator gives it, where it is real and no pole, in the scalar and the
 // tensor-to-scalar domain. pow(e, 0) is the 1 of the exponent's kind.
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace double_power_test {
 
@@ -348,6 +348,6 @@ TEST(DoublePowerFold, FoldIsTheEvaluatorValueOnTheTableBorder) {
   EXPECT_GT(kept, 30u);
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // DOUBLEPOWERFOLDTEST_H

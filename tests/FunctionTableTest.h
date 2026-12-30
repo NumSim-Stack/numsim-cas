@@ -1,11 +1,11 @@
 #ifndef FUNCTIONTABLETEST_H
 #define FUNCTIONTABLETEST_H
 
-#include "numsim_cas/core/simplifier/function_rules.h"
-#include "numsim_cas/numsim_cas.h"
-#include "numsim_cas/scalar/visitors/scalar_assumption_propagator.h"
-#include "numsim_cas/scalar/visitors/scalar_evaluator.h"
-#include "numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
+#include "numsim_tenscas/core/simplifier/function_rules.h"
+#include "numsim_tenscas/numsim_tenscas.h"
+#include "numsim_tenscas/scalar/visitors/scalar_assumption_propagator.h"
+#include "numsim_tenscas/scalar/visitors/scalar_evaluator.h"
+#include "numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
 #include "gtest/gtest.h"
 
 #include <array>
@@ -18,7 +18,7 @@
 #include <typeinfo>
 #include <variant>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace {
 
@@ -218,6 +218,6 @@ TEST(FunctionTable, ParityMatchesTheNumbers) {
   });
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // FUNCTIONTABLETEST_H

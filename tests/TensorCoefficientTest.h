@@ -2,7 +2,7 @@
 #define TENSORCOEFFICIENTTEST_H
 
 #include "cas_test_helpers.h"
-#include "numsim_cas/numsim_cas.h"
+#include "numsim_tenscas/numsim_tenscas.h"
 #include "gtest/gtest.h"
 
 #include <algorithm>
@@ -10,7 +10,7 @@
 #include <tuple>
 #include <vector>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace {
 
@@ -262,6 +262,6 @@ TEST(TensorCoefficient, NegativeCoefficientMergesWithTensorToScalarFactor) {
   EXPECT_TRUE(is_same<tensor_negative>(t * (c(-3) * A)));
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // TENSORCOEFFICIENTTEST_H

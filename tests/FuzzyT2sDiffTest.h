@@ -7,18 +7,18 @@
 
 #include "FuzzyDiffBase.h"
 
-#include <numsim_cas/eigen_decomposition.h>
-#include <numsim_cas/scalar/scalar_all.h>
-#include <numsim_cas/scalar/scalar_operators.h>
-#include <numsim_cas/scalar/scalar_std.h>
-#include <numsim_cas/scalar/visitors/scalar_evaluator.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_diff.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_functions.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_std.h>
-#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
+#include <numsim_tenscas/eigen_decomposition.h>
+#include <numsim_tenscas/scalar/scalar_all.h>
+#include <numsim_tenscas/scalar/scalar_operators.h>
+#include <numsim_tenscas/scalar/scalar_std.h>
+#include <numsim_tenscas/scalar/visitors/scalar_evaluator.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_diff.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_functions.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_operators.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_std.h>
+#include <numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 namespace fuzzy_detail {
 
 // ===========================================================================
@@ -581,7 +581,7 @@ private:
     else
       base_offset = (this->m_depth == 4) ? 50000u : 30000u;
     unsigned param = this->m_seed - base_offset;
-    return "To reproduce: ./numsim_cas_fuzz_test "
+    return "To reproduce: ./numsim_tenscas_fuzz_test "
            "--gtest_filter='" +
            filter_prefix + "/FuzzyT2sDiffTest." + test_prefix +
            std::to_string(this->m_depth) + "/" + std::to_string(param) + "'";
@@ -619,6 +619,6 @@ INSTANTIATE_TEST_SUITE_P(FuzzyT2sCombinedSeeds, FuzzyT2sCombinedDiffTest,
                          ::testing::Range(1u, 101u));
 
 } // namespace
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // FUZZYT2SDIFFTEST_H

@@ -7,15 +7,15 @@
 #include <random>
 #include <tmech/tmech.h>
 
-#include <numsim_cas/core/diff.h>
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/tensor/tensor_assume.h>
-#include <numsim_cas/tensor/tensor_definitions.h>
-#include <numsim_cas/tensor/tensor_diff.h>
-#include <numsim_cas/tensor/tensor_functions.h>
-#include <numsim_cas/tensor/tensor_operators.h>
-#include <numsim_cas/tensor/tensor_std.h>
-#include <numsim_cas/tensor/visitors/tensor_evaluator.h>
+#include <numsim_tenscas/core/diff.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/tensor/tensor_assume.h>
+#include <numsim_tenscas/tensor/tensor_definitions.h>
+#include <numsim_tenscas/tensor/tensor_diff.h>
+#include <numsim_tenscas/tensor/tensor_functions.h>
+#include <numsim_tenscas/tensor/tensor_operators.h>
+#include <numsim_tenscas/tensor/tensor_std.h>
+#include <numsim_tenscas/tensor/visitors/tensor_evaluator.h>
 
 // ─── β-1: Symmetric-aware rank-2 inv differentiation (#246 / #250 rank-2) ──
 //
@@ -36,7 +36,7 @@
 // lambda's auto-return-by-value performs. The helper's `auto const&` return
 // is safe-but-brittle; the local binding makes the lifetime explicit.
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace {
 
@@ -351,6 +351,6 @@ TEST(TensorInvDiffSym, PdAnnotationWithoutSpaceStillRoutesToSymKernel) {
          "is_symmetric()'s algebra-manager check";
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // TENSORINVDIFFSYMTEST_H

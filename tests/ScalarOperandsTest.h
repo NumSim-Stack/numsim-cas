@@ -6,15 +6,15 @@
 #include <thread>
 #include <vector>
 
-#include <numsim_cas/core/cas_error.h>
-#include <numsim_cas/scalar/scalar_all.h>
-#include <numsim_cas/scalar/scalar_operands.h>
-#include <numsim_cas/scalar/scalar_operators.h>
-#include <numsim_cas/scalar/scalar_std.h>
+#include <numsim_tenscas/core/cas_error.h>
+#include <numsim_tenscas/scalar/scalar_all.h>
+#include <numsim_tenscas/scalar/scalar_operands.h>
+#include <numsim_tenscas/scalar/scalar_operators.h>
+#include <numsim_tenscas/scalar/scalar_std.h>
 
 #include "ScalarProgramHelpers.h"
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 TEST(ScalarOperands, OfEachKindOfNode) {
   auto x = make_expression<scalar>("x");
@@ -187,6 +187,6 @@ TEST(ScalarDeepCopy, CopiesCanBeHashedConcurrently) {
     EXPECT_EQ(h, e.get().hash_value());
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // SCALAROPERANDSTEST_H

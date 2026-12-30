@@ -5,25 +5,25 @@
 #include <gtest/gtest.h>
 #include <string>
 
-#include <numsim_cas/basic_functions.h>
-#include <numsim_cas/core/substitute.h>
-#include <numsim_cas/scalar/scalar_all.h>
-#include <numsim_cas/scalar/scalar_assume.h>
-#include <numsim_cas/scalar/scalar_diff.h>
-#include <numsim_cas/scalar/scalar_latex_io.h>
-#include <numsim_cas/scalar/scalar_operators.h>
-#include <numsim_cas/scalar/scalar_program.h>
-#include <numsim_cas/scalar/scalar_std.h>
-#include <numsim_cas/scalar/visitors/scalar_evaluator.h>
-#include <numsim_cas/scalar/visitors/scalar_limit_visitor.h>
-#include <numsim_cas/scalar/visitors/scalar_substitution.h>
+#include <numsim_tenscas/basic_functions.h>
+#include <numsim_tenscas/core/substitute.h>
+#include <numsim_tenscas/scalar/scalar_all.h>
+#include <numsim_tenscas/scalar/scalar_assume.h>
+#include <numsim_tenscas/scalar/scalar_diff.h>
+#include <numsim_tenscas/scalar/scalar_latex_io.h>
+#include <numsim_tenscas/scalar/scalar_operators.h>
+#include <numsim_tenscas/scalar/scalar_program.h>
+#include <numsim_tenscas/scalar/scalar_std.h>
+#include <numsim_tenscas/scalar/visitors/scalar_evaluator.h>
+#include <numsim_tenscas/scalar/visitors/scalar_limit_visitor.h>
+#include <numsim_tenscas/scalar/visitors/scalar_substitution.h>
 
-#ifdef NUMSIM_CAS_PARSER_ENABLED
-#include <numsim_cas/parser/parser.h>
-#include <numsim_cas/parser/symbol_table.h>
+#ifdef NUMSIM_TENSCAS_PARSER_ENABLED
+#include <numsim_tenscas/parser/parser.h>
+#include <numsim_tenscas/parser/symbol_table.h>
 #endif
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace hyperbolic_test {
 inline double at(expression_holder<scalar_expression> const &e,
@@ -136,7 +136,7 @@ TEST(ScalarHyperbolic, ProgramEqualsTheEvaluator) {
   }
 }
 
-#ifdef NUMSIM_CAS_PARSER_ENABLED
+#ifdef NUMSIM_TENSCAS_PARSER_ENABLED
 TEST(ScalarHyperbolic, ParsedFunctionsAreNodes) {
   parser::symbol_table st;
   EXPECT_TRUE(is_same<scalar_sinh>(parser::parse_scalar("sinh(x)", st)));
@@ -145,6 +145,6 @@ TEST(ScalarHyperbolic, ParsedFunctionsAreNodes) {
 }
 #endif
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // SCALARHYPERBOLICTEST_H

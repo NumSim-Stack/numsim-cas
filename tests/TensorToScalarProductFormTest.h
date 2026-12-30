@@ -1,10 +1,10 @@
 #ifndef TENSORTOSCALARPRODUCTFORMTEST_H
 #define TENSORTOSCALARPRODUCTFORMTEST_H
 
-#include "numsim_cas/numsim_cas.h"
-#include "numsim_cas/scalar/visitors/scalar_evaluator.h"
-#include "numsim_cas/tensor/data/tensor_data.h"
-#include "numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
+#include "numsim_tenscas/numsim_tenscas.h"
+#include "numsim_tenscas/scalar/visitors/scalar_evaluator.h"
+#include "numsim_tenscas/tensor/data/tensor_data.h"
+#include "numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
 #include "gtest/gtest.h"
 
 #include <algorithm>
@@ -14,7 +14,7 @@
 #include <ranges>
 #include <string>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace product_form_test {
 using T = expression_holder<tensor_to_scalar_expression>;
@@ -306,6 +306,6 @@ TEST(TensorToScalarProductForm, PlainFactorIsAppendedNextToAWrappedScalar) {
   EXPECT_EQ(wrapped_factors(p), 1);
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // TENSORTOSCALARPRODUCTFORMTEST_H

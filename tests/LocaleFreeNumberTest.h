@@ -1,30 +1,30 @@
 #ifndef LOCALEFREENUMBERTEST_H
 #define LOCALEFREENUMBERTEST_H
 
-#include "numsim_cas/numsim_cas.h"
+#include "numsim_tenscas/numsim_tenscas.h"
 #include "gtest/gtest.h"
 #include <complex>
 #include <cstdint>
 #include <iomanip>
 #include <limits>
 #include <locale>
-#include <numsim_cas/core/number_text.h>
-#include <numsim_cas/scalar/visitors/scalar_latex_printer.h>
-#include <numsim_cas/tensor/visitors/tensor_latex_printer.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_divided_difference.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_eigenvalue.h>
-#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_latex_printer.h>
+#include <numsim_tenscas/core/number_text.h>
+#include <numsim_tenscas/scalar/visitors/scalar_latex_printer.h>
+#include <numsim_tenscas/tensor/visitors/tensor_latex_printer.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_divided_difference.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_eigenvalue.h>
+#include <numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_latex_printer.h>
 #include <sstream>
 #include <string>
 #include <tuple>
 #include <vector>
 
-#ifdef NUMSIM_CAS_PARSER_ENABLED
-#include <numsim_cas/parser/parser.h>
-#include <numsim_cas/parser/symbol_table.h>
+#ifdef NUMSIM_TENSCAS_PARSER_ENABLED
+#include <numsim_tenscas/parser/parser.h>
+#include <numsim_tenscas/parser/symbol_table.h>
 #endif
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 namespace locale_free_number_test {
 
 // Groups every digit, so even a two-digit integer changes: no installed
@@ -322,7 +322,7 @@ TEST(LocaleFreeNumber, TheCallersStreamKeepsItsState) {
   EXPECT_EQ(os.str(), "+1.0.0.0");
 }
 
-#ifdef NUMSIM_CAS_PARSER_ENABLED
+#ifdef NUMSIM_TENSCAS_PARSER_ENABLED
 // Under a grouping locale 1000 used to print as 1.000, which reads back as
 // the double 1.
 TEST(LocaleFreeNumber, PrintedFormsReadBackUnderAGroupingLocale) {
@@ -380,6 +380,6 @@ TEST(LocaleFreeNumber, ParseErrorsIgnoreTheGlobalLocale) {
 }
 #endif
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // LOCALEFREENUMBERTEST_H
