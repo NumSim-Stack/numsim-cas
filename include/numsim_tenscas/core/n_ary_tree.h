@@ -4,10 +4,10 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
-#include <numsim_tenscas/core/cas_error.h>
 #include <numsim_tenscas/core/expression_holder.h>
 #include <numsim_tenscas/core/hash_functions.h>
 #include <numsim_tenscas/core/like_term_index.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/numsim_tenscas_forward.h>
 #include <numsim_tenscas/numsim_tenscas_type_traits.h>
 #include <ranges>

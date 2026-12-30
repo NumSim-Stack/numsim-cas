@@ -3,7 +3,7 @@
 
 #include "spectral_decomposition_cache.h"
 #include "tensor_data.h"
-#include <numsim_tenscas/core/cas_error.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/tensor/sequence.h>
 
 #include <algorithm>

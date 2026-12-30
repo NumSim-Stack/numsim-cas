@@ -135,7 +135,7 @@ add_test(NAME PublicApi.HeaderScanFixture
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/public_api/api_coverage.cmake)
 set_tests_properties(PublicApi.HeaderScanFixture PROPERTIES
   PASS_REGULAR_EXPRESSION
-  "missing: is_after_deprecated[;]is_after_short_detail[;]qux[;]quux[;]baz_error:cas_error[;]foo_error:cas_error[;]bar_error:cas_error\n")
+  "missing: is_after_deprecated[;]is_after_short_detail[;]qux[;]quux[;]baz_error:tenscas_error[;]foo_error:tenscas_error[;]bar_error:tenscas_error\n")
 add_test(NAME PublicApi.HeaderScanStopsAtUnclosedDetail
          COMMAND ${CMAKE_COMMAND} -DHEADERS=${NUMSIM_TENSCAS_SCAN_FIXTURE}/unclosed.txt
                  -DMANIFEST=${NUMSIM_TENSCAS_SCAN_FIXTURE}/manifest.json -Dinternal=

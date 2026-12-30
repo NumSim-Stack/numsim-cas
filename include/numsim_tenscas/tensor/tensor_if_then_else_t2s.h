@@ -3,7 +3,7 @@
 
 #include <string>
 
-#include <numsim_tenscas/core/cas_error.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/core/ternary_op.h>
 #include <numsim_tenscas/tensor/tensor_expression.h>
 #include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_expression.h>

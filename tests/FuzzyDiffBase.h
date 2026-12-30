@@ -27,8 +27,8 @@
 
 #include "FuzzyPortableRandom.h"
 
-#include <numsim_tenscas/core/cas_error.h>
 #include <numsim_tenscas/core/diff.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/numsim_tenscas.h>
 #include <numsim_tenscas/tensor/tensor_definitions.h>
 #include <numsim_tenscas/tensor/tensor_diff.h>
@@ -361,7 +361,7 @@ public:
     ExprInfoType info;
     try {
       info = generate(m_depth);
-    } catch (cas_error const &e) {
+    } catch (tenscas_error const &e) {
       return handle_exception(e, "generation");
     } catch (std::exception const &e) {
       return handle_unexpected(e, "generation");
@@ -392,7 +392,7 @@ public:
     decltype(self().do_diff(info, diff_var)) d_holder;
     try {
       d_holder = self().do_diff(info, diff_var);
-    } catch (cas_error const &e) {
+    } catch (tenscas_error const &e) {
       return handle_exception(e, "differentiation");
     } catch (std::exception const &e) {
       return handle_unexpected(e, "differentiation");
@@ -415,7 +415,7 @@ public:
           global_kink_skips() == kinks_before)
         ++global_verified();
       return TestResult::Pass;
-    } catch (cas_error const &e) {
+    } catch (tenscas_error const &e) {
       return handle_exception(e, "verification");
     } catch (std::exception const &e) {
       return handle_unexpected(e, "verification");
@@ -521,7 +521,8 @@ public:
 
   // Capability-limit CAS errors skip (with the reason recorded); anything
   // else, including internal_error (a violated invariant), fails the test.
-  TestResult handle_exception(cas_error const &e, std::string const &phase) {
+  TestResult handle_exception(tenscas_error const &e,
+                              std::string const &phase) {
     if (dynamic_cast<not_implemented_error const *>(&e) ||
         dynamic_cast<evaluation_error const *>(&e) ||
         dynamic_cast<invalid_expression_error const *>(&e)) {

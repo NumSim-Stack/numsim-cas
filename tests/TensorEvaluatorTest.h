@@ -328,12 +328,12 @@ TEST(TensorEval, EvalT2sTensorMul3D) {
   EXPECT_NEAR(raw[1], 0.0, tol);
 }
 
-TEST(TensorEval, NotImplementedErrorIsCatchableAsCasError) {
+TEST(TensorEval, NotImplementedErrorIsCatchableAsTensCasError) {
   tensor_evaluator<double> ev;
   auto A = make_expression<tensor>("A", 2, 2);
   auto t2s_expr = trace(A);
   auto expr = make_expression<tensor_to_scalar_with_tensor_mul>(A, t2s_expr);
-  EXPECT_THROW(ev.apply(expr), cas_error);
+  EXPECT_THROW(ev.apply(expr), tenscas_error);
 }
 
 TEST(TensorEval, NotImplementedErrorIsCatchableAsRuntimeError) {
@@ -344,10 +344,10 @@ TEST(TensorEval, NotImplementedErrorIsCatchableAsRuntimeError) {
   EXPECT_THROW(ev.apply(expr), std::runtime_error);
 }
 
-TEST(TensorEval, EvaluationErrorIsCatchableAsCasError) {
+TEST(TensorEval, EvaluationErrorIsCatchableAsTensCasError) {
   tensor_evaluator<double> ev;
   auto T = make_expression<tensor>("T", 2, 2);
-  EXPECT_THROW(ev.apply(T), cas_error);
+  EXPECT_THROW(ev.apply(T), tenscas_error);
 }
 
 TEST(TensorEval, EvaluationErrorIsCatchableAsRuntimeError) {

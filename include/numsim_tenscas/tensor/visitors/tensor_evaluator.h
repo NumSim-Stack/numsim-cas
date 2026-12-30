@@ -11,9 +11,9 @@
 #include <numeric>
 #include <ranges>
 
-#include <numsim_tenscas/core/cas_error.h>
 #include <numsim_tenscas/core/expression.h>
 #include <numsim_tenscas/core/expression_holder.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/scalar/visitors/scalar_evaluator.h>
 #include <numsim_tenscas/tensor/data/tensor_data.h>
 #include <numsim_tenscas/tensor/data/tensor_data_add.h>

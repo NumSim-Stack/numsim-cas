@@ -1,5 +1,5 @@
-#include <numsim_tenscas/core/cas_error.h>
 #include <numsim_tenscas/core/expression_depth.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 
 #include <atomic>
 #include <cstdint>

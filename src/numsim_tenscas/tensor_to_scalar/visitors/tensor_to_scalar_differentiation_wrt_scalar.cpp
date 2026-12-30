@@ -2,11 +2,11 @@
 
 #include "tensor_to_scalar_hyperbolic_slope.h"
 #include <numeric>
-#include <numsim_tenscas/core/cas_error.h>
 #include <numsim_tenscas/core/diff.h>
 #include <numsim_tenscas/core/operators.h>
 #include <numsim_tenscas/core/product_rule.h>
 #include <numsim_tenscas/core/simplifier/simplifier_numbers.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/core/zero_base_power_rule.h>
 #include <numsim_tenscas/eigen_decomposition.h>
 #include <numsim_tenscas/scalar/scalar_diff.h>

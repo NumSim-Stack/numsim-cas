@@ -1,7 +1,7 @@
 #ifndef REQUIRE_VALID_H
 #define REQUIRE_VALID_H
 
-#include <numsim_tenscas/core/cas_error.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <string>
 
 namespace numsim::tenscas {

@@ -1,7 +1,7 @@
 #ifndef TENSOR_COFACTOR_POLYNOMIAL_H
 #define TENSOR_COFACTOR_POLYNOMIAL_H
 
-#include <numsim_tenscas/core/cas_error.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/scalar/scalar_constant.h>
 #include <numsim_tenscas/tensor/identity_tensor.h>
 #include <numsim_tenscas/tensor/tensor_expression.h>
