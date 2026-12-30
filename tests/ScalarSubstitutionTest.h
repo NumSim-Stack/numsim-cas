@@ -5,13 +5,13 @@
 
 #include <gtest/gtest.h>
 
-#include <numsim_cas/core/substitute.h>
-#include <numsim_cas/scalar/scalar_all.h>
-#include <numsim_cas/scalar/scalar_operators.h>
-#include <numsim_cas/scalar/scalar_std.h>
-#include <numsim_cas/scalar/visitors/scalar_substitution.h>
+#include <numsim_tenscas/core/substitute.h>
+#include <numsim_tenscas/scalar/scalar_all.h>
+#include <numsim_tenscas/scalar/scalar_operators.h>
+#include <numsim_tenscas/scalar/scalar_std.h>
+#include <numsim_tenscas/scalar/visitors/scalar_substitution.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 TEST(ScalarSubstitution, LeafMatch) {
   auto x = make_expression<scalar>("x");
@@ -117,6 +117,6 @@ TEST(ScalarSubstitution, ConstantSubstitution) {
       << "Expected " << to_string(expected) << ", got: " << to_string(result);
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // SCALARSUBSTITUTIONTEST_H

@@ -2,20 +2,20 @@
 #define COREBUGFIXTEST_H
 
 #include "SealTestHelpers.h"
-#include "numsim_cas/numsim_cas.h"
+#include "numsim_tenscas/numsim_tenscas.h"
 #include "gtest/gtest.h"
 #include <cmath>
 #include <complex>
 #include <limits>
-#include <numsim_cas/core/substitute.h>
-#include <numsim_cas/tensor/simplifier/tensor_projector_simplifier.h>
-#include <numsim_cas/tensor/visitors/tensor_substitution.h>
-#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_substitution.h>
+#include <numsim_tenscas/core/substitute.h>
+#include <numsim_tenscas/tensor/simplifier/tensor_projector_simplifier.h>
+#include <numsim_tenscas/tensor/visitors/tensor_substitution.h>
+#include <numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_substitution.h>
 #include <set>
 #include <utility>
 #include <vector>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 // ---------------------------------------------------------------------------
 // Bug 1.1: symbol_base equality now compares names, not hashes
@@ -96,16 +96,19 @@ TEST(CoreBugFix, CoeffConstReturnsConstRef) {
 template <typename... Nodes>
 constexpr bool no_node_move_is_noexcept =
     (!std::is_nothrow_move_constructible_v<Nodes> && ...);
-#define NUMSIM_CAS_TEST_NODE_FIRST(T) T
-#define NUMSIM_CAS_TEST_NODE_NEXT(T) , T
-static_assert(no_node_move_is_noexcept<NUMSIM_CAS_SCALAR_NODE_LIST(
-                  NUMSIM_CAS_TEST_NODE_FIRST, NUMSIM_CAS_TEST_NODE_NEXT)>);
-static_assert(no_node_move_is_noexcept<NUMSIM_CAS_TENSOR_NODE_LIST(
-                  NUMSIM_CAS_TEST_NODE_FIRST, NUMSIM_CAS_TEST_NODE_NEXT)>);
-static_assert(no_node_move_is_noexcept<NUMSIM_CAS_TENSOR_TO_SCALAR_NODE_LIST(
-                  NUMSIM_CAS_TEST_NODE_FIRST, NUMSIM_CAS_TEST_NODE_NEXT)>);
-#undef NUMSIM_CAS_TEST_NODE_FIRST
-#undef NUMSIM_CAS_TEST_NODE_NEXT
+#define NUMSIM_TENSCAS_TEST_NODE_FIRST(T) T
+#define NUMSIM_TENSCAS_TEST_NODE_NEXT(T) , T
+static_assert(
+    no_node_move_is_noexcept<NUMSIM_TENSCAS_SCALAR_NODE_LIST(
+        NUMSIM_TENSCAS_TEST_NODE_FIRST, NUMSIM_TENSCAS_TEST_NODE_NEXT)>);
+static_assert(
+    no_node_move_is_noexcept<NUMSIM_TENSCAS_TENSOR_NODE_LIST(
+        NUMSIM_TENSCAS_TEST_NODE_FIRST, NUMSIM_TENSCAS_TEST_NODE_NEXT)>);
+static_assert(
+    no_node_move_is_noexcept<NUMSIM_TENSCAS_TENSOR_TO_SCALAR_NODE_LIST(
+        NUMSIM_TENSCAS_TEST_NODE_FIRST, NUMSIM_TENSCAS_TEST_NODE_NEXT)>);
+#undef NUMSIM_TENSCAS_TEST_NODE_FIRST
+#undef NUMSIM_TENSCAS_TEST_NODE_NEXT
 
 TEST(CoreBugFix, AllocatingPathsAreNotNoexcept) {
   using expr_cref = expression const &;
@@ -2713,6 +2716,6 @@ TEST(SubtractNegatedSum, TensorSumIsFlattened) {
   EXPECT_FALSE(has_nested_sum<tensor_add>(e)) << to_string(e);
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // COREBUGFIXTEST_H

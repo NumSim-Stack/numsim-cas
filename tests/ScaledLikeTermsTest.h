@@ -2,7 +2,7 @@
 #define SCALEDLIKETERMSTEST_H
 
 #include "cas_test_helpers.h"
-#include "numsim_cas/numsim_cas.h"
+#include "numsim_tenscas/numsim_tenscas.h"
 #include "gtest/gtest.h"
 
 #include <algorithm>
@@ -11,7 +11,7 @@
 #include <tuple>
 #include <vector>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 // A term merges with its scaled form when two sums meet, whichever sum
 // holds which.
@@ -186,6 +186,6 @@ TEST(ScaledLikeTerms, MergeCostGrowsLikeNLogN) {
       << ", 16000: " << large;
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // SCALEDLIKETERMSTEST_H

@@ -4,7 +4,7 @@
 #include "library_builder.h"
 #include "recipe_pools.h"
 
-namespace numsim::cas::sweep {
+namespace numsim::tenscas::sweep {
 
 // The leaves of all three domains as library expressions.
 inline library_leaves make_library_leaves() {
@@ -106,6 +106,6 @@ inline library_operations make_library_operations() {
   return t;
 }
 
-} // namespace numsim::cas::sweep
+} // namespace numsim::tenscas::sweep
 
 #endif // SWEEP_LIBRARY_TABLES_H

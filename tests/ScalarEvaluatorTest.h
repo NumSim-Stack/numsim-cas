@@ -5,13 +5,13 @@
 #include <gtest/gtest.h>
 #include <numbers>
 
-#include <numsim_cas/basic_functions.h>
-#include <numsim_cas/scalar/scalar_all.h>
-#include <numsim_cas/scalar/scalar_operators.h>
-#include <numsim_cas/scalar/scalar_std.h>
-#include <numsim_cas/scalar/visitors/scalar_evaluator.h>
+#include <numsim_tenscas/basic_functions.h>
+#include <numsim_tenscas/scalar/scalar_all.h>
+#include <numsim_tenscas/scalar/scalar_operators.h>
+#include <numsim_tenscas/scalar/scalar_std.h>
+#include <numsim_tenscas/scalar/visitors/scalar_evaluator.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace {
 using expr_t = expression_holder<scalar_expression>;
@@ -19,7 +19,7 @@ using expr_t = expression_holder<scalar_expression>;
 
 // ---------------------------------------------------------------------------
 // Audit #44 (2026-05-17): scalar_evaluator overload coverage verified.
-// All 20 node types in NUMSIM_CAS_SCALAR_NODE_LIST have explicit operator()
+// All 20 node types in NUMSIM_TENSCAS_SCALAR_NODE_LIST have explicit operator()
 // overrides in scalar_evaluator (header-only, see scalar/visitors/
 // scalar_evaluator.h). Fallback uses static_assert(sizeof(T) == 0, ...) so
 // adding a new node type without an override is a compile error.
@@ -436,6 +436,6 @@ TEST(ScalarEval, EvaluationErrorCarriesMessage) {
   }
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // SCALAREVALUATORTEST_H

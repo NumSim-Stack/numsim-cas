@@ -2,16 +2,16 @@
 #define POWPRODUCTINVERSETEST_H
 
 #include "cas_test_helpers.h"
-#include "numsim_cas/numsim_cas.h"
+#include "numsim_tenscas/numsim_tenscas.h"
 #include "gtest/gtest.h"
 
 #include <cmath>
-#include <numsim_cas/scalar/scalar_functions.h>
-#include <numsim_cas/scalar/visitors/scalar_evaluator.h>
+#include <numsim_tenscas/scalar/scalar_functions.h>
+#include <numsim_tenscas/scalar/visitors/scalar_evaluator.h>
 #include <optional>
 #include <variant>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace {
 
@@ -190,6 +190,6 @@ TEST(PowProductInverse, UnrelatedExpressionsUseProductNormalForm) {
   EXPECT_PRINT(z * pow(x * y, exact_number(-1)), "z/(x*y)");
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // POWPRODUCTINVERSETEST_H

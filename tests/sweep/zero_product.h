@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 
-namespace numsim::cas::sweep {
+namespace numsim::tenscas::sweep {
 
 // Whether the print of a built expression shows a zero beside a factor or as
 // an operand: a number 0 or 0.0 times or over something (0*log(x), 0/x), or
@@ -50,6 +50,6 @@ namespace numsim::cas::sweep {
   return false;
 }
 
-} // namespace numsim::cas::sweep
+} // namespace numsim::tenscas::sweep
 
 #endif // SWEEP_ZERO_PRODUCT_H

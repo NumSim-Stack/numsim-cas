@@ -1,0 +1,54 @@
+#ifndef TENSOR_EIGENPROJECTION_H
+#define TENSOR_EIGENPROJECTION_H
+
+#include <cstddef>
+
+#include <numsim_tenscas/core/cas_error.h>
+#include <numsim_tenscas/core/unary_op.h>
+#include <numsim_tenscas/tensor/tensor_assume.h>
+#include <numsim_tenscas/tensor/tensor_expression.h>
+
+namespace numsim::tenscas {
+
+// #226 — the i-th eigenprojection E_i(A) = n_i ⊗ n_i of a symmetric rank-2
+// tensor A, where n_i is the i-th (ascending) eigenvector. A rank-2
+// symmetric tensor, kept opaque at the AST level and materialised at
+// evaluation via tmech's eigenbasis. Unlike raw eigenvectors, E_i is
+// unique (no ± sign freedom), which is exactly what the spectral
+// derivative dλ_i/dA = E_i and isotropic functions f(A) = Σ f(λ_i) E_i
+// (#227) consume. `index` is 0-based into the ascending eigenvalues.
+class tensor_eigenprojection final
+    : public unary_op<tensor_node_base_t<tensor_eigenprojection>> {
+public:
+  using base = unary_op<tensor_node_base_t<tensor_eigenprojection>>;
+
+  template <typename Expr>
+  tensor_eigenprojection(Expr &&_expr, std::size_t index)
+      // Output is always rank 2 (E_i lives in the same space as A), with
+      // the dimension of the input.
+      : base(std::forward<Expr>(_expr), _expr.get().dim(), std::size_t{2}),
+        m_index(index) {
+    if (this->expr().get().rank() != 2)
+      throw invalid_expression_error(
+          "tensor_eigenprojection: input must be a rank-2 tensor");
+  }
+
+  tensor_eigenprojection(tensor_eigenprojection const &e)
+      : base(static_cast<base const &>(e)), m_index(e.m_index) {}
+  tensor_eigenprojection(tensor_eigenprojection &&e) noexcept(false)
+      : base(std::move(static_cast<base &&>(e))), m_index(e.m_index) {}
+  tensor_eigenprojection() = delete;
+  ~tensor_eigenprojection() override = default;
+  const tensor_eigenprojection &operator=(tensor_eigenprojection &&) = delete;
+
+  [[nodiscard]] std::size_t index() const noexcept { return m_index; }
+
+  [[nodiscard]] auto fields() const noexcept { return std::tie(m_index); }
+
+private:
+  std::size_t m_index;
+};
+
+} // namespace numsim::tenscas
+
+#endif // TENSOR_EIGENPROJECTION_H

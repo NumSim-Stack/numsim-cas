@@ -10,13 +10,13 @@
 #include <string>
 #include <vector>
 
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/tensor/tensor_latex_io.h>
-#include <numsim_cas/tensor/visitors/tensor_printer.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_latex_io.h>
-#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_printer.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/tensor/tensor_latex_io.h>
+#include <numsim_tenscas/tensor/visitors/tensor_printer.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_latex_io.h>
+#include <numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_printer.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace product_bracket_test {
 
@@ -184,6 +184,6 @@ TEST(TensorProductBracket, PrintDeterminesFormForRandomBracketings) {
   }
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // TENSORPRODUCTBRACKETTEST_H

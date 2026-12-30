@@ -11,16 +11,16 @@
 #include <vector>
 
 #include "ScalarProgramHelpers.h"
-#include <numsim_cas/basic_functions.h>
-#include <numsim_cas/core/cas_error.h>
-#include <numsim_cas/scalar/scalar_all.h>
-#include <numsim_cas/scalar/scalar_diff.h>
-#include <numsim_cas/scalar/scalar_operators.h>
-#include <numsim_cas/scalar/scalar_program.h>
-#include <numsim_cas/scalar/scalar_std.h>
-#include <numsim_cas/scalar/visitors/scalar_evaluator.h>
+#include <numsim_tenscas/basic_functions.h>
+#include <numsim_tenscas/core/cas_error.h>
+#include <numsim_tenscas/scalar/scalar_all.h>
+#include <numsim_tenscas/scalar/scalar_diff.h>
+#include <numsim_tenscas/scalar/scalar_operators.h>
+#include <numsim_tenscas/scalar/scalar_program.h>
+#include <numsim_tenscas/scalar/scalar_std.h>
+#include <numsim_tenscas/scalar/visitors/scalar_evaluator.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace program_test {
 
@@ -245,6 +245,6 @@ TEST(ScalarProgram, ConcurrentEvaluationGivesTheSameValues) {
       ASSERT_TRUE(same(o[i], ref[i]));
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // SCALARPROGRAMTEST_H

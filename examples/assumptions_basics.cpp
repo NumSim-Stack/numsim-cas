@@ -10,13 +10,13 @@
 //   4. Throw-on-non-Symbol:   compounds and constants reject assertions
 //   5. Closed-form constants: scalar_constant(5) self-classifies
 
-#include <numsim_cas/numsim_cas.h>
+#include <numsim_tenscas/numsim_tenscas.h>
 
 #include <iostream>
 #include <stdexcept>
 #include <tuple>
 
-using namespace numsim::cas;
+using namespace numsim::tenscas;
 
 int main() {
   std::cout << "=== Assumptions Basics ===\n\n";

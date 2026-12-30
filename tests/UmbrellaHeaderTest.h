@@ -11,19 +11,19 @@
 #include <string>
 #include <vector>
 
-#ifdef NUMSIM_CAS_INCLUDE_DIR
+#ifdef NUMSIM_TENSCAS_INCLUDE_DIR
 
 namespace umbrella_detail {
 
 namespace fs = std::filesystem;
 
-// Headers deliberately not exported from numsim_cas.h. Anything else that
+// Headers deliberately not exported from numsim_tenscas.h. Anything else that
 // stops being reachable is a regression: a consumer following the documented
 // include pattern would have to discover an internal path to use it.
 inline std::set<std::string> excluded_headers() {
   return {
-      // Optional component: only built with NUMSIM_CAS_BUILD_PARSER, and
-      // consumers include <numsim_cas/parser/parser.h> explicitly.
+      // Optional component: only built with NUMSIM_TENSCAS_BUILD_PARSER, and
+      // consumers include <numsim_tenscas/parser/parser.h> explicitly.
       "parser/parse_error.h",
       "parser/parser.h",
       "parser/symbol_table.h",
@@ -46,12 +46,12 @@ inline std::set<std::string> excluded_headers() {
   };
 }
 
-inline fs::path include_root() { return fs::path{NUMSIM_CAS_INCLUDE_DIR}; }
+inline fs::path include_root() { return fs::path{NUMSIM_TENSCAS_INCLUDE_DIR}; }
 
-// Relative paths of every header shipped under include/numsim_cas/.
+// Relative paths of every header shipped under include/numsim_tenscas/.
 inline std::set<std::string> all_headers() {
   std::set<std::string> headers;
-  const auto root = include_root() / "numsim_cas";
+  const auto root = include_root() / "numsim_tenscas";
   for (auto const &entry : fs::recursive_directory_iterator(root)) {
     if (!entry.is_regular_file() || entry.path().extension() != ".h")
       continue;
@@ -61,7 +61,7 @@ inline std::set<std::string> all_headers() {
 }
 
 // Target of an `#include` directive on this line, relative to
-// include/numsim_cas/. Only lines that begin with `#` count, so a
+// include/numsim_tenscas/. Only lines that begin with `#` count, so a
 // commented-out include cannot make a header look reachable.
 inline std::optional<std::string> include_target(std::string const &line,
                                                  fs::path const &dir) {
@@ -74,7 +74,7 @@ inline std::optional<std::string> include_target(std::string const &line,
   const auto open = line.find_first_not_of(" \t", kw + 7);
   if (open == std::string::npos)
     return std::nullopt;
-  const std::string angle = "<numsim_cas/";
+  const std::string angle = "<numsim_tenscas/";
   if (line.compare(open, angle.size(), angle) == 0) {
     const auto first = open + angle.size();
     const auto last = line.find('>', first);
@@ -92,8 +92,9 @@ inline std::optional<std::string> include_target(std::string const &line,
   return std::nullopt;
 }
 
-// Headers included by one header, as paths relative to include/numsim_cas/.
-// Both spellings occur: <numsim_cas/x.h> and "x.h" relative to the includer.
+// Headers included by one header, as paths relative to include/numsim_tenscas/.
+// Both spellings occur: <numsim_tenscas/x.h> and "x.h" relative to the
+// includer.
 inline std::vector<std::string>
 direct_includes(fs::path const &header, std::string const &relative_to) {
   std::vector<std::string> targets;
@@ -119,11 +120,11 @@ direct_includes(fs::path const &header, std::string const &relative_to) {
   return targets;
 }
 
-// Headers reachable from numsim_cas.h by following includes.
+// Headers reachable from numsim_tenscas.h by following includes.
 inline std::set<std::string> reachable_headers() {
-  const auto root = include_root() / "numsim_cas";
+  const auto root = include_root() / "numsim_tenscas";
   std::set<std::string> seen;
-  std::vector<std::string> pending{"numsim_cas.h"};
+  std::vector<std::string> pending{"numsim_tenscas.h"};
   while (!pending.empty()) {
     const auto current = pending.back();
     pending.pop_back();
@@ -150,7 +151,7 @@ TEST(UmbrellaHeader, ExportsEveryPublicHeader) {
       unreachable.push_back(header);
   }
   EXPECT_TRUE(unreachable.empty())
-      << "not reachable from numsim_cas.h:\n  " << [&] {
+      << "not reachable from numsim_tenscas.h:\n  " << [&] {
            std::string joined;
            for (auto const &header : unreachable)
              joined += header + "\n  ";
@@ -170,15 +171,16 @@ TEST(UmbrellaHeader, ExclusionsExist) {
 TEST(UmbrellaHeader, WalkerIgnoresCommentedIncludes) {
   using umbrella_detail::include_target;
   const std::filesystem::path dir{"tensor"};
-  EXPECT_EQ(include_target("#include <numsim_cas/a/b.h>", dir), "a/b.h");
+  EXPECT_EQ(include_target("#include <numsim_tenscas/a/b.h>", dir), "a/b.h");
   EXPECT_EQ(include_target("  #  include \"c.h\"", dir), "tensor/c.h");
-  EXPECT_FALSE(include_target("// #include <numsim_cas/a/b.h>", dir));
+  EXPECT_FALSE(include_target("// #include <numsim_tenscas/a/b.h>", dir));
   EXPECT_FALSE(include_target("  //#include \"c.h\"", dir));
-  EXPECT_FALSE(include_target(" * #include <numsim_cas/a/b.h>", dir));
-  EXPECT_FALSE(include_target("int x; // #include <numsim_cas/a/b.h>", dir));
+  EXPECT_FALSE(include_target(" * #include <numsim_tenscas/a/b.h>", dir));
+  EXPECT_FALSE(
+      include_target("int x; // #include <numsim_tenscas/a/b.h>", dir));
   EXPECT_FALSE(include_target("#include <vector>", dir));
 }
 
-#endif // NUMSIM_CAS_INCLUDE_DIR
+#endif // NUMSIM_TENSCAS_INCLUDE_DIR
 
 #endif // UMBRELLAHEADERTEST_H

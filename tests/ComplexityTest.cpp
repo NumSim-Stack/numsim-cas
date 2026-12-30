@@ -6,7 +6,7 @@
 // A search that allocates nothing is measured in comparisons of expressions,
 // over a wider step.
 #include <gtest/gtest.h>
-#include <numsim_cas/numsim_cas.h>
+#include <numsim_tenscas/numsim_tenscas.h>
 
 #include <algorithm>
 #include <atomic>
@@ -74,7 +74,7 @@ void operator delete[](void *p, std::nothrow_t const &) noexcept {
   std::free(p);
 }
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 namespace {
 using holder = expression_holder<scalar_expression>;
 constexpr double linear_growth{2.6};
@@ -820,7 +820,7 @@ TEST(AllocationFailure, MoveFromAnOperandThrowsInsteadOfTerminating) {
   EXPECT_EQ(tensor_sum, make_sum(make_product(), make_permuted()));
   EXPECT_EQ(outer_sum, make_sum(make_outer(A, B), make_outer(B, A)));
 }
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 int main(int argc, char **argv) {
   ::testing::InitGoogleTest(&argc, argv);

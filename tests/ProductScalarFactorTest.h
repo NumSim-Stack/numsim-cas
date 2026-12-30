@@ -15,13 +15,13 @@
 #include <string>
 #include <vector>
 
-#include <numsim_cas/core/diff.h>
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/tensor/data/tensor_data.h>
-#include <numsim_cas/tensor/visitors/tensor_evaluator.h>
-#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
+#include <numsim_tenscas/core/diff.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/tensor/data/tensor_data.h>
+#include <numsim_tenscas/tensor/visitors/tensor_evaluator.h>
+#include <numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace product_scalar_factor_test {
 
@@ -921,6 +921,6 @@ TEST(ProductScalarFactor, BilinearProductForms) {
           EXPECT_NEAR(got(i, j, k, l), want(i, j, k, l), 1e-12);
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // PRODUCTSCALARFACTORTEST_H

@@ -3,12 +3,12 @@
 
 #include "sweep_properties.h"
 
-#include <numsim_cas/parser/parser.h>
-#include <numsim_cas/parser/symbol_table.h>
+#include <numsim_tenscas/parser/parser.h>
+#include <numsim_tenscas/parser/symbol_table.h>
 
 #include <exception>
 
-namespace numsim::cas::sweep {
+namespace numsim::tenscas::sweep {
 
 // In which sense an expression read back from its print is the same.
 class sameness {
@@ -96,6 +96,6 @@ private:
   sameness const &m_compare;
 };
 
-} // namespace numsim::cas::sweep
+} // namespace numsim::tenscas::sweep
 
 #endif // SWEEP_RECONSTRUCTION_PROPERTY_H

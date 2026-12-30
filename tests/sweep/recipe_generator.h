@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace numsim::cas::sweep {
+namespace numsim::tenscas::sweep {
 
 // Sorts name the kind of value a recipe stands for.
 namespace sorts {
@@ -207,6 +207,6 @@ private:
   std::map<std::string, unsigned> m_min_depth;
 };
 
-} // namespace numsim::cas::sweep
+} // namespace numsim::tenscas::sweep
 
 #endif // SWEEP_RECIPE_GENERATOR_H

@@ -1,13 +1,13 @@
-// Consumes NumSim_CAS through the umbrella header alone: every feature
+// Consumes NumSim_TensCAS through the umbrella header alone: every feature
 // exercised here must stay reachable without naming an internal path.
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/version.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/version.h>
 
 #include <iostream>
 #include <tuple>
 
 int main() {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
 
   auto [x, y] = make_scalar_variable("x", "y");
   auto expr = x + 2 * y;
@@ -35,7 +35,7 @@ int main() {
   scalar_function_simplifier pass;
   auto folded = pass.apply(cos(asin(x)));
 
-  static_assert(version() == NUMSIM_CAS_VERSION_STRING);
+  static_assert(version() == NUMSIM_TENSCAS_VERSION_STRING);
 
   return (value == 7.0 && substituted.is_valid() && derivative.is_valid() &&
           limit_of_sin.dir == limit_result::direction::zero && trace_uses_A &&

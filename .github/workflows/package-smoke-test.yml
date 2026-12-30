@@ -11,8 +11,8 @@ on:
   pull_request:
     branches: [ "**" ]
 
-# Verifies the installable package (#84/#293): install NumSim_CAS, then
-# consume it from a fresh project via find_package(NumSim_CAS).
+# Verifies the installable package (#84/#293): install NumSim_TensCAS, then
+# consume it from a fresh project via find_package(NumSim_TensCAS).
 # A new push to a pull request supersedes its run. On main the group is per
 # commit: a shared group would cancel the pending run of an earlier merge.
 # The prefix is fixed: in a called workflow github.workflow names the caller.

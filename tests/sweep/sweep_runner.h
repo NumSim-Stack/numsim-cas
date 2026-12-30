@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace numsim::cas::sweep {
+namespace numsim::tenscas::sweep {
 
 struct failure {
   expression_recipe recipe;
@@ -295,6 +295,6 @@ private:
   recipe_interpreter<std::string> const &m_sorts;
 };
 
-} // namespace numsim::cas::sweep
+} // namespace numsim::tenscas::sweep
 
 #endif // SWEEP_RUNNER_H

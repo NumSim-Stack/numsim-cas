@@ -7,12 +7,12 @@
 #include <random>
 #include <vector>
 
-#include <numsim_cas/basic_functions.h>
-#include <numsim_cas/scalar/scalar_all.h>
-#include <numsim_cas/scalar/scalar_operators.h>
-#include <numsim_cas/scalar/scalar_std.h>
+#include <numsim_tenscas/basic_functions.h>
+#include <numsim_tenscas/scalar/scalar_all.h>
+#include <numsim_tenscas/scalar/scalar_operators.h>
+#include <numsim_tenscas/scalar/scalar_std.h>
 
-namespace numsim::cas::program_test {
+namespace numsim::tenscas::program_test {
 
 using expr_t = expression_holder<scalar_expression>;
 
@@ -111,6 +111,6 @@ private:
   std::vector<expr_t> m_vars;
 };
 
-} // namespace numsim::cas::program_test
+} // namespace numsim::tenscas::program_test
 
 #endif // SCALARPROGRAMHELPERS_H

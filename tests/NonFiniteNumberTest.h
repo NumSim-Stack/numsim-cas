@@ -1,10 +1,10 @@
 #ifndef NONFINITENUMBERTEST_H
 #define NONFINITENUMBERTEST_H
 
-#include "numsim_cas/numsim_cas.h"
-#include "numsim_cas/scalar/visitors/scalar_evaluator.h"
-#include "numsim_cas/tensor/visitors/tensor_evaluator.h"
-#include "numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
+#include "numsim_tenscas/numsim_tenscas.h"
+#include "numsim_tenscas/scalar/visitors/scalar_evaluator.h"
+#include "numsim_tenscas/tensor/visitors/tensor_evaluator.h"
+#include "numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
 #include "gtest/gtest.h"
 
 #include <algorithm>
@@ -27,7 +27,7 @@
 #include <variant>
 #include <vector>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace nonfinite_test {
 
@@ -1637,6 +1637,6 @@ TEST(NonFiniteNumber, FunctionsOfInfOrNaNAreTheirCResult) {
   EXPECT_FALSE(t2s_traits::try_numeric(atanh(tc(-inf))));
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // NONFINITENUMBERTEST_H

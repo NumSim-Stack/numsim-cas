@@ -417,7 +417,7 @@ Cross-domain: when substituting scalars, recurses into scalar and T2S children.
 ### Creating Tensor Variables
 
 ```cpp
-using namespace numsim::cas;
+using namespace numsim::tenscas;
 
 // Single variable
 auto X = make_expression<tensor>("X", 3, 2);  // dim=3, rank=2
@@ -456,7 +456,7 @@ auto devA = dev(A);
 ### Differentiation
 
 ```cpp
-#include <numsim_cas/tensor/tensor_diff.h>
+#include <numsim_tenscas/tensor/tensor_diff.h>
 
 auto dX = diff(X, X);       // identity_tensor (rank 4)
 auto dY = diff(Y, X);       // tensor_zero (rank 4)

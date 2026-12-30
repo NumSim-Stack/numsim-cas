@@ -121,21 +121,21 @@ jobs:
         ref: ${{ needs.verify.outputs.sha }}
     - name: Source archive
       run: |
-        git archive --format=tar.gz --prefix="numsim-cas-$V/" -o "numsim-cas-$V.tar.gz" HEAD
-        sha256sum "numsim-cas-$V.tar.gz" > SHA256SUMS
+        git archive --format=tar.gz --prefix="numsim-tenscas-$V/" -o "numsim-tenscas-$V.tar.gz" HEAD
+        sha256sum "numsim-tenscas-$V.tar.gz" > SHA256SUMS
         mkdir "$RUNNER_TEMP/a"
-        tar -xzf "numsim-cas-$V.tar.gz" -C "$RUNNER_TEMP/a"
+        tar -xzf "numsim-tenscas-$V.tar.gz" -C "$RUNNER_TEMP/a"
     - name: Install and consume from the archive (no .git)
       run: |
-        "$RUNNER_TEMP/a/numsim-cas-$V/cmake/package_smoke_test.sh" ON
+        "$RUNNER_TEMP/a/numsim-tenscas-$V/cmake/package_smoke_test.sh" ON
     - name: Configure from the archive
       shell: bash
       run: |
         for attempt in 1 2 3; do
-          cmake -S "$RUNNER_TEMP/a/numsim-cas-$V" -B "$RUNNER_TEMP/b" \
+          cmake -S "$RUNNER_TEMP/a/numsim-tenscas-$V" -B "$RUNNER_TEMP/b" \
             -DCMAKE_BUILD_TYPE=Release \
-            -DNUMSIM_CAS_BUILD_PARSER=ON \
-            -DNUMSIM_CAS_BUILD_EXAMPLES=ON && exit 0
+            -DNUMSIM_TENSCAS_BUILD_PARSER=ON \
+            -DNUMSIM_TENSCAS_BUILD_EXAMPLES=ON && exit 0
           echo "::warning::configure failed (attempt $attempt)"
           if [ "$attempt" -lt 3 ]; then sleep $(( attempt * 30 )); fi
         done
@@ -148,7 +148,7 @@ jobs:
       with:
         name: release-archive
         path: |
-          numsim-cas-*.tar.gz
+          numsim-tenscas-*.tar.gz
           SHA256SUMS
 
   draft:
@@ -178,7 +178,7 @@ jobs:
           --jq '.[] | select(.tag_name == env.GITHUB_REF_NAME) | .html_url')
         [ -z "$existing" ] || { echo "::error::$GITHUB_REF_NAME already has a release: $existing"; exit 1; }
         printf '\nBuilt from commit %s.\n' "$SHA" >> notes.md
-        assets=("numsim-cas-$V.tar.gz" SHA256SUMS)
+        assets=("numsim-tenscas-$V.tar.gz" SHA256SUMS)
         # GitHub rejects a release description over 125000 characters.
         if [ "$(wc -c < notes.md)" -gt 125000 ]; then
           mv notes.md release-notes.md
@@ -187,4 +187,4 @@ jobs:
             "Built from commit $SHA." > notes.md
         fi
         gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
-          --title "NumSim-CAS $V" --notes-file notes.md "${assets[@]}"
+          --title "TensCAS $V" --notes-file notes.md "${assets[@]}"

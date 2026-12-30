@@ -3,7 +3,7 @@
 
 // Lock-in tests for the six scalar comparison operators (#136).
 //
-// Comparisons in numsim::cas are *scalar-valued indicator* expressions:
+// Comparisons in numsim::tenscas are *scalar-valued indicator* expressions:
 // `lt(a, b)` evaluates to 1.0 when a < b and 0.0 otherwise. This is the
 // pattern that makes constructs like `(a < b) * x` work directly as the
 // damage-activation idiom in constitutive modelling and gives the
@@ -13,13 +13,13 @@
 // `if_then_else` PRs cannot silently widen the indicator's behaviour.
 
 #include "cas_test_helpers.h"
-#include "numsim_cas/numsim_cas.h"
+#include "numsim_tenscas/numsim_tenscas.h"
 #include "gtest/gtest.h"
-#include <numsim_cas/core/contains_expression.h>
-#include <numsim_cas/core/substitute.h>
-#include <numsim_cas/scalar/visitors/scalar_substitution.h>
+#include <numsim_tenscas/core/contains_expression.h>
+#include <numsim_tenscas/core/substitute.h>
+#include <numsim_tenscas/scalar/visitors/scalar_substitution.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace {
 using expr_t = expression_holder<scalar_expression>;
@@ -448,6 +448,6 @@ TEST(ScalarComparison, ContainsFindsOperands) {
   EXPECT_FALSE(contains_expression(lt(x, y), z));
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // SCALARCOMPARISONTEST_H

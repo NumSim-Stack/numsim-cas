@@ -3,12 +3,12 @@
 
 #include "SealTestHelpers.h"
 #include <gtest/gtest.h>
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_positivity_propagation.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_positivity_propagation.h>
 #include <thread>
 #include <vector>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 TEST(MonotoneAssumptions, NegativeAssertionAfterADomainProofThrows) {
   auto [x] = make_scalar_variable("domain_x");
   x.assumption(real_tag{});
@@ -744,6 +744,6 @@ TEST(MonotoneAssumptions, RationalAndIrrationalAreContradictory) {
                                          numeric_assumption{irrational{}}));
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // MONOTONE_ASSUMPTION_TEST_H

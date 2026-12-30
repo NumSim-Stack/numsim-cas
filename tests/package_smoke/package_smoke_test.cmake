@@ -3,15 +3,15 @@ if(DEFINED TEST_CONFIG AND NOT TEST_CONFIG STREQUAL "")
   list(APPEND _config_args --config "${TEST_CONFIG}")
 endif()
 
-set(_install_prefix "${NUMSIM_CAS_BINARY_DIR}/package_smoke/install")
-set(_consumer_build_dir "${NUMSIM_CAS_BINARY_DIR}/package_smoke/build")
-set(_consumer_source_dir "${NUMSIM_CAS_SOURCE_DIR}/tests/package_smoke")
+set(_install_prefix "${NUMSIM_TENSCAS_BINARY_DIR}/package_smoke/install")
+set(_consumer_build_dir "${NUMSIM_TENSCAS_BINARY_DIR}/package_smoke/build")
+set(_consumer_source_dir "${NUMSIM_TENSCAS_SOURCE_DIR}/tests/package_smoke")
 
 file(REMOVE_RECURSE "${_install_prefix}" "${_consumer_build_dir}")
 file(MAKE_DIRECTORY "${_install_prefix}" "${_consumer_build_dir}")
 
 execute_process(
-  COMMAND "${CMAKE_COMMAND}" --install "${NUMSIM_CAS_BINARY_DIR}" --prefix "${_install_prefix}" ${_config_args}
+  COMMAND "${CMAKE_COMMAND}" --install "${NUMSIM_TENSCAS_BINARY_DIR}" --prefix "${_install_prefix}" ${_config_args}
   RESULT_VARIABLE _install_result
   OUTPUT_VARIABLE _install_stdout
   ERROR_VARIABLE _install_stderr
@@ -61,11 +61,11 @@ if(NOT _build_result EQUAL 0)
   )
 endif()
 
-set(_consumer_exe "${_consumer_build_dir}/numsim_cas_package_smoke")
+set(_consumer_exe "${_consumer_build_dir}/numsim_tenscas_package_smoke")
 if(DEFINED TEST_CONFIG AND NOT TEST_CONFIG STREQUAL "")
-  if(EXISTS "${_consumer_build_dir}/${TEST_CONFIG}/numsim_cas_package_smoke"
-     OR EXISTS "${_consumer_build_dir}/${TEST_CONFIG}/numsim_cas_package_smoke.exe")
-    set(_consumer_exe "${_consumer_build_dir}/${TEST_CONFIG}/numsim_cas_package_smoke")
+  if(EXISTS "${_consumer_build_dir}/${TEST_CONFIG}/numsim_tenscas_package_smoke"
+     OR EXISTS "${_consumer_build_dir}/${TEST_CONFIG}/numsim_tenscas_package_smoke.exe")
+    set(_consumer_exe "${_consumer_build_dir}/${TEST_CONFIG}/numsim_tenscas_package_smoke")
   endif()
 endif()
 if(CMAKE_HOST_WIN32)

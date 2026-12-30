@@ -1,7 +1,7 @@
 #ifndef TENSORSUMFORMTEST_H
 #define TENSORSUMFORMTEST_H
 
-#include "numsim_cas/numsim_cas.h"
+#include "numsim_tenscas/numsim_tenscas.h"
 #include "gtest/gtest.h"
 
 #include <algorithm>
@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace tensor_sum_form_test {
 using X = expression_holder<tensor_expression>;
@@ -129,6 +129,6 @@ TEST(TensorSumForm, AppendEditsAnUnsharedSumInPlace) {
   EXPECT_EQ(s, kept);
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // TENSORSUMFORMTEST_H

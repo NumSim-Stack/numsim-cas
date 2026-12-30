@@ -2,22 +2,22 @@
 #define INVALIDHOLDERTEST_H
 
 #include "cas_test_helpers.h"
-#include "numsim_cas/core/contains_expression.h"
-#include "numsim_cas/core/substitute.h"
-#include "numsim_cas/numsim_cas.h"
-#include "numsim_cas/scalar/scalar_latex_io.h"
-#include "numsim_cas/scalar/simplifier/scalar_function_simplifier.h"
-#include "numsim_cas/scalar/visitors/scalar_limit_visitor.h"
-#include "numsim_cas/scalar/visitors/scalar_substitution.h"
-#include "numsim_cas/tensor/simplifier/tensor_projector_simplifier.h"
-#include "numsim_cas/tensor/tensor_latex_io.h"
-#include "numsim_cas/tensor/visitors/tensor_substitution.h"
-#include "numsim_cas/tensor_to_scalar/tensor_to_scalar_latex_io.h"
-#include "numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_limit_visitor.h"
-#include "numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_substitution.h"
+#include "numsim_tenscas/core/contains_expression.h"
+#include "numsim_tenscas/core/substitute.h"
+#include "numsim_tenscas/numsim_tenscas.h"
+#include "numsim_tenscas/scalar/scalar_latex_io.h"
+#include "numsim_tenscas/scalar/simplifier/scalar_function_simplifier.h"
+#include "numsim_tenscas/scalar/visitors/scalar_limit_visitor.h"
+#include "numsim_tenscas/scalar/visitors/scalar_substitution.h"
+#include "numsim_tenscas/tensor/simplifier/tensor_projector_simplifier.h"
+#include "numsim_tenscas/tensor/tensor_latex_io.h"
+#include "numsim_tenscas/tensor/visitors/tensor_substitution.h"
+#include "numsim_tenscas/tensor_to_scalar/tensor_to_scalar_latex_io.h"
+#include "numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_limit_visitor.h"
+#include "numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_substitution.h"
 #include "gtest/gtest.h"
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 // A default-constructed holder must be rejected by every computational entry
 // point, in every domain, instead of yielding a plausible result.
@@ -325,6 +325,6 @@ TEST_F(InvalidHolderFixture, SignedInsertIntoASumThrows) {
                invalid_expression_error);
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // INVALIDHOLDERTEST_H

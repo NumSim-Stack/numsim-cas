@@ -4,9 +4,9 @@
 #include "cas_test_helpers.h"
 #include <gtest/gtest.h>
 
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/tensor/tensor_std.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_std.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/tensor/tensor_std.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_std.h>
 
 #include <functional>
 #include <vector>
@@ -37,7 +37,7 @@
 // specially track — deliberately unsupported.
 // ════════════════════════════════════════════════════════════════════════════
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 namespace annotation_matrix {
 
 enum class Tri { No, Yes, Any };
@@ -245,6 +245,6 @@ TEST_F(TensorAnnotationMatrixTest,
   }
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // TENSORANNOTATIONMATRIXTEST_H

@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace numsim::cas::sweep {
+namespace numsim::tenscas::sweep {
 
 // A number (one component) or a 3x3 matrix (nine, row-major).
 using components = std::vector<double>;
@@ -254,6 +254,6 @@ private:
   sample_point const &m_point;
 };
 
-} // namespace numsim::cas::sweep
+} // namespace numsim::tenscas::sweep
 
 #endif // SWEEP_SHADOW_EVALUATOR_H

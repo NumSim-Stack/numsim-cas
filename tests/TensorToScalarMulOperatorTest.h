@@ -9,12 +9,12 @@
 // matching simplifier depth.
 
 #include "cas_test_helpers.h"
-#include "numsim_cas/numsim_cas.h"
+#include "numsim_tenscas/numsim_tenscas.h"
 #include "gtest/gtest.h"
 
-#include <numsim_cas/tensor/visitors/tensor_evaluator.h>
+#include <numsim_tenscas/tensor/visitors/tensor_evaluator.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace {
 
@@ -327,6 +327,6 @@ TEST(ContainsExpressionSharing, DeepSharingStaysLinear) {
   EXPECT_FALSE(depends_on_tensor(trace(mixed), B));
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // TENSORTOSCALARMULOPERATORTEST_H

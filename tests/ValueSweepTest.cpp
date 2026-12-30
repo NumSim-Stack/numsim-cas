@@ -8,7 +8,7 @@
 #include "sweep/shadow_tables.h"
 #include "sweep/sweep_runner.h"
 #include "sweep/widening_classes.h"
-#ifdef NUMSIM_CAS_PARSER_ENABLED
+#ifdef NUMSIM_TENSCAS_PARSER_ENABLED
 #include "sweep/reconstruction_property.h"
 #endif
 
@@ -27,16 +27,16 @@
 
 // Debug builds sweep a prefix of the recipe stream; a prefix fails at most
 // as often as the whole, so the budgets stay upper bounds.
-#ifndef NUMSIM_CAS_SWEEP_DIVISOR
-#define NUMSIM_CAS_SWEEP_DIVISOR 1
+#ifndef NUMSIM_TENSCAS_SWEEP_DIVISOR
+#define NUMSIM_TENSCAS_SWEEP_DIVISOR 1
 #endif
 
-namespace numsim::cas::sweep {
+namespace numsim::tenscas::sweep {
 namespace {
 
 constexpr std::uint64_t ci_seed = 609;
 constexpr unsigned depth = 3;
-constexpr long divisor = NUMSIM_CAS_SWEEP_DIVISOR;
+constexpr long divisor = NUMSIM_TENSCAS_SWEEP_DIVISOR;
 
 [[nodiscard]] bool holds_range_leaf(expression_recipe const &r) {
   return (r.is_leaf() && r.op.starts_with("1e")) ||
@@ -500,22 +500,13 @@ std::vector<std::string> projectors(std::string const &text) {
   return matches(text, projector);
 }
 
-// Whether a print holds both projectors of a pair that sums to the whole.
-std::pair<bool, bool> projector_pairs(std::string const &text) {
-  auto const found = projectors(text);
-  auto const holds = [&](char const *name) {
-    return std::ranges::find(found, name) != found.end();
-  };
-  return {holds("sym(") && holds("skew("), holds("vol(") && holds("dev(")};
-}
-
 // A sum collects with a scaled or projected copy of itself in one order only
 // (#709).
 bool sum_and_copy_apart(failure const &f) {
   static const std::regex sum{R"(\*\([AB][+-][AB]\))"};
   auto const forms = two_forms::of(f);
   return forms && !reordered_only(f) &&
-         (differ_in(f, projector_pairs) ||
+         (differ_in(f, projectors) ||
           (!matches(forms->first, sum).empty() &&
            matches(forms->first, sum) == matches(forms->second, sum)));
 }
@@ -684,7 +675,7 @@ bool double_fold(failure const &f) {
 bool reads_back_with(
     [[maybe_unused]] failure const &f,
     [[maybe_unused]] expression_recipe (*change)(expression_recipe)) {
-#ifdef NUMSIM_CAS_PARSER_ENABLED
+#ifdef NUMSIM_TENSCAS_PARSER_ENABLED
   if (!two_forms::of(f) || change(f.recipe) == f.recipe)
     return false;
   static const library_leaves leaves = make_library_leaves();
@@ -1114,7 +1105,7 @@ TEST(ValueSweep, Tensor) {
 template <class Expression> void run_form_sweep(long count) {
   domain_setup<Expression> d;
   run_sweep(d, {&d.order, &d.grouping}, count);
-#ifdef NUMSIM_CAS_PARSER_ENABLED
+#ifdef NUMSIM_TENSCAS_PARSER_ENABLED
   same_print const by_print;
   same_expression const by_equality;
   reconstruction_is_fixed_point const reprint{d.env, by_print};
@@ -1736,6 +1727,9 @@ TEST(FormSweep, GroupingClassesTellTheCausesApart) {
       {sorts::tensor, "#709", "add(vol(mul(x, B)), add(vol(B), dev(B)))",
        "sym(B)+x*vol(B) against (1+x)*vol(B)+dev(B) from "
        "add(add(vol(mul(x, B)), vol(B)), dev(B))"},
+      {sorts::tensor, "#709", "add(add(vol(A), dev(A)), sub(A, vol(A)))",
+       "A+sym(A)-vol(A) against A+dev(A) from "
+       "add(vol(A), add(dev(A), sub(A, vol(A))))"},
       {sorts::scalar, "#683, sign and abs",
        "mul(neg(x), mul(sign(x), pow(x, k-2)))",
        "-sign(x)/x against -abs(x)/pow(x,2) from mul(mul(neg(x), sign(x)), "
@@ -1918,7 +1912,7 @@ TEST(FormSweep, RoundTripClassesTellTheCausesApart) {
       {sorts::scalar, by_equality, "#554, remainder",
        "mul(asinh(mul(x, 2)), div(pow(x, -2), sign(x)))",
        "asinh(2*x)/(pow(x,2)*sign(x)) is read back as asinh(2*x)/(x*abs(x))"}};
-#ifdef NUMSIM_CAS_PARSER_ENABLED
+#ifdef NUMSIM_TENSCAS_PARSER_ENABLED
   // The coefficient underflows to a 0.0 that stays beside the power: exact
   // leaves undo the fold, and no print tells another cause.
   for (auto const &property : {by_print, by_equality})
@@ -2056,11 +2050,11 @@ TEST(ValueSweep, MirrorSwapsCommutativeOperandsOnly) {
 }
 
 } // namespace
-} // namespace numsim::cas::sweep
+} // namespace numsim::tenscas::sweep
 
 int main(int argc, char *argv[]) {
   ::testing::InitGoogleTest(&argc, argv);
-  auto &options = numsim::cas::sweep::options();
+  auto &options = numsim::tenscas::sweep::options();
   auto const value = [](std::string const &arg, std::string const &flag) {
     return arg.starts_with(flag) ? arg.substr(flag.size()) : std::string{};
   };

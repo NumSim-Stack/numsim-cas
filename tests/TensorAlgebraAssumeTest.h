@@ -7,13 +7,13 @@
 #include <memory>
 #include <numbers>
 
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/tensor/tensor_assume.h>
-#include <numsim_cas/tensor/visitors/tensor_evaluator.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_positivity_propagation.h>
-#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_limit_visitor.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/tensor/tensor_assume.h>
+#include <numsim_tenscas/tensor/visitors/tensor_evaluator.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_positivity_propagation.h>
+#include <numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_limit_visitor.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 // ─── #228: algebraic-property annotations (orthogonal / PD / PSD) ────
 
@@ -2167,6 +2167,6 @@ TEST(TensorAlgebraOperatorPropagation, DerivedSignsSurviveRejectedRefinements) {
   EXPECT_TRUE(positivity::read(power).contains(positive{}));
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // TENSORALGEBRAASSUMETEST_H

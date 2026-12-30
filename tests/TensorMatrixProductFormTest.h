@@ -1,8 +1,8 @@
 #ifndef TENSORMATRIXPRODUCTFORMTEST_H
 #define TENSORMATRIXPRODUCTFORMTEST_H
 
-#include "numsim_cas/numsim_cas.h"
-#include "numsim_cas/tensor/visitors/tensor_evaluator.h"
+#include "numsim_tenscas/numsim_tenscas.h"
+#include "numsim_tenscas/tensor/visitors/tensor_evaluator.h"
 #include "gtest/gtest.h"
 
 #include <array>
@@ -12,7 +12,7 @@
 #include <tuple>
 #include <type_traits>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace {
 
@@ -275,6 +275,6 @@ TYPED_TEST(TensorMatrixProductFormTest, OtherContractionsAreUnchanged) {
       inner_product(P, sequence{4}, otimes(A, A), sequence{1})));
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // TENSORMATRIXPRODUCTFORMTEST_H

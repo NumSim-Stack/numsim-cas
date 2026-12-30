@@ -4,22 +4,22 @@
 #include <gtest/gtest.h>
 #include <sstream>
 
-#include <numsim_cas/core/diff.h>
-#include <numsim_cas/tensor/tensor_definitions.h>
-#include <numsim_cas/tensor/tensor_diff.h>
-#include <numsim_cas/tensor/tensor_functions.h>
-#include <numsim_cas/tensor/tensor_operators.h>
-#include <numsim_cas/tensor/tensor_std.h>
-#include <numsim_cas/tensor/visitors/tensor_printer.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_diff.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_functions.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
+#include <numsim_tenscas/core/diff.h>
+#include <numsim_tenscas/tensor/tensor_definitions.h>
+#include <numsim_tenscas/tensor/tensor_diff.h>
+#include <numsim_tenscas/tensor/tensor_functions.h>
+#include <numsim_tenscas/tensor/tensor_operators.h>
+#include <numsim_tenscas/tensor/tensor_std.h>
+#include <numsim_tenscas/tensor/visitors/tensor_printer.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_diff.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_functions.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_operators.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 // ---------------------------------------------------------------------------
 // Audit #77 (2026-05-17): tensor_printer overload coverage verified.
-// All 16 node types in NUMSIM_CAS_TENSOR_NODE_LIST have explicit operator()
+// All 16 node types in NUMSIM_TENSCAS_TENSOR_NODE_LIST have explicit operator()
 // overrides in tensor_printer. Fallback uses static_assert(sizeof(T) == 0,
 // ...) so a new node type without an override is a compile error.
 // These tests pin the print output for each node type, locking in the
@@ -222,6 +222,6 @@ TEST(TensorPrinter, ConstHolderCanBePrinted) {
   EXPECT_EQ(to_string(A), "A");
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // TENSORPRINTERTEST_H

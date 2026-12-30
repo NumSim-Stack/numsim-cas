@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace numsim::cas::sweep {
+namespace numsim::tenscas::sweep {
 namespace shadow_detail {
 
 // Closer than this to a boundary, rounding decides the side; on it, only
@@ -382,6 +382,6 @@ inline std::vector<sample_point> make_sample_points() {
   return points;
 }
 
-} // namespace numsim::cas::sweep
+} // namespace numsim::tenscas::sweep
 
 #endif // SWEEP_SHADOW_TABLES_H

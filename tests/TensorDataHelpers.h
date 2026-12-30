@@ -5,10 +5,10 @@
 #include <initializer_list>
 #include <memory>
 
-#include <numsim_cas/tensor/data/tensor_data.h>
+#include <numsim_tenscas/tensor/data/tensor_data.h>
 #include <tmech/tmech.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace {
 
@@ -35,6 +35,6 @@ make_tmech(std::initializer_list<double> values) {
 
 } // namespace
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // TENSORDATAHELPERS_H

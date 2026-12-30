@@ -5,15 +5,15 @@
 #include <functional>
 #include <gtest/gtest.h>
 #include <initializer_list>
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/scalar/scalar_assume.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/scalar/scalar_assume.h>
 #include <set>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 namespace {
 using helper_scalar = expression_holder<scalar_expression>;
 // Facts by variant index: the tags themselves have no operator==.
@@ -284,6 +284,6 @@ TEST(ScalarAssertion, BuiltCompoundsFollowLaterPermittedAssertions) {
   EXPECT_SEALED(y.assumption(positive{}));
   EXPECT_FALSE(is_positive(product));
 }
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // SCALAR_ASSERTION_TEST_H

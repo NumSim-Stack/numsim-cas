@@ -15,19 +15,19 @@
 #include <type_traits>
 #include <vector>
 
-#include <numsim_cas/core/cas_error.h>
-#include <numsim_cas/core/piecewise_kernel.h>
-#include <numsim_cas/core/undefined_policy.h>
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/scalar/scalar_program.h>
-#include <numsim_cas/tensor/data/tensor_data_isotropic.h>
-#include <numsim_cas/tensor/visitors/tensor_evaluator.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_divided_difference.h>
-#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
+#include <numsim_tenscas/core/cas_error.h>
+#include <numsim_tenscas/core/piecewise_kernel.h>
+#include <numsim_tenscas/core/undefined_policy.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/scalar/scalar_program.h>
+#include <numsim_tenscas/tensor/data/tensor_data_isotropic.h>
+#include <numsim_tenscas/tensor/visitors/tensor_evaluator.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_divided_difference.h>
+#include <numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
 
 #include "ScalarProgramHelpers.h"
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace undefined_test {
 
@@ -1899,6 +1899,6 @@ TEST(UndefinedPolicy, SpectralDerivativeAtANaNEigenvalueIsNaN) {
   EXPECT_GE(counting.calls(), 1u);
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // UNDEFINEDPOLICYTEST_H

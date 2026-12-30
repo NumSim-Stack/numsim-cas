@@ -3,21 +3,21 @@
 
 #include <gtest/gtest.h>
 
-#include <numsim_cas/basic_functions.h>
-#include <numsim_cas/core/contains_expression.h>
-#include <numsim_cas/core/limit_result.h>
-#include <numsim_cas/scalar/scalar_all.h>
-#include <numsim_cas/scalar/scalar_operators.h>
-#include <numsim_cas/scalar/scalar_std.h>
-#include <numsim_cas/scalar/visitors/scalar_limit_visitor.h>
-#include <numsim_cas/tensor/tensor_definitions.h>
-#include <numsim_cas/tensor/tensor_operators.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_functions.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_std.h>
-#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_limit_visitor.h>
+#include <numsim_tenscas/basic_functions.h>
+#include <numsim_tenscas/core/contains_expression.h>
+#include <numsim_tenscas/core/limit_result.h>
+#include <numsim_tenscas/scalar/scalar_all.h>
+#include <numsim_tenscas/scalar/scalar_operators.h>
+#include <numsim_tenscas/scalar/scalar_std.h>
+#include <numsim_tenscas/scalar/visitors/scalar_limit_visitor.h>
+#include <numsim_tenscas/tensor/tensor_definitions.h>
+#include <numsim_tenscas/tensor/tensor_operators.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_functions.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_operators.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_std.h>
+#include <numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_limit_visitor.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 using dir = limit_result::direction;
 using gtype = growth_rate::type;
@@ -1361,6 +1361,6 @@ TEST(T2sLimit, NegativeIntegerPowersAtZero) {
   EXPECT_EQ(left.apply(inv(2)).dir, dir::pos_infinity);
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // LIMITVISITORTEST_H

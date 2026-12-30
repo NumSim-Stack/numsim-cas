@@ -27,18 +27,18 @@
 
 #include "FuzzyPortableRandom.h"
 
-#include <numsim_cas/core/cas_error.h>
-#include <numsim_cas/core/diff.h>
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/tensor/tensor_definitions.h>
-#include <numsim_cas/tensor/tensor_diff.h>
-#include <numsim_cas/tensor/tensor_functions.h>
-#include <numsim_cas/tensor/tensor_operators.h>
-#include <numsim_cas/tensor/tensor_std.h>
-#include <numsim_cas/tensor/visitors/tensor_evaluator.h>
-#include <numsim_cas/tensor/visitors/tensor_printer.h>
+#include <numsim_tenscas/core/cas_error.h>
+#include <numsim_tenscas/core/diff.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/tensor/tensor_definitions.h>
+#include <numsim_tenscas/tensor/tensor_diff.h>
+#include <numsim_tenscas/tensor/tensor_functions.h>
+#include <numsim_tenscas/tensor/tensor_operators.h>
+#include <numsim_tenscas/tensor/tensor_std.h>
+#include <numsim_tenscas/tensor/visitors/tensor_evaluator.h>
+#include <numsim_tenscas/tensor/visitors/tensor_printer.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 namespace fuzzy_detail {
 
 // ===========================================================================
@@ -565,8 +565,8 @@ public:
     std::string const filter =
         test ? std::string(test->test_suite_name()) + "." + test->name()
              : std::string("*");
-    return "To reproduce: ./numsim_cas_fuzz_test --gtest_filter='" + filter +
-           "' (forced root op '" + m_forced_root + "', seed " +
+    return "To reproduce: ./numsim_tenscas_fuzz_test --gtest_filter='" +
+           filter + "' (forced root op '" + m_forced_root + "', seed " +
            std::to_string(m_seed) + ")";
   }
 
@@ -603,7 +603,7 @@ private:
 };
 
 } // namespace fuzzy_detail
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 // ===========================================================================
 // Macro to eliminate TEST_P boilerplate — all 8 test bodies are identical
@@ -613,16 +613,16 @@ private:
                           ...)                                                 \
   TEST_P(TestClass, TestName) {                                                \
     try {                                                                      \
-      numsim::cas::fuzzy_detail::MachineType machine(                          \
+      numsim::tenscas::fuzzy_detail::MachineType machine(                      \
           GetParam() + SeedOffset##u, Depth __VA_OPT__(, ) __VA_ARGS__);       \
       auto result = machine.run_one_test();                                    \
-      if (result == numsim::cas::fuzzy_detail::TestResult::Skip) {             \
+      if (result == numsim::tenscas::fuzzy_detail::TestResult::Skip) {         \
         GTEST_SKIP() << "seed " << GetParam() << ": "                          \
                      << machine.skip_reason();                                 \
       }                                                                        \
       EXPECT_EQ(                                                               \
           static_cast<int>(result),                                            \
-          static_cast<int>(numsim::cas::fuzzy_detail::TestResult::Pass));      \
+          static_cast<int>(numsim::tenscas::fuzzy_detail::TestResult::Pass));  \
     } catch (std::exception const &e) {                                        \
       FAIL() << "Uncaught exception for seed " << GetParam() << ": "           \
              << e.what();                                                      \

@@ -4,15 +4,15 @@
 #include <vector>
 
 #include <gtest/gtest.h>
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/scalar/scalar_globals.h>
-#include <numsim_cas/scalar/scalar_one.h>
-#include <numsim_cas/scalar/scalar_zero.h>
-#include <numsim_cas/tensor/tensor_assume.h>
-#include <numsim_cas/tensor/tensor_diff.h>
-#include <numsim_cas/tensor/tensor_std.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/scalar/scalar_globals.h>
+#include <numsim_tenscas/scalar/scalar_one.h>
+#include <numsim_tenscas/scalar/scalar_zero.h>
+#include <numsim_tenscas/tensor/tensor_assume.h>
+#include <numsim_tenscas/tensor/tensor_diff.h>
+#include <numsim_tenscas/tensor/tensor_std.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 namespace {
 
 // A pointer to a protected base member lets tests inspect caches without
@@ -85,7 +85,7 @@ TEST(LibraryConstant, SymmetricInverseCopiesDifferentiateConcurrently) {
 }
 
 } // namespace
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 int main(int argc, char **argv) {
   ::testing::InitGoogleTest(&argc, argv);

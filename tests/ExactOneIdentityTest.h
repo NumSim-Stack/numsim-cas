@@ -1,7 +1,7 @@
 #ifndef EXACTONEIDENTITYTEST_H
 #define EXACTONEIDENTITYTEST_H
 
-#include "numsim_cas/numsim_cas.h"
+#include "numsim_tenscas/numsim_tenscas.h"
 #include "gtest/gtest.h"
 #include <algorithm>
 #include <array>
@@ -15,14 +15,14 @@
 #include <tuple>
 #include <vector>
 
-#ifdef NUMSIM_CAS_PARSER_ENABLED
-#include <numsim_cas/parser/parser.h>
-#include <numsim_cas/parser/symbol_table.h>
+#ifdef NUMSIM_TENSCAS_PARSER_ENABLED
+#include <numsim_tenscas/parser/parser.h>
+#include <numsim_tenscas/parser/symbol_table.h>
 #endif
 
 // Only the exact 1 is the identity of a product and of an exponent; a double
 // 1.0 is a number like any other, in the three domains.
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace exact_one_test {
 
@@ -257,7 +257,7 @@ TEST(ExactOneIdentity, DerivativeOfATensorToTheDoubleOne) {
   EXPECT_TRUE(is_same<tensor_zero>(d - diff(A, A)));
 }
 
-#ifdef NUMSIM_CAS_PARSER_ENABLED
+#ifdef NUMSIM_TENSCAS_PARSER_ENABLED
 // The print of a kept double one reads back to the same expression.
 TEST(ExactOneIdentity, PrintReadsBackWithTheDoubleOne) {
   using namespace exact_one_test;
@@ -293,7 +293,7 @@ TEST(ExactOneIdentity, PrintReadsBackWithTheDoubleOne) {
 }
 #endif
 
-#ifdef NUMSIM_CAS_INCLUDE_DIR
+#ifdef NUMSIM_TENSCAS_INCLUDE_DIR
 // An identity is decided by is_one alone: a comparison of a number with 1 or
 // -1 by value is left only where a one of either kind is meant (printers, the
 // number layer, an exponent -1 of either kind). The scan reads
@@ -301,19 +301,19 @@ TEST(ExactOneIdentity, PrintReadsBackWithTheDoubleOne) {
 TEST(ExactOneIdentity, OnlyIsOneDecidesTheIdentity) {
   namespace fs = std::filesystem;
   std::map<std::string, int> const allowed{
-      {"include/numsim_cas/core/scalar_number.h", 1},
-      {"include/numsim_cas/core/print_mul_fractions.h", 5},
-      {"include/numsim_cas/core/simplifier/simplifier_product.h", 1},
-      {"src/numsim_cas/core/scalar_number.cpp", 2},
-      {"src/numsim_cas/scalar/visitors/scalar_latex_printer.cpp", 1},
-      {"src/numsim_cas/tensor_to_scalar/visitors/"
+      {"include/numsim_tenscas/core/scalar_number.h", 1},
+      {"include/numsim_tenscas/core/print_mul_fractions.h", 5},
+      {"include/numsim_tenscas/core/simplifier/simplifier_product.h", 1},
+      {"src/numsim_tenscas/core/scalar_number.cpp", 2},
+      {"src/numsim_tenscas/scalar/visitors/scalar_latex_printer.cpp", 1},
+      {"src/numsim_tenscas/tensor_to_scalar/visitors/"
        "tensor_to_scalar_latex_printer.cpp",
        1}};
   std::regex const by_value{R"((==|!=)\s*scalar_number\{-?1(\.0)?\})"
                             R"(|scalar_number\{-?1(\.0)?\}\s*(==|!=))"
                             R"(|(value\(\)|\*\w+)\s*(==|!=)\s*-?1\b(?!\.[1-9]))"
                             R"(|\b-?1(\.0)?\s*(==|!=)\s*\*\w+)"};
-  fs::path const root = fs::path{NUMSIM_CAS_INCLUDE_DIR}.parent_path();
+  fs::path const root = fs::path{NUMSIM_TENSCAS_INCLUDE_DIR}.parent_path();
   std::map<std::string, int> found;
   for (auto const *dir : {"include", "src"}) {
     ASSERT_TRUE(fs::is_directory(root / dir)) << (root / dir);
@@ -334,6 +334,6 @@ TEST(ExactOneIdentity, OnlyIsOneDecidesTheIdentity) {
 }
 #endif
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // EXACTONEIDENTITYTEST_H

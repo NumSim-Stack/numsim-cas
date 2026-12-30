@@ -19,7 +19,7 @@ if(NOT DEFINED MANIFEST)
   set(MANIFEST "${SOURCE_DIR}/docs/public_api.json")
 endif()
 if(NOT DEFINED HEADERS)
-  file(GLOB_RECURSE HEADERS "${SOURCE_DIR}/include/numsim_cas/*.h")
+  file(GLOB_RECURSE HEADERS "${SOURCE_DIR}/include/numsim_tenscas/*.h")
 endif()
 
 file(READ "${MANIFEST}" manifest)

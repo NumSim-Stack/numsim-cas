@@ -8,7 +8,7 @@
 #include <functional>
 #include <stdexcept>
 
-namespace numsim::cas::fuzzy_detail {
+namespace numsim::tenscas::fuzzy_detail {
 namespace {
 
 enum class ThrowPhase { Generation, Differentiation, Verification };
@@ -140,6 +140,6 @@ TEST(FuzzyPortableDraws, MatchReferenceSequence) {
 }
 
 } // namespace
-} // namespace numsim::cas::fuzzy_detail
+} // namespace numsim::tenscas::fuzzy_detail
 
 #endif // FUZZYHARNESSTEST_H

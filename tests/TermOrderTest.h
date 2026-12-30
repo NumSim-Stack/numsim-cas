@@ -1,14 +1,14 @@
 #ifndef TERMORDERTEST_H
 #define TERMORDERTEST_H
 
-#include "numsim_cas/numsim_cas.h"
+#include "numsim_tenscas/numsim_tenscas.h"
 #include "gtest/gtest.h"
 #include <sstream>
 #include <string>
 #include <tuple>
 #include <vector>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace {
 
@@ -208,6 +208,6 @@ TEST(TermOrder, DoubleDegreesSumInAFixedOrder) {
         "pow(x,0.3)*pow(y,0.7)/pow(z,0.7)+pow(w,0.3)");
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // TERMORDERTEST_H

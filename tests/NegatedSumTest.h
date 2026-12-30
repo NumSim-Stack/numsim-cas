@@ -1,7 +1,7 @@
 #ifndef NEGATEDSUMTEST_H
 #define NEGATEDSUMTEST_H
 
-#include "numsim_cas/numsim_cas.h"
+#include "numsim_tenscas/numsim_tenscas.h"
 #include "gtest/gtest.h"
 #include <algorithm>
 #include <chrono>
@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 namespace negated_sum_test {
 
 // A sum is never stored as -(sum) inside another sum: its terms are flipped
@@ -489,6 +489,6 @@ TEST(NegatedSum, FlippedSumFactorComparesSharedNodesOnce) {
   }
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // NEGATEDSUMTEST_H

@@ -2,9 +2,9 @@
 #define NARY_APPEND_TEST_H
 
 #include <gtest/gtest.h>
-#include <numsim_cas/numsim_cas.h>
+#include <numsim_tenscas/numsim_tenscas.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 // s += t and std::move(s) + t edit the node of s when no other handle holds
 // it; any other handle keeps its value (#611).
@@ -184,6 +184,6 @@ TEST(NaryAppend, SignAndAbsFactorsMerge) {
   EXPECT_EQ(u, pow(x, 2) * y);
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // NARY_APPEND_TEST_H
