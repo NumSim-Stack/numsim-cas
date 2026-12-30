@@ -23,19 +23,10 @@ try_normalize_reversed_projector(
     return std::nullopt;
   if (lhs_indices != sequence{1, 2} || rhs_indices != sequence{1, 2})
     return std::nullopt;
-  auto kind = classify(proj);
-  switch (kind) {
-  case ProjKind::Sym:
-    return sym(lhs);
-  case ProjKind::Skew:
-    return skew(lhs);
-  case ProjKind::Vol:
-    return vol(lhs);
-  case ProjKind::Dev:
-    return dev(lhs);
-  default:
+  auto const kind = classify(proj);
+  if (kind == ProjKind::Other)
     return std::nullopt;
-  }
+  return detail::projection(kind, lhs);
 }
 
 } // namespace numsim::cas::detail_ip

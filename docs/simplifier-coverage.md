@@ -81,7 +81,7 @@ A power of a product has no dispatcher: `pow_of_product` in [`simplifier_product
 
 | Family | Wrapper classes | Notes |
 |---|---|---|
-| Add, Sub | none | Sums are built by `sum_form`. **Domain-specific**: `tensor_traits::mul_type` is `void`, so [`tensor_sum_form.h`](../include/numsim_cas/tensor/simplifier/tensor_sum_form.h) specializes `normal_form_traits` for the scaled term `c*T` with a scalar expression `c`; `P:A + Q:A` of two projectors is the rule `projector_pair_sum` of `function_rules<fn_sum>`. |
+| Add, Sub | none | Sums are built by `sum_form`. **Domain-specific**: `tensor_traits::mul_type` is `void`, so [`tensor_sum_form.h`](../include/numsim_cas/tensor/simplifier/tensor_sum_form.h) specializes `normal_form_traits` for the scaled term `c*T` with a scalar expression `c`; the projections `P:A` of one argument and `A` itself are one family, the rule `projector_family_sum` of `function_rules<fn_sum>`. |
 | Mul | `mul_default<Derived>`, `tensor_pow_mul`, `identity_tensor_mul`, `symbol_mul`, `n_ary_mul` | Hand-written. `identity_tensor_mul` handles index contraction; `symbol_mul`: `x·x → pow(x,2)`. |
 | Pow | **— absent —** | No `tensor_simplifier_pow.h` file. Rules like `pow(pow(A,m), n) → pow(A, m·n)` and `pow(inv(A), n)` have no construction-time handling. → tracked separately. |
 

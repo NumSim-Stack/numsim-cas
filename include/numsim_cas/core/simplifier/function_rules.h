@@ -37,9 +37,17 @@ struct fn_product {
   template <typename Traits> using node = typename Traits::mul_type;
 };
 
-// A sum, whose rules join two of its terms by match. The sum finds the pairs
-// in one of two ways, by what the rule names besides classify and match:
+// A sum, whose rules join two of its terms by match, or a family of them. The
+// sum finds the terms in one of three ways, by what the rule names:
 //   partners(t)   the terms t pairs with; the sum looks them up by key.
+//   member(t)     the member m and the key k of a term of a linear family;
+//                 rows[m] are its integer coordinates in a basis, core(m, k)
+//                 the term as stored (none if it is not read back, and then
+//                 not spelled) and make(m, k) as built; key_of(t) is the
+//                 key of a term that is the member by_key, looked for only
+//                 in a sum that may hold the marker kind. The sum adds the
+//                 coordinates of the family on k and spells the vector by
+//                 the fewest members, in the order of rows on a tie.
 //   set_aside(e)  the term kept out of the sum for e. In rebuild these are
 //                 joined with the terms held(add) finds; whole() may give the
 //                 sum as one term instead, and parts(t) are the terms a
@@ -843,14 +851,13 @@ struct wrapped_scalar_product {
   };
 };
 
-// P:A + Q:A for two projectors on one argument A: the projector of the sum
-// of their spaces on A, or A. The rule type is the domain's, which has the
-// projectors.
-struct projector_pair_sum {
+// The terms P:A of projectors P on one argument A and A itself, as one
+// family. The rule type is the domain's, which has the projectors.
+struct projector_family_sum {
   static constexpr std::string_view name = "P:A+Q:A";
   template <typename Traits>
-  requires requires { typename Traits::projector_pair_rule; }
-  using rule = typename Traits::projector_pair_rule;
+  requires requires { typename Traits::projector_family_rule; }
+  using rule = typename Traits::projector_family_rule;
 };
 
 // ── The rule list of each function, in the order they are tried. ─────────
@@ -944,7 +951,7 @@ template <> struct function_rules<fn_product> {
 };
 template <> struct function_rules<fn_sum> {
   using type =
-      rule_list<pythagorean_sum, wrapped_scalar_sum, projector_pair_sum>;
+      rule_list<pythagorean_sum, wrapped_scalar_sum, projector_family_sum>;
 };
 
 // A function's list has the parity fold exactly when the table gives it a

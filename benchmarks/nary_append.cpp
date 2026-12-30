@@ -1,8 +1,8 @@
 // Cost of building and differentiating n-ary nodes: appending n bare, scaled
 // or negated symbols or squared sines to a sum or a product, merging two sums
 // of n terms, the derivative of a product of n symbols with respect to one of
-// them, and appending n traces to a tensor-to-scalar product, bare and next
-// to a scalar factor.
+// them, appending n traces to a tensor-to-scalar product, bare and next to a
+// scalar factor, and appending n tensors, or vol and dev of each, to a sum.
 // Prints the median time, its coefficient of variation and the heap
 // allocations of one run.
 //
@@ -95,6 +95,25 @@ holder product_append(std::vector<holder> const &v) {
 }
 
 using t2s_holder = expression_holder<tensor_to_scalar_expression>;
+using tensor_holder = expression_holder<tensor_expression>;
+
+tensor_holder tensor_sum_append(std::vector<tensor_holder> const &v) {
+  auto s = v[0];
+  for (std::size_t i = 1; i < v.size(); ++i)
+    s += v[i];
+  return s;
+}
+
+// vol(T) and dev(T) of each tensor in turn: each pair joins to sym(T).
+tensor_holder tensor_family_append(std::vector<tensor_holder> const &v) {
+  auto s = vol(v[0]);
+  s += dev(v[0]);
+  for (std::size_t i = 1; i < v.size(); ++i) {
+    s += vol(v[i]);
+    s += dev(v[i]);
+  }
+  return s;
+}
 
 t2s_holder t2s_product_append(t2s_holder p, std::vector<t2s_holder> const &v) {
   for (auto const &f : v)
@@ -196,6 +215,10 @@ int main(int argc, char **argv) {
     run("t2s_product_append", [&] {
       g_sink = t2s_product_append(norm(tensors[0]), traces).is_valid();
     });
+    run("tensor_sum_append",
+        [&] { g_sink = tensor_sum_append(tensors).is_valid(); });
+    run("tensor_family_append",
+        [&] { g_sink = tensor_family_append(tensors).is_valid(); });
     run("t2s_product_scalar", [&] {
       g_sink = t2s_product_append(norm(tensors[0]) * v[0], traces).is_valid();
     });

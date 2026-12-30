@@ -1,6 +1,8 @@
 #ifndef TENSOR_FUNCTION_RULES_H
 #define TENSOR_FUNCTION_RULES_H
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -9,6 +11,7 @@
 
 #include <numsim_cas/core/scalar_number.h>
 #include <numsim_cas/core/simplifier/rule_facts.h>
+#include <numsim_cas/tensor/projector_algebra.h>
 #include <numsim_cas/tensor/tensor_domain_traits.h>
 
 // The tensor folds whose result is defined for a singular operand where the
@@ -61,20 +64,60 @@ struct cancel_negative_power {
   }
 };
 
-// P:A + Q:A for two projectors on one argument, each of Sym, Skew, Vol and
-// Dev: Vol and Dev give Sym:A, Sym and Skew give A. Two negated terms give
-// the negated result.
-struct projector_pair {
+// The core T of a term T, c*T, -T or -(c*T), read without building a node.
+holder const &unscaled(holder const &t);
+
+// The projections of one argument X as a linear family: a term P:X for P of
+// vol, dev, skew or sym, and X itself, in the basis vol, dev, skew. The order
+// of the table is the order a tie between two spellings goes by: the
+// orthogonal parts first, sym and X only where they save a term.
+struct projector_family {
   using facts = detail::needs<>;
 
-  // Whether t is a projector contraction or the negation of one.
-  static bool classify(holder const &t);
+  struct member_row {
+    ProjKind projection; // Other for X
+    std::array<int, 3> row;
+  };
+  static constexpr std::array<member_row, 5> members{
+      {{ProjKind::Vol, {1, 0, 0}},
+       {ProjKind::Dev, {0, 1, 0}},
+       {ProjKind::Skew, {0, 0, 1}},
+       {ProjKind::Sym, {1, 1, 0}},
+       {ProjKind::Other, {1, 1, 1}}}};
+  static constexpr auto rows = [] {
+    std::array<std::array<int, 3>, members.size()> r{};
+    for (std::size_t m = 0; m < members.size(); ++m)
+      r[m] = members[m].row;
+    return r;
+  }();
 
-  // The terms t is a pair with; a sum finds them by key.
-  static std::vector<holder> partners(holder const &t);
+  // The member that is X itself.
+  static constexpr std::size_t by_key = [] {
+    std::size_t m = 0;
+    while (members[m].projection != ProjKind::Other)
+      ++m;
+    return m;
+  }();
 
-  static std::optional<detail::rule_match<holder>> match(holder const &a,
-                                                         holder const &b);
+  // A sum that held a member may hold this kind; see implied_child_kind.
+  using marker = tensor_projector;
+
+  // The member and the argument of a term c*P:X or its negation, read
+  // without building a node; nothing for any other term, X included.
+  static std::optional<std::pair<std::size_t, holder>> member(holder const &t);
+
+  // X for a term c*X or its negation that may be the by-key member of a
+  // family: a tensor of rank 2 or more that is no member and no sum.
+  static std::optional<holder> key_of(holder const &t);
+
+  // Member m on X as a sum stores it; none for X that is a sum, which a sum
+  // stores flat (#709): X is then not read back, so it is not spelled
+  // either.
+  static holder core(std::size_t m, holder const &x);
+
+  // Member m on X as the projector functions build it; for X not of rank 2,
+  // the projection of its first index pair.
+  static holder make(std::size_t m, holder const &x);
 };
 
 } // namespace numsim::cas::tensor_rules

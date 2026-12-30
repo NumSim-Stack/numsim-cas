@@ -126,6 +126,26 @@ template <tensor_expr_holder Expr>
   return projector_function<skew_projection>(std::forward<Expr>(expr));
 }
 
+namespace detail {
+// The projection of a kind other than Other on a rank-2 tensor, as its
+// function builds it.
+[[nodiscard]] inline expression_holder<tensor_expression>
+projection(ProjKind kind, expression_holder<tensor_expression> const &expr) {
+  switch (kind) {
+  case ProjKind::Sym:
+    return sym(expr);
+  case ProjKind::Skew:
+    return skew(expr);
+  case ProjKind::Vol:
+    return vol(expr);
+  case ProjKind::Dev:
+    return dev(expr);
+  default:
+    std::unreachable();
+  }
+}
+} // namespace detail
+
 namespace detail_ip {
 /// Contraction with the identity (or a permutation of it) over at most one
 /// slot of each Kronecker pair: the other operand with its contracted slots

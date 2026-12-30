@@ -1,3 +1,4 @@
+#include <numsim_cas/core/holds_nonfinite.h>
 #include <numsim_cas/core/simplifier/sum_form.h>
 #include <numsim_cas/functions.h>
 #include <numsim_cas/scalar/scalar_operators.h>
@@ -21,24 +22,6 @@ using tensor_traits = domain_traits<tensor_expression>;
 using scalar_traits = domain_traits<scalar_expression>;
 using tensor_holder_t = expression_holder<tensor_expression>;
 using tensor_form = normal_form_traits<tensor_traits>;
-
-// A projector contraction P:A of one of the four kinds, or its negation.
-struct projector_term {
-  ProjKind kind;
-  tensor_holder_t argument;
-  bool negated;
-};
-
-std::optional<projector_term> projector_term_of(tensor_holder_t const &t) {
-  auto const *negative = detail::as<tensor_negative>(t);
-  auto const info = as_projector_contraction(negative ? negative->expr() : t);
-  if (!info)
-    return std::nullopt;
-  auto const kind = classify(*info->proj);
-  if (kind == ProjKind::Other)
-    return std::nullopt;
-  return projector_term{kind, info->argument, negative != nullptr};
-}
 
 // c*(-T), c*(d*T) and -(0), which the operators never build, as they build
 // them: -(c*T), (d*c)*T and 0.
@@ -81,6 +64,17 @@ void tensor_form::join(split_term &x, split_term const &y) {
 bool tensor_form::is_zero(split_term const &s) {
   auto const v = scalar_traits::try_numeric(s.coeff);
   return v && *v == scalar_number{0};
+}
+
+bool tensor_form::is_finite(split_term const &s) {
+  return !detail::holds_nonfinite(s.coeff);
+}
+
+void tensor_form::spread_kind(split_term &c, split_term const &zero) {
+  auto const n = scalar_traits::try_numeric(c.coeff);
+  auto const z = scalar_traits::try_numeric(zero.coeff);
+  if (n && z && !is_exact(*z))
+    c.coeff = scalar_traits::make_constant(*n * scalar_number{1.0});
 }
 
 tensor_holder_t tensor_form::scale(split_term const &s) {
@@ -201,44 +195,65 @@ tensor_holder_t tensor_form::with_content(scalar_number const &g,
 
 namespace tensor_rules {
 
-bool projector_pair::classify(holder const &t) {
-  return projector_term_of(t).has_value();
+// The core T of a term T, c*T, -T or -(c*T), read without building a node.
+holder const &unscaled(holder const &t) {
+  auto const *e = &t;
+  if (is_same<tensor_negative>(*e))
+    e = &e->get<tensor_negative>().expr();
+  if (is_same<tensor_scalar_mul>(*e))
+    e = &e->get<tensor_scalar_mul>().expr_rhs();
+  return *e;
 }
 
-std::vector<holder> projector_pair::partners(holder const &t) {
-  auto const term = projector_term_of(t);
-  if (!term)
-    return {};
-  std::vector<holder> terms;
-  for (auto const kind :
-       {ProjKind::Sym, ProjKind::Skew, ProjKind::Vol, ProjKind::Dev}) {
-    if (!addition_rule(term->kind, kind) && !is_identity_sum(term->kind, kind))
-      continue;
-    auto partner = apply_projection(kind, term->argument);
-    terms.push_back(term->negated
-                        ? make_expression<tensor_negative>(std::move(partner))
-                        : std::move(partner));
-  }
-  return terms;
+std::optional<std::pair<std::size_t, holder>>
+projector_family::member(holder const &t) {
+  auto const &core = unscaled(t);
+  if (!is_same<inner_product_wrapper>(core))
+    return std::nullopt;
+  auto const info = as_projector_contraction(core);
+  if (!info)
+    return std::nullopt;
+  auto const m = std::ranges::find(members, classify(*info->proj),
+                                   &member_row::projection);
+  if (m == members.end() || m->projection == ProjKind::Other)
+    return std::nullopt;
+  return std::pair{static_cast<std::size_t>(m - members.begin()),
+                   info->argument};
 }
 
-std::optional<detail::rule_match<holder>>
-projector_pair::match(holder const &a, holder const &b) {
-  auto const x = projector_term_of(a);
-  auto const y = projector_term_of(b);
-  if (!x || !y || x->negated != y->negated || x->argument != y->argument)
+std::optional<holder> projector_family::key_of(holder const &t) {
+  auto const &core = unscaled(t);
+  if (core.get().rank() < 2 || is_same<tensor_zero>(core) ||
+      is_same<tensor_add>(core) || as_projector_contraction(core))
     return std::nullopt;
-  holder sum;
-  if (auto const kind = addition_rule(x->kind, y->kind))
-    sum = apply_projection(*kind, x->argument);
-  else if (is_identity_sum(x->kind, y->kind))
-    sum = x->argument;
-  else
-    return std::nullopt;
-  return detail::folds_to(x->negated ? -sum : std::move(sum));
+  return core;
+}
+
+holder projector_family::core(std::size_t m, holder const &x) {
+  if (auto const kind = members[m].projection; kind != ProjKind::Other)
+    return apply_projection(kind, x);
+  return is_same<tensor_add>(x) ? holder{} : x;
+}
+
+// The projector functions take rank 2; a derivative projects the first index
+// pair of a higher rank.
+holder projector_family::make(std::size_t m, holder const &x) {
+  auto const kind = members[m].projection;
+  if (kind == ProjKind::Other)
+    return x;
+  return x.get().rank() == 2 ? detail::projection(kind, x)
+                             : apply_projection(kind, x);
 }
 
 } // namespace tensor_rules
+
+std::optional<type_id> detail::implied_child_kind<tensor_add>::of(
+    expression_holder<tensor_expression> const &child) noexcept {
+  auto const &core = tensor_rules::unscaled(child);
+  if (is_same<inner_product_wrapper>(core) && as_projector_contraction(core))
+    return tensor_projector::get_id();
+  return std::nullopt;
+}
 
 namespace tensor_detail::simplifier {
 

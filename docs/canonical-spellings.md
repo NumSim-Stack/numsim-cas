@@ -22,6 +22,7 @@ sweep pools, before it is merged.
 | `x^(1/2)` | `sqrt(x)` | `pow(x,1/2)` | factory rewrite of `pow`, plus a view in the power rules | #641 |
 | `det(A) A^(-T)` | `cof(A)` | `det(A)*inv(trans(A))`, `det(A)*trans(inv(A))` | none: the spellings differ at a singular `A` | #670 |
 | `c (a + b)` for a number `c` | `c*a + c*b` | `c*(a+b)` | factory rewrite of the product, plus the content of a sum factor | #709 |
+| a sum of `vol(A)`, `dev(A)`, `skew(A)`, `sym(A)` and `A` | the fewest of them, the orthogonal parts first on a tie | every other combination with the same coordinates | the projector family of a sum | #889 |
 
 ## `sqrt(x)` and `pow(x,1/2)`
 
@@ -103,6 +104,70 @@ are both `1.4142135623730951`.
 - *Printer.* `cof(A)` prints as `cof(A)` (`\operatorname{cof}(A)` in LaTeX)
   and parses back to the node.
 - *Sweep.* `cof` is in the tensor pool, with a shadow entry of its own.
+
+## Sums of a linear family
+
+**Choice.** The terms `vol(A)`, `dev(A)`, `skew(A)`, `sym(A)` and `A` of a
+tensor sum, each with any scalar coefficient, are one family on the key `A`.
+Each member has integer coordinates in the basis `vol`, `dev`, `skew`:
+`sym` is `(1,1,0)` and `A` is `(1,1,1)`. The sum adds the coordinates of the
+family and spells the vector by the fewest members. On a tie, the set whose
+last member comes first in the order `vol, dev, skew, sym, A` wins, so the
+orthogonal parts go first and `sym(A)` and `A` stand only where they save a
+term:
+
+| Vector | Spelling |
+|---|---|
+| `(1,1,0)` | `sym(A)` |
+| `(2,2,0)` | `2*sym(A)` |
+| `(0,1,1)` | `dev(A)+skew(A)` (not `A-vol(A)`) |
+| `(1,2,1)` | `A+dev(A)` |
+| `(3,2,0)` | `3*vol(A)+2*dev(A)` (not `2*sym(A)+vol(A)`) |
+| `(2,2,1)` | `2*sym(A)+skew(A)` |
+| `(1+x,1,0)` | `(1+x)*vol(A)+dev(A)` |
+
+The engine is generic (`join_family` in `core/simplifier/sum_form.h`); a
+family is a table entry of `function_rules<fn_sum>` with the protocol
+`member`, `rows`, `core`, `make`, `key_of`, `by_key` and `marker`
+(`projector_family_sum`). The order of the table rows is the tie order.
+
+**Evidence.**
+
+- *One form.* The vector is additive and the spelling depends only on it, so
+  every grouping gives one form: `(vol(A)+dev(A))+(A-vol(A))` and
+  `vol(A)+(dev(A)+(A-vol(A)))` are both `A+dev(A)` (sweep seed 1257).
+- *Coefficients.* They join as like terms join: exact numbers stay exact,
+  `x*vol(A)+x*dev(A)` is `x*sym(A)`, and a double spreads its kind
+  (`vol(A)+1.0*dev(A)` is `1.0*sym(A)`, as `A+1.0*A` is `2.0*A`). A coordinate
+  that is a zero of either kind drops; a family whose coordinates are all zero
+  gives the zero tensor. Members spelled as they came keep their
+  coefficients (`0.1*vol(A)+0.2*A` stays).
+- *Out of range.* A term whose coefficient holds an inf or NaN, as a number or
+  inside a scalar expression, is no coordinate: it takes the part of the
+  vector along its member, as it takes a like term, so
+  `(sym(A)-vol(A))+inf*skew(A)` is `dev(A)+inf*skew(A)` in every grouping and
+  `(inf+x)*a+vol(a)` is not spread over members that are zero in 1D. A
+  coordinate that overflows keeps the group as it came: `1e308*A+1e308*vol(A)`
+  stays, where `inf*vol(A)` would be NaN off the diagonal.
+- *Space of the key.* A member is built by its projector function, so a
+  coordinate the space of `A` makes zero is left out: for a symmetric `S`,
+  `vol(S)+dev(S)` is `S`, as `sym(S)` is, and `S+vol(S)` is
+  `2*vol(S)+dev(S)`.
+- *Domain.* Every member is a linear map of `A`, and every spelling that is
+  not zero holds `A`, so a re-spelling never widens the domain. A family that
+  sums to zero drops `A` under the named exception, as `A-A` does.
+- *Size.* A sum without a projector term does no new lookup. A family term
+  builds the other members of its key to look them up, and once a sum holds a
+  projector term, so does every term of rank 2 or more that comes after it:
+  four projection nodes per term, linear in the size of the sum. A group of
+  two or more is solved from a table built at compile time
+  (`Complexity.FamilySumIsLinear`).
+
+Not in the family yet: `trans(A)` (#771), the rank-4 projector tensors, and
+arguments that are sums (`sym(A+B)` and `sym(A)+sym(B)` stay two forms, #709).
+A key that is a sum is stored flat and not read back, so it is not spelled
+either: `sym(A-B)+skew(A-B)` stays. A key of rank 4, as in a derivative, is
+projected on its first index pair and joins as a rank-2 key does.
 
 ## `c*a + c*b` and `c*(a+b)`
 

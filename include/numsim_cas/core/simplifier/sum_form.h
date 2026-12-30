@@ -9,12 +9,17 @@
 #include <numsim_cas/functions.h>
 
 #include <algorithm>
+#include <array>
+#include <bit>
+#include <cstdint>
 #include <iterator>
 #include <limits>
 #include <numeric>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <type_traits>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -32,6 +37,119 @@ inline void join_content(scalar_number &g, scalar_number const &c) {
   else
     g = *exact_gcd(g, c);
 }
+
+// The spellings of a linear family of terms (see fn_sum). A spelling is a set
+// of members with independent rows: member members[j] takes the coefficient
+// coefficients[j]·v of a vector v of coordinates, and the set spells v iff
+// conditions[k]·v is zero for every k below Basis - size.
+template <std::size_t Basis> struct family_spelling {
+  using combination = std::array<int, Basis>;
+  std::array<std::size_t, Basis> members{};
+  std::size_t size{};
+  std::array<combination, Basis> coefficients{};
+  std::array<combination, Basis> conditions{};
+};
+
+// Every spelling of a family, fewest members first, then by the last member
+// in the order they are listed, then the one before it: a set of earlier
+// members goes first. A coordinate whose bit is not in `live` is zero on the
+// key, so it is left out of every row.
+template <std::size_t Basis, std::size_t Members> struct family_spellings {
+  std::array<family_spelling<Basis>, (std::size_t{1} << Members)> entries{};
+  std::size_t size{};
+};
+
+template <std::size_t Basis, std::size_t Members>
+constexpr family_spellings<Basis, Members>
+spell_family(std::array<std::array<int, Basis>, Members> const &rows,
+             unsigned live) {
+  family_spellings<Basis, Members> out;
+  // the sets of k members as bit masks: ascending masks are in the order
+  // of their last member
+  for (std::size_t k = 1; k <= std::min(Basis, Members); ++k)
+    for (unsigned set = 1; set < (1u << Members); ++set) {
+      if (static_cast<std::size_t>(std::popcount(set)) != k)
+        continue;
+      family_spelling<Basis> e{};
+      for (std::size_t m = 0; m < Members; ++m)
+        if ((set >> m) & 1u)
+          e.members[e.size++] = m;
+      // integer Gauss-Jordan on the rows of the set; t records the row
+      // operations, so t[i]·v is row i of the eliminated system for v
+      std::array<std::array<std::int64_t, Basis>, Basis> a{}, t{};
+      for (std::size_t i = 0; i < Basis; ++i) {
+        t[i][i] = 1;
+        for (std::size_t j = 0; j < k; ++j)
+          a[i][j] = (live >> i) & 1u ? rows[e.members[j]][i] : 0;
+      }
+      bool independent = true;
+      for (std::size_t j = 0; j < k && independent; ++j) {
+        std::size_t p = j;
+        while (p < Basis && a[p][j] == 0)
+          ++p;
+        independent = p < Basis;
+        if (!independent)
+          break;
+        std::swap(a[p], a[j]);
+        std::swap(t[p], t[j]);
+        for (std::size_t i = 0; i < Basis; ++i) {
+          auto const f = a[i][j], d = a[j][j];
+          if (i == j || f == 0)
+            continue;
+          for (std::size_t c = 0; c < Basis; ++c) {
+            a[i][c] = d * a[i][c] - f * a[j][c];
+            t[i][c] = d * t[i][c] - f * t[j][c];
+          }
+        }
+      }
+      if (!independent)
+        continue;
+      for (std::size_t j = 0; j < k; ++j)
+        for (std::size_t c = 0; c < Basis; ++c) {
+          if (t[j][c] % a[j][j] != 0)
+            throw "a family coefficient is no integer combination";
+          e.coefficients[j][c] = static_cast<int>(t[j][c] / a[j][j]);
+        }
+      for (std::size_t i = k; i < Basis; ++i) {
+        std::int64_t g = 0;
+        for (auto const w : t[i])
+          g = std::gcd(g, w);
+        for (std::size_t c = 0; c < Basis; ++c)
+          e.conditions[i - k][c] = static_cast<int>(t[i][c] / g);
+      }
+      out.entries[out.size++] = e;
+    }
+  return out;
+}
+
+// The spellings of the family of Rule for each set of live coordinates.
+template <typename Rule>
+inline constexpr auto family_spelling_table = [] {
+  constexpr auto basis = Rule::rows[0].size();
+  constexpr auto members = Rule::rows.size();
+  std::array<family_spellings<basis, members>, (std::size_t{1} << basis)> t{};
+  for (unsigned live = 0; live < t.size(); ++live)
+    t[live] = spell_family(Rule::rows, live);
+  return t;
+}();
+
+// The member whose row is coordinate i of the basis.
+template <typename Rule> consteval std::size_t basis_member(std::size_t i) {
+  for (std::size_t j = 0; j < Rule::rows.size(); ++j) {
+    bool unit = true;
+    for (std::size_t c = 0; c < Rule::rows[j].size(); ++c)
+      unit = unit && Rule::rows[j][c] == (c == i ? 1 : 0);
+    if (unit)
+      return j;
+  }
+  throw "a family lists each vector of its basis as a member";
+}
+
+template <typename Rule>
+inline constexpr auto basis_members =
+    []<std::size_t... I>(std::index_sequence<I...>) {
+      return std::array{basis_member<Rule>(I)...};
+    }(std::make_index_sequence<Rule::rows[0].size()>{});
 
 } // namespace detail
 
@@ -377,7 +495,7 @@ public:
     // a NaN takes the whole sum with it: nan+x is nan
     if (m_nan.is_valid())
       return std::move(m_nan);
-    pair_by_key();
+    join_by_key();
     if (auto whole = join_set_aside())
       return std::move(*whole);
     join_numbers();
@@ -396,10 +514,13 @@ private:
   static constexpr bool has_numbers =
       !std::is_void_v<typename Traits::constant_type>;
 
-  // The two ways a sum rule finds its pairs; see fn_sum.
+  // The ways a sum rule finds its terms; see fn_sum.
   template <typename Entry>
   static constexpr bool pairs_by_key =
       requires(expr_holder_t const &t) { rule_of<Entry, Traits>::partners(t); };
+  template <typename Entry>
+  static constexpr bool joins_family =
+      requires(expr_holder_t const &t) { rule_of<Entry, Traits>::member(t); };
   template <typename Entry>
   static constexpr bool sets_aside = requires(expr_holder_t const &t) {
     rule_of<Entry, Traits>::set_aside(t);
@@ -407,15 +528,16 @@ private:
   static_assert(
       []<typename... Entries>(rule_list<Entries...>) {
         return ((!rule_applies<Entries, Traits> || pairs_by_key<Entries> ||
-                 sets_aside<Entries>) &&
+                 joins_family<Entries> || sets_aside<Entries>) &&
                 ...);
       }(sum_rules{}),
-      "a sum rule names partners or set_aside");
+      "a sum rule names partners, member or set_aside");
   // What the rules set aside give is absorbed after the pairs by key are
   // found, so a domain has rules of one of the two ways only.
   static_assert(
       []<typename... Entries>(rule_list<Entries...>) {
-        return !((rule_applies<Entries, Traits> && pairs_by_key<Entries>) ||
+        return !((rule_applies<Entries, Traits> &&
+                  (pairs_by_key<Entries> || joins_family<Entries>)) ||
                  ...) ||
                !((rule_applies<Entries, Traits> && sets_aside<Entries>) || ...);
       }(sum_rules{}),
@@ -515,22 +637,56 @@ private:
       m_rule_terms.push_back(term);
   }
 
-  template <typename Entry> static bool takes(expr_holder_t const &term) {
-    if constexpr (pairs_by_key<Entry>)
+  // A term that may be the by-key member of a family is noted only in a sum
+  // that may hold another member.
+  template <typename Entry> bool takes(expr_holder_t const &term) {
+    if constexpr (pairs_by_key<Entry>) {
       return static_cast<bool>(rule_of<Entry, Traits>::classify(term));
-    else
+    } else if constexpr (joins_family<Entry>) {
+      using rule = rule_of<Entry, Traits>;
+      return family_key(rule{}, term).has_value();
+    } else {
       return false;
+    }
   }
 
+  // The member a term is of a family of rule, and its key.
+  template <typename Rule>
+  std::optional<std::pair<std::size_t, expr_holder_t>>
+  family_key(Rule, expr_holder_t const &term) {
+    if (auto m = Rule::member(term))
+      return m;
+    if (!node().template may_hold<typename Rule::marker>())
+      return std::nullopt;
+    if (auto k = Rule::key_of(term))
+      return std::pair{Rule::by_key, std::move(*k)};
+    return std::nullopt;
+  }
+
+  using split_t = typename form::split_term;
+  static constexpr bool has_family =
+      []<typename... Entries>(rule_list<Entries...>) {
+        return (joins_family<Entries> || ...);
+      }(sum_rules{});
+  // The keys of the families joined; a domain without a family keeps none.
+  using key_set =
+      std::conditional_t<has_family, std::unordered_set<expr_holder_t>,
+                         std::monostate>;
+
   // Each noted term the sum still holds is joined with the first partner of
-  // its rule the sum holds too. What a pair gives is a term like any other.
-  void pair_by_key() {
-    while (!m_rule_terms.empty())
+  // its rule the sum holds too, or with its family. What a pair gives is a
+  // term like any other.
+  void join_by_key() {
+    while (!m_rule_terms.empty()) {
+      key_set keys;
       for (auto const &term : std::exchange(m_rule_terms, {}))
         [&]<typename... Entries>(rule_list<Entries...>) {
-          [[maybe_unused]] bool const paired =
-              (pair_by_key<Entries>(term) || ...);
+          [[maybe_unused]] bool const joined =
+              ((pair_by_key<Entries>(term) ||
+                join_family<Entries>(term, keys)) ||
+               ...);
         }(sum_rules{});
+    }
   }
 
   template <typename Entry> bool pair_by_key(expr_holder_t const &term) {
@@ -553,6 +709,233 @@ private:
       }
     }
     return false;
+  }
+
+  // The terms of the family of a noted term on its key, once per key: the
+  // coordinates of the members the sum holds add up to one vector, spelled
+  // by the first set of family_spellings whose members are read back. The
+  // result depends on the vector only, so every grouping gives one form.
+  template <typename Entry>
+  bool join_family(expr_holder_t const &term, key_set &keys) {
+    if constexpr (joins_family<Entry>) {
+      using rule = rule_of<Entry, Traits>;
+      constexpr auto basis = rule::rows[0].size();
+      constexpr auto members = rule::rows.size();
+      auto const noted = family_key(rule{}, term);
+      if (!noted)
+        return false;
+      auto &add = node();
+      auto const &key = noted->second;
+      if (!add.symbol_map().contains(term) || keys.contains(key))
+        return true;
+      std::array<expr_holder_t, members> held;
+      held[noted->first] = term;
+      // a member whose core is not read back is not spelled either
+      unsigned readable = 1u << noted->first;
+      std::size_t count = 1;
+      for (std::size_t j = 0; j < members; ++j) {
+        if (j == noted->first)
+          continue;
+        auto const core = rule::core(j, key);
+        if (!core.is_valid())
+          continue;
+        readable |= 1u << j;
+        held[j] = find_term(core);
+        count += held[j].is_valid();
+      }
+      // a key of one term is not looked up again: another noted term on it
+      // would find this one
+      if (count < 2)
+        return true;
+      keys.insert(key);
+      // a coordinate the key has no part in is left out
+      unsigned live = 0;
+      for (std::size_t i = 0; i < basis; ++i)
+        if (!is_zero_term(rule::make(basis_members<rule>[i], key)))
+          live |= 1u << i;
+      auto const &table = family_spelling_table<rule>[live];
+      std::array<std::optional<split_t>, members> parts;
+      std::array<std::optional<split_t>, basis> v;
+      unsigned finite = 0, absorbing = 0;
+      for (std::size_t j = 0; j < members; ++j) {
+        if (!held[j].is_valid())
+          continue;
+        parts[j] = form::split(held[j]);
+        if (!form::is_finite(*parts[j])) {
+          absorbing |= 1u << j;
+          continue;
+        }
+        finite |= 1u << j;
+        for (std::size_t i = 0; i < basis; ++i)
+          if ((live >> i) & 1u)
+            add_to(v[i], *parts[j], rule::rows[j][i]);
+      }
+      // a coordinate that overflows keeps the group as it came
+      if (!finite || !all_finite(v))
+        return true;
+      // a member whose coefficient holds an inf or NaN takes the part of v
+      // along its row, as it takes a like term: the independent ones are in
+      // every spelling, so a like term taken in another grouping gives one
+      // form
+      unsigned taking = 0;
+      for (std::size_t j = 0; j < members; ++j)
+        if ((absorbing >> j) & 1u && has_set(table, taking | 1u << j))
+          taking |= 1u << j;
+      auto spelled = spell(table, readable, taking, v);
+      unsigned spelled_set = 0, taken = 0;
+      if (!spelled)
+        return true;
+      for (auto const &[m, c] : *spelled) {
+        if (!form::is_finite(c))
+          return true;
+        ((taking >> m) & 1u ? taken : spelled_set) |= 1u << m;
+      }
+      // the same members keep their coefficients as they came
+      if (!taken && spelled_set == finite)
+        return true;
+      for (std::size_t j = 0; j < members; ++j)
+        if (((finite | taken) >> j) & 1u)
+          add.erase_term(held[j]);
+      for (auto &[m, c] : *spelled) {
+        if ((taken >> m) & 1u) {
+          form::join(*parts[m], c);
+          absorb(form::scale(*parts[m]));
+          continue;
+        }
+        c.core = rule::make(m, key);
+        if (!is_zero_term(c.core))
+          absorb(form::scale(c));
+      }
+      // what the family gave is spelled already
+      std::erase_if(m_rule_terms, [&](expr_holder_t const &t) {
+        auto const m = family_key(rule{}, t);
+        return m && m->second == key;
+      });
+      return true;
+    } else {
+      return false;
+    }
+  }
+
+  template <typename Spelling> static unsigned members_of(Spelling const &s) {
+    unsigned set = 0;
+    for (std::size_t j = 0; j < s.size; ++j)
+      set |= 1u << s.members[j];
+    return set;
+  }
+
+  // Whether the members of `set` are independent.
+  template <typename Table>
+  static bool has_set(Table const &table, unsigned set) {
+    return std::ranges::any_of(
+        std::span{table.entries}.first(table.size),
+        [set](auto const &s) { return members_of(s) == set; });
+  }
+
+  // x + w*s for an integer w; an empty x is zero.
+  static void add_to(std::optional<split_t> &x, split_t const &s, int w) {
+    if (w == 0)
+      return;
+    auto const signed_s = w < 0 ? form::negated(s) : s;
+    for (int n = w < 0 ? -w : w; n > 0; --n) {
+      if (x)
+        form::join(*x, signed_s);
+      else
+        x = signed_s;
+    }
+  }
+
+  // w·v for integer weights w.
+  template <typename Combination, typename Vector>
+  static std::optional<split_t> combine(Combination const &w, Vector const &v) {
+    std::optional<split_t> x;
+    for (std::size_t i = 0; i < w.size(); ++i)
+      if (v[i])
+        add_to(x, *v[i], w[i]);
+    return x;
+  }
+
+  static bool is_zero(std::optional<split_t> const &x) {
+    return !x || form::is_zero(*x);
+  }
+
+  template <typename Vector> static bool all_finite(Vector const &v) {
+    return std::ranges::all_of(v, [](std::optional<split_t> const &x) {
+      return !x || form::is_finite(*x);
+    });
+  }
+
+  // The members and coefficients of the first spelling of v in `table`
+  // that holds the members `taking` and else only members in `readable`.
+  // A number meets the kind of a zero its coefficient is spelled across.
+  template <typename Table, typename Vector>
+  static std::optional<std::vector<std::pair<std::size_t, split_t>>>
+  spell(Table const &table, unsigned readable, unsigned taking,
+        Vector const &v) {
+    using combination =
+        typename decltype(table.entries)::value_type::combination;
+    std::vector<std::pair<combination, std::optional<split_t>>> known;
+    auto const value = [&](combination const &w) {
+      for (auto const &[c, x] : known)
+        if (c == w)
+          return x;
+      return known.emplace_back(w, combine(w, v)).second;
+    };
+    auto const meet = [](combination const &a, combination const &b) {
+      for (std::size_t i = 0; i < a.size(); ++i)
+        if (a[i] != 0 && b[i] != 0)
+          return true;
+      return false;
+    };
+    for (std::size_t e = 0; e < table.size; ++e) {
+      auto const &s = table.entries[e];
+      auto const conditions = std::span{s.conditions}.first(v.size() - s.size);
+      if ((members_of(s) & taking) != taking ||
+          (members_of(s) & ~readable) != 0 ||
+          !std::ranges::all_of(conditions, [&](combination const &c) {
+            return is_zero(value(c));
+          }))
+        continue;
+      std::vector<std::pair<std::size_t, split_t>> terms;
+      for (std::size_t j = 0; j < s.size; ++j) {
+        auto c = value(s.coefficients[j]);
+        if (is_zero(c))
+          continue;
+        for (auto const &condition : conditions)
+          if (auto const zero = value(condition);
+              zero && meet(condition, s.coefficients[j]))
+            form::spread_kind(*c, *zero);
+        terms.emplace_back(s.members[j], *c);
+      }
+      return terms;
+    }
+    return std::nullopt;
+  }
+
+  // The term of the sum whose core is `core`, with any coefficient and
+  // sign; an invalid holder if there is none. The negation is looked up as a
+  // node, the operator distributes over a core that is a sum, and only in a
+  // sum that may hold one.
+  expr_holder_t find_term(expr_holder_t const &core) {
+    auto &add = node();
+    auto const like = [&core](expr_holder_t const &stored) {
+      return form::split(stored).core == core;
+    };
+    using negative_type = typename Traits::negative_type;
+    auto pos = add.find_like(core, like);
+    if (pos == add.symbol_map().end() && add.template may_hold<negative_type>())
+      pos = add.find_like(make_expression<negative_type>(core), like);
+    return pos == add.symbol_map().end() ? expr_holder_t{} : pos->second;
+  }
+
+  // Whether e is the zero of the domain.
+  static bool is_zero_term(expr_holder_t const &e) {
+    if constexpr (has_numbers) {
+      auto const v = Traits::try_numeric(e);
+      return v && *v == scalar_number{0};
+    } else {
+      return is_same<typename Traits::zero_type>(e);
+    }
   }
 
   // Keeps the term a rule sets aside for e out of the sum; false if no rule
