@@ -31,6 +31,9 @@ using exp_of_log = inverse_pair<tensor_to_scalar_log>;
 using log_of_exp = inverse_pair<tensor_to_scalar_exp>;
 
 // ── dot / dot_product [dot] ──────────────────────────────────────────
+std::optional<t2s_holder> try_dot_product_identity(tensor_holder const &lhs,
+                                                   tensor_holder const &rhs);
+std::optional<t2s_holder> try_dot_identity(tensor_holder const &expr);
 std::optional<t2s_holder> try_dot_product_zero(tensor_holder const &lhs,
                                                tensor_holder const &rhs);
 std::optional<t2s_holder> try_dot_zero(tensor_holder const &e); // dot(0) → 0
@@ -43,6 +46,8 @@ std::optional<t2s_holder>
 try_trace_identity(tensor_holder const &e); // tr(I) → dim
 std::optional<t2s_holder> try_trace_of_trans(
     tensor_holder const &e); // tr(X) reads X or Xᵀ, fewer transposes first
+std::optional<t2s_holder>
+try_trace_contraction(tensor_holder const &e); // tr(B:C) → (I:B):C
 std::optional<t2s_holder>
 try_trace_scalar_mul(tensor_holder const &e); // tr(s·A) → s·tr(A)
 std::optional<t2s_holder>

@@ -66,6 +66,9 @@ namespace numsim::tenscas {
  * - `inner_product` over one slot of each Kronecker pair, of `I` or a
  *   permutation of it, gives the other operand with its slots renamed;
  *   untouched pairs remain as an outer identity factor.
+ * - Contracting both slots of the rank-2 identity: `I:X → trace(X)`; for a
+ *   higher-rank operand the partial trace, written `I:{1,2}` on the left
+ *   where the operand does not split.
  *
  * ## Construction
  *

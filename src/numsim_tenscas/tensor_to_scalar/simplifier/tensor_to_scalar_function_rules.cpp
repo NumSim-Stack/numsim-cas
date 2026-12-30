@@ -91,7 +91,69 @@ t2s_holder nan_value() {
   return domain_traits<tensor_to_scalar_expression>::make_constant(
       scalar_number{std::numeric_limits<double>::quiet_NaN()});
 }
+
+// c*I for a number or t2s factor c of the rank-2 identity
+struct identity_multiple {
+  expression_holder<scalar_expression> scalar;
+  t2s_holder t2s;
+
+  t2s_holder times(t2s_holder value) const {
+    if (t2s.is_valid())
+      value = t2s * std::move(value);
+    if (scalar.is_valid())
+      value = scalar * std::move(value);
+    return value;
+  }
+};
+
+std::optional<identity_multiple> as_identity_multiple(tensor_holder e) {
+  identity_multiple m;
+  bool negative{false};
+  while (true) {
+    if (auto const *n = detail::as<tensor_negative>(e)) {
+      negative = !negative;
+      e = n->expr();
+    } else if (auto const *k = detail::as<tensor_scalar_mul>(e)) {
+      m.scalar = m.scalar.is_valid() ? m.scalar * k->expr_lhs() : k->expr_lhs();
+      e = k->expr_rhs();
+    } else if (auto const *w =
+                   detail::as<tensor_to_scalar_with_tensor_mul>(e)) {
+      m.t2s = m.t2s.is_valid() ? m.t2s * w->expr_rhs() : w->expr_rhs();
+      e = w->expr_lhs();
+    } else {
+      break;
+    }
+  }
+  if (!is_same<identity_tensor>(e) || e.get().rank() != 2)
+    return std::nullopt;
+  if (negative)
+    m.scalar = m.scalar.is_valid() ? -m.scalar
+                                   : -domain_traits<scalar_expression>::one();
+  return m;
+}
 } // namespace
+
+// I:X = tr(X) for either operand order and index order, I being symmetric
+std::optional<t2s_holder> try_dot_product_identity(tensor_holder const &lhs,
+                                                   tensor_holder const &rhs) {
+  if (lhs.get().rank() != 2 || rhs.get().rank() != 2)
+    return std::nullopt;
+  if (auto const m = as_identity_multiple(lhs))
+    return m->times(trace(rhs));
+  if (auto const m = as_identity_multiple(rhs))
+    return m->times(trace(lhs));
+  return std::nullopt;
+}
+// (c*I):(c*I) = c*c*dim
+std::optional<t2s_holder> try_dot_identity(tensor_holder const &e) {
+  if (e.get().rank() != 2)
+    return std::nullopt;
+  if (auto const m = as_identity_multiple(e))
+    return m->times(m->times(trace(
+        make_expression<identity_tensor>(e.get().dim(), std::size_t{2}))));
+  return std::nullopt;
+}
+
 std::optional<t2s_holder> try_dot_product_zero(tensor_holder const &lhs,
                                                tensor_holder const &rhs) {
   if (detail::is_nan_form<domain_traits<tensor_expression>>(lhs) ||
@@ -136,7 +198,51 @@ std::optional<t2s_holder> try_trace_of_trans(tensor_holder const &e) {
     return trace(*t);
   return {};
 }
+// tr(B:C) with both result slots in one factor is (I:factor):other; a partial
+// trace of I:C itself contracts the pair with the first slot
+std::optional<t2s_holder> try_trace_contraction(tensor_holder const &e) {
+  auto const *ip = detail::as<inner_product_wrapper>(e);
+  if (!ip)
+    return std::nullopt;
+  auto const &b = ip->expr_lhs();
+  auto const &c = ip->expr_rhs();
+  auto const free_slots = [](tensor_holder const &f, sequence const &used) {
+    sequence out;
+    for (std::size_t k = 0; k < f.get().rank(); ++k)
+      if (std::ranges::find(used, k) == used.end())
+        out.push_back(k);
+    return out;
+  };
+  auto const free_b = free_slots(b, ip->indices_lhs());
+  auto const free_c = free_slots(c, ip->indices_rhs());
+  auto const identity = [&] {
+    return make_expression<identity_tensor>(e.get().dim(), std::size_t{2});
+  };
+  if (free_b.empty() && is_same<identity_tensor>(b) && b.get().rank() == 2) {
+    if (std::ranges::find(ip->indices_rhs(), 0u) != ip->indices_rhs().end())
+      return std::nullopt;
+    return trace(
+        inner_product(identity(), sequence{1, 2}, c, sequence{free_c}));
+  }
+  if (!free_b.empty() && !free_c.empty())
+    return std::nullopt;
+  bool const in_b = free_c.empty();
+  auto const &factor = in_b ? b : c;
+  auto const &traced = in_b ? free_b : free_c;
+  sequence rest;
+  for (auto const k : in_b ? ip->indices_lhs() : ip->indices_rhs())
+    rest.push_back(k - (k > traced[0] ? 1 : 0) - (k > traced[1] ? 1 : 0));
+  auto contracted =
+      inner_product(identity(), sequence{1, 2}, factor, sequence{traced});
+  if (in_b)
+    return dot_product(contracted, std::move(rest), c,
+                       sequence{ip->indices_rhs()});
+  return dot_product(b, sequence{ip->indices_lhs()}, contracted,
+                     std::move(rest));
+}
 std::optional<t2s_holder> try_trace_scalar_mul(tensor_holder const &e) {
+  if (auto const *m = detail::as<tensor_to_scalar_with_tensor_mul>(e))
+    return m->expr_rhs() * trace(m->expr_lhs());
   if (is_same<tensor_scalar_mul>(e)) {
     auto const &sm = e.get<tensor_scalar_mul>();
     return sm.expr_lhs() * trace(sm.expr_rhs());

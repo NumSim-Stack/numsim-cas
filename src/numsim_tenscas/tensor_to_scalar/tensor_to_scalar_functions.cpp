@@ -24,6 +24,8 @@ expression_holder<tensor_to_scalar_expression> dot_product(
 
   if (auto r = t2s_rules::try_dot_product_zero(lhs, rhs))
     return *r;
+  if (auto r = t2s_rules::try_dot_product_identity(lhs, rhs))
+    return *r;
 
   return make_expression<tensor_inner_product_to_scalar>(
       lhs, std::move(lhs_indices), rhs, std::move(rhs_indices));
@@ -34,6 +36,8 @@ dot(expression_holder<tensor_expression> const &expr) {
   // The self-contraction evaluator (dcontract_self_op) supports rank 2 only.
   detail::validate_rank("dot", expr.get(), 2);
   if (auto r = t2s_rules::try_dot_zero(expr))
+    return *r;
+  if (auto r = t2s_rules::try_dot_identity(expr))
     return *r;
   if (auto r = t2s_rules::try_dot_negative(expr))
     return *r;
@@ -51,6 +55,8 @@ trace(expression_holder<tensor_expression> const &expr) {
   if (auto r = t2s_rules::try_trace_identity(expr))
     return *r;
   if (auto r = t2s_rules::try_trace_of_trans(expr))
+    return *r;
+  if (auto r = t2s_rules::try_trace_contraction(expr))
     return *r;
   if (auto r = t2s_rules::try_trace_scalar_mul(expr))
     return *r;
