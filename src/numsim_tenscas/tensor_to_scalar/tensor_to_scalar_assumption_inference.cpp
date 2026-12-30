@@ -99,8 +99,9 @@ public:
   void operator()(tensor_to_scalar_pow const &v) override {
     using traits = domain_traits<tensor_to_scalar_expression>;
     auto number = sign_rules::exponent_number_of<traits>(v.expr_rhs());
-    // t2s does not read the parity yet: u^even gives no sign here
+    // t2s does not read the parity yet: u^even and u^odd give no sign here
     number.even = false;
+    number.odd = false;
     m_result = sign_rules::power(m_operand(v.expr_lhs()),
                                  m_operand(v.expr_rhs()), number);
   }

@@ -1364,4 +1364,26 @@ TEST_F(AssumptionFixture, WholeDoubleExponentHasItsParity) {
   EXPECT_FALSE(is_nonnegative(pow(x, c(3.0))));
 }
 
+// A negative base to an odd integer power is negative (#306).
+TEST_F(AssumptionFixture, OddPowerOfNegativeBaseIsNegative) {
+  using namespace numsim::tenscas;
+  auto [n, m, k] = make_scalar_variable("n", "m", "k");
+  n.assumption(negative{});
+  m.assumption(nonpositive{});
+  k.assumption(odd{});
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  EXPECT_TRUE(is_negative(pow(n, c(-1))));
+  EXPECT_TRUE(is_negative(pow(n, c(3))));
+  EXPECT_TRUE(is_negative(pow(n, c(3.0))));
+  EXPECT_TRUE(is_negative(pow(n, k)));
+  EXPECT_TRUE(is_positive(-pow(n, c(-1))));
+  EXPECT_FALSE(is_negative(pow(n, c(2))));
+  // a base that may be zero, an unknown sign or parity gives no strict sign
+  EXPECT_FALSE(is_negative(pow(m, c(3))));
+  EXPECT_FALSE(is_negative(pow(x, c(3))));
+  EXPECT_FALSE(is_negative(pow(n, y)));
+  // every double this large is even
+  EXPECT_FALSE(is_negative(pow(n, c(1e300))));
+}
+
 #endif // SCALARASSUMPTIONTEST_H

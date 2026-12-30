@@ -1923,6 +1923,25 @@ TEST(TensorAlgebraScalarMul, PositiveScalarPreservesPD) {
   EXPECT_TRUE(is_positive_definite(inv(2 * mu * C)));
 }
 
+// (-n)*Q is PD for a negative n, so its inverse is PD too.
+TEST(TensorAlgebraScalarMul, NegatedNegativeScalarInverseKeepsPD) {
+  auto Q = std::get<0>(make_tensor_variable(std::tuple{"Q", 3, 2}));
+  auto [n] = make_scalar_variable("n");
+  Q.assumption(positive_definite{});
+  n.assumption(negative{});
+  EXPECT_TRUE(is_positive_definite((-n) * Q));
+  EXPECT_TRUE(is_positive_definite(inv((-n) * Q)));
+  EXPECT_FALSE(is_positive_semidefinite(inv(n * Q)));
+}
+
+// The sign of an unassumed n is unknown, so no definiteness follows.
+TEST(TensorAlgebraScalarMul, UnknownScalarInverseIsNotPD) {
+  auto Q = std::get<0>(make_tensor_variable(std::tuple{"Q", 3, 2}));
+  auto [n] = make_scalar_variable("n");
+  Q.assumption(positive_definite{});
+  EXPECT_FALSE(is_positive_definite(inv((-n) * Q)));
+}
+
 TEST(TensorAlgebraScalarMul, PositiveScalarPreservesPSD) {
   auto H = std::get<0>(make_tensor_variable(std::tuple{"H", 3, 2}));
   auto [mu] = make_scalar_variable("mu");
