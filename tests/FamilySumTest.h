@@ -226,7 +226,7 @@ TEST(FamilySum, TwoArgumentsJoinApart) {
 }
 
 // A derivative projects the first index pair of a rank-4 tensor: its members
-// join, and the tensor itself is not read back, so it is not spelled either.
+// join with the tensor itself, as on a rank-2 argument.
 TEST(FamilySum, ARankFourArgumentJoinsItsProjections) {
   using namespace family_sum_test;
   auto [A] =
@@ -241,16 +241,19 @@ TEST(FamilySum, ARankFourArgumentJoinsItsProjections) {
   EXPECT_NE(dv + dd, dv);
   auto const dy = diff(sym(inv(A)), A);
   auto const dk = diff(skew(inv(A)), A);
+  EXPECT_EQ(dy + dk, di);
   expect_one_form({x * dy, x * dk, -(x * dy)}, x * dk, to_string(x * dk));
   auto const D = make_expression<tensor>("D", 3, 4);
   auto const h = make_scalar_constant(1) / make_scalar_constant(2);
   auto const p = [&D](auto const &projector) {
     return inner_product(projector, sequence{3, 4}, D, sequence{1, 2});
   };
-  EXPECT_EQ(to_string(p(P_sym(3)) + p(P_skew(3))), "sym(D)+skew(D)");
+  expect_one_form({p(P_sym(3)), p(P_skew(3))}, D, "D");
   expect_one_form({h * p(P_sym(3)), h * p(P_skew(3)), -p(P_sym(3))},
                   -h * p(P_sym(3)) + h * p(P_skew(3)),
                   "-(1/2)*sym(D)+(1/2)*skew(D)");
+  expect_one_form({D, -p(P_vol(3))}, p(P_devi(3)) + p(P_skew(3)),
+                  "dev(D)+skew(D)");
 }
 
 } // namespace numsim::cas

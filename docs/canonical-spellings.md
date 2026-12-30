@@ -158,16 +158,16 @@ family is a table entry of `function_rules<fn_sum>` with the protocol
   sums to zero drops `A` under the named exception, as `A-A` does.
 - *Size.* A sum without a projector term does no new lookup. A family term
   builds the other members of its key to look them up, and once a sum holds a
-  projector term, so does every rank-2 term that comes after it: four
-  projection nodes per term, linear in the size of the sum. A group of two or
-  more is solved from a table built at compile time
+  projector term, so does every term of rank 2 or more that comes after it:
+  four projection nodes per term, linear in the size of the sum. A group of
+  two or more is solved from a table built at compile time
   (`Complexity.FamilySumIsLinear`).
 
 Not in the family yet: `trans(A)` (#771), the rank-4 projector tensors, and
 arguments that are sums (`sym(A+B)` and `sym(A)+sym(B)` stay two forms, #709).
-A key that is a sum is stored flat and one not of rank 2 is not read back, so
-neither is spelled: `sym(A-B)+skew(A-B)` stays, and a derivative term
-`sym(D)+skew(D)` on a rank-4 `D` too.
+A key that is a sum is stored flat and not read back, so it is not spelled
+either: `sym(A-B)+skew(A-B)` stays. A key of rank 4, as in a derivative, is
+projected on its first index pair and joins as a rank-2 key does.
 
 ## `c*a + c*b` and `c*(a+b)`
 

@@ -223,7 +223,7 @@ projector_family::member(holder const &t) {
 
 std::optional<holder> projector_family::key_of(holder const &t) {
   auto const &core = unscaled(t);
-  if (core.get().rank() != 2 || is_same<tensor_zero>(core) ||
+  if (core.get().rank() < 2 || is_same<tensor_zero>(core) ||
       is_same<tensor_add>(core) || as_projector_contraction(core))
     return std::nullopt;
   return core;
@@ -232,7 +232,7 @@ std::optional<holder> projector_family::key_of(holder const &t) {
 holder projector_family::core(std::size_t m, holder const &x) {
   if (auto const kind = members[m].projection; kind != ProjKind::Other)
     return apply_projection(kind, x);
-  return is_same<tensor_add>(x) || x.get().rank() != 2 ? holder{} : x;
+  return is_same<tensor_add>(x) ? holder{} : x;
 }
 
 // The projector functions take rank 2; a derivative projects the first index

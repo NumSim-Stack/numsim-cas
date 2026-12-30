@@ -664,7 +664,14 @@ private:
   }
 
   using split_t = typename form::split_term;
-  using key_set = std::unordered_set<expr_holder_t>;
+  static constexpr bool has_family =
+      []<typename... Entries>(rule_list<Entries...>) {
+        return (joins_family<Entries> || ...);
+      }(sum_rules{});
+  // The keys of the families joined; a domain without a family keeps none.
+  using key_set =
+      std::conditional_t<has_family, std::unordered_set<expr_holder_t>,
+                         std::monostate>;
 
   // Each noted term the sum still holds is joined with the first partner of
   // its rule the sum holds too, or with its family. What a pair gives is a
@@ -719,7 +726,7 @@ private:
         return false;
       auto &add = node();
       auto const &key = noted->second;
-      if (!add.symbol_map().contains(term) || !keys.insert(key).second)
+      if (!add.symbol_map().contains(term) || keys.contains(key))
         return true;
       std::array<expr_holder_t, members> held;
       held[noted->first] = term;
@@ -736,8 +743,11 @@ private:
         held[j] = find_term(core);
         count += held[j].is_valid();
       }
+      // a key of one term is not looked up again: another noted term on it
+      // would find this one
       if (count < 2)
         return true;
+      keys.insert(key);
       // a coordinate the key has no part in is left out
       unsigned live = 0;
       for (std::size_t i = 0; i < basis; ++i)

@@ -107,12 +107,12 @@ struct projector_family {
   static std::optional<std::pair<std::size_t, holder>> member(holder const &t);
 
   // X for a term c*X or its negation that may be the by-key member of a
-  // family: a rank-2 tensor that is no member and no sum.
+  // family: a tensor of rank 2 or more that is no member and no sum.
   static std::optional<holder> key_of(holder const &t);
 
   // Member m on X as a sum stores it; none for X that is a sum, which a sum
-  // stores flat (#709), or not of rank 2, which key_of does not note: X is
-  // then not read back, so it is not spelled either.
+  // stores flat (#709): X is then not read back, so it is not spelled
+  // either.
   static holder core(std::size_t m, holder const &x);
 
   // Member m on X as the projector functions build it; for X not of rank 2,
