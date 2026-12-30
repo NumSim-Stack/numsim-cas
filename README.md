@@ -128,7 +128,7 @@ APIs (`decompose_ascending`, `isotropic_scalar_derivative`, and
 it would also lack the rank-4 inverse fix (#283/#248).
 See [the spectral runtime migration notes](docs/spectral-runtime.md).
 The installed package exports `NumSim_TensCAS::NumSim_TensCAS` and, if built with the
-parser, `NumSim_TensCAS::NumSim_TensCAS_Parser`. Its consumers need no PEGTL.
+parser, `NumSim_TensCAS::Parser`. Its consumers need no PEGTL.
 
 ### Version
 

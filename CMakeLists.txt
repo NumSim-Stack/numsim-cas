@@ -285,6 +285,8 @@ if(NUMSIM_TENSCAS_BUILD_PARSER)
     src/numsim_tenscas/parser/stack_limit.cpp
   )
   add_library(NumSim_TensCAS::Parser ALIAS NumSim_TensCAS_Parser)
+  # Same target name in the installed package as in the build tree.
+  set_target_properties(NumSim_TensCAS_Parser PROPERTIES EXPORT_NAME Parser)
 
   target_include_directories(NumSim_TensCAS_Parser
     PUBLIC

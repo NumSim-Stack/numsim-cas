@@ -315,7 +315,8 @@ option(NUMSIM_TENSCAS_BUILD_PARSER "Build the PEGTL string parser" OFF)
 
 When ON, the build fetches PEGTL 3.2.8 via FetchContent, compiles
 the `NumSim_TensCAS_Parser` library, and exposes it as the
-`NumSim_TensCAS::Parser` alias. Link against both `NumSim_TensCAS` and
+`NumSim_TensCAS::Parser` target, under the same name in the build tree and
+in the installed package. Link against both `NumSim_TensCAS` and
 `NumSim_TensCAS::Parser` (or just the latter — `NumSim_TensCAS` is
 transitively re-exported).
 

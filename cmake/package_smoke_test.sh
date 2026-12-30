@@ -43,18 +43,18 @@ if [ "$PARSER" = "ON" ]; then
 fi
 
 # 4. Configure + build + install NumSim_TensCAS with the export rules on.
-cmake -S "$ROOT" -B "$WORK/ncas" \
+cmake -S "$ROOT" -B "$WORK/tcas" \
   -DCMAKE_INSTALL_PREFIX="$PREFIX" -DCMAKE_PREFIX_PATH="$PREFIX" \
   -DNUMSIM_TENSCAS_INSTALL_LIBRARY=ON -DNUMSIM_TENSCAS_ENABLE_PACKAGE_SMOKE_TEST=ON \
   -DNUMSIM_TENSCAS_BUILD_PARSER="$PARSER" -DNUMSIM_TENSCAS_BUILD_TESTS=OFF >/dev/null
-cmake --build "$WORK/ncas" --parallel "$JOBS" >/dev/null
-cmake --install "$WORK/ncas" >/dev/null
+cmake --build "$WORK/tcas" --parallel "$JOBS" >/dev/null
+cmake --install "$WORK/tcas" >/dev/null
 
 # 5. Downstream consumer: only knows the install prefix.
 CONS="$WORK/consumer"
 mkdir -p "$CONS"
 if [ "$PARSER" = "ON" ]; then
-  LINK_TGT="NumSim_TensCAS::NumSim_TensCAS_Parser"
+  LINK_TGT="NumSim_TensCAS::Parser"
   cat > "$CONS/main.cpp" <<'EOF'
 #include <numsim_tenscas/numsim_tenscas.h>
 #include <numsim_tenscas/parser/parser.h>
@@ -86,7 +86,7 @@ EOF
 fi
 cat > "$CONS/CMakeLists.txt" <<EOF
 cmake_minimum_required(VERSION 3.22)
-project(ncas_smoke_consumer CXX)
+project(tcas_smoke_consumer CXX)
 set(CMAKE_CXX_STANDARD 23)
 find_package(NumSim_TensCAS REQUIRED)
 add_executable(consumer main.cpp)
