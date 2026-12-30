@@ -1,6 +1,6 @@
 # Compatibility
 
-What a release of numsim-cas may change, from 2.0.0 on, and what the library
+What a release of TensCAS may change, from 2.0.0 on, and what the library
 promises about the parser, threads, definedness and numbers. The last section
 lists the known limits of 2.0.0.
 

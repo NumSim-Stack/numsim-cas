@@ -4,12 +4,12 @@
 // Parser tests for issue #214 — the PEGTL string parser.
 //
 // File is always included in tests/units/parser_printer.cpp; body is gated on
-// NUMSIM_CAS_PARSER_ENABLED, defined only when the CMake option
-// NUMSIM_CAS_BUILD_PARSER=ON wires up the NumSim_CAS::Parser library
+// NUMSIM_TENSCAS_PARSER_ENABLED, defined only when the CMake option
+// NUMSIM_TENSCAS_BUILD_PARSER=ON wires up the NumSim_TensCAS::Parser library
 // target and links it into the test binary. When the option is OFF
 // this file is a no-op.
 
-#ifdef NUMSIM_CAS_PARSER_ENABLED
+#ifdef NUMSIM_TENSCAS_PARSER_ENABLED
 
 #include <gtest/gtest.h>
 #include <iomanip>
@@ -18,15 +18,15 @@
 #include "cas_test_helpers.h"
 
 #include "decimal_literal.h"
-#include <numsim_cas/parser/parse_error.h>
-#include <numsim_cas/parser/parser.h>
-#include <numsim_cas/parser/symbol_table.h>
-#include <numsim_cas/scalar/scalar_diff.h>
-#include <numsim_cas/scalar/visitors/scalar_evaluator.h>
-#include <numsim_cas/tensor/data/tensor_data.h>
-#include <numsim_cas/tensor/identity_tensor.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_diff.h>
-#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
+#include <numsim_tenscas/parser/parse_error.h>
+#include <numsim_tenscas/parser/parser.h>
+#include <numsim_tenscas/parser/symbol_table.h>
+#include <numsim_tenscas/scalar/scalar_diff.h>
+#include <numsim_tenscas/scalar/visitors/scalar_evaluator.h>
+#include <numsim_tenscas/tensor/data/tensor_data.h>
+#include <numsim_tenscas/tensor/identity_tensor.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_diff.h>
+#include <numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
 
 #include <bit>
 #include <cmath>
@@ -40,31 +40,31 @@
 #include <variant>
 #include <vector>
 
-namespace numsim::cas::parser_test {
+namespace numsim::tenscas::parser_test {
 
 // Bring the parser's public types into scope unqualified to keep test
 // bodies readable. Restricted to this anonymous-ish translation-unit
 // namespace; doesn't leak to other test files.
-using numsim::cas::parser::arity_error;
-using numsim::cas::parser::lexical_error;
-using numsim::cas::parser::parse;
-using numsim::cas::parser::parse_error;
-using numsim::cas::parser::parse_scalar;
-using numsim::cas::parser::parse_t2s;
-using numsim::cas::parser::parse_tensor;
-using numsim::cas::parser::parsed_expression;
-using numsim::cas::parser::redeclaration_error;
-using numsim::cas::parser::symbol_table;
-using numsim::cas::parser::syntax_error;
-using numsim::cas::parser::type_collision_error;
-using numsim::cas::parser::type_mismatch_error;
-using numsim::cas::parser::unknown_function_error;
-using numsim::cas::parser::unknown_symbol_error;
+using numsim::tenscas::parser::arity_error;
+using numsim::tenscas::parser::lexical_error;
+using numsim::tenscas::parser::parse;
+using numsim::tenscas::parser::parse_error;
+using numsim::tenscas::parser::parse_scalar;
+using numsim::tenscas::parser::parse_t2s;
+using numsim::tenscas::parser::parse_tensor;
+using numsim::tenscas::parser::parsed_expression;
+using numsim::tenscas::parser::redeclaration_error;
+using numsim::tenscas::parser::symbol_table;
+using numsim::tenscas::parser::syntax_error;
+using numsim::tenscas::parser::type_collision_error;
+using numsim::tenscas::parser::type_mismatch_error;
+using numsim::tenscas::parser::unknown_function_error;
+using numsim::tenscas::parser::unknown_symbol_error;
 
-// numsim_cas core API used by integration tests.
-using numsim::cas::diff;
-using numsim::cas::identity_tensor;
-using numsim::cas::make_expression;
+// numsim_tenscas core API used by integration tests.
+using numsim::tenscas::diff;
+using numsim::tenscas::identity_tensor;
+using numsim::tenscas::make_expression;
 
 // ─── symbol_table: scalar declarations ─────────────────────────────
 
@@ -322,7 +322,7 @@ TEST(ParserDiagnostics, OutOfRangeLiteralsReportRange) {
   auto const integer = parse_scalar("99999999999999999999", syms);
   EXPECT_EQ(to_string(integer), "99999999999999999999");
   EXPECT_EQ(integer, make_scalar_constant(
-                         *numsim::cas::scalar_number::from_decimal_integer(
+                         *numsim::tenscas::scalar_number::from_decimal_integer(
                              "99999999999999999999")));
 
   auto decimal_what = parse_failure_message(std::string(400, '9') + ".0");
@@ -340,7 +340,7 @@ TEST(ParserDiagnostics, OutOfRangeLiteralsReportRange) {
 // The reader used without floating-point std::from_chars gives the same bits
 // and the same errors; the expected values are libstdc++'s from_chars.
 TEST(ParserDecimalLiteral, FallbackMatchesFromChars) {
-  namespace decimal = numsim::cas::parser::decimal;
+  namespace decimal = numsim::tenscas::parser::decimal;
   struct literal_case {
     char const *text;
     std::errc ec;
@@ -578,7 +578,7 @@ TEST(ParseError, ArityErrorCarriesCounts) {
 inline double eval_scalar(
     expression_holder<scalar_expression> const &expr, symbol_table &syms,
     std::initializer_list<std::pair<std::string, double>> bindings = {}) {
-  numsim::cas::scalar_evaluator<double> ev;
+  numsim::tenscas::scalar_evaluator<double> ev;
   for (auto const &[name, value] : bindings) {
     ev.set(syms.get_or_declare_scalar(name), value);
   }
@@ -600,7 +600,7 @@ TEST(ParserGrammar, DecimalLiteralEvaluatesToValue) {
 inline double literal_value(std::string const &text) {
   symbol_table syms;
   auto e = parse_scalar(text, syms);
-  auto const &raw = e.get<numsim::cas::scalar_constant>().value().raw();
+  auto const &raw = e.get<numsim::tenscas::scalar_constant>().value().raw();
   return std::get<double>(raw);
 }
 
@@ -698,27 +698,26 @@ TEST(ParserGrammar, PrintedDoublesKeepTheirNumberKind) {
   auto x = syms.get_or_declare_scalar("x");
   auto const d = [](double v) { return make_scalar_constant(v); };
   auto const q = [](std::int64_t n, std::int64_t m) {
-    return make_scalar_constant(numsim::cas::scalar_number{n, m});
+    return make_scalar_constant(numsim::tenscas::scalar_number{n, m});
   };
-  std::vector<
-      numsim::cas::expression_holder<numsim::cas::scalar_expression>> const
-      cases{
-          d(2.0),
-          d(2.0) * x,
-          x + d(3.0),
-          pow(x, d(2.0)),
-          d(1e19) * x,
-          d(18446744073709551616.0) + x,
-          // a double base is not split into a whole part and a remainder
-          pow(d(2.0), q(-1, 2)),
-          pow(d(2.0), q(3, 2)),
-          pow(d(4.0), q(3, 2)),
-          x / pow(d(2.0), q(1, 2)),
-          // the exact spellings of the same powers stay exact
-          pow(make_scalar_constant(2), q(-1, 2)),
-          pow(make_scalar_constant(4), q(3, 2)),
-          x / pow(make_scalar_constant(2), q(1, 2)),
-      };
+  std::vector<numsim::tenscas::expression_holder<
+      numsim::tenscas::scalar_expression>> const cases{
+      d(2.0),
+      d(2.0) * x,
+      x + d(3.0),
+      pow(x, d(2.0)),
+      d(1e19) * x,
+      d(18446744073709551616.0) + x,
+      // a double base is not split into a whole part and a remainder
+      pow(d(2.0), q(-1, 2)),
+      pow(d(2.0), q(3, 2)),
+      pow(d(4.0), q(3, 2)),
+      x / pow(d(2.0), q(1, 2)),
+      // the exact spellings of the same powers stay exact
+      pow(make_scalar_constant(2), q(-1, 2)),
+      pow(make_scalar_constant(4), q(3, 2)),
+      x / pow(make_scalar_constant(2), q(1, 2)),
+  };
   for (auto const &e : cases) {
     auto const printed = to_string(e);
     auto const back = parse_scalar(printed, syms);
@@ -822,11 +821,11 @@ TEST(ParserGrammar, ParseTensorOnScalarExpressionThrows) {
 TEST(ParserGrammar, ParseT2sReadsScalarText) {
   symbol_table syms;
   auto const e = parse_t2s("1 + 2", syms);
-  using numsim::cas::tensor_to_scalar_expression;
-  auto const three = numsim::cas::make_scalar_constant(3);
+  using numsim::tenscas::tensor_to_scalar_expression;
+  auto const three = numsim::tenscas::make_scalar_constant(3);
   EXPECT_TRUE(
       *e ==
-      *numsim::cas::domain_traits<tensor_to_scalar_expression>::from_scalar(
+      *numsim::tenscas::domain_traits<tensor_to_scalar_expression>::from_scalar(
           three));
 }
 
@@ -842,7 +841,7 @@ TEST(ParserGrammar, NestedPowerPrintReadsBack) {
   symbol_table syms;
   auto y = syms.get_or_declare_scalar("y");
   auto x = syms.get_or_declare_scalar("x");
-  using numsim::cas::make_scalar_constant;
+  using numsim::tenscas::make_scalar_constant;
   auto const four = make_scalar_constant(4);
   auto const minus_one = make_scalar_constant(-1);
   auto const two = make_scalar_constant(2);
@@ -850,10 +849,10 @@ TEST(ParserGrammar, NestedPowerPrintReadsBack) {
   for (auto const &e :
        {four * pow(inv_y, -two), x / pow(inv_y, two) / y, x / inv_y,
         x / inv_y / y, pow(pow(x, -two), -two) / x}) {
-    EXPECT_TRUE(*parse_scalar(numsim::cas::to_string(e), syms) == *e)
-        << numsim::cas::to_string(e);
+    EXPECT_TRUE(*parse_scalar(numsim::tenscas::to_string(e), syms) == *e)
+        << numsim::tenscas::to_string(e);
   }
-  EXPECT_EQ(numsim::cas::to_string(four * pow(inv_y, -two)),
+  EXPECT_EQ(numsim::tenscas::to_string(four * pow(inv_y, -two)),
             "4*pow(pow(y,-1),-2)");
 }
 
@@ -863,8 +862,8 @@ TEST(ParserGrammar, DoubleAndSymbolicNegativePowersReadBack) {
   symbol_table syms;
   auto y = syms.get_or_declare_scalar("y");
   auto A = syms.get_or_declare_tensor("A", 2, 3);
-  using numsim::cas::make_scalar_constant;
-  using numsim::cas::to_string;
+  using numsim::tenscas::make_scalar_constant;
+  using numsim::tenscas::to_string;
   auto const half = make_scalar_constant(0.5);
   auto const scalar = half * pow(y, make_scalar_constant(-1.0));
   EXPECT_EQ(to_string(scalar), "0.5*pow(y,-1.0)");
@@ -880,8 +879,8 @@ TEST(ParserGrammar, ZeroPrintsReadBack) {
   symbol_table syms;
   auto A = syms.get_or_declare_tensor("A", 2, 3);
   auto B = syms.get_or_declare_tensor("B", 4, 2);
-  using numsim::cas::to_string;
-  auto const t2s_zero = det(A) * numsim::cas::make_scalar_constant(0);
+  using numsim::tenscas::to_string;
+  auto const t2s_zero = det(A) * numsim::tenscas::make_scalar_constant(0);
   EXPECT_TRUE(*parse_t2s(to_string(t2s_zero), syms) == *t2s_zero);
   for (auto zero : {A - A, B - B, skew(sym(A))}) {
     EXPECT_TRUE(*parse_tensor(to_string(zero), syms) == *zero)
@@ -1626,8 +1625,9 @@ TEST(ParserGrammar, TrAliasProducesTheTraceExpression) {
   auto const expected = trace(C);
   EXPECT_TRUE(*parse_t2s("tr(C)", syms) == *expected);
   EXPECT_TRUE(*parse_t2s("trace(C)", syms) == *expected);
-  EXPECT_EQ(numsim::cas::to_string(expected), "tr(C)");
-  EXPECT_TRUE(*parse_t2s(numsim::cas::to_string(expected), syms) == *expected);
+  EXPECT_EQ(numsim::tenscas::to_string(expected), "tr(C)");
+  EXPECT_TRUE(*parse_t2s(numsim::tenscas::to_string(expected), syms) ==
+              *expected);
   // a symbol named tr is still a symbol: a call needs the parenthesis
   auto tr = syms.get_or_declare_scalar("tr");
   EXPECT_TRUE(*parse_scalar("tr + 1", syms) == *(tr + make_scalar_constant(1)));
@@ -1671,7 +1671,7 @@ TEST(ParserGrammar, LeviCivitaFactoryBuildsTensor) {
   // scalar identifier for machine epsilon / Newton tolerance.
   symbol_table syms;
   auto from_name = parse_tensor("levi_civita(3)", syms);
-  auto expected = numsim::cas::levi_civita(std::size_t{3});
+  auto expected = numsim::tenscas::levi_civita(std::size_t{3});
   EXPECT_EQ(from_name.get().hash_value(), expected.get().hash_value());
   EXPECT_EQ(from_name.get().rank(), 3u);
   EXPECT_EQ(from_name.get().dim(), 3u);
@@ -2238,7 +2238,8 @@ TEST(ParserGrammar, InnerProductWithExpressionWhereIndexExpectedThrows) {
 namespace parser_test_detail {
 template <std::size_t Dim, std::size_t Rank>
 inline auto make_tensor_data(std::initializer_list<double> values) {
-  auto ptr = std::make_shared<numsim::cas::tensor_data<double, Dim, Rank>>();
+  auto ptr =
+      std::make_shared<numsim::tenscas::tensor_data<double, Dim, Rank>>();
   auto *raw = ptr->raw_data();
   std::size_t i = 0;
   for (auto v : values) {
@@ -2268,7 +2269,7 @@ TEST(ParserGrammar, DotProductEvaluatorRoundTrip) {
   auto *A_ptr = std::get_if<expression_holder<tensor_expression>>(&*lookup);
   ASSERT_NE(A_ptr, nullptr);
 
-  numsim::cas::tensor_to_scalar_evaluator<double> ev;
+  numsim::tenscas::tensor_to_scalar_evaluator<double> ev;
   ev.set(*A_ptr,
          parser_test_detail::make_tensor_data<2, 2>({1.0, 2.0, 3.0, 4.0}));
   EXPECT_NEAR(ev.apply(expr), 30.0, 1e-12);
@@ -2290,7 +2291,7 @@ TEST(ParserGrammar, DotProductEvaluatorRoundTripAsymmetricMatrix) {
   auto *C_ptr = std::get_if<expression_holder<tensor_expression>>(&*c_lookup);
   ASSERT_NE(B_ptr, nullptr);
   ASSERT_NE(C_ptr, nullptr);
-  numsim::cas::tensor_to_scalar_evaluator<double> ev;
+  numsim::tenscas::tensor_to_scalar_evaluator<double> ev;
   ev.set(*B_ptr,
          parser_test_detail::make_tensor_data<2, 2>({1.0, 2.0, 3.0, 4.0}));
   ev.set(*C_ptr,
@@ -2353,9 +2354,9 @@ TEST(ParserIntegration, PythagoreanDerivativeIsZero) {
   symbol_table syms;
   auto e = parse_scalar("sin(x)^2 + cos(x)^2", syms);
   auto x = syms.get_or_declare_scalar("x");
-  auto d = numsim::cas::diff(e, x);
+  auto d = numsim::tenscas::diff(e, x);
 
-  numsim::cas::scalar_evaluator<double> ev;
+  numsim::tenscas::scalar_evaluator<double> ev;
   for (double val : {0.0, 0.5, 1.0, 1.5, -0.7, 3.14159, 100.0}) {
     ev.set(x, val);
     EXPECT_NEAR(ev.apply(d), 0.0, 1e-12)
@@ -2882,10 +2883,10 @@ TEST(ParserT2sPow, PrintedFormRoundTrips) {
   symbol_table syms;
   auto C = syms.get_or_declare_tensor("C", 2, 3);
   auto e = pow(det(C), norm(C));
-  auto back = parse_t2s(numsim::cas::to_string(e), syms);
+  auto back = parse_t2s(numsim::tenscas::to_string(e), syms);
   EXPECT_TRUE(*back == *e);
   auto e2 = parse_t2s("det(C)^(-1/3)", syms);
-  auto back2 = parse_t2s(numsim::cas::to_string(e2), syms);
+  auto back2 = parse_t2s(numsim::tenscas::to_string(e2), syms);
   EXPECT_TRUE(*back2 == *e2);
 }
 
@@ -2894,9 +2895,9 @@ TEST(ParserGrammar, CofRoundTrips) {
   symbol_table syms;
   auto A = syms.get_or_declare_tensor("A", 2, 3);
   auto e = cof(A);
-  EXPECT_EQ(numsim::cas::to_string(e), "cof(A)");
+  EXPECT_EQ(numsim::tenscas::to_string(e), "cof(A)");
   EXPECT_TRUE(*parse_tensor("cof(A)", syms) == *e);
-  EXPECT_TRUE(*parse_tensor(numsim::cas::to_string(e), syms) == *e);
+  EXPECT_TRUE(*parse_tensor(numsim::tenscas::to_string(e), syms) == *e);
 }
 
 TEST(ParserT2sPow, PrecedenceMatchesScalar) {
@@ -3000,8 +3001,8 @@ TEST(ParserT2sDiv, QuotientFormRoundTrips) {
   auto C = syms.get_or_declare_tensor("C", 2, 3);
   auto x = syms.get_or_declare_scalar("x");
   for (auto const &e : {x * pow(det(C), -2), x / det(C), x / norm(C)}) {
-    SCOPED_TRACE(numsim::cas::to_string(e));
-    auto back = parse_t2s(numsim::cas::to_string(e), syms);
+    SCOPED_TRACE(numsim::tenscas::to_string(e));
+    auto back = parse_t2s(numsim::tenscas::to_string(e), syms);
     EXPECT_TRUE(*back == *e);
   }
 }
@@ -3177,8 +3178,8 @@ TEST(ParserT2sScalar, PrintedFormsParseBack) {
   exprs.push_back(q / make_scalar_constant(2) - log(norm(C)));
   exprs.push_back(-(q + mu));
   for (auto const &e : exprs) {
-    SCOPED_TRACE(numsim::cas::to_string(e));
-    auto back = parse_t2s(numsim::cas::to_string(e), syms);
+    SCOPED_TRACE(numsim::tenscas::to_string(e));
+    auto back = parse_t2s(numsim::tenscas::to_string(e), syms);
     EXPECT_TRUE(*back == *e);
   }
 }
@@ -3223,7 +3224,7 @@ inline std::string tensors_as_scalars(std::string s) {
 
 // The tensor to_string takes no const holder.
 template <typename Expr> std::string printed(Expr e) {
-  return numsim::cas::to_string(e);
+  return numsim::tenscas::to_string(e);
 }
 
 template <typename Expr, typename Parse>
@@ -3375,7 +3376,7 @@ TEST(ParserPrintGrouping, TensorProductsOfSumsReadBackByValue) {
 // A divisor pow(b,k) that folds on reading, as hypot1(b)^2 to 1+b^2, is not
 // printed as a quotient.
 TEST(ParserRoundTrip, ReciprocalPowerOfEveryScalarFunction) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   symbol_table syms;
   auto x = parse_scalar("x", syms);
   auto y = parse_scalar("y", syms);
@@ -3413,7 +3414,7 @@ TEST(ParserRoundTrip, ReciprocalPowerOfEveryScalarFunction) {
 }
 
 TEST(ParserRoundTrip, FoldingDivisorStaysAPower) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   symbol_table syms;
   auto x = parse_scalar("x", syms);
   auto y = parse_scalar("y", syms);
@@ -3438,79 +3439,79 @@ TEST(ParserRoundTrip, FoldingDivisorStaysAPower) {
   }
 }
 
-} // namespace numsim::cas::parser_test
+} // namespace numsim::tenscas::parser_test
 
 // #355 — deeply nested input must raise parse_error, not overflow the
 // C++ stack (SIGSEGV pre-fix at ~10-20k frames, including the unclosed-
 // paren error path).
 TEST(ParserDepthGuard, DeepNestingRaisesParseError) {
-  numsim::cas::parser::symbol_table syms;
+  numsim::tenscas::parser::symbol_table syms;
   std::string deep(20000, '(');
   deep += "1";
   deep += std::string(20000, ')');
-  EXPECT_THROW((void)numsim::cas::parser::parse(deep, syms),
-               numsim::cas::parser::parse_error);
+  EXPECT_THROW((void)numsim::tenscas::parser::parse(deep, syms),
+               numsim::tenscas::parser::parse_error);
 
   std::string unclosed(20000, '(');
   unclosed += "1";
-  EXPECT_THROW((void)numsim::cas::parser::parse(unclosed, syms),
-               numsim::cas::parser::parse_error);
+  EXPECT_THROW((void)numsim::tenscas::parser::parse(unclosed, syms),
+               numsim::tenscas::parser::parse_error);
 
   std::string minuses(20000, '-');
   minuses += "1";
-  EXPECT_THROW((void)numsim::cas::parser::parse(minuses, syms),
-               numsim::cas::parser::parse_error);
+  EXPECT_THROW((void)numsim::tenscas::parser::parse(minuses, syms),
+               numsim::tenscas::parser::parse_error);
 
   // review on #355: caret chains and PEGTL-space-separated minus runs
   // are recursion drivers too
   std::string carets = "1";
   for (int i = 0; i < 20000; ++i)
     carets += "^1";
-  EXPECT_THROW((void)numsim::cas::parser::parse(carets, syms),
-               numsim::cas::parser::parse_error);
+  EXPECT_THROW((void)numsim::tenscas::parser::parse(carets, syms),
+               numsim::tenscas::parser::parse_error);
   std::string vminus;
   for (int i = 0; i < 20000; ++i)
     vminus += "-\v";
   vminus += "1";
-  EXPECT_THROW((void)numsim::cas::parser::parse(vminus, syms),
-               numsim::cas::parser::parse_error);
+  EXPECT_THROW((void)numsim::tenscas::parser::parse(vminus, syms),
+               numsim::tenscas::parser::parse_error);
 
   // moderate nesting still parses
   std::string ok(200, '(');
   ok += "1";
   ok += std::string(200, ')');
-  EXPECT_NO_THROW((void)numsim::cas::parser::parse(ok, syms));
+  EXPECT_NO_THROW((void)numsim::tenscas::parser::parse(ok, syms));
   std::string ok2 = "1";
   for (int i = 0; i < 100; ++i)
     ok2 += "^1";
-  EXPECT_NO_THROW((void)numsim::cas::parser::parse(ok2, syms));
+  EXPECT_NO_THROW((void)numsim::tenscas::parser::parse(ok2, syms));
   // independent shallow carets are not one recursion chain (round-2 review)
   std::string ok3 = "x0^2";
   for (int i = 1; i < 600; ++i)
     ok3 += "*x" + std::to_string(i) + "^2";
-  EXPECT_NO_THROW((void)numsim::cas::parser::parse(ok3, syms));
+  EXPECT_NO_THROW((void)numsim::tenscas::parser::parse(ok3, syms));
 
   // round-2 bypasses: bracketed exponents continue the ^-chain, and
   // compound payloads must sum along the path
   std::string bracket_carets = "1";
   for (int i = 0; i < 14000; ++i)
     bracket_carets += "^(1)";
-  EXPECT_THROW((void)numsim::cas::parser::parse(bracket_carets, syms),
-               numsim::cas::parser::parse_error);
+  EXPECT_THROW((void)numsim::tenscas::parser::parse(bracket_carets, syms),
+               numsim::tenscas::parser::parse_error);
   std::string compound;
   for (int i = 0; i < 200; ++i)
     compound += std::string(300, '-') + "(";
   compound += "1";
   compound += std::string(200, ')');
-  EXPECT_THROW((void)numsim::cas::parser::parse(compound, syms),
-               numsim::cas::parser::parse_error);
+  EXPECT_THROW((void)numsim::tenscas::parser::parse(compound, syms),
+               numsim::tenscas::parser::parse_error);
   // shallow bracketed exponents stay legal
   std::string ok4 = "1";
   for (int i = 0; i < 100; ++i)
     ok4 += "^(1)";
-  EXPECT_NO_THROW((void)numsim::cas::parser::parse(ok4, syms));
+  EXPECT_NO_THROW((void)numsim::tenscas::parser::parse(ok4, syms));
 }
 
-#endif // NUMSIM_CAS_PARSER_ENABLED
+#endif // NUMSIM_TENSCAS_PARSER_ENABLED
 
 #endif // PARSERTEST_H

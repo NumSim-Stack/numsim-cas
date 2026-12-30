@@ -1,10 +1,10 @@
 #ifndef ZEROFOLDTEST_H
 #define ZEROFOLDTEST_H
 
-#include "numsim_cas/numsim_cas.h"
-#include "numsim_cas/scalar/visitors/scalar_evaluator.h"
-#include "numsim_cas/tensor/visitors/tensor_evaluator.h"
-#include "numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
+#include "numsim_tenscas/numsim_tenscas.h"
+#include "numsim_tenscas/scalar/visitors/scalar_evaluator.h"
+#include "numsim_tenscas/tensor/visitors/tensor_evaluator.h"
+#include "numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
 #include "sweep/zero_product.h"
 #include "gtest/gtest.h"
 
@@ -20,7 +20,7 @@
 // The named exception of docs/definedness.md: a fold whose value does not
 // depend on an operand drops it, defined or not. Numbers join first.
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace zero_fold_test {
 
@@ -881,6 +881,6 @@ TEST(ZeroFold, SumsAndSolvesHoldNoZero) {
   EXPECT_EQ(root(X - A + zero * inv(A + X)), A);
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // ZEROFOLDTEST_H

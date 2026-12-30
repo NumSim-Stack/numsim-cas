@@ -2,8 +2,8 @@
 #define TENSORSIGNEDSUMTEST_H
 
 #include "cas_test_helpers.h"
-#include "numsim_cas/numsim_cas.h"
-#include "numsim_cas/tensor/visitors/tensor_evaluator.h"
+#include "numsim_tenscas/numsim_tenscas.h"
+#include "numsim_tenscas/tensor/visitors/tensor_evaluator.h"
 #include "gtest/gtest.h"
 
 #include <array>
@@ -17,7 +17,7 @@
 #include <tuple>
 #include <vector>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace {
 
@@ -451,6 +451,6 @@ TEST(TensorSignedSum, RandomSumsWithScaledNegationNodesKeepTheValue) {
   EXPECT_EQ(failures, 0);
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // TENSORSIGNEDSUMTEST_H

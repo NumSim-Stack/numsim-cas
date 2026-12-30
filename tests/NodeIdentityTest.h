@@ -1,15 +1,15 @@
 #ifndef NODEIDENTITYTEST_H
 #define NODEIDENTITYTEST_H
 
-#include "numsim_cas/numsim_cas.h"
-#include "numsim_cas/tensor/tensor_definitions.h"
-#include "numsim_cas/tensor_to_scalar/tensor_to_scalar_divided_difference.h"
+#include "numsim_tenscas/numsim_tenscas.h"
+#include "numsim_tenscas/tensor/tensor_definitions.h"
+#include "numsim_tenscas/tensor_to_scalar/tensor_to_scalar_divided_difference.h"
 #include "gtest/gtest.h"
 
 #include <string>
 #include <vector>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace node_identity_detail {
 
@@ -184,6 +184,6 @@ TEST(NodeIdentity, NestedComparisonWorkIsLinearInDepth) {
   EXPECT_TRUE(merged == x + 2 * sin_chain());
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // NODEIDENTITYTEST_H

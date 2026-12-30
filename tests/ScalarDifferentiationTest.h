@@ -3,13 +3,13 @@
 
 #include <gtest/gtest.h>
 
-#include <numsim_cas/core/diff.h>
-#include <numsim_cas/scalar/scalar_all.h>
-#include <numsim_cas/scalar/scalar_diff.h>
-#include <numsim_cas/scalar/scalar_operators.h>
-#include <numsim_cas/scalar/scalar_std.h>
+#include <numsim_tenscas/core/diff.h>
+#include <numsim_tenscas/scalar/scalar_all.h>
+#include <numsim_tenscas/scalar/scalar_diff.h>
+#include <numsim_tenscas/scalar/scalar_operators.h>
+#include <numsim_tenscas/scalar/scalar_std.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace {
 using expr_t = expression_holder<scalar_expression>;
@@ -108,7 +108,7 @@ TEST(ScalarDifferentiation, PowConstantExponent) {
 
 // ---------------------------------------------------------------------------
 // Audit #76: lock-in coverage tests for scalar_differentiation.
-// One test per node type in NUMSIM_CAS_SCALAR_NODE_LIST. The differentiator
+// One test per node type in NUMSIM_TENSCAS_SCALAR_NODE_LIST. The differentiator
 // has explicit operator() overloads for all 20 node types, with a
 // static_assert fallback that fails to compile if a new node lacks an
 // override. These tests pin the symbolic-derivative contract so a future
@@ -254,6 +254,6 @@ TEST(ScalarDifferentiationAudit, MulAccumulatorProductRuleStillWorks) {
   EXPECT_EQ(d, y);
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // SCALARDIFFERENTIATIONTEST_H

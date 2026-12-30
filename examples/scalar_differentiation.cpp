@@ -1,9 +1,9 @@
-#include <numsim_cas/numsim_cas.h>
+#include <numsim_tenscas/numsim_tenscas.h>
 
 #include <iostream>
 #include <tuple>
 
-using namespace numsim::cas;
+using namespace numsim::tenscas;
 using std::cos;
 using std::exp;
 using std::log;

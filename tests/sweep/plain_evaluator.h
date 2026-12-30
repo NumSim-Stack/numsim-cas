@@ -1,5 +1,5 @@
-#ifndef NUMSIM_CAS_TESTS_SWEEP_PLAIN_EVALUATOR_H
-#define NUMSIM_CAS_TESTS_SWEEP_PLAIN_EVALUATOR_H
+#ifndef NUMSIM_TENSCAS_TESTS_SWEEP_PLAIN_EVALUATOR_H
+#define NUMSIM_TENSCAS_TESTS_SWEEP_PLAIN_EVALUATOR_H
 
 #include "shadow_evaluator.h"
 
@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace numsim::cas::sweep {
+namespace numsim::tenscas::sweep {
 
 // The scalar functions as the floating-point unit computes them, with no
 // guard: a pole gives an infinity and a domain error a NaN.
@@ -104,6 +104,6 @@ private:
   sample_point const &m_point;
 };
 
-} // namespace numsim::cas::sweep
+} // namespace numsim::tenscas::sweep
 
 #endif

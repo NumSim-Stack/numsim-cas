@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(NumSim_CAS
+project(NumSim_TensCAS
   VERSION 1.0.0
   LANGUAGES CXX
   DESCRIPTION "Computer algebra system for symbolic scalar and tensor calculus"
@@ -22,12 +22,12 @@ include(CMakePackageConfigHelpers)
 # -----------------------------
 # Options
 # -----------------------------
-option(NUMSIM_CAS_INSTALL_LIBRARY "Install NumSim_CAS into default locations" ${PROJECT_IS_TOP_LEVEL})
-option(NUMSIM_CAS_BUILD_EXAMPLES "Build NumSim_CAS examples" OFF)
-option(NUMSIM_CAS_BUILD_TESTS "Build NumSim_CAS test suite" ${PROJECT_IS_TOP_LEVEL})
-option(NUMSIM_CAS_BUILD_BENCHMARK "Build NumSim_CAS benchmark" OFF)
-option(NUMSIM_CAS_BUILD_PARSER "Build the optional PEGTL-based string parser (issue #214)" OFF)
-option(NUMSIM_CAS_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(NUMSIM_TENSCAS_INSTALL_LIBRARY "Install NumSim_TensCAS into default locations" ${PROJECT_IS_TOP_LEVEL})
+option(NUMSIM_TENSCAS_BUILD_EXAMPLES "Build NumSim_TensCAS examples" OFF)
+option(NUMSIM_TENSCAS_BUILD_TESTS "Build NumSim_TensCAS test suite" ${PROJECT_IS_TOP_LEVEL})
+option(NUMSIM_TENSCAS_BUILD_BENCHMARK "Build NumSim_TensCAS benchmark" OFF)
+option(NUMSIM_TENSCAS_BUILD_PARSER "Build the optional PEGTL-based string parser (issue #214)" OFF)
+option(NUMSIM_TENSCAS_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 
 # -----------------------------
 # Dependencies: tmech
@@ -56,8 +56,8 @@ numsim_dependency(tmech
 # Registers the installable-package smoke test as a ctest. The test re-resolves
 # our install tree from a throwaway consumer, so a consumer-side
 # find_dependency(tmech) must succeed — which we cannot auto-detect, hence the
-# opt-in. It does not gate the install rules; NUMSIM_CAS_INSTALL_LIBRARY does.
-option(NUMSIM_CAS_ENABLE_PACKAGE_SMOKE_TEST
+# opt-in. It does not gate the install rules; NUMSIM_TENSCAS_INSTALL_LIBRARY does.
+option(NUMSIM_TENSCAS_ENABLE_PACKAGE_SMOKE_TEST
        "Register the installable-package smoke test. Requires a system tmech findable via find_package(tmech)."
        OFF)
 
@@ -84,21 +84,21 @@ endif()
 find_package(Boost 1.79 CONFIG QUIET)
 if(TARGET Boost::headers AND Boost_INCLUDE_DIRS
    AND EXISTS "${Boost_INCLUDE_DIRS}/boost/multiprecision/cpp_int.hpp")
-  set(NUMSIM_CAS_MULTIPRECISION_TARGET Boost::headers)
-  message(STATUS "NumSim_CAS: Boost.Multiprecision (installed Boost ${Boost_VERSION})")
+  set(NUMSIM_TENSCAS_MULTIPRECISION_TARGET Boost::headers)
+  message(STATUS "NumSim_TensCAS: Boost.Multiprecision (installed Boost ${Boost_VERSION})")
 else()
-  set(NUMSIM_CAS_BOOST_TAG boost-1.93.0)
+  set(NUMSIM_TENSCAS_BOOST_TAG boost-1.93.0)
   FetchContent_Declare(
     boost_config
     GIT_REPOSITORY https://github.com/boostorg/config.git
-    GIT_TAG        ${NUMSIM_CAS_BOOST_TAG}
+    GIT_TAG        ${NUMSIM_TENSCAS_BOOST_TAG}
     GIT_SHALLOW    TRUE
     SYSTEM
   )
   FetchContent_Declare(
     boost_multiprecision
     GIT_REPOSITORY https://github.com/boostorg/multiprecision.git
-    GIT_TAG        ${NUMSIM_CAS_BOOST_TAG}
+    GIT_TAG        ${NUMSIM_TENSCAS_BOOST_TAG}
     GIT_SHALLOW    TRUE
     SYSTEM
   )
@@ -108,65 +108,65 @@ else()
     set(BUILD_TESTING OFF)
     FetchContent_MakeAvailable(boost_config boost_multiprecision)
   endblock()
-  add_library(numsim_cas_multiprecision INTERFACE)
-  target_link_libraries(numsim_cas_multiprecision
+  add_library(numsim_tenscas_multiprecision INTERFACE)
+  target_link_libraries(numsim_tenscas_multiprecision
     INTERFACE Boost::multiprecision Boost::config)
-  set(NUMSIM_CAS_MULTIPRECISION_TARGET numsim_cas_multiprecision)
-  message(STATUS "NumSim_CAS: Boost.Multiprecision (fetched ${NUMSIM_CAS_BOOST_TAG}, standalone)")
+  set(NUMSIM_TENSCAS_MULTIPRECISION_TARGET numsim_tenscas_multiprecision)
+  message(STATUS "NumSim_TensCAS: Boost.Multiprecision (fetched ${NUMSIM_TENSCAS_BOOST_TAG}, standalone)")
 endif()
 
 # -----------------------------
 # Collect headers and sources
 # -----------------------------
-file(GLOB_RECURSE NUMSIM_CAS_HEADERS CONFIGURE_DEPENDS
-  "${CMAKE_CURRENT_SOURCE_DIR}/include/numsim_cas/*.h"
-  "${CMAKE_CURRENT_SOURCE_DIR}/include/numsim_cas/*.hpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/include/numsim_cas/*.ipp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/include/numsim_cas/*.tpp"
+file(GLOB_RECURSE NUMSIM_TENSCAS_HEADERS CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/include/numsim_tenscas/*.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/include/numsim_tenscas/*.hpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/include/numsim_tenscas/*.ipp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/include/numsim_tenscas/*.tpp"
 )
 
-file(GLOB_RECURSE NUMSIM_CAS_SOURCES CONFIGURE_DEPENDS
+file(GLOB_RECURSE NUMSIM_TENSCAS_SOURCES CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cc"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cxx"
 )
 
-# Parser sources (in src/numsim_cas/parser/ and include/numsim_cas/parser/)
+# Parser sources (in src/numsim_tenscas/parser/ and include/numsim_tenscas/parser/)
 # live in their own opt-in library. Exclude them from the main library's
-# globs so a default NUMSIM_CAS_BUILD_PARSER=OFF build sees no parser code
+# globs so a default NUMSIM_TENSCAS_BUILD_PARSER=OFF build sees no parser code
 # at all.
-list(FILTER NUMSIM_CAS_SOURCES EXCLUDE REGEX "/parser/")
-list(FILTER NUMSIM_CAS_HEADERS EXCLUDE REGEX "/parser/")
+list(FILTER NUMSIM_TENSCAS_SOURCES EXCLUDE REGEX "/parser/")
+list(FILTER NUMSIM_TENSCAS_HEADERS EXCLUDE REGEX "/parser/")
 
 # A shared library needs at least one translation unit
-if(NUMSIM_CAS_SOURCES STREQUAL "")
+if(NUMSIM_TENSCAS_SOURCES STREQUAL "")
   message(FATAL_ERROR
     "No source files found in ${CMAKE_CURRENT_SOURCE_DIR}/src.\n"
-    "Create at least one file, e.g. src/numsim_cas.cpp with:\n"
-    "  #include <numsim_cas/numsim_cas.h>\n"
+    "Create at least one file, e.g. src/numsim_tenscas.cpp with:\n"
+    "  #include <numsim_tenscas/numsim_tenscas.h>\n"
   )
 endif()
 
 # The version header is generated from the project version above.
-set(NUMSIM_CAS_VERSION_HEADER
-    "${CMAKE_CURRENT_BINARY_DIR}/include/numsim_cas/version.h")
+set(NUMSIM_TENSCAS_VERSION_HEADER
+    "${CMAKE_CURRENT_BINARY_DIR}/include/numsim_tenscas/version.h")
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/cmake/version.h.in"
-               "${NUMSIM_CAS_VERSION_HEADER}" @ONLY)
+               "${NUMSIM_TENSCAS_VERSION_HEADER}" @ONLY)
 
 # -----------------------------
 # Library target
 # -----------------------------
 add_library(${PROJECT_NAME}
-  ${NUMSIM_CAS_SOURCES}
-  ${NUMSIM_CAS_HEADERS}   # for IDE visibility
-  ${NUMSIM_CAS_VERSION_HEADER}
+  ${NUMSIM_TENSCAS_SOURCES}
+  ${NUMSIM_TENSCAS_HEADERS}   # for IDE visibility
+  ${NUMSIM_TENSCAS_VERSION_HEADER}
 )
 
-add_library(NumSim_CAS::NumSim_CAS ALIAS ${PROJECT_NAME})
+add_library(NumSim_TensCAS::NumSim_TensCAS ALIAS ${PROJECT_NAME})
 
 # Nice IDE grouping (optional)
-source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}/include" PREFIX "Header Files" FILES ${NUMSIM_CAS_HEADERS})
-source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}/src"     PREFIX "Source Files" FILES ${NUMSIM_CAS_SOURCES})
+source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}/include" PREFIX "Header Files" FILES ${NUMSIM_TENSCAS_HEADERS})
+source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}/src"     PREFIX "Source Files" FILES ${NUMSIM_TENSCAS_SOURCES})
 
 target_include_directories(${PROJECT_NAME}
   PUBLIC
@@ -180,11 +180,11 @@ target_link_libraries(${PROJECT_NAME}
     # tmech is a FetchContent build target — usable for our own build but
     # not in any export set, so it can't appear in the installed
     # interface. Link it BUILD-only; the installed package re-attaches the
-    # consumer's find_dependency(tmech) target in NumSim_CASConfig.cmake.in.
+    # consumer's find_dependency(tmech) target in NumSim_TensCASConfig.cmake.in.
     $<BUILD_INTERFACE:tmech::tmech>
   PRIVATE
     # Header-only and absent from every installed header: nothing to export.
-    $<BUILD_INTERFACE:${NUMSIM_CAS_MULTIPRECISION_TARGET}>
+    $<BUILD_INTERFACE:${NUMSIM_TENSCAS_MULTIPRECISION_TARGET}>
 )
 
 set_target_properties(${PROJECT_NAME} PROPERTIES
@@ -220,7 +220,7 @@ elseif(CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
 endif()
 
 # Sanitizers
-if(NUMSIM_CAS_SANITIZERS)
+if(NUMSIM_TENSCAS_SANITIZERS)
     target_compile_options(${PROJECT_NAME} PUBLIC
         -fsanitize=address,undefined -fno-sanitize-recover=undefined
         -fno-omit-frame-pointer)
@@ -236,11 +236,11 @@ endif()
 # -----------------------------
 # Optional parser sub-library (issue #214)
 # -----------------------------
-# When enabled, builds NumSim_CAS_Parser as a separate static/shared
+# When enabled, builds NumSim_TensCAS_Parser as a separate static/shared
 # library target. Phase 1 shipped error types + symbol_table.
 # Phase 2 adds the PEGTL grammar + actions + top-level parse() entry
 # points.
-if(NUMSIM_CAS_BUILD_PARSER)
+if(NUMSIM_TENSCAS_BUILD_PARSER)
   # taocpp/PEGTL — header-only, pulled from upstream when the parser
   # is opted in. Pinned to a stable tag rather than a moving branch
   # so CI is deterministic across reruns.
@@ -278,15 +278,15 @@ if(NUMSIM_CAS_BUILD_PARSER)
     endif()
   endif()
 
-  add_library(NumSim_CAS_Parser
-    src/numsim_cas/parser/parse_error.cpp
-    src/numsim_cas/parser/symbol_table.cpp
-    src/numsim_cas/parser/parser.cpp
-    src/numsim_cas/parser/stack_limit.cpp
+  add_library(NumSim_TensCAS_Parser
+    src/numsim_tenscas/parser/parse_error.cpp
+    src/numsim_tenscas/parser/symbol_table.cpp
+    src/numsim_tenscas/parser/parser.cpp
+    src/numsim_tenscas/parser/stack_limit.cpp
   )
-  add_library(NumSim_CAS::Parser ALIAS NumSim_CAS_Parser)
+  add_library(NumSim_TensCAS::Parser ALIAS NumSim_TensCAS_Parser)
 
-  target_include_directories(NumSim_CAS_Parser
+  target_include_directories(NumSim_TensCAS_Parser
     PUBLIC
       $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
       $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
@@ -297,39 +297,39 @@ if(NUMSIM_CAS_BUILD_PARSER)
   # BUILD-only so it never enters the export set — a FetchContent'd pegtl is not
   # exportable, and $<LINK_ONLY:taocpp::pegtl> would otherwise be baked into the
   # installed package.
-  target_link_libraries(NumSim_CAS_Parser
-    PUBLIC NumSim_CAS::NumSim_CAS
+  target_link_libraries(NumSim_TensCAS_Parser
+    PUBLIC NumSim_TensCAS::NumSim_TensCAS
     PRIVATE $<BUILD_INTERFACE:taocpp::pegtl>
   )
 
-  target_compile_features(NumSim_CAS_Parser PUBLIC cxx_std_23)
+  target_compile_features(NumSim_TensCAS_Parser PUBLIC cxx_std_23)
 
-  set_target_properties(NumSim_CAS_Parser PROPERTIES
+  set_target_properties(NumSim_TensCAS_Parser PROPERTIES
     VERSION   ${PROJECT_VERSION}
     SOVERSION ${PROJECT_VERSION_MAJOR}
     CXX_EXTENSIONS OFF
   )
 
-  numsim_target_warnings(NumSim_CAS_Parser)
+  numsim_target_warnings(NumSim_TensCAS_Parser)
   if(CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
-    target_compile_options(NumSim_CAS_Parser PRIVATE
+    target_compile_options(NumSim_TensCAS_Parser PRIVATE
       /W4 /EHsc /utf-8 /permissive- /Zc:preprocessor)
     # PEGTL recurses through many forwarders per nesting level. Uninlined, a
     # Debug parse at the depth limit needs more than the 1 MB main-thread
     # stack, and the parser's stack check would reject it.
-    target_compile_options(NumSim_CAS_Parser PRIVATE $<$<CONFIG:Debug>:/Ob1>)
+    target_compile_options(NumSim_TensCAS_Parser PRIVATE $<$<CONFIG:Debug>:/Ob1>)
   endif()
 
-  if(NUMSIM_CAS_SANITIZERS)
-    target_compile_options(NumSim_CAS_Parser PUBLIC
+  if(NUMSIM_TENSCAS_SANITIZERS)
+    target_compile_options(NumSim_TensCAS_Parser PUBLIC
       -fsanitize=address,undefined -fno-sanitize-recover=undefined
       -fno-omit-frame-pointer)
-    target_link_options(NumSim_CAS_Parser PUBLIC
+    target_link_options(NumSim_TensCAS_Parser PUBLIC
       -fsanitize=address,undefined -fno-sanitize-recover=undefined)
   endif()
 
   if(WIN32)
-    set_target_properties(NumSim_CAS_Parser PROPERTIES
+    set_target_properties(NumSim_TensCAS_Parser PROPERTIES
       WINDOWS_EXPORT_ALL_SYMBOLS ON)
   endif()
 endif()
@@ -341,18 +341,18 @@ endif()
 # nothing, so the installed package's find_dependency(tmech) resolves against
 # whatever tmech the CONSUMER has. tmech is linked BUILD-only above, so it never
 # enters the export set and install(EXPORT) cannot trip on it.
-if(NUMSIM_CAS_INSTALL_LIBRARY)
+if(NUMSIM_TENSCAS_INSTALL_LIBRARY)
   message(STATUS
-    "NumSim_CAS install rules enabled. The installed package requires a "
+    "NumSim_TensCAS install rules enabled. The installed package requires a "
     "consumer-findable tmech 1.3 or a newer 1.x release; see README.")
-  set(NUMSIM_CAS_INSTALL_CMAKEDIR
-      "${CMAKE_INSTALL_LIBDIR}/cmake/NumSim_CAS")
+  set(NUMSIM_TENSCAS_INSTALL_CMAKEDIR
+      "${CMAKE_INSTALL_LIBDIR}/cmake/NumSim_TensCAS")
 
   # No INCLUDES DESTINATION here: target_include_directories already sets
   # the $<INSTALL_INTERFACE:> include dir; adding it again duplicates it in
   # the exported target.
   install(TARGETS ${PROJECT_NAME}
-    EXPORT NumSim_CASTargets
+    EXPORT NumSim_TensCASTargets
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
@@ -361,8 +361,8 @@ if(NUMSIM_CAS_INSTALL_LIBRARY)
   # Install headers preserving directory structure. The parser subtree is
   # installed separately below, and only when its library is built — shipping
   # those headers without the library gives consumers link errors.
-  install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/numsim_cas/"
-    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/numsim_cas"
+  install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/numsim_tenscas/"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/numsim_tenscas"
     FILES_MATCHING
       PATTERN "*.h"
       PATTERN "*.hpp"
@@ -371,53 +371,53 @@ if(NUMSIM_CAS_INSTALL_LIBRARY)
       PATTERN "parser" EXCLUDE
   )
 
-  install(FILES "${NUMSIM_CAS_VERSION_HEADER}"
-    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/numsim_cas")
+  install(FILES "${NUMSIM_TENSCAS_VERSION_HEADER}"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/numsim_tenscas")
 
   # Parser library + its public headers (must register with the export
   # set BEFORE install(EXPORT) runs below).
-  if(NUMSIM_CAS_BUILD_PARSER)
-    install(TARGETS NumSim_CAS_Parser
-      EXPORT NumSim_CASTargets
+  if(NUMSIM_TENSCAS_BUILD_PARSER)
+    install(TARGETS NumSim_TensCAS_Parser
+      EXPORT NumSim_TensCASTargets
       LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
       ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
       RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     )
-    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/numsim_cas/parser/"
-      DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/numsim_cas/parser"
+    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/numsim_tenscas/parser/"
+      DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/numsim_tenscas/parser"
       FILES_MATCHING PATTERN "*.h"
     )
   endif()
 
-  install(EXPORT NumSim_CASTargets
-    NAMESPACE NumSim_CAS::
-    DESTINATION "${NUMSIM_CAS_INSTALL_CMAKEDIR}"
+  install(EXPORT NumSim_TensCASTargets
+    NAMESPACE NumSim_TensCAS::
+    DESTINATION "${NUMSIM_TENSCAS_INSTALL_CMAKEDIR}"
   )
 
   write_basic_package_version_file(
-    "${CMAKE_CURRENT_BINARY_DIR}/NumSim_CASConfigVersion.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/NumSim_TensCASConfigVersion.cmake"
     VERSION ${PROJECT_VERSION}
     COMPATIBILITY SameMajorVersion
   )
 
   configure_package_config_file(
-    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/NumSim_CASConfig.cmake.in"
-    "${CMAKE_CURRENT_BINARY_DIR}/NumSim_CASConfig.cmake"
-    INSTALL_DESTINATION "${NUMSIM_CAS_INSTALL_CMAKEDIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/NumSim_TensCASConfig.cmake.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/NumSim_TensCASConfig.cmake"
+    INSTALL_DESTINATION "${NUMSIM_TENSCAS_INSTALL_CMAKEDIR}"
   )
 
   install(
     FILES
-      "${CMAKE_CURRENT_BINARY_DIR}/NumSim_CASConfig.cmake"
-      "${CMAKE_CURRENT_BINARY_DIR}/NumSim_CASConfigVersion.cmake"
-    DESTINATION "${NUMSIM_CAS_INSTALL_CMAKEDIR}"
+      "${CMAKE_CURRENT_BINARY_DIR}/NumSim_TensCASConfig.cmake"
+      "${CMAKE_CURRENT_BINARY_DIR}/NumSim_TensCASConfigVersion.cmake"
+    DESTINATION "${NUMSIM_TENSCAS_INSTALL_CMAKEDIR}"
   )
 endif()
 
 # -----------------------------
 # Tests
 # -----------------------------
-if(NUMSIM_CAS_BUILD_TESTS)
+if(NUMSIM_TENSCAS_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)
 endif()
@@ -425,13 +425,13 @@ endif()
 # -----------------------------
 # Examples
 # -----------------------------
-if(NUMSIM_CAS_BUILD_EXAMPLES)
+if(NUMSIM_TENSCAS_BUILD_EXAMPLES)
   add_subdirectory(examples)
 endif()
 
 # -----------------------------
 # Benchmarks
 # -----------------------------
-if(NUMSIM_CAS_BUILD_BENCHMARK)
+if(NUMSIM_TENSCAS_BUILD_BENCHMARK)
   add_subdirectory(benchmarks)
 endif()

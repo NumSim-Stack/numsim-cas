@@ -7,10 +7,10 @@
 #include "FuzzyDiffBase.h"
 #include <limits>
 
-#include <numsim_cas/eigen_decomposition.h>
-#include <numsim_cas/tensor/tensor_isotropic_functions.h>
+#include <numsim_tenscas/eigen_decomposition.h>
+#include <numsim_tenscas/tensor/tensor_isotropic_functions.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 namespace fuzzy_detail {
 
 // ===========================================================================
@@ -922,7 +922,7 @@ private:
       return *forced;
     unsigned param =
         (this->m_depth == 4) ? this->m_seed - 10000u : this->m_seed;
-    return "To reproduce: ./numsim_cas_fuzz_test "
+    return "To reproduce: ./numsim_tenscas_fuzz_test "
            "--gtest_filter='FuzzyTensorSeeds/FuzzyTensorDiffTest.Depth" +
            std::to_string(this->m_depth) + "/" + std::to_string(param) + "'";
   }
@@ -945,15 +945,15 @@ class FuzzyTensorDiffTest : public ::testing::TestWithParam<unsigned> {};
   TEST_P(TestClass, TestName) {                                                \
     unsigned const seed = GetParam() + SeedOffset##u;                          \
     try {                                                                      \
-      numsim::cas::fuzzy_detail::FuzzyTensorMachine machine(seed, Depth);      \
+      numsim::tenscas::fuzzy_detail::FuzzyTensorMachine machine(seed, Depth);  \
       auto result = machine.run_one_test();                                    \
-      if (result == numsim::cas::fuzzy_detail::TestResult::Skip) {             \
+      if (result == numsim::tenscas::fuzzy_detail::TestResult::Skip) {         \
         GTEST_SKIP() << "seed " << GetParam() << ": "                          \
                      << machine.skip_reason();                                 \
       }                                                                        \
       EXPECT_EQ(                                                               \
           static_cast<int>(result),                                            \
-          static_cast<int>(numsim::cas::fuzzy_detail::TestResult::Pass));      \
+          static_cast<int>(numsim::tenscas::fuzzy_detail::TestResult::Pass));  \
     } catch (std::exception const &e) {                                        \
       FAIL() << "Uncaught exception for seed " << GetParam() << ": "           \
              << e.what();                                                      \
@@ -967,6 +967,6 @@ INSTANTIATE_TEST_SUITE_P(FuzzyTensorSeeds, FuzzyTensorDiffTest,
                          ::testing::Range(1u, 101u));
 
 } // namespace
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // FUZZYTENSORDIFFTEST_H

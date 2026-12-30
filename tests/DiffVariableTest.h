@@ -2,8 +2,8 @@
 #define DIFFVARIABLETEST_H
 
 #include "cas_test_helpers.h"
-#include "numsim_cas/numsim_cas.h"
-#include "numsim_cas/tensor/tensor_assume.h"
+#include "numsim_tenscas/numsim_tenscas.h"
+#include "numsim_tenscas/tensor/tensor_assume.h"
 #include "gtest/gtest.h"
 #include <algorithm>
 #include <array>
@@ -17,7 +17,7 @@
 #include <tmech/tmech.h>
 #include <type_traits>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace diff_variable_test {
 
@@ -362,6 +362,6 @@ TEST(NegativeTensorPowerKernels, SkewBase) {
   EXPECT_TRUE(tmech::almost_equal(as_tmech<2, 4>(*symbolic), numeric, 1e-6));
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // DIFFVARIABLETEST_H

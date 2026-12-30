@@ -1,0 +1,116 @@
+#ifndef TENSOR_TO_SCALAR_DOMAIN_TRAITS_H
+#define TENSOR_TO_SCALAR_DOMAIN_TRAITS_H
+
+#include <numsim_tenscas/basic_functions.h>
+#include <numsim_tenscas/core/domain_traits.h>
+#include <numsim_tenscas/scalar/scalar_domain_traits.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_definitions.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_function_domains.h>
+#include <optional>
+#include <tuple>
+#include <vector>
+
+namespace numsim::tenscas {
+
+template <> struct domain_traits<tensor_to_scalar_expression> {
+  using expression_type = tensor_to_scalar_expression;
+  using expr_holder_t = expression_holder<tensor_to_scalar_expression>;
+  using add_type = tensor_to_scalar_add;
+  using mul_type = tensor_to_scalar_mul;
+  using negative_type = tensor_to_scalar_negative;
+  using zero_type = tensor_to_scalar_zero;
+  using one_type = tensor_to_scalar_one;
+  using constant_type = tensor_to_scalar_scalar_wrapper;
+  using pow_type = tensor_to_scalar_pow;
+  using exp_type = tensor_to_scalar_exp;
+  using log_type = tensor_to_scalar_log;
+  using sqrt_type = tensor_to_scalar_sqrt;
+  using sinh_type = tensor_to_scalar_sinh;
+  using cosh_type = tensor_to_scalar_cosh;
+  using tanh_type = tensor_to_scalar_tanh;
+  using asinh_type = tensor_to_scalar_asinh;
+  using acosh_type = tensor_to_scalar_acosh;
+  using atanh_type = tensor_to_scalar_atanh;
+  using hypot1_type = tensor_to_scalar_hypot1;
+  using function_table = tensor_to_scalar_function_table;
+  using symbol_type = void; // no single symbol type
+  // The domain of the scalars a constant_type node wraps.
+  using inner_traits = domain_traits<scalar_expression>;
+  using visitable_t = tensor_to_scalar_visitable_t;
+  using visitor_return_expr_t = tensor_to_scalar_visitor_return_expr_t;
+  static expr_holder_t zero() {
+    return make_expression<tensor_to_scalar_zero>();
+  }
+  static expr_holder_t zero(expr_holder_t const &) { return zero(); }
+  static expr_holder_t one() { return make_expression<tensor_to_scalar_one>(); }
+
+  // Sign facts of an expression, inferred on query (infer_assumptions).
+  static bool nonnegative(expr_holder_t const &base);
+  static bool positive(expr_holder_t const &e);
+  static bool nonzero(expr_holder_t const &e);
+  static bool integer(expr_holder_t const &e);
+  // The parts of a wrapped scalar exponent (detail::split_exponent).
+  static std::tuple<expr_holder_t, scalar_number, expr_holder_t>
+  split_wrapped_exponent(expr_holder_t const &e);
+
+  // A term without its outer sign, for the sign rule of a sum: -u gives u,
+  // and a wrapped negative w(-s) gives w(s).
+  static std::optional<expr_holder_t> negated_core(expr_holder_t const &e);
+
+  // s * t of two wrapped scalars, for the product of the domain. Out of
+  // line: the scalar operators are not visible in the core headers.
+  static expression_holder<scalar_expression>
+  inner_product(expression_holder<scalar_expression> const &s,
+                expression_holder<scalar_expression> const &t);
+
+  // The powers of a number or of a wrapped scalar do not merge in a product:
+  // pow(-2,tr(A))*pow(-2,det(A)) is not pow(-2,tr(A)+det(A)), which has a
+  // value where the two factors have none.
+  static constexpr bool keeps_constant_powers_apart = true;
+
+  static std::optional<scalar_number> try_numeric(expr_holder_t const &expr) {
+    if (!expr.is_valid())
+      return std::nullopt;
+    if (is_same<tensor_to_scalar_zero>(expr))
+      return scalar_number{0};
+    if (is_same<tensor_to_scalar_one>(expr))
+      return scalar_number{1};
+    if (is_same<tensor_to_scalar_scalar_wrapper>(expr)) {
+      return domain_traits<scalar_expression>::try_numeric(
+          expr.template get<tensor_to_scalar_scalar_wrapper>().expr());
+    }
+    if (is_same<tensor_to_scalar_negative>(expr)) {
+      auto inner =
+          try_numeric(expr.template get<tensor_to_scalar_negative>().expr());
+      if (inner)
+        return -(*inner);
+    }
+    return std::nullopt;
+  }
+
+  // Canonical constant, parallel to the scalar domain: 0 and 1 are the t2s
+  // singletons, every other number wraps the canonical scalar constant.
+  static expr_holder_t make_constant(scalar_number const &value) {
+    if (is_exact(value) && value == scalar_number{0})
+      return zero();
+    if (is_one(value))
+      return one();
+    return make_expression<tensor_to_scalar_scalar_wrapper>(
+        detail::tag_invoke(detail::make_constant_fn{},
+                           std::type_identity<scalar_expression>{}, value));
+  }
+
+  // Scalar as a t2s expression: numbers take the canonical constant form,
+  // symbolic scalars are wrapped.
+  static expr_holder_t from_scalar(expression_holder<scalar_expression> s) {
+    if (auto const v = domain_traits<scalar_expression>::try_numeric(s))
+      return make_constant(*v);
+    return make_expression<tensor_to_scalar_scalar_wrapper>(std::move(s));
+  }
+};
+
+static_assert(arithmetic_expression_domain<tensor_to_scalar_expression>);
+
+} // namespace numsim::tenscas
+
+#endif // TENSOR_TO_SCALAR_DOMAIN_TRAITS_H

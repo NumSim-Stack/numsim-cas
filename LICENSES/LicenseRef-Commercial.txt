@@ -1,11 +1,11 @@
-NumSim-CAS Commercial License (Reference)
+TensCAS Commercial License (Reference)
 
 This file is a SPDX-compliant placeholder declaring the existence of a
 proprietary commercial license offered alongside the GPL-3.0-only open
 source license (see ../LICENSE).
 
 The commercial license is negotiated per acquisition. Typical terms
-permit use of NumSim-CAS in closed-source / proprietary products
+permit use of TensCAS in closed-source / proprietary products
 (e.g. embedding in commercial FEM solvers) without triggering the
 GPL-3.0 source-disclosure obligation.
 

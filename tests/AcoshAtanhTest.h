@@ -9,27 +9,27 @@
 #include <string>
 #include <vector>
 
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/scalar/scalar_assume.h>
-#include <numsim_cas/scalar/scalar_diff.h>
-#include <numsim_cas/scalar/scalar_operands.h>
-#include <numsim_cas/scalar/scalar_program.h>
-#include <numsim_cas/scalar/visitors/scalar_evaluator.h>
-#include <numsim_cas/scalar/visitors/scalar_limit_visitor.h>
-#include <numsim_cas/tensor/tensor_diff.h>
-#include <numsim_cas/tensor/tensor_std.h>
-#include <numsim_cas/tensor/visitors/tensor_evaluator.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_diff.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_std.h>
-#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
-#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_limit_visitor.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/scalar/scalar_assume.h>
+#include <numsim_tenscas/scalar/scalar_diff.h>
+#include <numsim_tenscas/scalar/scalar_operands.h>
+#include <numsim_tenscas/scalar/scalar_program.h>
+#include <numsim_tenscas/scalar/visitors/scalar_evaluator.h>
+#include <numsim_tenscas/scalar/visitors/scalar_limit_visitor.h>
+#include <numsim_tenscas/tensor/tensor_diff.h>
+#include <numsim_tenscas/tensor/tensor_std.h>
+#include <numsim_tenscas/tensor/visitors/tensor_evaluator.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_diff.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_std.h>
+#include <numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
+#include <numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_limit_visitor.h>
 
-#ifdef NUMSIM_CAS_PARSER_ENABLED
-#include <numsim_cas/parser/parser.h>
-#include <numsim_cas/parser/symbol_table.h>
+#ifdef NUMSIM_TENSCAS_PARSER_ENABLED
+#include <numsim_tenscas/parser/parser.h>
+#include <numsim_tenscas/parser/symbol_table.h>
 #endif
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 // acosh and atanh are nodes evaluated with std::. The compositions
 // log(x + sqrt(x^2 - 1)) and log((1 + x)/(1 - x))/2 lost digits near 1 and
@@ -240,7 +240,7 @@ TEST(AcoshAtanh, TensorToScalarNodesFoldsAndPrinting) {
   EXPECT_EQ(v.apply(atanh(tr)).dir, dir::unknown);
 }
 
-#ifdef NUMSIM_CAS_PARSER_ENABLED
+#ifdef NUMSIM_TENSCAS_PARSER_ENABLED
 // The printed forms read back as the nodes in both domains.
 TEST(AcoshAtanh, PrintedFormsRoundTrip) {
   parser::symbol_table st;
@@ -256,6 +256,6 @@ TEST(AcoshAtanh, PrintedFormsRoundTrip) {
 }
 #endif
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // ACOSHATANHTEST_H

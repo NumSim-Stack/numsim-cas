@@ -1,7 +1,7 @@
 #ifndef CAS_TEST_HELPERS_H
 #define CAS_TEST_HELPERS_H
 
-#include "numsim_cas/numsim_cas.h"
+#include "numsim_tenscas/numsim_tenscas.h"
 #include "gtest/gtest.h"
 
 #include <cmath>

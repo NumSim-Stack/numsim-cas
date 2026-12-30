@@ -5,16 +5,16 @@
 // is quadratic in A (linear in 2D), so central differences are exact up to
 // rounding.
 
-#include "numsim_cas/numsim_cas.h"
-#include "numsim_cas/tensor/data/tensor_data.h"
-#include "numsim_cas/tensor/visitors/tensor_evaluator.h"
+#include "numsim_tenscas/numsim_tenscas.h"
+#include "numsim_tenscas/tensor/data/tensor_data.h"
+#include "numsim_tenscas/tensor/visitors/tensor_evaluator.h"
 #include "gtest/gtest.h"
 
 #include <array>
 #include <memory>
 #include <vector>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 namespace cofactor_test {
 
 template <std::size_t D> using matrix_t = tmech::tensor<double, D, 2>;
@@ -106,6 +106,6 @@ TEST(CofactorDerivative, ScalarArgumentMatchesFiniteDifferences) {
   cofactor_test::check_scalar_argument<3>();
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // TENSORCOFACTORTEST_H

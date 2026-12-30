@@ -6,22 +6,22 @@
 #include <limits>
 #include <memory>
 
-#include <numsim_cas/core/diff.h>
-#include <numsim_cas/eigen_decomposition.h>
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/tensor/tensor_definitions.h>
-#include <numsim_cas/tensor/tensor_diff.h>
-#include <numsim_cas/tensor/tensor_functions.h>
-#include <numsim_cas/tensor/tensor_isotropic_functions.h>
-#include <numsim_cas/tensor/tensor_operators.h>
-#include <numsim_cas/tensor/tensor_std.h>
-#include <numsim_cas/tensor/visitors/tensor_evaluator.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_diff.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_divided_difference.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_functions.h>
-#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
+#include <numsim_tenscas/core/diff.h>
+#include <numsim_tenscas/eigen_decomposition.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/tensor/tensor_definitions.h>
+#include <numsim_tenscas/tensor/tensor_diff.h>
+#include <numsim_tenscas/tensor/tensor_functions.h>
+#include <numsim_tenscas/tensor/tensor_isotropic_functions.h>
+#include <numsim_tenscas/tensor/tensor_operators.h>
+#include <numsim_tenscas/tensor/tensor_std.h>
+#include <numsim_tenscas/tensor/visitors/tensor_evaluator.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_diff.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_divided_difference.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_functions.h>
+#include <numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace isofn_detail {
 
@@ -557,6 +557,6 @@ TEST(IsotropicFn, SpectralGuardSurvivesSubstitution) {
   EXPECT_FALSE(contains_expression(s, A));
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // ISOTROPICTENSORFUNCTIONTEST_H

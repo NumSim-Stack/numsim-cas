@@ -11,10 +11,10 @@
 #include <string_view>
 #include <vector>
 
-#include <numsim_cas/core/piecewise_kernel.h>
-#include <numsim_cas/core/undefined_policy.h>
+#include <numsim_tenscas/core/piecewise_kernel.h>
+#include <numsim_tenscas/core/undefined_policy.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace checked_apply_test {
 
@@ -253,6 +253,6 @@ TEST(CheckedApply, LongDoublePointsAreNotRoundedToDouble) {
                evaluation_error);
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // CHECKEDAPPLYTEST_H

@@ -1,6 +1,6 @@
 // Shapes the header scan must handle; PublicApi.HeaderScanFixture expects
 // exactly the names marked "found" to be reported.
-namespace numsim::cas {
+namespace numsim::tenscas {
 inline bool is_listed(int) { return true; }
 [[deprecated("old")]] inline bool is_old(int) { return true; }
 inline bool is_after_deprecated(int) { return true; } // found
@@ -17,4 +17,4 @@ using detail::quux; // found
 class baz_error : public cas_error {}; // found
 class foo_error final : public cas_error {}; // found
 struct bar_error : public cas_error {}; // found
-} // namespace numsim::cas
+} // namespace numsim::tenscas

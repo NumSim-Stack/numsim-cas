@@ -1,0 +1,31 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+
+# NumSim_TensCAS is built against tmech v1.3.0, the first release with the shared
+# spectral APIs (decompose_ascending, isotropic_scalar_derivative,
+# confluent_divided_difference). tmech's version file accepts any 1.x >= 1.3.
+# Older versions also lack the rank-4 inverse fix (#283/#248). See the README.
+find_dependency(tmech 1.3 REQUIRED)
+
+# pegtl is not a dependency of the installed package: the parser library links
+# it BUILD-only, it is header-only, and no installed header includes it.
+# Boost.Multiprecision is not one either, for the same reasons.
+
+include("${CMAKE_CURRENT_LIST_DIR}/NumSim_TensCASTargets.cmake")
+
+# tmech is linked BUILD-only in our tree (FetchContent target, not
+# exportable); re-attach the consumer-found tmech::tmech to the imported
+# targets so downstream code gets tmech's headers transitively. Idempotent
+# so repeated find_package(NumSim_TensCAS) calls don't duplicate the entry.
+foreach(_ncas_tgt NumSim_TensCAS::NumSim_TensCAS NumSim_TensCAS::NumSim_TensCAS_Parser)
+  if(TARGET ${_ncas_tgt} AND TARGET tmech::tmech)
+    get_target_property(_ncas_links ${_ncas_tgt} INTERFACE_LINK_LIBRARIES)
+    if(NOT _ncas_links OR NOT "tmech::tmech" IN_LIST _ncas_links)
+      set_property(TARGET ${_ncas_tgt} APPEND PROPERTY
+        INTERFACE_LINK_LIBRARIES tmech::tmech)
+    endif()
+  endif()
+endforeach()
+
+check_required_components(NumSim_TensCAS)

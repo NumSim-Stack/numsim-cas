@@ -4,12 +4,12 @@
 #include "SealTestHelpers.h"
 #include <functional>
 #include <gtest/gtest.h>
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/scalar/scalar_operands.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_positivity_propagation.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/scalar/scalar_operands.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_positivity_propagation.h>
 #include <string>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 namespace {
 using seal_scalar = expression_holder<scalar_expression>;
 using seal_tensor = expression_holder<tensor_expression>;
@@ -306,6 +306,6 @@ TEST(SealOnFirstUse, DerivedOrthogonalOnUsedRotationIsANoOp) {
   check(Q, trans(Q));
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // SEAL_ON_FIRST_USE_TEST_H

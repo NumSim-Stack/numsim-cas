@@ -2,10 +2,10 @@
 #define SEAL_TEST_HELPERS_H
 
 #include <gtest/gtest.h>
-#include <numsim_cas/core/assumptions.h>
+#include <numsim_tenscas/core/assumptions.h>
 #include <string_view>
 
-namespace numsim::cas::seal_test {
+namespace numsim::tenscas::seal_test {
 // Succeeds only for the used-symbol error: contradictions and withdrawals
 // throw the same type with another message.
 template <typename F>
@@ -20,10 +20,11 @@ template <typename F>
   }
   return ::testing::AssertionFailure() << "nothing was thrown";
 }
-} // namespace numsim::cas::seal_test
+} // namespace numsim::tenscas::seal_test
 
 // Expects `statement` to be rejected because a symbol in it is already used.
 #define EXPECT_SEALED(statement)                                               \
-  EXPECT_TRUE(::numsim::cas::seal_test::rejected_as_used([&] { statement; }))
+  EXPECT_TRUE(                                                                 \
+      ::numsim::tenscas::seal_test::rejected_as_used([&] { statement; }))
 
 #endif // SEAL_TEST_HELPERS_H

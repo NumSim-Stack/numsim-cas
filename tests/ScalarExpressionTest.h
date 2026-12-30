@@ -3,8 +3,8 @@
 
 #include "ScalarFixture.h"
 #include "cas_test_helpers.h"
-#include "numsim_cas/numsim_cas.h"
-#include "numsim_cas/scalar/simplifier/scalar_function_simplifier.h"
+#include "numsim_tenscas/numsim_tenscas.h"
+#include "numsim_tenscas/scalar/simplifier/scalar_function_simplifier.h"
 #include "gtest/gtest.h"
 
 #include <cmath>
@@ -126,8 +126,8 @@ TEST_F(ScalarFixture, PRINT_DivisionFormat) {
   // pow(pow(y,-1),-1) is undefined at y = 0, y is not
   EXPECT_PRINT(pow(pow(y, -_1), -_1), "pow(pow(y,-1),-1)");
   EXPECT_PRINT(pow(pow(y, -_2), -_2), "pow(pow(y,-2),-2)");
-  auto nz = numsim::cas::make_expression<numsim::cas::scalar>("nz");
-  nz.assumption(numsim::cas::nonzero{});
+  auto nz = numsim::tenscas::make_expression<numsim::tenscas::scalar>("nz");
+  nz.assumption(numsim::tenscas::nonzero{});
   EXPECT_PRINT(pow(pow(nz, -_1), -_1), "nz");
   EXPECT_PRINT(pow(pow(nz, -_2), -_2), "pow(nz,4)");
   EXPECT_PRINT(pow(pow(y, -_2), _2), "pow(y,-4)");
@@ -143,12 +143,12 @@ TEST_F(ScalarFixture, PRINT_DivisionFormat) {
   EXPECT_PRINT(pow(pow(x, y), -x), "pow(pow(x,y),-x)");
   // a nonnegative base composes unless both exponents may be negative (the
   // base may be zero); a positive base composes for any exponents
-  auto pd = numsim::cas::make_expression<numsim::cas::scalar>("pd");
-  pd.assumption(numsim::cas::nonnegative{});
+  auto pd = numsim::tenscas::make_expression<numsim::tenscas::scalar>("pd");
+  pd.assumption(numsim::tenscas::nonnegative{});
   EXPECT_PRINT(pow(pow(pd, _2), -y), "pow(pd,-2*y)");
   EXPECT_PRINT(pow(pow(pd, y), -z), "pow(pow(pd,y),-z)");
-  auto pp = numsim::cas::make_expression<numsim::cas::scalar>("pp");
-  pp.assumption(numsim::cas::positive{});
+  auto pp = numsim::tenscas::make_expression<numsim::tenscas::scalar>("pp");
+  pp.assumption(numsim::tenscas::positive{});
   EXPECT_PRINT(pow(pow(pp, y), -z), "pow(pp,-y*z)");
   EXPECT_PRINT(x / 1, "x");
   EXPECT_PRINT(x / (-2), "-(1/2)*x");
@@ -233,7 +233,7 @@ TEST_F(ScalarFixture, PRINT_Mixed) {
 // PRINT_FUNCTIONS — trig/exp/log prints
 //
 TEST_F(ScalarFixture, PRINT_Functions) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
 
   auto &x = this->x;
 
@@ -311,12 +311,12 @@ TEST_F(ScalarFixture, PRINT_Division_NoCancel) {
   // x may be zero, so a product keeps its pole as one factor 1/x
   EXPECT_PRINT(x / x, "x/x");
   EXPECT_PRINT(y * x / x, "x*y/x");
-  EXPECT_PRINT(pow(x, numsim::cas::get_scalar_one()) / x, "x/x");
-  EXPECT_PRINT(pow(x, numsim::cas::get_scalar_zero()) / x, "pow(x,-1)");
+  EXPECT_PRINT(pow(x, numsim::tenscas::get_scalar_one()) / x, "x/x");
+  EXPECT_PRINT(pow(x, numsim::tenscas::get_scalar_zero()) / x, "pow(x,-1)");
   EXPECT_PRINT(pow(x, this->_1) / x, "x/x");
   EXPECT_PRINT(pow(x, this->_3) / x, "pow(x,3)/x");
-  auto nz = numsim::cas::make_expression<numsim::cas::scalar>("nz");
-  nz.assumption(numsim::cas::nonzero{});
+  auto nz = numsim::tenscas::make_expression<numsim::tenscas::scalar>("nz");
+  nz.assumption(numsim::tenscas::nonzero{});
   EXPECT_PRINT(nz / nz, "1");
   EXPECT_PRINT(y * nz / nz, "y");
   EXPECT_PRINT(pow(nz, this->_3) / nz, "pow(nz,2)");
@@ -365,19 +365,19 @@ TEST_F(ScalarFixture, POW_Simplification) {
   // positive base, or exponents assumed integer over a nonzero base, compose;
   // two exponents that may be negative do not compose over a base that may
   // be zero
-  auto pb = numsim::cas::make_expression<numsim::cas::scalar>("pb");
-  pb.assumption(numsim::cas::nonnegative{});
+  auto pb = numsim::tenscas::make_expression<numsim::tenscas::scalar>("pb");
+  pb.assumption(numsim::tenscas::nonnegative{});
   EXPECT_PRINT(pow(pow(pb, y), z), "pow(pow(pb,y),z)");
-  auto pq = numsim::cas::make_expression<numsim::cas::scalar>("pq");
-  pq.assumption(numsim::cas::positive{});
+  auto pq = numsim::tenscas::make_expression<numsim::tenscas::scalar>("pq");
+  pq.assumption(numsim::tenscas::positive{});
   EXPECT_PRINT(pow(pow(pq, y), z), "pow(pq,y*z)");
-  auto m = numsim::cas::make_expression<numsim::cas::scalar>("m");
-  auto n = numsim::cas::make_expression<numsim::cas::scalar>("n");
-  m.assumption(numsim::cas::integer{});
-  n.assumption(numsim::cas::integer{});
+  auto m = numsim::tenscas::make_expression<numsim::tenscas::scalar>("m");
+  auto n = numsim::tenscas::make_expression<numsim::tenscas::scalar>("n");
+  m.assumption(numsim::tenscas::integer{});
+  n.assumption(numsim::tenscas::integer{});
   EXPECT_PRINT(pow(pow(x, m), n), "pow(pow(x,m),n)");
-  auto nzb = numsim::cas::make_expression<numsim::cas::scalar>("nzb");
-  nzb.assumption(numsim::cas::nonzero{});
+  auto nzb = numsim::tenscas::make_expression<numsim::tenscas::scalar>("nzb");
+  nzb.assumption(numsim::tenscas::nonzero{});
   EXPECT_PRINT(pow(pow(nzb, m), n), "pow(nzb,m*n)");
 
   // --- pow of pow with negation ---
@@ -401,8 +401,8 @@ TEST_F(ScalarFixture, POW_Simplification) {
   // Extraction composes a with b, so it needs the same condition.
   EXPECT_PRINT(pow(x * pow(y, _2), _3), "pow(x,3)*pow(y,6)");
   EXPECT_PRINT(pow(x * pow(y, z), _2), "pow(x,2)*pow(pow(y,z),2)");
-  auto pe = numsim::cas::make_expression<numsim::cas::scalar>("pe");
-  pe.assumption(numsim::cas::nonnegative{});
+  auto pe = numsim::tenscas::make_expression<numsim::tenscas::scalar>("pe");
+  pe.assumption(numsim::tenscas::nonnegative{});
   EXPECT_PRINT(pow(x * pow(pe, z), _2), "pow(pe,2*z)*pow(x,2)");
 }
 
@@ -465,7 +465,7 @@ TEST_F(ScalarFixture, ADD_CanonicalOrderingAndCoeffFirst) {
 // ABS simplification with assumptions
 //
 TEST_F(ScalarFixture, AbsSimplification) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
 
   // abs(positive) → x
   auto px = make_expression<scalar>("px");
@@ -490,7 +490,7 @@ TEST_F(ScalarFixture, AbsSimplification) {
 // SIGN simplification with assumptions
 //
 TEST_F(ScalarFixture, SignSimplification) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
 
   // sign(0) → 0
   EXPECT_PRINT(sign(_zero), "0");
@@ -508,7 +508,7 @@ TEST_F(ScalarFixture, SignSimplification) {
 // TRIG function simplification — sin/cos/tan of zero, inverse pairs
 //
 TEST_F(ScalarFixture, TrigFunctionSimplification) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
 
   auto &x = this->x;
   auto &zero = this->_zero;
@@ -534,7 +534,7 @@ TEST_F(ScalarFixture, TrigFunctionSimplification) {
 // EXP/LOG simplification — zero arg, inverse pairs
 //
 TEST_F(ScalarFixture, ExpLogSimplification) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
 
   auto &x = this->x;
   auto &zero = this->_zero;
@@ -551,8 +551,8 @@ TEST_F(ScalarFixture, ExpLogSimplification) {
   // exp(log(x)) → x for a positive x; log(x) is undefined otherwise
   EXPECT_PRINT(exp(log(x)), "exp(log(x))");
   {
-    auto pe = numsim::cas::make_expression<numsim::cas::scalar>("pe");
-    pe.assumption(numsim::cas::positive{});
+    auto pe = numsim::tenscas::make_expression<numsim::tenscas::scalar>("pe");
+    pe.assumption(numsim::tenscas::positive{});
     EXPECT_PRINT(exp(log(pe)), "pe");
   }
   // log(exp(x)) → x
@@ -563,7 +563,7 @@ TEST_F(ScalarFixture, ExpLogSimplification) {
 // INVERSE TRIG simplification — zero/identity arg
 //
 TEST_F(ScalarFixture, InverseTrigSimplification) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
 
   auto &zero = this->_zero;
   auto &one = this->_one;
@@ -583,7 +583,7 @@ TEST_F(ScalarFixture, InverseTrigSimplification) {
 // SQRT simplification — zero and one
 //
 TEST_F(ScalarFixture, SqrtSimplification) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
 
   auto &zero = this->_zero;
   auto &one = this->_one;
@@ -634,7 +634,7 @@ TEST_F(ScalarFixture, Scalar_OddEvenFunctions) {
 // Odd parity of tan / asin / atan
 //
 TEST_F(ScalarFixture, TrigParitySimplification) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   EXPECT_PRINT(tan(-x), "-tan(x)");
   EXPECT_PRINT(asin(-x), "-asin(x)");
   EXPECT_PRINT(atan(-x), "-atan(x)");
@@ -644,7 +644,7 @@ TEST_F(ScalarFixture, TrigParitySimplification) {
 // Mixed inverse-trig stays symbolic at construction
 //
 TEST_F(ScalarFixture, MixedInverseTrigStaysSymbolicAtConstruction) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   EXPECT_PRINT(cos(asin(x)), "cos(asin(x))");
   EXPECT_PRINT(sin(acos(x)), "sin(acos(x))");
   EXPECT_PRINT(tan(asin(x)), "tan(asin(x))");
@@ -656,7 +656,7 @@ TEST_F(ScalarFixture, MixedInverseTrigStaysSymbolicAtConstruction) {
 // Mixed inverse-trig folds under the opt-in pass
 //
 TEST_F(ScalarFixture, MixedInverseTrigFoldsUnderOptInPass) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   scalar_function_simplifier pass;
   EXPECT_SAME_PRINT(pass.apply(cos(asin(x))),
                     sqrt(get_scalar_one() - pow(x, 2)));
@@ -678,8 +678,8 @@ TEST_F(ScalarFixture, MixedInverseTrigFoldsUnderOptInPass) {
 // Every function rule fires on its pattern and declines otherwise
 //
 TEST_F(ScalarFixture, FunctionRulesUnitCoverage) {
-  using namespace numsim::cas;
-  namespace r = numsim::cas::scalar_rules;
+  using namespace numsim::tenscas;
+  namespace r = numsim::tenscas::scalar_rules;
   auto px = make_expression<scalar>("rpx");
   px.assumption(positive{});
   auto nx = make_expression<scalar>("rnx");
@@ -774,7 +774,7 @@ TEST_F(ScalarFixture, FunctionRulesUnitCoverage) {
 // Construction rules fire through the factories
 //
 TEST_F(ScalarFixture, FunctionRuleConstructionLockIn) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   EXPECT_PRINT(sin(_zero), "0");
   EXPECT_PRINT(tan(-x), "-tan(x)");
   EXPECT_PRINT(tan(atan(x)), "x");
@@ -816,7 +816,7 @@ TEST_F(ScalarFixture, Scalar_LogSqrtSimplification) {
 // LOG-POW composition — log(pow(x, n)) → n*log(x) when x > 0
 //
 TEST_F(ScalarFixture, Scalar_LogPowSimplification) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   // Need positive assumption for log(pow(x,n)) → n*log(x)
   auto px = make_expression<scalar>("px");
   px.assumption(positive{});
@@ -830,7 +830,7 @@ TEST_F(ScalarFixture, Scalar_LogPowSimplification) {
 // POW-SQRT composition — pow(sqrt(x), n) → pow(x, n/2)
 //
 TEST_F(ScalarFixture, Scalar_PowSqrtSimplification) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   // sqrt(x) is real only for x >= 0, so an unknown-sign radicand keeps the
   // nesting: pow(sqrt(x), 2) would otherwise give x where sqrt(x) is NaN.
   EXPECT_PRINT(pow(sqrt(x), _2), "pow(sqrt(x),2)");
@@ -847,7 +847,7 @@ TEST_F(ScalarFixture, Scalar_PowSqrtSimplification) {
 // Operator early-exit coverage: zero/one identity & annihilator for +, -, *, /
 //
 TEST_F(ScalarFixture, OperatorEarlyExit_SubZero) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
 
   // 0 - x → -x
   EXPECT_PRINT(_zero - x, "-x");
@@ -873,7 +873,7 @@ TEST_F(ScalarFixture, PRINT_PowConstantFolding) {
 }
 
 TEST_F(ScalarFixture, OperatorEarlyExit_NegZero) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
 
   // -0 → 0
   EXPECT_PRINT(-_zero, "0");
@@ -886,17 +886,17 @@ TEST_F(ScalarFixture, OperatorEarlyExit_NegZero) {
 // ---------------------------------------------------------------------------
 
 TEST_F(ScalarFixture, MaxBasicPrint) {
-  using numsim::cas::max;
+  using numsim::tenscas::max;
   EXPECT_PRINT(max(x, y), "max(x,y)");
 }
 
 TEST_F(ScalarFixture, MinBasicPrint) {
-  using numsim::cas::min;
+  using numsim::tenscas::min;
   EXPECT_PRINT(min(x, y), "min(x,y)");
 }
 
 TEST_F(ScalarFixture, MaxIdempotentOnEqualOperands) {
-  using numsim::cas::max;
+  using numsim::tenscas::max;
   // max(x, x) → x. Equality is hash-based so equivalent compound
   // expressions fold too — not just literal AST-equal operands.
   EXPECT_PRINT(max(x, x), "x");
@@ -904,13 +904,13 @@ TEST_F(ScalarFixture, MaxIdempotentOnEqualOperands) {
 }
 
 TEST_F(ScalarFixture, MinIdempotentOnEqualOperands) {
-  using numsim::cas::min;
+  using numsim::tenscas::min;
   EXPECT_PRINT(min(x, x), "x");
   EXPECT_PRINT(min(x + y, x + y), "x+y");
 }
 
 TEST_F(ScalarFixture, MaxConstantFolding) {
-  using numsim::cas::max;
+  using numsim::tenscas::max;
   EXPECT_PRINT(max(_3, _2), "3");
   EXPECT_PRINT(max(_2, _3), "3");
   EXPECT_PRINT(max(-_2, _2), "2");
@@ -918,7 +918,7 @@ TEST_F(ScalarFixture, MaxConstantFolding) {
 }
 
 TEST_F(ScalarFixture, MinConstantFolding) {
-  using numsim::cas::min;
+  using numsim::tenscas::min;
   EXPECT_PRINT(min(_3, _2), "2");
   EXPECT_PRINT(min(_2, _3), "2");
   EXPECT_PRINT(min(-_2, _2), "-2");
@@ -926,9 +926,9 @@ TEST_F(ScalarFixture, MinConstantFolding) {
 }
 
 TEST_F(ScalarFixture, MaxMinEvaluator) {
-  using numsim::cas::max;
-  using numsim::cas::min;
-  using numsim::cas::scalar_evaluator;
+  using numsim::tenscas::max;
+  using numsim::tenscas::min;
+  using numsim::tenscas::scalar_evaluator;
   scalar_evaluator<double> ev;
   ev.set(x, 1.5);
   ev.set(y, -2.0);
@@ -941,8 +941,8 @@ TEST_F(ScalarFixture, MaxMinEvaluator) {
 TEST_F(ScalarFixture, MaxMacauleyPlusEvaluator) {
   // Macauley positive part <x>+ = max(x, 0). Motivating use case for
   // the constitutive-modelling cluster (#139).
-  using numsim::cas::max;
-  using numsim::cas::scalar_evaluator;
+  using numsim::tenscas::max;
+  using numsim::tenscas::scalar_evaluator;
   scalar_evaluator<double> ev;
   ev.set(x, -1.0);
   EXPECT_DOUBLE_EQ(ev.apply(max(x, _zero)), 0.0); // negative → 0
@@ -955,8 +955,8 @@ TEST_F(ScalarFixture, MaxMinCommutativeCanonicalForm) {
   // canonicalisation at construction these compared unequal under the
   // structural hash. Lock in the canonical-form contract so a later
   // refactor can't silently break it.
-  using numsim::cas::max;
-  using numsim::cas::min;
+  using numsim::tenscas::max;
+  using numsim::tenscas::min;
   EXPECT_EQ(max(x, y), max(y, x));
   EXPECT_EQ(min(x, y), min(y, x));
   // Compound operands too: the canonicalisation operates on
@@ -969,17 +969,17 @@ TEST_F(ScalarFixture, MaxMinCommutativeCanonicalForm) {
 // ---------------------------------------------------------------------------
 
 TEST_F(ScalarFixture, IfThenElseConstFoldsZeroCondToElse) {
-  using numsim::cas::if_then_else;
+  using numsim::tenscas::if_then_else;
   EXPECT_EQ(if_then_else(_zero, x, y), y);
 }
 
 TEST_F(ScalarFixture, IfThenElseConstFoldsOneCondToThen) {
-  using numsim::cas::if_then_else;
+  using numsim::tenscas::if_then_else;
   EXPECT_EQ(if_then_else(_one, x, y), x);
 }
 
 TEST_F(ScalarFixture, IfThenElseConstFoldsNumericNonZeroCondToThen) {
-  using numsim::cas::if_then_else;
+  using numsim::tenscas::if_then_else;
   // Constant {3} != 0 ⇒ take the `then` arm.
   EXPECT_EQ(if_then_else(_3, x, y), x);
   // Negative constants also count as truthy.
@@ -987,7 +987,7 @@ TEST_F(ScalarFixture, IfThenElseConstFoldsNumericNonZeroCondToThen) {
 }
 
 TEST_F(ScalarFixture, IfThenElseEqualBranchesCollapse) {
-  using numsim::cas::if_then_else;
+  using numsim::tenscas::if_then_else;
   // if_then_else(cond, a, a) → a regardless of cond.
   EXPECT_EQ(if_then_else(x + y, _3, _3), _3);
   EXPECT_EQ(if_then_else(x + y, x + y, x + y), x + y);
@@ -999,13 +999,13 @@ TEST_F(ScalarFixture, IfThenElseEvaluatorLazyOnUnselectedBranch) {
   // the unselected branch may contain expressions that would error at
   // evaluation (e.g. log of a non-positive argument) but never trip
   // when the condition selects the other arm.
-  using numsim::cas::if_then_else;
-  using numsim::cas::scalar_evaluator;
+  using numsim::tenscas::if_then_else;
+  using numsim::tenscas::scalar_evaluator;
   scalar_evaluator<double> ev;
   ev.set(x, -1.0); // x < 0 → log(x) would NaN
   // Compose: if x >= 0 use log(x), else use 0. Should give 0 at x=-1
   // without evaluating log(-1).
-  auto expr = if_then_else(ge(x, _zero), numsim::cas::log(x), _zero);
+  auto expr = if_then_else(ge(x, _zero), numsim::tenscas::log(x), _zero);
   EXPECT_DOUBLE_EQ(ev.apply(expr), 0.0);
   // Sanity: positive x evaluates log normally.
   ev.set(x, std::exp(1.0));
@@ -1016,14 +1016,14 @@ TEST_F(ScalarFixture, IfThenElseDiffRecursesIntoBothBranches) {
   // d/dx if_then_else(cond, a(x), b(x)) = if_then_else(cond, da/dx, db/dx)
   // when cond doesn't depend on x. Verified by structural check on the
   // result + evaluator round-trip.
-  using numsim::cas::diff;
-  using numsim::cas::if_then_else;
-  using numsim::cas::scalar_evaluator;
-  using numsim::cas::scalar_if_then_else;
+  using numsim::tenscas::diff;
+  using numsim::tenscas::if_then_else;
+  using numsim::tenscas::scalar_evaluator;
+  using numsim::tenscas::scalar_if_then_else;
   // cond: y > 0 (independent of x); then: x²; else: x³
   auto expr = if_then_else(gt(y, _zero), x * x, x * x * x);
   auto d = diff(expr, x);
-  EXPECT_TRUE(numsim::cas::is_same<scalar_if_then_else>(d));
+  EXPECT_TRUE(numsim::tenscas::is_same<scalar_if_then_else>(d));
   scalar_evaluator<double> ev;
   ev.set(x, 2.0);
   ev.set(y, 1.0); // y > 0 → take then branch → d(x²)/dx = 2x = 4
@@ -1033,8 +1033,8 @@ TEST_F(ScalarFixture, IfThenElseDiffRecursesIntoBothBranches) {
 }
 
 TEST_F(ScalarFixture, IfThenElsePrintHasFunctionForm) {
-  using numsim::cas::if_then_else;
-  using numsim::cas::lt;
+  using numsim::tenscas::if_then_else;
+  using numsim::tenscas::lt;
   EXPECT_PRINT(if_then_else(lt(x, y), x, y), "if_then_else((x < y),x,y)");
 }
 
@@ -1050,10 +1050,10 @@ TEST_F(ScalarFixture, IfThenElseDiffIgnoresCondDependenceOnX) {
   // At x = 2: cond true → 1.   At x = -2: cond false → -1.
   // (The "true" derivative includes a 2δ(x) term we intentionally
   // ignore — see the diff visitor's lazy-vs-eager rationale.)
-  using numsim::cas::diff;
-  using numsim::cas::gt;
-  using numsim::cas::if_then_else;
-  using numsim::cas::scalar_evaluator;
+  using numsim::tenscas::diff;
+  using numsim::tenscas::gt;
+  using numsim::tenscas::if_then_else;
+  using numsim::tenscas::scalar_evaluator;
   auto abs_via_ite = if_then_else(gt(x, _zero), x, -x);
   auto d = diff(abs_via_ite, x);
   scalar_evaluator<double> ev;
@@ -1068,12 +1068,12 @@ TEST_F(ScalarFixture, MaxDiffReturnsIfThenElsePiecewise) {
   // threw not_implemented_error (see commit history); now that #135
   // has landed the piecewise result is symbolic and evaluates
   // correctly on each side of the boundary.
-  using numsim::cas::diff;
-  using numsim::cas::max;
-  using numsim::cas::scalar_evaluator;
-  using numsim::cas::scalar_if_then_else;
+  using numsim::tenscas::diff;
+  using numsim::tenscas::max;
+  using numsim::tenscas::scalar_evaluator;
+  using numsim::tenscas::scalar_if_then_else;
   auto d = diff(max(x, y), x);
-  EXPECT_TRUE(numsim::cas::is_same<scalar_if_then_else>(d));
+  EXPECT_TRUE(numsim::tenscas::is_same<scalar_if_then_else>(d));
   scalar_evaluator<double> ev;
   ev.set(x, 1.0);
   ev.set(y, 2.0);
@@ -1088,24 +1088,24 @@ TEST_F(ScalarFixture, MaxDiffReturnsIfThenElsePiecewise) {
 // ---------------------------------------------------------------------------
 
 TEST_F(ScalarFixture, MacauleyPlusEvaluatorPositive) {
-  using numsim::cas::macauley_plus;
-  using numsim::cas::scalar_evaluator;
+  using numsim::tenscas::macauley_plus;
+  using numsim::tenscas::scalar_evaluator;
   scalar_evaluator<double> ev;
   ev.set(x, 3.0);
   EXPECT_DOUBLE_EQ(ev.apply(macauley_plus(x)), 3.0);
 }
 
 TEST_F(ScalarFixture, MacauleyPlusEvaluatorNegative) {
-  using numsim::cas::macauley_plus;
-  using numsim::cas::scalar_evaluator;
+  using numsim::tenscas::macauley_plus;
+  using numsim::tenscas::scalar_evaluator;
   scalar_evaluator<double> ev;
   ev.set(x, -2.0);
   EXPECT_DOUBLE_EQ(ev.apply(macauley_plus(x)), 0.0);
 }
 
 TEST_F(ScalarFixture, MacauleyPlusEvaluatorAtZero) {
-  using numsim::cas::macauley_plus;
-  using numsim::cas::scalar_evaluator;
+  using numsim::tenscas::macauley_plus;
+  using numsim::tenscas::scalar_evaluator;
   scalar_evaluator<double> ev;
   ev.set(x, 0.0);
   EXPECT_DOUBLE_EQ(ev.apply(macauley_plus(x)), 0.0);
@@ -1113,8 +1113,8 @@ TEST_F(ScalarFixture, MacauleyPlusEvaluatorAtZero) {
 
 TEST_F(ScalarFixture, MacauleyMinusEvaluatorPositive) {
   // <3>- = 0  (positive operand has no negative part)
-  using numsim::cas::macauley_minus;
-  using numsim::cas::scalar_evaluator;
+  using numsim::tenscas::macauley_minus;
+  using numsim::tenscas::scalar_evaluator;
   scalar_evaluator<double> ev;
   ev.set(x, 3.0);
   EXPECT_DOUBLE_EQ(ev.apply(macauley_minus(x)), 0.0);
@@ -1122,8 +1122,8 @@ TEST_F(ScalarFixture, MacauleyMinusEvaluatorPositive) {
 
 TEST_F(ScalarFixture, MacauleyMinusEvaluatorNegative) {
   // <-2>- = 2  (magnitude of the negative part)
-  using numsim::cas::macauley_minus;
-  using numsim::cas::scalar_evaluator;
+  using numsim::tenscas::macauley_minus;
+  using numsim::tenscas::scalar_evaluator;
   scalar_evaluator<double> ev;
   ev.set(x, -2.0);
   EXPECT_DOUBLE_EQ(ev.apply(macauley_minus(x)), 2.0);
@@ -1133,15 +1133,15 @@ TEST_F(ScalarFixture, MacauleyPlusIdempotent) {
   // <<x>+>+ = <x>+. The positive part is non-negative by construction;
   // applying the bracket again is a no-op. Listed in #138's
   // construction-time simplifications acceptance criteria.
-  using numsim::cas::macauley_plus;
+  using numsim::tenscas::macauley_plus;
   EXPECT_EQ(macauley_plus(macauley_plus(x)), macauley_plus(x));
 }
 
 TEST_F(ScalarFixture, MacauleyPlusOfNegatedFoldsToMacauleyMinus) {
   // <-x>+ = -min(x, 0) = <x>-. The fold is detected via
   // scalar_negative pattern matching in macauley_plus().
-  using numsim::cas::macauley_minus;
-  using numsim::cas::macauley_plus;
+  using numsim::tenscas::macauley_minus;
+  using numsim::tenscas::macauley_plus;
   EXPECT_EQ(macauley_plus(-x), macauley_minus(x));
   EXPECT_EQ(macauley_minus(-x), macauley_plus(x));
 }
@@ -1150,8 +1150,8 @@ TEST_F(ScalarFixture, HeavisideEvaluatesAsRightContinuousStep) {
   // Standard right-continuous Heaviside: H(0) = 1, H(eps>0) = 1,
   // H(eps<0) = 0. Implemented via ge(e, 0) so it inherits the
   // comparison node's exact-equality behaviour.
-  using numsim::cas::heaviside;
-  using numsim::cas::scalar_evaluator;
+  using numsim::tenscas::heaviside;
+  using numsim::tenscas::scalar_evaluator;
   scalar_evaluator<double> ev;
   ev.set(x, -0.1);
   EXPECT_DOUBLE_EQ(ev.apply(heaviside(x)), 0.0);
@@ -1166,14 +1166,14 @@ TEST_F(ScalarFixture, SmoothedMacauleyConvergesToMacauleyPlusAsEpsShrinks) {
   // At x = -1 the limit is 0; smoothed values are ε²/(4·|x|) to
   // leading order. Lock in the limit-direction by checking a
   // monotone sequence.
-  using numsim::cas::macauley_plus;
-  using numsim::cas::scalar_evaluator;
-  using numsim::cas::smoothed_macauley;
+  using numsim::tenscas::macauley_plus;
+  using numsim::tenscas::scalar_evaluator;
+  using numsim::tenscas::smoothed_macauley;
   scalar_evaluator<double> ev;
   ev.set(x, -1.0);
   double prev = std::numeric_limits<double>::infinity();
   for (double eps : {1.0, 0.1, 0.01, 0.001}) {
-    auto eps_const = numsim::cas::make_scalar_constant(eps);
+    auto eps_const = numsim::tenscas::make_scalar_constant(eps);
     double smooth = ev.apply(smoothed_macauley(x, eps_const));
     EXPECT_GT(smooth, 0.0);  // smoothed always > non-smooth at x<0
     EXPECT_LT(smooth, prev); // monotone decrease as ε ↓
@@ -1185,12 +1185,12 @@ TEST_F(ScalarFixture, SmoothedMacauleyConvergesToMacauleyPlusAsEpsShrinks) {
 
 TEST_F(ScalarFixture, SmoothedMacauleyAtPositive) {
   // At x = 1, ε small: smoothed ≈ 1 + ε²/4.
-  using numsim::cas::scalar_evaluator;
-  using numsim::cas::smoothed_macauley;
+  using numsim::tenscas::scalar_evaluator;
+  using numsim::tenscas::smoothed_macauley;
   scalar_evaluator<double> ev;
   ev.set(x, 1.0);
-  double smooth =
-      ev.apply(smoothed_macauley(x, numsim::cas::make_scalar_constant(0.01)));
+  double smooth = ev.apply(
+      smoothed_macauley(x, numsim::tenscas::make_scalar_constant(0.01)));
   EXPECT_NEAR(smooth, 1.0, 1e-3);
 }
 
@@ -1201,15 +1201,15 @@ TEST_F(ScalarFixture, SmoothedMacauleyAtEpsZeroDegeneratesToMacauleyPlus) {
   // the user gets a more complex symbolic form than expected. The
   // factory detects eps==scalar_zero and delegates to macauley_plus,
   // so the structural result is exactly the non-smooth bracket.
-  using numsim::cas::macauley_plus;
-  using numsim::cas::smoothed_macauley;
+  using numsim::tenscas::macauley_plus;
+  using numsim::tenscas::smoothed_macauley;
   EXPECT_EQ(smoothed_macauley(x, _zero), macauley_plus(x));
 }
 
 // #262 Layer A: is_constant_one / is_constant_zero recognise the numeric
 // constant in either form (singleton or scalar_constant) and nothing else.
 TEST(ScalarConstantRecognition, OneAndZeroInBothForms) {
-  using namespace numsim::cas;
+  using namespace numsim::tenscas;
   auto x = std::get<0>(make_scalar_variable("x"));
   // Raw (non-canonicalised) constants exercise the scalar_constant branch —
   // make_scalar_constant(1) would collapse to the scalar_one singleton.

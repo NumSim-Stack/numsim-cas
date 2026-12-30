@@ -323,7 +323,7 @@ replacing matches.
 ### Creating Variables and Expressions
 
 ```cpp
-using namespace numsim::cas;
+using namespace numsim::tenscas;
 
 auto x = make_expression<scalar>("x");
 auto y = make_expression<scalar>("y");

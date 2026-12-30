@@ -1,7 +1,7 @@
 #ifndef UNBOUNDEDEXACTNUMBERTEST_H
 #define UNBOUNDEDEXACTNUMBERTEST_H
 
-#include "numsim_cas/numsim_cas.h"
+#include "numsim_tenscas/numsim_tenscas.h"
 #include "gtest/gtest.h"
 #include <cfloat>
 #include <cmath>
@@ -16,7 +16,7 @@
 #include <variant>
 #include <vector>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 namespace {
 
 std::string number_text(scalar_number const &n) {
@@ -311,6 +311,6 @@ TEST(UnboundedExactNumber, CoefficientsStayExactInEveryDomain) {
   EXPECT_EQ((c(p62) * X + c(p62) * X) + c(p62) * X + c(p62) * X, big * X);
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // UNBOUNDEDEXACTNUMBERTEST_H

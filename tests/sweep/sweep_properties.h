@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-namespace numsim::cas::sweep {
+namespace numsim::tenscas::sweep {
 
 // point and observed: where a property that looks at one sample point
 // failed, and what the built expression gave there.
@@ -303,6 +303,6 @@ public:
   }
 };
 
-} // namespace numsim::cas::sweep
+} // namespace numsim::tenscas::sweep
 
 #endif // SWEEP_PROPERTIES_H

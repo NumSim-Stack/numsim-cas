@@ -1,9 +1,9 @@
 #ifndef FUNCTIONRULETEST_H
 #define FUNCTIONRULETEST_H
 
-#include "numsim_cas/core/simplifier/function_rules.h"
-#include "numsim_cas/numsim_cas.h"
-#include "numsim_cas/scalar/visitors/scalar_evaluator.h"
+#include "numsim_tenscas/core/simplifier/function_rules.h"
+#include "numsim_tenscas/numsim_tenscas.h"
+#include "numsim_tenscas/scalar/visitors/scalar_evaluator.h"
 #include "gtest/gtest.h"
 
 #include <cmath>
@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace {
 using function_rule_holder = expression_holder<scalar_expression>;
@@ -355,6 +355,6 @@ TEST(FunctionRules, CoverageTableListsEveryRule) {
   EXPECT_EQ(count("tensor-to-scalar", "sqrt"), 4);
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // FUNCTIONRULETEST_H

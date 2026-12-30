@@ -284,7 +284,7 @@ The project uses CMake with C++23 standard.
 
 ```cmake
 cmake_minimum_required(VERSION 3.14)
-project(numsim_cas)
+project(numsim_tenscas)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -340,8 +340,8 @@ Tests are organized in header files under `tests/`:
 ### Project Structure
 
 ```
-numsim-cas/
-├── include/numsim_cas/
+NumSim-TensCAS/
+├── include/numsim_tenscas/
 │   ├── core/                    # Domain-agnostic abstractions
 │   │   ├── expression.h
 │   │   ├── expression_holder.h
@@ -388,8 +388,8 @@ numsim-cas/
 │   │   └── simplifier/          # Add, sub, mul, pow simplifiers
 │   ├── printer_base.h
 │   ├── basic_functions.h
-│   └── numsim_cas.h             # Main aggregate header
-├── src/numsim_cas/              # .cpp implementations
+│   └── numsim_tenscas.h             # Main aggregate header
+├── src/numsim_tenscas/              # .cpp implementations
 │   ├── scalar/
 │   ├── tensor/
 │   └── tensor_to_scalar/

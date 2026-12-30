@@ -1,8 +1,8 @@
 #ifndef NUMERICRATIONALPOWERTEST_H
 #define NUMERICRATIONALPOWERTEST_H
 
-#include "numsim_cas/numsim_cas.h"
-#include "numsim_cas/scalar/visitors/scalar_evaluator.h"
+#include "numsim_tenscas/numsim_tenscas.h"
+#include "numsim_tenscas/scalar/visitors/scalar_evaluator.h"
 #include "gtest/gtest.h"
 
 #include <algorithm>
@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace rational_power_test {
 
@@ -466,6 +466,6 @@ TEST(NumericRationalPower, ValueIsUnchanged) {
               1e-12);
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // NUMERICRATIONALPOWERTEST_H

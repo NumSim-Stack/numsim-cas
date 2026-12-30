@@ -7,13 +7,13 @@
 #include "FuzzyDiffBase.h"
 #include <limits>
 
-#include <numsim_cas/scalar/scalar_all.h>
-#include <numsim_cas/scalar/scalar_diff.h>
-#include <numsim_cas/scalar/scalar_operators.h>
-#include <numsim_cas/scalar/scalar_std.h>
-#include <numsim_cas/scalar/visitors/scalar_evaluator.h>
+#include <numsim_tenscas/scalar/scalar_all.h>
+#include <numsim_tenscas/scalar/scalar_diff.h>
+#include <numsim_tenscas/scalar/scalar_operators.h>
+#include <numsim_tenscas/scalar/scalar_std.h>
+#include <numsim_tenscas/scalar/visitors/scalar_evaluator.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 namespace fuzzy_detail {
 
 // ===========================================================================
@@ -503,7 +503,7 @@ private:
       return *forced;
     unsigned param =
         (this->m_depth == 4) ? this->m_seed - 20000u : this->m_seed;
-    return "To reproduce: ./numsim_cas_fuzz_test "
+    return "To reproduce: ./numsim_tenscas_fuzz_test "
            "--gtest_filter='FuzzyScalarSeeds/FuzzyScalarDiffTest.Depth" +
            std::to_string(this->m_depth) + "/" + std::to_string(param) + "'";
   }
@@ -525,6 +525,6 @@ INSTANTIATE_TEST_SUITE_P(FuzzyScalarSeeds, FuzzyScalarDiffTest,
                          ::testing::Range(1u, 101u));
 
 } // namespace
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // FUZZYSCALARDIFFTEST_H

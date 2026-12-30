@@ -1,5 +1,5 @@
-#ifndef NUMSIM_CAS_TESTS_SWEEP_WIDENING_CLASSES_H
-#define NUMSIM_CAS_TESTS_SWEEP_WIDENING_CLASSES_H
+#ifndef NUMSIM_TENSCAS_TESTS_SWEEP_WIDENING_CLASSES_H
+#define NUMSIM_TENSCAS_TESTS_SWEEP_WIDENING_CLASSES_H
 
 #include "plain_evaluator.h"
 #include "shadow_evaluator.h"
@@ -22,7 +22,7 @@
 #include <variant>
 #include <vector>
 
-namespace numsim::cas::sweep {
+namespace numsim::tenscas::sweep {
 
 // Whether two recipes are one operand to the library.
 class operand_identity {
@@ -884,6 +884,6 @@ inline known_gap gap_of_reduced(std::string issue, failure_pattern pattern,
   return {std::move(issue), std::move(pattern), allowed, true};
 }
 
-} // namespace numsim::cas::sweep
+} // namespace numsim::tenscas::sweep
 
 #endif

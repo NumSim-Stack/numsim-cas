@@ -4,24 +4,24 @@ The string parser converts source-code expressions into the same
 `expression_holder<...>` ASTs that the rest of the library builds via
 C++ factories and operator overloads. Implemented with
 [taocpp/PEGTL](https://github.com/taocpp/PEGTL); lives behind the
-`NUMSIM_CAS_BUILD_PARSER=ON` CMake option (default OFF), so consumers
+`NUMSIM_TENSCAS_BUILD_PARSER=ON` CMake option (default OFF), so consumers
 that don't need it pay no compile cost.
 
-Tracked under [#214](https://github.com/NumSim-Stack/numsim-cas/issues/214).
+Tracked under [#214](https://github.com/NumSim-Stack/NumSim-TensCAS/issues/214).
 
 ## Quick Start
 
 ```cpp
-#include <numsim_cas/parser/parser.h>
-#include <numsim_cas/parser/symbol_table.h>
-#include <numsim_cas/scalar/visitors/scalar_evaluator.h>
+#include <numsim_tenscas/parser/parser.h>
+#include <numsim_tenscas/parser/symbol_table.h>
+#include <numsim_tenscas/scalar/visitors/scalar_evaluator.h>
 
-namespace cas = numsim::cas;
+namespace tenscas = numsim::tenscas;
 
-cas::parser::symbol_table syms;
-auto e = cas::parser::parse_scalar("a*x^2 + b*x + c", syms);
+tenscas::parser::symbol_table syms;
+auto e = tenscas::parser::parse_scalar("a*x^2 + b*x + c", syms);
 
-cas::scalar_evaluator<double> ev;
+tenscas::scalar_evaluator<double> ev;
 ev.set(syms.get_or_declare_scalar("a"), 1.0);
 ev.set(syms.get_or_declare_scalar("b"), -3.0);
 ev.set(syms.get_or_declare_scalar("c"), 2.0);
@@ -127,7 +127,7 @@ Identifiers are typed lazily by the parser:
 ### Mixed-domain operator coercion
 
 The supported pairs are hand-listed in the parser's
-`op::add` / `op::sub` / `op::mul` / `op::div` / `op::pow` tables (see `src/numsim_cas/parser/actions.h`).
+`op::add` / `op::sub` / `op::mul` / `op::div` / `op::pow` tables (see `src/numsim_tenscas/parser/actions.h`).
 The parser is intentionally narrower than the full library coercion
 surface — combinations needed for non-trivial mechanics expressions
 are in, the rest throw `type_mismatch_error`.
@@ -242,7 +242,7 @@ Still to land (currently throws `unknown_function_error` or
 - Tensor branches of `if_then_else` (scalar cond, tensor then,
   tensor else) — the registry binds the 3-scalar overload only;
   tensor-piecewise is tracked in
-  [#210](https://github.com/NumSim-Stack/numsim-cas/issues/210)
+  [#210](https://github.com/NumSim-Stack/NumSim-TensCAS/issues/210)
 
 ## Ten Example Expressions
 
@@ -273,12 +273,12 @@ These still raise `unknown_function_error` or `type_mismatch_error`:
   is registry-side. The current registry binds one entry per name,
   so adding the tensor overload requires extending dispatch to key on
   `(name, arg_kinds)` or registering separate names. Tracked under
-  [#229](https://github.com/NumSim-Stack/numsim-cas/issues/229)'s
+  [#229](https://github.com/NumSim-Stack/NumSim-TensCAS/issues/229)'s
   remaining checkboxes.
 
 ## Error Catalogue
 
-All parser errors inherit from `numsim::cas::parser::parse_error`
+All parser errors inherit from `numsim::tenscas::parser::parse_error`
 which itself inherits from `cas_error`. Each carries `position()`,
 `line()`, `column()`, and renders `what()` with a snippet plus caret.
 
@@ -310,16 +310,16 @@ parse error at 1:7: tensor declaration 'A': rank must be >= 1, got 0
 ## Build
 
 ```cmake
-option(NUMSIM_CAS_BUILD_PARSER "Build the PEGTL string parser" OFF)
+option(NUMSIM_TENSCAS_BUILD_PARSER "Build the PEGTL string parser" OFF)
 ```
 
 When ON, the build fetches PEGTL 3.2.8 via FetchContent, compiles
-the `NumSim_CAS_Parser` library, and exposes it as the
-`NumSim_CAS::Parser` alias. Link against both `NumSim_CAS` and
-`NumSim_CAS::Parser` (or just the latter — `NumSim_CAS` is
+the `NumSim_TensCAS_Parser` library, and exposes it as the
+`NumSim_TensCAS::Parser` alias. Link against both `NumSim_TensCAS` and
+`NumSim_TensCAS::Parser` (or just the latter — `NumSim_TensCAS` is
 transitively re-exported).
 
-The public parser headers (`<numsim_cas/parser/*.h>`) **do not**
+The public parser headers (`<numsim_tenscas/parser/*.h>`) **do not**
 transitively include PEGTL. Consumers that include only those
 headers pay no PEGTL template compile cost; the grammar
 instantiations are contained inside the parser library's
@@ -336,10 +336,10 @@ a lock-in for that constraint.
 - **Non-transactional on parse failure**: declarations that landed
   before a throw stay in the table. For interactive surfaces (REPL,
   retry-on-error), discard the table or hold an external snapshot.
-  Tracked as [#222](https://github.com/NumSim-Stack/numsim-cas/issues/222).
+  Tracked as [#222](https://github.com/NumSim-Stack/NumSim-TensCAS/issues/222).
 
 ## Known Follow-Ups
 
-- [#217](https://github.com/NumSim-Stack/numsim-cas/issues/217) — derive registry `arg_kinds` from dispatch lambda signature (single source of truth)
-- [#221](https://github.com/NumSim-Stack/numsim-cas/issues/221) — umbrella header `numsim_cas/numsim_cas.h` doesn't pull in tensor / t2s diff routes
-- [#222](https://github.com/NumSim-Stack/numsim-cas/issues/222) — transactional symbol_table for interactive parsing
+- [#217](https://github.com/NumSim-Stack/NumSim-TensCAS/issues/217) — derive registry `arg_kinds` from dispatch lambda signature (single source of truth)
+- [#221](https://github.com/NumSim-Stack/NumSim-TensCAS/issues/221) — umbrella header `numsim_tenscas/numsim_tenscas.h` doesn't pull in tensor / t2s diff routes
+- [#222](https://github.com/NumSim-Stack/NumSim-TensCAS/issues/222) — transactional symbol_table for interactive parsing

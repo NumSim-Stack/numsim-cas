@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace numsim::cas::sweep {
+namespace numsim::tenscas::sweep {
 
 // What was asked for: an operation tag over sub-recipes, or a leaf id.
 // Knows nothing of the library's nodes.
@@ -43,6 +43,6 @@ public:
   interpret(expression_recipe const &recipe) const = 0;
 };
 
-} // namespace numsim::cas::sweep
+} // namespace numsim::tenscas::sweep
 
 #endif // SWEEP_EXPRESSION_RECIPE_H

@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace numsim::cas::sweep {
+namespace numsim::tenscas::sweep {
 
 // Swapping the operands of the commutative operations gives the same
 // expression.
@@ -80,6 +80,6 @@ private:
   sweep_environment const &m_env;
 };
 
-} // namespace numsim::cas::sweep
+} // namespace numsim::tenscas::sweep
 
 #endif // SWEEP_ORDER_PROPERTIES_H

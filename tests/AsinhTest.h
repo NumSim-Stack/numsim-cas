@@ -8,26 +8,26 @@
 #include <string>
 #include <vector>
 
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/scalar/scalar_assume.h>
-#include <numsim_cas/scalar/scalar_diff.h>
-#include <numsim_cas/scalar/scalar_operands.h>
-#include <numsim_cas/scalar/scalar_program.h>
-#include <numsim_cas/scalar/visitors/scalar_evaluator.h>
-#include <numsim_cas/scalar/visitors/scalar_limit_visitor.h>
-#include <numsim_cas/tensor/tensor_diff.h>
-#include <numsim_cas/tensor/tensor_std.h>
-#include <numsim_cas/tensor/visitors/tensor_evaluator.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_diff.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_std.h>
-#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/scalar/scalar_assume.h>
+#include <numsim_tenscas/scalar/scalar_diff.h>
+#include <numsim_tenscas/scalar/scalar_operands.h>
+#include <numsim_tenscas/scalar/scalar_program.h>
+#include <numsim_tenscas/scalar/visitors/scalar_evaluator.h>
+#include <numsim_tenscas/scalar/visitors/scalar_limit_visitor.h>
+#include <numsim_tenscas/tensor/tensor_diff.h>
+#include <numsim_tenscas/tensor/tensor_std.h>
+#include <numsim_tenscas/tensor/visitors/tensor_evaluator.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_diff.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_std.h>
+#include <numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
 
-#ifdef NUMSIM_CAS_PARSER_ENABLED
-#include <numsim_cas/parser/parser.h>
-#include <numsim_cas/parser/symbol_table.h>
+#ifdef NUMSIM_TENSCAS_PARSER_ENABLED
+#include <numsim_tenscas/parser/parser.h>
+#include <numsim_tenscas/parser/symbol_table.h>
 #endif
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace asinh_test {
 inline double at(expression_holder<scalar_expression> const &e,
@@ -419,7 +419,7 @@ TEST(ScalarHypot1, InnerDerivativeStaysOutOfTheRatio) {
       same_value(ev.apply(diff(hypot1(s * x), x)), 1e200 / std::sqrt(2.0)));
 }
 
-#ifdef NUMSIM_CAS_PARSER_ENABLED
+#ifdef NUMSIM_TENSCAS_PARSER_ENABLED
 TEST(ScalarAsinh, ParsedFunctionIsANode) {
   parser::symbol_table st;
   EXPECT_TRUE(is_same<scalar_asinh>(parser::parse_scalar("asinh(x)", st)));
@@ -453,6 +453,6 @@ TEST(ScalarHypot1, PrintedFormRoundTrips) {
 }
 #endif
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // ASINHTEST_H

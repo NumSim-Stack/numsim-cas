@@ -1,7 +1,7 @@
 #ifndef PORTABLEHASHTEST_H
 #define PORTABLEHASHTEST_H
 
-#include "numsim_cas/numsim_cas.h"
+#include "numsim_tenscas/numsim_tenscas.h"
 #include "gtest/gtest.h"
 #include <bit>
 #include <cstdint>
@@ -9,7 +9,7 @@
 #include <tuple>
 #include <type_traits>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 // Hashes key the stored order of sums and products, so they are pinned to
 // fixed values: every platform must compute the same 64-bit number.
@@ -120,6 +120,6 @@ TEST(PortableHash, NodeIdsArePinned) {
   EXPECT_EQ(tensor_to_scalar_hypot1::get_id(), 24u);
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // PORTABLEHASHTEST_H

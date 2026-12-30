@@ -1,5 +1,5 @@
-#ifndef NUMSIM_CAS_HAND_KEPT_API_H
-#define NUMSIM_CAS_HAND_KEPT_API_H
+#ifndef NUMSIM_TENSCAS_HAND_KEPT_API_H
+#define NUMSIM_TENSCAS_HAND_KEPT_API_H
 
 // The public API that the library's type lists do not enumerate. A row is
 // kind, name, domain and a use over `api_samples`; the PublicApi test runs
@@ -9,18 +9,18 @@
 // the whole use.
 
 #include <algorithm>
-#include <numsim_cas/core/undefined_policy.h>
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/scalar/visitors/scalar_limit_visitor.h>
-#include <numsim_cas/tensor/tensor_isotropic_functions.h>
-#include <numsim_cas/tensor/visitors/tensor_evaluator.h>
-#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
+#include <numsim_tenscas/core/undefined_policy.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/scalar/visitors/scalar_limit_visitor.h>
+#include <numsim_tenscas/tensor/tensor_isotropic_functions.h>
+#include <numsim_tenscas/tensor/visitors/tensor_evaluator.h>
+#include <numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
 #include <string_view>
 #include <tuple>
 #include <utility>
 #include <variant>
 
-namespace numsim::cas::public_api {
+namespace numsim::tenscas::public_api {
 // Fresh symbols for each use, so facts declared in one row stay there.
 struct api_samples {
   expression_holder<scalar_expression> x, y;
@@ -49,10 +49,10 @@ template <typename Variant, typename F> void for_each_tag(F &&f) {
     (f(std::variant_alternative_t<I, Variant>{}), ...);
   }(std::make_index_sequence<std::variant_size_v<Variant>>{});
 }
-} // namespace numsim::cas::public_api
+} // namespace numsim::tenscas::public_api
 
 // clang-format off
-#define NUMSIM_CAS_HAND_KEPT_API(CALL, USE)                                    \
+#define NUMSIM_TENSCAS_HAND_KEPT_API(CALL, USE)                                    \
   CALL(factory, make_scalar_variable, scalar, ("a", "b", integer{})) \
   CALL(factory, make_tensor_variable, tensor, (std::tuple{"B", 3, 2}, Symmetric{})) \
   CALL(factory, make_scalar_constant, scalar, (2)) \
@@ -139,7 +139,7 @@ template <typename Variant, typename F> void for_each_tag(F &&f) {
 
 // Parser entry points, built and tested only with the parser library; their
 // uses run in namespace parser with a symbol table `t` that declares `A`.
-#define NUMSIM_CAS_HAND_KEPT_PARSER_API(CALL, USE)                             \
+#define NUMSIM_TENSCAS_HAND_KEPT_PARSER_API(CALL, USE)                             \
   USE(type, symbol_table, parser, symbol_table{}) \
   CALL(function, parse, parser, ("x + 1", t)) \
   CALL(function, parse_scalar, parser, ("sin(x)", t)) \
@@ -147,4 +147,4 @@ template <typename Variant, typename F> void for_each_tag(F &&f) {
   CALL(function, parse_t2s, parser, ("tr(A)", t))
 // clang-format on
 
-#endif // NUMSIM_CAS_HAND_KEPT_API_H
+#endif // NUMSIM_TENSCAS_HAND_KEPT_API_H

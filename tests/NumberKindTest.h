@@ -1,7 +1,7 @@
 #ifndef NUMBERKINDTEST_H
 #define NUMBERKINDTEST_H
 
-#include "numsim_cas/numsim_cas.h"
+#include "numsim_tenscas/numsim_tenscas.h"
 #include "gtest/gtest.h"
 #include <bit>
 #include <cmath>
@@ -14,7 +14,7 @@
 #include <variant>
 #include <vector>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace {
 
@@ -558,6 +558,6 @@ TEST(NumberKind, TensorToScalarFunctionsOfADoubleFoldInsideTheirDomain) {
   EXPECT_EQ(sqrt(T::make_constant(1.0)), T::make_constant(1.0));
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // NUMBERKINDTEST_H

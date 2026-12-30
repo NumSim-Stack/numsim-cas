@@ -6,12 +6,12 @@
 #include "sweep/recipe_pools.h"
 
 #include <gtest/gtest.h>
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/scalar/scalar_operands.h>
-#include <numsim_cas/tensor/data/tensor_data.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_assumption_inference.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_positivity_propagation.h>
-#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/scalar/scalar_operands.h>
+#include <numsim_tenscas/tensor/data/tensor_data.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_assumption_inference.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_positivity_propagation.h>
+#include <numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h>
 
 #include <array>
 #include <cmath>
@@ -22,7 +22,7 @@
 #include <string>
 #include <vector>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 namespace t2s_fact_inference_test {
 
 using t2s = expression_holder<tensor_to_scalar_expression>;
@@ -333,7 +333,7 @@ inline bool finite_throughout(scalar_holder const &e,
   } catch (std::exception const &) {
   }
   return std::isfinite(v) &&
-         std::ranges::all_of(numsim::cas::operands(e), [&](auto const &c) {
+         std::ranges::all_of(numsim::tenscas::operands(e), [&](auto const &c) {
            return finite_throughout(c, ev);
          });
 }
@@ -532,6 +532,6 @@ TEST(TensorToScalarFactInference, BothSignsThrowOnQueryInDebug) {
 #endif
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // TENSOR_TO_SCALAR_FACT_INFERENCE_TEST_H

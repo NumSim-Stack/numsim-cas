@@ -1,11 +1,11 @@
 #ifndef NEGATEDLIKETERMSTEST_H
 #define NEGATEDLIKETERMSTEST_H
 
-#include "numsim_cas/numsim_cas.h"
+#include "numsim_tenscas/numsim_tenscas.h"
 #include "gtest/gtest.h"
 #include <tuple>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 // A negated term merges with a scaled like term (#468, cause 2).
 TEST(NegatedLikeTerms, ScalarPairsMerge) {
@@ -53,6 +53,6 @@ TEST(NegatedLikeTerms, ExistingMergesAreUnchanged) {
   EXPECT_EQ((x + y) + x, c(2) * x + y);
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // NEGATEDLIKETERMSTEST_H

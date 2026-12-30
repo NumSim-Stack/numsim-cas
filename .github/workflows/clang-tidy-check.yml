@@ -32,9 +32,9 @@ jobs:
           -DCMAKE_CXX_COMPILER=clang++-18
           -DCMAKE_C_COMPILER=clang-18
           -DCMAKE_BUILD_TYPE=Debug
-          -DNUMSIM_CAS_BUILD_TESTS=OFF
-          -DNUMSIM_CAS_BUILD_EXAMPLES=OFF
-          -DNUMSIM_CAS_BUILD_PARSER=ON
+          -DNUMSIM_TENSCAS_BUILD_TESTS=OFF
+          -DNUMSIM_TENSCAS_BUILD_EXAMPLES=OFF
+          -DNUMSIM_TENSCAS_BUILD_PARSER=ON
 
       - name: Run clang-tidy
         run: |

@@ -2,7 +2,7 @@
 #define STRUCTURALSUBSTITUTIONTEST_H
 
 #include "cas_test_helpers.h"
-#include "numsim_cas/numsim_cas.h"
+#include "numsim_tenscas/numsim_tenscas.h"
 #include "gtest/gtest.h"
 
 #include <algorithm>
@@ -12,14 +12,14 @@
 #include <string>
 #include <vector>
 
-#include <numsim_cas/core/substitute.h>
-#include <numsim_cas/scalar/scalar_operands.h>
-#include <numsim_cas/scalar/visitors/scalar_evaluator.h>
-#include <numsim_cas/scalar/visitors/scalar_substitution.h>
-#include <numsim_cas/tensor/visitors/tensor_substitution.h>
-#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_substitution.h>
+#include <numsim_tenscas/core/substitute.h>
+#include <numsim_tenscas/scalar/scalar_operands.h>
+#include <numsim_tenscas/scalar/visitors/scalar_evaluator.h>
+#include <numsim_tenscas/scalar/visitors/scalar_substitution.h>
+#include <numsim_tenscas/tensor/visitors/tensor_substitution.h>
+#include <numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_substitution.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 namespace {
 
 template <class Base>
@@ -510,6 +510,6 @@ TEST(StructuralSubstitution, RoundTripOfRandomSubMultisets) {
   EXPECT_GT(guarded, 0);
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // STRUCTURALSUBSTITUTIONTEST_H

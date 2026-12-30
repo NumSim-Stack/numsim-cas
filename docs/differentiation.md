@@ -59,7 +59,7 @@ Differentiation is invoked through a single entry point defined in
 `core/diff.h`:
 
 ```cpp
-namespace numsim::cas {
+namespace numsim::tenscas {
   // Ergonomic call — deduces domain types automatically
   auto result = diff(expr, arg);
 }
@@ -531,15 +531,15 @@ $$
 ### Entry point
 
 ```cpp
-#include <numsim_cas/core/diff.h>
+#include <numsim_tenscas/core/diff.h>
 
 // Tensor domain
-#include <numsim_cas/tensor/tensor_diff.h>
+#include <numsim_tenscas/tensor/tensor_diff.h>
 
 // Tensor-to-scalar domain
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_diff.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_diff.h>
 
-auto result = numsim::cas::diff(expr, arg);
+auto result = numsim::tenscas::diff(expr, arg);
 ```
 
 The return type is always `expression_holder<tensor_expression>` for both
@@ -548,7 +548,7 @@ tensor and tensor-to-scalar differentiation with respect to a tensor argument.
 ### `tensor_differentiation`
 
 ```cpp
-#include <numsim_cas/tensor/visitors/tensor_differentiation.h>
+#include <numsim_tenscas/tensor/visitors/tensor_differentiation.h>
 
 class tensor_differentiation final : public tensor_visitor_const_t {
 public:
@@ -571,7 +571,7 @@ no dependency was found).
 ### `tensor_to_scalar_differentiation`
 
 ```cpp
-#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_differentiation.h>
+#include <numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_differentiation.h>
 
 class tensor_to_scalar_differentiation final
     : public tensor_to_scalar_visitor_const_t {
@@ -596,11 +596,11 @@ Note: `apply()` accepts a **tensor-to-scalar** expression but returns a
 ### Tensor self-derivative
 
 ```cpp
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/tensor/tensor_diff.h>
-#include <numsim_cas/tensor/tensor_std.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/tensor/tensor_diff.h>
+#include <numsim_tenscas/tensor/tensor_std.h>
 
-using namespace numsim::cas;
+using namespace numsim::tenscas;
 
 auto [X, Y] = make_tensor_variable(
     std::tuple{"X", 3, 2},
@@ -619,8 +619,8 @@ auto d3 = diff(X + Y, X);
 ### Trace derivative
 
 ```cpp
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_diff.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_std.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_diff.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_std.h>
 
 auto trY = trace(Y);
 auto d = diff(trY, Y);

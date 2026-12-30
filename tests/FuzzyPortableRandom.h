@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 namespace fuzzy_detail {
 
 // ===========================================================================
@@ -106,6 +106,6 @@ template <typename Gen> int weighted_pick(std::vector<int> const &w, Gen &g) {
 }
 
 } // namespace fuzzy_detail
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // FUZZYPORTABLERANDOM_H

@@ -1,11 +1,11 @@
 #ifndef TENSORLIKETERMSTEST_H
 #define TENSORLIKETERMSTEST_H
 
-#include "numsim_cas/numsim_cas.h"
+#include "numsim_tenscas/numsim_tenscas.h"
 #include "gtest/gtest.h"
 #include <tuple>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace {
 
@@ -77,6 +77,6 @@ TEST(TensorLikeTerms, EqualCoefficientsAdd) {
   EXPECT_TRUE(is_same<tensor_zero>((c(2) * X + c(2) * X) - c(4) * X));
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // TENSORLIKETERMSTEST_H

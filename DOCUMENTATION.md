@@ -1,4 +1,4 @@
-# numsim-cas: Deep Fundamental Documentation
+# TensCAS: Deep Fundamental Documentation
 
 > **Version**: 1.0.0
 > **Language**: C++23
@@ -31,9 +31,9 @@
 
 ## 1. Introduction & Motivation
 
-### 1.1 What is numsim-cas?
+### 1.1 What is TensCAS?
 
-numsim-cas is a **Computer Algebra System** (CAS) implemented in C++23, designed specifically for **symbolic tensor calculus** in the context of computational mechanics. It enables:
+TensCAS is a **Computer Algebra System** (CAS) implemented in C++23, designed specifically for **symbolic tensor calculus** in the context of computational mechanics. It enables:
 
 - Building symbolic expressions involving scalars and tensors
 - Automatic algebraic simplification (constant folding, like-term merging, identity laws)
@@ -132,7 +132,7 @@ The wrapper provides:
 
 ### 2.3 Virtual Visitor Pattern
 
-Unlike variant-based CAS implementations, numsim-cas uses the **virtual visitor pattern**. Each expression domain defines a visitor base class with pure virtual `operator()` overloads for every node type:
+Unlike variant-based CAS implementations, TensCAS uses the **virtual visitor pattern**. Each expression domain defines a visitor base class with pure virtual `operator()` overloads for every node type:
 
 ```cpp
 // Generated from the node list macro:
@@ -417,7 +417,7 @@ auto inv = invert_perm(perm);         // inverse permutation
 ### 4.2 Creating Expressions
 
 ```cpp
-using namespace numsim::cas;
+using namespace numsim::tenscas;
 
 // Variables
 auto [x, y, z] = make_scalar_variable("x", "y", "z");
@@ -559,7 +559,7 @@ struct tensor_space {
 ### 5.4 Creating Tensor Expressions
 
 ```cpp
-using namespace numsim::cas;
+using namespace numsim::tenscas;
 
 // Variables
 auto [A, B] = make_tensor_variable(
@@ -671,7 +671,7 @@ These scalar results can then participate in scalar arithmetic and be used as co
 ### 6.3 Creating T2S Expressions
 
 ```cpp
-using namespace numsim::cas;
+using namespace numsim::tenscas;
 
 auto [A, B] = make_tensor_variable(
     std::tuple{"A", 3, 2}, std::tuple{"B", 3, 2});
@@ -1232,12 +1232,12 @@ The `promote_expr_fn` CPO handles type promotion when different domains interact
 ### 13.1 CMake Configuration
 
 ```
-numsim-cas/
+NumSim-TensCAS/
 ├── CMakeLists.txt           # Main build file (207 LOC)
 ├── include/
-│   └── numsim_cas/          # Public headers (192 files)
+│   └── numsim_tenscas/          # Public headers (192 files)
 ├── src/
-│   └── numsim_cas/          # Implementation files (38 files)
+│   └── numsim_tenscas/          # Implementation files (38 files)
 ├── tests/
 │   ├── CMakeLists.txt       # Test build (53 LOC)
 │   ├── *.h / main.cpp       # Test headers and runner
@@ -1261,18 +1261,18 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 
 # With sanitizers
-cmake -B build -DNUMSIM_CAS_SANITIZERS=ON
+cmake -B build -DNUMSIM_TENSCAS_SANITIZERS=ON
 ```
 
 ### 13.3 CMake Options
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `NUMSIM_CAS_BUILD_TESTS` | `ON` | Build test suite |
-| `NUMSIM_CAS_BUILD_EXAMPLES` | `OFF` | Build examples |
-| `NUMSIM_CAS_BUILD_BENCHMARK` | `OFF` | Build benchmarks |
-| `NUMSIM_CAS_SANITIZERS` | `OFF` | Enable ASAN + UBSAN |
-| `NUMSIM_CAS_INSTALL_LIBRARY` | auto | Install targets |
+| `NUMSIM_TENSCAS_BUILD_TESTS` | `ON` | Build test suite |
+| `NUMSIM_TENSCAS_BUILD_EXAMPLES` | `OFF` | Build examples |
+| `NUMSIM_TENSCAS_BUILD_BENCHMARK` | `OFF` | Build benchmarks |
+| `NUMSIM_TENSCAS_SANITIZERS` | `OFF` | Enable ASAN + UBSAN |
+| `NUMSIM_TENSCAS_INSTALL_LIBRARY` | auto | Install targets |
 
 ### 13.4 Dependencies
 
@@ -1300,7 +1300,7 @@ GitHub Actions workflow runs on every push and PR:
 
 ## 14. File Reference
 
-### 14.1 Core Layer (`include/numsim_cas/core/`)
+### 14.1 Core Layer (`include/numsim_tenscas/core/`)
 
 | File | Purpose |
 |------|---------|
@@ -1331,7 +1331,7 @@ GitHub Actions workflow runs on every push and PR:
 | `core_fwd.h` | Forward declarations |
 | `print_mul_fractions.h` | Fraction printing helper |
 
-### 14.2 Core Simplifiers (`include/numsim_cas/core/simplifier/`)
+### 14.2 Core Simplifiers (`include/numsim_tenscas/core/simplifier/`)
 
 | File | Purpose |
 |------|---------|
@@ -1340,7 +1340,7 @@ GitHub Actions workflow runs on every push and PR:
 | `simplifier_pow.h` | Generic power simplification (~179 LOC) |
 | `simplifier_product.h` | Product normal form of the scalar and the tensor-to-scalar domain: one factor per base and the product rules |
 
-### 14.3 Scalar Domain (`include/numsim_cas/scalar/`)
+### 14.3 Scalar Domain (`include/numsim_tenscas/scalar/`)
 
 | File | Purpose |
 |------|---------|
@@ -1364,14 +1364,14 @@ GitHub Actions workflow runs on every push and PR:
 | `scalar_div.h`, `scalar_rational.h` | Division nodes |
 | `scalar_named_expression.h` | Named function wrapper |
 
-### 14.4 Scalar Simplifiers (`include/numsim_cas/scalar/simplifier/`)
+### 14.4 Scalar Simplifiers (`include/numsim_tenscas/scalar/simplifier/`)
 
 | File | Purpose |
 |------|---------|
 | `scalar_simplifier_mul.h` | Splitting a power of a product |
 | `scalar_simplifier_pow.h` | Power dispatcher + visitors |
 
-### 14.5 Scalar Visitors (`include/numsim_cas/scalar/visitors/`)
+### 14.5 Scalar Visitors (`include/numsim_tenscas/scalar/visitors/`)
 
 | File | Purpose |
 |------|---------|
@@ -1381,7 +1381,7 @@ GitHub Actions workflow runs on every push and PR:
 | `scalar_rebuild_visitor.h` | Expression transformation base |
 | `scalar_substitution.h` | Find-and-replace |
 
-### 14.6 Tensor Domain (`include/numsim_cas/tensor/`)
+### 14.6 Tensor Domain (`include/numsim_tenscas/tensor/`)
 
 | File | Purpose |
 |------|---------|
@@ -1407,7 +1407,7 @@ GitHub Actions workflow runs on every push and PR:
 | `basis_change_imp.h` | Index permutation |
 | `simple_outer_product.h` | Iterated outer product |
 
-### 14.7 Tensor Simplifiers (`include/numsim_cas/tensor/simplifier/`)
+### 14.7 Tensor Simplifiers (`include/numsim_tenscas/tensor/simplifier/`)
 
 | File | Purpose |
 |------|---------|
@@ -1417,7 +1417,7 @@ GitHub Actions workflow runs on every push and PR:
 | `tensor_inner_product_simplifier.h` | Inner product simplification |
 | `tensor_projector_simplifier.h` | Projector algebra simplification |
 
-### 14.8 Tensor Visitors (`include/numsim_cas/tensor/visitors/`)
+### 14.8 Tensor Visitors (`include/numsim_tenscas/tensor/visitors/`)
 
 | File | Purpose |
 |------|---------|
@@ -1427,7 +1427,7 @@ GitHub Actions workflow runs on every push and PR:
 | `tensor_rebuild_visitor.h` | Expression transformation base |
 | `tensor_substitution.h` | Find-and-replace |
 
-### 14.9 Tensor-to-Scalar Domain (`include/numsim_cas/tensor_to_scalar/`)
+### 14.9 Tensor-to-Scalar Domain (`include/numsim_tenscas/tensor_to_scalar/`)
 
 | File | Purpose |
 |------|---------|

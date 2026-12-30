@@ -11,4 +11,4 @@ Checks: >
   -performance-enum-size,
   -bugprone-macro-parentheses,
 WarningsAsErrors: ''
-HeaderFilterRegex: 'include/numsim_cas/.*'
+HeaderFilterRegex: 'include/numsim_tenscas/.*'

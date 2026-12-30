@@ -1,13 +1,13 @@
 #ifndef DEFINEDNESSTEST_H
 #define DEFINEDNESSTEST_H
 
-#include "numsim_cas/core/holds_nonfinite.h"
-#include "numsim_cas/core/simplifier/rule_facts.h"
-#include "numsim_cas/core/simplifier/simplifier_product.h"
-#include "numsim_cas/numsim_cas.h"
-#include "numsim_cas/scalar/visitors/scalar_evaluator.h"
-#include "numsim_cas/tensor/visitors/tensor_evaluator.h"
-#include "numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
+#include "numsim_tenscas/core/holds_nonfinite.h"
+#include "numsim_tenscas/core/simplifier/rule_facts.h"
+#include "numsim_tenscas/core/simplifier/simplifier_product.h"
+#include "numsim_tenscas/numsim_tenscas.h"
+#include "numsim_tenscas/scalar/visitors/scalar_evaluator.h"
+#include "numsim_tenscas/tensor/visitors/tensor_evaluator.h"
+#include "numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
 #include "gtest/gtest.h"
 
 #include <algorithm>
@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace {
 
@@ -996,6 +996,6 @@ TEST(Definedness, NodesKeepAFiniteWalkUntilAnEdit) {
   EXPECT_FALSE(sum.get().cached_finite());
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // DEFINEDNESSTEST_H

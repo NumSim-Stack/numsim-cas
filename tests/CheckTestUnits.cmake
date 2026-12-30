@@ -1,6 +1,6 @@
 # Fails the configure unless every test header is included by exactly one unit
 # in units/, so none drops out of the build or registers its tests twice.
-function(numsim_cas_check_test_units headers helpers units)
+function(numsim_tenscas_check_test_units headers helpers units)
     set(included)
     foreach(unit IN LISTS units)
         file(STRINGS ${unit} lines REGEX "^#include \"")
@@ -40,6 +40,6 @@ function(numsim_cas_check_test_units headers helpers units)
     if(errors)
         message(FATAL_ERROR
             "Each test header needs exactly one include in tests/units/*.cpp "
-            "(or an entry in NUMSIM_CAS_TEST_HELPERS):${errors}")
+            "(or an entry in NUMSIM_TENSCAS_TEST_HELPERS):${errors}")
     endif()
 endfunction()

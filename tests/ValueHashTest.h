@@ -1,13 +1,13 @@
 #ifndef VALUEHASHTEST_H
 #define VALUEHASHTEST_H
 
-#include "numsim_cas/numsim_cas.h"
+#include "numsim_tenscas/numsim_tenscas.h"
 #include "gtest/gtest.h"
 #include <functional>
 #include <tuple>
 #include <unordered_set>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace {
 
@@ -115,6 +115,6 @@ TEST(ValueHash, InvalidExpressionThrows) {
   EXPECT_THROW(value_hash_of(empty), invalid_expression_error);
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // VALUEHASHTEST_H

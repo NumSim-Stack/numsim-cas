@@ -14,18 +14,18 @@
 
 #include <gtest/gtest.h>
 
-#include <numsim_cas/core/contains_expression.h>
-#include <numsim_cas/numsim_cas.h>
-#include <numsim_cas/tensor/levi_civita_tensor.h>
-#include <numsim_cas/tensor/tensor_definitions.h>
-#include <numsim_cas/tensor/tensor_diff.h>
-#include <numsim_cas/tensor/tensor_latex_io.h>
-#include <numsim_cas/tensor/tensor_std.h>
-#include <numsim_cas/tensor/visitors/tensor_evaluator.h>
-#include <numsim_cas/tensor/visitors/tensor_printer.h>
-#include <numsim_cas/tensor/visitors/tensor_rebuild_visitor.h>
+#include <numsim_tenscas/core/contains_expression.h>
+#include <numsim_tenscas/numsim_tenscas.h>
+#include <numsim_tenscas/tensor/levi_civita_tensor.h>
+#include <numsim_tenscas/tensor/tensor_definitions.h>
+#include <numsim_tenscas/tensor/tensor_diff.h>
+#include <numsim_tenscas/tensor/tensor_latex_io.h>
+#include <numsim_tenscas/tensor/tensor_std.h>
+#include <numsim_tenscas/tensor/visitors/tensor_evaluator.h>
+#include <numsim_tenscas/tensor/visitors/tensor_printer.h>
+#include <numsim_tenscas/tensor/visitors/tensor_rebuild_visitor.h>
 
-namespace numsim::cas::levi_civita_test {
+namespace numsim::tenscas::levi_civita_test {
 
 // ─── Construction ──────────────────────────────────────────────────
 
@@ -179,7 +179,7 @@ TEST(LeviCivita, EvalDim3AntisymmetryUnderTransposition) {
 
 TEST(LeviCivita, EvalDim4ThrowsDueToMaxDimCeiling) {
   // `tensor_data_eval_up_unary` is currently instantiated with MaxDim = 3
-  // (see numsim_cas_type_traits.h:70). Constructing levi_civita_tensor(4)
+  // (see numsim_tenscas_type_traits.h:70). Constructing levi_civita_tensor(4)
   // is allowed at the symbolic layer — useful inside expressions that
   // collapse before evaluation — but a bare evaluate must throw rather
   // than silently corrupt memory. Pin that contract; lifting MaxDim is a
@@ -248,6 +248,6 @@ TEST(LeviCivita, ContainsItselfButNotOtherLeaves) {
   EXPECT_FALSE(contains_expression(eps, A));
 }
 
-} // namespace numsim::cas::levi_civita_test
+} // namespace numsim::tenscas::levi_civita_test
 
 #endif // LEVICIVITATEST_H

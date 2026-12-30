@@ -1,11 +1,11 @@
 #ifndef ORDERINDEPENDENCETEST_H
 #define ORDERINDEPENDENCETEST_H
 
-#include "numsim_cas/numsim_cas.h"
-#include "numsim_cas/scalar/visitors/scalar_evaluator.h"
-#include "numsim_cas/tensor/data/tensor_data.h"
-#include "numsim_cas/tensor/visitors/tensor_evaluator.h"
-#include "numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
+#include "numsim_tenscas/numsim_tenscas.h"
+#include "numsim_tenscas/scalar/visitors/scalar_evaluator.h"
+#include "numsim_tenscas/tensor/data/tensor_data.h"
+#include "numsim_tenscas/tensor/visitors/tensor_evaluator.h"
+#include "numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
 #include "sweep/number_policy.h"
 #include "gtest/gtest.h"
 
@@ -25,7 +25,7 @@
 #include <variant>
 #include <vector>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 namespace order_independence {
 
 // Every order, bracketing and spelling of a small set of operands must give
@@ -1885,6 +1885,6 @@ TEST(OrderIndependence, TensorProductsWithAZero) {
     EXPECT_EQ(a, b) << to_string(a) << " against " << to_string(b);
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // ORDERINDEPENDENCETEST_H

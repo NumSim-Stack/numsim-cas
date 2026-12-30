@@ -4,19 +4,19 @@
 #include <gtest/gtest.h>
 #include <sstream>
 
-#include <numsim_cas/tensor/tensor_definitions.h>
-#include <numsim_cas/tensor/tensor_functions.h>
-#include <numsim_cas/tensor/tensor_std.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_functions.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_operators.h>
-#include <numsim_cas/tensor_to_scalar/tensor_to_scalar_std.h>
-#include <numsim_cas/tensor_to_scalar/visitors/tensor_to_scalar_printer.h>
+#include <numsim_tenscas/tensor/tensor_definitions.h>
+#include <numsim_tenscas/tensor/tensor_functions.h>
+#include <numsim_tenscas/tensor/tensor_std.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_functions.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_operators.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_std.h>
+#include <numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_printer.h>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 // ---------------------------------------------------------------------------
 // Audit #39 (2026-05-17): tensor_to_scalar_printer overload coverage verified.
-// All 15 node types in NUMSIM_CAS_TENSOR_TO_SCALAR_NODE_LIST have explicit
+// All 15 node types in NUMSIM_TENSCAS_TENSOR_TO_SCALAR_NODE_LIST have explicit
 // operator() overrides in tensor_to_scalar_printer. Fallback uses
 // static_assert(sizeof(T) == 0, ...) so adding a new node type without an
 // override is a compile error.
@@ -140,6 +140,6 @@ TEST(TensorToScalarPrinterAudit, ScalarWrapper) {
   EXPECT_NE(s.find("42.5"), std::string::npos) << "got: " << s;
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // TENSORTOSCALARPRINTERTEST_H

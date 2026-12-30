@@ -1,9 +1,9 @@
 #ifndef TENSORTRANSPOSEFORMTEST_H
 #define TENSORTRANSPOSEFORMTEST_H
 
-#include "numsim_cas/core/diff.h"
-#include "numsim_cas/numsim_cas.h"
-#include "numsim_cas/tensor/visitors/tensor_evaluator.h"
+#include "numsim_tenscas/core/diff.h"
+#include "numsim_tenscas/numsim_tenscas.h"
+#include "numsim_tenscas/tensor/visitors/tensor_evaluator.h"
 #include "gtest/gtest.h"
 
 #include <algorithm>
@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-namespace numsim::cas {
+namespace numsim::tenscas {
 
 namespace transpose_form_test {
 
@@ -550,6 +550,6 @@ TYPED_TEST(TensorTransposeFormTest, SubstitutionKeepsTheForm) {
   EXPECT_EQ(substitute(trans(X), X, trans(A)), A);
 }
 
-} // namespace numsim::cas
+} // namespace numsim::tenscas
 
 #endif // TENSORTRANSPOSEFORMTEST_H
