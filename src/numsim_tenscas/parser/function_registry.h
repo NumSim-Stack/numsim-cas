@@ -85,6 +85,7 @@
 #include <numsim_tenscas/tensor/tensor_isotropic_functions.h>
 #include <numsim_tenscas/tensor/tensor_std.h>
 #include <numsim_tenscas/tensor/tensor_zero.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_domain_traits.h>
 #include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_expression.h>
 #include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_functions.h>
 #include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_std.h>
@@ -464,7 +465,13 @@ function_registry() {
               binary_entry<scalar_expr, scalar_expr>(
                   [](auto e, auto eps) { return smoothed_macauley(e, eps); }));
 
-    // ─── Power of a tensor-to-scalar base ──────────────────────
+    // ─── Power with a tensor-to-scalar operand ─────────────────
+    // A scalar base of a t2s exponent is wrapped into the t2s domain.
+    m.emplace("pow", binary_entry<scalar_expr, t2s_expr>([](auto a, auto b) {
+                return pow(
+                    domain_traits<tensor_to_scalar_expression>::from_scalar(a),
+                    b);
+              }));
     m.emplace("pow", binary_entry<t2s_expr, scalar_expr>(pow_fn));
     m.emplace("pow", binary_entry<t2s_expr, t2s_expr>(pow_fn));
 

@@ -164,7 +164,8 @@ struct div {
   static constexpr kind_pair allowed[] = {
       {S, S}, {T, S}, {Q, S}, {S, Q}, {Q, Q}};
 };
-// The base is scalar or t2s; a scalar base takes only a scalar exponent.
+// The base is scalar or t2s; with `^` a scalar base takes only a scalar
+// exponent, the t2s exponent is read as pow(a, b).
 struct pow {
   static constexpr char const *symbol = "^";
   static constexpr kind_pair allowed[] = {{S, S}, {Q, S}, {Q, Q}};
@@ -203,7 +204,7 @@ template <typename Op, typename L, typename R> std::string refusal() {
       }
     } else {
       return head + "with a scalar base expects a scalar exponent; got "
-                    "a tensor-to-scalar";
+                    "a tensor-to-scalar (write pow(a, b))";
     }
   } else if constexpr (std::is_same_v<Op, add> || std::is_same_v<Op, sub>) {
     return head + "requires operands of the same domain, or a scalar with a "

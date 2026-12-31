@@ -131,6 +131,7 @@ One row per overload, by argument kinds.
 | `outer_product` | `tensor`, `tensor` |
 | `permute_indices` | `tensor`, `index_list` |
 | `pow` | `scalar`, `scalar` |
+| `pow` | `scalar`, `tensor_to_scalar` |
 | `pow` | `tensor_to_scalar`, `scalar` |
 | `pow` | `tensor_to_scalar`, `tensor_to_scalar` |
 | `second_invariant` | `tensor` |

@@ -102,6 +102,7 @@
     {"name": "outer_product", "args": ["tensor", "tensor"]},
     {"name": "permute_indices", "args": ["tensor", "index_list"]},
     {"name": "pow", "args": ["scalar", "scalar"]},
+    {"name": "pow", "args": ["scalar", "tensor_to_scalar"]},
     {"name": "pow", "args": ["tensor_to_scalar", "scalar"]},
     {"name": "pow", "args": ["tensor_to_scalar", "tensor_to_scalar"]},
     {"name": "second_invariant", "args": ["tensor"]},
