@@ -532,6 +532,22 @@ TEST(TensorToScalarFactInference, BothSignsThrowOnQueryInDebug) {
 #endif
 }
 
+// An inf base gets no sign from any power rule.
+TEST(TensorToScalarFactInference, NonFiniteBaseOfPowerHasNoSign) {
+  using namespace t2s_fact_inference_test;
+  auto [X] = make_tensor_variable(std::tuple{"X", 3, 2});
+  auto [y, k] = make_scalar_variable("y", "k");
+  k.assumption(even{});
+  auto const inf =
+      make_scalar_constant(std::numeric_limits<double>::infinity());
+  for (auto const &p : {pow(norm(X) + inf, y), pow(trace(X) - inf, k)}) {
+    auto const facts = positivity::read(p);
+    EXPECT_FALSE(facts.contains(positive{})) << to_string(p);
+    EXPECT_FALSE(facts.contains(nonnegative{})) << to_string(p);
+    EXPECT_FALSE(facts.contains(nonzero{})) << to_string(p);
+  }
+}
+
 } // namespace numsim::tenscas
 
 #endif // TENSOR_TO_SCALAR_FACT_INFERENCE_TEST_H

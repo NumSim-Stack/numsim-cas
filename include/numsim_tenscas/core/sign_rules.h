@@ -207,34 +207,35 @@ exponent_number_of(typename Traits::expr_holder_t const &exponent) {
 // nonnegative^nonnegative ≥ 0 (0^0 = 1; a negative or non-real exponent gets no
 // sign). A negative base has a real power only for an integer exponent. No
 // complex guard: complex is rejected at construction.
+// finite_base() is false for a base holding inf or nan, which gets no sign:
+// pow(inf,y) - abs(pow(inf,y)) is nan at y = 1, so no fact may cancel the two.
 template <typename FiniteBase>
 inline facts power(facts const &base_operand, facts const &exponent_operand,
                    exponent_number number, FiniteBase const &finite_base) {
   auto const base = closed(base_operand);
   auto const exponent = closed(exponent_operand);
   facts m;
-  if (number.even || exponent.contains(even{})) {
-    m.insert(nonnegative{});
-    m.insert(real_tag{});
-    if (base.contains(nonzero{}))
+  if (finite_base()) {
+    if (number.even || exponent.contains(even{})) {
+      m.insert(nonnegative{});
+      m.insert(real_tag{});
+      if (base.contains(nonzero{}))
+        m.insert(positive{});
+    }
+    if (base.contains(positive{})) {
       m.insert(positive{});
-  }
-  if (base.contains(positive{})) {
-    m.insert(positive{});
-    m.insert(nonnegative{});
-    m.insert(nonzero{});
-    m.insert(real_tag{});
-  }
-  // finite_base() is false for a base holding inf or nan: (-inf)^3 + its
-  // absolute value is nan, so no fact may cancel the two
-  if (provably_negative(base) && (number.odd || exponent.contains(odd{})) &&
-      finite_base()) {
-    m.insert(negative{});
-    m.insert(real_tag{});
-  }
-  if (base.contains(nonnegative{}) && exponent.contains(nonnegative{})) {
-    m.insert(nonnegative{});
-    m.insert(real_tag{});
+      m.insert(nonnegative{});
+      m.insert(nonzero{});
+      m.insert(real_tag{});
+    }
+    if (provably_negative(base) && (number.odd || exponent.contains(odd{}))) {
+      m.insert(negative{});
+      m.insert(real_tag{});
+    }
+    if (base.contains(nonnegative{}) && exponent.contains(nonnegative{})) {
+      m.insert(nonnegative{});
+      m.insert(real_tag{});
+    }
   }
   const bool integer_exponent = number.integer || exponent.contains(integer{});
   if ((base.contains(real_tag{}) || at_least_nonneg(base)) &&

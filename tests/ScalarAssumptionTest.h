@@ -1410,4 +1410,22 @@ TEST_F(AssumptionFixture, NonFiniteBaseOfOddPowerHasNoSign) {
   EXPECT_FALSE(is_same<scalar_zero>(p + abs(p)));
 }
 
+// An inf or nan base gets no sign from any rule: pow - |pow| is nan.
+TEST_F(AssumptionFixture, NonFiniteBaseOfPowerHasNoSign) {
+  using namespace numsim::tenscas;
+  auto [k] = make_scalar_variable("k");
+  k.assumption(even{});
+  auto const inf =
+      make_scalar_constant(std::numeric_limits<double>::infinity());
+  auto const nan =
+      make_scalar_constant(std::numeric_limits<double>::quiet_NaN());
+  for (auto const &p : {pow(inf, y), pow(-inf, k), pow(nan, k),
+                        pow(inf + abs(x), y), pow(inf * x, k)}) {
+    EXPECT_FALSE(is_positive(p)) << to_string(p);
+    EXPECT_FALSE(is_nonnegative(p)) << to_string(p);
+    EXPECT_FALSE(is_nonzero(p)) << to_string(p);
+    EXPECT_FALSE(is_same<scalar_zero>(p - abs(p))) << to_string(p);
+  }
+}
+
 #endif // SCALARASSUMPTIONTEST_H
