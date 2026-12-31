@@ -112,6 +112,7 @@ same in the three domains. `tests/ZeroFoldTest.h` pins it.
 | `pow(T,0)` | `I` |
 | `skew(S)` for a symmetric `S`, `vol(D)` for a deviatoric `D` and the other projections that annihilate their operand's space, so `skew(log(S))` and `skew(inv(S))` | `Z` |
 | `det(A)` for a provably singular `A`, `det(u⊗v)` | `0` |
+| `tr(dev(e))`, `tr(skew(e))`, `I:dev(e)`, `I:skew(e)`, `tr(P_dev:C:e)` for a rank-4 `C` | `0` |
 
 The zero keeps its kind in the scalar and the tensor-to-scalar domain (`0*e`
 is the exact `0`, `0.0*e` is `0.0`); the zero tensor has no number kind.
