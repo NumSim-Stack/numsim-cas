@@ -3373,6 +3373,61 @@ TEST(ParserPrintGrouping, TensorProductsOfSumsReadBackByValue) {
   }
 }
 
+// pow with a tensor-to-scalar operand, scalar bases included, alone, nested
+// and inside products, quotients and sums.
+TEST(ParserRoundTrip, PowersWithTensorToScalarOperands) {
+  using namespace print_grouping_detail;
+  symbol_table syms;
+  auto x = syms.get_or_declare_scalar("x");
+  auto y = syms.get_or_declare_scalar("y");
+  auto C = syms.get_or_declare_tensor("C", 2, 3);
+  auto const pq = [](auto const &src, auto &sy) { return parse_t2s(src, sy); };
+  auto const num = [](auto v) {
+    return domain_traits<tensor_to_scalar_expression>::from_scalar(
+        make_scalar_constant(v));
+  };
+  auto const wrap = [](scalar_h const &s) {
+    return domain_traits<tensor_to_scalar_expression>::from_scalar(s);
+  };
+  auto const t = trace(C);
+  auto const d = det(C);
+  std::vector<t2s_h> const scalar_bases{
+      wrap(x),      wrap(x + y), wrap(x * y), wrap(-x),
+      wrap(sin(x)), num(2),      num(-2),     num(scalar_number{1, 3}),
+      num(1.0),     num(2.5)};
+  std::vector<t2s_h> const exponents{d,     -t,    t + d,  2 * d,
+                                     x * t, t / 2, log(d), t / d};
+  std::vector<t2s_h> powers;
+  for (auto const &b : scalar_bases)
+    for (auto const &q : exponents)
+      powers.push_back(pow(b, q));
+  // t2s^scalar and t2s^t2s
+  for (auto const &b : {t, d, t + d, x * t}) {
+    for (auto const &k : {x, x + y, make_scalar_constant(scalar_number{-1, 3}),
+                          make_scalar_constant(-2)})
+      powers.push_back(pow(b, k));
+    for (auto const &q : {d, -t, x * d})
+      powers.push_back(pow(b, q));
+  }
+  // nested
+  for (auto const &p : {pow(wrap(x), d), pow(t, d), pow(t, x)}) {
+    powers.push_back(pow(wrap(y), p));
+    powers.push_back(pow(p, t));
+    powers.push_back(pow(p, x));
+    powers.push_back(pow(p, make_scalar_constant(-1)));
+    powers.push_back(pow(p, p));
+  }
+  for (auto const &p : powers) {
+    for (auto const &e : {p, -p, 2 * p, y * p, p * t, p / y, t / p, p + t,
+                          p * pow(wrap(y), t), log(p)})
+      expect_reads_back(e, syms, pq);
+  }
+
+  EXPECT_EQ(printed(pow(wrap(x), d)), "pow(x,det(C))");
+  EXPECT_TRUE(*parse_t2s("pow(x, det(C))", syms) == *pow(wrap(x), d));
+  EXPECT_TRUE(*parse_t2s("pow(2.0, tr(C))", syms) == *pow(num(2.0), t));
+}
+
 // A divisor pow(b,k) that folds on reading, as hypot1(b)^2 to 1+b^2, is not
 // printed as a quotient.
 TEST(ParserRoundTrip, ReciprocalPowerOfEveryScalarFunction) {
