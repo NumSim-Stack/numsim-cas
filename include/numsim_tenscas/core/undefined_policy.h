@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-#include <numsim_tenscas/core/cas_error.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 
 namespace numsim::tenscas {
 

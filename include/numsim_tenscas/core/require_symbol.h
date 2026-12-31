@@ -1,8 +1,8 @@
 #ifndef REQUIRE_SYMBOL_H
 #define REQUIRE_SYMBOL_H
 
-#include <numsim_tenscas/core/cas_error.h>
 #include <numsim_tenscas/core/expression.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <string>
 #include <string_view>
 

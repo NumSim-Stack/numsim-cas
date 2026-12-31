@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <vector>
 
-#include <numsim_tenscas/core/cas_error.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/eigen_decomposition.h>
 #include <numsim_tenscas/scalar/scalar_constant.h>
 #include <numsim_tenscas/tensor/isotropic_kind.h>

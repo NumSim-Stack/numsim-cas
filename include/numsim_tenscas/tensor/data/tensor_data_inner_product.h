@@ -4,7 +4,7 @@
 #include "tensor_data.h"
 #include "tensor_data_permute_indices.h"
 #include <cstdlib>
-#include <numsim_tenscas/core/cas_error.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <vector>
 
 namespace numsim::tenscas {

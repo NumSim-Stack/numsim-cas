@@ -6,7 +6,7 @@
 #include <variant>
 #include <vector>
 
-#include <numsim_tenscas/core/cas_error.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/scalar/scalar_expression.h>
 #include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_expression.h>
 
@@ -103,8 +103,9 @@ public:
   }
 
   // The roots; throws not_implemented_error with the reason when unsupported,
-  // cas_error when there is no list. On a temporary, roots() and get() return
-  // by value, so `for (auto const &b : solve(e, x).roots())` does not dangle.
+  // tenscas_error when there is no list. On a temporary, roots() and get()
+  // return by value, so `for (auto const &b : solve(e, x).roots())` does not
+  // dangle.
   [[nodiscard]] std::vector<branch_type> const &roots() const & {
     return roots_of(m_outcome);
   }
@@ -119,8 +120,8 @@ private:
     if (auto const *refused = std::get_if<solve_unsupported>(&outcome))
       throw not_implemented_error("solve: " + refused->reason);
     if (std::holds_alternative<solve_all_values>(outcome))
-      throw cas_error("solve: every value solves the equation");
-    throw cas_error("solve: the unknown does not occur in the equation");
+      throw tenscas_error("solve: every value solves the equation");
+    throw tenscas_error("solve: the unknown does not occur in the equation");
   }
 
   outcome_type m_outcome;

@@ -9,8 +9,8 @@
 
 #include "spectral_decomposition_cache.h"
 #include "tensor_data.h"
-#include <numsim_tenscas/core/cas_error.h>
 #include <numsim_tenscas/core/piecewise_kernel.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/numsim_tenscas_type_traits.h>
 #include <numsim_tenscas/tensor/isotropic_kind.h>
 

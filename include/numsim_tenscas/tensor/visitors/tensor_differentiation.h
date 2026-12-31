@@ -3,9 +3,9 @@
 
 #include <numeric>
 #include <numsim_tenscas/basic_functions.h>
-#include <numsim_tenscas/core/cas_error.h>
 #include <numsim_tenscas/core/diff.h>
 #include <numsim_tenscas/core/operators.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/tensor/identity_tensor.h>
 #include <numsim_tenscas/tensor/projection_tensor.h>
 #include <numsim_tenscas/tensor/projector_algebra.h>

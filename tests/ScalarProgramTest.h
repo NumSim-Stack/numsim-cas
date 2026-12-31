@@ -12,7 +12,7 @@
 
 #include "ScalarProgramHelpers.h"
 #include <numsim_tenscas/basic_functions.h>
-#include <numsim_tenscas/core/cas_error.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/scalar/scalar_all.h>
 #include <numsim_tenscas/scalar/scalar_diff.h>
 #include <numsim_tenscas/scalar/scalar_operators.h>

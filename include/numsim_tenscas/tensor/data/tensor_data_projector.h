@@ -2,7 +2,7 @@
 #define TENSOR_DATA_PROJECTOR_H
 
 #include "tensor_data.h"
-#include <numsim_tenscas/core/cas_error.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/tensor/tensor_space.h>
 
 namespace numsim::tenscas {

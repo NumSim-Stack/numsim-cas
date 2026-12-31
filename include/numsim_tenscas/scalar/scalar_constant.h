@@ -5,9 +5,9 @@
 #include <variant>
 
 #include <numsim_tenscas/core/assumptions.h>
-#include <numsim_tenscas/core/cas_error.h>
 #include <numsim_tenscas/core/hash_functions.h>
 #include <numsim_tenscas/core/scalar_number.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/scalar/scalar_expression.h>
 
 namespace numsim::tenscas {

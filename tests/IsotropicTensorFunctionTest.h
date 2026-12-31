@@ -463,7 +463,7 @@ TEST(IsotropicFn, ExpAndSqrtTangentsAcrossSpectralMultiplicities) {
   }
 }
 
-TEST(IsotropicFn, InvalidSharedDividedDifferenceUsesCasEvaluationError) {
+TEST(IsotropicFn, InvalidSharedDividedDifferenceUsesTensCasEvaluationError) {
   EXPECT_THROW(iso_detail::confluent_dd<double>(isotropic_kind::log, {}),
                evaluation_error);
   for (double invalid : {std::numeric_limits<double>::quiet_NaN(),

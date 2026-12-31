@@ -7,7 +7,7 @@
 #include <memory>
 
 #include <numsim_tenscas/basic_functions.h>
-#include <numsim_tenscas/core/cas_error.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/eigen_decomposition.h>
 #include <numsim_tenscas/scalar/scalar_all.h>
 #include <numsim_tenscas/scalar/scalar_operators.h>
@@ -366,10 +366,10 @@ TEST(T2sEval, EvalMissingScalarSymbol) {
   EXPECT_THROW(ev.apply(expr), evaluation_error);
 }
 
-TEST(T2sEval, EvaluationErrorIsCatchableAsCasError) {
+TEST(T2sEval, EvaluationErrorIsCatchableAsTensCasError) {
   tensor_to_scalar_evaluator<double> ev;
   auto A = make_expression<tensor>("A", 2, 2);
-  EXPECT_THROW(ev.apply(trace(A)), cas_error);
+  EXPECT_THROW(ev.apply(trace(A)), tenscas_error);
 }
 
 TEST(T2sEval, EvaluationErrorIsCatchableAsRuntimeError) {

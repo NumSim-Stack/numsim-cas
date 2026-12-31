@@ -481,33 +481,33 @@ tensor-to-scalar domain wraps scalar expressions.
 
 ## Error Hierarchy
 
-### `cas_error.h` (`core/cas_error.h`)
+### `tenscas_error.h` (`core/tenscas_error.h`)
 
-Every exception the library itself throws derives from `cas_error`; CI rejects
+Every exception the library itself throws derives from `tenscas_error`; CI rejects
 a `throw std::` in `include/` and `src/`. Allocation failures (`std::bad_alloc`)
 are not wrapped.
 
 ```mermaid
 classDiagram
     class runtime_error
-    class cas_error
+    class tenscas_error
     class evaluation_error
     class not_implemented_error
     class invalid_expression_error
     class internal_error
     class depth_limit_error
 
-    runtime_error <|-- cas_error
-    cas_error <|-- evaluation_error
-    cas_error <|-- not_implemented_error
-    cas_error <|-- invalid_expression_error
-    cas_error <|-- internal_error
-    cas_error <|-- depth_limit_error
+    runtime_error <|-- tenscas_error
+    tenscas_error <|-- evaluation_error
+    tenscas_error <|-- not_implemented_error
+    tenscas_error <|-- invalid_expression_error
+    tenscas_error <|-- internal_error
+    tenscas_error <|-- depth_limit_error
 ```
 
 | Exception | Usage |
 |-----------|-------|
-| `cas_error` | Base CAS exception |
+| `tenscas_error` | Base CAS exception |
 | `evaluation_error` | Evaluation failures (missing symbol bindings) |
 | `not_implemented_error` | Unimplemented features (e.g., higher-rank inverse) |
 | `invalid_expression_error` | Invalid expression access (null holder) |
@@ -531,7 +531,7 @@ classDiagram
 | `core/n_ary_vector.h` | N-ary vector node |
 | `core/diff.h` | Differentiation CPO |
 | `core/domain_traits.h` | Domain traits primary template |
-| `core/cas_error.h` | Exception hierarchy |
+| `core/tenscas_error.h` | Exception hierarchy |
 | `core/expression_depth.h` | Nesting depth limit of new nodes |
 | `core/evaluator_base.h` | Evaluator base (symbol map + dispatch) |
 | `core/substitute.h` | Substitution CPO |

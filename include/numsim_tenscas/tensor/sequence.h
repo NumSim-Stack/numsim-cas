@@ -3,9 +3,9 @@
 
 #include <cstddef>
 #include <initializer_list>
-#include <numsim_tenscas/core/cas_error.h>
 #include <numsim_tenscas/core/hash_functions.h>
 #include <numsim_tenscas/core/number_text.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <ostream>
 #include <span>
 #include <string>
