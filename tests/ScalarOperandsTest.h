@@ -6,7 +6,7 @@
 #include <thread>
 #include <vector>
 
-#include <numsim_tenscas/core/cas_error.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/scalar/scalar_all.h>
 #include <numsim_tenscas/scalar/scalar_operands.h>
 #include <numsim_tenscas/scalar/scalar_operators.h>

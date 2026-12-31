@@ -1,7 +1,7 @@
 #ifndef TENSOR_SHAPE_VALIDATION_H
 #define TENSOR_SHAPE_VALIDATION_H
 
-#include <numsim_tenscas/core/cas_error.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/tensor/sequence.h>
 #include <numsim_tenscas/tensor/tensor_expression.h>
 

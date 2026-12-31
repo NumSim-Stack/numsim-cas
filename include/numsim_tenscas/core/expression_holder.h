@@ -3,10 +3,10 @@
 
 #include <cassert>
 #include <functional>
-#include <numsim_tenscas/core/cas_error.h>
 #include <numsim_tenscas/core/make_negative.h>
 #include <numsim_tenscas/core/require_symbol.h>
 #include <numsim_tenscas/core/require_valid.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/numsim_tenscas_forward.h>
 #include <numsim_tenscas/numsim_tenscas_type_traits.h>
 #include <string>

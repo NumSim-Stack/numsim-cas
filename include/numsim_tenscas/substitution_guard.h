@@ -5,8 +5,8 @@
 #include <type_traits>
 #include <variant>
 
-#include <numsim_tenscas/core/cas_error.h>
 #include <numsim_tenscas/core/substitute.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/scalar/scalar_assume.h>
 #include <numsim_tenscas/tensor/tensor_assume.h>
 #include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_assumption_inference.h>

@@ -3,7 +3,7 @@
 
 #include <array>
 #include <cstdlib>
-#include <numsim_tenscas/core/cas_error.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/tensor/data/tensor_data_make_imp.h>
 #include <numsim_tenscas/tensor/identity_tensor.h>
 #include <numsim_tenscas/tensor/projection_tensor.h>

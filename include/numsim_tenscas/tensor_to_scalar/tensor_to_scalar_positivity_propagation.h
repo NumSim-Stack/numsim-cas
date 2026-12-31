@@ -1,8 +1,8 @@
 #ifndef TENSOR_TO_SCALAR_POSITIVITY_PROPAGATION_H
 #define TENSOR_TO_SCALAR_POSITIVITY_PROPAGATION_H
 
-#include <numsim_tenscas/core/cas_error.h>
 #include <numsim_tenscas/core/sign_rules.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_assumption_inference.h>
 #include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_expression.h>
 

@@ -1330,7 +1330,7 @@ GitHub Actions workflow runs on every push and PR:
 | `make_negative.h` | Negation CPO |
 | `contains_expression.h` | Subexpression search utilities |
 | `limit_result.h` | Limit behavior types |
-| `cas_error.h` | Error types |
+| `tenscas_error.h` | Error types |
 | `core_fwd.h` | Forward declarations |
 | `print_mul_fractions.h` | Fraction printing helper |
 

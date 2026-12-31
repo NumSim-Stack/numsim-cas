@@ -83,7 +83,7 @@ bug, contradiction surface). Reverted everything except the base-ctor fix.
   `m_assumption`. Without this every copy/move silently dropped asserted facts.
   Fix is `INVARIANT`-safe: hash is content-addressed and does NOT fold in
   assumptions, so copying the cached hash remains valid.
-- `invalid_assumption_error` exception type in `core/cas_error.h`. Thrown by
+- `invalid_assumption_error` exception type in `core/tenscas_error.h`. Thrown by
   step 5's `assumption()` method on non-Symbols.
 - `expression::is_symbol()` virtual, default `false`. Symbols override to
   return `true`. Canonical override site: **`symbol_base`** (`scalar` and

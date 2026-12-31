@@ -116,8 +116,8 @@ TEST_F(ExpressionDepth, TheErrorNamesTheLimitAndHowToRaiseIt) {
     EXPECT_NE(what.find("256"), std::string::npos) << what;
     EXPECT_NE(what.find("set_max_expression_depth"), std::string::npos) << what;
   }
-  // A cas_error like every library error.
-  EXPECT_THROW((void)make_expression<scalar_sin>(s), cas_error);
+  // A tenscas_error like every library error.
+  EXPECT_THROW((void)make_expression<scalar_sin>(s), tenscas_error);
 }
 
 TEST_F(ExpressionDepth, ACopyKeepsItsDepth) {

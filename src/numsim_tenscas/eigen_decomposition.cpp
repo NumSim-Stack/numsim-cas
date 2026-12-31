@@ -2,7 +2,7 @@
 
 #include <utility>
 
-#include <numsim_tenscas/core/cas_error.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/scalar/scalar_globals.h>
 #include <numsim_tenscas/scalar/scalar_operators.h>
 #include <numsim_tenscas/tensor/tensor_definitions.h>

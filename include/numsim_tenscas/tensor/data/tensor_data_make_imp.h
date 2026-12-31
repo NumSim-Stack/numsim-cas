@@ -3,7 +3,7 @@
 
 #include "../../numsim_tenscas_type_traits.h"
 #include "tensor_data.h"
-#include <numsim_tenscas/core/cas_error.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 
 namespace numsim::tenscas {
 

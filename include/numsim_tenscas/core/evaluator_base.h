@@ -4,10 +4,10 @@
 #include <any>
 #include <map>
 #include <memory>
-#include <numsim_tenscas/core/cas_error.h>
 #include <numsim_tenscas/core/expression.h>
 #include <numsim_tenscas/core/expression_holder.h>
 #include <numsim_tenscas/core/node_memo.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 
 namespace numsim::tenscas {
 

@@ -15,7 +15,7 @@ Don't edit this file in a PR: add a fragment in [changelog.d/](changelog.d/READM
 
 This is the first release. Earlier builds from `main` already reported version 1.0.0 without being a release; these notes are for code that was built against one of them, and the entries below give the details.
 
-- The library is now TensCAS, renamed from numsim-cas with no compatibility layer: the namespace, headers, CMake package and targets, options and macros all have new names, and code using the old ones must be updated. The first entries under Changed list them.
+- The library is now TensCAS, renamed from numsim-cas with no compatibility layer: the namespace, headers, CMake package and targets, options, macros and the exception base class all have new names, and code using the old ones must be updated. The first entries under Changed list them.
 - Requirements: C++23 (GCC 14, Clang 18 or MSVC), tmech 1.3 or a newer 1.x, and Boost.Multiprecision 1.79 or newer (fetched when not installed). The parser is optional and needs PEGTL.
 - Numbers: exact integers and rationals are unbounded. Only the exact `1` is the identity of a product and of an exponent, so `1.0*x == x` is false; write `1` where no double is meant.
 - A function of a double folds to a double, and folds with a double follow C (overflow gives `inf`). There is one NaN, and it takes its sum or product with it.
@@ -77,12 +77,15 @@ This is the first release. Earlier builds from `main` already reported version 1
 
 - The library is renamed from numsim-cas to TensCAS, with no compatibility layer: the namespace `numsim::cas` is now `numsim::tenscas`, the headers `<numsim_cas/...>` are `<numsim_tenscas/...>` (`numsim_cas.h`, `numsim_cas_forward.h` and `numsim_cas_type_traits.h` are `numsim_tenscas.h`, `numsim_tenscas_forward.h` and `numsim_tenscas_type_traits.h`), the CMake package `NumSim_CAS` is `NumSim_TensCAS` with the targets `NumSim_TensCAS::NumSim_TensCAS` and `NumSim_TensCAS::Parser`, and every `NUMSIM_CAS_*` option and macro is `NUMSIM_TENSCAS_*`, including `NUMSIM_TENSCAS_VERSION_MAJOR`, `_MINOR`, `_PATCH` and `NUMSIM_TENSCAS_VERSION_STRING`. The library files are `libNumSim_TensCAS` and `libNumSim_TensCAS_Parser`. Code using the old names must be updated; printed output and the normal form are unchanged.
 - The installed parser target is `NumSim_TensCAS::Parser`, the same name as in the build tree.
+- **Breaking:** the public exception base class `cas_error` is renamed to
+  `tenscas_error`, and its header `core/cas_error.h` to `core/tenscas_error.h`.
+  No alias is kept: change `catch` clauses and includes.
 - Tensor-to-scalar products are built by the product normal form, as scalar products are (#104, part of #773 and #689): wrapped scalars join into one, `w(s)*w(t) = w(s*t)`, and appending `n` factors allocates `n` times.
 - CI builds and tests the parser on Windows (MSVC Debug) and macOS (Apple Clang
   Release) as well as on Linux (#280).
 - `tensor_mul::set_coeff` throws `invalid_expression_error`: a tensor product has no coefficient, and the unreachable branches that read one, with conflicting meanings, are gone (#373).
 - **Exception types** (#483): every exception the library throws now derives
-  from `cas_error`. `n_ary_vector::erase_factor` with a bad index and
+  from `tenscas_error`. `n_ary_vector::erase_factor` with a bad index and
   `set_max_expression_depth` with a bad depth throw `invalid_expression_error`
   (were `std::out_of_range`, `std::invalid_argument`);
   `scalar_program::evaluate` with wrong span sizes throws `evaluation_error`
@@ -304,7 +307,7 @@ This is the first release. Earlier builds from `main` already reported version 1
 
 - Documentation: the library is described as compiled, not header-only, with its layout in `docs/core.md`; the README lists the parser, install and smoke-test options and no longer says a consumer of the installed parser needs PEGTL; `docs/scalar.md` states when `infer_assumptions` has to be called (#585).
 - Documentation: `docs/compatibility.md` states what a release may change from 1.0.0 on (semantic versioning; printed text is not promised to parse in a later release, #649; error message texts are not API), that the parser reads `inf` and `nan` as numbers (#864), and which uses from several threads are safe; it is linked from the README and `docs/index.md`. `docs/definedness.md` states the rule for equal powers of one base (#813) and the named exception, a fold that drops an operand its value does not depend on, and `docs/parser.md` lists `inf` and `nan`. `DOCUMENTATION.md` is marked as architecture notes and `docs/sympy-assumption-redesign.md` as a historical design note.
-  `docs/compatibility.md` also states the number policy (exact numbers unbounded, doubles fold as in C, the exact 1 as the only identity, NaN, zero powers, out-of-range numbers, #842), the substitution guard, the main forms of 1.0.0 (powers of one base, flat sums), that every library exception is a `cas_error`, and lists the known limits of 1.0.0 with workarounds.
+  `docs/compatibility.md` also states the number policy (exact numbers unbounded, doubles fold as in C, the exact 1 as the only identity, NaN, zero powers, out-of-range numbers, #842), the substitution guard, the main forms of 1.0.0 (powers of one base, flat sums), that every library exception is a `tenscas_error`, and lists the known limits of 1.0.0 with workarounds.
 - Documented (with lock-in tests) the derivative of `pow(a, h)` for a base `a` that is constant in the variable and zero only at evaluation (#712). It stays the log rule `pow(a,h)*log(a)*dh`, which is `0 * -inf`, NaN, at `a = 0`, `h > 0`, although `0^h` is flat there. The higher and mixed derivatives built from it are NaN there too, for example the Hessian entries of `pow(x,y)` at `x = 0`; the tests pin this for the scalar evaluator, `scalar_program` and both tensor-to-scalar derivatives (`d/dX`, `d/ds`). Under #607 a derivative may be undefined at a point where the function is defined, but never finite where it has no value. A guard `if_then_else(a == 0, ...)` was rejected: it made mixed derivatives finite and wrong at `a = 0`, grew the derivative about threefold per order and stopped cancellations such as `diff(pow(x,y+1),y) - x*diff(pow(x,y),y) = 0`.
 - Documented (with every-order tests) the one form of an exact power past the size bound of exact numbers (#642): it stays one power node, and the powers of its base merge into it, so `pow(pow(2,140001),1/2)`, `pow(pow(2,1/2),140001)` and `pow(2,1/2)*pow(2,70000)` are all `pow(2,140001/2)`. A number in the product is not taken into the power yet (#737).
 - Documented (with lock-in tests) the deliberate non-IEEE behaviour of NaN under structural-identity comparison folding. Closes #143.

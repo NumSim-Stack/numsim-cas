@@ -1,8 +1,8 @@
 #ifndef TENSOR_MUL_H
 #define TENSOR_MUL_H
 
-#include <numsim_tenscas/core/cas_error.h>
 #include <numsim_tenscas/core/n_ary_vector.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/tensor/tensor_expression.h>
 
 namespace numsim::tenscas {
