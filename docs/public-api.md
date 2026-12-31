@@ -253,14 +253,14 @@ Entry points the lists above do not reach; the `PublicApi` tests use each of the
 
 | name | base |
 |---|---|
-| `cas_error` | `std::runtime_error` |
-| `evaluation_error` | `cas_error` |
-| `not_implemented_error` | `cas_error` |
-| `invalid_expression_error` | `cas_error` |
-| `invalid_assumption_error` | `cas_error` |
-| `internal_error` | `cas_error` |
-| `depth_limit_error` | `cas_error` |
-| `parse_error` | `cas_error` |
+| `tenscas_error` | `std::runtime_error` |
+| `evaluation_error` | `tenscas_error` |
+| `not_implemented_error` | `tenscas_error` |
+| `invalid_expression_error` | `tenscas_error` |
+| `invalid_assumption_error` | `tenscas_error` |
+| `internal_error` | `tenscas_error` |
+| `depth_limit_error` | `tenscas_error` |
+| `parse_error` | `tenscas_error` |
 | `lexical_error` | `parse_error` |
 | `syntax_error` | `parse_error` |
 | `unknown_symbol_error` | `parse_error` |

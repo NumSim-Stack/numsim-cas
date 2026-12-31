@@ -18,9 +18,9 @@
 
 #include <numeric>
 #include <numsim_tenscas/basic_functions.h>
-#include <numsim_tenscas/core/cas_error.h>
 #include <numsim_tenscas/core/diff.h>
 #include <numsim_tenscas/core/operators.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/scalar/scalar_diff.h>
 #include <numsim_tenscas/scalar/scalar_expression.h>
 #include <numsim_tenscas/tensor/identity_tensor.h>

@@ -1081,7 +1081,7 @@ TEST(TensorAlgebraPropagation, AssumePdAfterSkewIsRefusedAtCallSite) {
   EXPECT_FALSE(is_positive_definite(W));
   // W stays skew, so inv() reaches its own singularity guard rather than
   // the PD propagation the overwriting behaviour used to expose.
-  EXPECT_THROW({ [[maybe_unused]] auto r = inv(W); }, cas_error);
+  EXPECT_THROW({ [[maybe_unused]] auto r = inv(W); }, tenscas_error);
 }
 
 TEST(TensorAlgebraPropagation, InvCtorDefendsAgainstSkewSpaceWithPdAlgebra) {

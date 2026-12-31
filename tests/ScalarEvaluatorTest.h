@@ -412,10 +412,10 @@ TEST(ScalarEval, EvalMissingSymbolInNestedExpr) {
   EXPECT_THROW(ev.apply(sin(x + y)), evaluation_error);
 }
 
-TEST(ScalarEval, EvaluationErrorIsCatchableAsCasError) {
+TEST(ScalarEval, EvaluationErrorIsCatchableAsTensCasError) {
   scalar_evaluator<double> ev;
   auto x = make_expression<scalar>("x");
-  EXPECT_THROW(ev.apply(x), cas_error);
+  EXPECT_THROW(ev.apply(x), tenscas_error);
 }
 
 TEST(ScalarEval, EvaluationErrorIsCatchableAsRuntimeError) {

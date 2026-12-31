@@ -732,7 +732,7 @@ TEST_F(ScalarSolveFixture, Solve_StatusTellsWhyTheListIsEmpty) {
       numsim::tenscas::not_implemented_error);
   EXPECT_THROW(
       { [[maybe_unused]] auto const r = solve(y + _1, x).roots(); },
-      numsim::tenscas::cas_error);
+      numsim::tenscas::tenscas_error);
   EXPECT_THROW(
       { [[maybe_unused]] auto const r = solve(solve_test_expr{}, x); },
       numsim::tenscas::invalid_expression_error);

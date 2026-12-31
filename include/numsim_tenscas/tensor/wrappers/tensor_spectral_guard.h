@@ -2,7 +2,7 @@
 #define TENSOR_SPECTRAL_GUARD_H
 
 #include <numsim_tenscas/core/binary_op.h>
-#include <numsim_tenscas/core/cas_error.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/tensor/isotropic_kind.h>
 #include <numsim_tenscas/tensor/tensor_expression.h>
 

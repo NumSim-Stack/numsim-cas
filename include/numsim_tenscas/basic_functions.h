@@ -4,8 +4,8 @@
 #include "numsim_tenscas_forward.h"
 #include "numsim_tenscas_type_traits.h"
 #include "scalar/scalar_constant.h"
-#include <numsim_tenscas/core/cas_error.h>
 #include <numsim_tenscas/core/require_valid.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <ranges>
 #include <string>
 #include <tuple>

@@ -15,8 +15,8 @@
 #include <type_traits>
 #include <vector>
 
-#include <numsim_tenscas/core/cas_error.h>
 #include <numsim_tenscas/core/piecewise_kernel.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/core/undefined_policy.h>
 #include <numsim_tenscas/numsim_tenscas.h>
 #include <numsim_tenscas/scalar/scalar_program.h>

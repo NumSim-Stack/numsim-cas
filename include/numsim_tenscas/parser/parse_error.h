@@ -1,7 +1,7 @@
 #ifndef NUMSIM_TENSCAS_PARSER_PARSE_ERROR_H
 #define NUMSIM_TENSCAS_PARSER_PARSE_ERROR_H
 
-#include <numsim_tenscas/core/cas_error.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 
 #include <cstddef>
 #include <string>
@@ -30,11 +30,11 @@ namespace numsim::tenscas::parser {
  * actions will catch and re-throw position-less errors with full
  * context.
  *
- * All subclasses inherit from `cas_error` so calling code can use a
- * single `catch (cas_error const&)` to handle parsing and evaluation
+ * All subclasses inherit from `tenscas_error` so calling code can use a
+ * single `catch (tenscas_error const&)` to handle parsing and evaluation
  * failures uniformly.
  */
-class parse_error : public cas_error {
+class parse_error : public tenscas_error {
 public:
   /// Construct with optional source context. Pass an empty `source` and
   /// `byte_offset = 0` for errors raised outside the parser.
@@ -179,7 +179,7 @@ public:
 
 // The parser's error classes with their bases, as NUMSIM_TENSCAS_ERROR_LIST.
 #define NUMSIM_TENSCAS_PARSER_ERROR_LIST(X)                                    \
-  X(parse_error, cas_error)                                                    \
+  X(parse_error, tenscas_error)                                                \
   X(lexical_error, parse_error)                                                \
   X(syntax_error, parse_error)                                                 \
   X(unknown_symbol_error, parse_error)                                         \

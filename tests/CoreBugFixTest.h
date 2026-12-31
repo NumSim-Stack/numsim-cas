@@ -54,11 +54,11 @@ TEST(CoreBugFix, NaryTreeDuplicateInsertThrows) {
   EXPECT_THROW(add_node->push_back(x), internal_error);
 }
 
-TEST(CoreBugFix, NaryTreeDuplicateInsertIsCatchableAsCasError) {
+TEST(CoreBugFix, NaryTreeDuplicateInsertIsCatchableAsTensCasError) {
   auto [x] = make_scalar_variable("x");
   auto add_node = std::make_shared<scalar_add>();
   add_node->push_back(x);
-  EXPECT_THROW(add_node->push_back(x), cas_error);
+  EXPECT_THROW(add_node->push_back(x), tenscas_error);
 }
 
 TEST(CoreBugFix, NaryTreeDuplicateInsertCarriesMessage) {
@@ -187,9 +187,9 @@ TEST(CoreBugFix, ExpressionHolderNullLhsCompareThrows) {
   EXPECT_THROW((void)(null_expr < x), invalid_expression_error);
 }
 
-TEST(CoreBugFix, InvalidExpressionErrorIsCatchableAsCasError) {
+TEST(CoreBugFix, InvalidExpressionErrorIsCatchableAsTensCasError) {
   expression_holder<scalar_expression> null_expr;
-  EXPECT_THROW(*null_expr, cas_error);
+  EXPECT_THROW(*null_expr, tenscas_error);
 }
 
 TEST(CoreBugFix, InvalidExpressionErrorIsCatchableAsRuntimeError) {
@@ -1972,8 +1972,9 @@ TEST(PowDivisionConfusion, SignPullOutCanonicalizesNestedBase) {
   EXPECT_EQ(to_string(pow(-pow(x, 2.0), 2.0) - pow(x, 4.0)), "0");
 }
 
-// The index-sequence helpers report a bad size or permutation as a cas_error.
-TEST(IndexSequenceIdentity, ErrorsDeriveFromCasError) {
+// The index-sequence helpers report a bad size or permutation as a
+// tenscas_error.
+TEST(IndexSequenceIdentity, ErrorsDeriveFromTensCasError) {
   EXPECT_THROW((void)sequence{0}, invalid_expression_error);
   sequence s{1, 2, 3};
   EXPECT_THROW((void)split(s, 4), invalid_expression_error);
