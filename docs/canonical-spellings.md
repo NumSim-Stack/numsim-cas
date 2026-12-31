@@ -22,6 +22,9 @@ sweep pools, before it is merged.
 | `x^(1/2)` | `sqrt(x)` | `pow(x,1/2)` | factory rewrite of `pow`, plus a view in the power rules | #641 |
 | `det(A) A^(-T)` | `cof(A)` | `det(A)*inv(trans(A))`, `det(A)*trans(inv(A))` | none: the spellings differ at a singular `A` | #670 |
 | `c (a + b)` for a number `c` | `c*a + c*b` | `c*(a+b)` | factory rewrite of the product, plus the content of a sum factor | #709 |
+| `I_{ij} X_{ij}` | `tr(X)` | `I:X`, `X:I` | factory rewrite of `dot_product` | #564 |
+| `I_{ij} I_{ij}` | the number `dim` | `I:I`, `dot(I)` | factory rewrite of `dot_product` and `dot` | #564 |
+| a partial trace of `T` | the parts of `T`, else `I:{1,2} T{s,t}` | `T{s,t}:I`, either order of `s`, `t` | factory rewrite of `inner_product` and `trace` | #564 |
 
 ## `sqrt(x)` and `pow(x,1/2)`
 
@@ -140,3 +143,26 @@ tensor-to-scalar domain the number goes into a wrapped scalar term:
 - *Printer.* `2*(x+y)` prints as `2*x+2*y`; generated code has one more
   multiplication per term.
 
+## Contractions with the identity on both slots
+
+**Choice.** `I:X` for a rank-2 `X` is `tr(X)`, also for `c*I` and `-I` and for
+either operand and index order; `I:I` and `dot(I)` are `dim`.
+
+A partial trace `I:{1,2} T{s,t}` of an operand of higher rank is written in the
+parts of `T` where `T` splits: delta products, sums, outer products, index
+permutations, the projectors over one side, and contractions with both slots in
+one factor. Where it does not split:
+
+- `I` stands on the left and the slots `s < t` of `T` ascend.
+- Of the two pairs of a double partial trace, the pair with the lower slots of
+  `T` is contracted first (inside).
+- In the full trace `tr(I:{s,t} C)` of a rank-4 `C`, the inner pair is the one
+  that holds slot 1.
+
+The same choice needs two rewrites of `trace`: `tr(t*X)` is `t*tr(X)` for a
+tensor-to-scalar `t`, and `tr(B:C)` with both result slots in one factor is
+`(I:B):C`. So `tr(dev(X))` and `tr(skew(X))` are `0`, and `tr(sym(X))` and
+`tr(vol(X))` are `tr(X)`.
+
+- *Sweep.* The sweep pools have no contraction rows; the spellings are pinned
+  by `tests/IdentityTraceTest.h`.

@@ -269,6 +269,22 @@ TEST(ZeroFold, TheNamedException) {
   EXPECT_TRUE(is_same<tensor_zero>(diff(t2s_holder{zero * lt}, A)));
 }
 
+// The trace of a deviatoric or skew part is 0 for every operand.
+TEST(ZeroFold, TracesOfProjectionsDropTheirOperand) {
+  auto [X] = make_tensor_variable(std::tuple{"X", 3, 2});
+  auto [C] = make_tensor_variable(std::tuple{"C", 3, 4});
+  auto const I = make_expression<identity_tensor>(3, 2);
+  auto const e = inv(X);
+  auto const projected =
+      inner_product(P_devi(3), sequence{3, 4},
+                    inner_product(C, {3, 4}, e, {1, 2}), sequence{1, 2});
+  for (auto const &built :
+       {trace(dev(e)), trace(skew(e)), dot_product(I, {1, 2}, dev(e), {1, 2}),
+        dot_product(I, {1, 2}, skew(e), {1, 2}), trace(projected)}) {
+    EXPECT_TRUE(is_same<tensor_to_scalar_zero>(built)) << to_string(built);
+  }
+}
+
 // The guarded folds that read a fact of their operand no longer ask whether
 // it is defined; the pole rules keep their facts.
 TEST(ZeroFold, FactFoldsDropTheirOperand) {

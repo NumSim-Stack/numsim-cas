@@ -1,4 +1,5 @@
 // Tensor-to-scalar expressions.
+#include "IdentityTraceTest.h"
 #include "TensorToScalarDifferentiationTest.h"
 #include "TensorToScalarDivOperatorTest.h"
 #include "TensorToScalarEvaluatorTest.h"
