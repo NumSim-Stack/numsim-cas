@@ -118,6 +118,32 @@ ctest --test-dir build
 
 Without `CMAKE_BUILD_TYPE` a top-level build is `Release`.
 
+### Using the library
+
+With FetchContent:
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(NumSim_TensCAS
+  GIT_REPOSITORY https://github.com/NumSim-Stack/NumSim-TensCAS.git
+  GIT_TAG v1.0.0)
+FetchContent_MakeAvailable(NumSim_TensCAS)
+target_link_libraries(app PRIVATE NumSim_TensCAS::NumSim_TensCAS)
+```
+
+With an installed package:
+
+```cmake
+find_package(NumSim_TensCAS 1.0 REQUIRED)
+target_link_libraries(app PRIVATE NumSim_TensCAS::NumSim_TensCAS)
+```
+
+With the string parser (`NUMSIM_TENSCAS_BUILD_PARSER=ON`), also link
+`NumSim_TensCAS::Parser`.
+
+Configuring needs network access for the dependencies that are fetched, also
+from a release archive. C++23 is required (GCC 14, Clang 18 or MSVC).
+
 ### Consuming an installed package
 
 The build uses tmech v1.3.0. An installed `find_package(NumSim_TensCAS)` resolves

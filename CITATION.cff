@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use TensCAS in your research, please cite it as below."
+title: "TensCAS: a C++ computer algebra system for symbolic tensor calculus"
+abstract: >-
+  TensCAS is a C++23 library for symbolic scalar and tensor calculus in
+  continuum mechanics. It builds scalar, tensor and tensor-to-scalar
+  expressions with automatic simplification, differentiates them
+  symbolically, evaluates them numerically with the tmech tensor backend and
+  optionally parses them from text.
+type: software
+authors:
+  - given-names: Peter
+    family-names: Lenz
+    orcid: "https://orcid.org/0000-0001-8041-9538"
+license: GPL-3.0-only
+repository-code: "https://github.com/NumSim-Stack/NumSim-TensCAS"
+keywords:
+  - C++
+  - computer algebra
+  - tensor calculus
+  - symbolic differentiation
+  - continuum mechanics
+  - finite element method
+version: 1.0.0
+date-released: "2027-01-04"

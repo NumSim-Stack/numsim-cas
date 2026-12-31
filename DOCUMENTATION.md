@@ -1,11 +1,14 @@
-# TensCAS: Deep Fundamental Documentation
+# TensCAS: architecture notes
 
 > **Version**: 1.0.0
+> **Scope**: architecture notes. Behaviour is specified in [docs/](docs/index.md).
 > **Language**: C++23
 
-> **Architecture notes.** This file explains the design and may lag behind the
-> code. The behaviour of the library is specified in [docs/](docs/index.md);
-> where the two differ, docs/ holds.
+These notes describe how the library is built. They were written before 1.0.0
+and are not revised for every change, so class names, file lists and rewrite
+examples can be out of date. Where they differ from [docs/](docs/index.md) or
+from the code, those are right. What changed is listed in
+[CHANGELOG.md](CHANGELOG.md).
 
 ---
 
