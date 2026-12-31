@@ -548,6 +548,24 @@ TEST(TensorToScalarFactInference, NonFiniteBaseOfPowerHasNoSign) {
   }
 }
 
+// An inf or nan exponent gets no sign from any power rule.
+TEST(TensorToScalarFactInference, NonFiniteExponentOfPowerHasNoSign) {
+  using namespace t2s_fact_inference_test;
+  auto [P] = make_tensor_variable(std::tuple{"P", 3, 2});
+  P.assumption(positive_definite{});
+  auto const inf =
+      make_scalar_constant(std::numeric_limits<double>::infinity());
+  auto const nan =
+      make_scalar_constant(std::numeric_limits<double>::quiet_NaN());
+  for (auto const &p : {pow(det(P), inf), pow(det(P), -inf), pow(det(P), nan),
+                        pow(det(P), trace(P) + inf)}) {
+    auto const facts = positivity::read(p);
+    EXPECT_FALSE(facts.contains(positive{})) << to_string(p);
+    EXPECT_FALSE(facts.contains(nonnegative{})) << to_string(p);
+    EXPECT_FALSE(facts.contains(nonzero{})) << to_string(p);
+  }
+}
+
 } // namespace numsim::tenscas
 
 #endif // TENSOR_TO_SCALAR_FACT_INFERENCE_TEST_H

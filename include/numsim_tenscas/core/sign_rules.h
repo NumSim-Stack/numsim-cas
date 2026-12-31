@@ -207,15 +207,17 @@ exponent_number_of(typename Traits::expr_holder_t const &exponent) {
 // nonnegative^nonnegative ≥ 0 (0^0 = 1; a negative or non-real exponent gets no
 // sign). A negative base has a real power only for an integer exponent. No
 // complex guard: complex is rejected at construction.
-// finite_base() is false for a base holding inf or nan, which gets no sign:
-// pow(inf,y) - abs(pow(inf,y)) is nan at y = 1, so no fact may cancel the two.
-template <typename FiniteBase>
+// finite_operands() is false for a base or exponent holding inf or nan, which
+// gets no sign: pow(x,inf) - abs(pow(x,inf)) is nan for x > 1, so no fact may
+// cancel the two.
+template <typename FiniteOperands>
 inline facts power(facts const &base_operand, facts const &exponent_operand,
-                   exponent_number number, FiniteBase const &finite_base) {
+                   exponent_number number,
+                   FiniteOperands const &finite_operands) {
   auto const base = closed(base_operand);
   auto const exponent = closed(exponent_operand);
   facts m;
-  if (finite_base()) {
+  if (finite_operands()) {
     if (number.even || exponent.contains(even{})) {
       m.insert(nonnegative{});
       m.insert(real_tag{});

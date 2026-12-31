@@ -167,7 +167,8 @@ void scalar_assumption_propagator::operator()(scalar_pow const &v) {
   auto exp_a = apply(v.expr_rhs());
   m_result =
       sign_rules::power(base_a, exp_a, exponent_number_of(v.expr_rhs()), [&v] {
-        return !detail::holds_nonfinite_number(v.expr_lhs());
+        return !detail::holds_nonfinite_number(v.expr_lhs()) &&
+               !detail::holds_nonfinite_number(v.expr_rhs());
       });
 }
 
@@ -376,8 +377,10 @@ public:
     auto const &base_a = ensure_assumptions(v.expr_lhs());
     auto const &exp_a = ensure_assumptions(v.expr_rhs());
     m_result = sign_rules::power(
-        base_a, exp_a, exponent_number_of(v.expr_rhs()),
-        [&v] { return !detail::holds_nonfinite_number(v.expr_lhs()); });
+        base_a, exp_a, exponent_number_of(v.expr_rhs()), [&v] {
+          return !detail::holds_nonfinite_number(v.expr_lhs()) &&
+                 !detail::holds_nonfinite_number(v.expr_rhs());
+        });
   }
 
   // Functions: their range facts, from the function table

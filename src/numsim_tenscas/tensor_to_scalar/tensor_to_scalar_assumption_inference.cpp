@@ -104,8 +104,10 @@ public:
     number.even = false;
     number.odd = false;
     m_result = sign_rules::power(
-        m_operand(v.expr_lhs()), m_operand(v.expr_rhs()), number,
-        [&v] { return !detail::holds_nonfinite_number(v.expr_lhs()); });
+        m_operand(v.expr_lhs()), m_operand(v.expr_rhs()), number, [&v] {
+          return !detail::holds_nonfinite_number(v.expr_lhs()) &&
+                 !detail::holds_nonfinite_number(v.expr_rhs());
+        });
   }
   void operator()(tensor_to_scalar_if_then_else const &v) override {
     m_result =
