@@ -1,5 +1,6 @@
 #include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_assumption_inference.h>
 
+#include <numsim_tenscas/core/holds_nonfinite.h>
 #include <numsim_tenscas/core/sign_rules.h>
 #include <numsim_tenscas/scalar/scalar_assume.h>
 #include <numsim_tenscas/tensor/tensor_assume.h>
@@ -99,10 +100,12 @@ public:
   void operator()(tensor_to_scalar_pow const &v) override {
     using traits = domain_traits<tensor_to_scalar_expression>;
     auto number = sign_rules::exponent_number_of<traits>(v.expr_rhs());
-    // t2s does not read the parity yet: u^even gives no sign here
+    // t2s does not read the parity yet: u^even and u^odd give no sign here
     number.even = false;
-    m_result = sign_rules::power(m_operand(v.expr_lhs()),
-                                 m_operand(v.expr_rhs()), number);
+    number.odd = false;
+    m_result = sign_rules::power(
+        m_operand(v.expr_lhs()), m_operand(v.expr_rhs()), number,
+        [&v] { return !detail::holds_nonfinite_number(v.expr_lhs()); });
   }
   void operator()(tensor_to_scalar_if_then_else const &v) override {
     m_result =
