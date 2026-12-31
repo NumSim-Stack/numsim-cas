@@ -1364,4 +1364,86 @@ TEST_F(AssumptionFixture, WholeDoubleExponentHasItsParity) {
   EXPECT_FALSE(is_nonnegative(pow(x, c(3.0))));
 }
 
+// A negative base to an odd integer power is negative.
+TEST_F(AssumptionFixture, OddPowerOfNegativeBaseIsNegative) {
+  using namespace numsim::tenscas;
+  auto [n, m, k] = make_scalar_variable("n", "m", "k");
+  n.assumption(negative{});
+  m.assumption(nonpositive{});
+  k.assumption(odd{});
+  auto const c = [](auto v) { return make_scalar_constant(v); };
+  EXPECT_TRUE(is_negative(pow(n, c(-1))));
+  EXPECT_TRUE(is_negative(pow(n, c(3))));
+  EXPECT_TRUE(is_negative(pow(n, c(3.0))));
+  EXPECT_TRUE(is_negative(pow(n, k)));
+  EXPECT_TRUE(is_positive(-pow(n, c(-1))));
+  EXPECT_FALSE(is_negative(pow(n, c(2))));
+  // a base that may be zero, an unknown sign or parity gives no strict sign
+  EXPECT_FALSE(is_negative(pow(m, c(3))));
+  EXPECT_FALSE(is_negative(pow(x, c(3))));
+  EXPECT_FALSE(is_negative(pow(n, y)));
+  // every double this large is even
+  EXPECT_FALSE(is_negative(pow(n, c(1e300))));
+}
+
+// -k has the parity of k, so pow(n,-k) is signed like pow(n,k).
+TEST_F(AssumptionFixture, NegatedOddExponentKeepsItsParity) {
+  using namespace numsim::tenscas;
+  auto [n, k] = make_scalar_variable("n", "k");
+  n.assumption(negative{});
+  k.assumption(odd{});
+  auto const p = pow(n, -k);
+  EXPECT_TRUE(is_negative(p));
+  EXPECT_EQ(abs(p), -p);
+  EXPECT_EQ(sign(p), -make_scalar_constant(1));
+}
+
+// An inf or nan base gets no sign from an odd exponent: the sum is nan.
+TEST_F(AssumptionFixture, NonFiniteBaseOfOddPowerHasNoSign) {
+  using namespace numsim::tenscas;
+  auto [k] = make_scalar_variable("k");
+  k.assumption(odd{});
+  auto const inf =
+      make_scalar_constant(std::numeric_limits<double>::infinity());
+  auto const p = pow(-inf, k);
+  EXPECT_FALSE(is_negative(p));
+  EXPECT_FALSE(is_same<scalar_zero>(p + abs(p)));
+}
+
+// An inf or nan base gets no sign from any rule: pow - |pow| is nan.
+TEST_F(AssumptionFixture, NonFiniteBaseOfPowerHasNoSign) {
+  using namespace numsim::tenscas;
+  auto [k] = make_scalar_variable("k");
+  k.assumption(even{});
+  auto const inf =
+      make_scalar_constant(std::numeric_limits<double>::infinity());
+  auto const nan =
+      make_scalar_constant(std::numeric_limits<double>::quiet_NaN());
+  for (auto const &p : {pow(inf, y), pow(-inf, k), pow(nan, k),
+                        pow(inf + abs(x), y), pow(inf * x, k)}) {
+    EXPECT_FALSE(is_positive(p)) << to_string(p);
+    EXPECT_FALSE(is_nonnegative(p)) << to_string(p);
+    EXPECT_FALSE(is_nonzero(p)) << to_string(p);
+    EXPECT_FALSE(is_same<scalar_zero>(p - abs(p))) << to_string(p);
+  }
+}
+
+// An inf or nan exponent gets no sign either: x^inf is inf for x > 1.
+TEST_F(AssumptionFixture, NonFiniteExponentOfPowerHasNoSign) {
+  using namespace numsim::tenscas;
+  auto [p] = make_scalar_variable("p");
+  p.assumption(positive{});
+  auto const inf =
+      make_scalar_constant(std::numeric_limits<double>::infinity());
+  auto const nan =
+      make_scalar_constant(std::numeric_limits<double>::quiet_NaN());
+  for (auto const &q : {pow(p, inf), pow(p, -inf), pow(p, nan), pow(p, inf + y),
+                        pow(p, inf * y), pow(abs(y), abs(y) + inf)}) {
+    EXPECT_FALSE(is_positive(q)) << to_string(q);
+    EXPECT_FALSE(is_nonnegative(q)) << to_string(q);
+    EXPECT_FALSE(is_nonzero(q)) << to_string(q);
+    EXPECT_FALSE(is_same<scalar_zero>(q - abs(q))) << to_string(q);
+  }
+}
+
 #endif // SCALARASSUMPTIONTEST_H

@@ -158,15 +158,17 @@ private:
 };
 
 // What a domain knows of an exponent's value beyond its facts: it is a number
-// that is an integer, or an even one.
+// that is an integer, an even one or an odd one.
 struct exponent_number {
   bool integer{false};
   bool even{false};
+  bool odd{false};
 };
 
 // The exponent_number of an exponent node, from the domain's numeric reading:
 // a whole number is an integer, and its parity is known for an exact integer
-// of any size, a whole rational and a whole double in the int64 range.
+// of any size, a whole rational and a whole double in the int64 range. A
+// double outside that range is claimed neither even nor odd.
 template <typename Traits>
 exponent_number
 exponent_number_of(typename Traits::expr_holder_t const &exponent) {
@@ -180,47 +182,62 @@ exponent_number_of(typename Traits::expr_holder_t const &exponent) {
         if constexpr (std::is_same_v<V, std::int64_t>) {
           number.integer = true;
           number.even = x % 2 == 0;
+          number.odd = !number.even;
         } else if constexpr (std::is_same_v<V, rational_t>) {
           number.integer = x.den == 1;
           number.even = number.integer && x.num % 2 == 0;
+          number.odd = number.integer && !number.even;
         } else if constexpr (std::is_same_v<V, double>) {
           number.integer = std::isfinite(x) && std::floor(x) == x;
-          number.even = number.integer && x >= -0x1p63 && x < 0x1p63 &&
-                        std::fmod(x, 2.0) == 0.0;
+          bool const in_range = x >= -0x1p63 && x < 0x1p63;
+          number.even = number.integer && in_range && std::fmod(x, 2.0) == 0.0;
+          number.odd = number.integer && in_range && !number.even;
         } else if constexpr (std::is_same_v<V, big_exact>) {
           // an integer past int64 is even when its exact half is an integer
           number.integer = x.is_integer();
           number.even = number.integer && is_integer(*value / scalar_number{2});
+          number.odd = number.integer && !number.even;
         }
       },
       value->raw());
   return number;
 }
 
-// base^exponent: base^even ≥ 0, positive^real > 0, nonnegative^nonnegative
-// ≥ 0 (0^0 = 1; a negative or non-real exponent gets no sign). A negative
-// base has a real power only for an integer exponent. No complex guard:
-// complex is rejected at construction.
+// base^exponent: base^even ≥ 0, negative^odd < 0, positive^real > 0,
+// nonnegative^nonnegative ≥ 0 (0^0 = 1; a negative or non-real exponent gets no
+// sign). A negative base has a real power only for an integer exponent. No
+// complex guard: complex is rejected at construction.
+// finite_operands() is false for a base or exponent holding inf or nan, which
+// gets no sign: pow(x,inf) - abs(pow(x,inf)) is nan for x > 1, so no fact may
+// cancel the two.
+template <typename FiniteOperands>
 inline facts power(facts const &base_operand, facts const &exponent_operand,
-                   exponent_number number) {
+                   exponent_number number,
+                   FiniteOperands const &finite_operands) {
   auto const base = closed(base_operand);
   auto const exponent = closed(exponent_operand);
   facts m;
-  if (number.even || exponent.contains(even{})) {
-    m.insert(nonnegative{});
-    m.insert(real_tag{});
-    if (base.contains(nonzero{}))
+  if (finite_operands()) {
+    if (number.even || exponent.contains(even{})) {
+      m.insert(nonnegative{});
+      m.insert(real_tag{});
+      if (base.contains(nonzero{}))
+        m.insert(positive{});
+    }
+    if (base.contains(positive{})) {
       m.insert(positive{});
-  }
-  if (base.contains(positive{})) {
-    m.insert(positive{});
-    m.insert(nonnegative{});
-    m.insert(nonzero{});
-    m.insert(real_tag{});
-  }
-  if (base.contains(nonnegative{}) && exponent.contains(nonnegative{})) {
-    m.insert(nonnegative{});
-    m.insert(real_tag{});
+      m.insert(nonnegative{});
+      m.insert(nonzero{});
+      m.insert(real_tag{});
+    }
+    if (provably_negative(base) && (number.odd || exponent.contains(odd{}))) {
+      m.insert(negative{});
+      m.insert(real_tag{});
+    }
+    if (base.contains(nonnegative{}) && exponent.contains(nonnegative{})) {
+      m.insert(nonnegative{});
+      m.insert(real_tag{});
+    }
   }
   const bool integer_exponent = number.integer || exponent.contains(integer{});
   if ((base.contains(real_tag{}) || at_least_nonneg(base)) &&
@@ -236,7 +253,8 @@ inline facts negated(facts const &operand) {
   facts r;
   for (numeric_assumption const f :
        {numeric_assumption{nonzero{}}, numeric_assumption{real_tag{}},
-        numeric_assumption{integer{}}, numeric_assumption{rational{}}})
+        numeric_assumption{integer{}}, numeric_assumption{rational{}},
+        numeric_assumption{even{}}, numeric_assumption{odd{}}})
     if (u.contains(f))
       r.insert(f);
   if (u.contains(positive{}))
