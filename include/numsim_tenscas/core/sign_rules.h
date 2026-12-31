@@ -207,8 +207,9 @@ exponent_number_of(typename Traits::expr_holder_t const &exponent) {
 // nonnegative^nonnegative ≥ 0 (0^0 = 1; a negative or non-real exponent gets no
 // sign). A negative base has a real power only for an integer exponent. No
 // complex guard: complex is rejected at construction.
+template <typename FiniteBase>
 inline facts power(facts const &base_operand, facts const &exponent_operand,
-                   exponent_number number) {
+                   exponent_number number, FiniteBase const &finite_base) {
   auto const base = closed(base_operand);
   auto const exponent = closed(exponent_operand);
   facts m;
@@ -224,7 +225,10 @@ inline facts power(facts const &base_operand, facts const &exponent_operand,
     m.insert(nonzero{});
     m.insert(real_tag{});
   }
-  if (provably_negative(base) && (number.odd || exponent.contains(odd{}))) {
+  // finite_base() is false for a base holding inf or nan: (-inf)^3 + its
+  // absolute value is nan, so no fact may cancel the two
+  if (provably_negative(base) && (number.odd || exponent.contains(odd{})) &&
+      finite_base()) {
     m.insert(negative{});
     m.insert(real_tag{});
   }
@@ -246,7 +250,8 @@ inline facts negated(facts const &operand) {
   facts r;
   for (numeric_assumption const f :
        {numeric_assumption{nonzero{}}, numeric_assumption{real_tag{}},
-        numeric_assumption{integer{}}, numeric_assumption{rational{}}})
+        numeric_assumption{integer{}}, numeric_assumption{rational{}},
+        numeric_assumption{even{}}, numeric_assumption{odd{}}})
     if (u.contains(f))
       r.insert(f);
   if (u.contains(positive{}))

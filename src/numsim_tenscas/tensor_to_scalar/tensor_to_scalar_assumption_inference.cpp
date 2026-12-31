@@ -1,5 +1,6 @@
 #include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_assumption_inference.h>
 
+#include <numsim_tenscas/core/holds_nonfinite.h>
 #include <numsim_tenscas/core/sign_rules.h>
 #include <numsim_tenscas/scalar/scalar_assume.h>
 #include <numsim_tenscas/tensor/tensor_assume.h>
@@ -102,8 +103,9 @@ public:
     // t2s does not read the parity yet: u^even and u^odd give no sign here
     number.even = false;
     number.odd = false;
-    m_result = sign_rules::power(m_operand(v.expr_lhs()),
-                                 m_operand(v.expr_rhs()), number);
+    m_result = sign_rules::power(
+        m_operand(v.expr_lhs()), m_operand(v.expr_rhs()), number,
+        [&v] { return !detail::holds_nonfinite_number(v.expr_lhs()); });
   }
   void operator()(tensor_to_scalar_if_then_else const &v) override {
     m_result =

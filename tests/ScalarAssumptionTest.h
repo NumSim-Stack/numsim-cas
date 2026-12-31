@@ -1364,7 +1364,7 @@ TEST_F(AssumptionFixture, WholeDoubleExponentHasItsParity) {
   EXPECT_FALSE(is_nonnegative(pow(x, c(3.0))));
 }
 
-// A negative base to an odd integer power is negative (#306).
+// A negative base to an odd integer power is negative.
 TEST_F(AssumptionFixture, OddPowerOfNegativeBaseIsNegative) {
   using namespace numsim::tenscas;
   auto [n, m, k] = make_scalar_variable("n", "m", "k");
@@ -1384,6 +1384,30 @@ TEST_F(AssumptionFixture, OddPowerOfNegativeBaseIsNegative) {
   EXPECT_FALSE(is_negative(pow(n, y)));
   // every double this large is even
   EXPECT_FALSE(is_negative(pow(n, c(1e300))));
+}
+
+// -k has the parity of k, so pow(n,-k) is signed like pow(n,k).
+TEST_F(AssumptionFixture, NegatedOddExponentKeepsItsParity) {
+  using namespace numsim::tenscas;
+  auto [n, k] = make_scalar_variable("n", "k");
+  n.assumption(negative{});
+  k.assumption(odd{});
+  auto const p = pow(n, -k);
+  EXPECT_TRUE(is_negative(p));
+  EXPECT_EQ(abs(p), -p);
+  EXPECT_EQ(sign(p), -make_scalar_constant(1));
+}
+
+// An inf or nan base gets no sign from an odd exponent: the sum is nan.
+TEST_F(AssumptionFixture, NonFiniteBaseOfOddPowerHasNoSign) {
+  using namespace numsim::tenscas;
+  auto [k] = make_scalar_variable("k");
+  k.assumption(odd{});
+  auto const inf =
+      make_scalar_constant(std::numeric_limits<double>::infinity());
+  auto const p = pow(-inf, k);
+  EXPECT_FALSE(is_negative(p));
+  EXPECT_FALSE(is_same<scalar_zero>(p + abs(p)));
 }
 
 #endif // SCALARASSUMPTIONTEST_H

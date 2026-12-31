@@ -1,5 +1,6 @@
 #include <numsim_tenscas/scalar/visitors/scalar_assumption_propagator.h>
 
+#include <numsim_tenscas/core/holds_nonfinite.h>
 #include <numsim_tenscas/core/sign_rules.h>
 #include <numsim_tenscas/scalar/scalar_assume.h>
 #include <numsim_tenscas/scalar/scalar_function_domains.h>
@@ -164,7 +165,10 @@ exponent_number_of(expression_holder<scalar_expression> const &exponent) {
 void scalar_assumption_propagator::operator()(scalar_pow const &v) {
   auto base_a = apply(v.expr_lhs());
   auto exp_a = apply(v.expr_rhs());
-  m_result = sign_rules::power(base_a, exp_a, exponent_number_of(v.expr_rhs()));
+  m_result =
+      sign_rules::power(base_a, exp_a, exponent_number_of(v.expr_rhs()), [&v] {
+        return !detail::holds_nonfinite_number(v.expr_lhs());
+      });
 }
 
 // ─── Functions: their range facts, from the function table ────────
@@ -371,8 +375,9 @@ public:
   void operator()(scalar_pow const &v) override {
     auto const &base_a = ensure_assumptions(v.expr_lhs());
     auto const &exp_a = ensure_assumptions(v.expr_rhs());
-    m_result =
-        sign_rules::power(base_a, exp_a, exponent_number_of(v.expr_rhs()));
+    m_result = sign_rules::power(
+        base_a, exp_a, exponent_number_of(v.expr_rhs()),
+        [&v] { return !detail::holds_nonfinite_number(v.expr_lhs()); });
   }
 
   // Functions: their range facts, from the function table

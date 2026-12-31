@@ -1934,6 +1934,17 @@ TEST(TensorAlgebraScalarMul, NegatedNegativeScalarInverseKeepsPD) {
   EXPECT_FALSE(is_positive_semidefinite(inv(n * Q)));
 }
 
+// With k odd, -pow(n,k)*Q is PD and so is its inverse.
+TEST(TensorAlgebraScalarMul, OddPowerCoefficientInverseKeepsPD) {
+  auto Q = std::get<0>(make_tensor_variable(std::tuple{"Q", 3, 2}));
+  auto [n, k] = make_scalar_variable("n", "k");
+  Q.assumption(positive_definite{});
+  n.assumption(negative{});
+  k.assumption(odd{});
+  EXPECT_TRUE(is_positive_definite(-pow(n, k) * Q));
+  EXPECT_TRUE(is_positive_definite(inv(-pow(n, k) * Q)));
+}
+
 // The sign of an unassumed n is unknown, so no definiteness follows.
 TEST(TensorAlgebraScalarMul, UnknownScalarInverseIsNotPD) {
   auto Q = std::get<0>(make_tensor_variable(std::tuple{"Q", 3, 2}));
