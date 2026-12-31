@@ -3,7 +3,7 @@
 
 #include <cstdint>
 #include <limits>
-#include <numsim_tenscas/core/cas_error.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/tensor/tensor_expression.h>
 #include <numsim_tenscas/tensor/tensor_functions.h>
 #include <numsim_tenscas/tensor/tensor_std.h>

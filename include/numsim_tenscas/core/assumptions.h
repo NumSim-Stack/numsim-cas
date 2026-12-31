@@ -5,8 +5,8 @@
 #include <atomic>
 #include <cstdint>
 #include <iterator>
-#include <numsim_tenscas/core/cas_error.h>
 #include <numsim_tenscas/core/core_fwd.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/numsim_tenscas_type_traits.h>
 #include <numsim_tenscas/tensor/sequence.h>
 #include <set>

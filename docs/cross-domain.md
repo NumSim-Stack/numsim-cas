@@ -352,7 +352,7 @@ NumSim-TensCAS/
 │   │   ├── diff.h
 │   │   ├── substitute.h
 │   │   ├── domain_traits.h
-│   │   ├── cas_error.h
+│   │   ├── tenscas_error.h
 │   │   ├── evaluator_base.h
 │   │   ├── unary_op.h
 │   │   ├── binary_op.h

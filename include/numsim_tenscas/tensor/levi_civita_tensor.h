@@ -1,7 +1,7 @@
 #ifndef LEVI_CIVITA_TENSOR_H
 #define LEVI_CIVITA_TENSOR_H
 
-#include <numsim_tenscas/core/cas_error.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/tensor/tensor_expression.h>
 
 namespace numsim::tenscas {

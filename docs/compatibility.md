@@ -32,8 +32,8 @@ in a later one, and not every print parses even in the same release: the
 parser reads no tensor product and no tensor power yet (#649).
 
 **Errors.** The error types are API; the text of their messages is not. Every
-exception the library throws derives from `cas_error` (parser errors from
-`parse_error`, which is a `cas_error`); only an allocation failure
+exception the library throws derives from `tenscas_error` (parser errors from
+`parse_error`, which is a `tenscas_error`); only an allocation failure
 (`std::bad_alloc`) is passed on as it is. An error that a
 library function raises while the parser builds an expression reaches the
 caller as that error, not as a `parse_error`, and without a position (#282). The

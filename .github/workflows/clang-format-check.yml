@@ -24,13 +24,13 @@ jobs:
       - name: Check changelog fragments
         run: python3 tools/assemble_changelog.py --check
 
-      # Exception types are API: the library throws cas_error subclasses only.
+      # Exception types are API: the library throws tenscas_error subclasses only.
       - name: Check for std exceptions
         run: |
           # Comment lines may name a std exception.
           if grep -rnE 'throw[[:space:]]+(::)?std::' include src \
             | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|/?\*)'; then
-            echo "throw a cas_error subclass (core/cas_error.h)"; exit 1
+            echo "throw a tenscas_error subclass (core/tenscas_error.h)"; exit 1
           fi
 
       # Pinned to the exact version .pre-commit-config.yaml uses: Ubuntu's

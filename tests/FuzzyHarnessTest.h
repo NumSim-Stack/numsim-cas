@@ -68,7 +68,7 @@ class FuzzyHarnessExceptionTest : public ::testing::TestWithParam<ThrowPhase> {
 };
 
 // A non-CAS exception is a library bug, not a capability limit.
-TEST_P(FuzzyHarnessExceptionTest, NonCasExceptionFails) {
+TEST_P(FuzzyHarnessExceptionTest, NonTensCasExceptionFails) {
   ThrowingMachine machine(
       GetParam(), [] { throw std::out_of_range("sentinel out_of_range"); });
   TestResult result = TestResult::Pass;

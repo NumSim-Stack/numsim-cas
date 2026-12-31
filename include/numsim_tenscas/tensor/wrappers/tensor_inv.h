@@ -1,7 +1,7 @@
 #ifndef TENSOR_INV_H
 #define TENSOR_INV_H
 
-#include <numsim_tenscas/core/cas_error.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <numsim_tenscas/core/unary_op.h>
 #include <numsim_tenscas/tensor/tensor_assume.h>
 #include <numsim_tenscas/tensor/tensor_expression.h>

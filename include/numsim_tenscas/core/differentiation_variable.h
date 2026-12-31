@@ -1,9 +1,9 @@
 #ifndef DIFFERENTIATION_VARIABLE_H
 #define DIFFERENTIATION_VARIABLE_H
 
-#include <numsim_tenscas/core/cas_error.h>
 #include <numsim_tenscas/core/expression_holder.h>
 #include <numsim_tenscas/core/require_valid.h>
+#include <numsim_tenscas/core/tenscas_error.h>
 #include <string>
 
 namespace numsim::tenscas {

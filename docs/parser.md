@@ -279,7 +279,7 @@ These still raise `unknown_function_error` or `type_mismatch_error`:
 ## Error Catalogue
 
 All parser errors inherit from `numsim::tenscas::parser::parse_error`
-which itself inherits from `cas_error`. Each carries `position()`,
+which itself inherits from `tenscas_error`. Each carries `position()`,
 `line()`, `column()`, and renders `what()` with a snippet plus caret.
 
 | Subclass | When fired | Extra fields |
