@@ -233,6 +233,72 @@ TEST(FunctionRules, SignRulesKeepValueAndDomain) {
   }
 }
 
+// An inf or NaN factor stays in sign and abs: sign(inf*x) is sign(nan), NaN,
+// at x = 0, where sign(x) is 0. A finite factor still comes out.
+TEST(FunctionRules, ANonfiniteFactorStaysInSignAndAbs) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  double const inf = HUGE_VAL;
+  double const nan = std::nan("");
+  EXPECT_EQ(to_string(sign(inf * x)), "sign(inf*x)");
+  EXPECT_EQ(to_string(sign(-inf * x)), "-sign(inf*x)");
+  EXPECT_EQ(to_string(sign(nan * x)), "nan");
+  EXPECT_EQ(to_string(sign(inf * x * y)), "sign(inf*x*y)");
+  EXPECT_EQ(to_string(abs(inf * x)), "abs(inf*x)");
+  EXPECT_EQ(to_string(abs(-inf * x)), "abs(inf*x)");
+  EXPECT_EQ(to_string(abs(nan * x)), "nan");
+  // 10^400 is exact, but its double, which evaluation uses, is inf
+  auto const big = pow(make_scalar_constant(10), 400);
+  auto const big_x = "(" + to_string(big) + "*x)";
+  EXPECT_EQ(to_string(sign(big * x)), "sign" + big_x);
+  EXPECT_EQ(to_string(sign(-big * x)), "-sign" + big_x);
+  EXPECT_EQ(to_string(abs(big * x)), "abs" + big_x);
+  EXPECT_EQ(to_string(abs(-big * x)), "abs" + big_x);
+  EXPECT_EQ(to_string(sign(2.5 * x)), "sign(x)");
+  EXPECT_EQ(to_string(abs(-2.5 * x)), "2.5*abs(x)");
+  EXPECT_EQ(to_string(sign(-2 * x - 4 * y)), "-sign(x+2*y)");
+
+  auto const sgn = [](double v) {
+    return std::isnan(v) ? v : double((v > 0) - (v < 0));
+  };
+  struct value_case {
+    std::string name;
+    function_rule_holder built;
+    std::function<double(double)> input;
+  };
+  std::vector<value_case> const cases{
+      {"sign(inf*x)", sign(inf * x), [&](double v) { return sgn(inf * v); }},
+      {"sign(-inf*x)", sign(-inf * x), [&](double v) { return sgn(-inf * v); }},
+      {"abs(inf*x)", abs(inf * x), [&](double v) { return std::abs(inf * v); }},
+      {"abs(-inf*x)", abs(-inf * x),
+       [&](double v) { return std::abs(-inf * v); }},
+      {"sign(x)*sign(inf*x)", sign(x) * sign(inf * x),
+       [&](double v) { return sgn(v) * sgn(inf * v); }},
+      {"abs(x)*sign(inf*x)", abs(x) * sign(inf * x),
+       [&](double v) { return std::abs(v) * sgn(inf * v); }},
+      {"sign(inf*x)^2", pow(sign(inf * x), 2),
+       [&](double v) { return sgn(inf * v) * sgn(inf * v); }},
+      {"sign((inf*x)^3)", sign(pow(inf * x, 3)),
+       [&](double v) { return sgn(std::pow(inf * v, 3)); }},
+      {"sign(10^400*x)", sign(big * x), [&](double v) { return sgn(inf * v); }},
+      {"sign(-10^400*x)", sign(-big * x),
+       [&](double v) { return sgn(-inf * v); }},
+      {"abs(-10^400*x)", abs(-big * x),
+       [&](double v) { return std::abs(inf * v); }},
+  };
+  for (auto const &c : cases) {
+    for (double const v : {-2.0, -0.5, 0.0, 0.5, 2.0}) {
+      scalar_evaluator<double> ev;
+      ev.set(x, v);
+      double const got = ev.apply(c.built);
+      double const want = c.input(v);
+      if (std::isnan(want))
+        EXPECT_TRUE(std::isnan(got)) << c.name << " at " << v;
+      else
+        EXPECT_EQ(got, want) << c.name << " at " << v;
+    }
+  }
+}
+
 // f(1) has the kind of its argument: an exact 1 gives an exact value, a
 // double 1 a double.
 TEST(FunctionRules, ValueAtOneHasTheKindOfTheArgument) {
