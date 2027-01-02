@@ -11,6 +11,7 @@
 #include <numsim_tenscas/tensor/sequence.h>
 #include <set>
 #include <string_view>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
@@ -60,16 +61,33 @@ using numeric_assumption =
                  even, odd, rational, irrational, real_tag, complex_tag, prime>;
 
 namespace detail {
-// The name of each fact, in variant order, for messages and bindings.
-inline constexpr std::string_view numeric_assumption_names[] = {
-    "positive", "negative", "nonzero", "nonnegative", "nonpositive",
-    "integer",  "even",     "odd",     "rational",    "irrational",
-    "real",     "complex",  "prime"};
-static_assert(std::size(numeric_assumption_names) ==
-              std::variant_size_v<numeric_assumption>);
+// Each tag's name, for messages and the API manifest.
+NUMSIM_TENSCAS_TAG_NAME(positive)
+NUMSIM_TENSCAS_TAG_NAME(negative)
+NUMSIM_TENSCAS_TAG_NAME(nonzero)
+NUMSIM_TENSCAS_TAG_NAME(nonnegative)
+NUMSIM_TENSCAS_TAG_NAME(nonpositive)
+NUMSIM_TENSCAS_TAG_NAME(integer)
+NUMSIM_TENSCAS_TAG_NAME(even)
+NUMSIM_TENSCAS_TAG_NAME(odd)
+NUMSIM_TENSCAS_TAG_NAME(rational)
+NUMSIM_TENSCAS_TAG_NAME(irrational)
+NUMSIM_TENSCAS_TAG_NAME(prime)
+// These two are spelled without the suffix that avoids the std names.
+template <> struct tag_name<real_tag> {
+  static constexpr std::string_view value = "real";
+};
+template <> struct tag_name<complex_tag> {
+  static constexpr std::string_view value = "complex";
+};
+
 constexpr std::string_view
 numeric_assumption_name(numeric_assumption const &a) {
-  return numeric_assumption_names[a.index()];
+  return std::visit(
+      [](auto const &tag) {
+        return tag_name<std::remove_cvref_t<decltype(tag)>>::value;
+      },
+      a);
 }
 } // namespace detail
 

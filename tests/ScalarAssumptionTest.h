@@ -904,6 +904,30 @@ TEST(ScalarAssumptionConcept, IrrationalAndComplexAreUnsupported) {
       "complex_tag has no assumption() overload; concept must reject");
 }
 
+// Messages and the API manifest spell each scalar fact this way.
+TEST(ScalarFactName, EveryFactIsNamedByItsTag) {
+  namespace nt = numsim::tenscas;
+  auto const expect_name = []<class Tag>(Tag tag, std::string_view name) {
+    EXPECT_EQ(nt::detail::tag_name<Tag>::value, name);
+    EXPECT_EQ(nt::detail::numeric_assumption_name(tag), name);
+  };
+  expect_name(nt::positive{}, "positive");
+  expect_name(nt::negative{}, "negative");
+  expect_name(nt::nonzero{}, "nonzero");
+  expect_name(nt::nonnegative{}, "nonnegative");
+  expect_name(nt::nonpositive{}, "nonpositive");
+  expect_name(nt::integer{}, "integer");
+  expect_name(nt::even{}, "even");
+  expect_name(nt::odd{}, "odd");
+  expect_name(nt::rational{}, "rational");
+  expect_name(nt::irrational{}, "irrational");
+  expect_name(nt::real_tag{}, "real");
+  expect_name(nt::complex_tag{}, "complex");
+  expect_name(nt::prime{}, "prime");
+  static_assert(std::variant_size_v<nt::numeric_assumption> == 13,
+                "a new scalar fact needs its name pinned here");
+}
+
 // ─── Step 6: cross-domain consistency sweep ─────────────────────────
 // Verification (not new feature) that the step-2/3/4/5 work landed
 // consistently across the scalar / tensor / t2s domains. Audits the
