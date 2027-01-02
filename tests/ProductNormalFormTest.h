@@ -298,6 +298,7 @@ struct exponent_sweep {
   };
   int sets = 0, dependent = 0, with_double = 0;
   std::vector<std::string> wrong, unrounded;
+  std::string first_dependent;
 
   product_holder draw() {
     auto const k = std::uniform_int_distribution<std::size_t>(
@@ -365,6 +366,8 @@ struct exponent_sweep {
         if (!std::isnan(a) && !std::isnan(b) && !close(a, b, 1e-12))
           unrounded.push_back(to_string(reps[i]) + " vs " + to_string(reps[0]));
       }
+    if (reps.size() > 1 && exact_only && first_dependent.empty())
+      first_dependent = to_string(reps[0]) + " | " + to_string(reps[1]);
     if (reps.size() > 1)
       ++(exact_only ? dependent : with_double);
   }
@@ -438,7 +441,8 @@ TEST(ProductNormalForm, ExponentOrderSweep) {
   EXPECT_TRUE(sweep.unrounded.empty())
       << sweep.unrounded.size()
       << " sets differ, first: " << sweep.unrounded.front();
-  EXPECT_EQ(sweep.dependent, 0) << "of " << sweep.sets << " sets";
+  EXPECT_EQ(sweep.dependent, 0)
+      << "of " << sweep.sets << " sets, first: " << sweep.first_dependent;
   // Ratchet: a double exponent sum may round differently by order. The pool's
   // doubles are dyadic and add exactly; these sets mix them with exact
   // non-dyadic rationals (1/3, 1/6), rounded into the sum at different steps.
@@ -471,8 +475,63 @@ TEST(ProductNormalForm, SymbolicExponentOrderSweep) {
   EXPECT_TRUE(sweep.unrounded.empty())
       << sweep.unrounded.size()
       << " sets differ, first: " << sweep.unrounded.front();
-  EXPECT_EQ(sweep.dependent, 0) << "of " << sweep.sets << " sets";
-  // Ratchet: mixed double and exact exponents may round by order.
+  EXPECT_EQ(sweep.dependent, 0)
+      << "of " << sweep.sets << " sets, first: " << sweep.first_dependent;
+  // Ratchet: a double exponent sum may round by order. The 26 sets mix the
+  // pool's dyadic doubles with 1/3 or 1/6; a sum that rounds to a whole double
+  // takes the root form in one order only (pow(pow(x,0.5),4.0)).
+  EXPECT_LE(sweep.with_double, 26) << "of " << sweep.sets << " sets";
+}
+
+// The same symbolic exponents over tensor-to-scalar bases: det(B) and tr(B)
+// of B = diag(d, 1, 1) at negative, zero and positive d.
+TEST(ProductNormalForm, TensorToScalarSymbolicExponentOrderSweep) {
+  auto [y] = make_scalar_variable("y");
+  auto const half = exact(1, 2);
+  using t2s_holder = expression_holder<tensor_to_scalar_expression>;
+  auto const B = make_expression<tensor>("B", 3, 2);
+  struct point_t {
+    std::shared_ptr<tensor_data<double, 3, 2>> b;
+    double d, y;
+  };
+  std::vector<point_t> points;
+  for (double d : {-2.0, -0.5, 0.0, 0.5, 2.0})
+    for (double yv : {0.5, 1.0 / 3, 1.0, 2.0, -0.5, 1.5}) {
+      tmech::tensor<double, 3, 2> a;
+      a(0, 0) = d;
+      a(1, 1) = a(2, 2) = 1;
+      points.push_back({std::make_shared<tensor_data<double, 3, 2>>(a), d, yv});
+    }
+  auto const t2s_values = [&](std::vector<t2s_holder> const &fs) {
+    std::vector<double> out;
+    for (auto const &pt : points) {
+      tensor_to_scalar_evaluator<double> ev;
+      ev.set(B, pt.b);
+      ev.set_scalar(y, pt.y);
+      double v = 1;
+      for (auto const &f : fs)
+        v *= ev.apply(f);
+      out.push_back(v);
+    }
+    return out;
+  };
+  exponent_sweep sweep;
+  sweep.symbolic = {y, -y, y + half, y - half};
+  // det(B) is 0 at d = 0 and tr(B) at d = -2
+  sweep.allow_infinite = [&points](std::size_t k) {
+    return points[k].d == 0 || points[k].d == -2;
+  };
+  sweep.run<t2s_holder>({det(B)}, t2s_values, 60);
+  sweep.run<t2s_holder>({det(B), trace(B)}, t2s_values, 60);
+
+  EXPECT_TRUE(sweep.wrong.empty())
+      << sweep.wrong.size() << " wrong values, first: " << sweep.wrong.front();
+  EXPECT_TRUE(sweep.unrounded.empty())
+      << sweep.unrounded.size()
+      << " sets differ, first: " << sweep.unrounded.front();
+  EXPECT_EQ(sweep.dependent, 0)
+      << "of " << sweep.sets << " sets, first: " << sweep.first_dependent;
+  // Ratchet: the same 26 rounded sums as the scalar sweep.
   EXPECT_LE(sweep.with_double, 26) << "of " << sweep.sets << " sets";
 }
 

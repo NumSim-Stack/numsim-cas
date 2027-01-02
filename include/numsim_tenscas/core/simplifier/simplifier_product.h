@@ -122,20 +122,21 @@ public:
     add_symbolic(f.template get<pow_type>().expr_rhs());
   }
 
-  // Adds the factors of base in a factor map and takes them out through
-  // erase(key); false if the map has none. A base is matched as the map keys
-  // it, so a factor whose NaN makes == false still meets its partner.
-  template <typename Map, typename Erase>
-  bool collect(Map const &map, expr_holder_t const &base, Erase erase) {
-    std::vector<expr_holder_t> keys;
-    for (auto const &[key, factor] : map)
-      if (same_term(base_of(factor), base))
-        keys.push_back(key);
-    for (auto const &key : keys) {
-      add(map.find(key)->second);
-      erase(key);
+  // Adds the factors of base in a factor map and takes them out of it; false
+  // if the map has none. base is a copy, as it may live in an erased factor. A
+  // base is matched as the map keys it, so a NaN base still meets its partner.
+  template <typename Map> bool collect(Map &map, expr_holder_t const base) {
+    bool found = false;
+    for (auto it = map.begin(); it != map.end();) {
+      if (!same_term(base_of(it->second), base)) {
+        ++it;
+        continue;
+      }
+      add(it->second);
+      it = map.erase(it);
+      found = true;
     }
-    return !keys.empty();
+    return found;
   }
 
   // Hands each merged factor to keep if it is a power of base, else (a
@@ -985,8 +986,7 @@ private:
       return;
     }
     group g;
-    if (!g.collect(m_factors, base,
-                   [this](auto const &key) { m_factors.erase(key); })) {
+    if (!g.collect(m_factors, base)) {
       m_factors.emplace(f, f);
       return;
     }
