@@ -218,10 +218,19 @@ and its whole powers are a number in the coefficient. The powers of its base
 merge into it whatever builds them, so `pow(10,81/2)`, `pow(10,1/2)*pow(10,40)`
 and `pow(pow(10,1/2),81)` are one form, and an integer power is the number it
 stands for, so `pow(2,62)*2` and `pow(2,63)`, and `pow(1/10,41)` and
-`pow(10,-41)`, are one number each (#737). Bases written as different numbers
-still give two forms when the power is not a number (`pow(4,81/2)` and
-`pow(2,81)`, or `pow(pow(10,81),1/2)`, the root of the number `10^81`, and
-`pow(10,81/2)`); one canonical base for these is #737.
+`pow(10,-41)`, are one number each. An integer base is read as its smallest
+integer root `b`, with `b^k` the base for the largest `k`, so `pow(b^k,q)` is
+`pow(b,k*q)`: `sqrt(4)` is `2`, `pow(4,1/3)` is `pow(2,2/3)`, `sqrt(8)` is
+`2*sqrt(2)`, `pow(4,81/2)` is `pow(2,81)`, and `pow(pow(10,81),1/2)`, the root
+of the number `10^81`, is `pow(10,81/2)`. Only exact roots are taken, with no
+factoring (`sqrt(12)` stays). The roots of every integer an exact power folds
+to are taken: `pow(b,n)` is a number while `n*floor(log2 b)` is at most 65536,
+so such an integer has at most 131072 bits, and a larger one stays as written.
+A larger integer is a written number or a product of numbers, which multiply
+past the size bound of exact powers (#772). A rational base stays as written:
+`pow(4/9,1/2)` is not `2/3`. Bases that share a factor without being powers
+of one base still give two forms: `sqrt(3)*sqrt(12)` is not `6`, and
+`sqrt(2)*sqrt(6)` is not `2*sqrt(3)` (#737).
 
 ## The statements behind it
 

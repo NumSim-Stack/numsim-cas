@@ -385,15 +385,22 @@ template <typename Traits> struct integer_exponent_fold {
 
 // pow(c, q) of an exact c > 0 and an exact non-integer q is
 // c^floor(q) * pow(c, r) with 0 < r < 1, the form a product of powers of c
-// merges to. A negative base is not real there and keeps its form.
+// merges to. An integer c = b^k is first read as its smallest root b
+// (pow(8,1/2) is 2*pow(2,1/2)); a rational c stays as written. A negative
+// base is not real there and keeps its form.
 template <typename Traits> struct rational_power_fold {
   // The fact of the base that makes a fractional power of it real.
   using facts = needs<fact_positive>;
 
   static std::optional<typename Traits::expr_holder_t>
   apply(scalar_number const &base, scalar_number const &exponent) {
-    if (!is_exact(base) || !facts::admit(base) || is_one(base))
+    if (!is_exact(base) || !facts::admit(base) || is_one(base) ||
+        !is_exact(exponent) || is_integer(exponent))
       return std::nullopt;
+    if (auto const root = detail::smallest_integer_root(base))
+      return pow(
+          Traits::make_constant(root->base),
+          Traits::make_constant(exponent * scalar_number{root->exponent}));
     auto const split = rational_exponent_split::of(exponent);
     if (!split || split->whole() == scalar_number{0})
       return std::nullopt;
