@@ -145,13 +145,21 @@ definiteness scaled(coefficient_sign const &c, definiteness const &t) {
           (c.nonnegative && t.nsd) || (c.nonpositive && t.psd)};
 }
 
+// c*T; a factor of unknown sign keeps nothing, so T is not read: a chain of
+// such factors costs one step per node.
+definiteness scaled_by(coefficient_sign const &c, holder const &t) {
+  if (!c.nonnegative && !c.nonpositive)
+    return {};
+  return scaled(c, definiteness_of(t));
+}
+
 // The same rule for a scalar and a tensor-to-scalar factor.
 definiteness scaled_definiteness(tensor_scalar_mul const &m) {
-  return scaled(sign_of(m.expr_lhs()), definiteness_of(m.expr_rhs()));
+  return scaled_by(sign_of(m.expr_lhs()), m.expr_rhs());
 }
 
 definiteness scaled_definiteness(tensor_to_scalar_with_tensor_mul const &g) {
-  return scaled(sign_of(g.expr_rhs()), definiteness_of(g.expr_lhs()));
+  return scaled_by(sign_of(g.expr_rhs()), g.expr_lhs());
 }
 
 // The class of a scaled tensor, or nothing for another node.
