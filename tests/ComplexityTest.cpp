@@ -320,6 +320,19 @@ TEST(Complexity, TensorSumAppendOfRuleTermsIsLinear) {
   EXPECT_LT(ratio, linear_growth);
 }
 
+// The projection of a sum is the sum of the projected terms, appended in
+// place one by one.
+TEST(Complexity, ProjectionOfASumIsLinear) {
+  auto const ratio = tensor_sum_growth(400, [](auto const &v, holder const &x) {
+    auto s = v[0];
+    for (std::size_t i = 1; i < v.size(); ++i)
+      s += i % 2 ? x * v[i] : v[i];
+    auto const p = sym(s);
+    ASSERT_EQ(p.template get<tensor_add>().size(), v.size());
+  });
+  EXPECT_LT(ratio, linear_growth);
+}
+
 TEST(Complexity, ProductAppendIsLinear) {
   auto const ratio = growth(400, [](std::vector<holder> const &v) {
     auto p = v[0];

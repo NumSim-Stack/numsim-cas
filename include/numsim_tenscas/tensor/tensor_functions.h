@@ -154,6 +154,27 @@ try_matrix_product(expression_holder<tensor_expression> const &lhs,
                    expression_holder<tensor_expression> const &rhs,
                    sequence const &rhs_indices);
 
+/// The kind of P in the contraction P:X of P's last index pair with X's first,
+/// for a projector P of kind sym, skew, vol or dev on rank-2 tensors; nullopt
+/// for any other contraction.
+std::optional<ProjKind>
+left_projection_kind(expression_holder<tensor_expression> const &lhs,
+                     sequence const &lhs_indices, sequence const &rhs_indices);
+
+/// P:X for the projector P of that kind, as its builder makes it: sym, skew,
+/// vol or dev of a rank-2 X, the contraction of a higher-rank X.
+expression_holder<tensor_expression>
+projection(ProjKind kind, expression_holder<tensor_expression> const &x);
+
+/// P:X for a sum X as the sum of P:t over its terms t, so that a projection
+/// of a sum has one form, whatever the sum's grouping. nullopt where the
+/// joined terms overflow, inf or NaN, from finite numbers.
+std::optional<expression_holder<tensor_expression>>
+try_distribute_projector(expression_holder<tensor_expression> const &lhs,
+                         sequence const &lhs_indices,
+                         expression_holder<tensor_expression> const &rhs,
+                         sequence const &rhs_indices);
+
 using contraction_form = std::optional<expression_holder<tensor_expression>> (
         *)(expression_holder<tensor_expression> const &, sequence const &,
            expression_holder<tensor_expression> const &, sequence const &);
@@ -162,7 +183,7 @@ using contraction_form = std::optional<expression_holder<tensor_expression>> (
 /// that applies is the result. A new form is one more entry.
 inline constexpr auto contraction_forms = std::to_array<contraction_form>(
     {&try_contract_identity, &try_normalize_reversed_projector,
-     &try_matrix_product});
+     &try_distribute_projector, &try_matrix_product});
 
 inline std::optional<expression_holder<tensor_expression>>
 apply_contraction_forms(expression_holder<tensor_expression> const &lhs,

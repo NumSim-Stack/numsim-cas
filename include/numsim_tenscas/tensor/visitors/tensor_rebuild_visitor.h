@@ -130,6 +130,12 @@ public:
           // a zero operand goes through the product, which may fold it
           if (is_same<tensor_zero>(a) || is_same<tensor_zero>(b))
             return inner_product(a, v.indices_lhs(), b, v.indices_rhs());
+          // a projection goes through its builder, which keeps its normal
+          // form; a change of dimension is left to the node, which rejects it
+          if (auto const kind = detail_ip::left_projection_kind(
+                  a, v.indices_lhs(), v.indices_rhs());
+              kind && a.get().dim() == b.get().dim())
+            return detail_ip::projection(*kind, b);
           return make_expression<inner_product_wrapper>(a, v.indices_lhs(), b,
                                                         v.indices_rhs());
         });

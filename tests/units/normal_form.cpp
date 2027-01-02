@@ -7,6 +7,7 @@
 #include "PowProductInverseTest.h"
 #include "ProductNormalFormTest.h"
 #include "ProductScalarFactorTest.h"
+#include "ProjectionOfASumTest.h"
 #include "ScaledLikeTermsTest.h"
 #include "SumFormTest.h"
 #include "TensorMatrixProductFormTest.h"
