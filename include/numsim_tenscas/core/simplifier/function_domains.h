@@ -2,6 +2,7 @@
 #define NUMSIM_TENSCAS_CORE_SIMPLIFIER_FUNCTION_DOMAINS_H
 
 #include <numsim_tenscas/core/assumptions.h>
+#include <numsim_tenscas/core/holds_nonfinite.h>
 #include <numsim_tenscas/core/sign_rules.h>
 #include <numsim_tenscas/core/simplifier/rule_facts.h>
 
@@ -222,9 +223,10 @@ struct range_odd_increasing {
   }
 };
 
-// The sign facts of u flipped: -u.
+// The sign facts of u flipped: -u. They hold for a NaN u as well.
 struct range_negated {
   static constexpr bool reads_argument = true;
+  static constexpr bool holds_for_nan = true;
   static numeric_assumption_manager of(numeric_assumption_manager const &u) {
     return sign_rules::negated(u);
   }
@@ -237,6 +239,22 @@ struct range_unstated {
     return {};
   }
 };
+
+// Whether a range holds at a NaN u as well; f(NaN) is NaN for the others.
+template <typename Range>
+inline constexpr bool range_holds_for_nan =
+    requires { requires Range::holds_for_nan; };
+
+// The range facts of f(u), given the facts of u. A u holding an inf or NaN
+// number may be NaN (inf*u at u = 0), so f(u) then has no fact.
+template <typename Range, typename Expr>
+numeric_assumption_manager
+range_facts(expression_holder<Expr> const &u,
+            numeric_assumption_manager const &facts_of_u) {
+  if (!range_holds_for_nan<Range> && holds_nonfinite_number(u))
+    return {};
+  return Range::of(facts_of_u);
+}
 
 // ── Parity: f(-u) = sign·f(u). ────────────────────────────────────────────
 

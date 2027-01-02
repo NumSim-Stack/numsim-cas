@@ -131,9 +131,9 @@ private:
         typename detail::function_entry_of<tensor_to_scalar_function_table,
                                            Node>::range;
     if constexpr (range::reads_argument)
-      m_result = range::of(m_operand(v.expr()));
+      m_result = detail::range_facts<range>(v.expr(), m_operand(v.expr()));
     else
-      m_result = range::of({});
+      m_result = detail::range_facts<range>(v.expr(), {});
   }
 
   Operand m_operand;

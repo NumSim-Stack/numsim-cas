@@ -5,6 +5,7 @@
 #include "numsim_tenscas/numsim_tenscas.h"
 #include "numsim_tenscas/scalar/visitors/scalar_assumption_propagator.h"
 #include "numsim_tenscas/scalar/visitors/scalar_evaluator.h"
+#include "numsim_tenscas/tensor_to_scalar/tensor_to_scalar_assumption_inference.h"
 #include "numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
 #include "gtest/gtest.h"
 
@@ -12,6 +13,7 @@
 #include <cmath>
 #include <concepts>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <string>
 #include <type_traits>
@@ -216,6 +218,72 @@ TEST(FunctionTable, ParityMatchesTheNumbers) {
       }
     }
   });
+}
+
+// f(u) of a u holding inf or NaN has no range fact: inf*u is NaN at u = 0,
+// and f(NaN) is NaN. -u keeps the flipped facts of u; a finite u keeps all.
+TEST(FunctionTable, RangesGiveNoFactOfANonfiniteArgument) {
+  auto const inf =
+      make_scalar_constant(std::numeric_limits<double>::infinity());
+  auto const two = make_scalar_constant(2);
+  auto [u] = make_scalar_variable("u");
+  auto const X = make_expression<tensor>("X", 3, 2);
+  auto const check = []<typename Entry, typename Expr>(
+                         expression_holder<Expr> const &argument, bool finite) {
+    using range = typename Entry::range;
+    expression_holder<Expr> const e =
+        make_expression<typename Entry::node>(argument);
+    auto const name =
+        std::string(Entry::function::name) + "(" + to_string(argument) + ")";
+    infer_assumptions(e);
+    auto const lazy = e.get().assumptions();
+    auto const eager = [&] {
+      if constexpr (std::is_same_v<Expr, scalar_expression>)
+        return propagate_assumptions(e);
+      else
+        return detail::derived_t2s_facts(e);
+    }();
+    if (finite || detail::range_holds_for_nan<range>) {
+      infer_assumptions(argument);
+      auto const expected =
+          sign_rules::closed(range::of(argument.get().assumptions()));
+      EXPECT_TRUE(lazy.data() == expected.data()) << name;
+      EXPECT_TRUE(eager.data() == expected.data()) << name;
+    } else {
+      EXPECT_TRUE(lazy.data().empty()) << name;
+      EXPECT_TRUE(eager.data().empty()) << name;
+    }
+  };
+  for_each_entry(scalar_function_table{}, [&]<typename Entry>() {
+    for (auto const &a : {inf * u, (-inf) * u, u + inf})
+      check.template operator()<Entry>(a, false);
+    check.template operator()<Entry>(two * u, true);
+  });
+  for_each_entry(tensor_to_scalar_function_table{}, [&]<typename Entry>() {
+    for (auto const &a : {inf * trace(X), trace(X) + inf, trace(inf * X)})
+      check.template operator()<Entry>(a, false);
+    check.template operator()<Entry>(two * trace(X), true);
+  });
+}
+
+// The pins of the issue: exp(inf*u) is NaN at u = 0, so neither it nor
+// x*exp(inf*u) with x > 0 is positive.
+TEST(FunctionTable, ExpOfInfTimesSymbolIsNotPositive) {
+  auto const inf =
+      make_scalar_constant(std::numeric_limits<double>::infinity());
+  auto [u, x] = make_scalar_variable("u", "x");
+  x.assumption(positive{});
+  for (auto const &e : {exp(inf * u), x * exp(inf * u), cosh(inf * u),
+                        sqrt(inf * u), hypot1(inf * u)}) {
+    EXPECT_FALSE(propagate_assumptions(e).contains(positive{})) << to_string(e);
+    EXPECT_FALSE(propagate_assumptions(e).contains(nonnegative{}))
+        << to_string(e);
+    EXPECT_FALSE(is_positive(e)) << to_string(e);
+    EXPECT_FALSE(is_nonnegative(e)) << to_string(e);
+  }
+  EXPECT_TRUE(is_positive(exp(u)));
+  EXPECT_TRUE(is_positive(x * exp(u)));
+  EXPECT_TRUE(is_nonnegative(abs(u)));
 }
 
 } // namespace numsim::tenscas
