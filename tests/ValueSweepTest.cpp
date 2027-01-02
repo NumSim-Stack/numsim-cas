@@ -403,16 +403,6 @@ struct two_forms {
   }
 };
 
-// A tensor-to-scalar print with no tensor in it reads back as a wrapped
-// scalar, while the built form keeps a zero of its own domain as a base, a
-// divisor or a log argument: the recipe has a tensor, the print has none.
-bool zero_is_not_read_back(failure const &f) {
-  static const std::regex tensor{"[A-Z]"};
-  auto const forms = two_forms::of(f);
-  return forms && !std::regex_search(forms->first, tensor) &&
-         std::regex_search(f.recipe.to_string(), tensor);
-}
-
 // Whether the two prints differ in what `of_print` reads off them.
 template <class Read> bool differ_in(failure const &f, Read of_print) {
   auto const forms = two_forms::of(f);
@@ -794,7 +784,7 @@ struct grouping_budgets {
 
 // Budgets of the round trip, by print or by ==, in the same sense.
 struct round_trip_budgets {
-  std::optional<long> double_fold{}, no_tensor_parse{}, zero{}, nested_power{},
+  std::optional<long> double_fold{}, no_tensor_parse{}, nested_power{},
       negated_sum{}, range{}, rest{};
 };
 
@@ -824,13 +814,11 @@ std::array<form_budgets, 3> form_table() {
        {.domain = sorts::t2s,
         .grouping = {.double_fold = 6, .negated_sum = 0, .zero_coefficient = 0},
         .print = {.double_fold = 8,
-                  .zero = 0,
                   .nested_power = 0,
                   .negated_sum = 0,
                   .range = 0,
                   .rest = 0},
         .equal = {.double_fold = 8,
-                  .zero = 0,
                   .nested_power = 0,
                   .negated_sum = 0,
                   .range = 0,
@@ -841,12 +829,8 @@ std::array<form_budgets, 3> form_table() {
                      .negated_sum = 0,
                      .sum_and_copy = 0,
                      .one_base = 0},
-        .print =
-            {.no_tensor_parse = 1386, .zero = 0, .nested_power = 0, .range = 0},
-        .equal = {.no_tensor_parse = 1386,
-                  .zero = 0,
-                  .nested_power = 0,
-                  .range = 0}}}};
+        .print = {.no_tensor_parse = 1386, .nested_power = 0, .range = 0},
+        .equal = {.no_tensor_parse = 1386, .nested_power = 0, .range = 0}}}};
 }
 
 // pattern, except where cause explains the failure: a class of what a
@@ -891,9 +875,8 @@ std::vector<failure_class<grouping_budgets>> const &grouping_classes() {
   return classes;
 }
 
-// A print the parser cannot read is no read-back of a zero base or divisor,
-// and a zero that is not read back is the cause of a print that reads back to
-// another expression. Where no print tells the cause, a double fold that exact
+// A print the parser cannot read is no read-back of a zero base or divisor.
+// Where no print tells the cause, a double fold that exact
 // leaves undo is the cause of what else differs, an out-of-range fold among
 // them; then a form that only out-of-range doubles leave. A zero base or
 // divisor is no negated sum, whose sign it may move. The remainder takes a
@@ -904,8 +887,7 @@ std::vector<failure_class<round_trip_budgets>> const &round_trip_classes() {
     return unless(out_of_range, std::move(p));
   };
   static const failure_pattern told_by_print = other([](failure const &f) {
-    return zero_is_not_read_back(f) || nested_power(f) ||
-           unless(zero_is_not_read_back, same_print_with_a_double)(f);
+    return nested_power(f) || same_print_with_a_double(f);
   });
   static const failure_pattern double_fold =
       unless(told_by_print, read_back_double_fold);
@@ -919,7 +901,6 @@ std::vector<failure_class<round_trip_budgets>> const &round_trip_classes() {
       {"#772 policy, out of range", unless(double_fold, out_of_range),
        &b::range},
       {"#649", parser_reads_no_tensor_product, &b::no_tensor_parse},
-      {"#662", other(zero_is_not_read_back), &b::zero},
       {"#647", other(nested_power), &b::nested_power},
       {"#701",
        rebuilt(unless(parser_reads_no_tensor_product,
@@ -1897,11 +1878,6 @@ TEST(FormSweep, RoundTripClassesTellTheCausesApart) {
        "sub(mul(sqrt(A), norm(A)), mul(div(2, 0.0), mul(1/2, A)))",
        "-A/0.0+norm(A)*sqrt(A) throws: parse error at 1:15: operator '*' is "
        "not defined for this combination of operand types"},
-      // A zero of the domain, though it prints alike with a double.
-      {sorts::t2s, by_equality, "#662", "acosh(mul(sinh(0.0), norm(A)))",
-       "acosh(0.0) is read back as acosh(0.0)"},
-      {sorts::t2s, by_equality, "#662", "log(mul(0, norm(A)))",
-       "log(0) is read back as log(0)"},
       // Written by hand.
       {sorts::scalar, by_print, "#647", "div(mul(2, 2), pow(pow(y, k-1), k2))",
        "4/pow(pow(y,-1),2) is read back as 4*pow(y,2)"},

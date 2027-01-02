@@ -888,6 +888,30 @@ TEST(ParserGrammar, ZeroPrintsReadBack) {
   }
 }
 
+// A zero argument kept by a tensor-to-scalar function, and the rank-0 zero
+// tensor of a full contraction.
+TEST(ParserGrammar, ZeroDerivedPrintsReadBack) {
+  symbol_table syms;
+  auto A = syms.get_or_declare_tensor("A", 2, 3);
+  auto B = syms.get_or_declare_tensor("B", 4, 2);
+  using numsim::tenscas::inner_product;
+  using numsim::tenscas::make_scalar_constant;
+  using numsim::tenscas::sequence;
+  using numsim::tenscas::to_string;
+  auto const zero = det(A) * make_scalar_constant(0);
+  for (auto t2s :
+       {pow(zero, 4), log(zero), pow(make_scalar_constant(2), -1) / zero}) {
+    EXPECT_TRUE(*parse_t2s(to_string(t2s), syms) == *t2s) << to_string(t2s);
+  }
+  for (auto full :
+       {inner_product(A - A, sequence{1, 2}, A, sequence{1, 2}),
+        inner_product(B, sequence{1, 2, 3, 4}, B - B, sequence{1, 2, 3, 4})}) {
+    ASSERT_EQ(full.get().rank(), 0u);
+    EXPECT_TRUE(*parse_tensor(to_string(full), syms) == *full)
+        << to_string(full);
+  }
+}
+
 TEST(ParserGrammar, MalformedInputThrowsSyntaxError) {
   symbol_table syms;
   EXPECT_THROW(
@@ -1699,6 +1723,13 @@ TEST(ParserGrammar, ZeroTensorRejectsNonPositiveDim) {
   symbol_table syms;
   EXPECT_THROW(
       { [[maybe_unused]] auto e = parse("zero_tensor(0, 2)", syms); },
+      type_mismatch_error);
+}
+
+TEST(ParserGrammar, ZeroTensorRejectsNegativeRank) {
+  symbol_table syms;
+  EXPECT_THROW(
+      { [[maybe_unused]] auto e = parse("zero_tensor(3, -1)", syms); },
       type_mismatch_error);
 }
 

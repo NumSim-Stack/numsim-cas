@@ -352,8 +352,15 @@ inline function_entry zero_tensor_entry() {
             auto const &dim_arg = std::get<scalar_expr>(a[0]);
             auto const &rank_arg = std::get<scalar_expr>(a[1]);
             auto dim = to_positive_size_t(dim_arg, "zero_tensor", "dim");
-            auto rank = to_positive_size_t(rank_arg, "zero_tensor", "rank");
-            return make_expression<tensor_zero>(dim, rank);
+            // A full contraction of a zero tensor has rank 0.
+            auto rank = try_int_constant(rank_arg);
+            if (!rank || *rank < 0) {
+              throw type_mismatch_error(
+                  "zero_tensor: rank must be a non-negative integer literal",
+                  /*pos=*/0, /*source=*/"");
+            }
+            return make_expression<tensor_zero>(
+                dim, static_cast<std::size_t>(*rank));
           }};
 }
 inline function_entry identity_tensor_entry() {
