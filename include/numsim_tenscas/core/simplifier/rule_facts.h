@@ -8,6 +8,7 @@
 #include <array>
 #include <concepts>
 #include <optional>
+#include <type_traits>
 #include <utility>
 
 // A rewrite may not make an expression defined on more points than it was.
@@ -176,10 +177,13 @@ bool facts_hold(rule_guard<typename Traits::expr_holder_t> const &g) {
   return true;
 }
 
-// The result of a rule, if it matches and its facts hold.
+// The result of a rule, if it matches and its facts hold: an expression, or
+// the factors of one for a rule of the product form.
 template <typename Rule, typename Traits, typename... Args>
 requires fact_guarded_rule<Rule, Traits, Args...>
-std::optional<typename Traits::expr_holder_t> apply_rule(Args const &...args) {
+auto apply_rule(Args const &...args)
+    -> std::optional<
+        std::remove_cvref_t<decltype(Rule::match(args...)->result)>> {
   auto m = Rule::match(args...);
   if (!m || !facts_hold<Rule, Traits>(*m))
     return std::nullopt;

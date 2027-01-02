@@ -6,8 +6,10 @@
 #include "numsim_tenscas/scalar/visitors/scalar_evaluator.h"
 #include "gtest/gtest.h"
 
+#include <algorithm>
 #include <cmath>
 #include <concepts>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <string>
@@ -109,6 +111,66 @@ TEST(FunctionRules, SignAbsProductsHaveOneForm) {
       }
   // A negative or non-integer power of x keeps the factors apart.
   EXPECT_EQ(to_string(s / x), "sign(x)/x");
+}
+
+// sign(b)^m*|b|^n with powers of b of any exponent has one form for every
+// order and bracketing, with the value of the product wherever it has one
+// and no value at b = 0 where it has none.
+TEST(FunctionRules, SignAbsProductsWithPowersOfTheirBase) {
+  auto [x, y, q] = make_scalar_variable("x", "y", "q");
+  q.assumption(nonnegative{});
+  auto const c = [](std::int64_t a, std::int64_t b = 1) {
+    return make_scalar_constant(scalar_number{a, b});
+  };
+  function_rule_holder const s = sign(x), a = abs(x);
+  std::vector<function_rule_holder> const pool{s,
+                                               a,
+                                               x,
+                                               pow(x, c(2)),
+                                               pow(x, c(-1)),
+                                               pow(x, c(-2)),
+                                               pow(x, c(1, 2)),
+                                               pow(x, y),
+                                               pow(x, q),
+                                               pow(x, q + c(1)),
+                                               pow(s, c(2)),
+                                               y};
+  auto const value = [&](function_rule_holder const &e, double v) {
+    scalar_evaluator<double> ev;
+    ev.set(x, v);
+    ev.set(y, 0.8189722278108631);
+    ev.set(q, 0.37);
+    return ev.apply(e);
+  };
+  for (std::size_t i = 0; i < pool.size(); ++i)
+    for (std::size_t j = i; j < pool.size(); ++j)
+      for (std::size_t k = j; k < pool.size(); ++k) {
+        auto const &p = pool[i], &r = pool[j], &t = pool[k];
+        auto const ref = (p * r) * t;
+        for (auto const &e : {p * (r * t), (r * p) * t, r * (t * p),
+                              (t * r) * p, t * (p * r), (p * t) * r})
+          EXPECT_EQ(e, ref) << to_string(e) << " vs " << to_string(ref);
+        for (double const v : {-1.3, 0.0, 0.7}) {
+          double const want = value(p, v) * value(r, v) * value(t, v);
+          double const got = value(ref, v);
+          if (std::isfinite(want))
+            EXPECT_NEAR(got, want, 1e-12 * std::max(1.0, std::abs(want)))
+                << to_string(ref) << " at " << v;
+          else
+            EXPECT_FALSE(std::isfinite(got)) << to_string(ref) << " at " << v;
+        }
+      }
+  // The one forms: an abs takes a b from the powers, a root makes b >= 0.
+  EXPECT_EQ(s * x * pow(x, y), a * pow(x, y));
+  EXPECT_EQ(s * a * pow(x, y), x * pow(x, y));
+  EXPECT_EQ(s * pow(x, q + c(1)), a * pow(x, q));
+  EXPECT_EQ(s * pow(x, c(1, 2)), pow(x, c(1, 2)));
+  EXPECT_EQ(a * pow(x, c(1, 2)), pow(x, c(3, 2)));
+  EXPECT_EQ(a * pow(x, c(-2)), s / x);
+  EXPECT_EQ(pow(s, c(2)) / x, pow(x, c(-1)));
+  EXPECT_EQ(to_string(s * x / x), "abs(x)/x");
+  EXPECT_EQ(to_string(s * pow(x, y)), "pow(x,y)*sign(x)");
+  EXPECT_EQ(to_string(pow(s, c(2)) * pow(x, y)), "pow(x,y)*pow(sign(x),2)");
 }
 
 // sign(b)^-1 and |b|^-1 keep their pole at b = 0: the rule leaves the base.

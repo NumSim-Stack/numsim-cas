@@ -327,7 +327,6 @@ template <typename Fn> struct scaled_argument {
   };
 };
 
-// sign(b^n) = sign(b)^n for an integer n.
 // sign(|b|) = sign(b)^2: |b| is 0 exactly where b is.
 struct sign_of_abs {
   static constexpr std::string_view name = "sign(|b|) = sign(b)^2";
@@ -367,6 +366,7 @@ template <typename Fn> struct of_sign {
   };
 };
 
+// sign(b^n) = sign(b)^n for an integer n.
 struct sign_of_power {
   static constexpr std::string_view name = "sign(b^n) = sign(b)^n";
   template <typename Traits> struct rule {
@@ -472,10 +472,25 @@ struct indicator_power {
   };
 };
 
-// sign(b)^m·|b|^n·b^k with m >= 1 and n+k >= 1 for nonnegative integers:
-// |b| = sign(b)·b, so it is sign(b)^(m+n)·b^(n+k), which is b^(n+k) for an
-// even m+n and |b|·b^(n+k-1) for an odd one. lowest is the smallest exponent
-// of one sign or abs factor; below 1 it is a pole at b = 0 that a sum hides.
+// What a product knows of the powers P of a base b next to its sign and abs
+// factors |b|^n: merged is b^n·P as power_group merges it; traded is merged
+// with one b taken out where that keeps the value at b = 0; nonnegative,
+// whether merged is real only for b >= 0 (a number exponent that is no
+// integer); vanishes, whether merged is 0 or undefined at b = 0.
+template <typename Holder> struct sign_abs_powers {
+  std::vector<Holder> merged;
+  std::optional<std::vector<Holder>> traded{};
+  bool nonnegative = false;
+  bool vanishes = false;
+};
+
+// sign(b)^m·|b|^n·P for the powers P of b, the sums of the sign and abs
+// factors with an integer exponent >= 1: |b| = sign(b)·b makes it
+// sign(b)^(m+n)·P' for P' = b^n·P. That is P' where P' is real only for
+// b >= 0, and for an even m+n where P' is 0 or undefined at b = 0; for an odd
+// m+n it is |b|·P'/b where P' has a b to give up. Otherwise sign(b) or
+// sign(b)^2 stays next to P'. A sign or abs factor with an exponent below 1
+// keeps its pole at b = 0 and stays apart.
 struct sign_abs_product {
   static constexpr std::string_view name = "sign(b)^m*|b|^n*b^k";
   template <typename Traits>
@@ -504,21 +519,30 @@ struct sign_abs_product {
       return std::nullopt;
     }
 
-    static std::optional<rule_match<holder>>
-    match(holder const &b, std::int64_t m, std::int64_t n, std::int64_t k,
-          std::int64_t lowest) {
-      if (lowest < 1 || m < 1 || n < 0 || k < 0 ||
-          k > std::numeric_limits<std::int64_t>::max() - n || n + k < 1)
+    // The factors of the one form, which replace the parts and P.
+    struct form : rule_guard<holder> {
+      std::vector<holder> result;
+    };
+    static std::optional<form> match(holder const &b, std::int64_t m,
+                                     std::int64_t n,
+                                     sign_abs_powers<holder> p) {
+      if (m < 0 || n < 0 || (m == 0 && n == 0))
         return std::nullopt;
-      auto const power = [&b](std::int64_t j) {
-        return pow(b, Traits::make_constant(scalar_number{j}));
+      auto with = [](std::vector<holder> factors, holder f) {
+        if (f.is_valid())
+          factors.push_back(std::move(f));
+        return form{{}, std::move(factors)};
       };
+      if (p.nonnegative)
+        return with(std::move(p.merged), {});
       if ((m % 2 + n % 2) % 2 == 0)
-        return folds_to(power(n + k));
-      auto magnitude = fn_abs::call(b);
-      if (n + k == 1)
-        return folds_to(std::move(magnitude));
-      return folds_to(std::move(magnitude) * power(n + k - 1));
+        return with(std::move(p.merged),
+                    p.vanishes ? holder{}
+                               : pow(fn_sign::call(b),
+                                     Traits::make_constant(scalar_number{2})));
+      if (p.traded)
+        return with(std::move(*p.traded), fn_abs::call(b));
+      return with(std::move(p.merged), fn_sign::call(b));
     }
   };
 };

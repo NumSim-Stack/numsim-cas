@@ -214,8 +214,8 @@ its background.
 `==` compares forms. These equal values can have two forms; compare them by
 evaluation, or write one spelling.
 
-- Products of `sign` or `abs` with a pole at 0 or with a non-integer power of
-  the same base (#682, #683). A base declared positive or nonzero helps.
+- Products of `sign` or `abs` with a pole at 0, such as `sign(x)^-1` (#682).
+  A base declared positive or nonzero helps.
 - Powers of one base with symbolic exponents, and products that hold
   doubles, can depend on the order of the factors (#619). A positive base
   and exact numbers give one form.
