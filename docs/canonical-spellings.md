@@ -156,8 +156,11 @@ through its builder.
 
 - A sum in a subspace keeps its rule: for `S = A+trans(A)`, `sym(S)` is `S` and
   `skew(S)` is the zero tensor.
-- A term the projection annihilates drops, as the projection of that term alone
-  does: `skew(A+sym(B))` is `skew(A)`.
+- A sum with a term in a subspace that one of the projections annihilates (a
+  term known symmetric, skew, volumetric or deviatoric, or a multiple of `I`)
+  is projected as a whole, by every projection alike: `skew(A-log(B))` stays,
+  since `skew(A)` would drop `log(B)` and widen the domain. Its projections
+  still join to it, `sym(K)+skew(K)` is `K`, through the sum as a key.
 - Out of range: where the projected terms of a sum of finite numbers join to
   an inf or NaN, the projection of the sum stays, as a factor that overflows
   stays in a product: `sym(1e308*A+1e308*sym(A))` stays, while

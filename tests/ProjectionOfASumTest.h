@@ -131,8 +131,6 @@ protected:
             A * B + C,
             -(A + x * B),
             A + trans(B),
-            A + sym(B),
-            skew(A) + dev(B) + C,
             A + trace(B) * C};
   }
 
@@ -251,10 +249,33 @@ TYPED_TEST(ProjectionOfASumTest, ASumInASubspaceKeepsItsRule) {
   EXPECT_EQ(sym(S), S);
   EXPECT_TRUE(is_same<tensor_zero>(skew(S))) << skew(S);
   EXPECT_EQ(sym(S) + skew(S), S);
-  EXPECT_EQ(skew(A + sym(B)), skew(A));
-  EXPECT_EQ(sym(A + skew(B)), sym(A));
-  EXPECT_EQ(dev(A + vol(B)), dev(A));
-  EXPECT_TRUE(is_same<tensor_zero>(skew(sym(A) + sym(B))));
+}
+
+// A term that lies in a subspace some projection annihilates would drop
+// with its domain, so a sum that holds one is projected as a whole, by every
+// projection alike; its projections still join to it.
+TYPED_TEST(ProjectionOfASumTest, ATermInASubspaceKeepsTheSum) {
+  auto const &[A, B, C, X] = std::tie(this->A, this->B, this->C, this->X);
+  auto const x = this->x;
+  for (auto const &K : {A + sym(B), A - B * trans(B), skew(A) + dev(B) + C,
+                        A + x * make_expression<identity_tensor>(
+                                    TestFixture::dim, std::size_t{2})}) {
+    for (auto const &[name, P] : projection_of_sum_test::projections())
+      EXPECT_TRUE(projection_of_sum_test::projects_a_sum(P(K)))
+          << name << "(" << K << ") = " << P(K);
+    EXPECT_EQ(sym(K) + skew(K), K) << K;
+    EXPECT_EQ(vol(K) + dev(K), sym(K)) << K;
+  }
+}
+
+// skew(A) alone would drop log(B), which is defined for a positive definite B
+// only.
+TEST(ProjectionOfASum, NoOperandDrops) {
+  auto [A, B] =
+      make_tensor_variable(std::tuple{"A", 3, 2}, std::tuple{"B", 3, 2});
+  auto const K = A - log(B);
+  EXPECT_EQ(to_string(skew(K)), "skew(A-log(B))");
+  EXPECT_EQ(sym(K) + skew(K), K);
 }
 
 // Substitution builds the projection of a sum through the projection.
