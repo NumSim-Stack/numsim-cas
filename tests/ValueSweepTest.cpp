@@ -1334,12 +1334,14 @@ TEST(ValueSweep, RangeTableKnowsTheSignsOfTheSweep) {
   range_table const table{shadow, points.front()};
   for (auto const *text :
        {"acosh(y)", "sqrt(x)", "atanh(x)", "log(p)", "div(x, p)", "asin(-2)",
-        "add(p, n)", "pow(0, y)", "pow(x, k1/2)", "sign(x)"})
+        "add(p, n)", "pow(0, y)", "pow(x, k1/2)", "sign(x)",
+        "add(add(1/3, -0.5), sub(1/2, 1/3))"})
     EXPECT_TRUE(table.admits_zero(recipe_of(text))) << text;
   for (auto const *text :
        {"exp(log(x))", "cosh(x)", "hypot1(y)", "atanh(p)", "neg(atanh(p))",
         "sqrt(p)", "div(n, p)", "add(p, exp(x))", "mul(n, sinh(p))",
-        "pow(n, k2)", "pow(p, y)", "abs(n)", "sign(n)"})
+        "pow(n, k2)", "pow(p, y)", "abs(n)", "sign(n)", "atanh(sub(1/3, 2.0))",
+        "sub(1/2, 1/3)"})
     EXPECT_FALSE(table.admits_zero(recipe_of(text))) << text;
 }
 

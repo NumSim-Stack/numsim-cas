@@ -4,6 +4,7 @@
 #include "expression_recipe.h"
 #include "shadow_evaluator.h"
 
+#include <algorithm>
 #include <cmath>
 #include <map>
 #include <optional>
@@ -39,6 +40,8 @@ public:
   [[nodiscard]] signs of(expression_recipe const &r) const {
     if (r.is_leaf())
       return of_leaf(r.op);
+    if (auto const s = of_constant(r))
+      return *s;
     auto const arg = [&](std::size_t i) { return of(r.args[i]); };
     auto const &op = r.op;
     if (op == "neg")
@@ -75,6 +78,45 @@ private:
       return of_number(*v);
     auto const it = signed_symbols().find(id);
     return it == signed_symbols().end() ? any : it->second;
+  }
+
+  [[nodiscard]] bool holds_symbol(expression_recipe const &r) const {
+    return r.is_leaf() ? m_point.symbols.contains(r.op)
+                       : std::ranges::any_of(r.args, [this](auto const &a) {
+                           return holds_symbol(a);
+                         });
+  }
+
+  // A node of numbers alone has the sign of its value where rounding cannot
+  // have set it: exact, or far from 0 against the values it is made of.
+  [[nodiscard]] std::optional<signs>
+  of_constant(expression_recipe const &r) const {
+    if (holds_symbol(r))
+      return std::nullopt;
+    auto const v = value_of(r);
+    if (!v || !std::isfinite(v->value.front()))
+      return std::nullopt;
+    double const x = v->value.front();
+    if (v->exact || (x != 0 && std::abs(x) > 1e-9 * largest_in(r)))
+      return of_number(x);
+    return std::nullopt;
+  }
+
+  // The largest magnitude of the values of the nodes of r.
+  [[nodiscard]] double largest_in(expression_recipe const &r) const {
+    auto const v = value_of(r);
+    double out = v ? std::abs(v->value.front()) : 0.0;
+    for (auto const &a : r.args)
+      out = std::max(out, largest_in(a));
+    return out;
+  }
+
+  [[nodiscard]] std::optional<shadow_value>
+  value_of(expression_recipe const &r) const {
+    auto v = shadow_evaluator{m_operations, m_point}.interpret(r);
+    if (!v.usable() || v.singular || v.value.size() != 1)
+      return std::nullopt;
+    return v;
   }
 
   static signs of_number(double v) {
@@ -137,10 +179,8 @@ private:
   [[nodiscard]] std::optional<double> number_of(std::string const &id) const {
     if (m_point.symbols.contains(id))
       return std::nullopt;
-    auto const v = shadow_evaluator{m_operations, m_point}.interpret({id, {}});
-    if (!v.usable() || v.singular || v.value.size() != 1)
-      return std::nullopt;
-    return v.value.front();
+    auto const v = value_of({id, {}});
+    return v ? std::optional{v->value.front()} : std::nullopt;
   }
 
   shadow_operations const &m_operations;
