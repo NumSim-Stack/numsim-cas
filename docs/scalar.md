@@ -153,6 +153,16 @@ one factor per base, so `x * x` is `pow(x,2)`, `pow(x,a) * pow(x,b)` is
 `pow(x,a+b)` and `exp(a) * exp(b)` is `exp(a+b)`. `scalar_simplifier_mul.h`
 only splits `pow(a*b, n)` where it meets a factor of base `a`.
 
+### Comparisons (`scalar/scalar_std.h`)
+
+`lt`, `gt`, `le`, `ge`, `eq` and `ne` fold where the numbers, identity or the
+signs of the operands decide them. An operand `c*e` compared with zero, for a
+finite number `c` other than 0, is `e` compared with zero, the comparison
+mirrored for `c < 0`: `heaviside(2*x)` is `heaviside(x)`, `heaviside(-x)` is
+`(x <= 0)`, 1 at `x = 0`, and `(0 >= -x)` is `(0 <= x)`. `c` comes out as it
+does from `sign(c*e)`: a coefficient, a negation or the content of a sum.
+`inf*x` and `nan*x` keep their form; they have no sign at `x = 0`.
+
 ### Pow Simplifier (`scalar_simplifier_pow.h`)
 
 Uses CRTP template `pow_default<Derived>`:

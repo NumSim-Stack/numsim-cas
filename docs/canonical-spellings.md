@@ -22,7 +22,6 @@ sweep pools, before it is merged.
 | `x^(1/2)` | `sqrt(x)` | `pow(x,1/2)` | factory rewrite of `pow`, plus a view in the power rules | #641 |
 | `det(A) A^(-T)` | `cof(A)` | `det(A)*inv(trans(A))`, `det(A)*trans(inv(A))` | none: the spellings differ at a singular `A` | #670 |
 | `c (a + b)` for a number `c` | `c*a + c*b` | `c*(a+b)` | factory rewrite of the product, plus the content of a sum factor | #709 |
-| `c e` compared with 0 for a finite number `c` other than 0 | `e` compared with 0, the comparison mirrored for `c < 0`: `heaviside(-x)` is `(x <= 0)` | `(2*x >= 0)`, `heaviside(-x)`, `(0 >= -x)` | factory rewrite of the comparison; `c` as `sign(c*e)` takes it out | #659 |
 
 ## `sqrt(x)` and `pow(x,1/2)`
 
