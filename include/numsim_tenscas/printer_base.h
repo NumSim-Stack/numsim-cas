@@ -2,6 +2,7 @@
 #define PRINTER_BASE_H
 
 #include <algorithm>
+#include <memory>
 #include <numsim_tenscas/core/expression_holder.h>
 #include <numsim_tenscas/core/number_text.h>
 #include <numsim_tenscas/term_order.h>
@@ -33,7 +34,8 @@ public:
   // would otherwise pad only the first token of the expression. The width
   // is taken here, so also by a printer that never prints.
   printer_base(StreamType &out, print_order const &order)
-      : m_out(out), m_order(order) {
+      : m_out(out), m_print_order(order.for_one_print()),
+        m_order(m_print_order ? *m_print_order : order) {
     m_out.width(0);
   }
 
@@ -122,6 +124,9 @@ protected:
   }
 
   StreamType &m_out;
+  // Set in the outermost printer of a print: the printers it creates get
+  // m_order, so they share its cache.
+  std::unique_ptr<print_order> const m_print_order;
   print_order const &m_order;
 
   bool m_first_term{true};

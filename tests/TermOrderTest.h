@@ -208,6 +208,22 @@ TEST(TermOrder, DoubleDegreesSumInAFixedOrder) {
         "pow(x,0.3)*pow(y,0.7)/pow(z,0.7)+pow(w,0.3)");
 }
 
+// One print reads the degree of each node once, however deep the nesting:
+// twice the levels of a Horner polynomial take about twice the reads.
+TEST(TermOrder, OnePrintReadsEachNodeOnce) {
+  auto const reads = [](int levels) {
+    auto [x] = make_scalar_variable("x");
+    auto e = make_expression<scalar>("a");
+    for (int i = 0; i < levels; ++i)
+      e = make_expression<scalar>("a" + std::to_string(i)) + x * e;
+    auto const before = detail::structural_degree_visits();
+    EXPECT_FALSE(to_string(e).empty());
+    return detail::structural_degree_visits() - before;
+  };
+  auto const half = reads(40);
+  EXPECT_LE(reads(80), 2 * half + 4);
+}
+
 } // namespace numsim::tenscas
 
 #endif // TERMORDERTEST_H
