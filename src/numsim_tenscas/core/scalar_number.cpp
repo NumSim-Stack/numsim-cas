@@ -877,9 +877,10 @@ std::optional<scalar_number> pow(scalar_number const &base,
 namespace {
 namespace mp = boost::multiprecision;
 
-// The root search is bounded like an exact power: a larger integer stays as
-// written.
-constexpr std::uint64_t integer_root_bits = exact_power_bits;
+// The root search covers every integer an exact power folds to: b^n folds
+// while n*floor(log2 b) <= exact_power_bits, so it has at most twice as many
+// bits. A larger integer stays as written.
+constexpr std::uint64_t integer_root_bits = 2 * exact_power_bits;
 
 // The primes below 2^16, built once: no exponent of an integer of at most
 // integer_root_bits bits is larger.
@@ -940,44 +941,6 @@ std::uint64_t odd_root_mod_2_64(std::uint64_t a, std::uint64_t k) {
     if (inverse & 1)
       r *= a;
   return r;
-}
-
-// Whether m can be a k-th power modulo primes p = 1 mod k, where one nonzero
-// residue in k is a k-th power: enough of them that a non-power passes less
-// often than once in 1000. The primes are taken a few at a time, as one
-// modulus for one pass over m.
-bool passes_power_residues(big_int const &m, std::uint64_t k) {
-  int needed = 1;
-  for (std::uint64_t c = k; c < 1000; c *= k)
-    ++needed;
-  std::array<std::uint64_t, 8> group{};
-  std::size_t size = 0;
-  std::uint64_t modulus = 1;
-  auto const passes = [&] {
-    auto const r = mp::integer_modulus(m, modulus);
-    for (std::size_t i = 0; i < size; ++i) {
-      auto const p = group[i];
-      auto const a = r % p;
-      if (a != 0 && power_mod(a, (p - 1) / k, p) != 1)
-        return false;
-    }
-    size = 0;
-    modulus = 1;
-    return true;
-  };
-  for (std::uint64_t p = 2 * k + 1; needed > 0 && p < (std::uint64_t{1} << 32);
-       p += 2 * k) {
-    if (!is_prime_below_2_32(p))
-      continue;
-    if (size == group.size() ||
-        modulus > std::numeric_limits<std::uint64_t>::max() / p)
-      if (!passes())
-        return false;
-    group[size++] = p;
-    modulus *= p;
-    --needed;
-  }
-  return size == 0 || passes();
 }
 
 // floor(m^(1/k)) of an m of n bits. Each Newton step from any start is at
@@ -1071,53 +1034,177 @@ std::pair<std::uint64_t, std::uint64_t> odd_root(std::uint64_t m,
   return {m, j};
 }
 
-// The root of an odd m > 1 if m is a k-th power, k prime; n is the bits of m
-// and low its last 64.
-std::optional<big_int> exact_odd_root(big_int const &m, std::uint64_t k,
-                                      std::uint64_t n, std::uint64_t low) {
-  if (k == 2 && (low & 7) != 1)
-    return std::nullopt;
-  // A root of at most 64 bits is the root modulo 2^64.
-  if (k != 2 && (n + k - 1) / k <= 64) {
-    auto const r = odd_root_mod_2_64(low, k);
-    auto const w = bits_of(r);
-    if ((w - 1) * k >= n || w * k < n)
+// The residue tests of an m for the prime exponents k whose root has more
+// than 64 bits. Modulo a prime p = 1 mod k, a k-th power is 0 or a residue r
+// with r^((p-1)/k) = 1. The first prime of every k is read at once: several
+// share one word modulus, one pass over m. A k that passes gets more primes,
+// enough that a non-power passes less than once in 1000.
+class power_residues {
+public:
+  power_residues(big_int const &m, std::vector<std::uint64_t> const &ks) {
+    std::uint64_t modulus = 1;
+    auto const close = [&] {
+      if (modulus != 1)
+        m_words.push_back({modulus, mp::integer_modulus(m, modulus)});
+      modulus = 1;
+    };
+    for (auto const k : ks) {
+      auto const p = next_prime(k, 2 * k + 1);
+      if (modulus > std::numeric_limits<std::uint64_t>::max() / p)
+        close();
+      modulus *= p;
+      m_first.push_back({k, p, m_words.size()});
+    }
+    close();
+  }
+
+  [[nodiscard]] bool passes(big_int const &m, std::uint64_t k) const {
+    auto const it = std::ranges::lower_bound(m_first, k, {}, &first::k);
+    if (it == m_first.end() || it->k != k)
+      return true; // not a k of the search: no filter
+    if (!passes(m_words[it->word].residue, k, it->p))
+      return false;
+    int needed = 0;
+    for (std::uint64_t c = k; c < 1000; c *= k)
+      ++needed;
+    std::uint64_t modulus = 1;
+    std::array<std::uint64_t, 16> primes{};
+    std::size_t size = 0;
+    auto const all_pass = [&] {
+      auto const r = mp::integer_modulus(m, modulus);
+      for (std::size_t i = 0; i < size; ++i)
+        if (!passes(r, k, primes[i]))
+          return false;
+      modulus = 1;
+      size = 0;
+      return true;
+    };
+    for (auto p = it->p; needed > 0; --needed) {
+      p = next_prime(k, p + 2 * k);
+      if (size == primes.size() ||
+          modulus > std::numeric_limits<std::uint64_t>::max() / p)
+        if (!all_pass())
+          return false;
+      primes[size++] = p;
+      modulus *= p;
+    }
+    return size == 0 || all_pass();
+  }
+
+private:
+  // The first prime p >= from with p = 1 mod k; from is 1 mod 2k.
+  static std::uint64_t next_prime(std::uint64_t k, std::uint64_t from) {
+    while (!is_prime_below_2_32(from))
+      from += 2 * k;
+    return from;
+  }
+
+  static bool passes(std::uint64_t residue, std::uint64_t k, std::uint64_t p) {
+    auto const a = residue % p;
+    return a == 0 || power_mod(a, (p - 1) / k, p) == 1;
+  }
+
+  struct word {
+    std::uint64_t modulus;
+    std::uint64_t residue;
+  };
+  struct first {
+    std::uint64_t k;
+    std::uint64_t p;
+    std::size_t word;
+  };
+  std::vector<word> m_words;
+  std::vector<first> m_first;
+};
+
+// An odd m > 1 past 64 bits with what its root search reads of it: its bits,
+// its last 64 bits, its residue modulo a word prime and its residue tests.
+class odd_base {
+public:
+  odd_base(big_int m, std::uint64_t within)
+      : m_value(std::move(m)), m_bits(bits_of(m_value)),
+        m_low(low_bits_of(m_value)),
+        m_mod_word(mp::integer_modulus(m_value, word_prime)),
+        m_residues(m_value, residue_exponents(within)) {}
+
+  [[nodiscard]] big_int const &value() const { return m_value; }
+  [[nodiscard]] std::uint64_t bits() const { return m_bits; }
+
+  // The root if m is a k-th power, k prime.
+  [[nodiscard]] std::optional<big_int> root(std::uint64_t k) const {
+    if (k == 2 && (m_low & 7) != 1)
       return std::nullopt;
-    big_int root(r);
-    if (mp::pow(root, static_cast<unsigned>(k)) != m)
+    if (uses_root_mod_2_64(k)) {
+      auto const r = odd_root_mod_2_64(m_low, k);
+      auto const w = bits_of(r);
+      if ((w - 1) * k >= m_bits || w * k < m_bits)
+        return std::nullopt;
+      return checked_root(big_int(r), k);
+    }
+    if (!m_residues.passes(m_value, k))
+      return std::nullopt;
+    return checked_root(floor_root(m_value, k, m_bits), k);
+  }
+
+private:
+  // The largest prime below 2^32: its products fit a word.
+  static constexpr std::uint64_t word_prime = 4294967291;
+
+  // A root of at most 64 bits is the root modulo 2^64.
+  [[nodiscard]] bool uses_root_mod_2_64(std::uint64_t k) const {
+    return k != 2 && (m_bits + k - 1) / k <= 64;
+  }
+
+  // The prime exponents the search tries with the residue tests.
+  [[nodiscard]] std::vector<std::uint64_t>
+  residue_exponents(std::uint64_t within) const {
+    std::vector<std::uint64_t> ks;
+    for (auto const k : small_primes()) {
+      if ((within != 0 && k > within) || k * 1584 >= m_bits * 1000 ||
+          uses_root_mod_2_64(k))
+        break;
+      if (within == 0 || within % k == 0)
+        ks.push_back(k);
+    }
+    return ks;
+  }
+
+  [[nodiscard]] std::optional<big_int> checked_root(big_int root,
+                                                    std::uint64_t k) const {
+    // modulo the word prime first: the full power is rarely needed
+    if (power_mod(mp::integer_modulus(root, word_prime), k, word_prime) !=
+            m_mod_word ||
+        mp::pow(root, static_cast<unsigned>(k)) != m_value)
       return std::nullopt;
     return root;
   }
-  if (!passes_power_residues(m, k))
-    return std::nullopt;
-  auto root = floor_root(m, k, n);
-  if (mp::pow(root, static_cast<unsigned>(k)) != m)
-    return std::nullopt;
-  return root;
-}
+
+  big_int m_value;
+  std::uint64_t m_bits;
+  std::uint64_t m_low;
+  std::uint64_t m_mod_word;
+  power_residues m_residues;
+};
 
 // odd_root of an m past 64 bits.
 std::pair<big_int, std::uint64_t> odd_root(big_int m, std::uint64_t within) {
   std::uint64_t j = 1;
-  auto n = bits_of(m);
-  auto low = low_bits_of(m);
+  odd_base base(std::move(m), within);
   for (auto const k : small_primes()) {
     // the root is at least 3, and 3^k > 2^(1.584*k)
-    if ((within != 0 && k > within) || k * 1584 >= n * 1000)
+    if ((within != 0 && k > within) || k * 1584 >= base.bits() * 1000)
       break;
     if (within != 0 && within % k != 0)
       continue;
-    while (k * 1584 < n * 1000) {
-      auto root = exact_odd_root(m, k, n, low);
+    while (k * 1584 < base.bits() * 1000) {
+      auto root = base.root(k);
       if (!root)
         break;
-      m = std::move(*root);
       j *= k;
-      n = bits_of(m);
-      low = low_bits_of(m);
+      base = odd_base(std::move(*root), within);
     }
   }
-  return {std::move(m), j};
+  return {base.value(), j};
 }
 
 // m = 2^t * o with o odd is a K-th power exactly where K divides t and o is
@@ -1151,6 +1238,34 @@ std::optional<std::pair<Int, std::uint64_t>> smallest_root(Int value) {
   root <<= twos / k;
   return std::pair{std::move(root), k};
 }
+
+// The last roots searched for integers past int64, per thread, so no state
+// is shared: a power rebuilt from the same base (a derivative, a
+// substitution, a parse) finds it here.
+class recent_roots {
+public:
+  using result = std::optional<std::pair<big_int, std::uint64_t>>;
+
+  template <class Search>
+  result const &of(big_int const &value, Search const &search) {
+    for (auto const &e : m_entries)
+      if (e.used && e.value == value)
+        return e.root;
+    auto &e = m_entries[m_next];
+    m_next = (m_next + 1) % m_entries.size();
+    e = {true, value, search(value)};
+    return e.root;
+  }
+
+private:
+  struct entry {
+    bool used = false;
+    big_int value;
+    result root;
+  };
+  std::array<entry, 8> m_entries;
+  std::size_t m_next = 0;
+};
 } // namespace
 
 std::optional<detail::integer_power>
@@ -1167,10 +1282,12 @@ detail::smallest_integer_root(scalar_number const &m) {
   auto const *b = std::get_if<big_exact>(&m.raw());
   if (!b || !b->is_integer() || b->sign() <= 0)
     return std::nullopt;
-  big_int const &value = mp::numerator(to_big(*b));
+  big_int const value = mp::numerator(to_big(*b));
   if (bits_of(value) > integer_root_bits)
     return std::nullopt;
-  auto const r = smallest_root(value);
+  thread_local recent_roots recent;
+  auto const &r = recent.of(
+      value, [](big_int const &v) { return smallest_root<big_int>(v); });
   if (!r)
     return std::nullopt;
   return integer_power{scalar_number(canonical(big_q(r->first))),

@@ -525,7 +525,7 @@ TEST(NumericRationalPower, SmallestIntegerRootTakesTheLargestExponent) {
 }
 
 // Only exact roots: a base that is no integer power is not factored, and a
-// base past 65536 bits stays as written.
+// base past 131072 bits, more than any exact power folds to, stays as written.
 TEST(NumericRationalPower, OtherIntegerBasesStayAsWritten) {
   using namespace rational_power_test;
   auto const stays = [](holder const &base) {
@@ -538,12 +538,20 @@ TEST(NumericRationalPower, OtherIntegerBasesStayAsWritten) {
   stays(pow(num(2), num(89)) - num(1));
   stays(pow(num(3), num(40)) + num(2));
   stays(pow(pow(num(2), num(64)) + num(1), num(3)) + num(2));
-  auto const below = pow(num(3), num(41000)); // 64983 bits
-  auto const above = pow(num(3), num(41400)); // 65617 bits
-  ASSERT_TRUE(is_same<scalar_constant>(below));
-  ASSERT_TRUE(is_same<scalar_constant>(above));
-  expect_one_form(sqrt(below), pow(num(3), num(20500)));
-  stays(above);
+  // pow(3,41400) has 65618 bits and pow(3,65536), the largest power of 3
+  // that folds, 103872: their roots are those of the powers
+  auto const folded = pow(num(3), num(41400));
+  auto const largest = pow(num(3), num(65536));
+  ASSERT_TRUE(is_same<scalar_constant>(folded));
+  ASSERT_TRUE(is_same<scalar_constant>(largest));
+  expect_one_form(sqrt(folded), pow(num(3), num(20700)));
+  expect_one_form(sqrt(largest), pow(num(3), num(32768)));
+  expect_one_form(pow(largest, num(1, 3)),
+                  pow(num(3), num(21845)) * pow(num(3), num(1, 3)));
+  // a product of numbers past the bound (#772): 3^82800 has 131235 bits
+  auto const product = folded * folded;
+  ASSERT_TRUE(is_same<scalar_constant>(product));
+  stays(product);
 }
 
 TEST(NumericRationalPower, ValueIsUnchanged) {
