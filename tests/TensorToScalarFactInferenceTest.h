@@ -554,6 +554,30 @@ TEST(TensorToScalarFactInference, FunctionsOfANonfiniteTensorHaveNoSign) {
   }
 }
 
+// The operators take an inf factor out of the tensor: norm(inf*A) is
+// inf*norm(A), NaN at A = 0, so it keeps only a strict sign.
+TEST(TensorToScalarFactInference, AnInfFactorKeepsOnlyAStrictSign) {
+  using namespace t2s_fact_inference_test;
+  auto [A, P, Ps] = make_tensor_variable(
+      std::tuple{"A", 3, 2}, std::tuple{"P", 3, 2}, std::tuple{"Ps", 3, 2});
+  P.assumption(positive_definite{});
+  Ps.assumption(positive_semidefinite{});
+  auto const two = make_scalar_constant(2);
+  auto const inf =
+      make_scalar_constant(std::numeric_limits<double>::infinity());
+  for (auto const &g : {norm(inf * A), dot(inf * A), det(inf * Ps),
+                        trace(inf * Ps), inf * norm(A), (-inf) * det(Ps)}) {
+    auto const facts = positivity::read(g);
+    EXPECT_FALSE(facts.contains(nonnegative{})) << to_string(g);
+    EXPECT_FALSE(facts.contains(nonpositive{})) << to_string(g);
+  }
+  EXPECT_TRUE(positivity::read(inf * det(P)).contains(positive{}));
+  EXPECT_TRUE(positivity::read((-inf) * det(P)).contains(negative{}));
+  EXPECT_TRUE(positivity::read(det(inf * P)).contains(positive{}));
+  for (auto const &g : {norm(two * A), det(two * Ps), trace(two * Ps)})
+    EXPECT_TRUE(positivity::read(g).contains(nonnegative{})) << to_string(g);
+}
+
 // Derived facts never hold both signs; a raw write that adds the opposite
 // sign is caught by the next query in a Debug build.
 TEST(TensorToScalarFactInference, BothSignsThrowOnQueryInDebug) {

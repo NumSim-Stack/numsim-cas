@@ -1,5 +1,6 @@
 #include <numsim_tenscas/scalar/visitors/scalar_assumption_propagator.h>
 
+#include <numsim_tenscas/core/holds_nonfinite.h>
 #include <numsim_tenscas/core/sign_rules.h>
 #include <numsim_tenscas/scalar/scalar_assume.h>
 #include <numsim_tenscas/scalar/scalar_function_domains.h>
@@ -145,9 +146,9 @@ void scalar_assumption_propagator::operator()(scalar_add const &v) {
 void scalar_assumption_propagator::operator()(scalar_mul const &v) {
   sign_rules::product rule;
   if (v.coeff().is_valid())
-    rule.account(apply(v.coeff()));
+    rule.account(apply(v.coeff()), !detail::holds_nonfinite_number(v.coeff()));
   for (auto const &child : v.symbol_map() | std::views::values)
-    rule.account(apply(child));
+    rule.account(apply(child), !detail::holds_nonfinite_number(child));
   m_result = rule.result();
 }
 
@@ -360,9 +361,11 @@ public:
   void operator()(scalar_mul const &v) override {
     sign_rules::product rule;
     if (v.coeff().is_valid())
-      rule.account(ensure_assumptions(v.coeff()));
+      rule.account(ensure_assumptions(v.coeff()),
+                   !detail::holds_nonfinite_number(v.coeff()));
     for (auto const &child : v.symbol_map() | std::views::values)
-      rule.account(ensure_assumptions(child));
+      rule.account(ensure_assumptions(child),
+                   !detail::holds_nonfinite_number(child));
     m_result = rule.result();
   }
 

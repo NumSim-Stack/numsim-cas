@@ -1315,6 +1315,40 @@ TEST_F(AssumptionFixture, MutableCoefficientDropsDerivedFacts) {
   EXPECT_TRUE(is_negative(e));
 }
 
+// A factor holding inf or NaN is NaN at a zero of another factor (inf*0), so
+// a product with one keeps only a strict sign.
+TEST_F(AssumptionFixture, ANonfiniteFactorKeepsOnlyAStrictSign) {
+  using namespace numsim::tenscas;
+  x.assumption(positive{});
+  y.assumption(nonnegative{});
+  z.assumption(negative{});
+  auto const inf =
+      make_expression<scalar_constant>(std::numeric_limits<double>::infinity());
+  auto const two = make_expression<scalar_constant>(2);
+  for (auto const &e : {inf * y, (-inf) * y, (inf + x) * y, inf * x * y}) {
+    EXPECT_FALSE(is_nonnegative(e)) << to_string(e);
+    EXPECT_FALSE(is_nonpositive(e)) << to_string(e);
+    EXPECT_FALSE(propagate_assumptions(e).contains(nonnegative{}))
+        << to_string(e);
+    EXPECT_FALSE(propagate_assumptions(e).contains(nonpositive{}))
+        << to_string(e);
+  }
+  EXPECT_TRUE(is_positive(inf * x));
+  EXPECT_TRUE(is_negative(inf * z));
+  EXPECT_TRUE(is_negative((-inf) * x));
+  EXPECT_TRUE(is_positive((inf + x) * x));
+  EXPECT_TRUE(is_nonnegative(two * y));
+  EXPECT_TRUE(is_nonnegative(x * y));
+  numeric_assumption_manager pos, nonneg;
+  pos.insert(positive{});
+  nonneg.insert(nonnegative{});
+  sign_rules::product p;
+  p.account(pos, false);
+  p.account(nonneg);
+  EXPECT_FALSE(p.result().contains(nonnegative{}));
+  EXPECT_TRUE(p.result().contains(real_tag{}));
+}
+
 // The sign rules close partial operand sets and return closed sets.
 TEST(SignRules, PartialOperandsAreClosed) {
   using namespace numsim::tenscas;

@@ -103,9 +103,10 @@ public:
   void operator()(tensor_to_scalar_mul const &v) override {
     sign_rules::product rule;
     if (v.coeff().is_valid())
-      rule.account(m_operand(v.coeff()));
+      rule.account(m_operand(v.coeff()),
+                   !detail::holds_nonfinite_number(v.coeff()));
     for (auto const &factor : v.symbol_map() | std::views::values)
-      rule.account(m_operand(factor));
+      rule.account(m_operand(factor), !detail::holds_nonfinite_number(factor));
     m_result = rule.result();
   }
   void operator()(tensor_to_scalar_pow const &v) override {

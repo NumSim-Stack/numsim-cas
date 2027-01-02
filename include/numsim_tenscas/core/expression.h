@@ -127,11 +127,21 @@ public:
   }
   // The same for holds_nonfinite_number: free of inf and NaN numbers.
   [[nodiscard]] bool cached_finite_numbers() const noexcept {
-    return m_finite.load(std::memory_order_relaxed) != finite_unknown;
+    auto const state = m_finite.load(std::memory_order_relaxed);
+    return state == finite_numbers || state == finite_all;
   }
   void cache_finite_numbers() const noexcept {
     auto unknown = finite_unknown;
     m_finite.compare_exchange_strong(unknown, finite_numbers,
+                                     std::memory_order_relaxed);
+  }
+  // Whether holds_nonfinite_number found an inf or NaN number in this node.
+  [[nodiscard]] bool cached_nonfinite_numbers() const noexcept {
+    return m_finite.load(std::memory_order_relaxed) == nonfinite_numbers;
+  }
+  void cache_nonfinite_numbers() const noexcept {
+    auto unknown = finite_unknown;
+    m_finite.compare_exchange_strong(unknown, nonfinite_numbers,
                                      std::memory_order_relaxed);
   }
 
@@ -225,10 +235,12 @@ protected:
   numeric_assumption_manager m_assumption{};
   // Not copied: a copy is a new node that nothing uses yet.
   symbol_seal m_seal{};
-  // The states of cached_finite; finite_all implies finite_numbers.
+  // The states of cached_finite; finite_all implies finite_numbers, and
+  // nonfinite_numbers excludes both.
   static constexpr std::uint8_t finite_unknown = 0;
   static constexpr std::uint8_t finite_numbers = 1;
   static constexpr std::uint8_t finite_all = 2;
+  static constexpr std::uint8_t nonfinite_numbers = 3;
   // Atomic: threads that share a node may fill it at once, with one answer,
   // and publish nothing else through it. Not hashed, compared or copied.
   mutable std::atomic<std::uint8_t> m_finite{finite_unknown};
