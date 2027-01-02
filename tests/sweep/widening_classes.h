@@ -184,6 +184,28 @@ public:
     });
   }
 
+  // Whether r is a product or quotient of powers of one zero base whose
+  // numbers sum to a negative value, as pow(0,1/3)/0, and is built to the
+  // pole they merge to (docs/definedness.md).
+  [[nodiscard]] bool merges_to_a_pole(expression_recipe const &r,
+                                      std::size_t point) const {
+    if (r.op != "mul" && r.op != "div")
+      return false;
+    std::vector<std::pair<expression_recipe, double>> factors;
+    collect_powers(r, point, 1, factors);
+    double sum = 0;
+    for (auto const &[base, exponent] : factors) {
+      if (!is_zero(base, point) ||
+          m_identity->relation(factors.front().first, base) != 1)
+        return false;
+      sum += exponent;
+    }
+    if (!(sum < 0))
+      return false;
+    auto const built = m_identity->built_value(r, m_points[point]);
+    return built.size() == 1 && std::isinf(built.front());
+  }
+
   // What plain arithmetic gives, infinities and NaN included.
   [[nodiscard]] components plain_value(expression_recipe const &r,
                                        std::size_t point) const {
@@ -277,9 +299,10 @@ public:
     if (out.op == "mul" && (zero(out.args[0]) || zero(out.args[1]))) {
       auto const &kept = zero(out.args[0]) ? out.args[0] : out.args[1];
       auto const &dropped = zero(out.args[0]) ? out.args[1] : out.args[0];
-      return size(dropped) == 0 || size(dropped) == size(kept) || size(kept) > 1
-                 ? kept
-                 : out;
+      if (size(dropped) == 0 || size(dropped) == size(kept) || size(kept) > 1)
+        return kept;
+      // the exact 0, so that cos(acos(0)) also drops a tensor
+      return {"mul", {expression_recipe{"0", {}}, dropped}};
     }
     if (out.op == "div" && zero(out.args[0]))
       return out.args[0];
@@ -418,6 +441,24 @@ public:
 
 private:
   static constexpr double rounding = 1e-12;
+
+  // The factors of a product or quotient as powers; a factor that is no
+  // power with a number as exponent is its own first power.
+  void
+  collect_powers(expression_recipe const &r, std::size_t point, double sign,
+                 std::vector<std::pair<expression_recipe, double>> &out) const {
+    if (r.op == "mul" || r.op == "div") {
+      collect_powers(r.args[0], point, sign, out);
+      collect_powers(r.args[1], point, r.op == "div" ? -sign : sign, out);
+      return;
+    }
+    if (r.op == "pow" && is_constant(r.args[1]))
+      if (auto const e = at(r.args[1], m_points[point]); is_scalar(e)) {
+        out.emplace_back(r.args[0], sign * e.value.front());
+        return;
+      }
+    out.emplace_back(r, sign);
+  }
 
   static double largest_of(components const &c) {
     double out = 0;
@@ -712,7 +753,8 @@ public:
   // The named exception of docs/definedness.md, by its cause: an operand
   // is dropped together with the points where it has no value because the
   // value does not depend on it (0*e, e-e, sym(e*skew(A))), depends on it by
-  // its sign alone (sign(e), a comparison), or because the recipe with its
+  // its sign alone (sign(e), a comparison), because multiples of one pole
+  // cancel (2.0/0 + -2/0), or because the recipe with its
   // zero products, zero quotients, zero powers and powers of 1 folded has
   // the observed value there or drops the rest that way (0/0, pow(e,0)).
   [[nodiscard]] failure_pattern dropped_operand() const {
@@ -730,6 +772,10 @@ public:
       // a fold of an operand without a value at any point may give a recipe
       // of mixed shapes, which has no value
       try {
+        auto const terms = with_reciprocal_terms(f.recipe, *f.point, false);
+        if (terms != f.recipe &&
+            m_facts.ignores_operands_without_value(terms, *f.point, f.observed))
+          return true;
         auto const folded = m_facts.folded(f.recipe);
         return folded != f.recipe &&
                (m_facts.has_the_value(folded, *f.point, f.observed) ||
@@ -832,6 +878,21 @@ private:
                                                 holds_the_pole));
   }
 
+  // r with each term c/0 of a sum, for a nonzero number c, as c*pow(0,-1),
+  // as the library builds it: like terms then share one pole.
+  [[nodiscard]] expression_recipe with_reciprocal_terms(expression_recipe r,
+                                                        std::size_t point,
+                                                        bool term) const {
+    if (term && r.op == "div" && m_facts.is_zero(r.args[1], point) &&
+        m_facts.is_constant(r.args[0]) && !m_facts.is_zero(r.args[0], point))
+      return {"mul", {r.args[0], {"pow", {r.args[1], {"k-1", {}}}}}};
+    bool const terms =
+        r.op == "add" || r.op == "sub" || (term && r.op == "neg");
+    for (auto &a : r.args)
+      a = with_reciprocal_terms(std::move(a), point, terms);
+    return r;
+  }
+
   // r with sign(a/b) as sign(a)/sign(b) and sign(pow(b,-n)) as
   // pow(sign(b),-n), as the library builds them (#893): an infinite b then
   // gives 1 or -1 where a/b gives 0.
@@ -872,7 +933,7 @@ private:
             !m_facts.is_zero(r.args[0], point)) ||
            (r.op == "log" && m_facts.is_zero(r.args[0], point)) ||
            (r.op == "atanh" && m_facts.is_unit(r.args[0], point)) ||
-           is_pole_of_a_power(r, point);
+           is_pole_of_a_power(r, point) || m_facts.merges_to_a_pole(r, point);
   }
 
   recipe_facts const &m_facts;
