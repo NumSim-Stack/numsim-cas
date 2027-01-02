@@ -13,7 +13,7 @@ namespace numsim::tenscas::detail {
 // The product of the factors of `mul` other than the one at `skip`, without
 // the coefficient, in normal form; invalid if there is none. Its form can
 // differ from the same factors multiplied one by one where the merge of a
-// base's powers depends on their order (#683).
+// base's powers depends on their order (#682).
 template <typename Traits, typename Iterator>
 typename Traits::expr_holder_t
 product_without(typename Traits::mul_type const &mul, Iterator skip) {

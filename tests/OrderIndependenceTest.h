@@ -1221,10 +1221,9 @@ TEST(OrderIndependence, ProductsOfAbsAndSign) {
   add("abs(x^y)", abs(pow(smp.x, smp.y)));
   add("x^y", pow(smp.x, smp.y));
 
-  // The known gaps, each counted on its own: a factor sign(x)^-1 or
-  // abs(x)^-1 (#682), and a power of x that is not a nonnegative integer
-  // (#683). The rule leaves such a base, so the form depends on whether
-  // sign(x)*x met first.
+  // The known gap, counted on its own: a factor sign(x)^-1 or abs(x)^-1
+  // keeps its pole apart from the rule (#682). A power of x that is not a
+  // nonnegative integer has its own count, now none.
   auto const in = [](atom const *a, std::initializer_list<char const *> names) {
     return std::ranges::any_of(names, [a](char const *n) {
       return a->name == "(" + std::string(n) + ")";
@@ -1277,8 +1276,8 @@ TEST(OrderIndependence, ProductsOfAbsAndSign) {
       }
   EXPECT_TRUE(wrong.empty()) << wrong.size() << ", first: " << wrong.front();
   rest.expect_within("products of abs and sign", 0);
-  pole.expect_within("products of abs and sign with a pole (#682)", 64);
-  power.expect_within("products of abs and sign with a power (#683)", 60);
+  pole.expect_within("products of abs and sign with a pole (#682)", 4);
+  power.expect_within("products of abs and sign with a power", 0);
 }
 
 TEST(OrderIndependence, SumsOfThree) {

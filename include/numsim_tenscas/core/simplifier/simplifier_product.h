@@ -807,52 +807,385 @@ private:
       merge_same_base(f);
   }
 
-  // The factors sign(b)^m, |b|^n and b^k of each b in the one form of the
-  // product rule. A rewrite can change the parts of another base, so the
-  // parts are read again after each one; each removes a sign(b).
+  // The factors sign(b)^m, |b|^n and the powers of each b in the one form of
+  // the product rule. The parts are read again after each rewrite; each base
+  // is read once.
   void normalize_signs() {
-    if constexpr (rule_applies<sign_abs_product, Traits>)
-      while (normalize_one_base()) {
+    if constexpr (rule_applies<sign_abs_product, Traits>) {
+      std::vector<expr_holder_t> done;
+      while (normalize_one_base(done)) {
       }
+    }
   }
 
-  bool normalize_one_base() {
+  // The sign and abs factors of one base b: the sums m and n of those with an
+  // integer exponent >= 1, c of each |b|^c, whether a sign exponent is a
+  // double, the keys of the other powers of |b| and of the kept sign(b)^k,
+  // and the |b|^r split_magnitude leaves for the form.
+  struct sign_abs_parts {
+    expr_holder_t base;
+    std::int64_t m = 0, n = 0;
+    bool overflow = false;
+    bool inexact_sign = false;
+    std::vector<expr_holder_t> keys{};
+    std::vector<expr_holder_t> magnitudes{};
+    std::vector<expr_holder_t> kept{};
+    std::vector<expr_holder_t> remainders{};
+    std::vector<std::pair<expr_holder_t, std::int64_t>> sign_poles{};
+  };
+
+  // Whether b is known not to be 0.
+  static bool nonzero(expr_holder_t const &b) {
+    return rule_permits<merge_signed_power<Traits>, Traits>(b, true, false);
+  }
+
+  // |b|^E with a number whole part w >= 1 as |b|^w·|b|^(E-w), where E-w keeps
+  // the value at b = 0: |b|^w joins the parts, |b|^(E-w) the form.
+  bool split_magnitude(sign_abs_parts &p, expr_holder_t const &key,
+                       expr_holder_t const &f) {
+    auto const *pw = as<pow_type>(f);
+    if (!pw || !is_same<function_node<Traits, fn_abs>>(pw->expr_lhs()))
+      return false;
+    auto const &e = pw->expr_rhs();
+    std::optional<scalar_number> whole;
+    if (auto const c = Traits::try_numeric(e)) {
+      if (is_integer_exponent_number(*c))
+        return false;
+      if (is_exact(*c))
+        whole = exact_floor(*c);
+      else if (auto const *d = std::get_if<double>(&c->raw()))
+        whole = scalar_number{std::floor(*d)};
+    } else {
+      whole = split_exponent<Traits>(e).number;
+    }
+    if (!whole || numeric_less(*whole, scalar_number{1}))
+      return false;
+    auto const w = pow_integer_exponent(*whole);
+    if (!w)
+      return false;
+    auto rest = e + Traits::make_constant(-*whole);
+    if (!nonzero(p.base) && may_be_negative<Traits>(rest))
+      return false;
+    p.overflow = p.overflow || !add_checked(p.n, *w);
+    p.keys.push_back(key);
+    p.magnitudes.push_back(Traits::make_constant(*whole));
+    p.remainders.push_back(pow(pw->expr_lhs(), std::move(rest)));
+    return true;
+  }
+
+  bool normalize_one_base(std::vector<expr_holder_t> &done) {
     using rule = rule_of<sign_abs_product, Traits>;
-    struct parts {
-      expr_holder_t base;
-      std::int64_t m = 0, n = 0;
-      std::int64_t lowest = std::numeric_limits<std::int64_t>::max();
-      bool overflow = false;
-      std::vector<expr_holder_t> keys{};
+    using abs_node = function_node<Traits, fn_abs>;
+    std::vector<sign_abs_parts> found;
+    auto entry = [&found](expr_holder_t const &b) -> sign_abs_parts & {
+      auto it = std::ranges::find(found, b, &sign_abs_parts::base);
+      return it == found.end() ? found.emplace_back(sign_abs_parts{b}) : *it;
     };
-    std::vector<parts> found;
+    auto const is_done = [&done](expr_holder_t const &b) {
+      return std::ranges::find(done, b) != done.end();
+    };
     for (auto const &[key, f] : m_factors) {
       auto const part = rule::classify(f);
-      if (!part)
+      if (!part) {
+        // Only a power of |b| is read; the peel spares others base_of.
+        auto const *inner = &f;
+        while (group::view::is_power(*inner))
+          inner = &group::view::base(*inner);
+        if (!is_same<abs_node>(*inner))
+          continue;
+      }
+      auto const *power = as<pow_type>(f);
+      auto const c =
+          power ? Traits::try_numeric(power->expr_rhs()) : std::nullopt;
+      bool const dbl = c && !is_exact(*c);
+      // An exponent below 1 keeps its pole at b = 0. A power of |b| to a
+      // double stays apart too: it merges with the other powers of |b| into
+      // a double the rule would read in another order as an exact part.
+      bool const pole = part && part->exponent < 1;
+      if (!part || pole || (dbl && !part->is_sign)) {
+        if (pole && part->is_sign) {
+          // A sign(b)^k kept for its pole takes an exact k where the rule
+          // rewrites b, as sign(b)^2.0 may leave it merged or not.
+          if (dbl && !is_done(part->base))
+            entry(part->base).sign_poles.emplace_back(key, part->exponent);
+        } else if (auto const *a = as<abs_node>(group::base_of(f));
+                   a && !is_done(a->expr())) {
+          auto &p = entry(a->expr());
+          if (!split_magnitude(p, key, f))
+            p.kept.push_back(key);
+        }
         continue;
-      auto it = std::ranges::find(found, part->base, &parts::base);
-      if (it == found.end())
-        it = found.insert(found.end(), parts{part->base});
-      auto &sum = part->is_sign ? it->m : it->n;
-      it->overflow = it->overflow || !add_checked(sum, part->exponent);
-      it->lowest = std::min(it->lowest, part->exponent);
-      it->keys.push_back(key);
+      }
+      if (is_done(part->base))
+        continue;
+      auto &p = entry(part->base);
+      auto &sum = part->is_sign ? p.m : p.n;
+      p.overflow = p.overflow || !add_checked(sum, part->exponent);
+      p.keys.push_back(key);
+      p.inexact_sign = p.inexact_sign || dbl;
+      if (!part->is_sign)
+        p.magnitudes.push_back(power ? power->expr_rhs() : expr_holder_t{});
     }
+    // A base is read once: a rewrite of one base changes no other.
     for (auto &p : found) {
-      if (p.overflow || !kept_whole(p.base))
+      done.push_back(p.base);
+      if (p.overflow ||
+          (p.m == 0 && p.n == 0 && p.kept.empty() && p.remainders.empty()) ||
+          !kept_whole(p.base))
         continue;
-      auto const k = base_exponent(p.base, p.keys);
-      if (!k)
+      auto powers = powers_of(p);
+      if (!powers)
         continue;
-      auto r = apply_rule<rule, Traits>(p.base, p.m, p.n, *k, p.lowest);
+      auto r = apply_rule<rule, Traits>(p.base, p.m, p.n, std::move(*powers));
       if (!r)
         continue;
+      r->insert(r->end(), p.remainders.begin(), p.remainders.end());
+      if (holds_exactly(*r, p.keys))
+        continue;
+      for (auto const &[key, k] : p.sign_poles) {
+        m_factors.erase(key);
+        r->push_back(pow(fn_sign::call(p.base),
+                         Traits::make_constant(scalar_number{k})));
+      }
       for (auto const &key : p.keys)
         m_factors.erase(key);
-      absorb(*r);
+      for (auto const &f : *r)
+        absorb(f);
       return true;
     }
     return false;
+  }
+
+  // Whether the factors at keys are factors, in some order.
+  bool holds_exactly(std::vector<expr_holder_t> const &factors,
+                     std::vector<expr_holder_t> const &keys) const {
+    if (factors.size() != keys.size())
+      return false;
+    std::vector<bool> used(keys.size(), false);
+    return std::ranges::all_of(factors, [&](expr_holder_t const &f) {
+      for (std::size_t i = 0; i < keys.size(); ++i)
+        if (!used[i] && m_factors.find(keys[i])->second == f) {
+          used[i] = true;
+          return true;
+        }
+      return false;
+    });
+  }
+
+  // The powers of b (their keys added to the keys of p) merged with b^c of
+  // each |b|^c, and what the rule reads of them; nothing where the rule has
+  // nothing to change. Where the powers are real only for b >= 0, every
+  // other power |b|^r is b^r too and joins them. A number exponent below
+  // zero keeps the value at b = 0 undefined, so next to one any b may be
+  // taken out.
+  std::optional<sign_abs_powers<expr_holder_t>> powers_of(sign_abs_parts &p) {
+    auto const &b = p.base;
+    auto const parts = p.keys.size();
+    bool restricted = false;
+    std::vector<expr_holder_t> powers;
+    for (auto const &[key, f] : m_factors)
+      if (same_term(group::base_of(f), b)) {
+        powers.push_back(f);
+        restricted = restricted || group::restricted(f);
+        p.keys.push_back(key);
+      }
+    if (stays(p, parts, powers, restricted))
+      return std::nullopt;
+    group g;
+    std::size_t count = 0;
+    expr_holder_t lone;
+    auto add = [&](expr_holder_t const &f) {
+      g.add(f);
+      lone = f;
+      ++count;
+    };
+    for (auto const &f : powers)
+      add(f);
+    for (auto const &e : p.magnitudes)
+      add(e.is_valid() ? pow(b, e) : b);
+    // A factor alone is kept as it is, as merge_same_base keeps it.
+    auto merged = [&] {
+      return count == 1 ? std::vector<expr_holder_t>{lone} : g.factors(b);
+    };
+    sign_abs_powers<expr_holder_t> out{merged()};
+    out.inexact_sign = p.inexact_sign;
+    out.nonnegative = std::ranges::any_of(out.merged, &group::restricted);
+    if (out.nonnegative && (!p.kept.empty() || !p.remainders.empty())) {
+      std::vector<expr_holder_t> symbolic;
+      auto read = [&](expr_holder_t const &f) {
+        auto [number, rest] = number_of_magnitude(b, f);
+        if (number.is_valid())
+          add(std::move(number));
+        if (rest.is_valid())
+          symbolic.push_back(std::move(rest));
+      };
+      for (auto const &key : p.kept) {
+        auto const &f = m_factors.find(key)->second;
+        if (!number_of_magnitude(b, f).first.is_valid())
+          continue;
+        read(f);
+        p.keys.push_back(key);
+      }
+      for (auto const &f : std::exchange(p.remainders, {}))
+        read(f);
+      p.remainders = std::move(symbolic);
+      out.merged = merged();
+    }
+    if (out.nonnegative || (p.m == 0 && p.n == 0))
+      return out;
+    // A nonzero base has no pole at b = 0 to hold the value undefined.
+    bool const may_be_zero = !nonzero(b);
+    bool pole = false;
+    for (auto const &f : out.merged) {
+      auto const *pw = as<pow_type>(f);
+      auto const c = pw ? Traits::try_numeric(pw->expr_rhs()) : std::nullopt;
+      pole = pole || (may_be_zero && c && numeric_less(*c, scalar_number{0}));
+    }
+    // An even m+n reads only whether merged vanishes, an odd one only the
+    // trade. sign(b)^2 is 1 for a nonzero b, so it drops next to any power.
+    if ((p.m % 2 + p.n % 2) % 2 == 0) {
+      out.vanishes = pole || (!may_be_zero && !out.merged.empty()) ||
+                     std::ranges::any_of(out.merged, [&b](auto const &f) {
+                       return zero_at_zero(b, f);
+                     });
+      return out;
+    }
+    for (std::size_t i = 0; i < out.merged.size() && !out.traded; ++i) {
+      auto less = one_b_less(b, out.merged[i], pole);
+      if (!less)
+        continue;
+      group h;
+      for (std::size_t j = 0; j < out.merged.size(); ++j)
+        if (j != i)
+          h.add(out.merged[j]);
+      if (!Traits::try_numeric(*less))
+        h.add(*less);
+      out.traded = h.factors(b);
+    }
+    return out;
+  }
+
+  // Whether the rule gives back the factors of b as they are, read without
+  // merging them: no power of b next to |b|^n, a lone sign(b) or sign(b)^m;
+  // sign(b)^2 next to one power of b that has a value at b = 0 other than 0;
+  // kept powers of |b| next to no root of b; sign(b) next to one power of b
+  // with no b to give up; |b| next to one power of b that takes a b and
+  // gives it back.
+  bool stays(sign_abs_parts const &p, std::size_t parts,
+             std::vector<expr_holder_t> const &powers, bool restricted) const {
+    if (p.m == 0 && p.n == 0)
+      return !restricted;
+    bool const plain =
+        parts == 1 &&
+        !group::view::is_power(m_factors.find(p.keys.front())->second);
+    if (powers.empty())
+      return p.m == 0 || plain ||
+             (parts == 1 && p.n == 0 && p.sign_poles.empty());
+    if (parts != 1 || powers.size() != 1 || restricted || !p.kept.empty() ||
+        !p.remainders.empty() || !p.sign_poles.empty())
+      return false;
+    auto const &f = powers.front();
+    if (!plain) {
+      // sign(b)^2·f stays where f is neither 0 nor undefined at b = 0.
+      if (p.m != 2 || p.n != 0 || nonzero(p.base))
+        return false;
+      auto const *pw = as<pow_type>(f);
+      auto const c = pw ? Traits::try_numeric(pw->expr_rhs()) : std::nullopt;
+      return !(c && numeric_less(*c, scalar_number{0})) &&
+             !zero_at_zero(p.base, f);
+    }
+    if (p.m == 1)
+      return !one_b_less(p.base, f, false);
+    // |b|·f is sign(b)·b·f: it stays where b·f gives its b back as f. For
+    // a nonzero b, b·b^S merges into b^(S+1).
+    auto const *pw = as<pow_type>(f);
+    auto const c = pw ? Traits::try_numeric(pw->expr_rhs()) : std::nullopt;
+    if (!c)
+      return !nonzero(p.base);
+    if (!is_exact(*c) || !is_integer_exponent_number(*c))
+      return false;
+    // |b|/b stays for a b that may be 0 and is sign(b) for a nonzero one.
+    return !numeric_less(*c, scalar_number{1}) ||
+           (is_one(-*c) != nonzero(p.base));
+  }
+
+  // A power f of |b| with a number exponent c as b^c, and of |b|^(c+S) for
+  // a symbolic S that keeps the value at b = 0 as b^c and |b|^S: powers of
+  // |b| merge by their exponents, and b^c does so too, but b^S need not.
+  static std::pair<expr_holder_t, expr_holder_t>
+  number_of_magnitude(expr_holder_t const &b, expr_holder_t const &f) {
+    auto const *pw = as<pow_type>(f);
+    if (!pw || (Traits::try_numeric(pw->expr_rhs()) &&
+                (!group::view::is_power(pw->expr_lhs()) ||
+                 group::view::numeric_exponent(pw->expr_lhs()))))
+      return {over_base(f, b), {}};
+    if (group::view::is_power(pw->expr_lhs()))
+      return {{}, f};
+    auto const *sum = as<typename Traits::add_type>(pw->expr_rhs());
+    auto const c = sum && sum->coeff().is_valid()
+                       ? Traits::try_numeric(sum->coeff())
+                       : std::nullopt;
+    if (!c)
+      return {{}, f};
+    auto rest = pw->expr_rhs() + Traits::make_constant(-*c);
+    if (!nonzero(b) &&
+        (numeric_less(*c, scalar_number{0}) || may_be_negative<Traits>(rest)))
+      return {{}, f};
+    return {pow(b, Traits::make_constant(*c)),
+            pow(pw->expr_lhs(), std::move(rest))};
+  }
+
+  // A power f of |b| as the same power of b.
+  static expr_holder_t over_base(expr_holder_t const &f,
+                                 expr_holder_t const &b) {
+    if (!group::view::is_power(f))
+      return b;
+    auto inner = over_base(group::view::base(f), b);
+    if (group::view::is_root(f))
+      return pow(std::move(inner), Traits::make_constant(scalar_number{1, 2}));
+    return pow(std::move(inner), f.template get<pow_type>().expr_rhs());
+  }
+
+  // Whether a power f of b is 0 at b = 0: one with a b to give up, or a
+  // power of one to an integer k >= 1, such as pow(pow(b,1+q),2) for q >= 0.
+  static bool zero_at_zero(expr_holder_t const &b, expr_holder_t const &f) {
+    if (one_b_less(b, f, false))
+      return true;
+    auto const *p = as<pow_type>(f);
+    auto const k = p ? integer_exponent<Traits>(p->expr_rhs()) : std::nullopt;
+    return k && *k >= 1 && p->expr_lhs() != b && zero_at_zero(b, p->expr_lhs());
+  }
+
+  // f/b for a power f of b with a b to give up: b itself, b^k for an integer
+  // k >= 2 (any k for a nonzero b), or b^E with a whole part >= 1 where
+  // b^(E-1) has a value at b = 0 exactly where b^E has (E-1 >= 0, b nonzero,
+  // or a pole next to it).
+  static std::optional<expr_holder_t>
+  one_b_less(expr_holder_t const &b, expr_holder_t const &f, bool pole) {
+    if (f == b)
+      return Traits::one();
+    auto const *p = as<pow_type>(f);
+    if (!p || p->expr_lhs() != b)
+      return std::nullopt;
+    bool const known_nonzero = nonzero(b);
+    auto const &e = p->expr_rhs();
+    // The number as written less one, of its kind and without a bound; b^1.0
+    // gives up its b as b does.
+    if (auto const c = Traits::try_numeric(e)) {
+      if (!is_integer_exponent_number(*c))
+        return std::nullopt;
+      if (*c == one_of_kind(*c))
+        return Traits::make_constant(*c - one_of_kind(*c));
+      if (!known_nonzero && numeric_less(*c, scalar_number{2}))
+        return std::nullopt;
+      return pow(b, Traits::make_constant(*c - one_of_kind(*c)));
+    }
+    if (numeric_less(split_exponent<Traits>(e).number, scalar_number{1}))
+      return std::nullopt;
+    auto less = e + Traits::make_constant(scalar_number{-1});
+    if (!pole && !known_nonzero && may_be_negative<Traits>(less))
+      return std::nullopt;
+    return pow(b, std::move(less));
   }
 
   // Whether mul may hold a sqrt, which merges with powers of its radicand.
@@ -873,32 +1206,10 @@ private:
   }
 
   // A base that absorb stores as one factor and that is its own power base,
-  // so its power b^k is found again.
+  // so its powers are found again.
   static bool kept_whole(expr_holder_t const &b) {
     return !Traits::try_numeric(b) && !is_same<mul_type>(b) &&
            !is_same<negative_type>(b) && group::base_of(b) == b;
-  }
-
-  // k of the one factor b or b^k of base b (added to keys), 0 for none; null
-  // for more than one or another exponent.
-  std::optional<std::int64_t> base_exponent(expr_holder_t const &b,
-                                            std::vector<expr_holder_t> &keys) {
-    std::optional<std::int64_t> k = 0;
-    int count = 0;
-    for (auto const &[key, f] : m_factors) {
-      if (group::base_of(f) != b)
-        continue;
-      if (++count > 1)
-        return std::nullopt;
-      if (f == b)
-        k = 1;
-      else if (auto const *p = as<pow_type>(f); p && p->expr_lhs() == b)
-        k = integer_exponent<Traits>(p->expr_rhs());
-      else
-        return std::nullopt;
-      keys.push_back(key);
-    }
-    return k;
   }
 
   // pow(c, k) of numbers with an exact value, such as pow(2,-1).
