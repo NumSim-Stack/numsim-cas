@@ -144,6 +144,11 @@ void scalar_limit_visitor::operator()([[maybe_unused]] scalar_one const &) {
 }
 
 void scalar_limit_visitor::operator()(scalar_constant const &v) {
+  // NaN has no sign and is no zero
+  if (detail::is_nan(v.value())) {
+    m_result = {dir::unknown};
+    return;
+  }
   auto val = std::visit(
       [](auto const &x) -> double {
         using V = std::decay_t<decltype(x)>;
