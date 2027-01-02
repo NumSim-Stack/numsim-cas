@@ -298,8 +298,8 @@ template <typename Fact, int Sign> struct sign_of_signed {
   };
 };
 
-// |c·x| = |c|·|x| and sign(c·x) = sign(c)·sign(x) for a number c, also the
-// one a sum gives (sum_operand).
+// |c·x| = |c|·|x| and sign(c·x) = sign(c)·sign(x) for a real number c whose
+// double is finite and not 0, also the one a sum gives (sum_operand).
 template <typename Fn> struct scaled_argument {
   static constexpr std::string_view name = "f(c*x) = f(c)*f(x)";
   template <typename Traits> struct rule {
@@ -312,11 +312,11 @@ template <typename Fn> struct scaled_argument {
       if (!split)
         return std::nullopt;
       auto const &[c, x] = *split;
-      // NaN has no sign to take out: sign(nan*x) stays, and is NaN.
-      if (is_nan(c))
-        return std::nullopt;
-      // A zero factor has no sign to take out; construction folds 0*x first.
-      if (c == scalar_number{0})
+      // c as the evaluator reads it: 10^400 is inf and 10^-400 is 0, so c*x
+      // is inf*0 or 0*inf somewhere and has no sign to take out, as a real
+      // inf, NaN or 0 has not: sign(inf*x) is NaN at x = 0, sign(x) is 0.
+      auto const d = as_double(c);
+      if (!d || !std::isfinite(*d) || *d == 0)
         return std::nullopt;
       bool const negative = numeric_less(c, scalar_number{0});
       auto const factor = std::is_same_v<Fn, fn_abs>
