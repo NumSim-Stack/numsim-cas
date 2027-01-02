@@ -219,8 +219,10 @@ evaluation, or write one spelling.
 - Powers of one base with symbolic exponents, and products that hold
   doubles, can depend on the order of the factors (#619). A positive base
   and exact numbers give one form.
-- A root of an exact perfect power is not folded: `sqrt(4)` is not `2`, and
-  `pow(4,81/2)` is not `pow(2,81)` (#737). Write the number.
+- A root of an exact rational base is not folded: `pow(4/9,1/2)` is not
+  `2/3`, and `pow(1/4,1/2)` is not `1/2` (#737); nor is a root of an integer
+  of more than 65536 bits. Write the number. An integer base is read as its
+  smallest root, so `sqrt(4)` is `2` and `pow(4,81/2)` is `pow(2,81)`.
 - `hypot1(b)` and `sqrt(b^2+1)` (#764); `sym(A)-skew(A)` and `trans(A)`
   (#771); `I:X` and `tr(X)` (#564); `tr(skew(X))`, `tr(dev(X))` and
   `sym(X):skew(Y)`, which are not folded to 0 (#561); in the tensor-to-scalar

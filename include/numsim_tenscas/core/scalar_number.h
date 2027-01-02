@@ -64,6 +64,16 @@ private:
 /// Portable: the same value hashes the same on every target.
 void hash_combine(hash_t &seed, big_exact const &value);
 
+class scalar_number;
+namespace detail {
+struct integer_power;
+/// m as its smallest integer root, for an exact integer m > 1 of at most
+/// 65536 bits; nothing for a larger m, which stays as written, and for an m
+/// that is no power (exponent 1) or no integer > 1.
+[[nodiscard]] std::optional<integer_power>
+smallest_integer_root(scalar_number const &m);
+} // namespace detail
+
 /// A real or complex number. Exact numbers (integers and rationals) are
 /// unbounded: an int64 or rational_t while they fit, a big_exact past that,
 /// so every value has one representation.
@@ -174,6 +184,8 @@ private:
   friend std::optional<scalar_number> exact_floor(scalar_number const &value);
   friend std::optional<scalar_number> exact_gcd(scalar_number const &a,
                                                 scalar_number const &b);
+  friend std::optional<detail::integer_power>
+  detail::smallest_integer_root(scalar_number const &m);
 
   variant_t v_;
 };
@@ -260,6 +272,13 @@ inline void hash_combine(hash_t &seed, scalar_number const &value) {
 }
 
 namespace detail {
+/// An exact integer m as base^exponent with the largest exponent > 1, so
+/// that base is the smallest integer root of m: 64 is 2^6.
+struct integer_power {
+  scalar_number base;
+  std::int64_t exponent;
+};
+
 // Whether v is the NaN constant, or a complex number with a NaN part.
 [[nodiscard]] inline bool is_nan(scalar_number const &v) {
   if (auto const *z = std::get_if<std::complex<double>>(&v.raw()))
