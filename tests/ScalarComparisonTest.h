@@ -507,6 +507,55 @@ TEST(ScalarComparison, NonFiniteFactorStays) {
   EXPECT_EQ(heaviside(make_scalar_constant(-0.0) * x), get_scalar_one());
 }
 
+// An exact factor whose double is inf (10^400) or 0 (10^-400) stays: the
+// evaluator reads c*x as inf*0 at x = 0, or 0*x, not as a number times x.
+TEST(ScalarComparison, FactorPastTheDoubleRangeStays) {
+  auto x = make_expression<scalar>("x");
+  auto const zero = get_scalar_zero();
+  auto const big = pow(make_scalar_constant(10), make_scalar_constant(400));
+  for (auto const &e : {big * x, x / big}) {
+    EXPECT_TRUE(is_same<scalar_ge>(heaviside(e))) << to_string(e);
+    EXPECT_EQ(heaviside(e).get<scalar_ge>().expr_lhs(), e) << to_string(e);
+    EXPECT_NE(heaviside(e), heaviside(x)) << to_string(e);
+    // A negation still comes out: -(c*x) >= 0 is c*x <= 0 at every value.
+    EXPECT_EQ(heaviside(-e), le(e, zero)) << to_string(e);
+    EXPECT_TRUE(is_same<scalar_le>(heaviside(-e))) << to_string(e);
+    EXPECT_NE(heaviside(-e), le(x, zero)) << to_string(e);
+  }
+  scalar_evaluator<double> ev;
+  ev.set(x, 0.0);
+  EXPECT_TRUE(std::isnan(ev.apply(heaviside(big * x))));
+  // The largest and smallest finite factors still come out.
+  EXPECT_EQ(heaviside(make_scalar_constant(1e300) * x), heaviside(x));
+  EXPECT_EQ(heaviside(make_scalar_constant(-1e-300) * x), le(x, zero));
+}
+
+// The zero stands on the right: cmp(0, e) is the mirrored cmp(e, 0).
+TEST(ScalarComparison, ZeroOnTheRight) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  auto const zero = get_scalar_zero();
+  auto const two = make_scalar_constant(2);
+  std::vector<expr_t> const at_most_zero{
+      le(x, zero),  heaviside(-x),     ge(zero, x),        ge(-x, zero),
+      le(zero, -x), ge(zero, two * x), le(zero, -two * x), ge(-two * x, zero)};
+  for (auto const &e : at_most_zero) {
+    EXPECT_EQ(e, le(x, zero)) << to_string(e);
+    EXPECT_EQ(to_string(e), "(x <= 0)");
+  }
+  for (auto const &e : {gt(x, zero), lt(zero, x), lt(-x, zero), gt(zero, -x),
+                        lt(zero, two * x)}) {
+    EXPECT_EQ(e, gt(x, zero)) << to_string(e);
+    EXPECT_EQ(to_string(e), "(x > 0)");
+  }
+  EXPECT_EQ(lt(zero, -x), lt(x, zero));
+  EXPECT_EQ(to_string(ge(zero, x + y)), "(x+y <= 0)");
+  EXPECT_EQ(eq(zero, -x), eq(x, zero));
+  EXPECT_EQ(to_string(eq(zero, x)), "(x == 0)");
+  EXPECT_EQ(ne(zero, x), ne(x, zero));
+  EXPECT_EQ(to_string(ge(make_scalar_constant(0.0), x)), "(x <= 0.0)");
+  EXPECT_TRUE(is_same<scalar_le>(ge(zero, y)));
+}
+
 // Every spelling and order of one scaled operand gives one comparison.
 TEST(ScalarComparison, ScaledOperandAgainstZeroOneForm) {
   auto [x, y, a] = make_scalar_variable("x", "y", "a");
