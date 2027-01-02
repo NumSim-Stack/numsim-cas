@@ -112,10 +112,13 @@ private:
 };
 
 // A product, one factor at a time. With every factor signed, the count of
-// negative factors gives the sign; nonzero factors make it strict.
+// negative factors gives the sign; nonzero factors make it strict. A factor
+// holding inf or NaN (finite false) is NaN at a zero of another (inf*0), so
+// the product then keeps only a strict sign.
 class product {
 public:
-  void account(facts const &operand) {
+  void account(facts const &operand, bool finite = true) {
+    any_nonfinite_ |= !finite;
     auto const factor = closed(operand);
     if (factor.contains(negative{}))
       ++neg_count_;
@@ -131,6 +134,8 @@ public:
     facts m;
     if (all_real_)
       m.insert(real_tag{});
+    if (any_nonfinite_ && !all_nonzero_)
+      return closed(m);
     // a zero factor makes the product zero where it has a value: 0*log(x)
     if (any_zero_) {
       m.insert(nonnegative{});
@@ -154,7 +159,7 @@ public:
 private:
   int neg_count_{0};
   bool all_nonzero_{true}, all_real_{true}, all_have_sign_{true};
-  bool any_zero_{false};
+  bool any_zero_{false}, any_nonfinite_{false};
 };
 
 // What a domain knows of an exponent's value beyond its facts: it is a number

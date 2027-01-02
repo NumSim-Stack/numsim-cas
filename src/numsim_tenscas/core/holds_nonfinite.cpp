@@ -127,7 +127,8 @@ struct number_value {
 };
 
 // Walks e once and sets found. A node whose walk gave no number and found
-// nothing is not walked again: expressions share their nodes.
+// nothing, or found an inf or NaN number, is not walked again: expressions
+// share their nodes.
 class nonfinite_walk {
 public:
   bool found = false;
@@ -144,8 +145,17 @@ public:
     auto const &node = e.get();
     if (inf_nan_only ? node.cached_finite_numbers() : node.cached_finite())
       return std::nullopt;
+    // an inf or NaN number counts in both walks
+    if (node.cached_nonfinite_numbers()) {
+      found = true;
+      return std::nullopt;
+    }
     auto const v = value_of(e);
-    if (!v && !found) {
+    if (found) {
+      // found here, so in this node: a walk over a chain is linear
+      if (inf_nan_only)
+        node.cache_nonfinite_numbers();
+    } else if (!v) {
       if (inf_nan_only)
         node.cache_finite_numbers();
       else

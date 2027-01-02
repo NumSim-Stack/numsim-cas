@@ -1,5 +1,6 @@
 #include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_assumption_inference.h>
 
+#include <numsim_tenscas/core/holds_nonfinite.h>
 #include <numsim_tenscas/core/sign_rules.h>
 #include <numsim_tenscas/scalar/scalar_assume.h>
 #include <numsim_tenscas/tensor/tensor_assume.h>
@@ -28,6 +29,14 @@ facts definiteness_sign(expression_holder<tensor_expression> const &a) {
   return detail::facts_of({real_tag{}});
 }
 
+// A function of a tensor holding an inf or NaN number may be inf or NaN, so
+// it keeps no sign, only real_tag.
+facts of_tensor(expression_holder<tensor_expression> const &a, facts f) {
+  if (detail::holds_nonfinite_number(a))
+    return detail::facts_of({real_tag{}});
+  return f;
+}
+
 // The rules of one node. `Operand` gives the facts of an operand.
 template <typename Operand>
 class fact_rules final : public tensor_to_scalar_visitor_const_t {
@@ -42,18 +51,21 @@ public:
 
   // ─── Leaves of tensor operands ───────────────────────────────────
   void operator()(tensor_det const &v) override {
-    m_result = definiteness_sign(v.expr());
+    m_result = of_tensor(v.expr(), definiteness_sign(v.expr()));
   }
   void operator()(tensor_trace const &v) override {
     m_result = v.expr().get().rank() == 2 ? definiteness_sign(v.expr())
                                           : detail::facts_of({real_tag{}});
+    m_result = of_tensor(v.expr(), m_result);
   }
-  void operator()([[maybe_unused]] tensor_norm const &) override {
-    m_result = detail::facts_of({nonnegative{}, real_tag{}});
+  void operator()(tensor_norm const &v) override {
+    m_result =
+        of_tensor(v.expr(), detail::facts_of({nonnegative{}, real_tag{}}));
   }
   // A:A
-  void operator()([[maybe_unused]] tensor_dot const &) override {
-    m_result = detail::facts_of({nonnegative{}, real_tag{}});
+  void operator()(tensor_dot const &v) override {
+    m_result =
+        of_tensor(v.expr(), detail::facts_of({nonnegative{}, real_tag{}}));
   }
   void
   operator()([[maybe_unused]] tensor_inner_product_to_scalar const &) override {
@@ -91,9 +103,10 @@ public:
   void operator()(tensor_to_scalar_mul const &v) override {
     sign_rules::product rule;
     if (v.coeff().is_valid())
-      rule.account(m_operand(v.coeff()));
+      rule.account(m_operand(v.coeff()),
+                   !detail::holds_nonfinite_number(v.coeff()));
     for (auto const &factor : v.symbol_map() | std::views::values)
-      rule.account(m_operand(factor));
+      rule.account(m_operand(factor), !detail::holds_nonfinite_number(factor));
     m_result = rule.result();
   }
   void operator()(tensor_to_scalar_pow const &v) override {
