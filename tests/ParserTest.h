@@ -493,6 +493,55 @@ TEST(ParseError, UnknownSymbolErrorCarriesName) {
   EXPECT_NE(std::string(e.what()).find("foo"), std::string::npos);
 }
 
+// ─── parse_error: message() ────────────────────────────────────────
+
+TEST(ParseError, MessageIsTheBodyWithoutPositionAndSnippet) {
+  for (std::string const src :
+       {"x +", "det(det)", "1 + 2 $", "x +\n  * y", "no_such_fn(x)",
+        "sin(x, y)", "sin(A{rank=2, dim=3})", "trace(A{rank=0, dim=3})",
+        "1e999"}) {
+    symbol_table syms;
+    try {
+      [[maybe_unused]] auto e = parse(src, syms);
+      ADD_FAILURE() << "expected a parse error for: " << src;
+    } catch (parse_error const &e) {
+      EXPECT_FALSE(e.message().empty()) << src;
+      EXPECT_EQ(e.message().find('\n'), std::string::npos) << src;
+      auto const head = "parse error at " + std::to_string(e.line()) + ":" +
+                        std::to_string(e.column()) + ": " + e.message() + "\n";
+      EXPECT_TRUE(std::string_view(e.what()).starts_with(head)) << src << '\n'
+                                                                << e.what();
+    }
+  }
+}
+
+TEST(ParseError, MessageWithoutSourceOmitsTheHeader) {
+  parse_error e("something went wrong", 0, std::string_view{});
+  EXPECT_EQ(e.message(), "something went wrong");
+  unknown_symbol_error u("foo", 0, std::string_view{});
+  EXPECT_EQ(u.message(), "unknown identifier: 'foo'");
+  arity_error a("sin", 1, 2, 0, std::string_view{});
+  EXPECT_EQ(a.message(), "function 'sin' expects 1 argument, got 2");
+}
+
+// symbol_table errors are re-raised with a position; no header in the body.
+TEST(ParseError, MessageOfReRaisedSymbolTableErrorHasNoHeader) {
+  for (std::string const src :
+       {"x + x{rank=2, dim=3}",
+        "trace(A{rank=2, dim=3}) + dot(A{rank=4, dim=3})"}) {
+    symbol_table syms;
+    try {
+      [[maybe_unused]] auto e = parse(src, syms);
+      ADD_FAILURE() << "expected a parse error for: " << src;
+    } catch (parse_error const &e) {
+      EXPECT_EQ(e.message().find("parse error"), std::string::npos)
+          << e.message();
+      EXPECT_NE(std::string_view(e.what()).find(e.message()),
+                std::string_view::npos);
+    }
+  }
+}
+
 // A window edge must not split a multi-byte code point.
 TEST(ParseError, WindowKeepsUtf8CodePointsWhole) {
   std::string src;

@@ -41,6 +41,12 @@ public:
   parse_error(std::string const &message, std::size_t byte_offset,
               std::string_view source);
 
+  /// The error text without the "parse error" header, line/column and
+  /// snippet, for callers that render the position themselves.
+  [[nodiscard]] std::string const &message() const noexcept {
+    return m_message;
+  }
+
   /// Byte offset into the source where the error was detected, clamped
   /// to `source.size()`. Returns 0 if no source was supplied.
   [[nodiscard]] std::size_t position() const noexcept { return m_pos; }
@@ -56,6 +62,9 @@ public:
   /// When false, `what()` contains just the body — no line/column or
   /// snippet rendering.
   [[nodiscard]] bool has_position() const noexcept { return m_has_position; }
+
+private:
+  std::string m_message;
 
 protected:
   std::size_t m_pos = 0;
