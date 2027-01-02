@@ -154,7 +154,9 @@ is contracted, so every spelling of it compares equal:
 | `inner_product(A, {1}, B, {2})` | `trans(A)*trans(B)` |
 
 The construction-time forms of a contraction (identity, reversed projector,
-matrix product) are entries of `detail_ip::contraction_forms`, tried in order.
+projection of a sum, matrix product) are entries of
+`detail_ip::contraction_forms`, tried in order. A projection of a sum is the sum
+of the projected terms: `sym(A+B)` is `sym(A)+sym(B)`.
 
 ### Outer Products
 
