@@ -144,32 +144,7 @@ void scalar_limit_visitor::operator()([[maybe_unused]] scalar_one const &) {
 }
 
 void scalar_limit_visitor::operator()(scalar_constant const &v) {
-  // NaN has no sign and is no zero
-  if (detail::is_nan(v.value())) {
-    m_result = {dir::unknown};
-    return;
-  }
-  auto val = std::visit(
-      [](auto const &x) -> double {
-        using V = std::decay_t<decltype(x)>;
-        if constexpr (std::is_same_v<V, std::complex<double>>) {
-          return x.real();
-        } else if constexpr (std::is_same_v<V, rational_t>) {
-          return x.to_double();
-        } else if constexpr (std::is_same_v<V, big_exact>) {
-          return x.sign(); // only the sign is read
-        } else {
-          return static_cast<double>(x);
-        }
-      },
-      v.value().raw());
-
-  if (val > 0)
-    m_result = {dir::finite_positive};
-  else if (val < 0)
-    m_result = {dir::finite_negative};
-  else
-    m_result = {dir::zero};
+  m_result = limit_sign::number_limit(v.value());
 }
 
 // ─── Arithmetic ───────────────────────────────────────────────────
@@ -186,6 +161,11 @@ void scalar_limit_visitor::operator()(scalar_add const &v) {
 }
 
 void scalar_limit_visitor::operator()(scalar_mul const &v) {
+  if (auto const r = limit_sign::infinite_number_product<traits>(
+          v, limit_context{*this})) {
+    m_result = *r;
+    return;
+  }
   limit_result result{dir::finite_positive}; // multiplicative identity
   if (v.coeff().is_valid()) {
     result = apply(v.coeff());
