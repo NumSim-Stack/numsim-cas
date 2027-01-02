@@ -11,6 +11,7 @@
 #include <concepts>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <map>
 #include <string>
 #include <utility>
@@ -189,6 +190,23 @@ TEST(FunctionRules, SignAbsProductsWithPowersOfTheirBase) {
   EXPECT_EQ(to_string(pow(s, c(2)) * pow(x, y)), "pow(x,y)*pow(sign(x),2)");
   EXPECT_EQ(sign(z) / z, abs(z) / pow(z, c(2)));
   EXPECT_EQ(pow(sign(z), c(2)) * pow(z, y), pow(z, y));
+
+  // The exponent taken down by one has no bound: sign(z)*z^k at the least
+  // int64 k is |z|*z^(k-1), a wider exact integer.
+  auto const least = scalar_number{std::numeric_limits<std::int64_t>::min()};
+  EXPECT_EQ(sign(z) * pow(z, make_scalar_constant(least)),
+            abs(z) * pow(z, make_scalar_constant(least - scalar_number{1})));
+  // A double exponent stays a double, whichever factors meet first.
+  auto const two = make_scalar_constant(2.0);
+  EXPECT_EQ((a * pow(x, two)) * a, (a * a) * pow(x, two));
+  EXPECT_EQ(to_string((a * pow(x, two)) * a), "pow(x,4.0)");
+  EXPECT_EQ(to_string(pow(s, two) * pow(x, y)), "pow(x,y)*pow(sign(x),2.0)");
+  // Next to a root every power of |x| is a power of x, and a power of |z|
+  // to a whole part w >= 1 gives w to the abs factors.
+  EXPECT_EQ((a * sqrt(x)) * pow(a, c(1, 2)), (a * pow(a, c(1, 2))) * sqrt(x));
+  EXPECT_EQ((abs(z) * sqrt(z)) / abs(z), sqrt(z));
+  EXPECT_EQ((abs(z) / z) * pow(abs(z), c(1, 2)),
+            (abs(z) * pow(abs(z), c(1, 2))) / z);
 }
 
 // sign(b)^-1 and |b|^-1 keep their pole at b = 0: the rule leaves the base.
