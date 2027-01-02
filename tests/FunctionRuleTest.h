@@ -233,8 +233,8 @@ TEST(FunctionRules, SignRulesKeepValueAndDomain) {
   }
 }
 
-// An inf or NaN factor stays in sign and abs: sign(inf*x) is sign(nan), NaN,
-// at x = 0, where sign(x) is 0. A finite factor still comes out.
+// A factor whose double is inf, NaN or 0 stays in sign and abs: sign(inf*x)
+// is sign(nan), NaN, at x = 0, where sign(x) is 0. Any other comes out.
 TEST(FunctionRules, ANonfiniteFactorStaysInSignAndAbs) {
   auto [x, y] = make_scalar_variable("x", "y");
   double const inf = HUGE_VAL;
@@ -253,6 +253,13 @@ TEST(FunctionRules, ANonfiniteFactorStaysInSignAndAbs) {
   EXPECT_EQ(to_string(sign(-big * x)), "-sign" + big_x);
   EXPECT_EQ(to_string(abs(big * x)), "abs" + big_x);
   EXPECT_EQ(to_string(abs(-big * x)), "abs" + big_x);
+  // 10^-400 is exact, but its double is 0
+  auto const tiny = pow(make_scalar_constant(10), -400);
+  auto const tiny_x = "((" + to_string(tiny) + ")*x)";
+  EXPECT_EQ(to_string(sign(tiny * x)), "sign" + tiny_x);
+  EXPECT_EQ(to_string(sign(-tiny * x)), "-sign" + tiny_x);
+  EXPECT_EQ(to_string(abs(tiny * x)), "abs" + tiny_x);
+  EXPECT_EQ(to_string(abs(-tiny * x)), "abs" + tiny_x);
   EXPECT_EQ(to_string(sign(2.5 * x)), "sign(x)");
   EXPECT_EQ(to_string(abs(-2.5 * x)), "2.5*abs(x)");
   EXPECT_EQ(to_string(sign(-2 * x - 4 * y)), "-sign(x+2*y)");
@@ -284,6 +291,12 @@ TEST(FunctionRules, ANonfiniteFactorStaysInSignAndAbs) {
        [&](double v) { return sgn(-inf * v); }},
       {"abs(-10^400*x)", abs(-big * x),
        [&](double v) { return std::abs(inf * v); }},
+      {"sign(10^-400*x)", sign(tiny * x),
+       [&](double v) { return sgn(0.0 * v); }},
+      {"sign(-10^-400*x)", sign(-tiny * x),
+       [&](double v) { return sgn(-0.0 * v); }},
+      {"abs(-10^-400*x)", abs(-tiny * x),
+       [&](double v) { return std::abs(-0.0 * v); }},
   };
   for (auto const &c : cases) {
     for (double const v : {-2.0, -0.5, 0.0, 0.5, 2.0}) {
