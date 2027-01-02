@@ -2,8 +2,10 @@
 #define NONFINITENUMBERTEST_H
 
 #include "numsim_tenscas/numsim_tenscas.h"
+#include "numsim_tenscas/scalar/visitors/scalar_assumption_propagator.h"
 #include "numsim_tenscas/scalar/visitors/scalar_evaluator.h"
 #include "numsim_tenscas/tensor/visitors/tensor_evaluator.h"
+#include "numsim_tenscas/tensor_to_scalar/tensor_to_scalar_assumption_inference.h"
 #include "numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
 #include "gtest/gtest.h"
 
@@ -1635,6 +1637,80 @@ TEST(NonFiniteNumber, FunctionsOfInfOrNaNAreTheirCResult) {
   EXPECT_EQ(tanh(tc(-inf)), tc(-1.0));
   EXPECT_FALSE(t2s_traits::try_numeric(log(tc(-inf))));
   EXPECT_FALSE(t2s_traits::try_numeric(atanh(tc(-inf))));
+}
+
+// NaN, of either sign bit, is no real number: it has no fact in any domain, as
+// a number, folded from a tensor or scaling one; the other numbers keep theirs.
+TEST(NonFiniteNumber, NaNHasNoFact) {
+  using namespace nonfinite_test;
+  using t2s_traits = domain_traits<tensor_to_scalar_expression>;
+  auto const names = [](numeric_assumption_manager const &m) {
+    std::set<std::string> out;
+    for (auto const &f : m.data())
+      out.emplace(detail::numeric_assumption_name(f));
+    return out;
+  };
+  // the lazy facts, which the eager ones match
+  auto const facts = [&](scalar_holder const &e) {
+    infer_assumptions(e);
+    auto const inferred = names(e.get().assumptions());
+    EXPECT_EQ(names(propagate_assumptions(e)), inferred) << str(e);
+    return inferred;
+  };
+  using set = std::set<std::string>;
+  double const signed_nan = std::copysign(nan, -1.0);
+  // the facts a constant is built with
+  EXPECT_EQ(names(c(nan).get().assumptions()), set{});
+  EXPECT_EQ(names(c(signed_nan).get().assumptions()), set{});
+  for (auto const &n :
+       {c(nan), c(signed_nan), -c(nan), c(inf) - c(inf), c(0) * c(inf)}) {
+    EXPECT_EQ(str(n), "nan");
+    EXPECT_EQ(facts(n), set{}) << str(n);
+    EXPECT_FALSE(is_nonnegative(n) || is_nonpositive(n) || is_integer(n) ||
+                 is_rational(n) || is_real(n));
+  }
+  set const zero{"nonnegative", "nonpositive", "integer", "rational", "real"};
+  set const pos{"positive", "nonzero", "nonnegative", "real"};
+  set const neg{"negative", "nonzero", "nonpositive", "real"};
+  EXPECT_EQ(facts(c(0.0)), zero);
+  EXPECT_EQ(facts(c(-0.0)), zero);
+  EXPECT_EQ(facts(c(inf)), pos);
+  EXPECT_EQ(facts(c(-inf)), neg);
+  EXPECT_EQ(facts(c(2.5)), pos);
+  EXPECT_EQ(facts(c(-2.5)), neg);
+
+  // a fold of a NaN tensor is the number NaN, with no fact
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const nan_A = c(nan) * A;
+  ASSERT_EQ(str(nan_A), "nan*zero_tensor(3,2)");
+  for (auto const &e : {norm(nan_A), trace(nan_A), dot(nan_A), det(nan_A),
+                        t2s_traits::make_constant(nan),
+                        t2s_traits::make_constant(signed_nan)}) {
+    EXPECT_EQ(str(e), "nan");
+    EXPECT_EQ(names(detail::derived_t2s_facts(e)), set{}) << str(e);
+    infer_assumptions(e);
+    EXPECT_EQ(names(e.get().assumptions()), set{}) << str(e);
+    EXPECT_FALSE(t2s_traits::nonnegative(e) || t2s_traits::nonzero(e) ||
+                 t2s_traits::integer(e));
+  }
+
+  // a branch that may be NaN gives no sign, integer or definiteness
+  auto x = make_expression<scalar>("x");
+  auto B = make_expression<tensor>("B", 3, 2);
+  auto const u = if_then_else(gt(x, c(0)), c(nan), c(1));
+  EXPECT_EQ(facts(u), set{}) << str(u);
+  EXPECT_FALSE(is_positive_semidefinite(u * (trans(B) * B)));
+  EXPECT_TRUE(is_positive_semidefinite(c(2.5) * (trans(B) * B)));
+
+  // the limit of NaN is not known; it is no zero
+  using dir = limit_result::direction;
+  auto const limit = [&](scalar_holder const &e) {
+    scalar_limit_visitor v(x, limit_target{limit_target::point::zero_plus});
+    return v.apply(e).dir;
+  };
+  EXPECT_EQ(limit(c(nan)), dir::unknown);
+  EXPECT_EQ(limit(c(0.0)), dir::zero);
+  EXPECT_EQ(limit(c(2.5)), dir::finite_positive);
 }
 
 } // namespace numsim::tenscas

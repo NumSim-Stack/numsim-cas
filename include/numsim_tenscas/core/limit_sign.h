@@ -168,6 +168,43 @@ int near_target(typename Traits::expr_holder_t const &e, Context const &ctx) {
   return 0;
 }
 
+// The limit of a number: NaN has none, inf and -inf are that infinity (at a
+// constant rate), any other number its sign.
+inline limit_result number_limit(scalar_number const &v) {
+  using dir = limit_result::direction;
+  if (detail::is_nan(v))
+    return {dir::unknown};
+  bool const negative = numeric_less(v, scalar_number{0});
+  if (!detail::is_finite(v))
+    return {negative ? dir::neg_infinity : dir::pos_infinity};
+  if (negative)
+    return {dir::finite_negative};
+  return {numeric_less(scalar_number{0}, v) ? dir::finite_positive : dir::zero};
+}
+
+// A product with an inf or -inf number is that infinity, signed by the other
+// factors, wherever they are nonzero on the approach: inf*x is inf at 0+,
+// whatever limit x has.
+template <typename Traits, typename Context>
+std::optional<limit_result>
+infinite_number_product(typename Traits::mul_type const &mul,
+                        Context const &ctx) {
+  using dir = limit_result::direction;
+  if (!mul.coeff().is_valid())
+    return std::nullopt;
+  auto const c = Traits::try_numeric(mul.coeff());
+  if (!c || detail::is_nan(*c) || detail::is_finite(*c))
+    return std::nullopt;
+  int sign = numeric_less(*c, scalar_number{0}) ? -1 : 1;
+  for (auto const &f : mul.symbol_map() | std::views::values) {
+    int const s = near_target<Traits>(f, ctx);
+    if (s != strictly && s != -strictly)
+      return std::nullopt;
+    sign *= s > 0 ? 1 : -1;
+  }
+  return limit_result{sign > 0 ? dir::pos_infinity : dir::neg_infinity};
+}
+
 // Tends to zero like a power of the limit variable, so its log grows
 // logarithmically.
 template <typename Traits, typename Context>

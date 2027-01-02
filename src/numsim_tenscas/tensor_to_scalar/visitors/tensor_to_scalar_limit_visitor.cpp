@@ -4,6 +4,7 @@
 #include <numsim_tenscas/core/limit_sign.h>
 #include <numsim_tenscas/core/simplifier/rule_facts.h>
 #include <numsim_tenscas/scalar/scalar_assume.h>
+#include <numsim_tenscas/scalar/scalar_domain_traits.h>
 #include <numsim_tenscas/scalar/visitors/scalar_limit_visitor.h>
 #include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_domain_traits.h>
 #include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_positivity_propagation.h>
@@ -211,6 +212,11 @@ void tensor_to_scalar_limit_visitor::operator()(tensor_to_scalar_add const &v) {
 }
 
 void tensor_to_scalar_limit_visitor::operator()(tensor_to_scalar_mul const &v) {
+  if (auto const r = limit_sign::infinite_number_product<traits>(
+          v, limit_context{*this})) {
+    m_result = *r;
+    return;
+  }
   limit_result result{dir::finite_positive};
   if (v.coeff().is_valid()) {
     result = apply(v.coeff());
@@ -301,7 +307,9 @@ void tensor_to_scalar_limit_visitor::operator()(
     tensor_to_scalar_scalar_wrapper const &v) {
   // A scalar sub-expression is constant with respect to the limit variable.
   auto const &e = v.expr();
-  if (is_same<scalar_zero>(e))
+  if (auto const n = domain_traits<scalar_expression>::try_numeric(e))
+    m_result = limit_sign::number_limit(*n);
+  else if (is_same<scalar_zero>(e))
     m_result = {dir::zero};
   else if (is_positive(e))
     m_result = {dir::finite_positive};

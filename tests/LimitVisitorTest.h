@@ -17,6 +17,8 @@
 #include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_std.h>
 #include <numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_limit_visitor.h>
 
+#include <limits>
+
 namespace numsim::tenscas {
 
 using dir = limit_result::direction;
@@ -1359,6 +1361,50 @@ TEST(T2sLimit, NegativeIntegerPowersAtZero) {
   }
   EXPECT_EQ(right.apply(inv(2)).dir, dir::pos_infinity);
   EXPECT_EQ(left.apply(inv(2)).dir, dir::pos_infinity);
+}
+
+// inf and -inf are infinite: a product with one is that infinity wherever its
+// other factors are nonzero, so inf*x is inf on the way to 0+.
+TEST(ScalarLimit, InfNumbersAreInfinite) {
+  constexpr double inf = std::numeric_limits<double>::infinity();
+  auto x = make_expression<scalar>("x");
+  auto y = make_expression<scalar>("y");
+  auto const c = [](double v) { return make_scalar_constant(v); };
+  scalar_limit_visitor right(x, {pt::zero_plus});
+  scalar_limit_visitor left(x, {pt::zero_minus});
+  for (auto *v : {&right, &left}) {
+    EXPECT_EQ(v->apply(c(inf)).dir, dir::pos_infinity);
+    EXPECT_EQ(v->apply(c(-inf)).dir, dir::neg_infinity);
+    EXPECT_EQ(v->apply(c(2.5)).dir, dir::finite_positive);
+  }
+  EXPECT_EQ(right.apply(c(inf) * x).dir, dir::pos_infinity);
+  EXPECT_EQ(left.apply(c(inf) * x).dir, dir::neg_infinity);
+  EXPECT_EQ(right.apply(c(-inf) * x).dir, dir::neg_infinity);
+  EXPECT_EQ(left.apply(c(-inf) * x).dir, dir::pos_infinity);
+  EXPECT_EQ(right.apply(c(inf) * pow(x, c(2.0))).dir, dir::pos_infinity);
+  EXPECT_EQ(left.apply(c(inf) * pow(x, c(2.0))).dir, dir::pos_infinity);
+  // a factor of unknown sign gives no signed limit, and no zero
+  auto const unsigned_product = c(inf) * x * y;
+  EXPECT_NE(right.apply(unsigned_product).dir, dir::pos_infinity);
+  EXPECT_NE(right.apply(unsigned_product).dir, dir::zero);
+}
+
+TEST(T2sLimit, InfNumbersAreInfinite) {
+  constexpr double inf = std::numeric_limits<double>::infinity();
+  auto F = make_expression<tensor>("F", 3, 2);
+  auto J = det(F);
+  auto const c = [](double v) {
+    return make_expression<tensor_to_scalar_scalar_wrapper>(
+        make_scalar_constant(v));
+  };
+  tensor_to_scalar_limit_visitor right(J, {pt::zero_plus});
+  tensor_to_scalar_limit_visitor left(J, {pt::zero_minus});
+  EXPECT_EQ(right.apply(c(inf)).dir, dir::pos_infinity);
+  EXPECT_EQ(right.apply(c(-inf)).dir, dir::neg_infinity);
+  EXPECT_EQ(right.apply(c(inf) * J).dir, dir::pos_infinity);
+  EXPECT_EQ(left.apply(c(inf) * J).dir, dir::neg_infinity);
+  EXPECT_EQ(right.apply(c(-inf) * J).dir, dir::neg_infinity);
+  EXPECT_EQ(left.apply(c(-inf) * J).dir, dir::pos_infinity);
 }
 
 } // namespace numsim::tenscas
