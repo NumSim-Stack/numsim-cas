@@ -1012,26 +1012,67 @@ std::uint64_t bits_of(std::uint64_t m) {
 std::uint64_t bits_of(big_int const &m) {
   return static_cast<std::uint64_t>(mp::msb(m)) + 1;
 }
-std::uint64_t low_bits_of(std::uint64_t m) { return m; }
 std::uint64_t low_bits_of(big_int const &m) {
   return big_int(m & std::numeric_limits<std::uint64_t>::max())
       .convert_to<std::uint64_t>();
 }
 
-// The root of an odd m > 1 if m is a k-th power, k prime; n is the bits of m
-// and low its last 64.
-std::optional<std::uint64_t> exact_odd_root(std::uint64_t m, std::uint64_t k,
-                                            std::uint64_t, std::uint64_t) {
-  if (k == 2 && (m & 7) != 1)
-    return std::nullopt;
-  // the root is below 2^32, where the double root is within 1e-6 of it
-  auto const r = static_cast<std::uint64_t>(std::llround(
-      std::pow(static_cast<double>(m), 1.0 / static_cast<double>(k))));
-  if (checked_power(r, k) != m)
-    return std::nullopt;
-  return r;
+// The primes k below 64, each with a prime p = 1 mod k: there a k-th power
+// is 0 or a residue r with r^((p-1)/k) = 1.
+struct prime_and_modulus {
+  std::uint64_t k;
+  std::uint64_t p;
+};
+constexpr std::array<prime_and_modulus, 18> word_primes{{{2, 5},
+                                                         {3, 7},
+                                                         {5, 11},
+                                                         {7, 29},
+                                                         {11, 23},
+                                                         {13, 53},
+                                                         {17, 103},
+                                                         {19, 191},
+                                                         {23, 47},
+                                                         {29, 59},
+                                                         {31, 311},
+                                                         {37, 149},
+                                                         {41, 83},
+                                                         {43, 173},
+                                                         {47, 283},
+                                                         {53, 107},
+                                                         {59, 709},
+                                                         {61, 367}}};
+
+// An odd m > 1 as root^j with the largest j whose prime factors all divide
+// `within` (any j for within = 0). The primes are tried in ascending order,
+// each as often as it divides j.
+std::pair<std::uint64_t, std::uint64_t> odd_root(std::uint64_t m,
+                                                 std::uint64_t within) {
+  std::uint64_t j = 1;
+  for (auto const [k, p] : word_primes) {
+    // the root is at least 3, and 3^k > 2^(1.584*k)
+    if ((within != 0 && k > within) || k * 1584 >= bits_of(m) * 1000)
+      break;
+    if (within != 0 && within % k != 0)
+      continue;
+    while (k * 1584 < bits_of(m) * 1000) {
+      auto const a = m % p;
+      if ((k == 2 && (m & 7) != 1) ||
+          (a != 0 && power_mod(a, (p - 1) / k, p) != 1))
+        break;
+      // the root is below 2^32, where the double root is within 1e-6 of it
+      auto const r = static_cast<std::uint64_t>(std::llround(
+          std::pow(static_cast<double>(m), 1.0 / static_cast<double>(k))));
+      if (checked_power(r, k) != m)
+        break;
+      m = r;
+      j *= k;
+    }
+  }
+  return {m, j};
 }
 
+// The root of an odd m > 1 if m is a k-th power, k prime; n is the bits of m
+// and low its last 64.
 std::optional<big_int> exact_odd_root(big_int const &m, std::uint64_t k,
                                       std::uint64_t n, std::uint64_t low) {
   if (k == 2 && (low & 7) != 1)
@@ -1055,11 +1096,8 @@ std::optional<big_int> exact_odd_root(big_int const &m, std::uint64_t k,
   return root;
 }
 
-// An odd m > 1 as root^j with the largest j whose prime factors all divide
-// `within` (any j for within = 0). The primes are tried in ascending order,
-// each as often as it divides j.
-template <class Int>
-std::pair<Int, std::uint64_t> odd_root(Int m, std::uint64_t within) {
+// odd_root of an m past 64 bits.
+std::pair<big_int, std::uint64_t> odd_root(big_int m, std::uint64_t within) {
   std::uint64_t j = 1;
   auto n = bits_of(m);
   auto low = low_bits_of(m);

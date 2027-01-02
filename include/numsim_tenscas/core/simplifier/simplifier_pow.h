@@ -385,9 +385,9 @@ template <typename Traits> struct integer_exponent_fold {
 
 // pow(c, q) of an exact c > 0 and an exact non-integer q is
 // c^floor(q) * pow(c, r) with 0 < r < 1, the form a product of powers of c
-// merges to. An integer c = b^k is read as its smallest root b first, so
-// pow(4,1/2) is 2 and pow(8,1/2) is 2*pow(2,1/2). A rational c stays as
-// written. A negative base is not real there and keeps its form.
+// merges to. An integer c = b^k is first read as its smallest root b
+// (pow(8,1/2) is 2*pow(2,1/2)); a rational c stays as written. A negative
+// base is not real there and keeps its form.
 template <typename Traits> struct rational_power_fold {
   // The fact of the base that makes a fractional power of it real.
   using facts = needs<fact_positive>;
