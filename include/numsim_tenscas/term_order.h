@@ -2,6 +2,7 @@
 #define TERM_ORDER_H
 
 #include <cstddef>
+#include <memory>
 #include <numsim_tenscas/core/expression_holder.h>
 #include <vector>
 
@@ -58,6 +59,12 @@ public:
   using term_order<scalar_expression>::sort_factors;
   using term_order<tensor_to_scalar_expression>::sort_factors;
   using term_order<tensor_expression>::sort_factors;
+
+  /// An order for one print that keeps what it reads of each node; null if
+  /// this order keeps nothing. A printer holds it and uses it instead.
+  [[nodiscard]] virtual std::unique_ptr<print_order> for_one_print() const {
+    return nullptr;
+  }
 };
 
 /// The documented order (docs/core.md, "Printed Term Order"): numbers first,
@@ -68,6 +75,8 @@ class structural_term_order final : public print_order {
 public:
   using print_order::less_factor;
   using print_order::sort_factors;
+
+  [[nodiscard]] std::unique_ptr<print_order> for_one_print() const override;
 
   [[nodiscard]] bool
   less(expression_holder<scalar_expression> const &lhs,
