@@ -9,6 +9,7 @@
 #include "numsim_tenscas/tensor_to_scalar/visitors/tensor_to_scalar_evaluator.h"
 #include "gtest/gtest.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <concepts>
@@ -225,6 +226,8 @@ TEST(FunctionTable, ParityMatchesTheNumbers) {
 TEST(FunctionTable, RangesGiveNoFactOfANonfiniteArgument) {
   auto const inf =
       make_scalar_constant(std::numeric_limits<double>::infinity());
+  auto const nan =
+      make_scalar_constant(std::numeric_limits<double>::quiet_NaN());
   auto const two = make_scalar_constant(2);
   auto [u] = make_scalar_variable("u");
   auto const X = make_expression<tensor>("X", 3, 2);
@@ -247,20 +250,27 @@ TEST(FunctionTable, RangesGiveNoFactOfANonfiniteArgument) {
       infer_assumptions(argument);
       auto const expected =
           sign_rules::closed(range::of(argument.get().assumptions()));
-      EXPECT_TRUE(lazy.data() == expected.data()) << name;
-      EXPECT_TRUE(eager.data() == expected.data()) << name;
+      auto const same = [&](numeric_assumption_manager const &facts) {
+        auto const held = facts.data();
+        return held.size() == expected.data().size() &&
+               std::ranges::all_of(
+                   held, [&](auto const &f) { return expected.contains(f); });
+      };
+      EXPECT_TRUE(same(lazy)) << name;
+      EXPECT_TRUE(same(eager)) << name;
     } else {
       EXPECT_TRUE(lazy.data().empty()) << name;
       EXPECT_TRUE(eager.data().empty()) << name;
     }
   };
   for_each_entry(scalar_function_table{}, [&]<typename Entry>() {
-    for (auto const &a : {inf * u, (-inf) * u, u + inf})
+    for (auto const &a : {inf * u, (-inf) * u, u + inf, pow(u, nan)})
       check.template operator()<Entry>(a, false);
     check.template operator()<Entry>(two * u, true);
   });
   for_each_entry(tensor_to_scalar_function_table{}, [&]<typename Entry>() {
-    for (auto const &a : {inf * trace(X), trace(X) + inf, trace(inf * X)})
+    for (auto const &a :
+         {inf * trace(X), trace(X) + inf, trace(inf * X), pow(trace(X), nan)})
       check.template operator()<Entry>(a, false);
     check.template operator()<Entry>(two * trace(X), true);
   });
