@@ -943,29 +943,47 @@ std::uint64_t odd_root_mod_2_64(std::uint64_t a, std::uint64_t k) {
   return r;
 }
 
-// floor(m^(1/k)) of an m of n bits. Each Newton step from any start is at
-// least the root, and from there the steps fall to it.
-big_int floor_root(big_int const &m, std::uint64_t k, std::uint64_t n) {
-  if (k == 2)
-    return mp::sqrt(m);
-  // A start near the root from the leading 64 bits, so that few steps follow.
-  auto const shift = n > 64 ? n - 64 : 0;
-  auto const top = big_int(m >> shift).convert_to<std::uint64_t>();
-  double const log2_root =
-      (std::log2(static_cast<double>(top)) + static_cast<double>(shift)) /
-      static_cast<double>(k);
-  double const whole = std::floor(log2_root);
-  big_int x(static_cast<std::uint64_t>(std::exp2(log2_root - whole + 52.0)));
-  auto const e = static_cast<std::int64_t>(whole) - 52;
-  x = e >= 0 ? big_int(x << e) : big_int(x >> -e);
-  x += 1;
-  auto const step = [&](big_int const &y) -> big_int {
-    return (big_int(k - 1) * y + m / mp::pow(y, static_cast<unsigned>(k - 1))) /
-           k;
+// The k-th root of an odd m modulo 2^bits (odd k > 1), by Newton from its root
+// modulo 2^64; each step doubles the bits, so it costs products of root size,
+// not of m size.
+big_int odd_root_mod_2(big_int const &m, std::uint64_t k, std::uint64_t bits,
+                       std::uint64_t root_64) {
+  auto const mask_of = [](std::uint64_t b) {
+    return big_int((big_int(1) << b) - 1);
   };
-  x = step(x);
-  for (big_int y = step(x); y < x; y = step(x))
-    x = std::move(y);
+  auto const power = [](big_int x, std::uint64_t e, big_int const &mask) {
+    big_int r(1);
+    for (; e != 0; e >>= 1) {
+      if (e & 1)
+        r = (r * x) & mask;
+      if (e > 1)
+        x = (x * x) & mask;
+    }
+    return r;
+  };
+  big_int const low = m & mask_of(bits);
+  // z inverts k*x^(k-1) modulo 2^j, all a step from j to 2j bits needs
+  std::uint64_t d = k;
+  for (std::uint64_t e = k - 1, b = root_64; e != 0; e >>= 1, b *= b)
+    if (e & 1)
+      d *= b;
+  std::uint64_t z64 = d;
+  for (int i = 0; i < 5; ++i)
+    z64 *= 2 - d * z64;
+  big_int x(root_64), z(z64);
+  for (std::uint64_t j = 64; j < bits;) {
+    auto const next = std::min(2 * j, bits);
+    auto const mask = mask_of(next);
+    auto const x_k1 = power(x, k - 1, mask);
+    if (j > 64) {
+      auto const half = mask_of(j);
+      big_int const dz = (big_int(k) * x_k1 * z) & half;
+      z = (z * big_int((half + 3 - dz) & half)) & half; // z*(2 - d*z)
+    }
+    big_int const residual = ((x_k1 * x) + mask + 1 - (low & mask)) & mask;
+    x = (x + mask + 1 - ((residual * z) & mask)) & mask;
+    j = next;
+  }
   return x;
 }
 
@@ -1143,7 +1161,13 @@ public:
     }
     if (!m_residues.passes(m_value, k))
       return std::nullopt;
-    return checked_root(floor_root(m_value, k, m_bits), k);
+    if (k == 2)
+      return checked_root(mp::sqrt(m_value), k);
+    auto const bits = (m_bits + k - 1) / k;
+    auto root = odd_root_mod_2(m_value, k, bits, odd_root_mod_2_64(m_low, k));
+    if (bits_of(root) != bits)
+      return std::nullopt; // a root of m has exactly these bits
+    return checked_root(std::move(root), k);
   }
 
 private:

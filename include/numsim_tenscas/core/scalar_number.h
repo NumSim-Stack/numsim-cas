@@ -68,7 +68,7 @@ class scalar_number;
 namespace detail {
 struct integer_power;
 /// m as its smallest integer root, for an exact integer m > 1 of at most
-/// 65536 bits; nothing for a larger m, which stays as written, and for an m
+/// 131072 bits; nothing for a larger m, which stays as written, and for an m
 /// that is no power (exponent 1) or no integer > 1.
 [[nodiscard]] std::optional<integer_power>
 smallest_integer_root(scalar_number const &m);

@@ -517,6 +517,15 @@ TEST(NumericRationalPower, SmallestIntegerRootTakesTheLargestExponent) {
   EXPECT_EQ(root(*pow(scalar_number{2}, scalar_number{62})), (pair{2, 62}));
   EXPECT_EQ(root(*pow(scalar_number{2}, scalar_number{64})), (pair{2, 64}));
   EXPECT_EQ(root(*pow(scalar_number{10}, scalar_number{81})), (pair{10, 81}));
+  // odd roots of several words; the last base matches r^3 in its low bits
+  auto const power = [](scalar_number const &b, std::int64_t n) {
+    return *pow(b, scalar_number{n});
+  };
+  auto const r = power(2, 521) - scalar_number{1};
+  auto const s = power(2, 127) - scalar_number{1};
+  EXPECT_EQ(root(power(r, 3)), (pair{r, 3}));
+  EXPECT_EQ(root(power(s, 35)), (pair{s, 35}));
+  EXPECT_FALSE(detail::smallest_integer_root(power(r, 3) + power(2, 1000)));
   for (scalar_number const &m :
        {scalar_number{1}, scalar_number{2}, scalar_number{3}, scalar_number{-8},
         scalar_number{1, 4}, scalar_number{4.0}, scalar_number{12},
@@ -539,7 +548,7 @@ TEST(NumericRationalPower, OtherIntegerBasesStayAsWritten) {
   stays(pow(num(3), num(40)) + num(2));
   stays(pow(pow(num(2), num(64)) + num(1), num(3)) + num(2));
   // pow(3,41400) has 65618 bits and pow(3,65536), the largest power of 3
-  // that folds, 103872: their roots are those of the powers
+  // that folds, 103873: their roots are those of the powers
   auto const folded = pow(num(3), num(41400));
   auto const largest = pow(num(3), num(65536));
   ASSERT_TRUE(is_same<scalar_constant>(folded));
