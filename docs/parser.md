@@ -281,6 +281,8 @@ These still raise `unknown_function_error` or `type_mismatch_error`:
 All parser errors inherit from `numsim::tenscas::parser::parse_error`
 which itself inherits from `tenscas_error`. Each carries `position()`,
 `line()`, `column()`, and renders `what()` with a snippet plus caret.
+`message()` is the text alone, without header, position and snippet, for
+callers that highlight the source themselves.
 
 | Subclass | When fired | Extra fields |
 |----------|-----------|--------------|

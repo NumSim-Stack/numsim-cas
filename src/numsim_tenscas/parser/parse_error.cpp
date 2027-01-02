@@ -39,6 +39,16 @@ line_info resolve_line(std::string_view source, std::size_t pos) noexcept {
   return info;
 }
 
+constexpr std::string_view header = "parse error: ";
+
+// A re-raised position-less error arrives as its what(), header included.
+std::string strip_header(std::string_view body) {
+  while (body.starts_with(header)) {
+    body.remove_prefix(header.size());
+  }
+  return std::string(body);
+}
+
 // Build the formatted what() string. Two formats depending on whether
 // source context was supplied:
 //   - non-empty source: full snippet with line:col header and caret
@@ -46,7 +56,7 @@ line_info resolve_line(std::string_view source, std::size_t pos) noexcept {
 std::string format_message(std::string_view body, std::string_view source,
                            std::size_t byte_offset) {
   if (source.empty()) {
-    std::string out = "parse error: ";
+    std::string out(header);
     out.append(body);
     return out;
   }
@@ -96,7 +106,8 @@ std::string format_message(std::string_view body, std::string_view source,
 
 parse_error::parse_error(std::string const &message, std::size_t byte_offset,
                          std::string_view source)
-    : tenscas_error(format_message(message, source, byte_offset)) {
+    : tenscas_error(format_message(message, source, byte_offset)),
+      m_message(strip_header(message)) {
   if (!source.empty()) {
     auto info = resolve_line(source, byte_offset);
     m_pos = std::min(byte_offset, source.size());

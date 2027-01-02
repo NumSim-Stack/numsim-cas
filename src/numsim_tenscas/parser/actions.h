@@ -568,14 +568,7 @@ template <> struct action<grammar::function_call> {
         if (e.has_position()) {
           throw; // already positioned — leave it
         }
-        // A position-less parse_error renders what() as "parse error: <body>";
-        // strip that prefix so re-wrapping doesn't double it.
-        std::string body = e.what();
-        constexpr std::string_view prefix = "parse error: ";
-        if (body.starts_with(prefix)) {
-          body.erase(0, prefix.size());
-        }
-        throw type_mismatch_error(std::move(body), pos, state.source);
+        throw type_mismatch_error(e.message(), pos, state.source);
       }
     }();
     state.values.emplace_back(std::visit(
