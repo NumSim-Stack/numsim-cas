@@ -15,6 +15,7 @@
 #include <cmath>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <set>
 #include <string>
@@ -150,7 +151,12 @@ fact_corpus annotated_corpus(std::size_t dim = 3) {
     } catch (std::exception const &) {
     }
   };
+  // tensor-to-scalar factors: positive, negative, nonnegative, nonpositive
+  std::vector<expression_holder<tensor_to_scalar_expression>> const factors{
+      det(P), -det(P), det(Ps), -det(Ps)};
   for (auto const &X : rank2) {
+    for (auto const &f : factors)
+      level1.push_back(f * X);
     keep(level1, [&] { return inv(X); });
     level1.insert(level1.end(),
                   {-X, trans(X), pow(X, 2), pow(X, x), sym(X), skew(X), dev(X),
@@ -168,8 +174,10 @@ fact_corpus annotated_corpus(std::size_t dim = 3) {
     level1.insert(level1.end(), {-X, p * X, n * X, X + C, X * X});
   }
   // forms whose written facts depend on how they are built
-  level1.insert(level1.end(), {(-n) * P, -(n * P), pow(W, 2), trans(W) * W,
-                               W * W, pow(W, 4), trans(A) * pow(S, 2) * A});
+  level1.insert(level1.end(),
+                {(-n) * P, -(n * P), pow(W, 2), trans(W) * W, W * W, pow(W, 4),
+                 trans(A) * pow(S, 2) * A, n * (-P), -(det(P) * P),
+                 -det(P) * (-Ps), trans(g * A) * (g * A)});
   std::vector<fact_holder> corpus = level1;
   for (std::size_t i = 0; i < level1.size(); i += 7)
     for (std::size_t j = 0; j < level1.size(); j += 11) {
@@ -850,6 +858,114 @@ TEST(TensorFactInference, SumsPairTermsWithTheirTransposes) {
        {A + trans(A) + W, A - trans(A) + S, A + trans(B), x * A + trans(A),
         two * A + trans(A), A + trans(A) + B, X + trans(A) * trans(B), S + W})
     EXPECT_FALSE(is_symmetric(e) || is_skew(e)) << to_string(fact_holder{e});
+}
+
+// A scalar or tensor-to-scalar factor maps definiteness by its sign alike: a
+// positive one keeps it, a negative one flips it, and a nonnegative or
+// nonpositive one, which may be zero, keeps or flips only the semidefinite
+// part. An unknown sign keeps nothing. The operators pull a sign out of the
+// factor, so the nodes are also built as written.
+TEST(TensorFactInference, AFactorOfKnownSignMapsDefiniteness) {
+  auto const [P] =
+      make_tensor_variable(std::tuple{"P", 3, 2}, positive_definite{});
+  auto const [Ps] =
+      make_tensor_variable(std::tuple{"Ps", 3, 2}, positive_semidefinite{});
+  auto const [A] = make_tensor_variable(std::tuple{"A", 3, 2});
+  auto [p, n, k, m, a] = make_scalar_variable("p", "n", "k", "m", "a");
+  p.assumption(positive{});
+  n.assumption(negative{});
+  k.assumption(nonnegative{});
+  m.assumption(nonpositive{});
+  using t2s_holder = expression_holder<tensor_to_scalar_expression>;
+  // expected PD and PSD of c*P, -(c*P), c*(-P), c*Ps and -(c*Ps)
+  struct sign_class {
+    expression_holder<scalar_expression> scalar;
+    t2s_holder factor;
+    std::array<std::pair<bool, bool>, 5> expected;
+  };
+  std::pair const def{true, true}, semi{false, true}, none{false, false};
+  std::vector<sign_class> const classes{
+      {p, det(P), {def, none, none, semi, none}},
+      {n, -det(P), {none, def, def, none, semi}},
+      {k, det(Ps), {semi, none, none, semi, none}},
+      {m, -det(Ps), {none, semi, semi, none, semi}},
+      {a, trace(A), {none, none, none, none, none}}};
+  auto const check = [](std::array<fact_holder, 5> const &forms,
+                        auto const &expected) {
+    for (std::size_t i = 0; i < forms.size(); ++i) {
+      EXPECT_EQ(is_positive_definite(forms[i]), expected[i].first)
+          << to_string(forms[i]);
+      EXPECT_EQ(is_positive_semidefinite(forms[i]), expected[i].second)
+          << to_string(forms[i]);
+    }
+  };
+  auto const neg = [](fact_holder const &X) {
+    return make_expression<tensor_negative>(X);
+  };
+  for (auto const &c : classes) {
+    auto const &s = c.scalar;
+    auto const &g = c.factor;
+    check({s * P, -(s * P), s * (-P), s * Ps, -(s * Ps)}, c.expected);
+    check({g * P, -(g * P), g * (-P), g * Ps, -(g * Ps)}, c.expected);
+    auto const by_s = [&](fact_holder const &X) {
+      return make_expression<tensor_scalar_mul>(s, X);
+    };
+    auto const by_g = [&](fact_holder const &X) {
+      return make_expression<tensor_to_scalar_with_tensor_mul>(X, g);
+    };
+    check({by_s(P), neg(by_s(P)), by_s(neg(P)), by_s(Ps), neg(by_s(Ps))},
+          c.expected);
+    check({by_g(P), neg(by_g(P)), by_g(neg(P)), by_g(Ps), neg(by_g(Ps))},
+          c.expected);
+  }
+}
+
+// trans(g*A)*(g*A) is pow(g,2)*trans(A)*A, PSD as trans(2*A)*(2*A) is.
+TEST(TensorFactInference, AScaledGramProductIsSemidefinite) {
+  auto [A, B] =
+      make_tensor_variable(std::tuple{"A", 3, 2}, std::tuple{"B", 3, 2});
+  auto const g = trace(B);
+  EXPECT_TRUE(is_positive_semidefinite(trans(g * A) * (g * A)));
+  EXPECT_TRUE(is_positive_semidefinite(trans(2 * A) * (2 * A)));
+  EXPECT_FALSE(is_positive_definite(trans(g * A) * (g * A)));
+}
+
+// The inverse and the square of a scaled definite tensor follow its facts.
+TEST(TensorFactInference, InverseAndPowersOfAScaledDefiniteTensor) {
+  auto const [P] =
+      make_tensor_variable(std::tuple{"P", 3, 2}, positive_definite{});
+  auto [p, n] = make_scalar_variable("p", "n");
+  p.assumption(positive{});
+  n.assumption(negative{});
+  for (auto const &X : {p * P, det(P) * P, -det(P) * (-P)}) {
+    EXPECT_TRUE(is_positive_definite(inv(X))) << to_string(X);
+    EXPECT_TRUE(is_positive_semidefinite(pow(X, 2))) << to_string(X);
+  }
+  EXPECT_TRUE(is_positive_semidefinite(pow(-(n * P), 2)));
+  for (auto const &X : {n * P, -det(P) * P}) {
+    EXPECT_TRUE(is_positive_semidefinite(pow(X, 2))) << to_string(X);
+    EXPECT_FALSE(is_positive_semidefinite(pow(X, 3))) << to_string(X);
+  }
+}
+
+// A factor holding an inf or NaN number has no sign for the rule: inf*P
+// holds no definite value.
+TEST(TensorFactInference, ANonfiniteFactorKeepsNoDefiniteness) {
+  auto const [P] =
+      make_tensor_variable(std::tuple{"P", 3, 2}, positive_definite{});
+  auto [p] = make_scalar_variable("p");
+  p.assumption(positive{});
+  auto const inf =
+      make_scalar_constant(std::numeric_limits<double>::infinity());
+  auto const nan =
+      make_scalar_constant(std::numeric_limits<double>::quiet_NaN());
+  for (auto const &c : {inf, -inf, nan, p * inf, -(p * inf)}) {
+    for (auto const &X :
+         {c * P, -(c * P), c * (-P), (c * det(P)) * P, -((c * det(P)) * P)}) {
+      EXPECT_FALSE(is_positive_definite(X)) << to_string(X);
+      EXPECT_FALSE(is_positive_semidefinite(X)) << to_string(X);
+    }
+  }
 }
 
 } // namespace
