@@ -1296,10 +1296,6 @@ public:
                                        sample_point const &) const override {
     return {0.0};
   }
-
-  [[nodiscard]] bool admits_zero(expression_recipe const &) const override {
-    return false;
-  }
 };
 
 // A library that builds every recipe to an infinity.
@@ -1314,15 +1310,56 @@ public:
                                        sample_point const &) const override {
     return {std::numeric_limits<double>::infinity()};
   }
-
-  [[nodiscard]] bool admits_zero(expression_recipe const &) const override {
-    return false;
-  }
 };
 
 expression_recipe recipe_of(std::string const &text) {
   std::size_t at = 0;
   return parse_recipe(text, at);
+}
+
+// The sweep's own signs: those the pools declare and those that follow from
+// the functions, independent of the library.
+TEST(ValueSweep, RangeTableKnowsTheSignsOfTheSweep) {
+  auto const shadow = make_shadow_operations();
+  auto const points = make_sample_points();
+  // The declared signs hold at every point.
+  for (auto const &point : points)
+    for (auto const &[id, s] : range_table::signed_symbols()) {
+      double const v = point.symbols.at(id).front();
+      EXPECT_EQ(v > 0 ? range_table::above
+                      : (v < 0 ? range_table::below : range_table::zero),
+                s)
+          << id;
+    }
+  range_table const table{shadow, points.front()};
+  for (auto const *text :
+       {"acosh(y)", "sqrt(x)", "atanh(x)", "log(p)", "div(x, p)", "asin(-2)",
+        "add(p, n)", "pow(0, y)", "pow(x, k1/2)", "sign(x)",
+        "add(add(1/3, -0.5), sub(1/2, 1/3))"})
+    EXPECT_TRUE(table.admits_zero(recipe_of(text))) << text;
+  for (auto const *text :
+       {"exp(log(x))", "cosh(x)", "hypot1(y)", "atanh(p)", "neg(atanh(p))",
+        "sqrt(p)", "div(n, p)", "add(p, exp(x))", "mul(n, sinh(p))",
+        "pow(n, k2)", "pow(p, y)", "abs(n)", "sign(n)", "atanh(sub(1/3, 2.0))",
+        "sub(1/2, 1/3)"})
+    EXPECT_FALSE(table.admits_zero(recipe_of(text))) << text;
+}
+
+// A wrong range fact of the library shows: were acosh(u) positive to the
+// library, it would fold sign(acosh(u)) to 1, and these values would come
+// out where acosh has no value. The zero fill reads the sweep's table, so
+// the fold is in no class.
+TEST(ValueSweep, ZeroFillIgnoresTheLibrarysRangeFacts) {
+  auto const &w = widening();
+  for (auto const &[text, observed] : {std::pair{"sign(acosh(y))", 1.0},
+                                       {"exp(sign(acosh(y)))", std::exp(1.0)},
+                                       {"neg(sign(acosh(x)))", -1.0},
+                                       {"pow(sign(acosh(n)), k-2)", 1.0},
+                                       {"acos(sign(acosh(1/2)))", 0.0}}) {
+    failure const f{recipe_of(text), "", 0, {observed}};
+    EXPECT_FALSE(w.dropped_operand()(f)) << text;
+    EXPECT_EQ(widening_gap_of(f), "") << text;
+  }
 }
 
 // Each class of widening takes its own causes and leaves the others.

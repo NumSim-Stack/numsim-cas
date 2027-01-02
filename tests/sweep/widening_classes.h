@@ -2,6 +2,7 @@
 #define NUMSIM_TENSCAS_TESTS_SWEEP_WIDENING_CLASSES_H
 
 #include "plain_evaluator.h"
+#include "range_table.h"
 #include "shadow_evaluator.h"
 #include "sweep_runner.h"
 
@@ -38,10 +39,6 @@ public:
   // does not build or evaluate.
   [[nodiscard]] virtual components
   built_value(expression_recipe const &r, sample_point const &point) const = 0;
-
-  // Whether the facts of the scalar the recipe is built to admit 0: it is
-  // not known positive, negative or nonzero.
-  [[nodiscard]] virtual bool admits_zero(expression_recipe const &r) const = 0;
 };
 
 // Asks the library: builds both and compares the expressions.
@@ -76,22 +73,6 @@ public:
       return library_evaluator{m_leaves}.evaluate(builder.interpret(r), point);
     } catch (std::exception const &) {
       return {};
-    }
-  }
-
-  [[nodiscard]] bool admits_zero(expression_recipe const &r) const override {
-    try {
-      library_builder const builder{m_leaves, m_operations};
-      auto const built = builder.interpret(r);
-      if (auto const *s = std::get_if<scalar_holder>(&built))
-        return !is_positive(*s) && !is_negative(*s) && !is_nonzero(*s);
-      if (auto const *g = std::get_if<t2s_holder>(&built)) {
-        using traits = domain_traits<tensor_to_scalar_expression>;
-        return !traits::positive(*g) && !traits::nonzero(*g);
-      }
-      return false;
-    } catch (std::exception const &) {
-      return false;
     }
   }
 
@@ -382,11 +363,13 @@ private:
     if (has_tensor_fill)
       if (auto v = value_with(values[1], fills, true))
         seen.push_back(std::move(*v));
-    // An operand whose facts admit 0 is also 0: a fold of sign(e) to 1 for
-    // e >= 0 differs from plain arithmetic only there.
+    // A scalar operand that may be 0 is also 0: a fold of sign(e) to 1 for
+    // e >= 0 differs from plain arithmetic only there. The sweep's own table
+    // decides, so that a wrong range fact of the library shows.
     if (!seen.empty())
       for (std::size_t i = 0; i < fills; ++i)
-        if (m_identity->admits_zero(without_value[i])) {
+        if (fill_size(without_value[i], at_point) == 1 &&
+            range().admits_zero(without_value[i])) {
           auto v = value_with(values[0], i);
           if (!v)
             return false;
@@ -500,6 +483,11 @@ private:
   [[nodiscard]] shadow_value at(expression_recipe const &r,
                                 sample_point const &point) const {
     return shadow_evaluator{m_operations, point}.interpret(r);
+  }
+
+  // The sweep's own table of signs, not the library's facts.
+  [[nodiscard]] range_table range() const {
+    return {m_operations, m_points.front()};
   }
 
   [[nodiscard]] bool is_scalar_function(expression_recipe const &r,
