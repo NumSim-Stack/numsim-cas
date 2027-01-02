@@ -887,12 +887,15 @@ private:
     if (n > 0)
       g.add(n == 1 ? b : pow(b, Traits::make_constant(scalar_number{n})));
     sign_abs_powers<expr_holder_t> out{g.factors(b)};
+    // A nonzero base has no pole at b = 0 to hold the value undefined.
+    bool const may_be_zero =
+        !rule_permits<merge_signed_power<Traits>, Traits>(b, true, false);
     bool pole = false;
     for (auto const &f : out.merged) {
       out.nonnegative = out.nonnegative || group::restricted(f);
       auto const *p = as<pow_type>(f);
       auto const c = p ? Traits::try_numeric(p->expr_rhs()) : std::nullopt;
-      pole = pole || (c && numeric_less(*c, scalar_number{0}));
+      pole = pole || (may_be_zero && c && numeric_less(*c, scalar_number{0}));
     }
     for (std::size_t i = 0; i < out.merged.size() && !out.traded; ++i) {
       auto less = one_b_less(b, out.merged[i], pole);
@@ -906,7 +909,9 @@ private:
         h.add(*less);
       out.traded = h.factors(b);
     }
+    // sign(b)^2 is 1 for a nonzero b, so it drops next to any power of b.
     out.vanishes = pole || out.traded.has_value() ||
+                   (!may_be_zero && !out.merged.empty()) ||
                    std::ranges::any_of(out.merged, [&b](auto const &f) {
                      return zero_at_zero(b, f);
                    });
@@ -924,8 +929,9 @@ private:
   }
 
   // f/b for a power f of b with a b to give up: b itself, b^k for an integer
-  // k >= 2, or b^E with a whole part >= 1 where b^(E-1) has a value at b = 0
-  // exactly where b^E has (E-1 >= 0, b nonzero, or a pole next to it).
+  // k >= 2 (any k for a nonzero b), or b^E with a whole part >= 1 where
+  // b^(E-1) has a value at b = 0 exactly where b^E has (E-1 >= 0, b nonzero,
+  // or a pole next to it).
   static std::optional<expr_holder_t>
   one_b_less(expr_holder_t const &b, expr_holder_t const &f, bool pole) {
     if (f == b)
@@ -933,9 +939,11 @@ private:
     auto const *p = as<pow_type>(f);
     if (!p || p->expr_lhs() != b)
       return std::nullopt;
+    bool const nonzero =
+        rule_permits<merge_signed_power<Traits>, Traits>(b, true, false);
     auto const &e = p->expr_rhs();
     if (auto const k = integer_exponent<Traits>(e)) {
-      if (*k < 2)
+      if (*k < 2 && !nonzero)
         return std::nullopt;
       return pow(b, Traits::make_constant(scalar_number{*k - 1}));
     }
@@ -943,9 +951,7 @@ private:
         numeric_less(split_exponent<Traits>(e).number, scalar_number{1}))
       return std::nullopt;
     auto less = e + Traits::make_constant(scalar_number{-1});
-    if (!pole &&
-        !rule_permits<merge_signed_power<Traits>, Traits>(b, true, false) &&
-        may_be_negative<Traits>(less))
+    if (!pole && !nonzero && may_be_negative<Traits>(less))
       return std::nullopt;
     return pow(b, std::move(less));
   }

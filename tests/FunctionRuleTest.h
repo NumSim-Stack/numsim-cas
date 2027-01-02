@@ -117,49 +117,65 @@ TEST(FunctionRules, SignAbsProductsHaveOneForm) {
 // order and bracketing, with the value of the product wherever it has one
 // and no value at b = 0 where it has none.
 TEST(FunctionRules, SignAbsProductsWithPowersOfTheirBase) {
-  auto [x, y, q] = make_scalar_variable("x", "y", "q");
+  auto [x, y, q, z] = make_scalar_variable("x", "y", "q", "z");
   q.assumption(nonnegative{});
+  z.assumption(nonzero{});
   auto const c = [](std::int64_t a, std::int64_t b = 1) {
     return make_scalar_constant(scalar_number{a, b});
   };
-  function_rule_holder const s = sign(x), a = abs(x);
-  std::vector<function_rule_holder> const pool{s,
-                                               a,
-                                               x,
-                                               pow(x, c(2)),
-                                               pow(x, c(-1)),
-                                               pow(x, c(-2)),
-                                               pow(x, c(1, 2)),
-                                               pow(x, y),
-                                               pow(x, q),
-                                               pow(x, q + c(1)),
-                                               pow(s, c(2)),
-                                               y};
-  auto const value = [&](function_rule_holder const &e, double v) {
-    scalar_evaluator<double> ev;
-    ev.set(x, v);
-    ev.set(y, 0.8189722278108631);
-    ev.set(q, 0.37);
-    return ev.apply(e);
-  };
-  for (std::size_t i = 0; i < pool.size(); ++i)
-    for (std::size_t j = i; j < pool.size(); ++j)
-      for (std::size_t k = j; k < pool.size(); ++k) {
-        auto const &p = pool[i], &r = pool[j], &t = pool[k];
-        auto const ref = (p * r) * t;
-        for (auto const &e : {p * (r * t), (r * p) * t, r * (t * p),
-                              (t * r) * p, t * (p * r), (p * t) * r})
-          EXPECT_EQ(e, ref) << to_string(e) << " vs " << to_string(ref);
-        for (double const v : {-1.3, 0.0, 0.7}) {
-          double const want = value(p, v) * value(r, v) * value(t, v);
-          double const got = value(ref, v);
-          if (std::isfinite(want))
-            EXPECT_NEAR(got, want, 1e-12 * std::max(1.0, std::abs(want)))
-                << to_string(ref) << " at " << v;
-          else
-            EXPECT_FALSE(std::isfinite(got)) << to_string(ref) << " at " << v;
+  // The sets of three whose forms depend on the order, for base b.
+  auto const dependent = [&](function_rule_holder const &b) {
+    function_rule_holder const sb = sign(b);
+    std::vector<function_rule_holder> const pool{sb,
+                                                 abs(b),
+                                                 b,
+                                                 pow(b, c(2)),
+                                                 pow(b, c(-1)),
+                                                 pow(b, c(-2)),
+                                                 pow(b, c(1, 2)),
+                                                 pow(b, y),
+                                                 pow(b, q),
+                                                 pow(b, q + c(1)),
+                                                 pow(sb, c(2)),
+                                                 y};
+    auto const value = [&](function_rule_holder const &e, double v) {
+      scalar_evaluator<double> ev;
+      ev.set(b, v);
+      ev.set(y, 0.8189722278108631);
+      ev.set(q, 0.37);
+      return ev.apply(e);
+    };
+    int count = 0;
+    for (std::size_t i = 0; i < pool.size(); ++i)
+      for (std::size_t j = i; j < pool.size(); ++j)
+        for (std::size_t k = j; k < pool.size(); ++k) {
+          auto const &p = pool[i], &r = pool[j], &t = pool[k];
+          auto const ref = (p * r) * t;
+          bool one = true;
+          for (auto const &e : {p * (r * t), (r * p) * t, r * (t * p),
+                                (t * r) * p, t * (p * r), (p * t) * r})
+            one = one && e == ref;
+          count += one ? 0 : 1;
+          for (double const v : {-1.3, 0.0, 0.7}) {
+            if (b == z && v == 0.0)
+              continue;
+            double const want = value(p, v) * value(r, v) * value(t, v);
+            double const got = value(ref, v);
+            if (std::isfinite(want))
+              EXPECT_NEAR(got, want, 1e-12 * std::max(1.0, std::abs(want)))
+                  << to_string(ref) << " at " << v;
+            else
+              EXPECT_FALSE(std::isfinite(got)) << to_string(ref) << " at " << v;
+          }
         }
-      }
+    return count;
+  };
+  EXPECT_EQ(dependent(x), 0);
+  // sign(z)^2 next to no power of z, such as z*z^-1*sign(z)^2, stays for a
+  // nonzero z: it is 1, which no rule gives yet (#682).
+  EXPECT_LE(dependent(z), 3);
+
+  function_rule_holder const s = sign(x), a = abs(x);
   // The one forms: an abs takes a b from the powers, a root makes b >= 0.
   EXPECT_EQ(s * x * pow(x, y), a * pow(x, y));
   EXPECT_EQ(s * a * pow(x, y), x * pow(x, y));
@@ -171,6 +187,8 @@ TEST(FunctionRules, SignAbsProductsWithPowersOfTheirBase) {
   EXPECT_EQ(to_string(s * x / x), "abs(x)/x");
   EXPECT_EQ(to_string(s * pow(x, y)), "pow(x,y)*sign(x)");
   EXPECT_EQ(to_string(pow(s, c(2)) * pow(x, y)), "pow(x,y)*pow(sign(x),2)");
+  EXPECT_EQ(sign(z) / z, abs(z) / pow(z, c(2)));
+  EXPECT_EQ(pow(sign(z), c(2)) * pow(z, y), pow(z, y));
 }
 
 // sign(b)^-1 and |b|^-1 keep their pole at b = 0: the rule leaves the base.
