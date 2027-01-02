@@ -1,5 +1,6 @@
 #include <numsim_tenscas/tensor/tensor_fact_inference.h>
 
+#include <numsim_tenscas/core/holds_nonfinite.h>
 #include <numsim_tenscas/functions.h>
 #include <numsim_tenscas/scalar/scalar_assume.h>
 #include <numsim_tenscas/tensor/projector_algebra.h>
@@ -8,6 +9,7 @@
 #include <numsim_tenscas/tensor/tensor_functions.h>
 #include <numsim_tenscas/tensor/tensor_operators.h>
 #include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_domain_traits.h>
+#include <numsim_tenscas/tensor_to_scalar/tensor_to_scalar_positivity_propagation.h>
 
 #include <algorithm>
 #include <atomic>
@@ -97,14 +99,84 @@ space_t symmetric_unless_more_specific(space_t sp, std::size_t rank) {
   return tensor_space{Symmetric{}, AnyTraceTag{}};
 }
 
-// c*T keeps PD for a positive c and PSD for a nonnegative one.
-void scaled_definiteness(bool positive, bool nonnegative, holder const &t,
+// The known sign of a scalar or tensor-to-scalar coefficient, closed (a
+// positive one is also nonnegative). An inf or NaN number gives none.
+struct coefficient_sign {
+  bool positive{false}, negative{false}, nonnegative{false}, nonpositive{false};
+};
+
+coefficient_sign sign_of(expression_holder<scalar_expression> const &c) {
+  if (detail::holds_nonfinite_number(c))
+    return {};
+  bool const pos = is_positive(c), neg = is_negative(c);
+  return {pos, neg, pos || is_nonnegative(c), neg || is_nonpositive(c)};
+}
+
+coefficient_sign
+sign_of(expression_holder<tensor_to_scalar_expression> const &g) {
+  using t2s = domain_traits<tensor_to_scalar_expression>;
+  if (detail::holds_nonfinite_number(g))
+    return {};
+  auto const facts = positivity::read(g);
+  bool const pos = facts.contains(positive{}), neg = facts.contains(negative{});
+  // t2s signs do not read exponent parity yet, so u^even is checked here
+  auto const *p = detail::as<tensor_to_scalar_pow>(g);
+  bool const even_power =
+      p && sign_rules::exponent_number_of<t2s>(p->expr_rhs()).even;
+  return {pos, neg, pos || even_power || facts.contains(nonnegative{}),
+          neg || facts.contains(nonpositive{})};
+}
+
+// Which of PD, PSD, negative definite (ND) and NSD a tensor is known to be,
+// closed (PD is also PSD).
+struct definiteness {
+  bool pd{false}, psd{false}, nd{false}, nsd{false};
+};
+
+definiteness definiteness_of(holder const &e);
+
+// c*T: a positive c keeps the class of T, a negative one flips it; a
+// nonnegative or nonpositive c may be zero, so it keeps or flips only the
+// semidefinite part.
+definiteness scaled(coefficient_sign const &c, definiteness const &t) {
+  return {(c.positive && t.pd) || (c.negative && t.nd),
+          (c.nonnegative && t.psd) || (c.nonpositive && t.nsd),
+          (c.positive && t.nd) || (c.negative && t.pd),
+          (c.nonnegative && t.nsd) || (c.nonpositive && t.psd)};
+}
+
+// c*T; a factor of unknown sign keeps nothing, so T is not read: a chain of
+// such factors costs one step per node.
+definiteness scaled_by(coefficient_sign const &c, holder const &t) {
+  if (!c.nonnegative && !c.nonpositive)
+    return {};
+  return scaled(c, definiteness_of(t));
+}
+
+// The same rule for a scalar and a tensor-to-scalar factor.
+definiteness scaled_definiteness(tensor_scalar_mul const &m) {
+  return scaled_by(sign_of(m.expr_lhs()), m.expr_rhs());
+}
+
+definiteness scaled_definiteness(tensor_to_scalar_with_tensor_mul const &g) {
+  return scaled_by(sign_of(g.expr_rhs()), g.expr_lhs());
+}
+
+// The class of a scaled tensor, or nothing for another node.
+std::optional<definiteness> scaled_definiteness(holder const &e) {
+  if (auto const *m = detail::as<tensor_scalar_mul>(e))
+    return scaled_definiteness(*m);
+  if (auto const *g = detail::as<tensor_to_scalar_with_tensor_mul>(e))
+    return scaled_definiteness(*g);
+  return std::nullopt;
+}
+
+void insert_definiteness(definiteness const &d,
                          tensor_algebra_assumption_manager &out) {
-  if (!(positive || nonnegative) || !semidefinite(t))
-    return;
-  if (positive && definite(t))
+  if (d.pd)
     out.insert(positive_definite{});
-  out.insert(positive_semidefinite{});
+  if (d.psd)
+    out.insert(positive_semidefinite{});
 }
 
 tensor_space const symmetric_space{Symmetric{}, AnyTraceTag{}};
@@ -196,14 +268,14 @@ std::optional<bool> gram_definiteness(expr_vector<holder> const &f) {
   return std::nullopt;
 }
 
-// Negative semidefinite: -X and c*X for c <= 0 and a PSD X, -trans(Y)*Y, and
-// pow(W, k) of a skew W with k = 2 mod 4, as W^2 = -trans(W)*W.
+// Negative semidefinite: -X for a PSD X, a scaled tensor by the sign rule,
+// -trans(Y)*Y, and pow(W, k) of a skew W with k = 2 mod 4, as
+// W^2 = -trans(W)*W.
 bool neg_semidefinite(holder const &e) {
   if (auto const *n = detail::as<tensor_negative>(e))
     return semidefinite(n->expr());
-  if (auto const *m = detail::as<tensor_scalar_mul>(e))
-    return (is_nonpositive(m->expr_lhs()) && semidefinite(m->expr_rhs())) ||
-           (is_nonnegative(m->expr_lhs()) && neg_semidefinite(m->expr_rhs()));
+  if (auto const d = scaled_definiteness(e))
+    return d->nsd;
   if (auto const *f = detail::as<tensor_mul>(e))
     return gram_definiteness(f->data()) == std::optional<bool>{false};
   auto const *p = detail::as<tensor_pow>(e);
@@ -212,6 +284,21 @@ bool neg_semidefinite(holder const &e) {
   auto const &sp = space_of(p->expr_lhs());
   auto const k = try_int_constant(p->expr_rhs());
   return sp && std::holds_alternative<Skew>(sp->perm) && k && *k % 4 == 2;
+}
+
+// ND and NSD are read off -X and the scaled tensors, each operand once.
+definiteness definiteness_of(holder const &e) {
+  definiteness d{definite(e), semidefinite(e), false, false};
+  if (auto const *n = detail::as<tensor_negative>(e)) {
+    d.nd = definite(n->expr());
+    d.nsd = semidefinite(n->expr());
+  } else if (auto const s = scaled_definiteness(e)) {
+    d.nd = s->nd;
+    d.nsd = s->nsd;
+  } else {
+    d.nsd = neg_semidefinite(e);
+  }
+  return d;
 }
 
 // trans(Y)*Y is symmetric PSD and -trans(Y)*Y symmetric, for a product Y
@@ -307,7 +394,7 @@ template <typename Branch> space_t branch_join(Branch const &b) {
   return std::nullopt;
 }
 
-// -(c*T) for a negative c is (-c)*T with a positive coefficient.
+// -X is PD for a negative definite X and PSD for an NSD one.
 void negation_facts(tensor_negative const &n,
                     detail::inferred_tensor_facts &out) {
   auto const &x = n.expr();
@@ -315,12 +402,8 @@ void negation_facts(tensor_negative const &n,
   if (out.space && std::holds_alternative<Skew>(out.space->perm) &&
       orthogonal_family(x))
     out.algebra.insert(orthogonal{});
-  if (neg_semidefinite(x))
-    out.algebra.insert(positive_semidefinite{});
-  if (auto const *m = detail::as<tensor_scalar_mul>(x))
-    scaled_definiteness(is_negative(m->expr_lhs()),
-                        is_nonpositive(m->expr_lhs()), m->expr_rhs(),
-                        out.algebra);
+  auto const d = definiteness_of(x);
+  insert_definiteness({d.nd, d.nsd, d.pd, d.psd}, out.algebra);
 }
 
 } // namespace
@@ -345,21 +428,10 @@ inferred_tensor_facts derive(tensor_expression const &e) {
     negation_facts(*n, out);
   } else if (auto const *m = node_as<tensor_scalar_mul>(e)) {
     out.space = space_of(m->expr_rhs());
-    scaled_definiteness(is_positive(m->expr_lhs()),
-                        is_nonnegative(m->expr_lhs()), m->expr_rhs(),
-                        out.algebra);
-    if (is_nonpositive(m->expr_lhs()) && neg_semidefinite(m->expr_rhs()))
-      out.algebra.insert(positive_semidefinite{});
+    insert_definiteness(scaled_definiteness(*m), out.algebra);
   } else if (auto const *g = node_as<tensor_to_scalar_with_tensor_mul>(e)) {
-    using t2s = domain_traits<tensor_to_scalar_expression>;
     out.space = space_of(g->expr_lhs());
-    // t2s signs do not read exponent parity yet, so u^even is checked here
-    auto const *p = detail::as<tensor_to_scalar_pow>(g->expr_rhs());
-    bool const even_power =
-        p && sign_rules::exponent_number_of<t2s>(p->expr_rhs()).even;
-    scaled_definiteness(t2s::positive(g->expr_rhs()),
-                        even_power || t2s::nonnegative(g->expr_rhs()),
-                        g->expr_lhs(), out.algebra);
+    insert_definiteness(scaled_definiteness(*g), out.algebra);
   } else if (auto const *s = node_as<tensor_add>(e)) {
     out.space = sum_space(*s);
   } else if (auto const *f = node_as<tensor_mul>(e)) {
