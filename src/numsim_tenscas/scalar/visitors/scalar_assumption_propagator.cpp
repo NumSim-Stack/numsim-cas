@@ -173,7 +173,7 @@ template <typename Node>
 void scalar_assumption_propagator::from_table(Node const &v) {
   using range =
       typename detail::function_entry_of<scalar_function_table, Node>::range;
-  m_result = range::of(apply(v.expr()));
+  m_result = detail::range_facts<range>(v.expr(), apply(v.expr()));
 }
 
 void scalar_assumption_propagator::operator()(scalar_abs const &v) {
@@ -436,9 +436,10 @@ private:
     using range =
         typename detail::function_entry_of<scalar_function_table, Node>::range;
     if constexpr (range::reads_argument)
-      m_result = range::of(ensure_assumptions(v.expr()));
+      m_result =
+          detail::range_facts<range>(v.expr(), ensure_assumptions(v.expr()));
     else
-      m_result = range::of({});
+      m_result = detail::range_facts<range>(v.expr(), {});
   }
 
   template <typename BinaryNode> void handle_comparison(BinaryNode const &v) {
