@@ -17,4 +17,41 @@ using detail::quux; // found
 class baz_error : public tenscas_error {}; // found
 class foo_error final : public tenscas_error {}; // found
 struct bar_error : public tenscas_error {}; // found
+class forward_only;
+class listed_node {};
+template <typename T> class plain_class { // found
+public:
+  void member(T);
+};
+template <>
+struct plain_class<int> {};
+template <typename T>
+  requires(sizeof(T) > (1))
+struct derived_class final // found
+    : public plain_class<T> {};
+enum class choice { one }; // found
+template <typename T> struct primary_only; // found
+class [[deprecated("old")]] old_class {};
+[[deprecated("old")]]
+struct old_struct {};
+/* class commented_out {}; */
+// inline void commented_too();
+template <typename T>
+  requires(sizeof(T) > (1))
+[[nodiscard]] inline auto
+constrained(std::vector<T> const &v = {}) { // found
+  return v;
+}
+inline void plain_class<int>::member(int) {}
+bool operator<(plain_class<int>, plain_class<int>); // found
+template <typename T> using alias_of = plain_class<T>; // found
+template <typename T> concept small = sizeof(T) < 2; // found
+using std::swapped; // found
+inline constexpr std::string_view
+    table[] = {"a;b", "class text {"}; // found
+inline int const limit{1}; // found
+NUMSIM_TENSCAS_FUNCTION_TAG(erf) // found
+namespace tensor_detail::simplifier {
+class hidden_rule {};
+} // namespace tensor_detail::simplifier
 } // namespace numsim::tenscas

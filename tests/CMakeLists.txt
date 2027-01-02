@@ -131,14 +131,14 @@ add_test(NAME PublicApi.HeadersAreListed
 set(NUMSIM_TENSCAS_SCAN_FIXTURE ${CMAKE_CURRENT_SOURCE_DIR}/public_api/scan_fixture)
 add_test(NAME PublicApi.HeaderScanFixture
          COMMAND ${CMAKE_COMMAND} -DHEADERS=${NUMSIM_TENSCAS_SCAN_FIXTURE}/planted.txt
-                 -DMANIFEST=${NUMSIM_TENSCAS_SCAN_FIXTURE}/manifest.json -Dinternal=
+                 -DMANIFEST=${NUMSIM_TENSCAS_SCAN_FIXTURE}/manifest.json -Dinternal= -Dunlisted=
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/public_api/api_coverage.cmake)
 set_tests_properties(PublicApi.HeaderScanFixture PROPERTIES
   PASS_REGULAR_EXPRESSION
-  "missing: is_after_deprecated[;]is_after_short_detail[;]qux[;]quux[;]baz_error:tenscas_error[;]foo_error:tenscas_error[;]bar_error:tenscas_error\n")
+  "missing: baz_error:tenscas_error[;]foo_error:tenscas_error[;]bar_error:tenscas_error[;]plain_class[;]derived_class[;]choice[;]primary_only[;]fn_erf[;]is_after_deprecated[;]is_after_short_detail[;]constrained[;]operator<[;]alias_of[;]small[;]quux[;]swapped[;]qux[;]table[;]limit\n")
 add_test(NAME PublicApi.HeaderScanStopsAtUnclosedDetail
          COMMAND ${CMAKE_COMMAND} -DHEADERS=${NUMSIM_TENSCAS_SCAN_FIXTURE}/unclosed.txt
-                 -DMANIFEST=${NUMSIM_TENSCAS_SCAN_FIXTURE}/manifest.json -Dinternal=
+                 -DMANIFEST=${NUMSIM_TENSCAS_SCAN_FIXTURE}/manifest.json -Dinternal= -Dunlisted=
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/public_api/api_coverage.cmake)
 set_tests_properties(PublicApi.HeaderScanStopsAtUnclosedDetail PROPERTIES
                      PASS_REGULAR_EXPRESSION "has no closing comment")
