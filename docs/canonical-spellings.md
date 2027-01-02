@@ -161,10 +161,11 @@ through its builder.
   is projected as a whole, by every projection alike: `skew(A-log(B))` stays,
   since `skew(A)` would drop `log(B)` and widen the domain. Its projections
   still join to it, `sym(K)+skew(K)` is `K`, through the sum as a key.
-- Out of range: where the projected terms of a sum of finite numbers join to
-  an inf or NaN, the projection of the sum stays, as a factor that overflows
-  stays in a product: `sym(1e308*A+1e308*sym(A))` stays, while
-  `sym(1e308*A)+sym(1e308*sym(A))` joins as like terms do.
+- Out of range: the projected terms keep their coefficients, so
+  `sym(inf*A+B)` is `inf*sym(A)+sym(B)`. No rule joins two projected terms of
+  one sum today; where one would join them to an inf or NaN from finite
+  numbers (a `trans` member, #771), the projection of the sum stays, as a
+  factor that overflows stays in a product.
 
 **Evidence.**
 

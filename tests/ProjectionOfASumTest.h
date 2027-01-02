@@ -304,9 +304,9 @@ TYPED_TEST(ProjectionOfASumTest, ValuesAndDerivativesAgree) {
     }
 }
 
-// A sum of finite numbers whose projected terms would overflow as they join
-// stays the projection of the sum.
-TEST(ProjectionOfASum, AnOverflowKeepsTheProjection) {
+// Out of range, the projected terms keep their coefficients; a sum whose
+// projected terms could join stays the projection of the sum.
+TEST(ProjectionOfASum, OutOfRangeCoefficientsStay) {
   auto [A, B] =
       make_tensor_variable(std::tuple{"A", 3, 2}, std::tuple{"B", 3, 2});
   auto const big = make_scalar_constant(1e308);
