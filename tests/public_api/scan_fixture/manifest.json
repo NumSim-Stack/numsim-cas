@@ -1,1 +1,1 @@
-{"hand_kept": [{"name": "is_listed"}], "parser_functions": [], "errors": []}
+{"hand_kept": [{"name": "is_listed"}], "parser_functions": [], "errors": [], "nodes": [{"domain": "scalar", "nodes": ["listed_node"]}]}
