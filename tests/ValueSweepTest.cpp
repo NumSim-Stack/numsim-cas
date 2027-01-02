@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <cstdlib>
 #include <functional>
 #include <iostream>
@@ -1595,6 +1596,75 @@ TEST(ValueSweep, WideningClassesTellTheCausesApart) {
       w.merged_powers()(at_first_point({"mul", {power, r{"pow", {x, n}}}}, 0)));
   EXPECT_TRUE(w.merged_powers()(at_first_point(
       {"mul", {r{"mul", {power, x}}, r{"mul", {two, power}}}}, 0)));
+}
+
+// The class the sweep files the widening of a recipe under, reduced as the
+// sweep reduces it; "holds" when the library shows none.
+template <class Expression>
+std::string pinned_class(std::string const &domain, std::string const &text) {
+  domain_setup<Expression> d;
+  auto const recipe = recipe_of(text);
+  auto const v = checked(d.domain, recipe, d.builder.interpret(recipe));
+  if (v.holds)
+    return "holds";
+  recipe_shrinker const shrinker{d.builder, d.sorts};
+  auto const f = failure::of(recipe, v);
+  auto const &list = budgets().gaps(domain, "domain_not_widened");
+  return issues_of(
+      list, classify(list, f, shrinker.shrink_same_failure(f, d.domain)));
+}
+
+// Documented results, each as the sweep found it and as it reduces: powers of
+// a zero base merge to a pole, multiples of one pole cancel, and a factor
+// built to the exact 0 drops a tensor.
+TEST(ValueSweep, DocumentedResultsAreClassified) {
+  for (auto const *text : {"atan(div(pow(0, k1/3), mul(1e-200, 0)))",
+                           "atan(div(pow(0, k1/3), 0))"})
+    EXPECT_EQ(pinned_class<scalar_expression>(sorts::scalar, text), "#684")
+        << text;
+  for (auto const *text : {"pow(add(div(2.0, 0), div(-2, 0)), k3)",
+                           "add(div(2.0, 0), div(-2, 0))"})
+    EXPECT_EQ(pinned_class<scalar_expression>(sorts::scalar, text),
+              dropped_operand_class)
+        << text;
+  for (auto const *text :
+       {"mul(cos(acos(0)), log(mul(-2, B)))", "mul(cos(acos(0)), log(B))"})
+    EXPECT_EQ(pinned_class<tensor_expression>(sorts::tensor, text),
+              dropped_operand_class)
+        << text;
+}
+
+// Near the documented results, a value the library must not give stays a
+// widening of no class.
+TEST(ValueSweep, NearTheDocumentedResultsAWideningStillFails) {
+  auto const &w = widening();
+  auto const failed = [](char const *text, components const &observed) {
+    return failure{recipe_of(text), "", 0, observed};
+  };
+  auto const crosses = [&](char const *text, double observed) {
+    return w.infinite_intermediate()(failed(text, {observed}));
+  };
+  auto const drops = [&](char const *text, components const &observed) {
+    return w.dropped_operand()(failed(text, observed));
+  };
+  // pow(0,1/3)/0 is the pole: atan of it is pi/2 and no other value
+  double const half_pi = std::atan(HUGE_VAL);
+  EXPECT_TRUE(crosses("atan(div(pow(0, k1/3), 0))", half_pi));
+  EXPECT_FALSE(crosses("atan(div(pow(0, k1/3), 0))", 1.0));
+  EXPECT_FALSE(drops("atan(div(pow(0, k1/3), 0))", {1.0}));
+  // numbers that do not sum to a negative value merge to no pole
+  EXPECT_FALSE(crosses("atan(div(pow(0, k2), 0))", half_pi));
+  EXPECT_FALSE(crosses("atan(div(pow(0, k1/3), pow(0, k1/3)))", half_pi));
+  // multiples of one pole cancel only where their numbers do
+  EXPECT_TRUE(drops("add(div(2.0, 0), div(-2, 0))", {0.0}));
+  EXPECT_FALSE(drops("add(div(2.0, 0), div(-2, 0))", {1.0}));
+  EXPECT_FALSE(drops("add(div(2.0, 0), div(-0.5, 0))", {0.0}));
+  EXPECT_FALSE(drops("add(div(2.0, 0), mul(-2, log(0)))", {0.0}));
+  // cos(acos(1/3)) is no zero, and a zero factor leaves no other value
+  components const zero(9, 0.0), one(9, 1.0);
+  EXPECT_TRUE(drops("mul(cos(acos(0)), log(B))", zero));
+  EXPECT_FALSE(drops("mul(cos(acos(0)), log(B))", one));
+  EXPECT_FALSE(drops("mul(cos(acos(1/3)), log(B))", zero));
 }
 
 // A list of classes that overlap files a failure under none of them; the
