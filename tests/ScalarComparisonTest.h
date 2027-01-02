@@ -439,6 +439,96 @@ TEST(ScalarComparison, SubstitutesIntoBothSides) {
   EXPECT_EQ(sub_rhs, lt(x, z));
 }
 
+// --- 8b. A number factor of an operand compared with 0 comes out: c > 0
+// keeps the comparison, c < 0 mirrors it, as sign(c*x) = sign(c)*sign(x).
+
+TEST(ScalarComparison, ScaledOperandAgainstZero) {
+  auto [x, y] = make_scalar_variable("x", "y");
+  auto const zero = get_scalar_zero();
+  auto const two = make_scalar_constant(2);
+  auto const half = make_scalar_constant(scalar_number{1, 2});
+  EXPECT_EQ(heaviside(two * x), heaviside(x));
+  EXPECT_EQ(heaviside(half * x), heaviside(x));
+  EXPECT_EQ(heaviside(make_scalar_constant(2.5) * x), heaviside(x));
+  EXPECT_EQ(heaviside(-x), le(x, zero));
+  EXPECT_EQ(heaviside(-two * x), le(x, zero));
+  EXPECT_EQ(heaviside(make_scalar_constant(-0.5) * x), le(x, zero));
+  EXPECT_EQ(to_string(heaviside(-x)), "(x <= 0)");
+  EXPECT_EQ(lt(-3 * x, zero), gt(x, zero));
+  EXPECT_EQ(gt(-x, zero), lt(x, zero));
+  EXPECT_EQ(le(2 * x, zero), le(x, zero));
+  EXPECT_EQ(eq(-2 * x, zero), eq(x, zero));
+  EXPECT_EQ(ne(-x, zero), ne(x, zero));
+  // The zero on the left, and a double zero.
+  EXPECT_EQ(ge(zero, -x), le(zero, x));
+  EXPECT_EQ(lt(zero, 2 * x), lt(zero, x));
+  EXPECT_EQ(ge(-x, make_scalar_constant(0.0)),
+            le(x, make_scalar_constant(0.0)));
+  // A sum gives its sign and content, as sign(S) does.
+  EXPECT_EQ(heaviside(-x - y), le(x + y, zero));
+  EXPECT_EQ(heaviside(2 * x + 2 * y), heaviside(x + y));
+  // heaviside(-x) is not 1 - heaviside(x): both are 1 at x = 0.
+  EXPECT_NE(heaviside(-x), 1 - heaviside(x));
+}
+
+TEST(ScalarComparison, ScaledOperandAgainstZeroKeepsValues) {
+  auto x = make_expression<scalar>("x");
+  auto const zero = get_scalar_zero();
+  scalar_evaluator<double> ev;
+  for (double const c : {3.0, 0.5, -1.0, -2.0, -0.25})
+    for (double const v : {-2.0, -0.5, 0.0, 0.5, 2.0}) {
+      ev.set(x, v);
+      auto const cx = make_scalar_constant(c) * x;
+      double const w = c * v;
+      EXPECT_EQ(ev.apply(lt(cx, zero)), w < 0 ? 1.0 : 0.0) << c << " " << v;
+      EXPECT_EQ(ev.apply(gt(cx, zero)), w > 0 ? 1.0 : 0.0) << c << " " << v;
+      EXPECT_EQ(ev.apply(le(cx, zero)), w <= 0 ? 1.0 : 0.0) << c << " " << v;
+      EXPECT_EQ(ev.apply(ge(cx, zero)), w >= 0 ? 1.0 : 0.0) << c << " " << v;
+      EXPECT_EQ(ev.apply(eq(cx, zero)), w == 0 ? 1.0 : 0.0) << c << " " << v;
+      EXPECT_EQ(ev.apply(ne(cx, zero)), w != 0 ? 1.0 : 0.0) << c << " " << v;
+      EXPECT_EQ(ev.apply(ge(zero, cx)), 0 >= w ? 1.0 : 0.0) << c << " " << v;
+      EXPECT_EQ(ev.apply(heaviside(-x)), -v >= 0 ? 1.0 : 0.0) << v;
+    }
+}
+
+// inf*x is nan at x = 0 and nan*x is nan: no sign comes out of either.
+TEST(ScalarComparison, NonFiniteFactorStays) {
+  auto x = make_expression<scalar>("x");
+  auto const inf = std::numeric_limits<double>::infinity();
+  scalar_evaluator<double> ev;
+  ev.set(x, 0.0);
+  for (double const c : {inf, -inf, std::numeric_limits<double>::quiet_NaN()}) {
+    auto const h = heaviside(make_scalar_constant(c) * x);
+    EXPECT_NE(h, heaviside(x)) << c;
+    EXPECT_NE(h, le(x, get_scalar_zero())) << c;
+    EXPECT_TRUE(std::isnan(ev.apply(h))) << c;
+  }
+  EXPECT_EQ(heaviside(make_scalar_constant(0.0) * x), get_scalar_one());
+  EXPECT_EQ(heaviside(make_scalar_constant(-0.0) * x), get_scalar_one());
+}
+
+// Every spelling and order of one scaled operand gives one comparison.
+TEST(ScalarComparison, ScaledOperandAgainstZeroOneForm) {
+  auto [x, y, a] = make_scalar_variable("x", "y", "a");
+  auto const zero = get_scalar_zero();
+  auto const two = make_scalar_constant(2);
+  std::vector<expr_t> const negated{-x - y,
+                                    -y - x,
+                                    -(x + y),
+                                    -(y + x),
+                                    (-1) * (y + x),
+                                    -two * x - two * y,
+                                    (x + y) * make_scalar_constant(-3),
+                                    substitute(a * (x + y), a, -two)};
+  for (auto const &e : negated) {
+    EXPECT_EQ(heaviside(e), le(x + y, zero)) << to_string(e);
+    EXPECT_EQ(ge(zero, e), le(zero, x + y)) << to_string(e);
+  }
+  EXPECT_EQ(substitute(heaviside(a * x), a, two), heaviside(x));
+  EXPECT_EQ(substitute(heaviside(a * x), a, -two), le(x, zero));
+  EXPECT_EQ(heaviside(-x) * heaviside(x), heaviside(x) * heaviside(-x));
+}
+
 // --- 9. `contains_expression` finds operands.
 
 TEST(ScalarComparison, ContainsFindsOperands) {

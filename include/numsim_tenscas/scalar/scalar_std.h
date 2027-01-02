@@ -276,13 +276,31 @@ template <typename Op> struct comparison_fold {
   }
 };
 
+// e as c*u for a finite real number c other than 0: a product's coefficient,
+// -u, or the content of a sum, the numbers sign(c*u) = sign(c)*sign(u) takes
+// out. inf*u has no sign at u = 0, where it is nan.
+template <typename Traits, typename Holder>
+std::optional<std::pair<scalar_number, Holder>>
+scaled_operand(Holder const &e) {
+  auto split = split_coefficient<Traits>(e);
+  if (!split)
+    split = numeric_operand<Traits>(e);
+  if (!split || !is_finite(split->first) ||
+      std::holds_alternative<std::complex<double>>(split->first.raw()) ||
+      split->first == scalar_number{0})
+    return std::nullopt;
+  return split;
+}
+
 // Generic comparison constructor. Op carries:
 //   * `node_type` — the node to construct on no-fold;
 //   * `identity_holds` — what `cmp(x, x)` should fold to;
 //   * `from_numeric(a, b)` → bool — numeric meaning;
-//   * `from_signs(lhs_cone, rhs_cone)` → comp_reduce.
+//   * `from_signs(lhs_cone, rhs_cone)` → comp_reduce;
+//   * `mirrored` — the op of the negated operands.
 template <typename Op, scalar_expr_holder L, scalar_expr_holder R>
-[[nodiscard]] auto make_comparison(L &&lhs, R &&rhs, Op op) {
+[[nodiscard]] expression_holder<scalar_expression>
+make_comparison(L &&lhs, R &&rhs, Op op) {
   require_valid("comparison", lhs, rhs);
 
   using holder = expression_holder<scalar_expression>;
@@ -290,6 +308,33 @@ template <typename Op, scalar_expr_holder L, scalar_expr_holder R>
                                   domain_traits<scalar_expression>>(
           holder{lhs}, holder{rhs}, op))
     return std::move(*r);
+
+  // cmp(c*u, 0) = cmp(u, 0) for a number c > 0, and the mirrored comparison
+  // of u for c < 0, the zero on either side: heaviside(-x) is x <= 0.
+  auto const is_zero = [](holder const &e) {
+    auto const v = try_extract_scalar_number(e);
+    return v && *v == scalar_number{0};
+  };
+  auto const unscaled = [&](holder const &zero, holder const &e,
+                            bool zero_left) -> std::optional<holder> {
+    auto split = scaled_operand<domain_traits<scalar_expression>>(e);
+    if (!split)
+      return std::nullopt;
+    auto &u = split->second;
+    auto const build = [&](auto cmp) {
+      return zero_left ? make_comparison(zero, std::move(u), cmp)
+                       : make_comparison(std::move(u), zero, cmp);
+    };
+    if (numeric_less(split->first, scalar_number{0}))
+      return build(typename Op::mirrored{});
+    return build(op);
+  };
+  if (is_zero(rhs))
+    if (auto r = unscaled(rhs, lhs, false))
+      return std::move(*r);
+  if (is_zero(lhs))
+    if (auto r = unscaled(lhs, rhs, true))
+      return std::move(*r);
 
   return make_expression<typename Op::node_type>(std::forward<L>(lhs),
                                                  std::forward<R>(rhs));
@@ -300,8 +345,13 @@ template <typename Op, scalar_expr_holder L, scalar_expr_holder R>
 // `le(a,b) = a ≤ b = !(a > b) = !lt(b,a)`. So le inverts gt's truth).
 // `ge(a,b) = !lt(a,b)`. `ne` inverts `eq`.
 
+struct gt_op;
+struct le_op;
+struct ge_op;
+
 struct lt_op {
   using node_type = scalar_lt;
+  using mirrored = gt_op; // cmp(-a, -b) = mirrored(a, b)
   static constexpr bool identity_holds = false;
   static bool from_numeric(scalar_number const &a, scalar_number const &b) {
     return numeric_less(a, b);
@@ -313,6 +363,7 @@ struct lt_op {
 
 struct gt_op {
   using node_type = scalar_gt;
+  using mirrored = lt_op; // cmp(-a, -b) = mirrored(a, b)
   static constexpr bool identity_holds = false;
   static bool from_numeric(scalar_number const &a, scalar_number const &b) {
     return lt_op::from_numeric(b, a);
@@ -324,6 +375,7 @@ struct gt_op {
 
 struct le_op {
   using node_type = scalar_le;
+  using mirrored = ge_op; // cmp(-a, -b) = mirrored(a, b)
   static constexpr bool identity_holds = true;
   static bool from_numeric(scalar_number const &a, scalar_number const &b) {
     return !gt_op::from_numeric(a, b);
@@ -335,6 +387,7 @@ struct le_op {
 
 struct ge_op {
   using node_type = scalar_ge;
+  using mirrored = le_op; // cmp(-a, -b) = mirrored(a, b)
   static constexpr bool identity_holds = true;
   static bool from_numeric(scalar_number const &a, scalar_number const &b) {
     return !lt_op::from_numeric(a, b);
@@ -346,6 +399,7 @@ struct ge_op {
 
 struct eq_op {
   using node_type = scalar_eq;
+  using mirrored = eq_op; // cmp(-a, -b) = mirrored(a, b)
   static constexpr bool identity_holds = true;
   static bool from_numeric(scalar_number const &a, scalar_number const &b) {
     return a == b;
@@ -358,6 +412,7 @@ struct eq_op {
 
 struct ne_op {
   using node_type = scalar_ne;
+  using mirrored = ne_op; // cmp(-a, -b) = mirrored(a, b)
   static constexpr bool identity_holds = false;
   static bool from_numeric(scalar_number const &a, scalar_number const &b) {
     return !eq_op::from_numeric(a, b);
@@ -631,6 +686,10 @@ template <scalar_expr_holder E> [[nodiscard]] auto macauley_minus(E &&e) {
  * Implemented via `ge(e, 0)` — the comparison node from #136 returns
  * 1.0 if its first operand is ≥ its second, 0.0 otherwise. This gives
  * the standard right-continuous step (H(0) = 1).
+ *
+ * A number factor comes out of e as it does from sign(e):
+ * `heaviside(2*x)` is `heaviside(x)`, and `heaviside(-x)` is `x <= 0`, which
+ * is 1 at x = 0, unlike `1 - heaviside(x)`.
  *
  * The issue body originally suggested implementing this via
  * `if_then_else` (#135). Using `ge` instead removes the #135
