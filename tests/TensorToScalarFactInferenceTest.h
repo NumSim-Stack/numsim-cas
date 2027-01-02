@@ -515,6 +515,45 @@ TEST(TensorToScalarFactInference, SumSignsFollowTheTerms) {
   EXPECT_FALSE(mixed.contains(nonzero{}));
 }
 
+// det, tr, norm and A:A of a tensor holding an inf number may be inf or NaN,
+// so they keep no sign; those of a finite tensor keep theirs.
+TEST(TensorToScalarFactInference, FunctionsOfANonfiniteTensorHaveNoSign) {
+  using namespace t2s_fact_inference_test;
+  auto [A, B, S] = make_tensor_variable(
+      std::tuple{"A", 3, 2}, std::tuple{"B", 3, 2}, std::tuple{"S", 3, 2});
+  S.assumption(Symmetric{});
+  auto [P] = make_tensor_variable(std::tuple{"P", 3, 2});
+  P.assumption(positive_definite{});
+  auto const two = make_scalar_constant(2);
+  auto const inf =
+      make_scalar_constant(std::numeric_limits<double>::infinity());
+  auto const forms = [&](expression_holder<scalar_expression> const &c) {
+    auto const Y = A + c * B;
+    return std::vector<expression_holder<tensor_to_scalar_expression>>{
+        norm(Y),
+        dot(Y),
+        det(trans(Y) * Y),
+        trace(trans(Y) * Y),
+        trace(pow(S + c * P, 2)),
+        norm(Y) + det(P)};
+  };
+  for (auto const &c : {inf, -inf}) {
+    for (auto const &g : forms(c)) {
+      auto const facts = positivity::read(g);
+      EXPECT_FALSE(facts.contains(positive{})) << to_string(g);
+      EXPECT_FALSE(facts.contains(nonnegative{})) << to_string(g);
+      EXPECT_FALSE(facts.contains(nonzero{})) << to_string(g);
+    }
+  }
+  // det(trans(Y)*Y) of a finite Y is pow(det(Y),2), whose parity t2s does
+  // not read
+  for (auto const &g : forms(two)) {
+    if (!is_same<tensor_to_scalar_pow>(g)) {
+      EXPECT_TRUE(positivity::read(g).contains(nonnegative{})) << to_string(g);
+    }
+  }
+}
+
 // Derived facts never hold both signs; a raw write that adds the opposite
 // sign is caught by the next query in a Debug build.
 TEST(TensorToScalarFactInference, BothSignsThrowOnQueryInDebug) {

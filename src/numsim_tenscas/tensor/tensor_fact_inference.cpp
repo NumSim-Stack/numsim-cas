@@ -1,5 +1,6 @@
 #include <numsim_tenscas/tensor/tensor_fact_inference.h>
 
+#include <numsim_tenscas/core/holds_nonfinite.h>
 #include <numsim_tenscas/functions.h>
 #include <numsim_tenscas/scalar/scalar_assume.h>
 #include <numsim_tenscas/tensor/projector_algebra.h>
@@ -23,6 +24,8 @@ using holder = expression_holder<tensor_expression>;
 using space_t = std::optional<tensor_space>;
 
 detail::inferred_tensor_facts const &derived_facts(tensor_expression const &);
+template <typename F>
+void for_each_fact_operand(tensor_expression const &e, F &&f);
 
 // The inferred facts without a copy, valid until the node is edited.
 tensor_fact_view inferred_view(tensor_expression const &node) {
@@ -339,6 +342,23 @@ tensor_projector const *projection_of(inner_product_wrapper const &ip) {
   return proj.acts_on_rank() == 2 ? &proj : nullptr;
 }
 
+// A tensor operand holding an inf or NaN number has inf or NaN entries, so
+// no definiteness follows from the structure of e, by any rule.
+void drop_nonfinite_definiteness(tensor_expression const &e,
+                                 tensor_algebra_assumption_manager &algebra) {
+  if (!algebra.contains(positive_definite{}) &&
+      !algebra.contains(positive_semidefinite{}))
+    return;
+  bool nonfinite{false};
+  for_each_fact_operand(e, [&](holder const &o) {
+    nonfinite = nonfinite || detail::holds_nonfinite_number(o);
+  });
+  if (!nonfinite)
+    return;
+  algebra.erase(positive_definite{});
+  algebra.erase(positive_semidefinite{});
+}
+
 inferred_tensor_facts derive(tensor_expression const &e) {
   inferred_tensor_facts out;
   if (auto const *n = node_as<tensor_negative>(e)) {
@@ -387,6 +407,7 @@ inferred_tensor_facts derive(tensor_expression const &e) {
       if (auto const kind = classify(*proj); kind != ProjKind::Other)
         out.space = space_for_kind(kind);
   }
+  drop_nonfinite_definiteness(e, out.algebra);
   return out;
 }
 

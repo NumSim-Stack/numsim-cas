@@ -790,6 +790,58 @@ TEST(TensorFactInference, EvenPowerOfATensorToScalarFactorKeepsPsd) {
   EXPECT_FALSE(is_positive_definite(pow(trace(A), 2) * Ps));
 }
 
+// A tensor operand holding an inf or NaN number gives no definiteness, by
+// the Gram, power, inverse, negation and scaling rules alike; the same forms
+// of finite operands keep theirs.
+TEST(TensorFactInference, ANonfiniteTensorOperandKeepsNoDefiniteness) {
+  auto [A, B, S, W, V] = make_tensor_variable(
+      std::tuple{"A", 3, 2}, std::tuple{"B", 3, 2}, std::tuple{"S", 3, 2},
+      std::tuple{"W", 3, 2}, std::tuple{"V", 3, 2});
+  S.assumption(Symmetric{});
+  W.assumption(Skew{});
+  V.assumption(Skew{});
+  auto const [P] =
+      make_tensor_variable(std::tuple{"P", 3, 2}, positive_definite{});
+  auto const [Ps] =
+      make_tensor_variable(std::tuple{"Ps", 3, 2}, positive_semidefinite{});
+  auto [p] = make_scalar_variable("p");
+  p.assumption(positive{});
+  auto const two = make_scalar_constant(2);
+  auto const inf =
+      make_scalar_constant(std::numeric_limits<double>::infinity());
+  auto const nan =
+      make_scalar_constant(std::numeric_limits<double>::quiet_NaN());
+  auto const psd_forms = [&](fact_holder const &Y, fact_holder const &Sy,
+                             fact_holder const &Wk) {
+    return std::vector<fact_holder>{trans(Y) * Y,
+                                    Y * trans(Y),
+                                    trans(Y) * Ps * Y,
+                                    (-trans(Y)) * (-Ps) * Y,
+                                    det(P) * trans(Y) * Y,
+                                    p * (trans(Y) * Y),
+                                    -((-trans(Y)) * Y),
+                                    inv(trans(Y) * Y),
+                                    pow(Sy, 2),
+                                    p * pow(Sy, 2),
+                                    pow(Sy, 4),
+                                    pow(Wk, 4),
+                                    -pow(Wk, 2),
+                                    trans(A) * pow(Sy, 2) * A};
+  };
+  for (auto const &c : {inf, -inf, nan, p * inf}) {
+    for (auto const &X : psd_forms(A + c * B, S + c * P, W + c * V)) {
+      EXPECT_FALSE(is_positive_definite(X)) << to_string(X);
+      EXPECT_FALSE(is_positive_semidefinite(X)) << to_string(X);
+    }
+  }
+  for (auto const &X : psd_forms(A + two * B, S + two * P, W + two * V))
+    EXPECT_TRUE(is_positive_semidefinite(X)) << to_string(X);
+  // a finite operand of a non-finite form keeps nothing either
+  EXPECT_FALSE(is_positive_semidefinite(trans(A) * (S + inf * P) * A));
+  EXPECT_TRUE(is_positive_definite(inv(P)));
+  EXPECT_FALSE(is_positive_definite(inv(P + inf * P)));
+}
+
 TEST(TensorFactInference, CompoundFactsCannotBeRemoved) {
   auto [A] = make_tensor_variable(std::tuple{"A", 3, 2});
   auto const G = trans(A) * A;
